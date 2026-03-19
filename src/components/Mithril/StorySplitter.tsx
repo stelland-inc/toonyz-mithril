@@ -375,12 +375,12 @@ export default function StorySplitter() {
                     {phrase(dictionary, "storysplitter_part", language)} {index + 1}
                   </h4>
                   {part.summary && (
-                    <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed">
+                    <p className="text-sm font-medium text-gray-800 dark:text-gray-200 leading-relaxed mb-2">
                       {part.summary}
                     </p>
                   )}
                   {part.readerQuestion && (
-                    <p className="text-sm text-[#DB2777] dark:text-pink-400 mt-1 italic">
+                    <p className="text-sm font-semibold text-amber-600 dark:text-amber-400 italic leading-snug">
                       {part.readerQuestion}
                     </p>
                   )}
