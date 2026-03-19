@@ -125,11 +125,14 @@ const IMAGE_TO_VIDEO_WEBTOON_STAGES: StageDefinition[] = [
 ];
 
 const WEBNOVEL_TRAILER_STAGES: StageDefinition[] = [
-  { id: 1, key: 'image-splitter',  labelKey: 'mithril_i2v_stage1',  component: 'ImageSplitter' },
-  { id: 2, key: 'panel-editor',    labelKey: 'mithril_i2v_stage2',   component: 'PanelEditor' },
-  { id: 3, key: 'image-to-script', labelKey: 'mithril_i2v_stage3',  component: 'ImageToScriptWriter' },
-  { id: 4, key: 'style-converter', labelKey: 'mithril_i2v_stage_style_converter', component: 'KreaStyleConverter' },
-  { id: 5, key: 'csv-video-gen',   labelKey: 'mithril_i2v_stage5',  component: 'CsvVideoGenerator' },
+  {id: 1, key: 'id-converter', labelKey: 'mithril_stage_id_converter', component: 'IdConverter' },
+  { id: 2, key: 'story-splitter', labelKey: 'mithril_stage2', component: 'StorySplitter' },
+  { id: 3, key: 'character-sheet', labelKey: 'mithril_stage3', component: 'CharacterSheetGenerator', visibility: 'tool' },
+  { id: 4, key: 'storyboard', labelKey: 'mithril_stage4', component: 'NsfwStoryboardGenerator' },
+  { id: 5, key: 'prop-designer', labelKey: 'mithril_stage5_prop', component: 'PropDesigner' },
+  { id: 6, key: 'bg-sheet', labelKey: 'mithril_stage5', component: 'BgSheetGenerator' },
+  { id: 7, key: 'image-gen', labelKey: 'mithril_stage6', component: 'NsfwImageGenerator' },
+  { id: 8, key: 'video-gen', labelKey: 'mithril_stage7', component: 'NsfwTextToVideoGenerator' },
 ];
 
 // Project type configurations
@@ -212,7 +215,7 @@ export const PROJECT_TYPE_CONFIGS: Record<ProjectType, ProjectTypeConfig> = {
     descriptionKey: 'project_type_webnovel_trailer_desc',
     icon: 'BookText',
     stages: WEBNOVEL_TRAILER_STAGES,
-    pipeline: 'image-to-video',
+    pipeline: 'text-to-video',
     isNsfw: false,
   },
   'webnovel-trailer-nsfw': {
@@ -221,7 +224,7 @@ export const PROJECT_TYPE_CONFIGS: Record<ProjectType, ProjectTypeConfig> = {
     descriptionKey: 'project_type_webnovel_trailer_nsfw_desc',
     icon: 'BookText',
     stages: WEBNOVEL_TRAILER_STAGES,
-    pipeline: 'image-to-video',
+    pipeline: 'text-to-video',
     isNsfw: true,
   },
   // Legacy type — kept so existing projects load correctly; not shown in creation UI
