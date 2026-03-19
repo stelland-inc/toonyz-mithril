@@ -320,9 +320,18 @@ async def _split_story_with_gemini(
     if not isinstance(cliffhanger_sentences, list):
         raise ValueError("AI returned invalid format for cliffhanger sentences")
 
+    # AI sometimes generates num_parts sentences instead of num_parts-1 (includes last part).
+    # Recover gracefully by trimming the extra sentence.
+    if len(cliffhanger_sentences) == num_parts:
+        logger.warning(
+            f"AI generated {num_parts} split sentences instead of {num_parts - 1}. "
+            f"Trimming last sentence."
+        )
+        cliffhanger_sentences = cliffhanger_sentences[:num_parts - 1]
+
     if len(cliffhanger_sentences) != num_parts - 1:
         raise ValueError(
-            f"AI failed to generate requested number of cliffhanger sentences. "
+            f"AI failed to generate requested number of split sentences. "
             f"Requested: {num_parts - 1}, Generated: {len(cliffhanger_sentences)}"
         )
 
