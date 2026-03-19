@@ -18,6 +18,7 @@ const WebnovelComponent = ({ webnovel, index, ranking, chunkIndex }: { webnovel:
     const { language, dictionary } = useLanguage();
     const [imageWidth, setImageWidth] = useState(83)
     const [imageHeight, setImageHeight] = useState(135)
+    const [isFinalized, setIsFinalized] = useState(false); // Track finalized state
     const isMediumScreen = useMediaQuery('(min-width:768px)')
     const imageSrc = getImageUrl(webnovel.cover_art)
 
@@ -26,9 +27,21 @@ const WebnovelComponent = ({ webnovel, index, ranking, chunkIndex }: { webnovel:
         setImageHeight(isMediumScreen ? 135 : 100) // Adjust these values as needed
     }, [isMediumScreen])
 
+    const toggleFinalized = () => {
+        setIsFinalized((prev) => !prev);
+    };
+
     return (
         <Link href={`/view_webnovels/${webnovel.id}`} className="w-full">
-            <div className='flex flex-shrink-0 flex-nowrap justify-center items-center space-x-4 w-full p-2 text-sm font-pretendard'>
+            <div
+                className={`flex flex-shrink-0 flex-nowrap justify-center items-center space-x-4 w-full p-2 text-sm font-pretendard ${
+                    isFinalized ? "border-4 border-green-500" : ""
+                }`} // Add border for finalized images
+                onClick={(e) => {
+                    e.preventDefault(); // Prevent navigation on click
+                    toggleFinalized();
+                }}
+            >
                 <div className="relative w-[45px] h-[65px] md:w-[75px] md:h-[105px] flex-shrink-0 rounded-lg">
                     <Image
                         src={imageSrc}
