@@ -183,16 +183,12 @@ export default function ClipTableRow({
       <tr className="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors duration-150">
         <td className="whitespace-nowrap px-4 py-4 text-sm font-medium text-gray-700 dark:text-gray-300 w-16 text-center">{`${sceneIndex + 1}.${clipIndex + 1}`}</td>
 
-        {!hasAbcdFormat && (
-          <>
-            <td className="whitespace-nowrap px-4 py-4 text-sm text-gray-600 dark:text-gray-300 w-20 text-center">
-              {row.length}
-            </td>
-            <td className="whitespace-nowrap px-4 py-4 text-sm text-gray-600 dark:text-gray-300 w-24 text-center">
-              {row.accumulatedTime}
-            </td>
-          </>
-        )}
+        <td className="whitespace-nowrap px-4 py-4 text-sm text-gray-600 dark:text-gray-300 w-20 text-center">
+          {row.length}
+        </td>
+        <td className="whitespace-nowrap px-4 py-4 text-sm text-gray-600 dark:text-gray-300 w-24 text-center">
+          {row.accumulatedTime}
+        </td>
 
         <td className="whitespace-nowrap px-4 py-4 text-sm text-[#DB2777] w-24 text-center font-mono">
           {row.backgroundId}
