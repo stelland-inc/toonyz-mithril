@@ -1207,11 +1207,13 @@ export interface StorySplitterCliffhanger {
 }
 
 /**
- * Story part with cliffhangers
+ * Story part with analysis
  */
 export interface StorySplitterPart {
   text: string;
-  cliffhangers: StorySplitterCliffhanger[];
+  summary?: string;
+  readerQuestion?: string;
+  cliffhangers?: StorySplitterCliffhanger[];
 }
 
 /**

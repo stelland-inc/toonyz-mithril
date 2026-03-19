@@ -50,7 +50,9 @@ export interface CliffhangerDocument {
 
 export interface PartWithAnalysisDocument {
   text: string;
-  cliffhangers: CliffhangerDocument[];
+  summary?: string;
+  readerQuestion?: string;
+  cliffhangers?: CliffhangerDocument[];
 }
 
 export interface StorySplitsDocument {

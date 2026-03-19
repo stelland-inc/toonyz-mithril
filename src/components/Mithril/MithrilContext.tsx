@@ -81,7 +81,9 @@ interface Cliffhanger {
 
 interface PartWithAnalysis {
   text: string;
-  cliffhangers: Cliffhanger[];
+  summary?: string;
+  readerQuestion?: string;
+  cliffhangers?: Cliffhanger[];
 }
 
 interface SplitResult {
@@ -452,11 +454,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         const normalizedParts = rawParts.map((part) => {
           // If part is a string (old format), convert to new format
           if (typeof part === 'string') {
-            return { text: part, cliffhangers: [] };
+            return { text: part };
           }
-          // If part is already in new format, ensure cliffhangers array exists
           return {
             text: part.text || '',
+            summary: part.summary || '',
+            readerQuestion: part.readerQuestion || '',
             cliffhangers: part.cliffhangers || [],
           };
         });
@@ -1152,7 +1155,6 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       if (numParts === 1) {
         const singlePart = {
           text,
-          cliffhangers: [], // No cliffhangers for single part
         };
 
         const result = { parts: [singlePart] };

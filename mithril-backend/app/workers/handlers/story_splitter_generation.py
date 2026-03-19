@@ -221,29 +221,29 @@ async def _split_story_with_gemini(
     client = genai.Client(api_key=api_key)
 
     system_instruction = f"""
-당신은 텍스트 분할 및 클리프행어 분석을 위한 AI 도구입니다. 당신의 임무는 두 가지입니다:
+당신은 웹소설 텍스트를 독자의 감정 곡선에 맞추어 분할하는 AI 도구입니다.
 
 **임무 1: 텍스트 분할**
 주어진 텍스트를 {num_parts}개의 파트로 나누기 위해, 각 파트(마지막 파트 제외)를 마무리할 **마지막 문장**을 찾아내세요.
 
-**임무 2: 클리프행어 분석**
-각 파트에서 3개의 핵심 클리프행어 포인트를 분석하세요:
-1. BEGINNING (도입부 훅) - 파트 초반에서 독자를 끌어들이는 문장
-2. MIDDLE (중반부) - 파트 중간에서 긴장감을 유지하는 문장
-3. ENDING (절단면) - 파트 끝에서 다음 파트로 이어지는 클리프행어 문장
+**임무 2: 파트 분석**
+각 파트에 대해 다음을 작성하세요:
+1. "summary" — 이 파트가 무엇에 관한 것인지 한 줄로 요약 (한국어)
+2. "readerQuestion" — 독자가 이 파트를 읽은 뒤 품게 될 핵심 질문 (한국어). 예시: "왜 A와 B는 결혼했을까?", "C의 무엇이 A와 B의 관계를 무너뜨렸을까?", "D는 왜 갑자기 죽었을까?", "현재로 돌아온 뒤 무슨 일이 벌어질까?"
+
+**분할 기준 (총 {num_parts}개 파트 기준):**
+- 전반부 파트들 (약 절반): 비극/충격 요소와 그 정점(peak)을 담아야 합니다. 독자에게 강렬한 감정적 충격을 주는 사건들을 배치하세요.
+- 후반부 파트들 (나머지): 독자가 기대할 수 있는 **전환 요소(changing factor)**를 담아야 합니다. 결과를 예측할 수 없는 사건이 다가오는 것을 보여주세요.
+- {num_parts}개 파트 중 **1개 파트**는 핵심 캐릭터 간의 관계에 집중해야 합니다 — 주인공과, 미스터리를 불러일으키며 관계에 영향을 주는 주요 캐릭터 간의 상호작용을 보여주세요.
 
 **절대적인 규칙:**
 1. "cliffhangerSentences" 배열에는 **정확히 {num_parts - 1}개**의 문장이 포함되어야 합니다.
 2. "partAnalysis" 배열에는 **정확히 {num_parts}개**의 파트 분석이 포함되어야 합니다.
-3. 각 파트 분석에는 **정확히 3개**의 클리프행어가 포함되어야 합니다 (BEGINNING, MIDDLE, ENDING 순서).
-4. 모든 문장은 원본 텍스트에 있는 문장과 **정확히 일치**해야 합니다. 단어, 구두점, 띄어쓰기 등을 절대 변경하지 마십시오.
-5. 각 클리프행어의 "reason"은 왜 이 문장이 해당 위치에서 효과적인 클리프행어인지 한국어로 간결하게 설명해야 합니다.
+3. 모든 문장은 원본 텍스트에 있는 문장과 **정확히 일치**해야 합니다. 단어, 구두점, 띄어쓰기 등을 절대 변경하지 마십시오.
+4. 각 파트의 분량이 가능한 한 균등하도록 해주세요.
+5. "readerQuestion"은 구체적이어야 합니다 — 실제 캐릭터 이름과 사건을 언급하세요.
 
-**부차적인 목표:**
-1. 각 파트의 분량이 가능한 한 균등하도록 해주세요.
-2. 선택된 각 문장은 그 자체로 다음 내용에 대한 궁금증을 유발하는 훌륭한 클리프행어여야 합니다.
-
-사용자 가이드라인: {guidelines or "추가 가이드라인 없음."}
+{f"사용자 가이드라인: {guidelines}" if guidelines else ""}
 """
 
     # Define response schema
@@ -259,37 +259,27 @@ async def _split_story_with_gemini(
             },
             "partAnalysis": {
                 "type": "ARRAY",
-                "description": f"An array of exactly {num_parts} part analyses. Each analysis contains 3 cliffhangers (BEGINNING, MIDDLE, ENDING).",
+                "description": f"An array of exactly {num_parts} part analyses.",
                 "items": {
                     "type": "OBJECT",
                     "properties": {
-                        "cliffhangers": {
-                            "type": "ARRAY",
-                            "description": "Array of exactly 3 cliffhangers: BEGINNING, MIDDLE, ENDING in order.",
-                            "items": {
-                                "type": "OBJECT",
-                                "properties": {
-                                    "sentence": {
-                                        "type": "STRING",
-                                        "description": "The exact sentence from the source text.",
-                                    },
-                                    "reason": {
-                                        "type": "STRING",
-                                        "description": "Korean explanation of why this sentence is an effective cliffhanger at this position.",
-                                    },
-                                },
-                                "required": ["sentence", "reason"],
-                            },
+                        "summary": {
+                            "type": "STRING",
+                            "description": "One-line Korean summary of what this part is about.",
+                        },
+                        "readerQuestion": {
+                            "type": "STRING",
+                            "description": "A specific question in Korean that readers will have after reading this part. Use actual character names and events.",
                         },
                     },
-                    "required": ["cliffhangers"],
+                    "required": ["summary", "readerQuestion"],
                 },
             },
         },
         "required": ["cliffhangerSentences", "partAnalysis"],
     }
 
-    prompt = f"다음 전체 스크립트를 {num_parts}개의 파트로 나누고, 각 파트의 클리프행어를 분석해주세요:\n\n---\n{text}\n---"
+    prompt = f"다음 전체 스크립트를 {num_parts}개의 파트로 나누고, 각 파트를 분석해주세요:\n\n---\n{text}\n---"
 
     # Call Gemini with retry logic
     max_retries = 3
@@ -370,7 +360,8 @@ async def _split_story_with_gemini(
         analysis = part_analysis[i] if i < len(part_analysis) else {}
         parts_with_analysis.append({
             "text": text_part,
-            "cliffhangers": analysis.get("cliffhangers", []),
+            "summary": analysis.get("summary", ""),
+            "readerQuestion": analysis.get("readerQuestion", ""),
         })
 
     return parts_with_analysis, response.usage_metadata
