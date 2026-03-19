@@ -90,6 +90,17 @@ export default function ImageGenerator() {
   const [bulkBackgroundId, setBulkBackgroundId] = useState("");
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Track which frame IDs are finalized (selected by the user)
+  const [finalizedImages, setFinalizedImages] = useState<Set<string>>(new Set());
+
+  const toggleFinalizedImage = useCallback((frameId: string) => {
+    setFinalizedImages((prev) => {
+      const next = new Set(prev);
+      if (next.has(frameId)) next.delete(frameId);
+      else next.add(frameId);
+      return next;
+    });
+  }, []);
 
   // CSV Import state
   const [isCsvPanelOpen, setIsCsvPanelOpen] = useState(false);
@@ -2069,22 +2080,37 @@ export default function ImageGenerator() {
                 {/* Frames Grid */}
                 <div className="grid grid-cols-2 gap-4 mt-3">
                   {groupFrames.map((frame, idx) => (
-                    <FrameCard
+                    <div
                       key={frame.id}
-                      frame={frame}
-                      onPromptChange={handlePromptChange}
-                      onRemixPromptChange={handleRemixPromptChange}
-                      onBgChange={handleBgChange}
-                      onRefChange={handleRefChange}
-                      onGenerate={generateFrame}
-                      onRemix={() => {}}
-                      onEdit={() => {}}
-                      onDownload={handleDownload}
-                      onOpenModal={setSelectedImageUrl}
-                      isBatchRunning={isBatchRunning}
-                      globalIdx={frames.indexOf(frame)}
-                      characterAssets={characterAssets}
-                    />
+                      className={`relative rounded-lg overflow-hidden ${finalizedImages.has(frame.id) ? 'ring-4 ring-green-500' : ''}`}
+                      onClick={(e: any) => {
+                        const target = e.target as HTMLElement;
+                        if (target.closest('button') || target.closest('input') || target.closest('textarea') || target.closest('a')) {
+                          return;
+                        }
+                        toggleFinalizedImage(frame.id);
+                      }}
+                      title={finalizedImages.has(frame.id) ? 'Click to un-finalize' : 'Click to finalize'}
+                    >
+                      <FrameCard
+                        frame={frame}
+                        onPromptChange={handlePromptChange}
+                        onRemixPromptChange={handleRemixPromptChange}
+                        onBgChange={handleBgChange}
+                        onRefChange={handleRefChange}
+                        onGenerate={generateFrame}
+                        onRemix={() => {}}
+                        onEdit={() => {}}
+                        onDownload={handleDownload}
+                        onOpenModal={setSelectedImageUrl}
+                        isBatchRunning={isBatchRunning}
+                        globalIdx={frames.indexOf(frame)}
+                        characterAssets={characterAssets}
+                      />
+                      {finalizedImages.has(frame.id) && (
+                        <div className="absolute inset-0 bg-green-500/10 pointer-events-none" />
+                      )}
+                    </div>
                   ))}
                 </div>
               </div>
