@@ -692,8 +692,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
               setStoryboardJobId(null);
 
               // Normalize scenes to ensure optional fields have default values
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              const normalizedScenes: Scene[] = jobStatus.scenes.map((scene: { sceneTitle: string; clips: any[] }) => ({
+              const normalizedScenes: Scene[] = jobStatus.scenes.map((scene: { sceneTitle: string; clips: Record<string, string | undefined>[] }) => ({
                 sceneTitle: scene.sceneTitle,
                 clips: scene.clips.map((clip: Record<string, string | undefined>) => ({
                   story: clip.story || "",
