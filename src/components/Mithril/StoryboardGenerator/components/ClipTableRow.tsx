@@ -13,6 +13,7 @@ interface ClipTableRowProps {
   clipIndex: number;
   isNewBackground: boolean;
   clipHeadersLength: number;
+  hasAbcdFormat?: boolean;
   onUpdatePrompt: (field: EditableClipField, value: string) => void;
   getOriginalPrompt: (field: EditableClipField) => string | null;
 }
@@ -149,10 +150,23 @@ export default function ClipTableRow({
   clipIndex,
   isNewBackground,
   clipHeadersLength,
+  hasAbcdFormat,
   onUpdatePrompt,
   getOriginalPrompt,
 }: ClipTableRowProps) {
   const { language, dictionary } = useLanguage();
+
+  const promptCell = (value: string, cls?: string) => (
+    <td className={`whitespace-pre-wrap px-4 py-4 text-sm min-w-[200px] ${cls || "text-gray-600 dark:text-gray-400"}`}>
+      {value || ""}
+    </td>
+  );
+
+  const attentionCell = (value: string) => (
+    <td className="whitespace-pre-wrap px-4 py-4 text-xs font-semibold text-[#DB2777] dark:text-pink-300 min-w-[120px] bg-gray-50 dark:bg-gray-800/30">
+      {value || ""}
+    </td>
+  );
 
   return (
     <React.Fragment>
@@ -168,12 +182,18 @@ export default function ClipTableRow({
       )}
       <tr className="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors duration-150">
         <td className="whitespace-nowrap px-4 py-4 text-sm font-medium text-gray-700 dark:text-gray-300 w-16 text-center">{`${sceneIndex + 1}.${clipIndex + 1}`}</td>
-        <td className="whitespace-nowrap px-4 py-4 text-sm text-gray-600 dark:text-gray-300 w-20 text-center">
-          {row.length}
-        </td>
-        <td className="whitespace-nowrap px-4 py-4 text-sm text-gray-600 dark:text-gray-300 w-24 text-center">
-          {row.accumulatedTime}
-        </td>
+
+        {!hasAbcdFormat && (
+          <>
+            <td className="whitespace-nowrap px-4 py-4 text-sm text-gray-600 dark:text-gray-300 w-20 text-center">
+              {row.length}
+            </td>
+            <td className="whitespace-nowrap px-4 py-4 text-sm text-gray-600 dark:text-gray-300 w-24 text-center">
+              {row.accumulatedTime}
+            </td>
+          </>
+        )}
+
         <td className="whitespace-nowrap px-4 py-4 text-sm text-[#DB2777] w-24 text-center font-mono">
           {row.backgroundId}
         </td>
@@ -182,25 +202,58 @@ export default function ClipTableRow({
           {row.story}
         </td>
 
-        {/* Editable Image Prompt */}
-        <td className="px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[200px]">
-          <EditablePromptCell
-            value={row.imagePrompt}
-            originalValue={getOriginalPrompt('imagePrompt')}
-            onSave={(newValue) => onUpdatePrompt('imagePrompt', newValue)}
-            placeholderKey="storyboard_edit_image_prompt_placeholder"
-          />
-        </td>
-
-        {/* Editable Image Prompt End */}
-        <td className="px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[200px]">
-          <EditablePromptCell
-            value={row.imagePromptEnd || ""}
-            originalValue={getOriginalPrompt('imagePromptEnd')}
-            onSave={(newValue) => onUpdatePrompt('imagePromptEnd', newValue)}
-            placeholderKey="storyboard_edit_image_prompt_end_placeholder"
-          />
-        </td>
+        {hasAbcdFormat ? (
+          <>
+            {/* A: attention_device */}
+            {attentionCell(row.attentionDevice || "")}
+            {promptCell(row.imagePromptA1 || "")}
+            {promptCell(row.imagePromptA2 || "")}
+            {promptCell(row.imagePromptA3 || "")}
+            {promptCell(row.imagePromptA4 || "")}
+            {promptCell(row.imagePromptA5 || "")}
+            {/* B: attention_action */}
+            {attentionCell(row.attentionAction || "")}
+            {promptCell(row.imagePromptB1 || "")}
+            {promptCell(row.imagePromptB2 || "")}
+            {promptCell(row.imagePromptB3 || "")}
+            {promptCell(row.imagePromptB4 || "")}
+            {promptCell(row.imagePromptB5 || "")}
+            {/* C: attention_expression */}
+            {attentionCell(row.attentionExpression || "")}
+            {promptCell(row.imagePromptC1 || "")}
+            {promptCell(row.imagePromptC2 || "")}
+            {promptCell(row.imagePromptC3 || "")}
+            {promptCell(row.imagePromptC4 || "")}
+            {promptCell(row.imagePromptC5 || "")}
+            {/* D: attention_mood */}
+            {attentionCell(row.attentionMood || "")}
+            {promptCell(row.imagePromptD1 || "")}
+            {promptCell(row.imagePromptD2 || "")}
+            {promptCell(row.imagePromptD3 || "")}
+            {promptCell(row.imagePromptD4 || "")}
+            {promptCell(row.imagePromptD5 || "")}
+          </>
+        ) : (
+          <>
+            {/* Legacy: Image Prompt Start/End */}
+            <td className="px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[200px]">
+              <EditablePromptCell
+                value={row.imagePrompt}
+                originalValue={getOriginalPrompt('imagePrompt')}
+                onSave={(newValue) => onUpdatePrompt('imagePrompt', newValue)}
+                placeholderKey="storyboard_edit_image_prompt_placeholder"
+              />
+            </td>
+            <td className="px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[200px]">
+              <EditablePromptCell
+                value={row.imagePromptEnd || ""}
+                originalValue={getOriginalPrompt('imagePromptEnd')}
+                onSave={(newValue) => onUpdatePrompt('imagePromptEnd', newValue)}
+                placeholderKey="storyboard_edit_image_prompt_end_placeholder"
+              />
+            </td>
+          </>
+        )}
 
         {/* Editable Video Prompt */}
         <td className="px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[200px]">
@@ -240,12 +293,12 @@ export default function ClipTableRow({
           />
         </td>
 
-        {/* Narration (Ko) - read-only, yellow styling like standalone */}
+        {/* Narration (Ko) */}
         <td className="whitespace-pre-wrap px-4 py-4 text-sm text-yellow-600 dark:text-yellow-300 min-w-[150px]">
           {row.narration || ""}
         </td>
 
-        {/* Narration (En) - read-only, yellow styling */}
+        {/* Narration (En) */}
         <td className="whitespace-pre-wrap px-4 py-4 text-sm text-yellow-500 dark:text-yellow-100 italic min-w-[150px]">
           {row.narrationEn || ""}
         </td>

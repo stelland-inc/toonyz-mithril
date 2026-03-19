@@ -232,17 +232,8 @@ async def _generate_storyboard_with_gemini(
     """
     client = genai.Client(api_key=api_key)
 
-    # Determine exact clip count — clip_count takes priority over target_time
-    if job.clip_count and job.clip_count > 0:
-        exact_clip_count = job.clip_count
-    else:
-        # Fall back to target_time-based estimate for legacy jobs
-        target_time = job.target_time or "03:00"
-        parts = target_time.split(":")
-        minutes = int(parts[0]) if len(parts) > 0 else 3
-        seconds = int(parts[1]) if len(parts) > 1 else 0
-        total_seconds = minutes * 60 + seconds
-        exact_clip_count = round(total_seconds / 1.8)
+    # Determine exact clip count
+    exact_clip_count = job.clip_count if job.clip_count and job.clip_count > 0 else 95
 
     # Build conditions
     story_condition = job.story_condition or ""
@@ -260,7 +251,7 @@ async def _generate_storyboard_with_gemini(
 
     prompt = f"""
     다음 원본 텍스트를 기반으로 애니메이션 콘티를 제작해 주세요.
-    전체 클립의 수는 **정확히 {exact_clip_count}개**여야 합니다. 이 숫자는 절대적인 요구사항입니다 — 누적 시간에 관계없이 반드시 {exact_clip_count}개의 클립을 생성해야 합니다. 적게 생성하는 것은 허용되지 않습니다.
+    전체 클립의 수는 **정확히 {exact_clip_count}개**여야 합니다. 이 숫자는 절대적인 요구사항입니다 — 누적 시간에 관계없이, 스토리가 짧더라도, 어떤 경우에도 반드시 **정확히 {exact_clip_count}개**의 클립을 생성해야 합니다. {exact_clip_count}개 미만으로 생성하는 것은 절대 허용되지 않습니다. 스토리가 짧다면 씬을 더 세밀하게 분할하거나 B-roll 클립을 추가하여 반드시 {exact_clip_count}개를 채우십시오.
     각 '씬'에 포함될 클립의 수는 서사의 흐름에 따라 유동적으로 결정되어야 합니다.
 
     **[CRITICAL: 클립 길이 계산 규칙 (엄격 준수)]**
@@ -283,7 +274,16 @@ async def _generate_storyboard_with_gemini(
 
     3. **backgroundId**: 형식 "#-#[ -#]" (예: 1-1, 1-2, 1-1-1)
 
-    4. **imagePrompt**: 영어로 작성. 규칙: {image_condition}. 가이드: {image_guide or '없음'}
+    4. **이미지 프롬프트 (A/B/C/D × 5 변형)**: 각 클립에 대해 4가지 유형별 5개 변형을 생성합니다. 모든 이미지 프롬프트는 영어로 작성. 규칙: {image_condition}. 가이드: {image_guide or '없음'}
+
+       - **attentionDevice**: attention_device의 핵심 주제를 한 문장으로 설명 (예: "TELEPHONE being smashed on the floor")
+       - **imagePromptA1~A5**: attention_device — 장면의 핵심 소품/오브제에 초점. 카메라 거리와 앵글을 변형하여 5개 프롬프트 생성.
+       - **attentionAction**: attention_action의 핵심 동작을 한 문장으로 설명 (예: "ELISA throwing the phone in anger")
+       - **imagePromptB1~B5**: attention_action — 인물의 신체적 동작에 초점. 다양한 카메라 앵글과 프레이밍으로 5개 프롬프트 생성.
+       - **attentionExpression**: attention_expression의 핵심 표정을 한 문장으로 설명 (예: "Tears flowing from widened eyes")
+       - **imagePromptC1~C5**: attention_expression — 인물의 표정/감정에 극단적 클로즈업 초점. 배경색을 활용하여 5개 프롬프트 생성.
+       - **attentionMood**: attention_mood의 핵심 분위기를 한 문장으로 설명 (예: "Despair under grey morning rain")
+       - **imagePromptD1~D5**: attention_mood — 씬의 전체적인 분위기/톤에 초점. 환경, 조명, 색감을 활용하여 5개 프롬프트 생성.
 
     5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
 
@@ -306,7 +306,7 @@ async def _generate_storyboard_with_gemini(
     12. **soraVideoPrompt**: Sora 비디오 AI용 영어 프롬프트
 
     19. **veoVideoPrompt**: Google Veo 비디오 AI용 영어 프롬프트. 다음 3가지 템플릿 중 하나를 선택하여 생성합니다:
-      - **캐릭터 + 대사가 있는 클립**: `Static shot of [imagePrompt의 시각적 묘사], saying "[dialogueEn 내용]"`
+      - **캐릭터 + 대사가 있는 클립**: `Static shot of [imagePromptA1의 시각적 묘사], saying "[dialogueEn 내용]"`
       - **배경만 있는 클립 (캐릭터 없음)**: `Fixed lo-fi static background wallpaper, slow dolly-in`
       - **캐릭터 + 나레이션이 있는 클립 (대사 없음)**: `Static storybook lofi wallpaper, narration says "[narrationEn 내용]"`
 
@@ -318,7 +318,7 @@ async def _generate_storyboard_with_gemini(
 
     16. **voicePrompts**: 주요 캐릭터의 보이스 프롬프트 (promptKo, promptEn)
 
-    17. **characterIdSummary**: **모든 클립의 imagePrompt에 등장하는 모든 대문자 캐릭터 ID**를 분석하여 생성한 요약 리스트입니다. 각 객체는 'characterId'와 'description' 키를 가져야 합니다.
+    17. **characterIdSummary**: **모든 클립의 이미지 프롬프트(A1~A5, B1~B5, C1~C5, D1~D5)에 등장하는 모든 대문자 캐릭터 ID**를 분석하여 생성한 요약 리스트입니다. 각 객체는 'characterId'와 'description' 키를 가져야 합니다.
       **[characterIdSummary 생성 규칙]**:
       1. **현재 시점의 주인공을 식별하고 가장 먼저 나열하되, "Protagonist. Default"라고 설명합니다.**
       2. **각 캐릭터 그룹(예: LEON_*, KAIDEN_*, ELISA_*)에서 디폴트 버전을 먼저 식별합니다.** 디폴트는 가장 자주 등장하거나 현재 시점의 버전입니다.
@@ -378,7 +378,30 @@ async def _generate_storyboard_with_gemini(
                                 "type": "OBJECT",
                                 "properties": {
                                     "story": {"type": "STRING"},
-                                    "imagePrompt": {"type": "STRING"},
+                                    "attentionDevice": {"type": "STRING"},
+                                    "imagePromptA1": {"type": "STRING"},
+                                    "imagePromptA2": {"type": "STRING"},
+                                    "imagePromptA3": {"type": "STRING"},
+                                    "imagePromptA4": {"type": "STRING"},
+                                    "imagePromptA5": {"type": "STRING"},
+                                    "attentionAction": {"type": "STRING"},
+                                    "imagePromptB1": {"type": "STRING"},
+                                    "imagePromptB2": {"type": "STRING"},
+                                    "imagePromptB3": {"type": "STRING"},
+                                    "imagePromptB4": {"type": "STRING"},
+                                    "imagePromptB5": {"type": "STRING"},
+                                    "attentionExpression": {"type": "STRING"},
+                                    "imagePromptC1": {"type": "STRING"},
+                                    "imagePromptC2": {"type": "STRING"},
+                                    "imagePromptC3": {"type": "STRING"},
+                                    "imagePromptC4": {"type": "STRING"},
+                                    "imagePromptC5": {"type": "STRING"},
+                                    "attentionMood": {"type": "STRING"},
+                                    "imagePromptD1": {"type": "STRING"},
+                                    "imagePromptD2": {"type": "STRING"},
+                                    "imagePromptD3": {"type": "STRING"},
+                                    "imagePromptD4": {"type": "STRING"},
+                                    "imagePromptD5": {"type": "STRING"},
                                     "videoPrompt": {"type": "STRING"},
                                     "soraVideoPrompt": {"type": "STRING"},
                                     "veoVideoPrompt": {"type": "STRING"},
@@ -396,7 +419,16 @@ async def _generate_storyboard_with_gemini(
                                     "backgroundId": {"type": "STRING"},
                                 },
                                 "required": [
-                                    "story", "imagePrompt", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
+                                    "story",
+                                    "attentionDevice",
+                                    "imagePromptA1", "imagePromptA2", "imagePromptA3", "imagePromptA4", "imagePromptA5",
+                                    "attentionAction",
+                                    "imagePromptB1", "imagePromptB2", "imagePromptB3", "imagePromptB4", "imagePromptB5",
+                                    "attentionExpression",
+                                    "imagePromptC1", "imagePromptC2", "imagePromptC3", "imagePromptC4", "imagePromptC5",
+                                    "attentionMood",
+                                    "imagePromptD1", "imagePromptD2", "imagePromptD3", "imagePromptD4", "imagePromptD5",
+                                    "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
                                     "dialogue", "dialogueEn", "narration", "narrationEn",
                                     "sfx", "sfxEn", "bgm", "bgmEn",
                                     "length", "accumulatedTime", "backgroundPrompt", "backgroundId",
@@ -469,16 +501,24 @@ async def _generate_storyboard_with_gemini(
 
     result = json.loads(response_text)
 
-    # Post-process: apply suffix to imagePrompt and append Background ID
+    # Post-process: apply suffix to all image prompt fields and append Background ID
+    image_prompt_fields = [
+        "imagePromptA1", "imagePromptA2", "imagePromptA3", "imagePromptA4", "imagePromptA5",
+        "imagePromptB1", "imagePromptB2", "imagePromptB3", "imagePromptB4", "imagePromptB5",
+        "imagePromptC1", "imagePromptC2", "imagePromptC3", "imagePromptC4", "imagePromptC5",
+        "imagePromptD1", "imagePromptD2", "imagePromptD3", "imagePromptD4", "imagePromptD5",
+    ]
     for scene in result.get("scenes", []):
         for clip in scene.get("clips", []):
-            # Apply suffix to imagePrompt
-            clip["imagePrompt"] = _append_suffix(clip.get("imagePrompt", ""))
-
-            # Append Background ID to imagePrompt
             bg_id = clip.get("backgroundId", "")
+            # Set imagePrompt to A1 for backward compatibility with downstream stages
+            clip["imagePrompt"] = _append_suffix(clip.get("imagePromptA1", ""))
             if bg_id and bg_id.strip():
                 clip["imagePrompt"] = f"{clip['imagePrompt']}\n\nBackground ID: {bg_id}"
+
+            # Apply suffix to all image prompt variations
+            for field in image_prompt_fields:
+                clip[field] = _append_suffix(clip.get(field, ""))
 
     return result, response.usage_metadata
 

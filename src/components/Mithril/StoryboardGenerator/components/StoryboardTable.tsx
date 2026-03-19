@@ -24,26 +24,54 @@ export default function StoryboardTable({
   const { language, dictionary } = useLanguage();
   const { updateClipPrompt, getOriginalClipPrompt } = useMithril();
 
-  const clipHeaders = [
-    phrase(dictionary, "table_clip", language),
-    phrase(dictionary, "table_length", language),
-    phrase(dictionary, "table_accumulated_time", language),
-    phrase(dictionary, "table_background_id", language),
-    phrase(dictionary, "table_story", language),
-    phrase(dictionary, "table_image_prompt", language),
-    phrase(dictionary, "table_image_prompt_end", language),
-    phrase(dictionary, "table_video_prompt", language),
-    phrase(dictionary, "table_sora_video_prompt", language),
-    phrase(dictionary, "table_veo_video_prompt", language),
-    phrase(dictionary, "table_dialogue_ko", language),
-    phrase(dictionary, "table_dialogue_en", language),
-    phrase(dictionary, "table_narration_ko", language),
-    phrase(dictionary, "table_narration_en", language),
-    phrase(dictionary, "table_sfx_ko", language),
-    phrase(dictionary, "table_sfx_en", language),
-    phrase(dictionary, "table_bgm_ko", language),
-    phrase(dictionary, "table_bgm_en", language),
-  ];
+  // Detect if data uses A/B/C/D image prompt format
+  const hasAbcdFormat = data.length > 0 && data[0].clips.length > 0 && !!data[0].clips[0].imagePromptA1;
+
+  const clipHeaders = hasAbcdFormat
+    ? [
+        phrase(dictionary, "table_clip", language),
+        phrase(dictionary, "table_background_id", language),
+        phrase(dictionary, "table_story", language),
+        "attention_device (A)",
+        "A1", "A2", "A3", "A4", "A5",
+        "attention_action (B)",
+        "B1", "B2", "B3", "B4", "B5",
+        "attention_expression (C)",
+        "C1", "C2", "C3", "C4", "C5",
+        "attention_mood (D)",
+        "D1", "D2", "D3", "D4", "D5",
+        phrase(dictionary, "table_video_prompt", language),
+        phrase(dictionary, "table_sora_video_prompt", language),
+        phrase(dictionary, "table_veo_video_prompt", language),
+        phrase(dictionary, "table_dialogue_ko", language),
+        phrase(dictionary, "table_dialogue_en", language),
+        phrase(dictionary, "table_narration_ko", language),
+        phrase(dictionary, "table_narration_en", language),
+        phrase(dictionary, "table_sfx_ko", language),
+        phrase(dictionary, "table_sfx_en", language),
+        phrase(dictionary, "table_bgm_ko", language),
+        phrase(dictionary, "table_bgm_en", language),
+      ]
+    : [
+        phrase(dictionary, "table_clip", language),
+        phrase(dictionary, "table_length", language),
+        phrase(dictionary, "table_accumulated_time", language),
+        phrase(dictionary, "table_background_id", language),
+        phrase(dictionary, "table_story", language),
+        phrase(dictionary, "table_image_prompt", language),
+        phrase(dictionary, "table_image_prompt_end", language),
+        phrase(dictionary, "table_video_prompt", language),
+        phrase(dictionary, "table_sora_video_prompt", language),
+        phrase(dictionary, "table_veo_video_prompt", language),
+        phrase(dictionary, "table_dialogue_ko", language),
+        phrase(dictionary, "table_dialogue_en", language),
+        phrase(dictionary, "table_narration_ko", language),
+        phrase(dictionary, "table_narration_en", language),
+        phrase(dictionary, "table_sfx_ko", language),
+        phrase(dictionary, "table_sfx_en", language),
+        phrase(dictionary, "table_bgm_ko", language),
+        phrase(dictionary, "table_bgm_en", language),
+      ];
 
   if (data.length === 0) {
     return (
@@ -160,6 +188,7 @@ export default function StoryboardTable({
                       clipIndex={clipIndex}
                       isNewBackground={isNewBackground}
                       clipHeadersLength={clipHeaders.length}
+                      hasAbcdFormat={hasAbcdFormat}
                       onUpdatePrompt={(field, value) => updateClipPrompt(sceneIndex, clipIndex, field, value)}
                       getOriginalPrompt={(field) => getOriginalClipPrompt(sceneIndex, clipIndex, field)}
                     />
