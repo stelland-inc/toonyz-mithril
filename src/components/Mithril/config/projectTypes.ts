@@ -8,6 +8,8 @@ export type ProjectType =
   | 'manga-to-video-nsfw'
   | 'webtoon-to-video'
   | 'webtoon-to-video-nsfw'
+  | 'webnovel-trailer'
+  | 'webnovel-trailer-nsfw'
   | 'image-to-video';              // legacy — kept for backward compatibility only
 
 // Which underlying pipeline a project type uses
@@ -122,6 +124,14 @@ const IMAGE_TO_VIDEO_WEBTOON_STAGES: StageDefinition[] = [
   { id: 5, key: 'csv-video-gen',   labelKey: 'mithril_i2v_stage5',  component: 'CsvVideoGenerator' },
 ];
 
+const WEBNOVEL_TRAILER_STAGES: StageDefinition[] = [
+  { id: 1, key: 'image-splitter',  labelKey: 'mithril_i2v_stage1',  component: 'ImageSplitter' },
+  { id: 2, key: 'panel-editor',    labelKey: 'mithril_i2v_stage2',   component: 'PanelEditor' },
+  { id: 3, key: 'image-to-script', labelKey: 'mithril_i2v_stage3',  component: 'ImageToScriptWriter' },
+  { id: 4, key: 'style-converter', labelKey: 'mithril_i2v_stage_style_converter', component: 'KreaStyleConverter' },
+  { id: 5, key: 'csv-video-gen',   labelKey: 'mithril_i2v_stage5',  component: 'CsvVideoGenerator' },
+];
+
 // Project type configurations
 export const PROJECT_TYPE_CONFIGS: Record<ProjectType, ProjectTypeConfig> = {
   'text-to-video': {
@@ -193,6 +203,24 @@ export const PROJECT_TYPE_CONFIGS: Record<ProjectType, ProjectTypeConfig> = {
     descriptionKey: 'project_type_webtoon_to_video_nsfw_desc',
     icon: 'Palette',
     stages: IMAGE_TO_VIDEO_WEBTOON_NSFW_STAGES,
+    pipeline: 'image-to-video',
+    isNsfw: true,
+  },
+  'webnovel-trailer': {
+    type: 'webnovel-trailer',
+    labelKey: 'project_type_webnovel_trailer',
+    descriptionKey: 'project_type_webnovel_trailer_desc',
+    icon: 'BookText',
+    stages: WEBNOVEL_TRAILER_STAGES,
+    pipeline: 'image-to-video',
+    isNsfw: false,
+  },
+  'webnovel-trailer-nsfw': {
+    type: 'webnovel-trailer-nsfw',
+    labelKey: 'project_type_webnovel_trailer_nsfw',
+    descriptionKey: 'project_type_webnovel_trailer_nsfw_desc',
+    icon: 'BookText',
+    stages: WEBNOVEL_TRAILER_STAGES,
     pipeline: 'image-to-video',
     isNsfw: true,
   },
