@@ -331,7 +331,7 @@ export default function StorySplitter() {
           role="alert"
         >
           <strong className="font-bold">{phrase(dictionary, "storysplitter_error", language)} </strong>
-          <span>{error}</span>
+          <span>{typeof error === "string" ? error : JSON.stringify(error)}</span>
         </div>
       )}
 

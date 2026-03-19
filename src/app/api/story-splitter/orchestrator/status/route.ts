@@ -66,8 +66,8 @@ export async function GET(request: NextRequest) {
       // Results
       parts: data.parts,
       partsCount: data.parts_count,
-      // Error info
-      error: data.error,
+      // Error info (backend returns error as object {code, message, retryable, retry_after})
+      error: data.error?.message || (typeof data.error === "string" ? data.error : null),
       createdAt: data.created_at,
       updatedAt: data.updated_at,
       completedAt: data.completed_at,
