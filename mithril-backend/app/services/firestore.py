@@ -16,6 +16,7 @@ from google.oauth2 import service_account
 from app.config import get_settings
 from app.models.job import (
     BgJobSubmitRequest,
+    Character3dSubmitRequest,
     IdConverterBatchJobSubmitRequest,
     IdConverterGlossaryJobSubmitRequest,
     ImageJobSubmitRequest,
@@ -529,6 +530,48 @@ class JobQueueService:
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
 
         logger.info(f"Created ModelsLab style converter job {job_id} for session {request.session_id}, panel {request.panel_id}")
+        return job
+
+    async def create_character_3d_job(
+        self,
+        request: Character3dSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new character 3D generation job in the queue.
+
+        Args:
+            request: Character 3D submission request
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.CHARACTER_3D,
+            project_id=request.session_id,  # use session_id as project_id for tool jobs
+            scene_index=0,
+            clip_index=0,
+            provider_id="meshy",
+            prompt="",                       # not used for 3D jobs
+            aspect_ratio="1:1",
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            session_id=request.session_id,
+            image_url=request.source_image_url,   # reuse image_url for source image
+            pipeline_stage="generation",
+            max_retries=1,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(f"Created character_3d job {job_id} for session {request.session_id}")
         return job
 
     async def create_id_converter_glossary_job(

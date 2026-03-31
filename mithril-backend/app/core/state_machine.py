@@ -12,11 +12,12 @@ logger = logging.getLogger(__name__)
 VALID_TRANSITIONS: dict[JobStatus, Set[JobStatus]] = {
     # === Common/Video job transitions ===
     JobStatus.PENDING: {
-        JobStatus.SUBMITTED,  # Video: Job picked up by worker
-        JobStatus.PREPARING,  # Image: Job picked up, fetching references
-        JobStatus.GENERATING, # ID Converter: Direct to generating (no preparation needed)
-        JobStatus.FAILED,     # Validation failed
-        JobStatus.CANCELLED,  # Cancelled before start
+        JobStatus.SUBMITTED,     # Video: Job picked up by worker
+        JobStatus.PREPARING,     # Image: Job picked up, fetching references
+        JobStatus.GENERATING,    # ID Converter: Direct to generating (no preparation needed)
+        JobStatus.RIGGING,       # Character 3D: Second queue entry for rigging stage
+        JobStatus.FAILED,        # Validation failed
+        JobStatus.CANCELLED,     # Cancelled before start
     },
     JobStatus.SUBMITTED: {
         JobStatus.POLLING,    # Video: Provider accepted job
@@ -24,10 +25,11 @@ VALID_TRANSITIONS: dict[JobStatus, Set[JobStatus]] = {
         JobStatus.CANCELLED,  # Cancelled after submit
     },
     JobStatus.POLLING: {
-        JobStatus.POLLING,    # Still polling (self-transition)
-        JobStatus.UPLOADING,  # Video: Provider completed, downloading video
-        JobStatus.FAILED,     # Provider failed or timeout
-        JobStatus.CANCELLED,  # Cancelled during polling
+        JobStatus.POLLING,       # Still polling (self-transition)
+        JobStatus.UPLOADING,     # Video: Provider completed, downloading video
+        JobStatus.QUALITY_GATE,  # Character 3D: Generation succeeded, awaiting user approval
+        JobStatus.FAILED,        # Provider failed or timeout
+        JobStatus.CANCELLED,     # Cancelled during polling
     },
     # === Image job transitions ===
     JobStatus.PREPARING: {
@@ -37,9 +39,21 @@ VALID_TRANSITIONS: dict[JobStatus, Set[JobStatus]] = {
     },
     JobStatus.GENERATING: {
         JobStatus.UPLOADING,  # Image: Generation complete, uploading
+        JobStatus.POLLING,    # Character 3D: Submitted to Meshy, start polling
         JobStatus.COMPLETED,  # ID Converter: Direct to completed (no upload needed)
         JobStatus.FAILED,     # Generation failed
         JobStatus.CANCELLED,  # Cancelled during generation
+    },
+    # === Character 3D transitions ===
+    JobStatus.QUALITY_GATE: {
+        JobStatus.PENDING,    # User approved — re-enter queue for rigging
+        JobStatus.FAILED,     # Error during quality gate processing
+        JobStatus.CANCELLED,  # User cancelled
+    },
+    JobStatus.RIGGING: {
+        JobStatus.POLLING,    # Rigging submitted to Meshy, start polling
+        JobStatus.FAILED,     # Rigging submission failed
+        JobStatus.CANCELLED,  # Cancelled during rigging
     },
     # === Common transitions ===
     JobStatus.UPLOADING: {
@@ -125,6 +139,7 @@ def is_active_state(status: JobStatus) -> bool:
         JobStatus.PREPARING,
         JobStatus.GENERATING,
         JobStatus.UPLOADING,
+        JobStatus.RIGGING,
     )
 
 

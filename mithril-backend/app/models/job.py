@@ -26,6 +26,7 @@ class JobType(str, Enum):
     STYLE_CONVERTER = "style_converter"
     KREA_STYLE_CONVERTER = "krea_style_converter"
     MODELSLAB_STYLE_CONVERTER = "modelslab_style_converter"
+    CHARACTER_3D = "character_3d"
 
 
 class JobStatus(str, Enum):
@@ -40,6 +41,8 @@ class JobStatus(str, Enum):
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
+    QUALITY_GATE = "quality_gate"  # Character 3D: paused between generation and rigging stages
+    RIGGING = "rigging"  # Character 3D: rigging stage in progress
 
 
 class ErrorCode(str, Enum):
@@ -254,6 +257,17 @@ class JobDocument(BaseModel):
     user_id: str
     batch_id: str | None = None
     worker_id: str | None = None
+
+    # Character 3D-specific fields (for type=CHARACTER_3D)
+    pipeline_stage: str | None = None              # "generation" | "rigging"
+    meshy_generation_task_id: str | None = None
+    mesh_glb_url: str | None = None                # Meshy-hosted GLB (pre-approval)
+    quality_gate_approved: bool | None = None
+    quality_gate_at: datetime | None = None
+    meshy_rigging_task_id: str | None = None
+    rigged_glb_url: str | None = None              # Meshy-hosted rigged GLB
+    final_glb_url: str | None = None               # CloudFront URL of uploaded rigged GLB
+    animation_ids: list[str] = []
 
 
 class BatchSubmitRequest(BaseModel):
@@ -966,6 +980,43 @@ class StoryboardEditorJobStatusResponse(BaseModel):
     progress: float = 0.0
     image_url: str | None = None
     s3_file_name: str | None = None
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+# ============================================================================
+# Character 3D Job Models
+# ============================================================================
+
+
+class Character3dSubmitRequest(BaseModel):
+    """Submit a character 3D generation job."""
+
+    source_image_url: str          # CloudFront/S3 URL of uploaded PNG
+    session_id: str                # Used as project_id
+
+
+class Character3dRigRequest(BaseModel):
+    """Approve quality gate and start rigging."""
+
+    job_id: str
+    session_id: str
+
+
+class Character3dStatusResponse(BaseModel):
+    """Response model for character 3D job status queries."""
+
+    job_id: str
+    status: JobStatus
+    pipeline_stage: str = "generation"   # "generation" | "rigging"
+    progress: float = 0.0
+    mesh_glb_url: str | None = None
+    rigged_glb_url: str | None = None
+    final_glb_url: str | None = None
+    s3_file_name: str | None = None
+    animation_ids: list[str] = []
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime

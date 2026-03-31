@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     worldlabs_api_key: str = ""  # WorldLabs API key (3D world generation)
     pixai_api_key: str = ""      # PixAI API key (style converter)
     krea_api_key: str = ""       # Krea AI API key (krea style converter)
+    meshy_api_key: str = ""      # Meshy API key (character 3D generation + rigging)
 
     # Application
     debug: bool = False

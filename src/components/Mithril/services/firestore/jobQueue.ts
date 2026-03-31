@@ -161,6 +161,27 @@ export type JobStatusCallback = (job: JobQueueDocument) => void;
 export type JobsStatusCallback = (jobs: JobQueueDocument[]) => void;
 
 /**
+ * Subscribe to a character 3D job by document ID.
+ * Single-job subscription — the right pattern for tool jobs where each session
+ * generates one job at a time.
+ *
+ * @param jobId - The job ID to subscribe to
+ * @param callback - Called whenever the job document changes
+ * @returns Unsubscribe function
+ */
+export function subscribeToCharacter3dJob(
+  jobId: string,
+  callback: JobStatusCallback
+): Unsubscribe {
+  const jobRef = doc(db, 'job_queue', jobId);
+  return onSnapshot(jobRef, (snapshot) => {
+    if (snapshot.exists()) {
+      callback(snapshot.data() as JobQueueDocument);
+    }
+  });
+}
+
+/**
  * Subscribe to a single job's status updates
  *
  * @param jobId - The job ID to subscribe to

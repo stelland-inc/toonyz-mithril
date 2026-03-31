@@ -1088,4 +1088,63 @@ async def process_dlq_job(dlq_id: str) -> dict:
     # 3. Process the job
     # 4. Update DLQ entry status
 
+
+# ============================================================================
+# Character 3D Tasks
+# ============================================================================
+
+
+@broker.task
+async def process_character_3d_job(job_id: str) -> dict:
+    """
+    Character 3D generation task (image → 3D mesh).
+
+    Pipeline: PENDING → PREPARING → GENERATING → POLLING → QUALITY_GATE
+
+    Args:
+        job_id: The job ID in Firestore job_queue collection
+
+    Returns:
+        dict with status and result information
+    """
+    from app.workers.handlers.character_3d_handler import process_character_3d_generation
+
+    worker_id = get_worker_id()
+    logger.info(f"[{worker_id}] Processing character_3d generation job: {job_id}")
+
+    try:
+        result = await process_character_3d_generation(job_id, worker_id)
+        logger.info(f"[{worker_id}] character_3d job {job_id} finished: {result.get('status')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[{worker_id}] Unhandled error in character_3d job {job_id}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+@broker.task
+async def process_character_3d_rigging_job(job_id: str) -> dict:
+    """
+    Character 3D rigging task (mesh → rigged + animated GLB).
+
+    Pipeline: PENDING → RIGGING → POLLING → UPLOADING → COMPLETED
+
+    Args:
+        job_id: The job ID in Firestore job_queue collection (same ID as generation job)
+
+    Returns:
+        dict with status and result information
+    """
+    from app.workers.handlers.character_3d_handler import process_character_3d_rigging
+
+    worker_id = get_worker_id()
+    logger.info(f"[{worker_id}] Processing character_3d rigging job: {job_id}")
+
+    try:
+        result = await process_character_3d_rigging(job_id, worker_id)
+        logger.info(f"[{worker_id}] character_3d rigging {job_id} finished: {result.get('status')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[{worker_id}] Unhandled error in character_3d rigging {job_id}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
     return {"dlq_id": dlq_id, "status": "not_implemented"}
