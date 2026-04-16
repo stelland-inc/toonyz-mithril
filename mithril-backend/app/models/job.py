@@ -26,6 +26,7 @@ class JobType(str, Enum):
     STYLE_CONVERTER = "style_converter"
     KREA_STYLE_CONVERTER = "krea_style_converter"
     MODELSLAB_STYLE_CONVERTER = "modelslab_style_converter"
+    VIDEO_INPAINT = "video_inpaint"
 
 
 class JobStatus(str, Enum):
@@ -202,6 +203,11 @@ class JobDocument(BaseModel):
     original_context: str | None = None  # For remix: original prompt context
     remix_prompt: str | None = None  # For remix: modification instructions
     asset_image_urls: list[str] = []  # S3 URLs for color reference assets
+
+    # Video Inpaint-specific fields (for type=VIDEO_INPAINT)
+    video_gcs_uri: str | None = None   # gs:// URI of source video
+    mask_gcs_uri: str | None = None    # gs:// URI of binary mask PNG
+    negative_prompt: str | None = None
 
     # Storyboard-specific fields (for type=STORYBOARD)
     source_text: str | None = None  # Source text for storyboard generation
@@ -972,3 +978,49 @@ class StoryboardEditorJobStatusResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None = None
+
+
+# ============================================================================
+# Video Inpaint Job Models
+# ============================================================================
+
+
+class VideoInpaintSubmitRequest(BaseModel):
+    """Request model for submitting a video inpainting (object insertion) job."""
+
+    project_id: str
+    video_gcs_uri: str        # gs://bucket/path/to/video.mp4
+    mask_gcs_uri: str         # gs://bucket/path/to/mask.png  (white = insert area)
+    prompt: str               # Text description of object to insert
+    aspect_ratio: Literal["16:9", "9:16"] = "16:9"
+    negative_prompt: str | None = None
+
+
+class VideoInpaintJobStatusResponse(BaseModel):
+    """Response model for video inpaint job status queries."""
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    video_url: str | None = None
+    s3_file_name: str | None = None
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class VideoInpaintSignedUrlRequest(BaseModel):
+    """Request model for generating a GCS signed upload URL."""
+
+    project_id: str
+    file_name: str        # e.g. "video.mp4" or "mask.png"
+    content_type: str     # e.g. "video/mp4" or "image/png"
+    file_type: Literal["video", "mask"]
+
+
+class VideoInpaintSignedUrlResponse(BaseModel):
+    """Response model with a signed GCS upload URL."""
+
+    signed_url: str
+    gcs_uri: str

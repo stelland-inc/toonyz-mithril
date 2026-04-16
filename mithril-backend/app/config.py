@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     pixai_api_key: str = ""      # PixAI API key (style converter)
     krea_api_key: str = ""       # Krea AI API key (krea style converter)
 
+    # Vertex AI (video inpainting)
+    vertex_ai_project_id: str = ""
+    vertex_ai_location: str = "us-central1"
+    gcs_input_bucket: str = ""   # For video + mask uploads
+    gcs_output_bucket: str = ""  # For Vertex AI output
+    vertex_service_account_json: str = ""  # JSON string (service account credentials)
+
     # Application
     debug: bool = False
     log_level: str = "INFO"

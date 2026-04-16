@@ -1527,7 +1527,7 @@ export default function BgSheetGenerator() {
 
     try {
       const prompt = `${backgroundBasePrompt}. Description: ${bg.description}. Style: ${styleKeyword}. EMPTY SCENE, NO CHARACTERS, NO PEOPLE.`;
-
+      console.log("Generating master reference with prompt:", prompt);
       const response = await fetch("/api/generate_bg_sheet/generate-image", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

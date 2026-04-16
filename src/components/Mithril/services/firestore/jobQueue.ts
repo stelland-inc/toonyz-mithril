@@ -12,7 +12,7 @@ import { db } from '@/lib/firestore';
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
  */
-export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter';
+export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint';
 
 /**
  * Job status from the orchestrator
@@ -148,6 +148,10 @@ export interface JobQueueDocument {
   original_context?: string;
   remix_prompt?: string;
   asset_image_urls?: string[];
+  // Video Inpaint-specific fields
+  video_gcs_uri?: string;
+  mask_gcs_uri?: string;
+  negative_prompt?: string;
 }
 
 /**
@@ -2075,6 +2079,55 @@ export function mapStyleConverterJobToUpdate(job: JobQueueDocument): StyleConver
     error: job.error_message,
     progress: job.progress,
   };
+}
+
+// ============================================================================
+// Video Inpaint Jobs
+// ============================================================================
+
+/**
+ * Subscribe to all video inpaint jobs for a project (real-time)
+ */
+export function subscribeToProjectVideoInpaintJobs(
+  projectId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'video_inpaint')
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    const jobs = snapshot.docs.map((docSnapshot) => ({
+      ...docSnapshot.data(),
+      id: docSnapshot.id,
+    } as JobQueueDocument));
+    callback(jobs);
+  });
+}
+
+/**
+ * Get active (non-terminal) video inpaint jobs for a project (one-time fetch)
+ */
+export async function getActiveProjectVideoInpaintJobs(
+  projectId: string
+): Promise<JobQueueDocument[]> {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'video_inpaint')
+  );
+
+  const snapshot = await getDocs(jobsQuery);
+  const terminalStatuses: JobStatus[] = ['completed', 'failed', 'cancelled'];
+
+  return snapshot.docs
+    .map((docSnapshot) => ({
+      ...docSnapshot.data(),
+      id: docSnapshot.id,
+    } as JobQueueDocument))
+    .filter((job) => !terminalStatuses.includes(job.status));
 }
 
 /**
