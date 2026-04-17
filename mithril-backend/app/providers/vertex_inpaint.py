@@ -13,6 +13,7 @@ from app.services.firestore import _parse_service_account
 logger = logging.getLogger(__name__)
 
 VERTEX_MODEL = "veo-2.0-generate-001"
+# VERTEX_MODEL = "veo-3.1-generate-001"
 VERTEX_SCOPES = ["https://www.googleapis.com/auth/cloud-platform"]
 
 # Limit concurrent Vertex AI calls to avoid quota errors

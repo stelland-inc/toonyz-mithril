@@ -19,85 +19,112 @@ interface MaskCanvasProps {
 }
 
 /**
- * MaskCanvas — renders the first frame of a video on a canvas and lets the
- * user paint a white brush mask over the area where the object should be inserted.
+ * MaskCanvas — renders a seekable video frame on a canvas and lets the user
+ * paint a white brush mask over the area where the object should be inserted.
  *
  * White pixels = insert area (passed to Vertex AI as "insert" mask mode)
  * Black pixels = keep original
  *
+ * The time scrubber lets users pick any frame; the mask is preserved across seeks.
  * exportMask() returns a binary PNG Blob at the video's native resolution.
  */
 const MaskCanvas = forwardRef<MaskCanvasHandle, MaskCanvasProps>(
   function MaskCanvas({ videoFile, width = 640, height = 360 }, ref) {
     const frameCanvasRef = useRef<HTMLCanvasElement>(null);
     const maskCanvasRef = useRef<HTMLCanvasElement>(null);
+    const videoRef = useRef<HTMLVideoElement | null>(null);
+    const objectUrlRef = useRef<string | null>(null);
+
     const [brushSize, setBrushSize] = useState(30);
     const [isDrawing, setIsDrawing] = useState(false);
     const [nativeWidth, setNativeWidth] = useState(width);
     const [nativeHeight, setNativeHeight] = useState(height);
+    const [duration, setDuration] = useState(0);
+    const [currentTime, setCurrentTime] = useState(0);
+    const [isSeeking, setIsSeeking] = useState(false);
 
-    // Extract first frame from video
+    // ── Load video and extract first frame ────────────────────────────────
     useEffect(() => {
       const url = URL.createObjectURL(videoFile);
+      objectUrlRef.current = url;
+
       const video = document.createElement("video");
       video.src = url;
       video.crossOrigin = "anonymous";
       video.muted = true;
+      video.preload = "metadata";
+      videoRef.current = video;
 
-      const onLoaded = () => {
-        video.currentTime = 0.001;
-      };
+      const drawFrame = () => {
+        const frameCanvas = frameCanvasRef.current;
+        const maskCanvas = maskCanvasRef.current;
+        if (!frameCanvas || !maskCanvas) return;
 
-      const onSeeked = () => {
         const nW = video.videoWidth || width;
         const nH = video.videoHeight || height;
         setNativeWidth(nW);
         setNativeHeight(nH);
 
-        const frameCanvas = frameCanvasRef.current;
-        const maskCanvas = maskCanvasRef.current;
-        if (!frameCanvas || !maskCanvas) return;
-
-        // Scale display size keeping aspect ratio within container
         const scale = Math.min(width / nW, height / nH);
         const dispW = Math.round(nW * scale);
         const dispH = Math.round(nH * scale);
 
-        frameCanvas.width = dispW;
-        frameCanvas.height = dispH;
-        maskCanvas.width = dispW;
-        maskCanvas.height = dispH;
+        // Only resize canvases on first load (would wipe the mask otherwise)
+        if (frameCanvas.width !== dispW || frameCanvas.height !== dispH) {
+          frameCanvas.width = dispW;
+          frameCanvas.height = dispH;
+          maskCanvas.width = dispW;
+          maskCanvas.height = dispH;
+
+          const mCtx = maskCanvas.getContext("2d")!;
+          mCtx.fillStyle = "black";
+          mCtx.fillRect(0, 0, dispW, dispH);
+        }
 
         const ctx = frameCanvas.getContext("2d")!;
         ctx.drawImage(video, 0, 0, dispW, dispH);
-
-        // Clear mask canvas to solid black
-        const mCtx = maskCanvas.getContext("2d")!;
-        mCtx.fillStyle = "black";
-        mCtx.fillRect(0, 0, dispW, dispH);
-
-        URL.revokeObjectURL(url);
-        video.remove();
       };
 
-      video.addEventListener("loadeddata", onLoaded);
+      const onLoadedMetadata = () => {
+        setDuration(video.duration);
+        video.currentTime = 0.001;
+      };
+
+      const onSeeked = () => {
+        drawFrame();
+        setCurrentTime(video.currentTime);
+        setIsSeeking(false);
+      };
+
+      video.addEventListener("loadedmetadata", onLoadedMetadata);
       video.addEventListener("seeked", onSeeked);
       video.load();
 
       return () => {
-        video.removeEventListener("loadeddata", onLoaded);
+        video.removeEventListener("loadedmetadata", onLoadedMetadata);
         video.removeEventListener("seeked", onSeeked);
+        video.src = "";
+        videoRef.current = null;
         URL.revokeObjectURL(url);
+        objectUrlRef.current = null;
       };
     }, [videoFile, width, height]);
 
+    // ── Seek to a specific time and redraw the frame ───────────────────────
+    const seekTo = (time: number) => {
+      const video = videoRef.current;
+      if (!video) return;
+      setIsSeeking(true);
+      video.currentTime = time;
+    };
+
+    // ── Imperative handle ─────────────────────────────────────────────────
     useImperativeHandle(ref, () => ({
       exportMask(): Promise<Blob> {
         return new Promise((resolve, reject) => {
           const maskCanvas = maskCanvasRef.current;
           if (!maskCanvas) return reject(new Error("Mask canvas not ready"));
 
-          // Scale mask up to native video resolution
           const exportCanvas = document.createElement("canvas");
           exportCanvas.width = nativeWidth;
           exportCanvas.height = nativeHeight;
@@ -115,6 +142,7 @@ const MaskCanvas = forwardRef<MaskCanvasHandle, MaskCanvasProps>(
       },
     }));
 
+    // ── Drawing helpers ───────────────────────────────────────────────────
     function getPos(e: React.MouseEvent<HTMLCanvasElement>) {
       const rect = maskCanvasRef.current!.getBoundingClientRect();
       return {
@@ -141,6 +169,13 @@ const MaskCanvas = forwardRef<MaskCanvasHandle, MaskCanvasProps>(
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
 
+    const formatTime = (s: number) => {
+      const m = Math.floor(s / 60);
+      const sec = Math.floor(s % 60);
+      return `${m}:${sec.toString().padStart(2, "0")}`;
+    };
+
+    // ── Render ────────────────────────────────────────────────────────────
     return (
       <div className="flex flex-col gap-3">
         {/* Canvas stack */}
@@ -154,7 +189,35 @@ const MaskCanvas = forwardRef<MaskCanvasHandle, MaskCanvasProps>(
             onMouseUp={() => setIsDrawing(false)}
             onMouseLeave={() => setIsDrawing(false)}
           />
+          {isSeeking && (
+            <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+              <span className="text-xs text-white/60">Loading frame…</span>
+            </div>
+          )}
         </div>
+
+        {/* Time scrubber */}
+        {duration > 0 && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-white/40 w-10 text-right tabular-nums">
+              {formatTime(currentTime)}
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={duration}
+              step={0.05}
+              value={currentTime}
+              onChange={(e) => setCurrentTime(Number(e.target.value))}
+              onMouseUp={(e) => seekTo(Number((e.target as HTMLInputElement).value))}
+              onTouchEnd={(e) => seekTo(Number((e.target as HTMLInputElement).value))}
+              className="flex-1 accent-white"
+            />
+            <span className="text-xs text-white/40 w-10 tabular-nums">
+              {formatTime(duration)}
+            </span>
+          </div>
+        )}
 
         {/* Controls */}
         <div className="flex items-center gap-4 text-sm">
@@ -181,7 +244,7 @@ const MaskCanvas = forwardRef<MaskCanvasHandle, MaskCanvasProps>(
         </div>
 
         <p className="text-xs text-white/40">
-          Paint white over the area where the object should be inserted. Black areas keep the original.
+          Scrub to the frame you want, then paint white over the area where the object should be inserted. Black areas keep the original.
         </p>
       </div>
     );
