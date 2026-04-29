@@ -108,6 +108,7 @@ export default function ImageGeneratorOrchestrator() {
     propDesignerGenerator,
     getScenesForPart,
     getGeneratedPartIndices,
+    renameProp,
   } = useMithril();
   const { language, dictionary } = useLanguage();
   const { toast } = useToast();
@@ -143,7 +144,6 @@ export default function ImageGeneratorOrchestrator() {
 
   // Local uploaded assets state
   const [localAssets, setLocalAssets] = useState<LocalAssetRef[]>([]);
-  const [charNameOverrides, setCharNameOverrides] = useState<Record<string, string>>({});
 
   // Inline asset name editing state
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
@@ -467,9 +467,6 @@ export default function ImageGeneratorOrchestrator() {
               isRemoved: !!asset.isRemoved,
             }));
             setLocalAssets(assetMetadata);
-          }
-          if (savedMeta.charNameOverrides) {
-            setCharNameOverrides(savedMeta.charNameOverrides as Record<string, string>);
           }
         }
 
@@ -1598,23 +1595,14 @@ export default function ImageGeneratorOrchestrator() {
     [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio]
   );
 
-  // Override the display name for a prop-designer character asset
+  // Rename a prop-designer character/object asset — writes to canonical prop document
   const handleRenameCharAsset = useCallback(
     async (assetId: string, newName: string) => {
       const trimmed = newName.trim();
-      if (!trimmed || !currentProjectId) return;
-      const updated = { ...charNameOverrides, [assetId]: trimmed };
-      setCharNameOverrides(updated);
-      await saveImageGenMeta(
-        currentProjectId,
-        settings.stylePrompt,
-        settings.aspectRatio,
-        undefined,
-        undefined,
-        updated
-      );
+      if (!trimmed) return;
+      await renameProp(assetId, trimmed);
     },
-    [charNameOverrides, currentProjectId, settings.stylePrompt, settings.aspectRatio]
+    [renameProp]
   );
 
   // Check if an asset has been replaced
@@ -1997,9 +1985,9 @@ export default function ImageGeneratorOrchestrator() {
                         <span
                           className="text-[8px] text-yellow-200 font-bold truncate block cursor-text"
                           title="Double-click to rename"
-                          onDoubleClick={() => { setEditingAssetId(char.id); setEditingAssetName(charNameOverrides[char.id] ?? char.name); }}
+                          onDoubleClick={() => { setEditingAssetId(char.id); setEditingAssetName(char.name); }}
                         >
-                          {charNameOverrides[char.id] ?? char.name}
+                          {char.name}
                         </span>
                       )}
                     </div>
