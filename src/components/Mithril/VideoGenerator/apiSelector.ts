@@ -29,10 +29,10 @@ const TRANSFORM_PATTERNS = [/\btransform/i, /\bmorph/i, /power.?up/i, /변신/i,
 export type SeedanceAlertType = 'ACTION' | 'DANCE' | 'TRANSFORMATION';
 
 export function detectApiForPrompt(prompt: string): string {
-  if (!prompt.trim()) return 'wan22_i2v';
-  if (NSFW_PATTERNS.some((p) => p.test(prompt))) return 'wan22_i2v';
+  if (!prompt.trim()) return 'seedance';
+  if (NSFW_PATTERNS.some((p) => p.test(prompt))) return 'seedance';
   if (CAMERA_3D_PATTERNS.some((p) => p.test(prompt))) return 'veo3';
-  return 'wan22_i2v';
+  return 'seedance';
 }
 
 const BGM_STRIP_PROVIDERS = new Set(['veo3', 'grok_i2v', 'grok_imagine_i2v', 'seedance']);
