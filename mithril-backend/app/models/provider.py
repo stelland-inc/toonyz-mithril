@@ -50,3 +50,4 @@ class VideoStatusResult(BaseModel):
     video_url: str | None = None
     s3_file_name: str | None = None
     error: str | None = None
+    total_tokens: int | None = None  # Populated by token-priced providers (e.g. Seedance)

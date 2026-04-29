@@ -706,7 +706,7 @@ export default function WebnovelTrailer() {
 
   // ── Video generation state ───────────────────────────────
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
-  const [selectedProvider, setSelectedProvider] = useState('wan22_i2v');
+  const [selectedProvider, setSelectedProvider] = useState(getDefaultProviderId());
   const [isGeneratingAll, setIsGeneratingAll] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isRefining, setIsRefining] = useState(false);
@@ -1414,7 +1414,7 @@ export default function WebnovelTrailer() {
           projectId:   currentProjectId,
           sceneIndex:  0,
           clipIndex:   frame.rowIndex,
-          providerId:  effectiveProvider as 'sora' | 'veo3' | 'grok_i2v' | 'grok_imagine_i2v' | 'wan_i2v' | 'wan22_i2v',
+          providerId:  effectiveProvider as 'sora' | 'veo3' | 'seedance' | 'grok_i2v' | 'grok_imagine_i2v' | 'wan_i2v' | 'wan22_i2v',
           prompt,
           imageUrl:    resolvedStartImageUrl,
           duration,

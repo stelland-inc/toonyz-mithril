@@ -65,6 +65,7 @@ export function normalizeVideoApiValue(raw: string): string | undefined {
   if (!s) return undefined;
   if (s === 'sora')                                   return 'sora';
   if (s === 'veo3' || s === 'veo')                    return 'veo3';
+  if (s === 'seedance')                               return 'seedance';
   if (s === 'wan22i2v' || s === 'wan22')              return 'wan22_i2v';
   if (s === 'wani2v' || s === 'wan' || s === 'wan1')  return 'wan_i2v';
   if (s === 'grokimaginei2v' || s === 'grokimagine')  return 'grok_imagine_i2v';

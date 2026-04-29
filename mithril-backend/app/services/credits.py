@@ -72,6 +72,9 @@ TOKEN_PRICING: dict[str, tuple[float, float]] = {
     "gemini-3-pro-preview": (2.00, 12.00),
 }
 
+# Seedance token-based pricing: USD per 1M tokens
+SEEDANCE_PRICE_PER_MILLION_TOKENS = 5.6
+
 # Video pricing: provider_id -> USD per second of generated video
 VIDEO_COST_PER_SECOND: dict[str, float] = {
     "sora": 0.10,
@@ -103,6 +106,11 @@ def get_video_cost(provider_id: str, duration_seconds: int) -> float:
     """Calculate cost for a video generation job based on duration."""
     rate = VIDEO_COST_PER_SECOND.get(provider_id, DEFAULT_COST_USD)
     return rate * duration_seconds
+
+
+def get_seedance_token_cost(total_tokens: int) -> float:
+    """Calculate Seedance cost from actual token usage returned by the API."""
+    return total_tokens * SEEDANCE_PRICE_PER_MILLION_TOKENS / 1_000_000
 
 
 class CreditsService:
