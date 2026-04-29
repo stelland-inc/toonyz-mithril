@@ -79,6 +79,7 @@ export interface CharacterAssetRef {
 export interface BackgroundAssetRef {
   id: string;
   name: string;
+  partIndex?: number;
   angles: {
     angle: string;
     imageRef: string;
