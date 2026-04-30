@@ -820,15 +820,16 @@ export default function WebnovelTrailerStoryboardGenerator() {
           const imagePromptB = getVal(idx.imgB1);
           const imagePromptC = getVal(idx.imgC1);
           const imagePromptD = getVal(idx.imgD1);
+          const mainBackgroundId = getVal(idx.bgId);
 
           const clip: Continuity = {
             length: getVal(idx.length),
             accumulatedTime: getVal(idx.accTime),
-            backgroundId: getVal(idx.bgId),
-            backgroundIdA: getVal(idx.bgIdA) || extractBackgroundId(imagePromptA) || undefined,
-            backgroundIdB: getVal(idx.bgIdB) || extractBackgroundId(imagePromptB) || undefined,
-            backgroundIdC: getVal(idx.bgIdC) || extractBackgroundId(imagePromptC) || undefined,
-            backgroundIdD: getVal(idx.bgIdD) || extractBackgroundId(imagePromptD) || undefined,
+            backgroundId: mainBackgroundId,
+            backgroundIdA: getVal(idx.bgIdA) || extractBackgroundId(imagePromptA) || mainBackgroundId || undefined,
+            backgroundIdB: getVal(idx.bgIdB) || extractBackgroundId(imagePromptB) || mainBackgroundId || undefined,
+            backgroundIdC: getVal(idx.bgIdC) || extractBackgroundId(imagePromptC) || mainBackgroundId || undefined,
+            backgroundIdD: getVal(idx.bgIdD) || extractBackgroundId(imagePromptD) || mainBackgroundId || undefined,
             backgroundPrompt: getVal(idx.bgPrompt),
             story: getVal(idx.story),
             imagePrompt: hasAbcdFormat ? imagePromptA : getVal(idx.imgStart),
