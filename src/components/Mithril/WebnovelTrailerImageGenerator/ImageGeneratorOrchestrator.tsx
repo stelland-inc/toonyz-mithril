@@ -108,6 +108,7 @@ export default function ImageGeneratorOrchestrator() {
     propDesignerGenerator,
     getScenesForPart,
     getGeneratedPartIndices,
+    renameProp,
   } = useMithril();
   const { language, dictionary } = useLanguage();
   const { toast } = useToast();
@@ -143,7 +144,6 @@ export default function ImageGeneratorOrchestrator() {
 
   // Local uploaded assets state
   const [localAssets, setLocalAssets] = useState<LocalAssetRef[]>([]);
-  const [charNameOverrides, setCharNameOverrides] = useState<Record<string, string>>({});
 
   // Inline asset name editing state
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
@@ -321,20 +321,18 @@ export default function ImageGeneratorOrchestrator() {
     // Load characters AND objects from PropDesigner (Stage 5)
     const propResult = propDesignerGenerator.result;
     if (propResult?.props) {
-      const characterAndObjectProps = propResult.props.filter(p => p.category === 'character' || p.category === 'object');
-      setCharacterAssets(
-        characterAndObjectProps.map((prop) => {
-          let imageUrl = prop.designSheetImageRef || prop.referenceImageRef || "";
-          if (!imageUrl && prop.referenceImageRefs && prop.referenceImageRefs.length > 0) {
-            imageUrl = prop.referenceImageRefs[0];
-          }
-          return {
-            id: prop.id,
-            name: prop.name,
-            imageUrl,
-          };
-        })
+      const characterAndObjectProps = propResult.props.filter(
+        p => (p.category === 'character' || p.category === 'object') && !!p.designSheetImageRef
       );
+      setCharacterAssets(
+        characterAndObjectProps.map((prop) => ({
+          id: prop.id,
+          name: prop.name,
+          imageUrl: prop.designSheetImageRef,
+        }))
+      );
+    } else {
+      setCharacterAssets([]);
     }
 
     // Load backgrounds from Stage 6
@@ -344,12 +342,15 @@ export default function ImageGeneratorOrchestrator() {
         bgResult.backgrounds.map((bg) => ({
           id: bg.id,
           name: bg.name,
+          partIndex: bg.partIndex,
           angles: bg.images.map((img) => ({
             angle: img.angle,
             imageRef: img.imageId || "",
           })),
         }))
       );
+    } else {
+      setBackgroundAssets([]);
     }
   }, [propDesignerGenerator.result, getStageResult]);
 
@@ -466,9 +467,6 @@ export default function ImageGeneratorOrchestrator() {
               isRemoved: !!asset.isRemoved,
             }));
             setLocalAssets(assetMetadata);
-          }
-          if (savedMeta.charNameOverrides) {
-            setCharNameOverrides(savedMeta.charNameOverrides as Record<string, string>);
           }
         }
 
@@ -626,6 +624,14 @@ export default function ImageGeneratorOrchestrator() {
   const filteredFrames = useMemo(() => {
     return frames.filter((f) => (f.partIndex ?? 0) === selectedPartIndex);
   }, [frames, selectedPartIndex]);
+
+  const filteredBackgroundAssets = useMemo(
+    () =>
+      framePartIndices.length > 1
+        ? backgroundAssets.filter((bg) => (bg.partIndex ?? 0) === selectedPartIndex)
+        : backgroundAssets,
+    [backgroundAssets, framePartIndices.length, selectedPartIndex]
+  );
 
   // Group frames by shotGroup for display
   const groupedFrames = useMemo(() => {
@@ -1439,8 +1445,14 @@ export default function ImageGeneratorOrchestrator() {
           try {
             const allAssets = [...localAssets, ...newAssets];
             const assetsForFirestore = allAssets
-              .filter((a) => a.imageUrl)
-              .map((a) => ({ id: a.id, name: a.name, imageUrl: a.imageUrl!, category: a.category }));
+              .map((a) => ({
+                id: a.id,
+                name: a.name,
+                imageUrl: a.imageUrl || "",
+                category: a.category,
+                isRemoved: !!a.isRemoved,
+              }))
+              .filter((a) => a.isRemoved || !!a.imageUrl);
             await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore);
           } catch (err) {
             console.warn("[ImageGen] Failed to persist asset metadata:", err);
@@ -1464,13 +1476,15 @@ export default function ImageGeneratorOrchestrator() {
     const asset = localAssets.find((a) => a.id === assetId);
     if (!asset) return;
 
-    if (currentProjectId) {
+    if (currentProjectId && !asset.isRemoved) {
       try {
         await deleteImageGenReplacementAsset(currentProjectId, assetId, asset.category);
       } catch (err) {
         console.warn(`Failed to delete replacement asset from S3:`, err);
       }
+    }
 
+    if (currentProjectId) {
       try {
         const remainingAssets = localAssets
           .filter((a) => a.id !== assetId)
@@ -1479,8 +1493,9 @@ export default function ImageGeneratorOrchestrator() {
             name: a.name,
             imageUrl: a.imageUrl || "",
             category: a.category,
+            isRemoved: !!a.isRemoved,
           }))
-          .filter((a) => a.imageUrl);
+          .filter((a) => a.isRemoved || !!a.imageUrl);
 
         await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, remainingAssets);
       } catch (err) {
@@ -1505,6 +1520,7 @@ export default function ImageGeneratorOrchestrator() {
           base64,
           mimeType: file.type || "image/png",
           category,
+          isRemoved: false,
         };
 
         // Upload to S3 immediately if project exists (orchestrator needs URLs)
@@ -1526,8 +1542,14 @@ export default function ImageGeneratorOrchestrator() {
           // Persist to Firestore
           if (currentProjectId) {
             const assetsForFirestore = updated
-              .filter((a) => a.imageUrl)
-              .map((a) => ({ id: a.id, name: a.name, imageUrl: a.imageUrl!, category: a.category }));
+              .map((a) => ({
+                id: a.id,
+                name: a.name,
+                imageUrl: a.imageUrl || "",
+                category: a.category,
+                isRemoved: !!a.isRemoved,
+              }))
+              .filter((a) => a.isRemoved || !!a.imageUrl);
             saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore)
               .catch((err) => console.warn("[ImageGen] Failed to persist asset metadata:", err));
           }
@@ -1573,23 +1595,14 @@ export default function ImageGeneratorOrchestrator() {
     [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio]
   );
 
-  // Override the display name for a prop-designer character asset
+  // Rename a prop-designer character/object asset — writes to canonical prop document
   const handleRenameCharAsset = useCallback(
     async (assetId: string, newName: string) => {
       const trimmed = newName.trim();
-      if (!trimmed || !currentProjectId) return;
-      const updated = { ...charNameOverrides, [assetId]: trimmed };
-      setCharNameOverrides(updated);
-      await saveImageGenMeta(
-        currentProjectId,
-        settings.stylePrompt,
-        settings.aspectRatio,
-        undefined,
-        undefined,
-        updated
-      );
+      if (!trimmed) return;
+      await renameProp(assetId, trimmed);
     },
-    [charNameOverrides, currentProjectId, settings.stylePrompt, settings.aspectRatio]
+    [renameProp]
   );
 
   // Check if an asset has been replaced
@@ -1645,16 +1658,16 @@ export default function ImageGeneratorOrchestrator() {
   const localCharacterAssets = useMemo(
     () => {
       const propDesignerIds = new Set(characterAssets.map((c) => c.id));
-      return localAssets.filter((a) => a.category === "character" && !propDesignerIds.has(a.id));
+      return localAssets.filter((a) => a.category === "character" && !a.isRemoved && !propDesignerIds.has(a.id));
     },
     [localAssets, characterAssets]
   );
   const localBackgroundAssets = useMemo(
     () => {
-      const bgSheetIds = new Set(backgroundAssets.flatMap((bg) => bg.angles?.map((angle) => angle.angle) || []));
+      const bgSheetIds = new Set(filteredBackgroundAssets.flatMap((bg) => bg.angles?.map((angle) => angle.angle) || []));
       return localAssets.filter((a) => a.category === "background" && !bgSheetIds.has(a.id));
     },
-    [localAssets, backgroundAssets]
+    [localAssets, filteredBackgroundAssets]
   );
 
   const visibleCharacterAssets = useMemo(
@@ -1867,7 +1880,7 @@ export default function ImageGeneratorOrchestrator() {
         <div className="bg-slate-800/60 rounded-xl p-4 border border-yellow-500/30">
           <div className="flex justify-between items-center mb-3">
             <h3 className="text-[10px] font-black text-yellow-500 uppercase">
-              Characters & Props ({characterAssets.length + localCharacterAssets.length})
+              Characters & Props ({visibleCharacterAssets.length + localCharacterAssets.length})
             </h3>
             <label className="cursor-pointer bg-yellow-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-yellow-400 transition-colors">
               UPLOAD
@@ -1880,19 +1893,24 @@ export default function ImageGeneratorOrchestrator() {
               />
             </label>
           </div>
-          {characterAssets.length === 0 && localCharacterAssets.length === 0 ? (
+          {visibleCharacterAssets.length === 0 && localCharacterAssets.length === 0 ? (
             <p className="text-[10px] text-slate-500 italic text-center py-2">
               No assets - upload or use Prop Designer
             </p>
           ) : (
             <div className="grid grid-cols-3 gap-2 max-h-40 overflow-y-auto no-scrollbar">
-              {characterAssets.filter((char) => !isAssetRemoved(char.id)).map((char) => {
+              {visibleCharacterAssets.filter((char) => !isAssetRemoved(char.id)).map((char) => {
+                const removed = isAssetRemoved(char.id);
                 const replaced = isAssetReplaced(char.id);
                 const replacementAsset = localAssets.find((a) => a.id === char.id);
                 const replacementSrc = replacementAsset?.base64
                   ? `data:${replacementAsset.mimeType};base64,${replacementAsset.base64}`
                   : replacementAsset?.imageUrl || "";
-                const hasImage = replaced ? (!!replacementAsset?.base64 || !!replacementAsset?.imageUrl) : !!char.imageUrl;
+                const hasImage = removed
+                  ? false
+                  : replaced
+                  ? (!!replacementAsset?.base64 || !!replacementAsset?.imageUrl)
+                  : !!char.imageUrl;
                 return (
                   <div
                     key={char.id}
@@ -1917,7 +1935,7 @@ export default function ImageGeneratorOrchestrator() {
                         <button
                           onClick={() => handleRemoveAsset(char.id)}
                           className="absolute top-1 right-1 w-4 h-4 bg-red-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                          title="Remove replacement"
+                          title={removed ? "Restore original image" : "Remove replacement"}
                         >
                           x
                         </button>
@@ -1944,9 +1962,9 @@ export default function ImageGeneratorOrchestrator() {
                           </label>
                         </>
                       )}
-                      {replaced && (
-                        <div className="absolute bottom-0 left-0 right-0 bg-green-600/80 py-0.5 text-center">
-                          <span className="text-[7px] font-black text-white uppercase">Replaced</span>
+                      {(replaced || removed) && (
+                        <div className={`absolute bottom-0 left-0 right-0 py-0.5 text-center ${removed ? "bg-red-600/80" : "bg-green-600/80"}`}>
+                          <span className="text-[7px] font-black text-white uppercase">{removed ? "Removed" : "Replaced"}</span>
                         </div>
                       )}
                     </div>
@@ -1967,9 +1985,9 @@ export default function ImageGeneratorOrchestrator() {
                         <span
                           className="text-[8px] text-yellow-200 font-bold truncate block cursor-text"
                           title="Double-click to rename"
-                          onDoubleClick={() => { setEditingAssetId(char.id); setEditingAssetName(charNameOverrides[char.id] ?? char.name); }}
+                          onDoubleClick={() => { setEditingAssetId(char.id); setEditingAssetName(char.name); }}
                         >
-                          {charNameOverrides[char.id] ?? char.name}
+                          {char.name}
                         </span>
                       )}
                     </div>
@@ -2047,7 +2065,7 @@ export default function ImageGeneratorOrchestrator() {
               />
             </label>
           </div>
-          {backgroundAssets.length === 0 && localBackgroundAssets.length === 0 ? (
+          {filteredBackgroundAssets.length === 0 && localBackgroundAssets.length === 0 ? (
             <p className="text-[10px] text-slate-500 italic text-center py-2">
               No backgrounds - upload or complete Stage 4
             </p>
@@ -2055,7 +2073,7 @@ export default function ImageGeneratorOrchestrator() {
             <div className="grid grid-cols-3 gap-2 max-h-48 overflow-y-auto no-scrollbar">
               {(() => {
                 // Sort backgrounds by name (same as BgSheetGenerator) to compute consistent slot labels
-                const sortedBgs = [...backgroundAssets].sort((a, b) =>
+                const sortedBgs = [...filteredBackgroundAssets].sort((a, b) =>
                   a.name.localeCompare(b.name, undefined, { numeric: true })
                 );
 

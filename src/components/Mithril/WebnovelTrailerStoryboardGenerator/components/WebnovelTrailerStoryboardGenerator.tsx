@@ -763,17 +763,21 @@ export default function WebnovelTrailerStoryboardGenerator() {
           length: findIdx(["Length", "길이", "시간"]),
           accTime: findIdx(["Accumulated", "누적"]),
           bgId: findIdx(["Background ID", "배경 ID", "BG ID"]),
-          bgPrompt: findIdx(["Background Prompt", "배경 프롬프트", "BG Prompt"]),
+          bgIdA: findIdx(["Bg ID (A)", "Background ID A", "BG ID A"]),
+          bgIdB: findIdx(["Bg ID (B)", "Background ID B", "BG ID B"]),
+          bgIdC: findIdx(["Bg ID (C)", "Background ID C", "BG ID C"]),
+          bgIdD: findIdx(["Bg ID (D)", "Background ID D", "BG ID D"]),
+          bgPrompt: findIdx(["Background Prompt", "Background", "배경 프롬프트", "BG Prompt"]),
           story: findIdx(["Story", "스토리", "내용"]),
           imgStart: findIdx(["Image Prompt (Start)", "이미지 프롬프트 (Start)", "Image Prompt", "이미지 프롬프트"]),
           imgEnd: findIdx(["Image Prompt (End)", "이미지 프롬프트 (End)"]),
-          attentionDevice: findIdx(["attention_device(A)", "attention_device (A)", "attention_device"]),
+          attentionDevice: findIdx(["attention_device(A)", "attention_device (A)", "attention_device", "Attention Device"]),
           imgA1: findIdx(["Image Prompt A1", "Image Prompt A"]),
-          attentionAction: findIdx(["attention_action(B)", "attention_action (B)", "attention_action"]),
+          attentionAction: findIdx(["attention_action(B)", "attention_action (B)", "attention_action", "Attention Action"]),
           imgB1: findIdx(["Image Prompt B1", "Image Prompt B"]),
-          attentionExpression: findIdx(["attention_expression(C)", "attention_expression (C)", "attention_expression"]),
+          attentionExpression: findIdx(["attention_expression(C)", "attention_expression (C)", "attention_expression", "Attention Expression"]),
           imgC1: findIdx(["Image Prompt C1", "Image Prompt C"]),
-          attentionMood: findIdx(["attention_mood(D)", "attention_mood (D)", "attention_mood"]),
+          attentionMood: findIdx(["attention_mood(D)", "attention_mood (D)", "attention_mood", "Attention Mood"]),
           imgD1: findIdx(["Image Prompt D1", "Image Prompt D"]),
           video: findIdx(["Video Prompt", "비디오 프롬프트"]),
           sora: findIdx(["Sora", "소라", "Sora Video Prompt"]),
@@ -797,6 +801,10 @@ export default function WebnovelTrailerStoryboardGenerator() {
         const parsedScenes: Scene[] = [];
         let currentScene: Scene | null = null;
         let lastSceneLabel = "";
+        const extractBackgroundId = (text: string): string => {
+          const match = text.match(/Background\s*ID\s*:\s*([^\r\n]+)/i);
+          return match?.[1]?.trim() || "";
+        };
 
         for (let i = 1; i < rows.length; i++) {
           const cols = rows[i];
@@ -808,23 +816,31 @@ export default function WebnovelTrailerStoryboardGenerator() {
           };
 
           const sceneLabel = getVal(idx.scene);
+          const imagePromptA = getVal(idx.imgA1);
+          const imagePromptB = getVal(idx.imgB1);
+          const imagePromptC = getVal(idx.imgC1);
+          const imagePromptD = getVal(idx.imgD1);
 
           const clip: Continuity = {
             length: getVal(idx.length),
             accumulatedTime: getVal(idx.accTime),
             backgroundId: getVal(idx.bgId),
+            backgroundIdA: getVal(idx.bgIdA) || extractBackgroundId(imagePromptA) || undefined,
+            backgroundIdB: getVal(idx.bgIdB) || extractBackgroundId(imagePromptB) || undefined,
+            backgroundIdC: getVal(idx.bgIdC) || extractBackgroundId(imagePromptC) || undefined,
+            backgroundIdD: getVal(idx.bgIdD) || extractBackgroundId(imagePromptD) || undefined,
             backgroundPrompt: getVal(idx.bgPrompt),
             story: getVal(idx.story),
-            imagePrompt: hasAbcdFormat ? getVal(idx.imgA1) : getVal(idx.imgStart),
+            imagePrompt: hasAbcdFormat ? imagePromptA : getVal(idx.imgStart),
             imagePromptEnd: getVal(idx.imgEnd) || undefined,
             attentionDevice: getVal(idx.attentionDevice) || undefined,
-            imagePromptA: getVal(idx.imgA1) || undefined,
+            imagePromptA: imagePromptA || undefined,
             attentionAction: getVal(idx.attentionAction) || undefined,
-            imagePromptB: getVal(idx.imgB1) || undefined,
+            imagePromptB: imagePromptB || undefined,
             attentionExpression: getVal(idx.attentionExpression) || undefined,
-            imagePromptC: getVal(idx.imgC1) || undefined,
+            imagePromptC: imagePromptC || undefined,
             attentionMood: getVal(idx.attentionMood) || undefined,
-            imagePromptD: getVal(idx.imgD1) || undefined,
+            imagePromptD: imagePromptD || undefined,
             videoPrompt: getVal(idx.video),
             soraVideoPrompt: getVal(idx.sora),
             veoVideoPrompt: getVal(idx.veo),

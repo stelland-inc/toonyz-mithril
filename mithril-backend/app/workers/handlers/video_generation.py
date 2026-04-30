@@ -165,6 +165,10 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
         if not settings.modelslab_api_key:
             raise VideoJobError.invalid_request("No ModelsLab API key configured")
         return settings.modelslab_api_key
+    elif job.provider_id == "seedance":
+        if not settings.ark_api_key:
+            raise VideoJobError.invalid_request("No Ark API key configured")
+        return settings.ark_api_key
     else:
         raise VideoJobError.invalid_request(f"Unknown provider: {job.provider_id}")
 
@@ -200,17 +204,18 @@ async def _stage_submit(
     except Exception as e:
         raise classify_exception(e)
 
-    # Track credit usage
-    try:
-        from app.services.credits import get_credits_service, get_video_cost
-        _cost = get_video_cost(job.provider_id, job.duration)
-        await get_credits_service().record_credit(
-            user_id=job.user_id, project_id=job.project_id,
-            job_id=job.id, job_type=job.type.value,
-            provider_id=job.provider_id, cost_usd=_cost,
-        )
-    except Exception:
-        logger.warning(f"Failed to record credit for job {job.id}", exc_info=True)
+    # Track credit usage (Seedance is token-priced — cost recorded at poll completion)
+    if job.provider_id != "seedance":
+        try:
+            from app.services.credits import get_credits_service, get_video_cost
+            _cost = get_video_cost(job.provider_id, job.duration)
+            await get_credits_service().record_credit(
+                user_id=job.user_id, project_id=job.project_id,
+                job_id=job.id, job_type=job.type.value,
+                provider_id=job.provider_id, cost_usd=_cost,
+            )
+        except Exception:
+            logger.warning(f"Failed to record credit for job {job.id}", exc_info=True)
 
     # Update state
     state_machine.transition_to(JobStatus.SUBMITTED)
@@ -264,6 +269,20 @@ async def _stage_poll(
 
         if status_result.status == "completed":
             logger.info(f"[{job_id}] Provider job completed")
+            if status_result.total_tokens is not None:
+                try:
+                    from app.services.credits import get_credits_service, get_seedance_token_cost
+                    job_doc = await get_job_queue_service().get_job(job_id)
+                    if job_doc:
+                        _cost = get_seedance_token_cost(status_result.total_tokens)
+                        logger.info(f"[{job_id}] Seedance tokens={status_result.total_tokens} cost=${_cost:.4f}")
+                        await get_credits_service().record_credit(
+                            user_id=job_doc.user_id, project_id=job_doc.project_id,
+                            job_id=job_id, job_type=job_doc.type.value,
+                            provider_id=job_doc.provider_id, cost_usd=_cost,
+                        )
+                except Exception:
+                    logger.warning(f"Failed to record Seedance credit for job {job_id}", exc_info=True)
             return
 
         if status_result.status == "failed":

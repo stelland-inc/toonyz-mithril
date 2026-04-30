@@ -7,16 +7,17 @@ import { grokI2VProvider } from "./grokI2V";
 import { grokImagineI2VProvider } from "./grokImagineI2V";
 import { wanI2VProvider } from "./wanI2V";
 import { wan22I2VProvider } from "./wanI2V22";
+import { seedanceProvider } from "./seedance";
 
 // Provider registry - add new providers here
 // Note: wanI2VProvider (WAN 2.1) is kept for backward compatibility with existing jobs
 // but is not registered here so it does not appear in UI dropdowns
 const providers = new Map<string, VideoProvider>([
+  [seedanceProvider.id, seedanceProvider as VideoProvider],
   [soraProvider.id, soraProvider as VideoProvider],
   [veo3Provider.id, veo3Provider as VideoProvider],
   [grokI2VProvider.id, grokI2VProvider as VideoProvider],
   [grokImagineI2VProvider.id, grokImagineI2VProvider as VideoProvider],
-  [wan22I2VProvider.id, wan22I2VProvider as VideoProvider],
 ]);
 
 /**
@@ -68,7 +69,7 @@ export function getProviderConstraints(
  * Get the default provider ID
  */
 export function getDefaultProviderId(): string {
-  return soraProvider.id;
+  return seedanceProvider.id;
 }
 
 /**
@@ -88,3 +89,4 @@ export { grokI2VProvider } from "./grokI2V";
 export { grokImagineI2VProvider } from "./grokImagineI2V";
 export { wanI2VProvider } from "./wanI2V";
 export { wan22I2VProvider } from "./wanI2V22";
+export { seedanceProvider } from "./seedance";

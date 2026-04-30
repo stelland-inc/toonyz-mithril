@@ -115,6 +115,7 @@ export default function ImageGeneratorOrchestrator() {
     getScenesForPart,
     getGeneratedPartIndices,
     getStoryPartIndices,
+    renameProp,
   } = useMithril();
 const { language, dictionary } = useLanguage();
   const { toast } = useToast();
@@ -149,7 +150,6 @@ const { language, dictionary } = useLanguage();
 
   // Local uploaded assets state
   const [localAssets, setLocalAssets] = useState<LocalAssetRef[]>([]);
-  const [charNameOverrides, setCharNameOverrides] = useState<Record<string, string>>({});
 
   // Inline asset name editing state
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
@@ -559,9 +559,6 @@ const { language, dictionary } = useLanguage();
               });
             });
             setLocalAssets(Array.from(seen.values()));
-          }
-          if (savedMeta.charNameOverrides) {
-            setCharNameOverrides(savedMeta.charNameOverrides as Record<string, string>);
           }
         }
 
@@ -1693,8 +1690,27 @@ const { language, dictionary } = useLanguage();
     const mainHeader = csvHeaders[mainColIdx];
     const endHeader = endColIdx !== -1 && csvHeaders[endColIdx] ? csvHeaders[endColIdx] : null;
     const bgHeader = bgColIdx !== -1 && csvHeaders[bgColIdx] ? csvHeaders[bgColIdx] : null;
+    const findHeader = (names: string[]): string | null => {
+      const exact = csvHeaders.find((header) =>
+        names.some((name) => header.trim().toLowerCase() === name.toLowerCase())
+      );
+      if (exact) return exact;
+      const fuzzy = csvHeaders.find((header) =>
+        names.some((name) => header.toLowerCase().includes(name.toLowerCase()))
+      );
+      return fuzzy || null;
+    };
+    const promptAHeader = findHeader(["Image Prompt A1", "Image Prompt A"]);
+    const promptBHeader = findHeader(["Image Prompt B1", "Image Prompt B"]);
+    const promptCHeader = findHeader(["Image Prompt C1", "Image Prompt C"]);
+    const promptDHeader = findHeader(["Image Prompt D1", "Image Prompt D"]);
+    const bgAHeader = findHeader(["Bg ID (A)", "Background ID A", "BG ID A"]);
+    const bgBHeader = findHeader(["Bg ID (B)", "Background ID B", "BG ID B"]);
+    const bgCHeader = findHeader(["Bg ID (C)", "Background ID C", "BG ID C"]);
+    const bgDHeader = findHeader(["Bg ID (D)", "Background ID D", "BG ID D"]);
+    const hasAbcdFormat = !!(promptAHeader || promptBHeader || promptCHeader || promptDHeader);
 
-    if (!mainHeader) {
+    if (!hasAbcdFormat && !mainHeader) {
       toast({
         title: "Invalid Column",
         description: "Main prompt column not found in CSV headers.",
@@ -1705,6 +1721,10 @@ const { language, dictionary } = useLanguage();
 
     const newFrames: ImageGenFrame[] = [];
     let seq = 1;
+    const extractBackgroundId = (prompt: string): string => {
+      const match = prompt.match(/Background\s*ID\s*:\s*([^\r\n]+)/i);
+      return match?.[1]?.trim() || "";
+    };
 
     rows.forEach((row, index) => {
       const spreadsheetRow = startRowIndex + index + 2;
@@ -1712,12 +1732,22 @@ const { language, dictionary } = useLanguage();
 
       const startPrompt = row[mainHeader]?.trim() || "";
       const endPrompt = endHeader ? row[endHeader]?.trim() || "" : "";
-      const bgId = bgHeader ? row[bgHeader]?.trim() || "" : "";
+      const bgIdFromColumn = bgHeader ? row[bgHeader]?.trim() || "" : "";
+      const startBgId = bgIdFromColumn || extractBackgroundId(startPrompt);
+      const endBgId = bgIdFromColumn || extractBackgroundId(endPrompt);
+      const promptA = promptAHeader ? row[promptAHeader]?.trim() || "" : "";
+      const promptB = promptBHeader ? row[promptBHeader]?.trim() || "" : "";
+      const promptC = promptCHeader ? row[promptCHeader]?.trim() || "" : "";
+      const promptD = promptDHeader ? row[promptDHeader]?.trim() || "" : "";
+      const bgA = bgAHeader ? row[bgAHeader]?.trim() || "" : "";
+      const bgB = bgBHeader ? row[bgBHeader]?.trim() || "" : "";
+      const bgC = bgCHeader ? row[bgCHeader]?.trim() || "" : "";
+      const bgD = bgDHeader ? row[bgDHeader]?.trim() || "" : "";
 
       const baseFrame = {
         sceneIndex: 0,
         clipIndex: index,
-        backgroundId: bgId,
+        backgroundId: "",
         refFrame: "",
         imageUrl: null,
         imageBase64: null,
@@ -1731,9 +1761,34 @@ const { language, dictionary } = useLanguage();
         inpaintedImageUrl: null,
       };
 
-      if (startPrompt && endPrompt) {
+      if (hasAbcdFormat) {
+        const variants = [
+          { suffix: "A", prompt: promptA, bg: bgA, attention: "Device" },
+          { suffix: "B", prompt: promptB, bg: bgB, attention: "Action" },
+          { suffix: "C", prompt: promptC, bg: bgC, attention: "Expression" },
+          { suffix: "D", prompt: promptD, bg: bgD, attention: "Mood" },
+        ].filter((variant) => variant.prompt);
+
+        variants.forEach((variant) => {
+          newFrames.push({
+            ...baseFrame,
+            backgroundId: variant.bg || extractBackgroundId(variant.prompt) || bgIdFromColumn,
+            attentionLabel: variant.attention,
+            id: uuidv4(),
+            prompt: variant.prompt,
+            frameLabel: `${seq}${variant.suffix}`,
+            frameNumber: `${frameNumBase}${variant.suffix}`,
+            shotGroup: seq,
+          });
+        });
+
+        if (variants.length > 0) {
+          seq++;
+        }
+      } else if (startPrompt && endPrompt) {
         newFrames.push({
           ...baseFrame,
+          backgroundId: startBgId,
           id: uuidv4(),
           prompt: startPrompt,
           frameLabel: `${seq}A`,
@@ -1742,6 +1797,7 @@ const { language, dictionary } = useLanguage();
         });
         newFrames.push({
           ...baseFrame,
+          backgroundId: endBgId || startBgId,
           id: uuidv4(),
           prompt: endPrompt,
           frameLabel: `${seq}B`,
@@ -1750,10 +1806,13 @@ const { language, dictionary } = useLanguage();
         });
         seq++;
       } else if (startPrompt || endPrompt) {
+        const singlePrompt = startPrompt || endPrompt;
+        const singleBgId = bgIdFromColumn || extractBackgroundId(singlePrompt);
         newFrames.push({
           ...baseFrame,
+          backgroundId: singleBgId,
           id: uuidv4(),
-          prompt: startPrompt || endPrompt,
+          prompt: singlePrompt,
           frameLabel: `${seq}`,
           frameNumber: frameNumBase,
           shotGroup: seq,
@@ -2066,23 +2125,14 @@ const { language, dictionary } = useLanguage();
     [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio]
   );
 
-  // Override the display name for a prop-designer character asset
+  // Rename a prop-designer character/object asset — writes to canonical prop document
   const handleRenameCharAsset = useCallback(
     async (assetId: string, newName: string) => {
       const trimmed = newName.trim();
-      if (!trimmed || !currentProjectId) return;
-      const updated = { ...charNameOverrides, [assetId]: trimmed };
-      setCharNameOverrides(updated);
-      await saveImageGenMeta(
-        currentProjectId,
-        settings.stylePrompt,
-        settings.aspectRatio,
-        undefined,
-        undefined,
-        updated
-      );
+      if (!trimmed) return;
+      await renameProp(assetId, trimmed);
     },
-    [charNameOverrides, currentProjectId, settings.stylePrompt, settings.aspectRatio]
+    [renameProp]
   );
 
   // Check if an asset has been replaced
@@ -2434,9 +2484,9 @@ const { language, dictionary } = useLanguage();
                         <span
                           className="text-[8px] text-yellow-200 font-bold truncate block cursor-text"
                           title="Double-click to rename"
-                          onDoubleClick={() => { setEditingAssetId(char.id); setEditingAssetName(charNameOverrides[char.id] ?? char.name); }}
+                          onDoubleClick={() => { setEditingAssetId(char.id); setEditingAssetName(char.name); }}
                         >
-                          {charNameOverrides[char.id] ?? char.name}
+                          {char.name}
                         </span>
                       )}
                     </div>

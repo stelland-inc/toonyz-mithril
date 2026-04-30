@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     pixai_api_key: str = ""      # PixAI API key (style converter)
     krea_api_key: str = ""       # Krea AI API key (krea style converter)
     wavespeed_api_key: str = ""  # WaveSpeed API key (GPT-Image-2-Edit)
+    ark_api_key: str = ""        # ByteDance Ark API key (Seedance video generation)
 
     # Application
     debug: bool = False
