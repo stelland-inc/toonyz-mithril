@@ -3,7 +3,7 @@
 import ipaddress
 import logging
 import socket
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import urlparse
 import json
 
