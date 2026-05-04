@@ -309,88 +309,103 @@ async def _split_story_with_gemini(
 
     prompt = f"다음 전체 스크립트를 {num_parts}개의 파트로 나누고, 각 파트의 클리프행어를 분석해주세요:\n\n---\n{text}\n---"
 
-    # Call Gemini with retry logic
-    max_retries = 3
-    initial_delay = 2000
-    delay = initial_delay
+    import asyncio
 
-    for attempt in range(max_retries):
-        try:
-            response = await client.aio.models.generate_content(
-                model=MODEL_NAME,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_instruction,
-                    response_mime_type="application/json",
-                    response_schema=response_schema,
-                ),
-            )
-            break
-        except Exception as e:
-            error_msg = str(e)
-            if ("503" in error_msg or "overloaded" in error_msg or "UNAVAILABLE" in error_msg) and attempt < max_retries - 1:
-                logger.warning(f"Attempt {attempt + 1} failed due to model overload. Retrying in {delay}ms...")
-                import asyncio
-                await asyncio.sleep(delay / 1000)
-                delay *= 2
-            else:
-                raise
+    # Outer loop: retry the full API call + validation when AI returns unlocatable sentences
+    max_validation_retries = 2
+    for validation_attempt in range(max_validation_retries + 1):
+        # Call Gemini with retry logic (handles transient 503s)
+        max_retries = 3
+        initial_delay = 2000
+        delay = initial_delay
 
-    response_text = response.text.strip() if response.text else ""
-    if not response_text:
-        raise ValueError("Empty response from Gemini API")
+        for attempt in range(max_retries):
+            try:
+                response = await client.aio.models.generate_content(
+                    model=MODEL_NAME,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        response_mime_type="application/json",
+                        response_schema=response_schema,
+                    ),
+                )
+                break
+            except Exception as e:
+                error_msg = str(e)
+                if ("503" in error_msg or "overloaded" in error_msg or "UNAVAILABLE" in error_msg) and attempt < max_retries - 1:
+                    logger.warning(f"Attempt {attempt + 1} failed due to model overload. Retrying in {delay}ms...")
+                    await asyncio.sleep(delay / 1000)
+                    delay *= 2
+                else:
+                    raise
 
-    result = json.loads(response_text)
+        response_text = response.text.strip() if response.text else ""
+        if not response_text:
+            raise ValueError("Empty response from Gemini API")
 
-    cliffhanger_sentences = result.get("cliffhangerSentences", [])
-    part_analysis = result.get("partAnalysis", [])
+        result = json.loads(response_text)
 
-    if not isinstance(cliffhanger_sentences, list):
-        raise ValueError("AI returned invalid format for cliffhanger sentences")
+        cliffhanger_sentences = result.get("cliffhangerSentences", [])
+        part_analysis = result.get("partAnalysis", [])
 
-    if len(cliffhanger_sentences) != num_parts - 1:
-        raise ValueError(
-            f"AI failed to generate requested number of cliffhanger sentences. "
-            f"Requested: {num_parts - 1}, Generated: {len(cliffhanger_sentences)}"
-        )
+        if not isinstance(cliffhanger_sentences, list):
+            raise ValueError("AI returned invalid format for cliffhanger sentences")
 
-    # Split the text into parts
-    text_parts = []
-    remaining_text = text
-
-    for sentence in cliffhanger_sentences:
-        search_sentence = sentence.strip()
-        split_point = find_split_point(search_sentence, remaining_text)
-
-        if split_point == -1:
-            logger.error(f"Could not find cliffhanger: '{search_sentence[:50]}...' in remaining text")
+        if len(cliffhanger_sentences) != num_parts - 1:
             raise ValueError(
-                f"AI returned a cliffhanger sentence that could not be found in the original script. "
-                f"The AI may have altered the sentence."
+                f"AI failed to generate requested number of cliffhanger sentences. "
+                f"Requested: {num_parts - 1}, Generated: {len(cliffhanger_sentences)}"
             )
 
-        part = remaining_text[:split_point]
-        text_parts.append(part.strip())
-        remaining_text = remaining_text[split_point:]
+        # Split the text into parts
+        text_parts = []
+        remaining_text = text
+        unlocatable_sentence = None
 
-    text_parts.append(remaining_text.strip())
+        for sentence in cliffhanger_sentences:
+            search_sentence = sentence.strip()
+            split_point = find_split_point(search_sentence, remaining_text)
 
-    if len(text_parts) != num_parts:
-        raise ValueError(
-            f"Final number of parts after splitting does not match expected count. "
-            f"Expected: {num_parts}, Actual: {len(text_parts)}"
-        )
+            if split_point == -1:
+                unlocatable_sentence = search_sentence
+                break
 
-    # Combine text parts with analysis
-    parts_with_analysis = []
-    for i, text_part in enumerate(text_parts):
-        analysis = part_analysis[i] if i < len(part_analysis) else {}
-        parts_with_analysis.append({
-            "text": text_part,
-            "cliffhangers": analysis.get("cliffhangers", []),
-        })
+            part = remaining_text[:split_point]
+            text_parts.append(part.strip())
+            remaining_text = remaining_text[split_point:]
 
-    return parts_with_analysis, response.usage_metadata
+        if unlocatable_sentence is not None:
+            if validation_attempt < max_validation_retries:
+                logger.warning(
+                    f"Validation attempt {validation_attempt + 1}: could not find cliffhanger "
+                    f"'{unlocatable_sentence[:60]}...' — retrying Gemini call"
+                )
+                continue
+            logger.error(f"Could not find cliffhanger: '{unlocatable_sentence[:50]}...' in remaining text")
+            raise ValueError(
+                "AI returned a cliffhanger sentence that could not be found in the original script. "
+                "The AI may have altered the sentence."
+            )
+
+        text_parts.append(remaining_text.strip())
+
+        if len(text_parts) != num_parts:
+            raise ValueError(
+                f"Final number of parts after splitting does not match expected count. "
+                f"Expected: {num_parts}, Actual: {len(text_parts)}"
+            )
+
+        # Combine text parts with analysis
+        parts_with_analysis = []
+        for i, text_part in enumerate(text_parts):
+            analysis = part_analysis[i] if i < len(part_analysis) else {}
+            parts_with_analysis.append({
+                "text": text_part,
+                "cliffhangers": analysis.get("cliffhangers", []),
+            })
+
+        return parts_with_analysis, response.usage_metadata
 
 
 async def _save_story_splits(
@@ -469,9 +484,9 @@ def find_split_point(sentence: str, text: str) -> int:
 
 def _fuzzy_find_split_point(norm_sentence: str, norm_text: str, index_map: list[int]) -> int:
     """
-    Fuzzy fallback: anchor on the first 4 words, then verify the expected-length
-    window has ≥82% similarity. Handles cases where the AI slightly rephrases
-    the cliffhanger sentence.
+    Fuzzy fallback: anchor on the first 4 words OR last 4 words, then verify the
+    expected-length window has ≥82% similarity. Trying both ends handles cases where
+    the AI rewrites the beginning but preserves the ending (or vice versa).
     """
     import difflib
 
@@ -479,29 +494,49 @@ def _fuzzy_find_split_point(norm_sentence: str, norm_text: str, index_map: list[
     if len(words) < 3:
         return -1
 
-    anchor = " ".join(words[:min(4, len(words))])
     norm_sentence_lower = norm_sentence.lower()
     norm_text_lower = norm_text.lower()
-    anchor_lower = anchor.lower()
     sentence_len = len(norm_sentence)
-
     FUZZY_THRESHOLD = 0.82
-    search_start = 0
-    while True:
-        anchor_pos = norm_text_lower.find(anchor_lower, search_start)
-        if anchor_pos == -1:
-            break
 
-        expected_end = anchor_pos + sentence_len
-        if expected_end <= len(norm_text):
-            candidate = norm_text_lower[anchor_pos:expected_end]
-            ratio = difflib.SequenceMatcher(None, norm_sentence_lower, candidate).ratio()
-            if ratio >= FUZZY_THRESHOLD:
-                end_idx = expected_end - 1
-                if end_idx < len(index_map):
-                    return index_map[end_idx] + 1
+    # Build (anchor_text, char_offset_within_sentence) pairs.
+    # char_offset is where the anchor starts inside norm_sentence, so we can back-calculate
+    # the estimated window start in norm_text.
+    anchor_count = min(4, len(words))
+    anchors: list[tuple[str, int]] = []
 
-        search_start = anchor_pos + 1
+    # First-word anchor (offset = 0)
+    anchors.append((" ".join(words[:anchor_count]), 0))
+
+    # Last-word anchor (offset = position of last anchor_count words in sentence)
+    if len(words) > anchor_count:
+        suffix = " ".join(words[-anchor_count:])
+        suffix_offset = len(norm_sentence) - len(suffix)
+        anchors.append((suffix, suffix_offset))
+
+    for anchor, anchor_sentence_offset in anchors:
+        anchor_lower = anchor.lower()
+        search_start = 0
+        while True:
+            anchor_pos = norm_text_lower.find(anchor_lower, search_start)
+            if anchor_pos == -1:
+                break
+
+            window_start = anchor_pos - anchor_sentence_offset
+            if window_start < 0:
+                search_start = anchor_pos + 1
+                continue
+
+            expected_end = window_start + sentence_len
+            if expected_end <= len(norm_text):
+                candidate = norm_text_lower[window_start:expected_end]
+                ratio = difflib.SequenceMatcher(None, norm_sentence_lower, candidate).ratio()
+                if ratio >= FUZZY_THRESHOLD:
+                    end_idx = expected_end - 1
+                    if end_idx < len(index_map):
+                        return index_map[end_idx] + 1
+
+            search_start = anchor_pos + 1
 
     return -1
 
