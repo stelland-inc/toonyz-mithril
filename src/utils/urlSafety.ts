@@ -169,7 +169,14 @@ export function buildInternalServiceUrl(baseUrl: string, path: string): string {
     throw new Error(`Disallowed URL protocol: ${base.protocol}`);
   }
 
-  const full = new URL(trimmedPath, base);
+  // Preserve base path prefixes (e.g. https://host/mithril) by resolving
+  // relative paths against a base that ends with "/".
+  const baseForResolve = new URL(base.toString());
+  if (!baseForResolve.pathname.endsWith("/")) {
+    baseForResolve.pathname = `${baseForResolve.pathname}/`;
+  }
+  const normalizedPath = trimmedPath.replace(/^\/+/, "");
+  const full = new URL(normalizedPath, baseForResolve);
   if (full.origin !== base.origin) {
     throw new Error("Cross-origin internal service URL is not allowed");
   }
