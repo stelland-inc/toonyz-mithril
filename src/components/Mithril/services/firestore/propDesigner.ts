@@ -17,6 +17,7 @@ import {
   SavePropDesignerSettingsInput,
   SavePropInput,
   UpdatePropInput,
+  StyleProfile,
 } from './types';
 import { deletePropImages } from '../s3';
 
@@ -83,6 +84,29 @@ export async function savePropDesignerSettings(
   // Update project metadata timestamp
   const projectRef = doc(db, 'projects', projectId);
   await setDoc(projectRef, { updatedAt: Timestamp.now() }, { merge: true });
+}
+
+export async function saveStyleProfile(
+  projectId: string,
+  profile: Omit<StyleProfile, 'version' | 'updatedAt'>
+): Promise<void> {
+  const docRef = getSettingsRef(projectId);
+  const existing = await getDoc(docRef);
+  const currentVersion = (existing.data() as PropDesignerDocument | undefined)?.styleProfile?.version ?? 0;
+  await setDoc(docRef, {
+    styleProfile: {
+      ...profile,
+      version: currentVersion + 1,
+      updatedAt: Timestamp.now(),
+    }
+  }, { merge: true });
+}
+
+export async function getStyleProfile(projectId: string): Promise<StyleProfile | null> {
+  const docRef = getSettingsRef(projectId);
+  const docSnap = await getDoc(docRef);
+  if (!docSnap.exists()) return null;
+  return (docSnap.data() as PropDesignerDocument).styleProfile ?? null;
 }
 
 // ============================================

@@ -75,6 +75,21 @@ export interface JobQueueDocument {
   prop_id?: string;
   prop_name?: string;
   prop_category?: string;  // "character" or "object"
+  // Style consistency fields (prop_design_sheet type only)
+  run_id?: string;
+  style_score?: number;
+  style_pass?: boolean;
+  style_drift?: string;
+  style_attempt?: number;
+  style_anchors_used?: string[];
+  style_attempts?: Array<{
+    attempt_number: number;
+    prompt: string;
+    output_url: string;
+    style_score: number;
+    style_pass: boolean;
+    drift_description: string;
+  }>;
   // Panel editor-specific fields
   panel_id?: string;
   session_id?: string;

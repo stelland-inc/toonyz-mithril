@@ -20,6 +20,7 @@ class ErrorCode(str, Enum):
     INVALID_REQUEST = "invalid_request" # Bad request parameters (400)
     CANCELLED = "cancelled"             # User cancelled the job
     NOT_FOUND = "not_found"             # Job not found (404)
+    STYLE_DRIFT = "style_drift"         # Style drift after exhausting retries
 
 
 # Error classification
@@ -35,6 +36,7 @@ NON_RETRYABLE_ERRORS = {
     ErrorCode.INVALID_REQUEST,
     ErrorCode.CANCELLED,
     ErrorCode.NOT_FOUND,
+    ErrorCode.STYLE_DRIFT,
 }
 
 # Default retry configuration per error type
