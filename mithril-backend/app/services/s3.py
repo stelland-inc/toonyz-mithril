@@ -46,10 +46,10 @@ def _get_trusted_hostnames() -> set[str]:
     if hostname := _extract_hostname(s.cloudfront_domain):
         hosts.add(hostname)
 
-    # Derive S3 bucket hostname from bucket name + region
-    if s.videos_bucket and s.aws_region:
-        hosts.add(f"{s.videos_bucket}.s3.{s.aws_region}.amazonaws.com")
-        hosts.add(f"{s.videos_bucket}.s3.amazonaws.com")
+    # Derive S3 bucket hostnames from bucket names + region
+    for bucket in filter(None, [s.videos_bucket, s.pictures_bucket]):
+        hosts.add(f"{bucket}.s3.{s.aws_region}.amazonaws.com")
+        hosts.add(f"{bucket}.s3.amazonaws.com")
 
     return hosts
 
