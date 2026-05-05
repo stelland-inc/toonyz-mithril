@@ -21,6 +21,13 @@ import {
   StoryboardJobUpdate,
 } from "./services/firestore/jobQueue";
 
+// Story Adaptation Firestore service
+import {
+  getStoryAdaptation,
+  saveStoryAdaptation,
+  deleteStoryAdaptation,
+} from "./services/firestore/storyAdaptation";
+
 // Firestore services
 import {
   getMetadata,
@@ -79,7 +86,7 @@ import {
   getMangaPages,
   getMangaPanels,
 } from "./services/firestore";
-import type { UploadType } from "./services/firestore/types";
+import type { UploadType, StoryAdaptationDocument } from "./services/firestore/types";
 import { deleteAllBackgroundImages } from "./services/s3";
 
 const TOTAL_STAGES = 8;
@@ -106,6 +113,14 @@ interface StorySplitterState {
   isLoading: boolean;
   error: string | null;
   result: SplitResult | null;
+}
+
+// Types for Story Adaptation (Stage 4a)
+interface StoryAdaptationState {
+  isGenerating: boolean;
+  error: string | null;
+  result: StoryAdaptationDocument | null;
+  activePartIndex: number;
 }
 
 // Types for Storyboard Generator
@@ -242,6 +257,12 @@ interface MithrilContextProps {
   storySplitter: StorySplitterState;
   startStorySplit: (text: string, guidelines: string, numParts: number) => Promise<void>;
   clearStorySplit: () => void;
+
+  // Story Adaptation (Stage 4a)
+  storyAdaptation: StoryAdaptationState;
+  saveStoryAdaptationResult: (data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>) => Promise<void>;
+  clearStoryAdaptation: () => Promise<void>;
+  setStoryAdaptationGenerating: (isGenerating: boolean, error?: string | null) => void;
 
   // Storyboard Generator (Stage 5)
   storyboardGenerator: StoryboardGeneratorState;
@@ -400,6 +421,14 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [storySplitterJobId, setStorySplitterJobId] = useState<string | null>(null);
   const storySplitterJobIdRef = useRef<string | null>(null);
   const storySplitterPendingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Story Adaptation state (Stage 4a)
+  const [storyAdaptation, setStoryAdaptation] = useState<StoryAdaptationState>({
+    isGenerating: false,
+    error: null,
+    result: null,
+    activePartIndex: 0,
+  });
 
   // Storyboard Generator state (Stage 5)
   const [storyboardGenerator, setStoryboardGenerator] = useState<StoryboardGeneratorState>({
@@ -592,6 +621,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
             error: null,
           }));
         }
+      }
+
+      // Load story adaptation data (Stage 4a)
+      const adaptationData = await getStoryAdaptation(currentProjectId);
+      if (adaptationData) {
+        setStoryAdaptation(prev => ({ ...prev, result: adaptationData }));
       }
 
       // Load character sheet data
@@ -1566,6 +1601,43 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     clearStageResult(2);
   }, [currentProjectId, clearStageResult]);
 
+  // Story Adaptation methods (Stage 4a)
+  const saveStoryAdaptationResult = useCallback(async (
+    data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>
+  ) => {
+    if (!currentProjectId) return;
+    try {
+      await saveStoryAdaptation(currentProjectId, data);
+      setStoryAdaptation(prev => ({
+        ...prev,
+        result: { ...data, projectId: currentProjectId } as StoryAdaptationDocument,
+        isGenerating: false,
+        error: null,
+      }));
+    } catch (error) {
+      console.error("Error saving story adaptation:", error);
+    }
+  }, [currentProjectId]);
+
+  const clearStoryAdaptation = useCallback(async () => {
+    setStoryAdaptation({ isGenerating: false, error: null, result: null, activePartIndex: 0 });
+    if (currentProjectId) {
+      try {
+        await deleteStoryAdaptation(currentProjectId);
+      } catch (error) {
+        console.error("Error deleting story adaptation from Firestore:", error);
+      }
+    }
+  }, [currentProjectId]);
+
+  const setStoryAdaptationGenerating = useCallback((isGenerating: boolean, error?: string | null) => {
+    setStoryAdaptation(prev => ({
+      ...prev,
+      isGenerating,
+      error: error !== undefined ? error ?? null : prev.error,
+    }));
+  }, []);
+
   // Storyboard Generator methods
   const startStoryboardGeneration = useCallback(async (params: GenerateStoryboardParams, partIndex: number = 0) => {
 
@@ -2519,6 +2591,11 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         storySplitter,
         startStorySplit,
         clearStorySplit,
+        // Story Adaptation (Stage 4a)
+        storyAdaptation,
+        saveStoryAdaptationResult,
+        clearStoryAdaptation,
+        setStoryAdaptationGenerating,
         // Storyboard Generator
         storyboardGenerator,
         startStoryboardGeneration,

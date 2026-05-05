@@ -61,6 +61,32 @@ export interface StorySplitsDocument {
 }
 
 // ============================================
+// Story Adaptation (Stage 4a)
+// ============================================
+
+export interface AdaptedScene {
+  sceneTitle: string;
+  narrativeBeat: string;
+  hookType: 'opening_hook' | 'escalation' | 'cliffhanger' | 'reveal' | 'climax' | 'resolution';
+  estimatedClipCount: number;
+  keyDialogue?: string;
+  charactersFeatured: string[];
+}
+
+export interface StoryAdaptationDocument {
+  projectId: string;
+  partIndex?: number;
+  adaptedScenes: AdaptedScene[];
+  genre: string;
+  adaptationNotes: string;
+  estimatedTotalDuration: string;
+  characterSummary: string[];
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+  jobId?: string;
+}
+
+// ============================================
 // Character Sheet (Stage 3)
 // ============================================
 

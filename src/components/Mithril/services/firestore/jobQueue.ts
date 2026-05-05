@@ -12,7 +12,7 @@ import { db } from '@/lib/firestore';
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
  */
-export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter';
+export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'story_adaptation';
 
 /**
  * Job status from the orchestrator
@@ -156,6 +156,21 @@ export interface JobQueueDocument {
   original_context?: string;
   remix_prompt?: string;
   asset_image_urls?: string[];
+  // Story Adaptation-specific fields
+  story_adaptation_result?: {
+    adaptedScenes: Array<{
+      sceneTitle: string;
+      narrativeBeat: string;
+      hookType: string;
+      estimatedClipCount: number;
+      keyDialogue?: string;
+      charactersFeatured: string[];
+    }>;
+    genre: string;
+    adaptationNotes: string;
+    estimatedTotalDuration: string;
+    characterSummary: string[];
+  };
 }
 
 /**
@@ -2113,6 +2128,90 @@ function mapJobStatusToStyleConverterStatus(
       return 'generating';
     case 'uploading':
       return 'uploading';
+    case 'completed':
+      return 'completed';
+    case 'failed':
+      return 'failed';
+    case 'cancelled':
+      return 'cancelled';
+    default:
+      return 'pending';
+  }
+}
+
+
+// ============================================================================
+// Story Adaptation Job Functions
+// ============================================================================
+
+export type StoryAdaptationJobStatus =
+  | 'pending'
+  | 'generating'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'retrying';
+
+export interface StoryAdaptationJobUpdate {
+  jobId: string;
+  status: StoryAdaptationJobStatus;
+  progress: number;
+  result?: {
+    adaptedScenes: Array<{
+      sceneTitle: string;
+      narrativeBeat: string;
+      hookType: string;
+      estimatedClipCount: number;
+      keyDialogue?: string;
+      charactersFeatured: string[];
+    }>;
+    genre: string;
+    adaptationNotes: string;
+    estimatedTotalDuration: string;
+    characterSummary: string[];
+  };
+  error?: string;
+}
+
+export function subscribeToProjectStoryAdaptationJobs(
+  projectId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'story_adaptation')
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    const jobs = snapshot.docs.map((docSnapshot) => ({
+      ...docSnapshot.data(),
+      id: docSnapshot.id,
+    } as JobQueueDocument));
+
+    callback(jobs);
+  });
+}
+
+export function mapStoryAdaptationJobToUpdate(job: JobQueueDocument): StoryAdaptationJobUpdate {
+  return {
+    jobId: job.id,
+    status: mapJobStatusToStoryAdaptationStatus(job.status, job.retry_count),
+    progress: job.progress,
+    result: job.story_adaptation_result,
+    error: job.error_message,
+  };
+}
+
+function mapJobStatusToStoryAdaptationStatus(
+  jobStatus: JobStatus,
+  retryCount: number = 0
+): StoryAdaptationJobStatus {
+  switch (jobStatus) {
+    case 'pending':
+      return retryCount > 0 ? 'retrying' : 'pending';
+    case 'generating':
+      return 'generating';
     case 'completed':
       return 'completed';
     case 'failed':
