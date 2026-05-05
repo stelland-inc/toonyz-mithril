@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     aws_secret_access_key: str = ""
     aws_region: str = "ap-northeast-2"
     videos_bucket: str = ""
+    pictures_bucket: str = ""  # Separate bucket for images (characters, backgrounds, props)
     cloudfront_domain: str = ""
 
     # Provider API Keys (fallback)
