@@ -182,7 +182,8 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
     1. Custom API key passed through task queue
     2. Fallback to environment variable settings
     """
-    provider_id = job.provider_id or "wavespeed_gpt_image_2"
+    # provider_id = job.provider_id or "wavespeed_gpt_image_2"
+    provider_id = "gemini"  # Force Gemini temporarily until we switch over from WaveSpeed
     if provider_id != "gemini":
         return ""  # WaveSpeed reads its own key from settings
 
@@ -237,7 +238,8 @@ async def _stage_generate(
     """Stage 2: Generate image using the job's provider (WaveSpeed or Gemini)."""
     job_queue_service = get_job_queue_service()
 
-    provider_id = job.provider_id or "wavespeed_gpt_image_2"
+    # provider_id = job.provider_id or "wavespeed_gpt_image_2"
+    provider_id = "gemini"  # Force Gemini temporarily until we switch over from WaveSpeed
     logger.info(f"[PROP-GEN] {job.id} - Stage 2: GENERATING design sheet with {provider_id}")
 
     state_machine.transition_to(JobStatus.GENERATING)
