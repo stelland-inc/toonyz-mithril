@@ -130,10 +130,12 @@ const IMAGE_TO_VIDEO_WEBTOON_STAGES: StageDefinition[] = [
 
 // Stage configurations for Webnovel Trailer pipeline
 const WEBNOVEL_TRAILER_STAGES: StageDefinition[] = [
-  { id: 1, key: 'id-converter',    labelKey: 'mithril_stage_id_converter', component: 'IdConverter' },
-  { id: 2, key: 'story-splitter',  labelKey: 'mithril_stage2',             component: 'StorySplitter',           visibility: 'tool' },
-  { id: 3, key: 'character-sheet', labelKey: 'mithril_stage3',             component: 'CharacterSheetGenerator', visibility: 'tool' },
-  { id: 4, key: 'storyboard',      labelKey: 'mithril_stage4',             component: 'WebnovelTrailerStoryboardGenerator' },
+  { id: 1, key: 'id-converter',    labelKey: 'mithril_stage_id_converter',      component: 'IdConverter' },
+  { id: 2, key: 'story-splitter',  labelKey: 'mithril_stage2',                  component: 'StorySplitter',           visibility: 'tool' },
+  { id: 3, key: 'character-sheet', labelKey: 'mithril_stage3',                  component: 'CharacterSheetGenerator', visibility: 'tool' },
+  { id: 35, key: 'story-adaptation', labelKey: 'mithril_stage_story_adaptation', component: 'StoryAdaptation' },
+  { id: 4, key: 'storyboard',      labelKey: 'mithril_stage4',                  component: 'WebnovelTrailerStoryboardGenerator' },
+  { id: 36, key: 'direction-analysis', labelKey: 'mithril_stage_direction_analysis', component: 'DirectionAnalysis' },
   { id: 5, key: 'prop-designer',   labelKey: 'mithril_stage5_prop',        component: 'PropDesigner' },
   { id: 6, key: 'bg-sheet',        labelKey: 'mithril_stage5',             component: 'WebnovelTrailerBgSheetGenerator' },
   { id: 7, key: 'image-gen',       labelKey: 'mithril_stage6',             component: 'WebnovelTrailerImageGenerator' },

@@ -238,6 +238,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
   const {
     getStageResult,
     storyboardGenerator,
+    storyAdaptation,
     startStoryboardGeneration,
     splitStartEndFrames,
     importStoryboard,
@@ -379,6 +380,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
         ? JSON.stringify(selectedTrailerScript.script)
         : "",
       isTrailerMode: true,
+      adaptedScenes: storyAdaptation.result?.adaptedScenes ?? undefined,
     }, 0);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
@@ -405,6 +407,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
     clipCount,
     imagePromptQA,
     selectedTrailerScript,
+    storyAdaptation,
     startStoryboardGeneration,
     storyboardGenerator,
     toast,
