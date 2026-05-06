@@ -1591,6 +1591,14 @@ export interface StoryboardScene {
     facePresent?: boolean;
     trailerScriptKo?: string;
     trailerScriptEn?: string;
+    directionAnalysis?: {
+      archetypeCategory: string;
+      sceneArchetype: string;
+      styleMood: string;
+      dynamicDescription: string;
+      staticDescription: string;
+      audioNotes?: string;
+    };
   }>;
 }
 
