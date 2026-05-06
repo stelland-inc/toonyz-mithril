@@ -1,0 +1,103 @@
+"""Gemini vision judge for style consistency scoring."""
+
+import asyncio
+import json
+import logging
+from dataclasses import dataclass
+
+from google import genai
+from google.genai import types
+
+logger = logging.getLogger(__name__)
+
+STYLE_PASS_THRESHOLD = 0.75
+_SCORING_MODEL = "gemini-2.0-flash"
+_SCORING_TIMEOUT = 10.0
+
+
+@dataclass
+class StyleScore:
+    score: float
+    pass_: bool
+    reason: str
+    drift_description: str
+
+
+async def score_style_consistency(
+    generated_image_bytes: bytes,
+    anchor_image_urls: list[str],
+    style_rules: str,
+    api_key: str,
+) -> StyleScore:
+    """Score generated image against style anchors. Fail-open on any error."""
+    if not api_key:
+        return StyleScore(score=1.0, pass_=True, reason="no_api_key", drift_description="")
+
+    try:
+        return await asyncio.wait_for(
+            _score(generated_image_bytes, anchor_image_urls, style_rules, api_key),
+            timeout=_SCORING_TIMEOUT,
+        )
+    except asyncio.TimeoutError:
+        logger.warning("[STYLE-SCORER] Scoring timed out after %.1fs — skipping", _SCORING_TIMEOUT)
+        return StyleScore(score=1.0, pass_=True, reason="scoring_skipped", drift_description="")
+    except Exception:
+        logger.exception("[STYLE-SCORER] Scoring failed — skipping")
+        return StyleScore(score=1.0, pass_=True, reason="scoring_skipped", drift_description="")
+
+
+async def _score(
+    generated_image_bytes: bytes,
+    anchor_image_urls: list[str],
+    style_rules: str,
+    api_key: str,
+) -> StyleScore:
+    from app.services.s3 import download_image
+
+    client = genai.Client(api_key=api_key)
+
+    parts: list[types.Part] = []
+
+    parts.append(types.Part.from_text(text="STYLE ANCHORS — these define the target visual style:"))
+    for url in anchor_image_urls:
+        anchor_bytes = await download_image(url)
+        parts.append(types.Part.from_bytes(data=anchor_bytes, mime_type=_detect_mime(anchor_bytes)))
+
+    parts.append(types.Part.from_text(text="GENERATED IMAGE — evaluate this against the style anchors:"))
+    parts.append(types.Part.from_bytes(data=generated_image_bytes, mime_type=_detect_mime(generated_image_bytes)))
+
+    if style_rules:
+        parts.append(types.Part.from_text(text=f"Style rules to enforce: {style_rules}"))
+
+    parts.append(types.Part.from_text(text=(
+        'Rate how consistently the generated image matches the style anchors. '
+        'Return JSON only: {"score": <float 0.0-1.0>, "pass": <bool>, '
+        '"reason": "<brief explanation>", '
+        '"drift_description": "<what drifted if score < 0.75, else empty string>"}'
+    )))
+
+    response = await asyncio.to_thread(
+        client.models.generate_content,
+        model=_SCORING_MODEL,
+        contents=parts,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+        ),
+    )
+
+    data = json.loads(response.text)
+    score = float(data.get("score", 1.0))
+    return StyleScore(
+        score=score,
+        pass_=score >= STYLE_PASS_THRESHOLD,
+        reason=str(data.get("reason", "")),
+        drift_description=str(data.get("drift_description", "")),
+    )
+
+
+def _detect_mime(image_bytes: bytes) -> str:
+    if image_bytes[:8] == b'\x89PNG\r\n\x1a\n':
+        return "image/png"
+    if image_bytes[:4] == b'RIFF' and image_bytes[8:12] == b'WEBP':
+        return "image/webp"
+    return "image/jpeg"

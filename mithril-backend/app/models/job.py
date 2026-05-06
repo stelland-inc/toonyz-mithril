@@ -139,6 +139,7 @@ class JobDocument(BaseModel):
     run_id: str | None = None
     max_style_retries: int = 2
     style_retry_count: int = 0
+    style_rules: str = ""
     style_score: float | None = None
     style_pass: bool | None = None
     style_drift: str | None = None

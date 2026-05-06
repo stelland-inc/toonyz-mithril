@@ -11,6 +11,7 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.core.style_scorer import StyleScore, score_style_consistency
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
@@ -119,12 +120,16 @@ async def process_prop_design_sheet_generation(
         # === Stage 3: Upload to S3 ===
         result = await _stage_upload(job, image_bytes, state_machine)
 
+        # === Stage 3.5: Score style consistency ===
+        style_score = await _stage_score(job, image_bytes, api_key)
+
         # === Stage 4: Complete ===
-        await _stage_complete(job, result, state_machine)
+        await _stage_complete(job, result, state_machine, style_score)
 
         logger.info(f"[PROP-GEN] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
         logger.info(f"[PROP-GEN] {job_id} - Image URL: {result['image_url']}")
         logger.info(f"[PROP-GEN] {job_id} - S3 File: {result['s3_file_name']}")
+        logger.info(f"[PROP-GEN] {job_id} - Style score: {style_score.score:.2f} (pass={style_score.pass_})")
         return {
             "job_id": job_id,
             "status": "completed",
@@ -315,10 +320,33 @@ async def _stage_upload(
     }
 
 
+async def _stage_score(
+    job: JobDocument,
+    image_bytes: bytes,
+    api_key: str,
+) -> StyleScore:
+    """Stage 3.5: Score generated image against style anchors."""
+    if not job.style_anchors_used:
+        return StyleScore(score=1.0, pass_=True, reason="no_anchors", drift_description="")
+
+    # WaveSpeed jobs don't carry a Gemini key — fall back to settings
+    scoring_key = api_key or settings.gemini_api_key or ""
+    logger.info(f"[PROP-GEN] {job.id} - Stage 3.5: Scoring style consistency ({len(job.style_anchors_used)} anchors)")
+    result = await score_style_consistency(
+        image_bytes,
+        job.style_anchors_used,
+        job.style_rules or "",
+        scoring_key,
+    )
+    logger.info(f"[PROP-GEN] {job.id} - Style score: {result.score:.2f}, pass={result.pass_}, reason={result.reason!r}")
+    return result
+
+
 async def _stage_complete(
     job: JobDocument,
     result: dict,
     state_machine: JobStateMachine,
+    style_score: StyleScore | None = None,
 ) -> None:
     """Stage 4: Update Firestore and mark complete."""
     job_queue_service = get_job_queue_service()
@@ -328,6 +356,16 @@ async def _stage_complete(
 
     state_machine.transition_to(JobStatus.COMPLETED)
 
+    # Build style fields for job update
+    style_updates: dict = {}
+    if style_score is not None:
+        style_updates = {
+            "style_score": style_score.score,
+            "style_pass": style_score.pass_,
+            "style_drift": style_score.drift_description or None,
+            "style_attempt": job.style_attempt,
+        }
+
     # Update job queue
     logger.debug(f"[PROP-GEN] {job.id} - Updating job_queue status to COMPLETED")
     await job_queue_service.update_job_status(
@@ -336,6 +374,7 @@ async def _stage_complete(
         image_url=result["image_url"],
         s3_file_name=result["s3_file_name"],
         progress=1.0,
+        **style_updates,
     )
     logger.info(f"[PROP-GEN] {job.id} - ✓ Job queue updated")
 
