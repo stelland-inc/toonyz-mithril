@@ -96,6 +96,7 @@ export default function StoryboardGenerator() {
     setStageResult,
     getStageResult,
     storyboardGenerator,
+    storyAdaptation,
     startStoryboardGeneration,
     splitStartEndFrames,
     importStoryboard,
@@ -301,6 +302,8 @@ export default function StoryboardGenerator() {
       negativeInstruction,
       videoInstruction,
       detectedLocations,
+      // Pass adapted scenes from Stage 4a if available for the same part
+      adaptedScenes: storyAdaptation.result?.adaptedScenes ?? undefined,
     }, selectedPartIndex);
 
     // Show success toast if generation completed without error
@@ -325,6 +328,7 @@ export default function StoryboardGenerator() {
     backgroundInstruction,
     negativeInstruction,
     videoInstruction,
+    storyAdaptation,
     startStoryboardGeneration,
     storyboardGenerator,
     toast,

@@ -36,6 +36,8 @@ export interface Continuity {
   // Webnovel trailer script fields
   trailerScriptKo?: string;
   trailerScriptEn?: string;
+  // Direction analysis (Stage 4c — optional until direction analysis job completes)
+  directionAnalysis?: import('../../services/firestore/types').DirectionAnalysis;
 }
 
 export interface TrailerOption {

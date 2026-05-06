@@ -158,6 +158,26 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
     return settings.gemini_api_key
 
 
+def _build_adapted_scenes_block(job: JobDocument) -> str:
+    """If the job has adapted_scenes, inject them as structured guidance into the storyboard prompt."""
+    adapted_scenes = getattr(job, "adapted_scenes", None)
+    if not adapted_scenes:
+        return ""
+
+    lines = ["**[스토리 각색 결과 — 이 구조를 따라 클립을 생성하세요]**"]
+    for i, scene in enumerate(adapted_scenes, 1):
+        lines.append(
+            f"씬 {i}: {scene.get('sceneTitle', '')} "
+            f"[{scene.get('hookType', '')}] "
+            f"(예상 {scene.get('estimatedClipCount', 0)}클립) — "
+            f"{scene.get('narrativeBeat', '')}"
+        )
+        if scene.get("keyDialogue"):
+            lines.append(f"  핵심 대사: {scene['keyDialogue']}")
+    lines.append("")
+    return "\n    ".join(lines) + "\n\n    "
+
+
 def _append_suffix(prompt: str) -> str:
     """Append the image prompt suffix if not already present."""
     if not prompt:
@@ -924,7 +944,7 @@ async def _generate_storyboard_with_gemini(
 
     {continuation_block}
 
-    원본 텍스트:
+    {_build_adapted_scenes_block(job)}원본 텍스트:
     ---
     {source_text}
     ---

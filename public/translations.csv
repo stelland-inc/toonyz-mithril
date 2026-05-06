@@ -777,7 +777,9 @@ id_converter_title,웹소설 ID 변환기,,Webnovel ID Converter
 id_converter_subtitle,웹소설을 캐릭터 ID가 포함된 스토리보드 스크립트로 변환,,Convert webnovels to storyboard scripts with character IDs
 mithril_stage2,스토리 분할기,,Story Splitter
 mithril_stage3,캐릭터 시트 생성기,,Character Sheet Generator
+mithril_stage_story_adaptation,스토리 각색,,Story Adaptation
 mithril_stage4,스토리보드 생성기,,Storyboard Generator
+mithril_stage_direction_analysis,연출 분석,,Direction Analysis
 mithril_stage5_prop,프롭 디자이너,,Prop Designer
 mithril_stage5,배경 시트 생성기,,BG Sheet Generator
 mithril_stage5_3d_bg,3D 배경 스튜디오,,3D BG Studio
