@@ -8,6 +8,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
+import type { DirectionAnalysis } from './types';
 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
@@ -1591,14 +1592,7 @@ export interface StoryboardScene {
     facePresent?: boolean;
     trailerScriptKo?: string;
     trailerScriptEn?: string;
-    directionAnalysis?: {
-      archetypeCategory: string;
-      sceneArchetype: string;
-      styleMood: string;
-      dynamicDescription: string;
-      staticDescription: string;
-      audioNotes?: string;
-    };
+    directionAnalysis?: DirectionAnalysis;
   }>;
 }
 
