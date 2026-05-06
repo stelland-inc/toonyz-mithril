@@ -3,6 +3,7 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import { Prop, getEasyModeCharacterPrompt, getObjectDesignSheetPrompt } from "./types";
 import { usePropImageOrchestrator, PropJobStatus, PropUpdate } from "./usePropImageOrchestrator";
+import PropStyleDebugPanel from "./PropStyleDebugPanel";
 import { updatePropDesignSheetImage } from "../services/firestore";
 import MannequinTemplatesPanel from "./MannequinTemplatesPanel";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
@@ -214,6 +215,19 @@ export default function PropListView({
       // Update job status from real-time Firestore updates
       setJobStatuses((prev) => ({ ...prev, [update.propId]: update.status }));
       
+      // Always forward style fields when present
+      const styleFields: Partial<Prop> = {};
+      if (update.styleScore !== undefined) styleFields.styleScore = update.styleScore;
+      if (update.stylePass !== undefined) styleFields.stylePass = update.stylePass;
+      if (update.styleDrift !== undefined) styleFields.styleDrift = update.styleDrift;
+      if (update.styleAttempt !== undefined) styleFields.styleAttempt = update.styleAttempt;
+      if (update.styleAnchorsUsed !== undefined) styleFields.styleAnchorsUsed = update.styleAnchorsUsed;
+      if (update.styleAttempts !== undefined) styleFields.styleAttempts = update.styleAttempts;
+      if (update.runId !== undefined) styleFields.runId = update.runId;
+      if (Object.keys(styleFields).length > 0) {
+        onUpdateProp(update.propId, styleFields);
+      }
+
       // If completed, update the prop with the new image URL
       if (update.status === "completed" && update.imageUrl) {
         onUpdateProp(update.propId, {
@@ -1157,6 +1171,8 @@ export default function PropListView({
                     <span>Style: {styleKeyword}</span>
                   </div>
                 </div>
+
+                <PropStyleDebugPanel prop={prop} />
 
                 {/* Action Buttons */}
                 <div className="flex gap-2 mt-auto pt-2 border-t border-gray-700/50">

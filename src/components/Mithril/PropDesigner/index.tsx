@@ -9,6 +9,7 @@ import { getSuggestedTemplates } from "./characterTemplates";
 import DetectionPanel from "./DetectionPanel";
 import PropListView from "./PropListView";
 import StoryboardTable from "./StoryboardTable";
+import StyleProfilePanel from "./StyleProfilePanel";
 import { usePropImageOrchestrator } from "./usePropImageOrchestrator";
 import type { PropUpdate } from "./usePropImageOrchestrator";
 import {
@@ -21,6 +22,8 @@ import {
   deleteProp,
   getIdConverter,
 } from "../services/firestore";
+import { getStyleProfile, saveStyleProfile } from "../services/firestore/propDesigner";
+import type { StyleProfile } from "../services/firestore/types";
 import {
   getCustomMannequinTemplates,
   addCustomMannequinTemplate,
@@ -131,6 +134,9 @@ export default function PropDesigner() {
   // Session counters for auto-naming
   const [characterSessionCount, setCharacterSessionCount] = useState(0);
   const [objectSessionCount, setObjectSessionCount] = useState(0);
+
+  // Style profile for this project
+  const [styleProfile, setStyleProfile] = useState<StyleProfile | null>(null);
 
   // Global custom mannequin templates (shared across all projects)
   const [customTemplates, setCustomTemplates] = useState<CustomMannequinTemplate[]>([]);
@@ -352,6 +358,12 @@ export default function PropDesigner() {
     });
   }, [currentProjectId]);
 
+  // Load style profile whenever the project changes
+  useEffect(() => {
+    if (!currentProjectId) return;
+    getStyleProfile(currentProjectId).then(setStyleProfile).catch(() => {});
+  }, [currentProjectId]);
+
   // Load global custom mannequin templates once on mount
   useEffect(() => {
     getCustomMannequinTemplates().then(setCustomTemplates).catch(() => {});
@@ -363,6 +375,13 @@ export default function PropDesigner() {
     const updated = await getCustomMannequinTemplates();
     setCustomTemplates(updated);
   }, []);
+
+  const handleSaveStyleProfile = useCallback(async (anchors: string[], styleRules: string) => {
+    if (!currentProjectId) return;
+    await saveStyleProfile(currentProjectId, { anchors, styleRules, styleKeyword });
+    const updated = await getStyleProfile(currentProjectId);
+    setStyleProfile(updated);
+  }, [currentProjectId, styleKeyword]);
 
   const handleDeleteCustomTemplate = useCallback(async (id: string) => {
     await deleteCustomMannequinTemplate(id);
@@ -1753,6 +1772,15 @@ export default function PropDesigner() {
 
       {hasStoryboard && (
         <>
+          {/* Style Profile Panel */}
+          {currentProjectId && (
+            <StyleProfilePanel
+              projectId={currentProjectId}
+              profile={styleProfile}
+              onSave={handleSaveStyleProfile}
+            />
+          )}
+
           {/* Detection Panel */}
           <DetectionPanel
             detectedIds={detectedIds}
