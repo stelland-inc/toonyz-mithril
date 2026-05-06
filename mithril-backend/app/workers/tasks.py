@@ -1065,6 +1065,78 @@ async def retry_failed_storyboard_editor_job(
 
 
 # ============================================================================
+# Story Adaptation Tasks
+# ============================================================================
+
+
+@broker.task
+async def process_story_adaptation_job(job_id: str, api_key: str | None = None) -> dict:
+    """Story adaptation task: restructures story for short-form animation pacing."""
+    from app.workers.handlers.story_adaptation_generation import process_story_adaptation
+
+    logger.info(f"[STORY-ADAPTATION-TASK] Starting story adaptation job {job_id}")
+
+    try:
+        result = await process_story_adaptation(job_id, api_key)
+        logger.info(f"[STORY-ADAPTATION-TASK] Job {job_id} completed: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[STORY-ADAPTATION-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+@broker.task
+async def retry_failed_story_adaptation_job(
+    job_id: str,
+    delay_seconds: int = 0,
+    api_key: str | None = None,
+) -> dict:
+    """Retry a failed story adaptation job after a delay."""
+    import asyncio
+
+    if delay_seconds > 0:
+        await asyncio.sleep(delay_seconds)
+
+    return await process_story_adaptation_job(job_id, api_key)
+
+
+# ============================================================================
+# Direction Analysis Tasks
+# ============================================================================
+
+
+@broker.task
+async def process_direction_analysis_job(job_id: str, api_key: str | None = None) -> dict:
+    """Direction analysis task: classifies archetypes and generates Seedance-style video prompts."""
+    from app.workers.handlers.direction_analysis_generation import process_direction_analysis
+
+    logger.info(f"[DIRECTION-ANALYSIS-TASK] Starting direction analysis job {job_id}")
+
+    try:
+        result = await process_direction_analysis(job_id, api_key)
+        logger.info(f"[DIRECTION-ANALYSIS-TASK] Job {job_id} completed: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[DIRECTION-ANALYSIS-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+@broker.task
+async def retry_failed_direction_analysis_job(
+    job_id: str,
+    delay_seconds: int = 0,
+    api_key: str | None = None,
+) -> dict:
+    """Retry a failed direction analysis job after a delay."""
+    import asyncio
+
+    if delay_seconds > 0:
+        await asyncio.sleep(delay_seconds)
+
+    return await process_direction_analysis_job(job_id, api_key)
+
+
+# ============================================================================
 # Maintenance Tasks
 # ============================================================================
 

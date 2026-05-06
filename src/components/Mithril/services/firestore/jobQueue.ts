@@ -12,7 +12,7 @@ import { db } from '@/lib/firestore';
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
  */
-export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'story_adaptation';
+export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'story_adaptation' | 'direction_analysis';
 
 /**
  * Job status from the orchestrator
@@ -171,6 +171,9 @@ export interface JobQueueDocument {
     estimatedTotalDuration: string;
     characterSummary: string[];
   };
+  // Direction Analysis-specific fields
+  direction_analysis_clips_count?: number;
+  direction_analysis_completed_count?: number;
 }
 
 /**
@@ -2207,6 +2210,78 @@ function mapJobStatusToStoryAdaptationStatus(
   jobStatus: JobStatus,
   retryCount: number = 0
 ): StoryAdaptationJobStatus {
+  switch (jobStatus) {
+    case 'pending':
+      return retryCount > 0 ? 'retrying' : 'pending';
+    case 'generating':
+      return 'generating';
+    case 'completed':
+      return 'completed';
+    case 'failed':
+      return 'failed';
+    case 'cancelled':
+      return 'cancelled';
+    default:
+      return 'pending';
+  }
+}
+
+// ============================================================================
+// Direction Analysis Job Functions
+// ============================================================================
+
+export type DirectionAnalysisJobStatus =
+  | 'pending'
+  | 'generating'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'retrying';
+
+export interface DirectionAnalysisJobUpdate {
+  jobId: string;
+  status: DirectionAnalysisJobStatus;
+  progress: number;
+  clipsCount?: number;
+  completedCount?: number;
+  error?: string;
+}
+
+export function subscribeToProjectDirectionAnalysisJobs(
+  projectId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'direction_analysis')
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    const jobs = snapshot.docs.map((docSnapshot) => ({
+      ...docSnapshot.data(),
+      id: docSnapshot.id,
+    } as JobQueueDocument));
+
+    callback(jobs);
+  });
+}
+
+export function mapDirectionAnalysisJobToUpdate(job: JobQueueDocument): DirectionAnalysisJobUpdate {
+  return {
+    jobId: job.id,
+    status: _mapJobStatusToDirectionAnalysisStatus(job.status, job.retry_count),
+    progress: job.progress,
+    clipsCount: job.direction_analysis_clips_count,
+    completedCount: job.direction_analysis_completed_count,
+    error: job.error_message,
+  };
+}
+
+function _mapJobStatusToDirectionAnalysisStatus(
+  jobStatus: JobStatus,
+  retryCount: number = 0
+): DirectionAnalysisJobStatus {
   switch (jobStatus) {
     case 'pending':
       return retryCount > 0 ? 'retrying' : 'pending';

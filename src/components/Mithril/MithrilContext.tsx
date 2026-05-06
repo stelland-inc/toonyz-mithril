@@ -26,6 +26,7 @@ import {
   getStoryAdaptation,
   saveStoryAdaptation,
   deleteStoryAdaptation,
+  type AdaptedScene,
 } from "./services/firestore/storyAdaptation";
 
 // Firestore services
@@ -214,6 +215,8 @@ interface GenerateStoryboardParams {
   isTrailerMode?: boolean;
   // ID Converter location data
   detectedLocations?: Array<{ id: string; name: string; description: string }>;
+  // Story Adaptation (Stage 4a) output
+  adaptedScenes?: AdaptedScene[];
 }
 
 // Types for shared state
@@ -736,6 +739,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           imageRef: clip.imageRef || "",
           trailerScriptKo: clip.trailerScriptKo || "",
           trailerScriptEn: clip.trailerScriptEn || "",
+          directionAnalysis: clip.directionAnalysis || undefined,
         }));
       };
 
@@ -823,6 +827,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                   imageRef: clip.imageRef, // S3 URL for storyboard image
                   trailerScriptKo: clip.trailerScriptKo || "",
                   trailerScriptEn: clip.trailerScriptEn || "",
+                  directionAnalysis: clip.directionAnalysis || undefined,
                 })),
               };
             })
@@ -910,6 +915,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                   accumulatedTime: clip.accumulatedTime,
                   trailerScriptKo: clip.trailerScriptKo || "",
                   trailerScriptEn: clip.trailerScriptEn || "",
+                  directionAnalysis: clip.directionAnalysis || undefined,
                 })),
               }));
 
@@ -1252,6 +1258,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
             accumulatedTime: clip.accumulatedTime,
             trailerScriptKo: clip.trailerScriptKo || "",
             trailerScriptEn: clip.trailerScriptEn || "",
+            directionAnalysis: clip.directionAnalysis || undefined,
           })),
         }));
 
@@ -1699,6 +1706,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           selectedTrailerScript: params.selectedTrailerScript || "",
           isTrailerMode: params.isTrailerMode ?? false,
           detectedLocations: params.detectedLocations ?? null,
+          adaptedScenes: params.adaptedScenes ?? null,
           // API key
           apiKey: customApiKey,
         }),

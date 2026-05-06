@@ -34,6 +34,7 @@ import WebnovelTrailer from "./WebnovelTrailer";
 import WebnovelTrailerStoryboardGenerator from "./WebnovelTrailerStoryboardGenerator";
 import WebnovelStoryboardGenerator from "./WebnovelStoryboardGenerator";
 import StoryAdaptation from "./StoryAdaptation";
+import DirectionAnalysis from "./DirectionAnalysis";
 import WebnovelTrailerBgSheetGenerator from "./WebnovelTrailerBgSheetGenerator";
 import WebnovelTrailerImageGeneratorWrapper from "./WebnovelTrailerImageGenerator/ImageGeneratorWrapper";
 import { MithrilProvider, useMithril } from "./MithrilContext";
@@ -74,6 +75,7 @@ const STAGE_COMPONENTS: Record<string, ComponentType> = {
   'WebnovelTrailerStoryboardGenerator': WebnovelTrailerStoryboardGenerator,
   'WebnovelStoryboardGenerator': WebnovelStoryboardGenerator,
   'StoryAdaptation': StoryAdaptation,
+  'DirectionAnalysis': DirectionAnalysis,
   'WebnovelTrailerBgSheetGenerator': WebnovelTrailerBgSheetGenerator,
   'WebnovelTrailerImageGenerator': WebnovelTrailerImageGeneratorWrapper,
 };

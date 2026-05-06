@@ -34,6 +34,8 @@ from app.models.job import (
     StyleConverterJobSubmitRequest,
     KreaStyleConverterJobSubmitRequest,
     ModelsLabStyleConverterJobSubmitRequest,
+    StoryAdaptationJobSubmitRequest,
+    DirectionAnalysisJobSubmitRequest,
 )
 from app.services.s3 import get_story_splitter_input_key, upload_text_object
 
@@ -848,6 +850,7 @@ class JobQueueService:
             image_prompt_qa=request.image_prompt_qa,
             selected_trailer_script=request.selected_trailer_script,
             is_trailer_mode=request.is_trailer_mode,
+            adapted_scenes=request.adapted_scenes,
             max_retries=3,
         )
 
@@ -1131,6 +1134,104 @@ class JobQueueService:
 
         await self.db.collection(self.DLQ_COLLECTION).document(dlq_id).set(dlq_doc)
         logger.warning(f"Job {job_id} moved to DLQ as {dlq_id}")
+
+    async def create_story_adaptation_job(
+        self,
+        request: StoryAdaptationJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create a new story adaptation job in the queue."""
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        from app.services.s3 import upload_text_object as _upload_text
+
+        text_s3_key = f"story-adaptation/{request.project_id}/{job_id}/source.txt"
+        await _upload_text(text_s3_key, request.text)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.STORY_ADAPTATION,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="gemini",
+            prompt="",
+            aspect_ratio="",
+            api_key_hash=hash_api_key(request.api_key),
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            part_index=request.part_index,
+            story_adaptation_text=None,
+            story_adaptation_text_s3_key=text_s3_key,
+            genre_hint=request.genre_hint,
+            target_duration=request.target_duration,
+            custom_instruction=request.custom_instruction,
+            max_retries=3,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+        logger.info(f"Created story adaptation job {job_id} for project {request.project_id}")
+        return job
+
+    async def update_story_adaptation_result(
+        self,
+        job_id: str,
+        result: dict,
+    ) -> None:
+        """Store story adaptation result on the job document."""
+        await self._job_ref(job_id).update({
+            "story_adaptation_result": result,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        })
+
+    async def create_direction_analysis_job(
+        self,
+        request: DirectionAnalysisJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """Create a new direction analysis job in the queue."""
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.DIRECTION_ANALYSIS,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="gemini",
+            prompt="",
+            aspect_ratio="",
+            api_key_hash=hash_api_key(request.api_key),
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            part_index=request.part_index,
+            max_retries=3,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+        logger.info(f"Created direction analysis job {job_id} for project {request.project_id}")
+        return job
+
+    async def update_direction_analysis_progress(
+        self,
+        job_id: str,
+        clips_count: int,
+        completed_count: int,
+    ) -> None:
+        """Update direction analysis progress counters."""
+        progress = completed_count / clips_count if clips_count > 0 else 0.0
+        await self._job_ref(job_id).update({
+            "direction_analysis_clips_count": clips_count,
+            "direction_analysis_completed_count": completed_count,
+            "progress": progress,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        })
 
 
 class VideoClipService:
@@ -1741,6 +1842,95 @@ class StoryboardService:
         """
         await self._storyboard_ref(project_id).set({"jobId": job_id}, merge=True)
         logger.debug(f"Updated storyboard jobId for project {project_id}: {job_id}")
+
+    def _part_clip_ref(
+        self, project_id: str, part_index: int, scene_index: int, clip_index: int
+    ) -> "DocumentReference":
+        """Get document reference for a clip within the per-part path."""
+        return (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("storyboard")
+            .document("data")
+            .collection("parts")
+            .document(f"part_{part_index}")
+            .collection("scenes")
+            .document(f"scene_{scene_index}")
+            .collection("clips")
+            .document(f"clip_{clip_index}")
+        )
+
+    async def get_all_clips(self, project_id: str, part_index: int | None = None) -> list[dict]:
+        """
+        Read all storyboard clips for a project from Firestore.
+
+        When part_index is provided, reads from the per-part path
+        (storyboard/data/parts/part_{N}/scenes/...) which is the primary
+        storage path used by the frontend. Falls back to the flat path
+        (storyboard/data/scenes/...) when part_index is None.
+
+        Returns a flat list of clip dicts, each with __scene_index and __clip_index injected.
+        """
+        if part_index is not None:
+            scenes_ref = (
+                self.db.collection("projects")
+                .document(project_id)
+                .collection("storyboard")
+                .document("data")
+                .collection("parts")
+                .document(f"part_{part_index}")
+                .collection("scenes")
+            )
+        else:
+            scenes_ref = (
+                self.db.collection("projects")
+                .document(project_id)
+                .collection("storyboard")
+                .document("data")
+                .collection("scenes")
+            )
+
+        scene_docs = await scenes_ref.get()
+        clips: list[dict] = []
+        for scene_doc in scene_docs:
+            scene_data = scene_doc.to_dict() or {}
+            scene_index = scene_data.get("sceneIndex", int(scene_doc.id.replace("scene_", "")))
+            clips_ref = scene_doc.reference.collection("clips")
+            clip_docs = await clips_ref.get()
+            for clip_doc in clip_docs:
+                clip_data = clip_doc.to_dict() or {}
+                clip_data["__scene_index"] = scene_index
+                clip_data["__clip_index"] = clip_data.get("clipIndex", int(clip_doc.id.replace("clip_", "")))
+                clip_data["__doc_path"] = clip_doc.reference.path
+                clips.append(clip_data)
+
+        clips.sort(key=lambda c: (c["__scene_index"], c["__clip_index"]))
+        return clips
+
+    async def update_clip_direction_analysis(
+        self,
+        project_id: str,
+        scene_index: int,
+        clip_index: int,
+        direction_analysis: dict,
+        sora_video_prompt: str,
+        veo_video_prompt: str,
+        part_index: int | None = None,
+    ) -> None:
+        """Write direction analysis and final video prompts back to a clip.
+
+        Writes to the flat path always (backward compat). When part_index is
+        provided, also writes to the per-part path which is the primary path
+        read by the frontend on reload.
+        """
+        update_payload = {
+            "directionAnalysis": direction_analysis,
+            "soraVideoPrompt": sora_video_prompt,
+            "veoVideoPrompt": veo_video_prompt,
+        }
+        await self._clip_ref(project_id, scene_index, clip_index).update(update_payload)
+        if part_index is not None:
+            await self._part_clip_ref(project_id, part_index, scene_index, clip_index).update(update_payload)
 
 
 class I2VScriptService:
