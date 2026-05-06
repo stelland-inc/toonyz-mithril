@@ -123,6 +123,29 @@ async def process_prop_design_sheet_generation(
         # === Stage 3.5: Score style consistency ===
         style_score = await _stage_score(job, image_bytes, api_key)
 
+        # === Phase 4: Auto-correction retry ===
+        if not style_score.pass_ and job.style_retry_count < job.max_style_retries:
+            corrective_prompt = _build_corrective_prompt(job.prompt, style_score.drift_description)
+            await _record_style_attempt(job, result, style_score)
+            await _queue_style_retry(job, corrective_prompt, style_score, api_key)
+            logger.info(
+                f"[PROP-GEN] {job_id} - Style retry queued "
+                f"(attempt {job.style_attempt + 1}/{job.max_style_retries}, score={style_score.score:.2f})"
+            )
+            return {
+                "job_id": job_id,
+                "status": "style_retry_queued",
+                "attempt": job.style_attempt + 1,
+                "score": style_score.score,
+            }
+
+        if not style_score.pass_ and job.style_retry_count >= job.max_style_retries:
+            await _record_style_attempt(job, result, style_score)
+            raise VideoJobError(
+                ErrorCode.STYLE_DRIFT,
+                f"Style drift after {job.max_style_retries} retries: {style_score.drift_description}",
+            )
+
         # === Stage 4: Complete ===
         await _stage_complete(job, result, state_machine, style_score)
 
@@ -340,6 +363,55 @@ async def _stage_score(
     )
     logger.info(f"[PROP-GEN] {job.id} - Style score: {result.score:.2f}, pass={result.pass_}, reason={result.reason!r}")
     return result
+
+
+def _build_corrective_prompt(original_prompt: str, drift_description: str) -> str:
+    return original_prompt + (
+        f"\n\nSTYLE CORRECTION: Previous attempt drifted — {drift_description}. "
+        "Strictly adhere to the style anchors. Do not repeat this drift."
+    )
+
+
+async def _record_style_attempt(
+    job: JobDocument,
+    result: dict,
+    style_score: StyleScore,
+) -> None:
+    job_queue_service = get_job_queue_service()
+    attempt_entry = {
+        "attempt_number": job.style_attempt,
+        "prompt": job.prompt,
+        "output_url": result["image_url"],
+        "style_score": style_score.score,
+        "style_pass": style_score.pass_,
+        "drift_description": style_score.drift_description,
+    }
+    updated_attempts = list(job.style_attempts or []) + [attempt_entry]
+    await job_queue_service.update_job(job.id, style_attempts=updated_attempts)
+    logger.info(f"[PROP-GEN] {job.id} - Recorded style attempt {job.style_attempt} (score={style_score.score:.2f})")
+
+
+async def _queue_style_retry(
+    job: JobDocument,
+    corrective_prompt: str,
+    style_score: StyleScore,
+    api_key: str | None,
+) -> None:
+    from app.workers.tasks import retry_style_prop_design_sheet_job
+
+    job_queue_service = get_job_queue_service()
+    await job_queue_service.update_job(
+        job.id,
+        status="pending",
+        prompt=corrective_prompt,
+        style_retry_count=job.style_retry_count + 1,
+        style_attempt=job.style_attempt + 1,
+    )
+    logger.info(
+        f"[PROP-GEN] {job.id} - Queuing style retry task "
+        f"(run_id={job.run_id}, retry={job.style_retry_count + 1}/{job.max_style_retries})"
+    )
+    await retry_style_prop_design_sheet_job.kiq(job.id, api_key)
 
 
 async def _stage_complete(

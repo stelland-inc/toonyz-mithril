@@ -257,6 +257,30 @@ async def process_prop_design_sheet_job(job_id: str, api_key: str | None = None)
 
 
 @broker.task
+async def retry_style_prop_design_sheet_job(
+    job_id: str,
+    api_key: str | None = None,
+) -> dict:
+    """
+    Re-run prop design sheet generation as a style correction retry.
+
+    The handler has already updated the job doc (prompt, style_retry_count,
+    style_attempt, status=pending) before queuing this task. This task is just
+    the re-entry point that calls the main processor.
+
+    Args:
+        job_id: The job ID to re-process
+        api_key: Optional API key (passed through from original job)
+
+    Returns:
+        dict with status and result information
+    """
+    worker_id = get_worker_id()
+    logger.info(f"[{worker_id}] Style-correction retry for prop design sheet job: {job_id}")
+    return await process_prop_design_sheet_job(job_id, api_key)
+
+
+@broker.task
 async def retry_failed_prop_design_sheet_job(
     job_id: str,
     delay_seconds: float = 0,
