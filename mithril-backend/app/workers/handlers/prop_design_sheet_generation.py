@@ -1,5 +1,6 @@
 """Prop design sheet generation task handler."""
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 
@@ -106,13 +107,13 @@ async def process_prop_design_sheet_generation(
         api_key = _get_api_key(job, custom_api_key)
 
         # === Stage 1: Prepare - fetch reference images ===
-        reference_images, negative_reference_images = await _stage_prepare(job, state_machine)
+        anchor_images, reference_images, negative_reference_images = await _stage_prepare(job, state_machine)
 
         # === CHECKPOINT 2: Before generating ===
         await check_cancellation(job_id)
 
         # === Stage 2: Generate image ===
-        image_bytes = await _stage_generate(job, reference_images, negative_reference_images, api_key, state_machine)
+        image_bytes = await _stage_generate(job, anchor_images, reference_images, negative_reference_images, api_key, state_machine)
 
         # === CHECKPOINT 3: Before upload ===
         await check_cancellation(job_id)
@@ -198,12 +199,14 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
 async def _stage_prepare(
     job: JobDocument,
     state_machine: JobStateMachine,
-) -> tuple[list[bytes], list[bytes]]:
+) -> tuple[list[bytes], list[bytes], list[bytes]]:
     """Stage 1: Fetch reference images from S3.
 
     Returns:
-        (reference_images, negative_reference_images) — negative refs are the
-        output images from previous failed style attempts (Gemini only).
+        (anchor_images, prop_reference_images, negative_reference_images)
+        - anchor_images: style exemplars from the project StyleProfile
+        - prop_reference_images: prop-specific references (mannequin, sketch, etc.)
+        - negative_reference_images: outputs from previous failed style attempts (Gemini only)
     """
     job_queue_service = get_job_queue_service()
 
@@ -211,22 +214,33 @@ async def _stage_prepare(
 
     state_machine.transition_to(JobStatus.PREPARING)
     await job_queue_service.update_job_status(job.id, JobStatus.PREPARING, progress=0.1)
-    logger.debug(f"[PROP-GEN] {job.id} - Status updated to PREPARING in Firestore")
 
-    reference_images: list[bytes] = []
+    anchor_urls = set(job.style_anchors_used or [])
+    all_reference_urls = job.reference_urls or []
 
-    if job.reference_urls:
-        logger.info(f"[PROP-GEN] {job.id} - Fetching {len(job.reference_urls)} reference images from S3")
-        for i, url in enumerate(job.reference_urls):
-            logger.debug(f"[PROP-GEN] {job.id} - Fetching reference {i+1}/{len(job.reference_urls)}: {url}")
-            try:
-                img_bytes = await download_image(url)
-                reference_images.append(img_bytes)
-                logger.info(f"[PROP-GEN] {job.id} - ✓ Fetched reference {i+1}: {len(img_bytes)} bytes")
-            except Exception as e:
-                logger.warning(f"[PROP-GEN] {job.id} - ✗ Failed to fetch reference image {url}: {e}")
-    else:
-        logger.info(f"[PROP-GEN] {job.id} - No reference images to fetch")
+    # Split into style anchors vs prop-specific references
+    anchor_image_urls = [u for u in all_reference_urls if u in anchor_urls]
+    prop_reference_urls = [u for u in all_reference_urls if u not in anchor_urls]
+
+    logger.info(
+        f"[PROP-GEN] {job.id} - References: {len(anchor_image_urls)} anchors, "
+        f"{len(prop_reference_urls)} prop refs"
+    )
+
+    async def _fetch(url: str, label: str) -> bytes | None:
+        try:
+            data = await download_image(url)
+            logger.info(f"[PROP-GEN] {job.id} - ✓ Fetched {label}: {len(data)} bytes")
+            return data
+        except Exception as e:
+            logger.warning(f"[PROP-GEN] {job.id} - ✗ Failed to fetch {label} {url}: {e}")
+            return None
+
+    anchor_results = await asyncio.gather(*[_fetch(u, "anchor") for u in anchor_image_urls])
+    anchor_images = [b for b in anchor_results if b is not None]
+
+    prop_results = await asyncio.gather(*[_fetch(u, "prop-ref") for u in prop_reference_urls])
+    reference_images = [b for b in prop_results if b is not None]
 
     # Fetch previous failed attempt outputs as negative references (Gemini path only)
     negative_reference_images: list[bytes] = []
@@ -235,24 +249,21 @@ async def _stage_prepare(
         failed_urls = [a["output_url"] for a in job.style_attempts if a.get("output_url")]
         if failed_urls:
             logger.info(f"[PROP-GEN] {job.id} - Fetching {len(failed_urls)} negative reference(s) from failed attempts")
-            for url in failed_urls:
-                try:
-                    img_bytes = await download_image(url)
-                    negative_reference_images.append(img_bytes)
-                    logger.info(f"[PROP-GEN] {job.id} - ✓ Fetched negative reference: {len(img_bytes)} bytes")
-                except Exception as e:
-                    logger.warning(f"[PROP-GEN] {job.id} - ✗ Failed to fetch negative reference {url}: {e}")
+            neg_results = await asyncio.gather(*[_fetch(u, "negative-ref") for u in failed_urls])
+            negative_reference_images = [b for b in neg_results if b is not None]
 
     await job_queue_service.update_job(job.id, progress=0.2)
     logger.info(
         f"[PROP-GEN] {job.id} - Stage 1 complete: "
-        f"{len(reference_images)} positive, {len(negative_reference_images)} negative references"
+        f"{len(anchor_images)} anchors, {len(reference_images)} prop refs, "
+        f"{len(negative_reference_images)} negative refs"
     )
-    return reference_images, negative_reference_images
+    return anchor_images, reference_images, negative_reference_images
 
 
 async def _stage_generate(
     job: JobDocument,
+    anchor_images: list[bytes],
     reference_images: list[bytes],
     negative_reference_images: list[bytes],
     api_key: str,
@@ -271,7 +282,7 @@ async def _stage_generate(
     if provider_id == "wavespeed_gpt_image_2":
         image_bytes = await _generate_with_wavespeed(job)
     else:
-        image_bytes = await _generate_with_gemini(job, reference_images, negative_reference_images, api_key)
+        image_bytes = await _generate_with_gemini(job, anchor_images, reference_images, negative_reference_images, api_key)
 
     try:
         from app.services.credits import get_credit_cost, get_credits_service
@@ -314,6 +325,7 @@ async def _generate_with_wavespeed(job: JobDocument) -> bytes:
 
 async def _generate_with_gemini(
     job: JobDocument,
+    anchor_images: list[bytes],
     reference_images: list[bytes],
     negative_reference_images: list[bytes],
     api_key: str,
@@ -322,6 +334,7 @@ async def _generate_with_gemini(
     request = ImageGenerateRequest(
         prompt=job.prompt,
         style_prompt=None,
+        anchor_images=anchor_images,
         reference_images=reference_images,
         negative_reference_images=negative_reference_images,
         aspect_ratio=job.aspect_ratio,
