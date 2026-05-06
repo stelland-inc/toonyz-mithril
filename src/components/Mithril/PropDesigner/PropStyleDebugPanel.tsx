@@ -34,10 +34,18 @@ export default function PropStyleDebugPanel({ prop }: PropStyleDebugPanelProps) 
   const score = prop.styleScore!;
   const pass = prop.stylePass;
   const drift = prop.styleDrift;
+  const reason = prop.styleReason;
   const anchors = prop.styleAnchorsUsed ?? [];
   const attempts = prop.styleAttempts ?? [];
   const runId = prop.runId;
   const prompt = prop.designSheetPrompt;
+
+  const SKIPPED_REASONS: Record<string, string> = {
+    no_anchors: "Scoring skipped — no style anchors configured in Style Profile",
+    no_api_key: "Scoring skipped — no Gemini API key available for scorer (set GEMINI_API_KEY in backend .env)",
+    scoring_skipped: "Scoring skipped — scorer timed out or threw an error (check backend logs)",
+  };
+  const skippedMessage = reason ? SKIPPED_REASONS[reason] : undefined;
 
   const copyRunId = () => {
     if (!runId) return;
@@ -70,9 +78,11 @@ export default function PropStyleDebugPanel({ prop }: PropStyleDebugPanelProps) 
         </svg>
         <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Style Score</span>
         <ScoreBadge score={score} />
-        {!pass && (
+        {skippedMessage ? (
+          <span className="text-[10px] text-gray-500 italic">skipped</span>
+        ) : !pass ? (
           <span className="text-[10px] text-amber-400 font-bold">drift</span>
-        )}
+        ) : null}
         <svg
           xmlns="http://www.w3.org/2000/svg"
           className={`w-3 h-3 text-gray-500 ml-auto transition-transform ${isOpen ? "rotate-180" : ""}`}
@@ -88,14 +98,23 @@ export default function PropStyleDebugPanel({ prop }: PropStyleDebugPanelProps) 
       {/* Expanded panel */}
       {isOpen && (
         <div className="px-3 pb-3 space-y-3 border-t border-gray-700/40">
+          {/* Skipped scoring notice */}
+          {skippedMessage && (
+            <div className="pt-2 text-[10px] text-yellow-400 bg-yellow-900/20 border border-yellow-700/30 rounded px-2 py-1.5">
+              {skippedMessage}
+            </div>
+          )}
+
           {/* Score + pass/fail */}
-          <div className="flex items-center gap-2 pt-2">
-            <span className="text-xs text-gray-400">Consistency score:</span>
-            <ScoreBadge score={score} />
-            <span className={`text-[10px] font-bold ${pass ? "text-green-400" : "text-red-400"}`}>
-              {pass ? "PASS" : "FAIL"}
-            </span>
-          </div>
+          {!skippedMessage && (
+            <div className="flex items-center gap-2 pt-2">
+              <span className="text-xs text-gray-400">Consistency score:</span>
+              <ScoreBadge score={score} />
+              <span className={`text-[10px] font-bold ${pass ? "text-green-400" : "text-red-400"}`}>
+                {pass ? "PASS" : "FAIL"}
+              </span>
+            </div>
+          )}
 
           {/* Drift description */}
           {drift && (

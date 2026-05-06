@@ -20,6 +20,7 @@ class ImageGenerateRequest(BaseModel):
     prompt: str
     style_prompt: str | None = None
     reference_images: list[bytes] = []  # Raw image bytes
+    negative_reference_images: list[bytes] = []  # Previous failed outputs (Gemini only)
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
 
 

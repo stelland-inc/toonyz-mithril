@@ -11,8 +11,14 @@ from google.genai import types
 logger = logging.getLogger(__name__)
 
 STYLE_PASS_THRESHOLD = 0.75
-_SCORING_MODEL = "gemini-2.0-flash"
-_SCORING_TIMEOUT = 10.0
+_SCORING_MODEL = "gemini-2.5-flash"
+_SCORING_TIMEOUT = 45.0
+
+# Module-level cache: url → bytes. Anchors rarely change within a worker session,
+# so re-downloading them on every prop generation is wasteful. Max 32 entries to
+# bound memory (~32 * ~500KB = ~16MB worst case).
+_anchor_cache: dict[str, bytes] = {}
+_ANCHOR_CACHE_MAX = 32
 
 
 @dataclass
@@ -46,21 +52,40 @@ async def score_style_consistency(
         return StyleScore(score=1.0, pass_=True, reason="scoring_skipped", drift_description="")
 
 
+async def _fetch_anchor(url: str) -> bytes:
+    """Fetch anchor image bytes, using the module-level cache."""
+    if url in _anchor_cache:
+        logger.debug("[STYLE-SCORER] Cache hit for anchor %s", url[:60])
+        return _anchor_cache[url]
+
+    from app.services.s3 import download_image
+    data = await download_image(url)
+
+    if len(_anchor_cache) >= _ANCHOR_CACHE_MAX:
+        # Evict the oldest entry
+        oldest = next(iter(_anchor_cache))
+        del _anchor_cache[oldest]
+
+    _anchor_cache[url] = data
+    logger.debug("[STYLE-SCORER] Cached anchor %s (%d bytes)", url[:60], len(data))
+    return data
+
+
 async def _score(
     generated_image_bytes: bytes,
     anchor_image_urls: list[str],
     style_rules: str,
     api_key: str,
 ) -> StyleScore:
-    from app.services.s3 import download_image
-
     client = genai.Client(api_key=api_key)
+
+    # Fetch all anchors concurrently (cache hits are instant)
+    anchor_bytes_list = await asyncio.gather(*[_fetch_anchor(url) for url in anchor_image_urls])
 
     parts: list[types.Part] = []
 
     parts.append(types.Part.from_text(text="STYLE ANCHORS — these define the target visual style:"))
-    for url in anchor_image_urls:
-        anchor_bytes = await download_image(url)
+    for anchor_bytes in anchor_bytes_list:
         parts.append(types.Part.from_bytes(data=anchor_bytes, mime_type=_detect_mime(anchor_bytes)))
 
     parts.append(types.Part.from_text(text="GENERATED IMAGE — evaluate this against the style anchors:"))

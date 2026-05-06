@@ -220,6 +220,7 @@ export default function PropListView({
       if (update.styleScore !== undefined) styleFields.styleScore = update.styleScore;
       if (update.stylePass !== undefined) styleFields.stylePass = update.stylePass;
       if (update.styleDrift !== undefined) styleFields.styleDrift = update.styleDrift;
+      if (update.styleReason !== undefined) styleFields.styleReason = update.styleReason;
       if (update.styleAttempt !== undefined) styleFields.styleAttempt = update.styleAttempt;
       if (update.styleAnchorsUsed !== undefined) styleFields.styleAnchorsUsed = update.styleAnchorsUsed;
       if (update.styleAttempts !== undefined) styleFields.styleAttempts = update.styleAttempts;

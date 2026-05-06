@@ -43,7 +43,7 @@ Rules:
 5. Return ONLY the revised prompt text — no explanation, no quotes, no labels`;
 
     const response = await ai.models.generateContent({
-      model: "gemini-2.0-flash",
+      model: "gemini-2.5-flash",
       config: { systemInstruction },
       contents: [
         {

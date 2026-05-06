@@ -74,6 +74,7 @@ export interface Prop {
   styleScore?: number;
   stylePass?: boolean;
   styleDrift?: string;
+  styleReason?: string;
   styleAttempt?: number;
   styleAnchorsUsed?: string[];
   styleAttempts?: Array<{

@@ -106,13 +106,13 @@ async def process_prop_design_sheet_generation(
         api_key = _get_api_key(job, custom_api_key)
 
         # === Stage 1: Prepare - fetch reference images ===
-        reference_images = await _stage_prepare(job, state_machine)
+        reference_images, negative_reference_images = await _stage_prepare(job, state_machine)
 
         # === CHECKPOINT 2: Before generating ===
         await check_cancellation(job_id)
 
         # === Stage 2: Generate image ===
-        image_bytes = await _stage_generate(job, reference_images, api_key, state_machine)
+        image_bytes = await _stage_generate(job, reference_images, negative_reference_images, api_key, state_machine)
 
         # === CHECKPOINT 3: Before upload ===
         await check_cancellation(job_id)
@@ -198,8 +198,13 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
 async def _stage_prepare(
     job: JobDocument,
     state_machine: JobStateMachine,
-) -> list[bytes]:
-    """Stage 1: Fetch reference images from S3."""
+) -> tuple[list[bytes], list[bytes]]:
+    """Stage 1: Fetch reference images from S3.
+
+    Returns:
+        (reference_images, negative_reference_images) — negative refs are the
+        output images from previous failed style attempts (Gemini only).
+    """
     job_queue_service = get_job_queue_service()
 
     logger.info(f"[PROP-GEN] {job.id} - Stage 1: PREPARING (fetching reference images)")
@@ -220,18 +225,36 @@ async def _stage_prepare(
                 logger.info(f"[PROP-GEN] {job.id} - ✓ Fetched reference {i+1}: {len(img_bytes)} bytes")
             except Exception as e:
                 logger.warning(f"[PROP-GEN] {job.id} - ✗ Failed to fetch reference image {url}: {e}")
-                # Continue without this reference
     else:
         logger.info(f"[PROP-GEN] {job.id} - No reference images to fetch")
 
+    # Fetch previous failed attempt outputs as negative references (Gemini path only)
+    negative_reference_images: list[bytes] = []
+    provider_id = job.provider_id or "wavespeed_gpt_image_2"
+    if provider_id == "gemini" and job.style_attempts:
+        failed_urls = [a["output_url"] for a in job.style_attempts if a.get("output_url")]
+        if failed_urls:
+            logger.info(f"[PROP-GEN] {job.id} - Fetching {len(failed_urls)} negative reference(s) from failed attempts")
+            for url in failed_urls:
+                try:
+                    img_bytes = await download_image(url)
+                    negative_reference_images.append(img_bytes)
+                    logger.info(f"[PROP-GEN] {job.id} - ✓ Fetched negative reference: {len(img_bytes)} bytes")
+                except Exception as e:
+                    logger.warning(f"[PROP-GEN] {job.id} - ✗ Failed to fetch negative reference {url}: {e}")
+
     await job_queue_service.update_job(job.id, progress=0.2)
-    logger.info(f"[PROP-GEN] {job.id} - Stage 1 complete: {len(reference_images)} references loaded")
-    return reference_images
+    logger.info(
+        f"[PROP-GEN] {job.id} - Stage 1 complete: "
+        f"{len(reference_images)} positive, {len(negative_reference_images)} negative references"
+    )
+    return reference_images, negative_reference_images
 
 
 async def _stage_generate(
     job: JobDocument,
     reference_images: list[bytes],
+    negative_reference_images: list[bytes],
     api_key: str,
     state_machine: JobStateMachine,
 ) -> bytes:
@@ -248,7 +271,7 @@ async def _stage_generate(
     if provider_id == "wavespeed_gpt_image_2":
         image_bytes = await _generate_with_wavespeed(job)
     else:
-        image_bytes = await _generate_with_gemini(job, reference_images, api_key)
+        image_bytes = await _generate_with_gemini(job, reference_images, negative_reference_images, api_key)
 
     try:
         from app.services.credits import get_credit_cost, get_credits_service
@@ -289,12 +312,18 @@ async def _generate_with_wavespeed(job: JobDocument) -> bytes:
         raise classify_exception(e)
 
 
-async def _generate_with_gemini(job: JobDocument, reference_images: list[bytes], api_key: str) -> bytes:
+async def _generate_with_gemini(
+    job: JobDocument,
+    reference_images: list[bytes],
+    negative_reference_images: list[bytes],
+    api_key: str,
+) -> bytes:
     """Generate image using Gemini."""
     request = ImageGenerateRequest(
         prompt=job.prompt,
         style_prompt=None,
         reference_images=reference_images,
+        negative_reference_images=negative_reference_images,
         aspect_ratio=job.aspect_ratio,
     )
     validation_error = gemini_image_provider.validate_request(request)
@@ -437,6 +466,7 @@ async def _stage_complete(
             "style_score": style_score.score,
             "style_pass": style_score.pass_,
             "style_drift": style_score.drift_description or None,
+            "style_reason": style_score.reason,
             "style_attempt": job.style_attempt,
         }
 

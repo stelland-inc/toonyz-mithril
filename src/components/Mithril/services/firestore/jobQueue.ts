@@ -80,6 +80,7 @@ export interface JobQueueDocument {
   style_score?: number;
   style_pass?: boolean;
   style_drift?: string;
+  style_reason?: string;
   style_attempt?: number;
   style_anchors_used?: string[];
   style_attempts?: Array<{
@@ -680,6 +681,7 @@ export interface PropUpdate {
   styleScore?: number;
   stylePass?: boolean;
   styleDrift?: string;
+  styleReason?: string;
   styleAttempt?: number;
   styleAnchorsUsed?: string[];
   styleAttempts?: StyleAttemptRecord[];
@@ -767,6 +769,7 @@ export function mapPropJobToPropUpdate(job: JobQueueDocument): PropUpdate {
     styleScore: job.style_score,
     stylePass: job.style_pass,
     styleDrift: job.style_drift,
+    styleReason: job.style_reason,
     styleAttempt: job.style_attempt,
     styleAnchorsUsed: job.style_anchors_used,
     styleAttempts: job.style_attempts,

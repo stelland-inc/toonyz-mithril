@@ -143,6 +143,7 @@ class JobDocument(BaseModel):
     style_score: float | None = None
     style_pass: bool | None = None
     style_drift: str | None = None
+    style_reason: str | None = None
     style_attempt: int = 0
     style_anchors_used: list[str] = []
     style_attempts: list[dict] = []
