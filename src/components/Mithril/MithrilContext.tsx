@@ -21,6 +21,14 @@ import {
   StoryboardJobUpdate,
 } from "./services/firestore/jobQueue";
 
+// Story Adaptation Firestore service
+import {
+  getStoryAdaptation,
+  saveStoryAdaptation,
+  deleteStoryAdaptation,
+  type AdaptedScene,
+} from "./services/firestore/storyAdaptation";
+
 // Firestore services
 import {
   getMetadata,
@@ -79,7 +87,7 @@ import {
   getMangaPages,
   getMangaPanels,
 } from "./services/firestore";
-import type { UploadType } from "./services/firestore/types";
+import type { UploadType, StoryAdaptationDocument } from "./services/firestore/types";
 import { deleteAllBackgroundImages } from "./services/s3";
 
 const TOTAL_STAGES = 8;
@@ -106,6 +114,14 @@ interface StorySplitterState {
   isLoading: boolean;
   error: string | null;
   result: SplitResult | null;
+}
+
+// Types for Story Adaptation (Stage 4a)
+interface StoryAdaptationState {
+  isGenerating: boolean;
+  error: string | null;
+  result: StoryAdaptationDocument | null;
+  activePartIndex: number;
 }
 
 // Types for Storyboard Generator
@@ -199,6 +215,8 @@ interface GenerateStoryboardParams {
   isTrailerMode?: boolean;
   // ID Converter location data
   detectedLocations?: Array<{ id: string; name: string; description: string }>;
+  // Story Adaptation (Stage 4a) output
+  adaptedScenes?: AdaptedScene[];
 }
 
 // Types for shared state
@@ -242,6 +260,12 @@ interface MithrilContextProps {
   storySplitter: StorySplitterState;
   startStorySplit: (text: string, guidelines: string, numParts: number) => Promise<void>;
   clearStorySplit: () => void;
+
+  // Story Adaptation (Stage 4a)
+  storyAdaptation: StoryAdaptationState;
+  saveStoryAdaptationResult: (data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>) => Promise<void>;
+  clearStoryAdaptation: () => Promise<void>;
+  setStoryAdaptationGenerating: (isGenerating: boolean, error?: string | null) => void;
 
   // Storyboard Generator (Stage 5)
   storyboardGenerator: StoryboardGeneratorState;
@@ -400,6 +424,14 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [storySplitterJobId, setStorySplitterJobId] = useState<string | null>(null);
   const storySplitterJobIdRef = useRef<string | null>(null);
   const storySplitterPendingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Story Adaptation state (Stage 4a)
+  const [storyAdaptation, setStoryAdaptation] = useState<StoryAdaptationState>({
+    isGenerating: false,
+    error: null,
+    result: null,
+    activePartIndex: 0,
+  });
 
   // Storyboard Generator state (Stage 5)
   const [storyboardGenerator, setStoryboardGenerator] = useState<StoryboardGeneratorState>({
@@ -594,6 +626,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         }
       }
 
+      // Load story adaptation data (Stage 4a)
+      const adaptationData = await getStoryAdaptation(currentProjectId);
+      if (adaptationData) {
+        setStoryAdaptation(prev => ({ ...prev, result: adaptationData }));
+      }
+
       // Load character sheet data
       const charSettings = await getCharacterSheetSettings(currentProjectId);
       const characters = await getCharacters(currentProjectId);
@@ -701,6 +739,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           imageRef: clip.imageRef || "",
           trailerScriptKo: clip.trailerScriptKo || "",
           trailerScriptEn: clip.trailerScriptEn || "",
+          directionAnalysis: clip.directionAnalysis || undefined,
         }));
       };
 
@@ -788,6 +827,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                   imageRef: clip.imageRef, // S3 URL for storyboard image
                   trailerScriptKo: clip.trailerScriptKo || "",
                   trailerScriptEn: clip.trailerScriptEn || "",
+                  directionAnalysis: clip.directionAnalysis || undefined,
                 })),
               };
             })
@@ -839,7 +879,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
               setStoryboardJobId(null);
 
               // Normalize scenes to ensure optional fields have default values
-              const normalizedScenes: Scene[] = jobStatus.scenes.map((scene: { sceneTitle: string; clips: Array<{ story: string; attentionDevice?: string; attentionAction?: string; attentionExpression?: string; attentionMood?: string; imagePromptA?: string; imagePromptB?: string; imagePromptC?: string; imagePromptD?: string; imagePrompt: string; imagePromptEnd?: string; videoPrompt: string; soraVideoPrompt: string; veoVideoPrompt?: string; pixAiPrompt?: string; backgroundPrompt: string; backgroundId: string; backgroundIdA?: string; backgroundIdB?: string; backgroundIdC?: string; backgroundIdD?: string; dialogue: string; dialogueEn: string; narration?: string; narrationEn?: string; sfx: string; sfxEn: string; bgm: string; bgmEn: string; length: string; accumulatedTime: string; trailerScriptKo?: string; trailerScriptEn?: string; }> }) => ({
+              const normalizedScenes: Scene[] = jobStatus.scenes.map((scene: { sceneTitle: string; clips: Array<{ story: string; attentionDevice?: string; attentionAction?: string; attentionExpression?: string; attentionMood?: string; imagePromptA?: string; imagePromptB?: string; imagePromptC?: string; imagePromptD?: string; imagePrompt: string; imagePromptEnd?: string; videoPrompt: string; soraVideoPrompt: string; veoVideoPrompt?: string; pixAiPrompt?: string; backgroundPrompt: string; backgroundId: string; backgroundIdA?: string; backgroundIdB?: string; backgroundIdC?: string; backgroundIdD?: string; dialogue: string; dialogueEn: string; narration?: string; narrationEn?: string; sfx: string; sfxEn: string; bgm: string; bgmEn: string; length: string; accumulatedTime: string; trailerScriptKo?: string; trailerScriptEn?: string; directionAnalysis?: { archetypeCategory: string; sceneArchetype: string; styleMood: string; dynamicDescription: string; staticDescription: string; audioNotes?: string; }; }> }) => ({
                 sceneTitle: scene.sceneTitle,
                 clips: scene.clips.map(clip => ({
                   story: clip.story,
@@ -875,6 +915,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                   accumulatedTime: clip.accumulatedTime,
                   trailerScriptKo: clip.trailerScriptKo || "",
                   trailerScriptEn: clip.trailerScriptEn || "",
+                  directionAnalysis: clip.directionAnalysis || undefined,
                 })),
               }));
 
@@ -1217,6 +1258,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
             accumulatedTime: clip.accumulatedTime,
             trailerScriptKo: clip.trailerScriptKo || "",
             trailerScriptEn: clip.trailerScriptEn || "",
+            directionAnalysis: clip.directionAnalysis || undefined,
           })),
         }));
 
@@ -1566,6 +1608,43 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     clearStageResult(2);
   }, [currentProjectId, clearStageResult]);
 
+  // Story Adaptation methods (Stage 4a)
+  const saveStoryAdaptationResult = useCallback(async (
+    data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>
+  ) => {
+    if (!currentProjectId) return;
+    try {
+      await saveStoryAdaptation(currentProjectId, data);
+      setStoryAdaptation(prev => ({
+        ...prev,
+        result: { ...data, projectId: currentProjectId } as StoryAdaptationDocument,
+        isGenerating: false,
+        error: null,
+      }));
+    } catch (error) {
+      console.error("Error saving story adaptation:", error);
+    }
+  }, [currentProjectId]);
+
+  const clearStoryAdaptation = useCallback(async () => {
+    setStoryAdaptation({ isGenerating: false, error: null, result: null, activePartIndex: 0 });
+    if (currentProjectId) {
+      try {
+        await deleteStoryAdaptation(currentProjectId);
+      } catch (error) {
+        console.error("Error deleting story adaptation from Firestore:", error);
+      }
+    }
+  }, [currentProjectId]);
+
+  const setStoryAdaptationGenerating = useCallback((isGenerating: boolean, error?: string | null) => {
+    setStoryAdaptation(prev => ({
+      ...prev,
+      isGenerating,
+      error: error !== undefined ? error ?? null : prev.error,
+    }));
+  }, []);
+
   // Storyboard Generator methods
   const startStoryboardGeneration = useCallback(async (params: GenerateStoryboardParams, partIndex: number = 0) => {
 
@@ -1627,6 +1706,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           selectedTrailerScript: params.selectedTrailerScript || "",
           isTrailerMode: params.isTrailerMode ?? false,
           detectedLocations: params.detectedLocations ?? null,
+          adaptedScenes: params.adaptedScenes ?? null,
           // API key
           apiKey: customApiKey,
         }),
@@ -2519,6 +2599,11 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         storySplitter,
         startStorySplit,
         clearStorySplit,
+        // Story Adaptation (Stage 4a)
+        storyAdaptation,
+        saveStoryAdaptationResult,
+        clearStoryAdaptation,
+        setStoryAdaptationGenerating,
         // Storyboard Generator
         storyboardGenerator,
         startStoryboardGeneration,

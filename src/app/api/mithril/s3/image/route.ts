@@ -34,6 +34,8 @@ import {
   getI2VStoryboardReferenceKey,
   getI2VStoryboardFolderPrefix,
   getI2VPanelEditorKey,
+  getI2VPanelColorizerKey,
+  getI2VPanelColorizerRefKey,
   getCsvFrameImageKey,
 } from "@/components/Mithril/services/s3/types";
 
@@ -194,7 +196,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
         break;
       }
       case "i2v": {
-        const { i2vSubtype, pageIndex, panelIndex, i2vSceneIndex, i2vClipIndex, assetId, assetType, panelEditorId } = body;
+        const { i2vSubtype, pageIndex, panelIndex, i2vSceneIndex, i2vClipIndex, assetId, assetType, panelEditorId, panelColorizerId } = body;
         switch (i2vSubtype) {
           case "panel":
             if (pageIndex === undefined || panelIndex === undefined) {
@@ -213,6 +215,24 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
               );
             }
             s3Key = getI2VPanelEditorKey(projectId, panelEditorId);
+            break;
+          case "panel-colorizer":
+            if (!panelColorizerId) {
+              return NextResponse.json(
+                { success: false, s3Key: "", url: "", error: "panelColorizerId is required for panel-colorizer images" },
+                { status: 400 }
+              );
+            }
+            s3Key = getI2VPanelColorizerKey(projectId, panelColorizerId);
+            break;
+          case "panel-colorizer-ref":
+            if (!panelColorizerId) {
+              return NextResponse.json(
+                { success: false, s3Key: "", url: "", error: "panelColorizerId is required for panel-colorizer-ref images" },
+                { status: 400 }
+              );
+            }
+            s3Key = getI2VPanelColorizerRefKey(projectId, panelColorizerId);
             break;
           case "page":
             if (pageIndex === undefined) {
@@ -519,11 +539,21 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<DeleteI
         break;
       }
       case "i2v": {
-        const { i2vSubtype, pageIndex, panelIndex, i2vSceneIndex, i2vClipIndex, assetId, assetType, panelEditorId } = body;
+        const { i2vSubtype, pageIndex, panelIndex, i2vSceneIndex, i2vClipIndex, assetId, assetType, panelEditorId, panelColorizerId } = body;
         switch (i2vSubtype) {
           case "panel-editor":
             if (panelEditorId) {
               keysToDelete = [getI2VPanelEditorKey(projectId, panelEditorId)];
+            }
+            break;
+          case "panel-colorizer":
+            if (panelColorizerId) {
+              keysToDelete = [getI2VPanelColorizerKey(projectId, panelColorizerId)];
+            }
+            break;
+          case "panel-colorizer-ref":
+            if (panelColorizerId) {
+              keysToDelete = [getI2VPanelColorizerRefKey(projectId, panelColorizerId)];
             }
             break;
           case "panel":

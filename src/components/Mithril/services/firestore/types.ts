@@ -61,6 +61,32 @@ export interface StorySplitsDocument {
 }
 
 // ============================================
+// Story Adaptation (Stage 4a)
+// ============================================
+
+export interface AdaptedScene {
+  sceneTitle: string;
+  narrativeBeat: string;
+  hookType: 'opening_hook' | 'escalation' | 'cliffhanger' | 'reveal' | 'climax' | 'resolution';
+  estimatedClipCount: number;
+  keyDialogue?: string;
+  charactersFeatured: string[];
+}
+
+export interface StoryAdaptationDocument {
+  projectId: string;
+  partIndex?: number;
+  adaptedScenes: AdaptedScene[];
+  genre: string;
+  adaptationNotes: string;
+  estimatedTotalDuration: string;
+  characterSummary: string[];
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+  jobId?: string;
+}
+
+// ============================================
 // Character Sheet (Stage 3)
 // ============================================
 
@@ -307,6 +333,24 @@ export interface UpdatePropInput {
 }
 
 // ============================================
+// Direction Analysis (Stage 4c)
+// ============================================
+
+export type SceneArchetype =
+  | 'pursuit' | 'duel' | 'impact'
+  | 'journey' | 'atmosphere' | 'reveal'
+  | 'confrontation' | 'interrogation' | 'negotiation';
+
+export interface DirectionAnalysis {
+  archetypeCategory: 'action' | 'general' | 'dialogue';
+  sceneArchetype: SceneArchetype;
+  styleMood: string;
+  dynamicDescription: string;
+  staticDescription: string;
+  audioNotes?: string;
+}
+
+// ============================================
 // Storyboard (Stage 4)
 // ============================================
 
@@ -384,6 +428,8 @@ export interface ClipDocument {
   // Image reference (S3 URL)
   imageRef: string;
   selectedBgId: string | null;
+  // Direction analysis (Stage 4c — optional, filled after direction analysis job completes)
+  directionAnalysis?: DirectionAnalysis;
 }
 
 // ============================================
@@ -663,6 +709,7 @@ export interface SaveClipInput {
   trailerScriptEn?: string;
   imageRef?: string;
   selectedBgId?: string | null;
+  directionAnalysis?: DirectionAnalysis;
 }
 
 export interface UpdateClipInput {
@@ -703,6 +750,7 @@ export interface UpdateClipInput {
   trailerScriptEn?: string;
   imageRef?: string;
   selectedBgId?: string | null;
+  directionAnalysis?: DirectionAnalysis;
 }
 
 export interface SaveVideoClipInput {

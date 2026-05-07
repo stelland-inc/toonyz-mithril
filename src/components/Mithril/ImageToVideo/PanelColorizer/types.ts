@@ -18,22 +18,24 @@ export enum ProcessingStatus {
 // Individual panel data structure
 export interface PanelData {
   id: string;
-  file: File;
+  file?: File; // optional — restored panels fetch lazily
   previewUrl: string;
   fileName: string;
   status: ProcessingStatus;
   resultUrl?: string;
   error?: string;
-  timeOfDay?: string; // Active time-of-day lighting preset
+  timeOfDay?: string;
+  originalImageRef?: string; // S3 URL for original image (persistence)
 }
 
 // Reference image for color extraction (character sheets)
 export interface ReferenceImage {
   id: string;
-  file: File;
+  file?: File; // optional — restored refs fetch lazily
   previewUrl: string;
   base64: string;
   mimeType: string;
+  s3Url?: string; // S3 URL for persistence
 }
 
 // App configuration
