@@ -68,6 +68,7 @@ export interface UploadImageRequest {
   panelColorizerId?: string;
   // For csv-frame images
   csvFrameIndex?: number;
+  csvVariant?: 'A' | 'B' | 'C' | 'D';
   // Image data
   base64: string;
   mimeType?: string;
@@ -117,6 +118,7 @@ export interface DeleteImageRequest {
   panelColorizerId?: string;
   // For csv-frame images
   csvFrameIndex?: number;
+  csvVariant?: 'A' | 'B' | 'C' | 'D';
 }
 
 export interface DeleteImageResponse {
@@ -193,8 +195,9 @@ export function getStoryboardImageKey(projectId: string, sceneIndex: number, cli
   return `${S3_BASE_PATH}/${projectId}/storyboard/${sceneIndex}_${clipIndex}.webp`;
 }
 
-export function getCsvFrameImageKey(projectId: string, frameIndex: number): string {
-  return `${S3_BASE_PATH}/${projectId}/csv-frames/${frameIndex}.webp`;
+export function getCsvFrameImageKey(projectId: string, frameIndex: number, variant?: 'A' | 'B' | 'C' | 'D'): string {
+  const suffix = variant ? `_${variant}` : '';
+  return `${S3_BASE_PATH}/${projectId}/csv-frames/${frameIndex}${suffix}.webp`;
 }
 
 export function getVideoKey(projectId: string, clipId: string): string {

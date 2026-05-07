@@ -1,5 +1,4 @@
-import type { CsvFrame } from '../types';
-import type { WebnovelTrailerColumnMapping } from '../types';
+import type { WebnovelTrailerColumnMapping, WebnovelTrailerFrame } from '../types';
 import { detectApiForPrompt, stripBgmFromPrompt } from './apiSelector';
 
 /**
@@ -7,7 +6,7 @@ import { detectApiForPrompt, stripBgmFromPrompt } from './apiSelector';
  * Handles: quoted fields (with commas/newlines), BOM, CRLF.
  */
 export function parseCSV(text: string): string[][] {
-  const cleaned = text.replace(/^\uFEFF/, '');
+  const cleaned = text.replace(/^﻿/, '');
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -75,8 +74,7 @@ export function normalizeVideoApiValue(raw: string): string | undefined {
 
 /**
  * Auto-detect column mapping from CSV headers.
- * Defaults video prompt to column AF (index 31) for WebnovelTrailerStoryboardGenerator CSVs.
- * Also detects "Image Prompt (End)" by name for A/B clip splitting.
+ * Supports the 31-column reference CSV format and the legacy storyboard CSV format.
  */
 export function autoDetectMapping(headers: string[]): WebnovelTrailerColumnMapping {
   const findByName = (...names: string[]) => {
@@ -86,70 +84,107 @@ export function autoDetectMapping(headers: string[]): WebnovelTrailerColumnMappi
     return idx > -1 ? (headers[idx] ?? '') : '';
   };
 
-  const videoApiIndex = headers.findIndex((h) =>
-    h.trim().toLowerCase().replace(/\s+/g, '') === 'videoapi'
-  );
+  const h = (idx: number) => headers[idx] ?? '';
+
+  // Video Prompt: detect by name first, then by position (new CSV col 19, old storyboard col 31)
+  const videoPromptByName = findByName('Video Prompt', '비디오 프롬프트', '영상 프롬프트');
+  const veoPromptHeader = videoPromptByName || h(19) || h(31);
+
+  const videoApiCol = findByName('Video API', 'videoapi', 'VideoAPI');
 
   return {
-    frameNumber:       headers[1]  ?? '',
-    clipLength:        headers[2]  ?? '',
-    veoPrompt:         headers[31] ?? '',  // column AF (WebnovelTrailerStoryboardGenerator layout)
-    dialogue:          headers[11] ?? '',
-    sfx:               headers[13] ?? '',
-    referenceFilename: headers[16] ?? '',
-    videoApi:          videoApiIndex > -1 ? (headers[videoApiIndex] ?? '') : '',
-    endImagePrompt:    findByName('Image Prompt (End)', '이미지 프롬프트 (End)'),
+    // Inherited CsvColumnMapping fields
+    frameNumber:         h(1),
+    clipLength:          h(2),
+    veoPrompt:           veoPromptHeader,
+    dialogue:            findByName('Dialogue (En)', 'dialogue_en', 'Dialogue') || h(24),
+    sfx:                 findByName('SFX (En)', 'sfx_en', 'SFX') || h(28),
+    referenceFilename:   '',
+    videoApi:            videoApiCol,
+    // New columns
+    backgroundId:        h(4),
+    background:          h(5),
+    backgroundIdA:       h(6),
+    backgroundIdB:       h(7),
+    backgroundIdC:       h(8),
+    backgroundIdD:       h(9),
+    story:               h(10),
+    attentionDevice:     h(11),
+    attentionAction:     h(12),
+    attentionExpression: h(13),
+    attentionMood:       h(14),
+    imagePromptA:        h(15),
+    imagePromptB:        h(16),
+    imagePromptC:        h(17),
+    imagePromptD:        h(18),
+    soraPrompt:          findByName('Sora Video Prompt', 'Sora Prompt') || h(20),
+    veoPromptCol:        findByName('Veo Video Prompt', 'Veo Prompt') || h(21),
+    pixaiPrompt:         findByName('PixAI Prompt', 'Pixai Prompt') || h(22),
+    dialogueKo:          findByName('Dialogue (Ko)', 'dialogue_ko') || h(23),
+    dialogueEn:          findByName('Dialogue (En)', 'dialogue_en') || h(24),
+    narrationKo:         findByName('Narration (Ko)', 'narration_ko') || h(25),
+    narrationEn:         findByName('Narration (En)', 'narration_en') || h(26),
+    sfxKo:               findByName('SFX (Ko)', 'sfx_ko') || h(27),
+    sfxEn:               findByName('SFX (En)', 'sfx_en') || h(28),
+    bgmKo:               findByName('BGM (Ko)', 'bgm_ko') || h(29),
+    bgmEn:               findByName('BGM (En)', 'bgm_en') || h(30),
   };
 }
 
 /**
- * Apply a column mapping to parsed CSV rows and produce CsvFrame[].
- * Rows with an empty veoPrompt are filtered out.
- * If a row has a non-empty "Image Prompt (End)" value, it produces TWO frames:
- *   - Frame A: frameNumber suffixed with " A"
- *   - Frame B: frameNumber suffixed with " B" (same prompt, no image yet)
+ * Apply a column mapping to parsed CSV rows and produce WebnovelTrailerFrame[].
+ * Each CSV row produces exactly one WebnovelTrailerFrame with 4 embedded image variants.
  */
 export function applyMapping(
   headers: string[],
   rows: string[][],
   mapping: WebnovelTrailerColumnMapping,
-): CsvFrame[] {
+): WebnovelTrailerFrame[] {
   const idx = (col: string) => (col ? headers.indexOf(col) : -1);
-
-  const frameIdx        = idx(mapping.frameNumber);
-  const promptIdx       = idx(mapping.veoPrompt);
-  const filenameIdx     = idx(mapping.referenceFilename);
-  const dialogueIdx     = idx(mapping.dialogue);
-  const sfxIdx          = idx(mapping.sfx);
-  const lengthIdx       = idx(mapping.clipLength);
-  const videoApiIdx     = idx(mapping.videoApi);
-  const endPromptIdx    = idx(mapping.endImagePrompt ?? '');
+  const get = (row: string[], col: string) =>
+    col && idx(col) > -1 ? (row[idx(col)] ?? '').trim() : '';
 
   const now = Date.now();
-  const frames: CsvFrame[] = [];
+  const frames: WebnovelTrailerFrame[] = [];
+  let shotGroup = 1;
   let rowIndex = 0;
 
   for (const row of rows) {
-    const baseFrameNumber = frameIdx > -1 ? (row[frameIdx] ?? '').trim() : String(rowIndex + 1);
-    const veoPrompt       = stripBgmFromPrompt(promptIdx > -1 ? (row[promptIdx] ?? '').trim() : '');
-    if (!veoPrompt) continue;
+    const baseFrameNumber = get(row, mapping.frameNumber) || String(rowIndex + 1);
+    const veoPrompt       = stripBgmFromPrompt(get(row, mapping.veoPrompt));
+    const imagePromptA    = get(row, mapping.imagePromptA);
+    const imagePromptB    = get(row, mapping.imagePromptB);
+    const imagePromptC    = get(row, mapping.imagePromptC);
+    const imagePromptD    = get(row, mapping.imagePromptD);
 
-    const referenceFilename = filenameIdx  > -1 ? (row[filenameIdx]  ?? '').trim() : '';
-    const dialogue          = dialogueIdx  > -1 ? (row[dialogueIdx]  ?? '').trim() || undefined : undefined;
-    const sfx               = sfxIdx       > -1 ? (row[sfxIdx]       ?? '').trim() || undefined : undefined;
-    const clipLength        = lengthIdx    > -1 ? (row[lengthIdx]    ?? '').trim() || undefined : undefined;
-    const videoApiRaw       = videoApiIdx  > -1 ? normalizeVideoApiValue((row[videoApiIdx] ?? '').trim()) : undefined;
-    const videoApi          = videoApiRaw ?? detectApiForPrompt(veoPrompt);
-    const endImagePrompt    = endPromptIdx > -1 ? (row[endPromptIdx]  ?? '').trim() : '';
+    // Row is valid if it has a video prompt or at least one image prompt
+    if (!veoPrompt && !imagePromptA && !imagePromptB && !imagePromptC && !imagePromptD) {
+      rowIndex++;
+      continue;
+    }
 
-    const hasEndFrame = endImagePrompt !== '';
+    const soraPrompt      = get(row, mapping.soraPrompt);
+    const veoPromptCol    = get(row, mapping.veoPromptCol);
+    const pixaiPrompt     = get(row, mapping.pixaiPrompt);
+    const videoApiRaw     = normalizeVideoApiValue(get(row, mapping.videoApi));
+    const videoApi        = videoApiRaw ?? detectApiForPrompt(veoPrompt || imagePromptA);
+    const clipLength      = get(row, mapping.clipLength).replace(/[^0-9.]/g, '') || '5';
+    const dialogue        = get(row, mapping.dialogueEn) || get(row, mapping.dialogue) || undefined;
+    const sfx             = get(row, mapping.sfxEn) || get(row, mapping.sfx) || undefined;
 
-    const baseFrame: CsvFrame = {
+    // Parse real sceneIndex/clipIndex from "N-M" frame number (e.g. "1-1", "2-3")
+    const parts = baseFrameNumber.split('-');
+    const sceneIndex = parts.length >= 2 ? Math.max(0, parseInt(parts[0], 10) - 1) : 0;
+    const clipIndex  = parts.length >= 2 ? Math.max(0, parseInt(parts[1], 10) - 1) : rowIndex;
+
+    const frame: WebnovelTrailerFrame = {
+      // Base CsvFrame fields
       id:                `frame-${rowIndex}-${now}`,
       rowIndex,
-      frameNumber:       hasEndFrame ? `${baseFrameNumber} A` : baseFrameNumber,
-      veoPrompt,
-      referenceFilename,
+      partIndex:         0,
+      frameNumber:       baseFrameNumber,
+      veoPrompt:         veoPrompt || imagePromptA || '',
+      referenceFilename: '',
       dialogue,
       sfx,
       clipLength,
@@ -161,32 +196,42 @@ export function applyMapping(
       jobId:             null,
       s3FileName:        null,
       status:            'idle',
+      // WebnovelTrailerFrame fields
+      shotGroup,
+      sceneIndex,
+      clipIndex,
+      selectedVariant:   'A',
+      imageUrlA:         null,
+      imageUrlB:         null,
+      imageUrlC:         null,
+      imageUrlD:         null,
+      imagePromptA:      imagePromptA || undefined,
+      imagePromptB:      imagePromptB || undefined,
+      imagePromptC:      imagePromptC || undefined,
+      imagePromptD:      imagePromptD || undefined,
+      backgroundIdA:     get(row, mapping.backgroundIdA) || undefined,
+      backgroundIdB:     get(row, mapping.backgroundIdB) || undefined,
+      backgroundIdC:     get(row, mapping.backgroundIdC) || undefined,
+      backgroundIdD:     get(row, mapping.backgroundIdD) || undefined,
+      attentionDevice:   get(row, mapping.attentionDevice) || undefined,
+      attentionAction:   get(row, mapping.attentionAction) || undefined,
+      attentionExpression: get(row, mapping.attentionExpression) || undefined,
+      attentionMood:     get(row, mapping.attentionMood) || undefined,
+      soraPrompt:        soraPrompt || undefined,
+      veoPromptOverride: veoPromptCol || undefined,
+      pixaiPrompt:       pixaiPrompt || undefined,
+      story:             get(row, mapping.story) || undefined,
+      dialogueKo:        get(row, mapping.dialogueKo) || undefined,
+      narrationKo:       get(row, mapping.narrationKo) || undefined,
+      narrationEn:       get(row, mapping.narrationEn) || undefined,
+      sfxKo:             get(row, mapping.sfxKo) || undefined,
+      bgmKo:             get(row, mapping.bgmKo) || undefined,
+      bgmEn:             get(row, mapping.bgmEn) || undefined,
     };
-    frames.push(baseFrame);
-    rowIndex++;
 
-    if (hasEndFrame) {
-      const bFrame: CsvFrame = {
-        id:                `frame-${rowIndex}-${now}`,
-        rowIndex,
-        frameNumber:       `${baseFrameNumber} B`,
-        veoPrompt,
-        referenceFilename: '',
-        dialogue,
-        sfx,
-        clipLength,
-        videoApi,
-        imageData:         null,
-        endFrameData:      null,
-        imageUrl:          null,
-        videoUrl:          null,
-        jobId:             null,
-        s3FileName:        null,
-        status:            'idle',
-      };
-      frames.push(bFrame);
-      rowIndex++;
-    }
+    frames.push(frame);
+    shotGroup++;
+    rowIndex++;
   }
 
   return frames;

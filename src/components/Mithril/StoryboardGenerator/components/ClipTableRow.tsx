@@ -305,14 +305,6 @@ const ClipTableRow = React.memo(function ClipTableRow({
           )}
         </td>
 
-        <td className="px-4 py-4 text-sm text-pink-600 dark:text-pink-300 min-w-[200px]">
-          <EditablePromptCell
-            value={row.pixAiPrompt || ""}
-            originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'pixAiPrompt')}
-            onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'pixAiPrompt', newValue)}
-          />
-        </td>
-
         {/* Editable Dialogue (Ko) */}
         <td className="px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[150px]">
           <EditablePromptCell

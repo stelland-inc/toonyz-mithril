@@ -1,9 +1,144 @@
 export type { CsvColumnMapping, CsvFrame, CsvFrameStatus } from '../ImageToVideo/CsvVideoGenerator/types';
-import type { CsvColumnMapping } from '../ImageToVideo/CsvVideoGenerator/types';
+import type { CsvColumnMapping, CsvFrame } from '../ImageToVideo/CsvVideoGenerator/types';
+
+// ============================================================
+// Extended frame type for the 4-variant model
+// ============================================================
+
+export interface WebnovelTrailerFrame extends CsvFrame {
+  shotGroup: number;
+  // Real scene/clip coords from "N-M" clip ID — used ONLY for Stage 7 image matching
+  sceneIndex: number;
+  clipIndex: number;
+  // Which variant is selected as the video start frame
+  selectedVariant: 'A' | 'B' | 'C' | 'D';
+  // Per-variant image URLs (populated from Stage 7 / ImageGenerator)
+  imageUrlA: string | null;
+  imageUrlB: string | null;
+  imageUrlC: string | null;
+  imageUrlD: string | null;
+  // Per-variant image prompts (from CSV)
+  imagePromptA?: string;
+  imagePromptB?: string;
+  imagePromptC?: string;
+  imagePromptD?: string;
+  // Per-variant background IDs (from CSV)
+  backgroundIdA?: string;
+  backgroundIdB?: string;
+  backgroundIdC?: string;
+  backgroundIdD?: string;
+  // Attention focus labels per variant
+  attentionDevice?: string;
+  attentionAction?: string;
+  attentionExpression?: string;
+  attentionMood?: string;
+  // Per-variant video output
+  videoUrlA?: string | null;
+  videoUrlB?: string | null;
+  videoUrlC?: string | null;
+  videoUrlD?: string | null;
+  jobIdA?: string | null;
+  jobIdB?: string | null;
+  jobIdC?: string | null;
+  jobIdD?: string | null;
+  statusA?: string;
+  statusB?: string;
+  statusC?: string;
+  statusD?: string;
+  s3FileNameA?: string | null;
+  s3FileNameB?: string | null;
+  s3FileNameC?: string | null;
+  s3FileNameD?: string | null;
+  // Provider-specific video prompts
+  soraPrompt?: string;
+  veoPromptOverride?: string;  // Veo-specific (overrides generic veoPrompt for Veo)
+  pixaiPrompt?: string;
+  // Narrative / audio context
+  story?: string;
+  dialogueKo?: string;
+  narrationKo?: string;
+  narrationEn?: string;
+  sfxKo?: string;
+  bgmKo?: string;
+  bgmEn?: string;
+}
+
+// ============================================================
+// Column mapping for the 31-column reference CSV
+// ============================================================
 
 export interface WebnovelTrailerColumnMapping extends CsvColumnMapping {
-  endImagePrompt: string; // "Image Prompt (End)" — if non-empty, a B sibling clip is created
+  // CSV columns 5-10
+  backgroundId:        string;
+  background:          string;
+  backgroundIdA:       string;
+  backgroundIdB:       string;
+  backgroundIdC:       string;
+  backgroundIdD:       string;
+  // CSV col 11
+  story:               string;
+  // CSV cols 12-15
+  attentionDevice:     string;
+  attentionAction:     string;
+  attentionExpression: string;
+  attentionMood:       string;
+  // CSV cols 16-19
+  imagePromptA:        string;
+  imagePromptB:        string;
+  imagePromptC:        string;
+  imagePromptD:        string;
+  // CSV cols 21-23 (col 20 = veoPrompt, inherited from CsvColumnMapping)
+  soraPrompt:          string;
+  veoPromptCol:        string;
+  pixaiPrompt:         string;
+  // CSV cols 24-31
+  dialogueKo:          string;
+  dialogueEn:          string;
+  narrationKo:         string;
+  narrationEn:         string;
+  sfxKo:               string;
+  sfxEn:               string;
+  bgmKo:               string;
+  bgmEn:               string;
 }
+
+export const DEFAULT_WEBNOVEL_MAPPING: WebnovelTrailerColumnMapping = {
+  // Inherited from CsvColumnMapping
+  frameNumber:         '',
+  veoPrompt:           '',
+  referenceFilename:   '',
+  dialogue:            '',
+  sfx:                 '',
+  clipLength:          '',
+  videoApi:            '',
+  // New fields
+  backgroundId:        '',
+  background:          '',
+  backgroundIdA:       '',
+  backgroundIdB:       '',
+  backgroundIdC:       '',
+  backgroundIdD:       '',
+  story:               '',
+  attentionDevice:     '',
+  attentionAction:     '',
+  attentionExpression: '',
+  attentionMood:       '',
+  imagePromptA:        '',
+  imagePromptB:        '',
+  imagePromptC:        '',
+  imagePromptD:        '',
+  soraPrompt:          '',
+  veoPromptCol:        '',
+  pixaiPrompt:         '',
+  dialogueKo:          '',
+  dialogueEn:          '',
+  narrationKo:         '',
+  narrationEn:         '',
+  sfxKo:               '',
+  sfxEn:               '',
+  bgmKo:               '',
+  bgmEn:               '',
+};
 
 export interface RefineResult {
   clipId: string;
@@ -12,14 +147,3 @@ export interface RefineResult {
   refinedPrompt: string;
   reason: string;
 }
-
-export const DEFAULT_WEBNOVEL_MAPPING: WebnovelTrailerColumnMapping = {
-  frameNumber:       '',
-  veoPrompt:         '',   // mapped to headers[31] (column AF) on auto-detect
-  referenceFilename: '',
-  dialogue:          '',
-  sfx:               '',
-  clipLength:        '',
-  videoApi:          '',
-  endImagePrompt:    '',   // "Image Prompt (End)" — auto-detected by column name
-};
