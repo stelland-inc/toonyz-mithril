@@ -128,14 +128,14 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
         break;
       }
       case "csv-frame": {
-        const { csvFrameIndex } = body;
+        const { csvFrameIndex, csvVariant } = body;
         if (csvFrameIndex === undefined) {
           return NextResponse.json(
             { success: false, s3Key: "", url: "", error: "csvFrameIndex is required for csv-frame images" },
             { status: 400 }
           );
         }
-        s3Key = getCsvFrameImageKey(projectId, csvFrameIndex);
+        s3Key = getCsvFrameImageKey(projectId, csvFrameIndex, csvVariant);
         break;
       }
       case "style-slot": {
@@ -431,14 +431,14 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<DeleteI
         break;
       }
       case "csv-frame": {
-        const { csvFrameIndex } = body;
+        const { csvFrameIndex, csvVariant } = body;
         if (csvFrameIndex === undefined) {
           return NextResponse.json(
             { success: false, deletedKeys: [], error: "csvFrameIndex is required for csv-frame images" },
             { status: 400 }
           );
         }
-        keysToDelete = [getCsvFrameImageKey(projectId, csvFrameIndex)];
+        keysToDelete = [getCsvFrameImageKey(projectId, csvFrameIndex, csvVariant)];
         break;
       }
       case "style-slot": {

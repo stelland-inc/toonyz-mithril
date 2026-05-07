@@ -29,15 +29,60 @@ export interface WebnovelTrailerClipDocument {
   partIndex?: number;
   sceneTitle?: string;
   videoPrompt?: string;
+  soraPrompt?: string | null;
+  veoPromptOverride?: string | null;
+  pixaiPrompt?: string | null;
   length?: string;
   videoApi?: string | null;
+  // Legacy single image URL (kept for backward compat — equals imageUrlA on new clips)
   imageUrl?: string | null;
+  // Per-variant image URLs from ImageGenerator Stage 7
+  imageUrlA?: string | null;
+  imageUrlB?: string | null;
+  imageUrlC?: string | null;
+  imageUrlD?: string | null;
+  selectedVariant?: 'A' | 'B' | 'C' | 'D';
+  // Shot group metadata
+  shotGroup?: number;
+  // Per-variant image prompts
+  imagePromptA?: string;
+  imagePromptB?: string;
+  imagePromptC?: string;
+  imagePromptD?: string;
+  // Per-variant background IDs
+  backgroundIdA?: string;
+  backgroundIdB?: string;
+  backgroundIdC?: string;
+  backgroundIdD?: string;
+  // Attention labels
+  attentionDevice?: string;
+  attentionAction?: string;
+  attentionExpression?: string;
+  attentionMood?: string;
+  // Video generation fields (single/legacy — tracks the last submitted job)
   videoRef?: string | null;
   jobId?: string | null;
   s3FileName?: string | null;
   status?: string;
   error?: string;
   providerId?: string;
+  // Per-variant video output
+  videoRefA?: string | null;
+  videoRefB?: string | null;
+  videoRefC?: string | null;
+  videoRefD?: string | null;
+  jobIdA?: string | null;
+  jobIdB?: string | null;
+  jobIdC?: string | null;
+  jobIdD?: string | null;
+  statusA?: string;
+  statusB?: string;
+  statusC?: string;
+  statusD?: string;
+  s3FileNameA?: string | null;
+  s3FileNameB?: string | null;
+  s3FileNameC?: string | null;
+  s3FileNameD?: string | null;
 }
 
 export interface SaveWebnovelTrailerClipInput {
@@ -45,10 +90,31 @@ export interface SaveWebnovelTrailerClipInput {
   sceneIndex: number;
   sceneTitle: string;
   videoPrompt: string;
+  soraPrompt?: string | null;
+  veoPromptOverride?: string | null;
+  pixaiPrompt?: string | null;
   length: string;
   videoApi?: string | null;
   imageUrl?: string | null;
+  imageUrlA?: string | null;
+  imageUrlB?: string | null;
+  imageUrlC?: string | null;
+  imageUrlD?: string | null;
+  selectedVariant?: 'A' | 'B' | 'C' | 'D';
+  shotGroup?: number;
   partIndex?: number;
+  imagePromptA?: string;
+  imagePromptB?: string;
+  imagePromptC?: string;
+  imagePromptD?: string;
+  backgroundIdA?: string;
+  backgroundIdB?: string;
+  backgroundIdC?: string;
+  backgroundIdD?: string;
+  attentionDevice?: string;
+  attentionAction?: string;
+  attentionExpression?: string;
+  attentionMood?: string;
 }
 
 export interface UpdateWebnovelTrailerClipInput {
@@ -56,15 +122,53 @@ export interface UpdateWebnovelTrailerClipInput {
   clipIndex?: number;
   sceneTitle?: string;
   videoPrompt?: string;
+  soraPrompt?: string | null;
+  veoPromptOverride?: string | null;
+  pixaiPrompt?: string | null;
   length?: string;
   videoApi?: string | null;
   imageUrl?: string | null;
+  imageUrlA?: string | null;
+  imageUrlB?: string | null;
+  imageUrlC?: string | null;
+  imageUrlD?: string | null;
+  selectedVariant?: 'A' | 'B' | 'C' | 'D';
+  shotGroup?: number;
+  imagePromptA?: string;
+  imagePromptB?: string;
+  imagePromptC?: string;
+  imagePromptD?: string;
+  backgroundIdA?: string;
+  backgroundIdB?: string;
+  backgroundIdC?: string;
+  backgroundIdD?: string;
+  attentionDevice?: string;
+  attentionAction?: string;
+  attentionExpression?: string;
+  attentionMood?: string;
   videoRef?: string | null;
   jobId?: string | null;
   s3FileName?: string | null;
   status?: string;
   error?: string | null;
   providerId?: string;
+  // Per-variant video output
+  videoRefA?: string | null;
+  videoRefB?: string | null;
+  videoRefC?: string | null;
+  videoRefD?: string | null;
+  jobIdA?: string | null;
+  jobIdB?: string | null;
+  jobIdC?: string | null;
+  jobIdD?: string | null;
+  statusA?: string;
+  statusB?: string;
+  statusC?: string;
+  statusD?: string;
+  s3FileNameA?: string | null;
+  s3FileNameB?: string | null;
+  s3FileNameC?: string | null;
+  s3FileNameD?: string | null;
 }
 
 // ============================================
@@ -161,18 +265,39 @@ export async function saveWebnovelTrailerClip(
 ): Promise<void> {
   const docRef = getWebnovelTrailerClipRef(projectId, clipId);
   await setDoc(docRef, {
-    clipIndex:   input.clipIndex,
-    sceneIndex:  input.sceneIndex,
-    sceneTitle:  input.sceneTitle,
-    videoPrompt: input.videoPrompt,
-    length:      input.length,
-    videoApi:    input.videoApi ?? null,
-    imageUrl:    input.imageUrl ?? null,
-    videoRef:    null,
-    jobId:       null,
-    s3FileName:  null,
-    status:      'idle',
-    partIndex:   input.partIndex ?? 0,
+    clipIndex:           input.clipIndex,
+    sceneIndex:          input.sceneIndex,
+    sceneTitle:          input.sceneTitle,
+    videoPrompt:         input.videoPrompt,
+    soraPrompt:          input.soraPrompt ?? null,
+    veoPromptOverride:   input.veoPromptOverride ?? null,
+    pixaiPrompt:         input.pixaiPrompt ?? null,
+    length:              input.length,
+    videoApi:            input.videoApi ?? null,
+    imageUrl:            input.imageUrl ?? null,
+    imageUrlA:           input.imageUrlA ?? null,
+    imageUrlB:           input.imageUrlB ?? null,
+    imageUrlC:           input.imageUrlC ?? null,
+    imageUrlD:           input.imageUrlD ?? null,
+    selectedVariant:     input.selectedVariant ?? 'A',
+    shotGroup:           input.shotGroup ?? null,
+    imagePromptA:        input.imagePromptA ?? null,
+    imagePromptB:        input.imagePromptB ?? null,
+    imagePromptC:        input.imagePromptC ?? null,
+    imagePromptD:        input.imagePromptD ?? null,
+    backgroundIdA:       input.backgroundIdA ?? null,
+    backgroundIdB:       input.backgroundIdB ?? null,
+    backgroundIdC:       input.backgroundIdC ?? null,
+    backgroundIdD:       input.backgroundIdD ?? null,
+    attentionDevice:     input.attentionDevice ?? null,
+    attentionAction:     input.attentionAction ?? null,
+    attentionExpression: input.attentionExpression ?? null,
+    attentionMood:       input.attentionMood ?? null,
+    videoRef:            null,
+    jobId:               null,
+    s3FileName:          null,
+    status:              'idle',
+    partIndex:           input.partIndex ?? 0,
   });
 }
 
@@ -189,18 +314,39 @@ export async function saveWebnovelTrailerClipsBatch(
     for (const { clipId, input } of slice) {
       const docRef = getWebnovelTrailerClipRef(projectId, clipId);
       batch.set(docRef, {
-        clipIndex:   input.clipIndex,
-        sceneIndex:  input.sceneIndex,
-        sceneTitle:  input.sceneTitle,
-        videoPrompt: input.videoPrompt,
-        length:      input.length,
-        videoApi:    input.videoApi ?? null,
-        imageUrl:    input.imageUrl ?? null,
-        videoRef:    null,
-        jobId:       null,
-        s3FileName:  null,
-        status:      'idle',
-        partIndex:   input.partIndex ?? 0,
+        clipIndex:           input.clipIndex,
+        sceneIndex:          input.sceneIndex,
+        sceneTitle:          input.sceneTitle,
+        videoPrompt:         input.videoPrompt,
+        soraPrompt:          input.soraPrompt ?? null,
+        veoPromptOverride:   input.veoPromptOverride ?? null,
+        pixaiPrompt:         input.pixaiPrompt ?? null,
+        length:              input.length,
+        videoApi:            input.videoApi ?? null,
+        imageUrl:            input.imageUrl ?? null,
+        imageUrlA:           input.imageUrlA ?? null,
+        imageUrlB:           input.imageUrlB ?? null,
+        imageUrlC:           input.imageUrlC ?? null,
+        imageUrlD:           input.imageUrlD ?? null,
+        selectedVariant:     input.selectedVariant ?? 'A',
+        shotGroup:           input.shotGroup ?? null,
+        imagePromptA:        input.imagePromptA ?? null,
+        imagePromptB:        input.imagePromptB ?? null,
+        imagePromptC:        input.imagePromptC ?? null,
+        imagePromptD:        input.imagePromptD ?? null,
+        backgroundIdA:       input.backgroundIdA ?? null,
+        backgroundIdB:       input.backgroundIdB ?? null,
+        backgroundIdC:       input.backgroundIdC ?? null,
+        backgroundIdD:       input.backgroundIdD ?? null,
+        attentionDevice:     input.attentionDevice ?? null,
+        attentionAction:     input.attentionAction ?? null,
+        attentionExpression: input.attentionExpression ?? null,
+        attentionMood:       input.attentionMood ?? null,
+        videoRef:            null,
+        jobId:               null,
+        s3FileName:          null,
+        status:              'idle',
+        partIndex:           input.partIndex ?? 0,
       });
     }
 
