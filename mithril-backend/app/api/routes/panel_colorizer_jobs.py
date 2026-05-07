@@ -53,7 +53,8 @@ async def submit_panel_colorizer_job(
 
     # Queue for processing (pass image + references through task queue, not in DB)
     await process_panel_colorizer_job.kiq(
-        job.id, request.image_base64, reference_images_data, request.api_key
+        job.id, request.image_base64, reference_images_data, request.api_key,
+        request.inpaint_mask_base64 or "",
     )
     logger.info(f"[PANEL-COLORIZER-API] Job {job.id} queued successfully")
 

@@ -406,6 +406,11 @@ class JobQueueService:
             reference_image_count=len(request.reference_images),
             time_of_day=request.time_of_day,
             colorizer_mode=request.colorizer_mode,
+            inpaint_prompt=request.inpaint_prompt,
+            inpaint_source_url=request.inpaint_source_url,
+            inpaint_strength=request.inpaint_strength,
+            inpaint_width=request.inpaint_width,
+            inpaint_height=request.inpaint_height,
             max_retries=2,
         )
 

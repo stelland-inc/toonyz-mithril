@@ -518,7 +518,13 @@ class PanelColorizerJobSubmitRequest(BaseModel):
     api_key: str | None = None  # Custom API key (optional)
     provider: Literal["gemini", "gemini_flash", "grok", "z_image_turbo", "flux2_dev"] = "gemini"  # Image generation provider
     time_of_day: str | None = None  # Lighting: "Morning", "Daylight", "Evening", "Night"
-    colorizer_mode: Literal["colorize", "remix"] = "colorize"  # colorize=default, remix=no master prompt
+    colorizer_mode: Literal["colorize", "remix", "inpaint"] = "colorize"  # colorize=default, remix=no master prompt, inpaint=region edit
+    inpaint_mask_base64: str | None = None  # Base64 PNG mask (white=edit, black=keep) for inpaint mode
+    inpaint_prompt: str | None = None  # Prompt for inpaint region
+    inpaint_source_url: str | None = None  # URL of colorized image to inpaint
+    inpaint_strength: float | None = None  # Inpaint strength (0.0–1.0)
+    inpaint_width: int | None = None  # Source image width in pixels
+    inpaint_height: int | None = None  # Source image height in pixels
 
 
 class PanelColorizerJobStatusResponse(BaseModel):

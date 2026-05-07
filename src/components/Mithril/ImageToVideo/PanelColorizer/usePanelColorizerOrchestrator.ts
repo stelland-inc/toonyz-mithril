@@ -22,7 +22,13 @@ interface SubmitPanelColorizerJobParams {
   apiKey?: string;
   provider?: 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev';
   timeOfDay?: string;
-  mode?: 'colorize' | 'remix';
+  mode?: 'colorize' | 'remix' | 'inpaint';
+  inpaintMaskBase64?: string;
+  inpaintPrompt?: string;
+  inpaintStrength?: number;
+  inpaintWidth?: number;
+  inpaintHeight?: number;
+  inpaintSourceUrl?: string;
 }
 
 interface CancelJobParams {
