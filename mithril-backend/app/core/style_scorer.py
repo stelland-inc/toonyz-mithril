@@ -95,10 +95,14 @@ async def _score(
         parts.append(types.Part.from_text(text=f"Style rules to enforce: {style_rules}"))
 
     parts.append(types.Part.from_text(text=(
-        'Rate how consistently the generated image matches the style anchors. '
+        'Rate how consistently the generated image matches the VISUAL STYLE of the anchors. '
+        'Focus only on art style attributes: line weight, rendering technique, shading style, '
+        'color palette mood, level of detail, and overall artistic approach. '
+        'Do NOT penalize differences in character-specific attributes such as hair color, '
+        'eye color, hairstyle, outfit, or any character identity details — those are expected to differ. '
         'Return JSON only: {"score": <float 0.0-1.0>, "pass": <bool>, '
-        '"reason": "<brief explanation>", '
-        '"drift_description": "<what drifted if score < 0.75, else empty string>"}'
+        '"reason": "<one short phrase about style only>", '
+        '"drift_description": "<one short phrase naming only the style mismatch, e.g. \'flat shading vs painted style\'; empty string if score >= 0.75>"}'
     )))
 
     response = await asyncio.to_thread(
