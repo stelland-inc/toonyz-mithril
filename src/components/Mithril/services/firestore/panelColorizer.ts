@@ -1,0 +1,120 @@
+import {
+  doc,
+  getDoc,
+  setDoc,
+  deleteDoc,
+  collection,
+  getDocs,
+  writeBatch,
+  Timestamp,
+} from 'firebase/firestore';
+import { db } from '@/lib/firestore';
+
+export interface PanelColorizerDocument {
+  sessionId: string;
+  targetAspectRatio: string;
+  provider: string;
+  globalPrompt: string;
+  referenceImageRefs: string[]; // S3 URLs for reference (character sheet) images
+  totalPanels: number;
+  updatedAt: Timestamp;
+}
+
+export interface PanelColorizerPanelDocument {
+  id: string;
+  panelIndex: number;
+  fileName: string;
+  originalImageRef: string;
+  resultImageRef?: string;
+  status: string;
+  error?: string;
+  timeOfDay?: string;
+}
+
+const getPanelColorizerRef = (projectId: string) =>
+  doc(db, 'projects', projectId, 'panelColorizer', 'data');
+
+const getPanelsCollection = (projectId: string) =>
+  collection(db, 'projects', projectId, 'panelColorizer', 'data', 'panels');
+
+const getPanelRef = (projectId: string, panelId: string) =>
+  doc(db, 'projects', projectId, 'panelColorizer', 'data', 'panels', panelId);
+
+export async function getPanelColorizerMeta(
+  projectId: string
+): Promise<PanelColorizerDocument | null> {
+  const snap = await getDoc(getPanelColorizerRef(projectId));
+  if (!snap.exists()) return null;
+  return snap.data() as PanelColorizerDocument;
+}
+
+export async function savePanelColorizerMeta(
+  projectId: string,
+  data: Omit<PanelColorizerDocument, 'updatedAt'>
+): Promise<void> {
+  await setDoc(getPanelColorizerRef(projectId), {
+    ...data,
+    updatedAt: Timestamp.now(),
+  });
+}
+
+export async function getPanelColorizerPanels(
+  projectId: string
+): Promise<PanelColorizerPanelDocument[]> {
+  const snap = await getDocs(getPanelsCollection(projectId));
+  return snap.docs
+    .map((d) => ({ ...d.data(), id: d.id }) as PanelColorizerPanelDocument)
+    .sort((a, b) =>
+      (a.fileName ?? '').localeCompare(b.fileName ?? '', undefined, {
+        numeric: true,
+        sensitivity: 'base',
+      })
+    );
+}
+
+export async function savePanelColorizerPanel(
+  projectId: string,
+  panelId: string,
+  data: Omit<PanelColorizerPanelDocument, 'id'>
+): Promise<void> {
+  await setDoc(getPanelRef(projectId, panelId), { id: panelId, ...data });
+}
+
+export async function updatePanelColorizerPanelResult(
+  projectId: string,
+  panelId: string,
+  resultImageRef: string,
+  status: string
+): Promise<void> {
+  await setDoc(getPanelRef(projectId, panelId), { resultImageRef, status }, { merge: true });
+}
+
+export async function updatePanelColorizerPanelStatus(
+  projectId: string,
+  panelId: string,
+  status: string,
+  error?: string
+): Promise<void> {
+  await setDoc(
+    getPanelRef(projectId, panelId),
+    { status, ...(error !== undefined ? { error } : {}) },
+    { merge: true }
+  );
+}
+
+export async function deletePanelColorizerPanel(
+  projectId: string,
+  panelId: string
+): Promise<void> {
+  await deleteDoc(getPanelRef(projectId, panelId));
+}
+
+export async function clearPanelColorizerData(projectId: string): Promise<void> {
+  const batch = writeBatch(db);
+  const panels = await getPanelColorizerPanels(projectId);
+  for (const panel of panels) {
+    batch.delete(getPanelRef(projectId, panel.id));
+  }
+  batch.delete(getPanelColorizerRef(projectId));
+  await batch.commit();
+}

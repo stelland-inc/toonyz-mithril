@@ -6,6 +6,7 @@ import JSZip from 'jszip';
 import { usePanelColorizer } from './usePanelColorizer';
 import { useMithril } from '../../MithrilContext';
 import { ProcessingStatus, PanelData, AspectRatio } from './types';
+import { InpaintModal } from '../PanelEditor/InpaintModal';
 import {
   Select,
   SelectContent,
@@ -42,10 +43,12 @@ export default function PanelColorizer() {
     setGlobalPrompt,
     removePanel,
     updateConfig,
+    processSinglePanel,
     processAllPanels,
     cancelProcessing,
     retryPanel,
     remixPanel,
+    inpaintPanel,
     convertTimeOfDay,
     provider,
     setProvider,
@@ -148,6 +151,7 @@ export default function PanelColorizer() {
         onDownloadAll={handleDownloadAll}
         onRegenerate={retryPanel}
         onRemix={remixPanel}
+        onInpaint={inpaintPanel}
         onConvertTimeOfDay={convertTimeOfDay}
       />
     );
@@ -429,6 +433,7 @@ export default function PanelColorizer() {
                 panel={panel}
                 onRemove={removePanel}
                 onRetry={retryPanel}
+                onColorize={processSinglePanel}
               />
             ))}
           </div>
@@ -443,10 +448,12 @@ function PanelCard({
   panel,
   onRemove,
   onRetry,
+  onColorize,
 }: {
   panel: PanelData;
   onRemove: (id: string) => void;
   onRetry: (id: string) => void;
+  onColorize: (id: string) => void;
 }) {
   const statusLabel = (() => {
     switch (panel.status) {
@@ -488,6 +495,15 @@ function PanelCard({
           {statusLabel}
         </div>
         <div className="flex items-center gap-1">
+          {panel.status === ProcessingStatus.Idle && (
+            <button
+              onClick={() => onColorize(panel.id)}
+              className="px-2 py-1 text-xs text-[#DB2777] dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-900/20 rounded"
+              title="Colorize this panel"
+            >
+              Colorize
+            </button>
+          )}
           {(panel.status === ProcessingStatus.Error || panel.status === ProcessingStatus.Success) && (
             <button
               onClick={() => onRetry(panel.id)}
@@ -592,6 +608,7 @@ function PanelEditor({
   onDownloadAll,
   onRegenerate,
   onRemix,
+  onInpaint,
   onConvertTimeOfDay,
 }: {
   panels: PanelData[];
@@ -599,6 +616,7 @@ function PanelEditor({
   onDownloadAll: () => void;
   onRegenerate: (id: string) => void;
   onRemix: (id: string, prompt: string) => void;
+  onInpaint: (id: string, maskDataUrl: string, prompt: string, strength: number, width: number, height: number) => void;
   onConvertTimeOfDay: (id: string, time: string) => void;
 }) {
   const completedPanels = panels.filter((p) => p.status === ProcessingStatus.Success && p.resultUrl);
@@ -638,6 +656,7 @@ function PanelEditor({
             index={index}
             onRegenerate={onRegenerate}
             onRemix={onRemix}
+            onInpaint={onInpaint}
             onConvertTimeOfDay={onConvertTimeOfDay}
           />
         ))}
@@ -657,16 +676,19 @@ function EditorPanelCard({
   index,
   onRegenerate,
   onRemix,
+  onInpaint,
   onConvertTimeOfDay,
 }: {
   panel: PanelData;
   index: number;
   onRegenerate: (id: string) => void;
   onRemix: (id: string, prompt: string) => void;
+  onInpaint: (id: string, maskDataUrl: string, prompt: string, strength: number, width: number, height: number) => void;
   onConvertTimeOfDay: (id: string, time: string) => void;
 }) {
   const [remixOpen, setRemixOpen] = useState(false);
   const [remixPrompt, setRemixPrompt] = useState('');
+  const [isInpaintOpen, setIsInpaintOpen] = useState(false);
 
   const resultSrc = panel.resultUrl?.startsWith('http')
     ? `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.resultUrl)}`
@@ -716,7 +738,7 @@ function EditorPanelCard({
           )}
         </div>
 
-        {/* Regenerate / Remix buttons */}
+        {/* Regenerate / Remix / Inpaint buttons */}
         {hasResult && !remixOpen && (
           <div className="flex gap-2">
             <button
@@ -733,7 +755,26 @@ function EditorPanelCard({
             >
               🎨 Remix
             </button>
+            <button
+              onClick={() => setIsInpaintOpen(true)}
+              disabled={isProcessing}
+              className="flex-1 px-2 py-1.5 text-xs font-medium text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded hover:bg-orange-100 dark:hover:bg-orange-900/40 disabled:opacity-50"
+            >
+              🖌️ Inpaint
+            </button>
           </div>
+        )}
+
+        {/* Inpaint Modal */}
+        {isInpaintOpen && resultSrc && (
+          <InpaintModal
+            imageUrl={resultSrc}
+            onSubmit={(maskDataUrl, prompt, strength, width, height) => {
+              setIsInpaintOpen(false);
+              onInpaint(panel.id, maskDataUrl, prompt, strength, width, height);
+            }}
+            onClose={() => setIsInpaintOpen(false)}
+          />
         )}
 
         {/* Remix prompt input */}

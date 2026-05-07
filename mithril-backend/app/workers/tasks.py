@@ -950,6 +950,7 @@ async def process_panel_colorizer_job(
     image_base64: str,
     reference_images: list[dict] | None = None,
     api_key: str | None = None,
+    inpaint_mask_base64: str = "",
 ) -> dict:
     """
     Main panel colorizer generation task.
@@ -961,6 +962,7 @@ async def process_panel_colorizer_job(
         image_base64: Base64 encoded image (passed through task queue)
         reference_images: List of {base64, mime_type} dicts for color references
         api_key: Optional custom API key
+        inpaint_mask_base64: Base64 PNG mask for inpaint mode (white=edit, black=keep)
 
     Returns:
         dict with status and result information
@@ -972,7 +974,7 @@ async def process_panel_colorizer_job(
 
     try:
         result = await process_panel_colorizer_generation(
-            job_id, image_base64, reference_images or [], worker_id, api_key
+            job_id, image_base64, reference_images or [], worker_id, api_key, inpaint_mask_base64
         )
         logger.info(f"[{worker_id}] Panel colorizer job {job_id} finished: {result.get('status')}")
         return result
@@ -993,6 +995,7 @@ async def retry_failed_panel_colorizer_job(
     image_base64: str = "",
     reference_images: list[dict] | None = None,
     api_key: str | None = None,
+    inpaint_mask_base64: str = "",
 ) -> dict:
     """Retry a failed panel colorizer job after a delay."""
     import asyncio
@@ -1001,7 +1004,7 @@ async def retry_failed_panel_colorizer_job(
         logger.info(f"Waiting {delay_seconds}s before retrying panel colorizer job {job_id}")
         await asyncio.sleep(delay_seconds)
 
-    return await process_panel_colorizer_job(job_id, image_base64, reference_images, api_key)
+    return await process_panel_colorizer_job(job_id, image_base64, reference_images, api_key, inpaint_mask_base64)
 
 
 # ============================================================================

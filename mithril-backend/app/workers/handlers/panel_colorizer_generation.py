@@ -230,6 +230,7 @@ async def process_panel_colorizer_generation(
     reference_images: list[dict],
     worker_id: str = "worker-1",
     custom_api_key: str | None = None,
+    inpaint_mask_base64: str = "",
 ) -> dict:
     """
     Main panel colorizer generation pipeline.
@@ -269,7 +270,9 @@ async def process_panel_colorizer_generation(
         await check_cancellation(job_id)
 
         # === Stage 2: Generate colorized image ===
-        image_bytes = await _stage_generate(job, image_base64, prompt, reference_images, api_key, state_machine)
+        image_bytes = await _stage_generate(
+            job, image_base64, prompt, reference_images, api_key, state_machine, inpaint_mask_base64
+        )
 
         # === CHECKPOINT 3: Before upload ===
         await check_cancellation(job_id)
@@ -295,12 +298,12 @@ async def process_panel_colorizer_generation(
 
     except VideoJobError as e:
         logger.error(f"[PANEL-COLORIZER] {job_id} - VideoJobError: {e.code.value} - {e.message}")
-        return await _handle_error(job, e, state_machine, image_base64, reference_images, custom_api_key)
+        return await _handle_error(job, e, state_machine, image_base64, reference_images, custom_api_key, inpaint_mask_base64)
 
     except Exception as e:
         logger.exception(f"[PANEL-COLORIZER] {job_id} - Unexpected error: {type(e).__name__}: {str(e)}")
         video_error = classify_exception(e)
-        return await _handle_error(job, video_error, state_machine, image_base64, reference_images, custom_api_key)
+        return await _handle_error(job, video_error, state_machine, image_base64, reference_images, custom_api_key, inpaint_mask_base64)
 
 
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
@@ -340,14 +343,17 @@ async def _stage_prepare(
     state_machine.transition_to(JobStatus.PREPARING)
     await job_queue_service.update_job_status(job.id, JobStatus.PREPARING, progress=0.1)
 
-    prompt = build_colorizer_prompt(
-        target_aspect_ratio=job.aspect_ratio,
-        global_prompt=job.global_prompt or "",
-        has_references=len(reference_images) > 0,
-        reference_count=len(reference_images),
-        mode=job.colorizer_mode or "colorize",
-        time_of_day=job.time_of_day,
-    )
+    if job.colorizer_mode == "inpaint":
+        prompt = job.inpaint_prompt or ""
+    else:
+        prompt = build_colorizer_prompt(
+            target_aspect_ratio=job.aspect_ratio,
+            global_prompt=job.global_prompt or "",
+            has_references=len(reference_images) > 0,
+            reference_count=len(reference_images),
+            mode=job.colorizer_mode or "colorize",
+            time_of_day=job.time_of_day,
+        )
 
     await job_queue_service.update_job(job.id, progress=0.2)
     logger.info(f"[PANEL-COLORIZER] {job.id} - Stage 1 complete: prompt built")
@@ -361,6 +367,7 @@ async def _stage_generate(
     reference_images: list[dict],
     api_key: str,
     state_machine: JobStateMachine,
+    inpaint_mask_base64: str = "",
 ) -> bytes:
     """Stage 2: Generate colorized image using the selected provider."""
     job_queue_service = get_job_queue_service()
@@ -370,20 +377,32 @@ async def _stage_generate(
     state_machine.transition_to(JobStatus.GENERATING)
     await job_queue_service.update_job_status(job.id, JobStatus.GENERATING, progress=0.3)
 
-    if not image_base64:
-        raise VideoJobError.invalid_request("No source image provided")
-
-    logger.info(f"[PANEL-COLORIZER] {job.id} - Calling {provider_id} API...")
+    logger.info(f"[PANEL-COLORIZER] {job.id} - Calling {provider_id} API (mode={job.colorizer_mode})...")
     try:
-        image_bytes = await generate_colorized_image_for_provider(
-            provider_id=provider_id,
-            image_base64=image_base64,
-            mime_type=job.source_mime_type or "image/jpeg",
-            prompt=prompt,
-            aspect_ratio=job.aspect_ratio,
-            reference_images=reference_images,
-            api_key=api_key,
-        )
+        if job.colorizer_mode == "inpaint":
+            if not job.inpaint_source_url:
+                raise VideoJobError.invalid_request("Inpaint job missing inpaint_source_url")
+            if not inpaint_mask_base64:
+                raise VideoJobError.invalid_request("Inpaint job missing mask base64")
+            from app.providers.image.inpaint import generate_inpaint_panel
+            image_bytes = await generate_inpaint_panel(
+                source_url=job.inpaint_source_url,
+                mask_base64=inpaint_mask_base64,
+                prompt=prompt,
+                api_key=api_key,
+            )
+        else:
+            if not image_base64:
+                raise VideoJobError.invalid_request("No source image provided")
+            image_bytes = await generate_colorized_image_for_provider(
+                provider_id=provider_id,
+                image_base64=image_base64,
+                mime_type=job.source_mime_type or "image/jpeg",
+                prompt=prompt,
+                aspect_ratio=job.aspect_ratio,
+                reference_images=reference_images,
+                api_key=api_key,
+            )
         logger.info(f"[PANEL-COLORIZER] {job.id} - Image generated: {len(image_bytes)} bytes")
     except Exception as e:
         logger.error(f"[PANEL-COLORIZER] {job.id} - {provider_id} API error: {type(e).__name__}: {str(e)}")
@@ -477,6 +496,7 @@ async def _handle_error(
     image_base64: str = "",
     reference_images: list[dict] | None = None,
     custom_api_key: str | None = None,
+    inpaint_mask_base64: str = "",
 ) -> dict:
     """Handle job error with potential retry."""
     from app.workers.tasks import retry_failed_panel_colorizer_job
@@ -509,7 +529,7 @@ async def _handle_error(
         )
 
         await retry_failed_panel_colorizer_job.kiq(
-            job.id, delay, image_base64, reference_images or [], custom_api_key
+            job.id, delay, image_base64, reference_images or [], custom_api_key, inpaint_mask_base64
         )
 
         return {
