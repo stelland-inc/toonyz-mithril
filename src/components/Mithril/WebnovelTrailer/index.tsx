@@ -104,10 +104,10 @@ function getSelectedImageUrl(frame: WebnovelTrailerFrame): string | null {
 }
 
 function getVariantVideoUrl(frame: WebnovelTrailerFrame, v: 'A' | 'B' | 'C' | 'D'): string | null | undefined {
-  return { A: frame.videoUrlA, B: frame.videoUrlB, C: frame.videoUrlC, D: frame.videoUrlD }[v];
+  return { A: frame.videoUrlA, B: frame.videoUrlB, C: frame.videoUrlC, D: frame.videoUrlD }[v] ?? frame.videoUrl;
 }
 function getVariantStatus(frame: WebnovelTrailerFrame, v: 'A' | 'B' | 'C' | 'D'): string | undefined {
-  return { A: frame.statusA, B: frame.statusB, C: frame.statusC, D: frame.statusD }[v];
+  return { A: frame.statusA, B: frame.statusB, C: frame.statusC, D: frame.statusD }[v] ?? frame.status;
 }
 
 function TrailerClipCard({
