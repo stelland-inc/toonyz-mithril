@@ -266,6 +266,7 @@ interface MithrilContextProps {
   saveStoryAdaptationResult: (data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>) => Promise<void>;
   clearStoryAdaptation: () => Promise<void>;
   setStoryAdaptationGenerating: (isGenerating: boolean, error?: string | null) => void;
+  setStoryAdaptationActivePartIndex: (partIndex: number) => void;
 
   // Storyboard Generator (Stage 5)
   storyboardGenerator: StoryboardGeneratorState;
@@ -1645,6 +1646,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     }));
   }, []);
 
+  const setStoryAdaptationActivePartIndex = useCallback((partIndex: number) => {
+    setStoryAdaptation(prev => ({ ...prev, activePartIndex: partIndex }));
+  }, []);
+
   // Storyboard Generator methods
   const startStoryboardGeneration = useCallback(async (params: GenerateStoryboardParams, partIndex: number = 0) => {
 
@@ -2604,6 +2609,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         saveStoryAdaptationResult,
         clearStoryAdaptation,
         setStoryAdaptationGenerating,
+        setStoryAdaptationActivePartIndex,
         // Storyboard Generator
         storyboardGenerator,
         startStoryboardGeneration,

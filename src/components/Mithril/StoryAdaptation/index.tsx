@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload } from "lucide-react";
@@ -18,6 +18,7 @@ export default function StoryAdaptation() {
     saveStoryAdaptationResult,
     clearStoryAdaptation,
     setStoryAdaptationGenerating,
+    setStoryAdaptationActivePartIndex,
     goToNextStage,
     isStageSkipped,
     customApiKey,
@@ -27,7 +28,7 @@ export default function StoryAdaptation() {
   const { toast } = useToast();
 
   const [splitParts, setSplitParts] = useState<string[]>([]);
-  const [selectedPartIndex, setSelectedPartIndex] = useState(0);
+  const [selectedPartIndex, setSelectedPartIndex] = useState(storyAdaptation.activePartIndex);
 
   const [targetDuration, setTargetDuration] = useState("5 min");
   const [genreHint, setGenreHint] = useState("");
@@ -182,104 +183,114 @@ export default function StoryAdaptation() {
   const totalClips = result?.adaptedScenes.reduce((sum, scene) => sum + scene.estimatedClipCount, 0) ?? 0;
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6 p-4">
-      <section className="rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
-        <div className="flex flex-col gap-3 p-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Source Text</h3>
-            <button
-              className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isGenerating}
-            >
-              <Upload className="h-3.5 w-3.5" />
-              Import .txt
-            </button>
-            <input
-              type="file"
-              accept=".txt,text/plain"
-              ref={fileInputRef}
-              className="hidden"
-              onChange={handleFileChange}
-            />
-          </div>
+    <div className="space-y-6">
+      {/* Source Text */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Source Text</label>
+          <button
+            className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isGenerating}
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Import .txt
+          </button>
+          <input
+            type="file"
+            accept=".txt,text/plain"
+            ref={fileInputRef}
+            className="hidden"
+            onChange={handleFileChange}
+          />
+        </div>
 
-          {splitParts.length > 0 ? (
-            <>
-              {splitParts.length > 1 && (
-                <div className="flex flex-wrap gap-2">
-                  {splitParts.map((_, index) => (
-                    <button
-                      key={index}
-                      className={`inline-flex h-8 items-center rounded-md border px-3 text-xs font-medium transition-colors ${
-                        selectedPartIndex === index
-                          ? "border-[#DB2777] bg-[#DB2777] text-white"
-                          : "border-gray-300 bg-white text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
-                      }`}
-                      onClick={() => setSelectedPartIndex(index)}
-                    >
-                      Part {index + 1}
-                    </button>
-                  ))}
-                </div>
-              )}
+        {splitParts.length > 0 ? (
+          <>
+            <div className="flex flex-wrap gap-2">
+              {splitParts.map((_, index) => (
+                <button
+                  key={index}
+                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                    selectedPartIndex === index
+                      ? "bg-[#DB2777] text-white"
+                      : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
+                  }`}
+                  onClick={() => { setSelectedPartIndex(index); setStoryAdaptationActivePartIndex(index); }}
+                >
+                  Part {index + 1}
+                </button>
+              ))}
+            </div>
 
-              <div className="line-clamp-3 rounded-lg bg-gray-100 p-3 text-sm text-gray-700 dark:bg-gray-800 dark:text-gray-300">
-                {splitParts[selectedPartIndex]?.slice(0, 320)}
-                {(splitParts[selectedPartIndex]?.length ?? 0) > 320 && "..."}
+            <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg">
+              <div className="flex justify-between items-center mb-2">
+                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  Part {selectedPartIndex + 1} Preview
+                </span>
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  {(splitParts[selectedPartIndex]?.length ?? 0).toLocaleString()} chars
+                </span>
               </div>
-            </>
-          ) : (
-            <p className="text-sm italic text-gray-500 dark:text-gray-400">
-              Complete Stage 2 story splitting first, or import a .txt file above.
-            </p>
-          )}
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
-        <div className="flex flex-col gap-4 p-4">
-          <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Configuration</h3>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="flex flex-col gap-1">
-              <label className="text-xs font-medium text-gray-600 dark:text-gray-400">Target Duration</label>
-              <input
-                type="text"
-                className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none transition focus:border-[#DB2777] focus:ring-2 focus:ring-[#DB2777]/20 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
-                placeholder="e.g. 3 min, 5 min, 90 sec"
-                value={targetDuration}
-                onChange={(e) => setTargetDuration(e.target.value)}
-                disabled={isGenerating}
-              />
+              <div className="max-h-24 overflow-y-auto scrollbar-hide">
+                <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
+                  {splitParts[selectedPartIndex]?.slice(0, 300)}
+                  {(splitParts[selectedPartIndex]?.length ?? 0) > 300 && "..."}
+                </pre>
+              </div>
             </div>
+          </>
+        ) : (
+          <p className="text-sm italic text-gray-500 dark:text-gray-400">
+            Complete Stage 2 story splitting first, or import a .txt file above.
+          </p>
+        )}
+      </div>
 
-            <div className="flex flex-col gap-1">
-              <label className="text-xs font-medium text-gray-600 dark:text-gray-400">Genre Hint (optional)</label>
-              <input
-                type="text"
-                className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none transition focus:border-[#DB2777] focus:ring-2 focus:ring-[#DB2777]/20 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
-                placeholder="e.g. fantasy, romance, action"
-                value={genreHint}
-                onChange={(e) => setGenreHint(e.target.value)}
-                disabled={isGenerating}
-              />
-            </div>
+      {/* Configuration */}
+      <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4 bg-white dark:bg-gray-800 space-y-4">
+        <h3 className="font-semibold text-gray-800 dark:text-gray-200">Configuration</h3>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Target Duration</label>
+            <input
+              type="text"
+              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+              placeholder="e.g. 3 min, 5 min, 90 sec"
+              value={targetDuration}
+              onChange={(e) => setTargetDuration(e.target.value)}
+              disabled={isGenerating}
+            />
           </div>
 
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-medium text-gray-600 dark:text-gray-400">Custom Instructions (optional)</label>
-            <textarea
-              className="min-h-[72px] w-full resize-none rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none transition focus:border-[#DB2777] focus:ring-2 focus:ring-[#DB2777]/20 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
-              placeholder="Add extra guidance for the adaptation model..."
-              value={customInstruction}
-              onChange={(e) => setCustomInstruction(e.target.value)}
+          <div>
+            <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Genre Hint (optional)</label>
+            <input
+              type="text"
+              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+              placeholder="e.g. fantasy, romance, action"
+              value={genreHint}
+              onChange={(e) => setGenreHint(e.target.value)}
               disabled={isGenerating}
             />
           </div>
         </div>
-      </section>
 
+        <div>
+          <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Custom Instructions (optional)</label>
+          <textarea
+            rows={3}
+            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+            placeholder="Add extra guidance for the adaptation model..."
+            value={customInstruction}
+            onChange={(e) => setCustomInstruction(e.target.value)}
+            disabled={isGenerating}
+          />
+        </div>
+      </div>
+
+      {/* Actions */}
       <div className="flex items-center gap-3">
         <button
           className="inline-flex items-center gap-2 rounded-md bg-[#DB2777] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#BE185D] disabled:cursor-not-allowed disabled:opacity-50"
@@ -328,44 +339,34 @@ export default function StoryAdaptation() {
         </div>
       )}
 
+      {/* Result */}
       {result && (
-        <section className="rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
-          <div className="flex flex-col gap-4 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Adaptation Result</h3>
-              <div className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400">
-                <span>Genre: <strong className="text-gray-900 dark:text-gray-100">{result.genre}</strong></span>
-                <span>·</span>
-                <span>Total Duration: <strong className="text-gray-900 dark:text-gray-100">{result.estimatedTotalDuration}</strong></span>
-                <span>·</span>
-                <span>Scenes: <strong className="text-gray-900 dark:text-gray-100">{result.adaptedScenes.length}</strong></span>
-                <span>·</span>
-                <span>Estimated Clips: <strong className="text-gray-900 dark:text-gray-100">{totalClips}</strong></span>
-              </div>
-            </div>
-
-            {result.adaptationNotes && (
-              <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700 dark:bg-gray-800 dark:text-gray-300">
-                {result.adaptationNotes}
-              </p>
-            )}
-
-            <AdaptedStoryTable
-              scenes={result.adaptedScenes}
-              onUpdateScene={handleUpdateScene}
-            />
-
-            <div className="flex justify-end pt-2">
-              <button
-                className="inline-flex items-center gap-2 rounded-md bg-[#DB2777] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#BE185D]"
-                onClick={goToNextStage}
-              >
-                Continue to Storyboard Generation
-                <ChevronRight className="h-4 w-4" />
-              </button>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-semibold text-gray-800 dark:text-gray-200">Adaptation Result</h3>
+            <div className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400">
+              <span>Genre: <strong className="text-gray-900 dark:text-gray-100">{result.genre}</strong></span>
+              <span>·</span>
+              <span>Total Duration: <strong className="text-gray-900 dark:text-gray-100">{result.estimatedTotalDuration}</strong></span>
+              <span>·</span>
+              <span>Scenes: <strong className="text-gray-900 dark:text-gray-100">{result.adaptedScenes.length}</strong></span>
+              <span>·</span>
+              <span>Estimated Clips: <strong className="text-gray-900 dark:text-gray-100">{totalClips}</strong></span>
             </div>
           </div>
-        </section>
+
+          {result.adaptationNotes && (
+            <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+              {result.adaptationNotes}
+            </p>
+          )}
+
+          <AdaptedStoryTable
+            scenes={result.adaptedScenes}
+            onUpdateScene={handleUpdateScene}
+          />
+          
+        </div>
       )}
     </div>
   );
