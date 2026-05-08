@@ -164,7 +164,7 @@ def _build_adapted_scenes_block(job: JobDocument) -> str:
     if not adapted_scenes:
         return ""
 
-    lines = ["**[스토리 각색 결과 — 이 구조를 따라 클립을 생성하세요]**"]
+    lines = ["**[스토리 각색 결과 + 연출 계획 — 이 구조와 연출 방식을 따라 클립을 생성하세요]**"]
     for i, scene in enumerate(adapted_scenes, 1):
         lines.append(
             f"씬 {i}: {scene.get('sceneTitle', '')} "
@@ -174,6 +174,16 @@ def _build_adapted_scenes_block(job: JobDocument) -> str:
         )
         if scene.get("keyDialogue"):
             lines.append(f"  핵심 대사: {scene['keyDialogue']}")
+        if scene.get("directionArchetype"):
+            lines.append(f"  연출 아키타입: {scene['directionArchetype']}")
+        if scene.get("directionStyleMood"):
+            lines.append(f"  스타일/무드: {scene['directionStyleMood']}")
+        if scene.get("cinematicApproach"):
+            lines.append(f"  연출 방식: {scene['cinematicApproach']}")
+            lines.append(
+                f"  → soraVideoPrompt/veoVideoPrompt 템플릿: "
+                f"\"Style & Mood: {scene.get('directionStyleMood', '')} | {scene['cinematicApproach']}\""
+            )
     lines.append("")
     return "\n    ".join(lines) + "\n\n    "
 

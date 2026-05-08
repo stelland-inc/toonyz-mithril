@@ -1037,6 +1037,9 @@ class AdaptedScene(BaseModel):
     estimated_clip_count: int
     key_dialogue: str | None = None
     characters_featured: list[str] = []
+    direction_archetype: str | None = None
+    direction_style_mood: str | None = None
+    cinematic_approach: str | None = None
 
 
 class StoryAdaptationResult(BaseModel):

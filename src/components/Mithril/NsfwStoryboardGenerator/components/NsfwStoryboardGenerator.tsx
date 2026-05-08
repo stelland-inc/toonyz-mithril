@@ -196,6 +196,7 @@ export default function NsfwStoryboardGenerator() {
     importStoryboard,
     clearStoryboardGeneration,
     isStageSkipped,
+    storyAdaptation,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre } = storyboardGenerator;
   const { toast } = useToast();
@@ -345,6 +346,7 @@ export default function NsfwStoryboardGenerator() {
       videoInstruction,
       imageInstruction,
       clipCount,
+      adaptedScenes: storyAdaptation.result?.adaptedScenes ?? undefined,
     }, selectedPartIndex);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
@@ -369,6 +371,7 @@ export default function NsfwStoryboardGenerator() {
     videoInstruction,
     imageInstruction,
     clipCount,
+    storyAdaptation,
     startStoryboardGeneration,
     storyboardGenerator,
     toast,

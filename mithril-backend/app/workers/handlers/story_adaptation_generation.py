@@ -35,6 +35,12 @@ STORY_ADAPTATION_SCHEMA = {
                     "estimated_clip_count": {"type": "INTEGER"},
                     "key_dialogue": {"type": "STRING"},
                     "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "direction_archetype": {
+                        "type": "STRING",
+                        "enum": ["pursuit", "duel", "impact", "journey", "atmosphere", "reveal", "confrontation", "interrogation", "negotiation"],
+                    },
+                    "direction_style_mood": {"type": "STRING"},
+                    "cinematic_approach": {"type": "STRING"},
                 },
                 "required": ["scene_title", "narrative_beat", "hook_type", "estimated_clip_count", "characters_featured"],
             },
@@ -70,6 +76,11 @@ def _build_prompt(
 - 씬당 예상 클립 수 명시 (총 목표 길이 기준)
 - hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
 
+연출 계획 (direction plan) — 각 씬에 대해:
+- directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
+- directionStyleMood: 시각적 톤과 분위기를 영어로 (예: "dark suspense, kinetic close-up energy")
+- cinematicApproach: 씬 연출 방식 1-2문장 영어 (예: "Open with an insert cut, escalate through tight cross-cuts, resolve with a wide pull-back")
+
 소설 텍스트:
 {source_text}
 
@@ -95,6 +106,9 @@ def _to_camel_case_result(raw: dict) -> dict:
             "estimatedClipCount": s.get("estimated_clip_count", 0),
             "keyDialogue": s.get("key_dialogue"),
             "charactersFeatured": s.get("characters_featured", []),
+            "directionArchetype": s.get("direction_archetype"),
+            "directionStyleMood": s.get("direction_style_mood"),
+            "cinematicApproach": s.get("cinematic_approach"),
         })
     return {
         "adaptedScenes": scenes,

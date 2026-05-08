@@ -71,6 +71,9 @@ export interface AdaptedScene {
   estimatedClipCount: number;
   keyDialogue?: string;
   charactersFeatured: string[];
+  directionArchetype?: 'pursuit' | 'duel' | 'impact' | 'journey' | 'atmosphere' | 'reveal' | 'confrontation' | 'interrogation' | 'negotiation';
+  directionStyleMood?: string;
+  cinematicApproach?: string;
 }
 
 export interface StoryAdaptationDocument {

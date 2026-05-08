@@ -242,6 +242,7 @@ export default function WebnovelStoryboardGenerator() {
     setActiveStoryboardPartIndex,
     getGeneratedPartIndices,
     isStageSkipped,
+    storyAdaptation,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre, activePartIndex } = storyboardGenerator;
   const { toast } = useToast();
@@ -385,6 +386,7 @@ export default function WebnovelStoryboardGenerator() {
       imagePromptQA,
       selectedTrailerScript: "",
       isTrailerMode: false,
+      adaptedScenes: storyAdaptation.result?.adaptedScenes ?? undefined,
     }, selectedSourcePartIndex);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
@@ -410,6 +412,7 @@ export default function WebnovelStoryboardGenerator() {
     imageInstruction,
     clipCount,
     imagePromptQA,
+    storyAdaptation,
     startStoryboardGeneration,
     storyboardGenerator,
     toast,
