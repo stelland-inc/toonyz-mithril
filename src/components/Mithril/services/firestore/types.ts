@@ -394,6 +394,10 @@ export interface ClipDocument {
   videoPrompt: string;
   soraVideoPrompt: string;
   veoVideoPrompt: string;
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
   pixAiPrompt?: string;
   backgroundPrompt: string;
   backgroundId: string;
@@ -681,6 +685,10 @@ export interface SaveClipInput {
   videoPrompt: string;
   soraVideoPrompt: string;
   veoVideoPrompt: string;
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
   pixAiPrompt?: string;
   backgroundPrompt: string;
   backgroundId: string;
@@ -722,6 +730,10 @@ export interface UpdateClipInput {
   videoPrompt?: string;
   soraVideoPrompt?: string;
   veoVideoPrompt?: string;
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
   pixAiPrompt?: string;
   backgroundPrompt?: string;
   backgroundId?: string;

@@ -875,6 +875,11 @@ class StoryboardClip(BaseModel):
     videoApi: str = "Grok"
     soraVideoPrompt: str
     veoVideoPrompt: str = ""
+    videoPromptA: str = ""
+    videoPromptB: str = ""
+    videoPromptC: str = ""
+    videoPromptD: str = ""
+    pixAiPrompt: str = ""
     backgroundPrompt: str
     backgroundId: str
     dialogue: str

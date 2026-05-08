@@ -56,7 +56,10 @@ STORYBOARD_RESPONSE_SCHEMA = {
                                 "videoPrompt": {"type": "STRING"},
                                 "soraVideoPrompt": {"type": "STRING"},
                                 "veoVideoPrompt": {"type": "STRING"},
-                                "pixAiPrompt": {"type": "STRING"},
+                                "videoPromptA": {"type": "STRING"},
+                                "videoPromptB": {"type": "STRING"},
+                                "videoPromptC": {"type": "STRING"},
+                                "videoPromptD": {"type": "STRING"},
                                 "dialogue": {"type": "STRING"},
                                 "dialogueEn": {"type": "STRING"},
                                 "narration": {"type": "STRING"},
@@ -79,7 +82,8 @@ STORYBOARD_RESPONSE_SCHEMA = {
                             "required": [
                                 "story", "attentionDevice", "attentionAction", "attentionExpression", "attentionMood",
                                 "imagePromptA", "imagePromptB", "imagePromptC", "imagePromptD",
-                                "imagePrompt", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt", "pixAiPrompt",
+                                "imagePrompt", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
+                                "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD",
                                 "dialogue", "dialogueEn", "narration", "narrationEn",
                                 "sfx", "sfxEn", "bgm", "bgmEn",
                                 "length", "accumulatedTime", "backgroundPrompt", "backgroundId",
@@ -908,7 +912,13 @@ async def _generate_storyboard_with_gemini(
       - **배경만 있는 클립 (캐릭터 없음)**: `Fixed lo-fi static background wallpaper, slow dolly-in`
       - **캐릭터 + 나레이션이 있는 클립 (대사 없음)**: `Static storybook lofi wallpaper, narration says "[narrationEn 내용]"`
 
-    20. **pixAiPrompt**: PixAI 애니메이션 스타일 이미지 생성 AI용 영어 프롬프트. imagePrompt의 핵심 시각 요소(캐릭터 ID, 동작, 카메라 앵글, 배경, 분위기)를 PixAI에 적합하게 간결하게 재작성합니다.
+    19-A. **videoPromptA/B/C/D**: 각 컷(imagePromptA/B/C/D)에 대응하는 Veo 비디오 프롬프트. 각 컷의 imagePromptX를 시각적 묘사로 사용하여 아래 규칙에 따라 생성합니다:
+      - **videoPromptA** (항상 인물 없는 오브젝트/인서트컷): `Fixed lo-fi static background wallpaper, slow dolly-in`
+      - **videoPromptB / videoPromptC / videoPromptD**:
+        - 대사가 있는 클립: `Static shot of [imagePromptX의 시각적 묘사], saying "[dialogueEn 내용]"`
+        - 나레이션이 있는 클립 (대사 없음): `Static shot of [imagePromptX의 시각적 묘사], narration says "[narrationEn 내용]"`
+        - 배경만 있는 클립 (캐릭터 없음): `Fixed lo-fi static background wallpaper, slow dolly-in`
+      **[중요]** videoPromptB/C/D는 각자의 imagePromptB/C/D를 시각적 묘사로 사용하므로 서로 다른 값이어야 합니다. 동일한 값을 복사하지 마십시오.
 
     13. **length**: "1초", "2초", "4초" 형식
 
@@ -1288,7 +1298,13 @@ async def _generate_trailer_storyboard_with_gemini(
       - 배경만: `Fixed lo-fi static background wallpaper, slow dolly-in`
       - 나레이션 있음 (대사 없음): `Static storybook lofi wallpaper, narration says "[narrationEn]"`
 
-    20. **pixAiPrompt**: PixAI 애니메이션 스타일 이미지 생성 AI용 영어 프롬프트.
+    19-A. **videoPromptA/B/C/D**: 각 컷(imagePromptA/B/C/D)에 대응하는 Veo 비디오 프롬프트. 각 컷의 imagePromptX를 시각적 묘사로 사용하여 아래 규칙에 따라 생성합니다:
+      - **videoPromptA** (항상 인물 없는 오브젝트/인서트컷): `Fixed lo-fi static background wallpaper, slow dolly-in`
+      - **videoPromptB / videoPromptC / videoPromptD**:
+        - 대사가 있는 클립: `Static shot of [imagePromptX의 시각적 묘사], saying "[dialogueEn 내용]"`
+        - 나레이션이 있는 클립 (대사 없음): `Static shot of [imagePromptX의 시각적 묘사], narration says "[narrationEn 내용]"`
+        - 배경만 있는 클립 (캐릭터 없음): `Fixed lo-fi static background wallpaper, slow dolly-in`
+      **[중요]** videoPromptB/C/D는 각자의 imagePromptB/C/D를 시각적 묘사로 사용하므로 서로 다른 값이어야 합니다. 동일한 값을 복사하지 마십시오.
 
     13. **length**: "1초", "2초", "4초" 형식
     14. **accumulatedTime**: "MM:SS" 형식 누적 시간
