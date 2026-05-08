@@ -54,7 +54,7 @@ STORY_ADAPTATION_SCHEMA = {
 }
 
 
-def _build_prompt(
+def _build_animation_prompt(
     source_text: str,
     genre_hint: str,
     target_duration: str,
@@ -62,7 +62,7 @@ def _build_prompt(
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     custom_line = f"\n추가 지시사항: {custom_instruction}" if custom_instruction else ""
-    return f"""당신은 숏폼 콘텐츠 각색 전문가입니다.
+    return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
 
 소설/스토리를 숏폼 애니메이션에 최적화된 구조로 재구성하세요.
 {genre_line}
@@ -70,9 +70,46 @@ def _build_prompt(
 {custom_line}
 
 각색 원칙:
-- 오프닝 훅: 첫 장면은 강한 훅 (갈등 한복판, 반전, 강렬한 대사)
-- 사건 흐름 재구성: 시간 순서가 아닌 감정적 임팩트 순서로 배열
-- 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소 삽입
+- 오프닝 훅: 첫 장면은 원작의 강렬한 도입부 갈등을 활용해 즉각적인 훅을 만드세요 (시간 순서를 지킵니다)
+- 스토리 흐름 유지: 사건의 시간적 순서를 존중하되, 숏폼에 맞게 불필요한 장면을 압축하세요
+- 감정 페이싱: 씬 내부에서 감정의 고조와 해소를 조율하여 각 씬이 독립적으로 몰입감을 가지도록 하세요
+- 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
+- 씬당 예상 클립 수 명시 (총 목표 길이 기준)
+- hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
+
+연출 계획 (direction plan) — 각 씬에 대해:
+- directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
+- directionStyleMood: 시각적 톤과 분위기를 영어로 (예: "warm tension, intimate close-up energy")
+- cinematicApproach: 씬 연출 방식 1-2문장 영어 (예: "Open with the character's reaction, build through medium shots, close with a pull-back revealing the stakes")
+
+소설 텍스트:
+{source_text}
+
+위 원칙에 따라 JSON으로 출력하세요."""
+
+
+def _build_trailer_prompt(
+    source_text: str,
+    genre_hint: str,
+    target_duration: str,
+    custom_instruction: str,
+) -> str:
+    genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
+    custom_line = f"\n추가 지시사항: {custom_instruction}" if custom_instruction else ""
+    return f"""당신은 숏폼 트레일러 각색 전문가입니다.
+
+소설/스토리에서 가장 자극적이고 매력적인 장면들을 선별해 트레일러 구조로 재구성하세요.
+{genre_line}
+목표 영상 길이: {target_duration}
+{custom_line}
+
+각색 원칙:
+- 오프닝 훅: 원작 전체에서 가장 폭발적인 장면으로 시작하세요 (시간 순서 무시, 임팩트 최우선)
+- 감정적 임팩트 순서: 시간 순서가 아닌 감정의 파고(波高) 순서로 씬을 배열하세요
+- 캐릭터 부각: 주인공과 핵심 캐릭터의 매력·갈등·감정을 최대한 부각시키세요
+- 하이라이트 선별: 스토리 전체에서 가장 긴장감 높은 순간들만 발췌하세요
+- 여운 남기기: 결말을 직접 보여주지 말고 호기심과 궁금증을 남기며 마무리하세요
+- 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
 - 씬당 예상 클립 수 명시 (총 목표 길이 기준)
 - hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
 
@@ -85,6 +122,18 @@ def _build_prompt(
 {source_text}
 
 위 원칙에 따라 JSON으로 출력하세요."""
+
+
+def _build_prompt(
+    source_text: str,
+    genre_hint: str,
+    target_duration: str,
+    custom_instruction: str,
+    adaptation_mode: str = "animation",
+) -> str:
+    if adaptation_mode == "trailer":
+        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction)
+    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction)
 
 
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
@@ -173,6 +222,7 @@ async def process_story_adaptation(
         genre_hint=job.genre_hint or "",
         target_duration=job.target_duration or "5분",
         custom_instruction=job.custom_instruction or "",
+        adaptation_mode=job.story_adaptation_mode or "animation",
     )
 
     max_retries = 3

@@ -13,6 +13,7 @@ interface StoryAdaptationSubmitRequest {
   genreHint?: string;
   targetDuration?: string;
   customInstruction?: string;
+  adaptationMode?: "animation" | "trailer";
   locationEntities?: Array<{ id: string; name: string; description: string }>;
   apiKey?: string;
 }
@@ -37,6 +38,7 @@ export async function POST(request: NextRequest) {
       genre_hint: body.genreHint || "",
       target_duration: body.targetDuration || "",
       custom_instruction: body.customInstruction || "",
+      adaptation_mode: body.adaptationMode || "animation",
       location_entities: body.locationEntities || [],
       api_key: body.apiKey,
     };

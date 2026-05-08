@@ -158,6 +158,27 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
     return settings.gemini_api_key
 
 
+def _build_cinematic_palette_block(job: JobDocument) -> str:
+    """Build a cinematic style palette from adapted_scenes for trailer prompts."""
+    adapted_scenes = getattr(job, "adapted_scenes", None)
+    if not adapted_scenes:
+        return ""
+
+    entries = []
+    for scene in adapted_scenes:
+        mood = scene.get("directionStyleMood", "").strip()
+        approach = scene.get("cinematicApproach", "").strip()
+        if mood or approach:
+            entries.append(f"- {mood} | {approach}" if (mood and approach) else f"- {mood or approach}")
+
+    if not entries:
+        return ""
+
+    lines = ["**[이 작품의 연출 스타일 팔레트 — image/video prompt 작성 시 이 스타일을 참고하세요]**"]
+    lines.extend(entries)
+    return "\n    ".join(lines) + "\n\n    "
+
+
 def _build_adapted_scenes_block(job: JobDocument) -> str:
     """If the job has adapted_scenes, inject them as structured guidance into the storyboard prompt."""
     adapted_scenes = getattr(job, "adapted_scenes", None)
@@ -1143,11 +1164,14 @@ async def _generate_trailer_storyboard_with_gemini(
     image_prompt_qa = job.image_prompt_qa or ""
     source_text = job.source_text or ""
 
+    cinematic_palette_block = _build_cinematic_palette_block(job)
+    adapted_scenes_block = _build_adapted_scenes_block(job)
+
     prompt = f"""
     다음 원본 텍스트를 기반으로 **트레일러 콘티**를 제작해 주세요.
     이 콘티는 원본 스토리의 시간 순서를 따르지 않습니다. 아래 트레일러 스크립트의 극적 구조를 따릅니다.
 
-    **[CRITICAL: 떡밥 식별 및 활용 원칙]**
+    {cinematic_palette_block}{adapted_scenes_block}**[CRITICAL: 떡밥 식별 및 활용 원칙]**
     원본 텍스트를 분석하여 작품 내 '의도적으로 해소되지 않은 떡밥(미스터리, 숨겨진 정보, 불완전한 단서)'을 우선적으로 식별하십시오.
     다음 유형을 반드시 탐지하고 활용하십시오:
     - 정체가 다른 인물 / 동일 인물처럼 보이나 결정적 차이가 있는 존재 (예: 도플갱어 구조)

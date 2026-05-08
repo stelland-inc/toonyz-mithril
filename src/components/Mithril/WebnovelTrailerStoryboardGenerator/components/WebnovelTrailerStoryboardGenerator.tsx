@@ -987,6 +987,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
         <TrailerSurvey
           initialSourceText={splitParts[0]}
           initialFileName={chapterFileName}
+          adaptedScenes={storyAdaptation.result?.adaptedScenes as Array<Record<string, unknown>> | undefined}
           onStart={(text, option) => {
             setTrailerSourceText(text);
             setSelectedTrailerScript(option);

@@ -1174,6 +1174,7 @@ class JobQueueService:
             genre_hint=request.genre_hint,
             target_duration=request.target_duration,
             custom_instruction=request.custom_instruction,
+            story_adaptation_mode=request.adaptation_mode,
             max_retries=3,
         )
 

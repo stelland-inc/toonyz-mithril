@@ -10,9 +10,10 @@ interface TrailerSurveyProps {
   onStart: (text: string, option: TrailerOption) => void;
   initialSourceText?: string;
   initialFileName?: string;
+  adaptedScenes?: Array<Record<string, unknown>>;
 }
 
-export default function TrailerSurvey({ onStart, initialSourceText, initialFileName }: TrailerSurveyProps) {
+export default function TrailerSurvey({ onStart, initialSourceText, initialFileName, adaptedScenes }: TrailerSurveyProps) {
   const { currentProjectId } = useProject();
   const { toast } = useToast();
 
@@ -60,7 +61,7 @@ export default function TrailerSurvey({ onStart, initialSourceText, initialFileN
       const res = await fetch("/api/storyboard/trailer-options", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sourceText, projectId: currentProjectId }),
+        body: JSON.stringify({ sourceText, projectId: currentProjectId, adaptedScenes: adaptedScenes || [] }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to generate trailer options");

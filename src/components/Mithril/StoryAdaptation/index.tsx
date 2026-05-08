@@ -22,7 +22,13 @@ export default function StoryAdaptation() {
     goToNextStage,
     isStageSkipped,
     customApiKey,
+    projectType,
   } = useMithril();
+
+  const adaptationMode: "animation" | "trailer" =
+    projectType === "webnovel-trailer" || projectType === "webnovel-trailer-nsfw"
+      ? "trailer"
+      : "animation";
 
   const { currentProjectId } = useProject();
   const { toast } = useToast();
@@ -113,6 +119,7 @@ export default function StoryAdaptation() {
       targetDuration,
       genreHint: genreHint.trim() || undefined,
       customInstruction: customInstruction.trim() || undefined,
+      adaptationMode,
     });
 
     if (!response.success) {
@@ -129,6 +136,7 @@ export default function StoryAdaptation() {
     targetDuration,
     genreHint,
     customInstruction,
+    adaptationMode,
     setStoryAdaptationGenerating,
     submitJob,
     toast,
