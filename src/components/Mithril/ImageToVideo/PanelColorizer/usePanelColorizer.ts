@@ -59,9 +59,9 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
 
   const { customApiKey } = useMithril();
 
-  const [provider, setProviderInternal] = useState<'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev'>('gemini');
+  const [provider, setProviderInternal] = useState<'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev' | 'flux_klein'>('flux_klein');
 
-  const setProvider = useCallback((p: 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev') => {
+  const setProvider = useCallback((p: 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev' | 'flux_klein') => {
     setProviderInternal(p);
     if (projectId && sessionIdRef.current) {
       savePanelColorizerMeta(projectId, {
@@ -118,7 +118,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
             dispatch({ type: 'SET_CONFIG', config: { targetAspectRatio: meta.targetAspectRatio as AspectRatio } });
           }
           if (meta.provider) {
-            setProvider(meta.provider as 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev');
+            setProvider(meta.provider as 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev' | 'flux_klein');
           }
           if (meta.globalPrompt) {
             dispatch({ type: 'SET_GLOBAL_PROMPT', prompt: meta.globalPrompt });
