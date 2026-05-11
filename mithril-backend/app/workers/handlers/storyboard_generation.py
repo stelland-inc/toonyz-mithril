@@ -56,7 +56,10 @@ STORYBOARD_RESPONSE_SCHEMA = {
                                 "videoPrompt": {"type": "STRING"},
                                 "soraVideoPrompt": {"type": "STRING"},
                                 "veoVideoPrompt": {"type": "STRING"},
-                                "pixAiPrompt": {"type": "STRING"},
+                                "videoPromptA": {"type": "STRING"},
+                                "videoPromptB": {"type": "STRING"},
+                                "videoPromptC": {"type": "STRING"},
+                                "videoPromptD": {"type": "STRING"},
                                 "dialogue": {"type": "STRING"},
                                 "dialogueEn": {"type": "STRING"},
                                 "narration": {"type": "STRING"},
@@ -79,7 +82,8 @@ STORYBOARD_RESPONSE_SCHEMA = {
                             "required": [
                                 "story", "attentionDevice", "attentionAction", "attentionExpression", "attentionMood",
                                 "imagePromptA", "imagePromptB", "imagePromptC", "imagePromptD",
-                                "imagePrompt", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt", "pixAiPrompt",
+                                "imagePrompt", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
+                                "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD",
                                 "dialogue", "dialogueEn", "narration", "narrationEn",
                                 "sfx", "sfxEn", "bgm", "bgmEn",
                                 "length", "accumulatedTime", "backgroundPrompt", "backgroundId",
@@ -158,13 +162,34 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
     return settings.gemini_api_key
 
 
+def _build_cinematic_palette_block(job: JobDocument) -> str:
+    """Build a cinematic style palette from adapted_scenes for trailer prompts."""
+    adapted_scenes = getattr(job, "adapted_scenes", None)
+    if not adapted_scenes:
+        return ""
+
+    entries = []
+    for scene in adapted_scenes:
+        mood = scene.get("directionStyleMood", "").strip()
+        approach = scene.get("cinematicApproach", "").strip()
+        if mood or approach:
+            entries.append(f"- {mood} | {approach}" if (mood and approach) else f"- {mood or approach}")
+
+    if not entries:
+        return ""
+
+    lines = ["**[이 작품의 연출 스타일 팔레트 — image/video prompt 작성 시 이 스타일을 참고하세요]**"]
+    lines.extend(entries)
+    return "\n    ".join(lines) + "\n\n    "
+
+
 def _build_adapted_scenes_block(job: JobDocument) -> str:
     """If the job has adapted_scenes, inject them as structured guidance into the storyboard prompt."""
     adapted_scenes = getattr(job, "adapted_scenes", None)
     if not adapted_scenes:
         return ""
 
-    lines = ["**[스토리 각색 결과 — 이 구조를 따라 클립을 생성하세요]**"]
+    lines = ["**[스토리 각색 결과 + 연출 계획 — 이 구조와 연출 방식을 따라 클립을 생성하세요]**"]
     for i, scene in enumerate(adapted_scenes, 1):
         lines.append(
             f"씬 {i}: {scene.get('sceneTitle', '')} "
@@ -174,6 +199,16 @@ def _build_adapted_scenes_block(job: JobDocument) -> str:
         )
         if scene.get("keyDialogue"):
             lines.append(f"  핵심 대사: {scene['keyDialogue']}")
+        if scene.get("directionArchetype"):
+            lines.append(f"  연출 아키타입: {scene['directionArchetype']}")
+        if scene.get("directionStyleMood"):
+            lines.append(f"  스타일/무드: {scene['directionStyleMood']}")
+        if scene.get("cinematicApproach"):
+            lines.append(f"  연출 방식: {scene['cinematicApproach']}")
+            lines.append(
+                f"  → soraVideoPrompt/veoVideoPrompt 템플릿: "
+                f"\"Style & Mood: {scene.get('directionStyleMood', '')} | {scene['cinematicApproach']}\""
+            )
     lines.append("")
     return "\n    ".join(lines) + "\n\n    "
 
@@ -877,7 +912,13 @@ async def _generate_storyboard_with_gemini(
       - **배경만 있는 클립 (캐릭터 없음)**: `Fixed lo-fi static background wallpaper, slow dolly-in`
       - **캐릭터 + 나레이션이 있는 클립 (대사 없음)**: `Static storybook lofi wallpaper, narration says "[narrationEn 내용]"`
 
-    20. **pixAiPrompt**: PixAI 애니메이션 스타일 이미지 생성 AI용 영어 프롬프트. imagePrompt의 핵심 시각 요소(캐릭터 ID, 동작, 카메라 앵글, 배경, 분위기)를 PixAI에 적합하게 간결하게 재작성합니다.
+    19-A. **videoPromptA/B/C/D**: 각 컷(imagePromptA/B/C/D)에 대응하는 Veo 비디오 프롬프트. 각 컷의 imagePromptX를 시각적 묘사로 사용하여 아래 규칙에 따라 생성합니다:
+      - **videoPromptA** (항상 인물 없는 오브젝트/인서트컷): `Fixed lo-fi static background wallpaper, slow dolly-in`
+      - **videoPromptB / videoPromptC / videoPromptD**:
+        - 대사가 있는 클립: `Static shot of [imagePromptX의 시각적 묘사], saying "[dialogueEn 내용]"`
+        - 나레이션이 있는 클립 (대사 없음): `Static shot of [imagePromptX의 시각적 묘사], narration says "[narrationEn 내용]"`
+        - 배경만 있는 클립 (캐릭터 없음): `Fixed lo-fi static background wallpaper, slow dolly-in`
+      **[중요]** videoPromptB/C/D는 각자의 imagePromptB/C/D를 시각적 묘사로 사용하므로 서로 다른 값이어야 합니다. 동일한 값을 복사하지 마십시오.
 
     13. **length**: "1초", "2초", "4초" 형식
 
@@ -1133,11 +1174,14 @@ async def _generate_trailer_storyboard_with_gemini(
     image_prompt_qa = job.image_prompt_qa or ""
     source_text = job.source_text or ""
 
+    cinematic_palette_block = _build_cinematic_palette_block(job)
+    adapted_scenes_block = _build_adapted_scenes_block(job)
+
     prompt = f"""
     다음 원본 텍스트를 기반으로 **트레일러 콘티**를 제작해 주세요.
     이 콘티는 원본 스토리의 시간 순서를 따르지 않습니다. 아래 트레일러 스크립트의 극적 구조를 따릅니다.
 
-    **[CRITICAL: 떡밥 식별 및 활용 원칙]**
+    {cinematic_palette_block}{adapted_scenes_block}**[CRITICAL: 떡밥 식별 및 활용 원칙]**
     원본 텍스트를 분석하여 작품 내 '의도적으로 해소되지 않은 떡밥(미스터리, 숨겨진 정보, 불완전한 단서)'을 우선적으로 식별하십시오.
     다음 유형을 반드시 탐지하고 활용하십시오:
     - 정체가 다른 인물 / 동일 인물처럼 보이나 결정적 차이가 있는 존재 (예: 도플갱어 구조)
@@ -1254,7 +1298,13 @@ async def _generate_trailer_storyboard_with_gemini(
       - 배경만: `Fixed lo-fi static background wallpaper, slow dolly-in`
       - 나레이션 있음 (대사 없음): `Static storybook lofi wallpaper, narration says "[narrationEn]"`
 
-    20. **pixAiPrompt**: PixAI 애니메이션 스타일 이미지 생성 AI용 영어 프롬프트.
+    19-A. **videoPromptA/B/C/D**: 각 컷(imagePromptA/B/C/D)에 대응하는 Veo 비디오 프롬프트. 각 컷의 imagePromptX를 시각적 묘사로 사용하여 아래 규칙에 따라 생성합니다:
+      - **videoPromptA** (항상 인물 없는 오브젝트/인서트컷): `Fixed lo-fi static background wallpaper, slow dolly-in`
+      - **videoPromptB / videoPromptC / videoPromptD**:
+        - 대사가 있는 클립: `Static shot of [imagePromptX의 시각적 묘사], saying "[dialogueEn 내용]"`
+        - 나레이션이 있는 클립 (대사 없음): `Static shot of [imagePromptX의 시각적 묘사], narration says "[narrationEn 내용]"`
+        - 배경만 있는 클립 (캐릭터 없음): `Fixed lo-fi static background wallpaper, slow dolly-in`
+      **[중요]** videoPromptB/C/D는 각자의 imagePromptB/C/D를 시각적 묘사로 사용하므로 서로 다른 값이어야 합니다. 동일한 값을 복사하지 마십시오.
 
     13. **length**: "1초", "2초", "4초" 형식
     14. **accumulatedTime**: "MM:SS" 형식 누적 시간

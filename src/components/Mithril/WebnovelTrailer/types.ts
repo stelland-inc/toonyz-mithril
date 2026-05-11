@@ -22,6 +22,11 @@ export interface WebnovelTrailerFrame extends CsvFrame {
   imagePromptB?: string;
   imagePromptC?: string;
   imagePromptD?: string;
+  // Per-variant video prompts (from CSV / UI)
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
   // Per-variant background IDs (from CSV)
   backgroundIdA?: string;
   backgroundIdB?: string;
@@ -87,6 +92,11 @@ export interface WebnovelTrailerColumnMapping extends CsvColumnMapping {
   imagePromptB:        string;
   imagePromptC:        string;
   imagePromptD:        string;
+  // Variant-specific video prompt columns
+  videoPromptA:        string;
+  videoPromptB:        string;
+  videoPromptC:        string;
+  videoPromptD:        string;
   // CSV cols 21-23 (col 20 = veoPrompt, inherited from CsvColumnMapping)
   soraPrompt:          string;
   veoPromptCol:        string;
@@ -127,6 +137,10 @@ export const DEFAULT_WEBNOVEL_MAPPING: WebnovelTrailerColumnMapping = {
   imagePromptB:        '',
   imagePromptC:        '',
   imagePromptD:        '',
+  videoPromptA:        '',
+  videoPromptB:        '',
+  videoPromptC:        '',
+  videoPromptD:        '',
   soraPrompt:          '',
   veoPromptCol:        '',
   pixaiPrompt:         '',

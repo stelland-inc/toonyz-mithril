@@ -49,6 +49,11 @@ export interface WebnovelTrailerClipDocument {
   imagePromptB?: string;
   imagePromptC?: string;
   imagePromptD?: string;
+  // Per-variant video prompts
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
   // Per-variant background IDs
   backgroundIdA?: string;
   backgroundIdB?: string;
@@ -107,6 +112,10 @@ export interface SaveWebnovelTrailerClipInput {
   imagePromptB?: string;
   imagePromptC?: string;
   imagePromptD?: string;
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
   backgroundIdA?: string;
   backgroundIdB?: string;
   backgroundIdC?: string;
@@ -138,6 +147,10 @@ export interface UpdateWebnovelTrailerClipInput {
   imagePromptB?: string;
   imagePromptC?: string;
   imagePromptD?: string;
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
   backgroundIdA?: string;
   backgroundIdB?: string;
   backgroundIdC?: string;
@@ -285,6 +298,10 @@ export async function saveWebnovelTrailerClip(
     imagePromptB:        input.imagePromptB ?? null,
     imagePromptC:        input.imagePromptC ?? null,
     imagePromptD:        input.imagePromptD ?? null,
+    videoPromptA:        input.videoPromptA ?? null,
+    videoPromptB:        input.videoPromptB ?? null,
+    videoPromptC:        input.videoPromptC ?? null,
+    videoPromptD:        input.videoPromptD ?? null,
     backgroundIdA:       input.backgroundIdA ?? null,
     backgroundIdB:       input.backgroundIdB ?? null,
     backgroundIdC:       input.backgroundIdC ?? null,
@@ -334,6 +351,10 @@ export async function saveWebnovelTrailerClipsBatch(
         imagePromptB:        input.imagePromptB ?? null,
         imagePromptC:        input.imagePromptC ?? null,
         imagePromptD:        input.imagePromptD ?? null,
+        videoPromptA:        input.videoPromptA ?? null,
+        videoPromptB:        input.videoPromptB ?? null,
+        videoPromptC:        input.videoPromptC ?? null,
+        videoPromptD:        input.videoPromptD ?? null,
         backgroundIdA:       input.backgroundIdA ?? null,
         backgroundIdB:       input.backgroundIdB ?? null,
         backgroundIdC:       input.backgroundIdC ?? null,

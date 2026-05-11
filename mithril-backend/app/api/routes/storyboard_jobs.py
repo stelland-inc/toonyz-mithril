@@ -34,7 +34,7 @@ TRAILER_OPTIONS_MODEL = "gemini-2.5-pro"
 
 TRAILER_OPTIONS_PROMPT_TEMPLATE = """다음 웹소설 텍스트를 기반으로 트레일러 더빙 스크립트 옵션 3가지를 생성해주세요.
 
-옵션 1: Input 텍스트상 chronological 흐름을 따라가되, 긴박함/초조 -> 일상 -> 긴박함/초조 이렇게 alternate 하는식으로 대사, 나레이션 발췌해서 Reel 형식으로 발췌기반 출력해줘. 초반에 일상적인 부분에서, '나중에 비극으로 변할' 현재 행복한 장면, 사망 플래그 혹은 비극 플래그가 되는 대사/나레이션 발췌일수록 좋음.
+{adapted_scenes_block}옵션 1: Input 텍스트상 chronological 흐름을 따라가되, 긴박함/초조 -> 일상 -> 긴박함/초조 이렇게 alternate 하는식으로 대사, 나레이션 발췌해서 Reel 형식으로 발췌기반 출력해줘. 초반에 일상적인 부분에서, '나중에 비극으로 변할' 현재 행복한 장면, 사망 플래그 혹은 비극 플래그가 되는 대사/나레이션 발췌일수록 좋음.
 옵션 2: 대사 및 나레이션 중 "왜 이런 말을 하지?" "왜 이런 행동을 하지"? 등 상식과 도덕 선에서 수용하거나 이해하기 어려운 대사/나레이션을 Highlight Reel 형식으로 발췌
 옵션 3: 주인공이 독백하는 스크립트 형식, 감정의 변화가 명확하며 끝에가서 더는 가만히 있지 않겠다, 바꾸겠다, 뭐 하겠다는 결의가 마무리부분에서 표출되어야 함. 그리고 주인공이 누군지 정도는 시청자에게 정보적으로 제공되어야함.
 
@@ -88,6 +88,38 @@ TRAILER_OPTIONS_RESPONSE_SCHEMA = {
 class GenerateTrailerOptionsRequest(BaseModel):
     source_text: str
     project_id: str = ""
+    adapted_scenes: list[dict] = []  # From StoryAdaptation stage: [{sceneTitle, hookType, narrativeBeat, ...}]
+
+
+def _build_adapted_scenes_seed(adapted_scenes: list[dict]) -> str:
+    """Build an adapted scenes context block to seed trailer option generation."""
+    if not adapted_scenes:
+        return ""
+
+    lines = [
+        "**[스토리 각색 결과 — 트레일러 스크립트 선택의 기준]**",
+        "아래는 이미 각색된 씬 목록입니다. 트레일러 스크립트를 구성할 때 반드시 이 씬들의 hookType과 narrativeBeat를 기준으로 삼아야 합니다.",
+        "각 씬의 hookType이 제시하는 감정적 훅과 narrativeBeat가 묘사하는 서사적 순간에 해당하는 대사/나레이션을 원본 텍스트에서 발췌하십시오.",
+        "씬 순서와 감정 흐름은 반드시 반영되어야 합니다 — 트레일러 스크립트 전체에 걸쳐 아래 씬들의 아크가 느껴져야 합니다.",
+        "",
+    ]
+    for i, scene in enumerate(adapted_scenes, 1):
+        title = scene.get("sceneTitle", "")
+        hook = scene.get("hookType", "")
+        beat = scene.get("narrativeBeat", "")
+        key_dialogue = scene.get("keyDialogue", "")
+        clip_count = scene.get("estimatedClipCount", "")
+        line = f"씬 {i}: {title} [{hook}]"
+        if beat:
+            line += f" — {beat}"
+        if clip_count:
+            line += f" (약 {clip_count}클립)"
+        lines.append(line)
+        if key_dialogue:
+            lines.append(f"  → 핵심 대사/나레이션 힌트: {key_dialogue}")
+
+    lines.append("")
+    return "\n".join(lines) + "\n\n"
 
 
 router = APIRouter(prefix="/storyboard-jobs", tags=["storyboard-jobs"])
@@ -111,7 +143,11 @@ async def generate_trailer_options(
             detail="Gemini API key not configured",
         )
 
-    prompt = TRAILER_OPTIONS_PROMPT_TEMPLATE.format(source_text=request.source_text)
+    adapted_scenes_block = _build_adapted_scenes_seed(request.adapted_scenes)
+    prompt = TRAILER_OPTIONS_PROMPT_TEMPLATE.format(
+        source_text=request.source_text,
+        adapted_scenes_block=adapted_scenes_block,
+    )
     client = genai.Client(api_key=settings.gemini_api_key)
 
     try:

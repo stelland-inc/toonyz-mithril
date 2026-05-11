@@ -210,6 +210,7 @@ class JobDocument(BaseModel):
     story_adaptation_text_s3_key: str | None = None  # S3 key for uploaded text
     genre_hint: str | None = None  # Genre hint for adaptation
     target_duration: str | None = None  # Target video duration
+    story_adaptation_mode: str | None = None  # "animation" or "trailer"
     story_adaptation_result: dict | None = None  # {adaptedScenes, genre, adaptationNotes, ...}
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
@@ -874,6 +875,11 @@ class StoryboardClip(BaseModel):
     videoApi: str = "Grok"
     soraVideoPrompt: str
     veoVideoPrompt: str = ""
+    videoPromptA: str = ""
+    videoPromptB: str = ""
+    videoPromptC: str = ""
+    videoPromptD: str = ""
+    pixAiPrompt: str = ""
     backgroundPrompt: str
     backgroundId: str
     dialogue: str
@@ -1024,6 +1030,7 @@ class StoryAdaptationJobSubmitRequest(BaseModel):
     genre_hint: str = ""
     target_duration: str = "5분"
     custom_instruction: str = ""
+    adaptation_mode: str = "animation"  # "animation" or "trailer"
     location_entities: list[dict] = []  # [{id, name, description}] from ID Converter
     api_key: str | None = None
 
@@ -1037,6 +1044,9 @@ class AdaptedScene(BaseModel):
     estimated_clip_count: int
     key_dialogue: str | None = None
     characters_featured: list[str] = []
+    direction_archetype: str | None = None
+    direction_style_mood: str | None = None
+    cinematic_approach: str | None = None
 
 
 class StoryAdaptationResult(BaseModel):

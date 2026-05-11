@@ -1174,6 +1174,7 @@ class JobQueueService:
             genre_hint=request.genre_hint,
             target_duration=request.target_duration,
             custom_instruction=request.custom_instruction,
+            story_adaptation_mode=request.adaptation_mode,
             max_retries=3,
         )
 
@@ -1790,7 +1791,10 @@ class StoryboardService:
                     "videoPrompt": clip.get("videoPrompt", ""),
                     "soraVideoPrompt": clip.get("soraVideoPrompt", ""),
                     "veoVideoPrompt": clip.get("veoVideoPrompt", ""),
-                    "pixAiPrompt": clip.get("pixAiPrompt", ""),
+                    "videoPromptA": clip.get("videoPromptA", ""),
+                    "videoPromptB": clip.get("videoPromptB", ""),
+                    "videoPromptC": clip.get("videoPromptC", ""),
+                    "videoPromptD": clip.get("videoPromptD", ""),
                     "backgroundPrompt": clip.get("backgroundPrompt", ""),
                     "backgroundId": clip.get("backgroundId", ""),
                     "backgroundIdA": clip.get("backgroundIdA", ""),

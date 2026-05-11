@@ -14,7 +14,11 @@ export interface Continuity {
   videoPrompt: string;
   soraVideoPrompt: string;
   veoVideoPrompt: string;
-  pixAiPrompt: string;
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
+  pixAiPrompt?: string;
   dialogue: string;
   dialogueEn: string;
   narration: string; // Narration text (Korean) - for clips without dialogue

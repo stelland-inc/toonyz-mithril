@@ -271,6 +271,36 @@ const ClipTableRow = React.memo(function ClipTableRow({
           />
         </td>
 
+        {/* Per-cut video prompts (A/B/C/D) */}
+        <td className="px-4 py-4 text-sm text-purple-600 dark:text-purple-300 min-w-[200px]">
+          <EditablePromptCell
+            value={row.videoPromptA || ""}
+            originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'videoPromptA')}
+            onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'videoPromptA', newValue)}
+          />
+        </td>
+        <td className="px-4 py-4 text-sm text-purple-600 dark:text-purple-300 min-w-[200px]">
+          <EditablePromptCell
+            value={row.videoPromptB || ""}
+            originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'videoPromptB')}
+            onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'videoPromptB', newValue)}
+          />
+        </td>
+        <td className="px-4 py-4 text-sm text-purple-600 dark:text-purple-300 min-w-[200px]">
+          <EditablePromptCell
+            value={row.videoPromptC || ""}
+            originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'videoPromptC')}
+            onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'videoPromptC', newValue)}
+          />
+        </td>
+        <td className="px-4 py-4 text-sm text-purple-600 dark:text-purple-300 min-w-[200px]">
+          <EditablePromptCell
+            value={row.videoPromptD || ""}
+            originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'videoPromptD')}
+            onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'videoPromptD', newValue)}
+          />
+        </td>
+
         {/* Editable Video Prompt */}
         <td className="px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[200px]">
           <EditablePromptCell

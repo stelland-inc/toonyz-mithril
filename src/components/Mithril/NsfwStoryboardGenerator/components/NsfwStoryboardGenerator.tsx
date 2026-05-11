@@ -192,10 +192,12 @@ export default function NsfwStoryboardGenerator() {
     getStageResult,
     storyboardGenerator,
     startStoryboardGeneration,
+    cancelStoryboardGeneration,
     splitStartEndFrames,
     importStoryboard,
     clearStoryboardGeneration,
     isStageSkipped,
+    storyAdaptation,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre } = storyboardGenerator;
   const { toast } = useToast();
@@ -345,6 +347,7 @@ export default function NsfwStoryboardGenerator() {
       videoInstruction,
       imageInstruction,
       clipCount,
+      adaptedScenes: storyAdaptation.result?.adaptedScenes ?? undefined,
     }, selectedPartIndex);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
@@ -369,6 +372,7 @@ export default function NsfwStoryboardGenerator() {
     videoInstruction,
     imageInstruction,
     clipCount,
+    storyAdaptation,
     startStoryboardGeneration,
     storyboardGenerator,
     toast,
@@ -389,6 +393,10 @@ export default function NsfwStoryboardGenerator() {
       "Story",
       "Image Prompt (Start)",
       "Image Prompt (End)",
+      "Video Prompt A",
+      "Video Prompt B",
+      "Video Prompt C",
+      "Video Prompt D",
       "Video Prompt",
       "Sora Video Prompt",
       "Veo Video Prompt",
@@ -414,6 +422,10 @@ export default function NsfwStoryboardGenerator() {
           `"${clip.story.replace(/"/g, '""')}"`,
           `"${clip.imagePrompt.replace(/"/g, '""')}"`,
           `"${(clip.imagePromptEnd || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptA || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptB || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptC || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptD || "").replace(/"/g, '""')}"`,
           `"${clip.videoPrompt.replace(/"/g, '""')}"`,
           `"${clip.soraVideoPrompt.replace(/"/g, '""')}"`,
           `"${clip.veoVideoPrompt.replace(/"/g, '""')}"`,
@@ -1107,6 +1119,28 @@ export default function NsfwStoryboardGenerator() {
         >
           <Sparkles className="w-5 h-5" />
           {isGenerating ? phrase(dictionary, "storyboard_generating", language) : phrase(dictionary, "storyboard_generate", language)}
+        </button>
+        <button
+          onClick={async () => {
+            try {
+              await cancelStoryboardGeneration();
+              toast({
+                variant: "success",
+                title: "Storyboard generation cancelled",
+              });
+            } catch (err: unknown) {
+              toast({
+                variant: "destructive",
+                title: "Failed to cancel storyboard generation",
+                description: err instanceof Error ? err.message : "An unknown error occurred.",
+              });
+            }
+          }}
+          disabled={!isGenerating}
+          className="flex items-center gap-2 px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Ban className="w-5 h-5" />
+          Cancel Generation
         </button>
 
         <input

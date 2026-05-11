@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { HookTypeBadge } from "./HookTypeBadge";
+import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
 import type { AdaptedScene } from "../../services/firestore/types";
 
 interface AdaptedStoryTableProps {
@@ -21,6 +22,8 @@ export function AdaptedStoryTable({ scenes, onUpdateScene }: AdaptedStoryTablePr
             <th className="w-24 border-b border-gray-200 px-3 py-2 text-center text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Clips</th>
             <th className="min-w-[160px] border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Characters</th>
             <th className="min-w-[200px] border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Key Dialogue</th>
+            <th className="min-w-[160px] border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Direction</th>
+            <th className="min-w-[220px] border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Cinematic Approach</th>
           </tr>
         </thead>
         <tbody>
@@ -61,6 +64,22 @@ export function AdaptedStoryTable({ scenes, onUpdateScene }: AdaptedStoryTablePr
                   placeholder="-"
                   onChange={(e) => onUpdateScene(index, "keyDialogue", e.target.value)}
                 />
+              </td>
+              <td className="border-b border-gray-200 px-3 py-2 dark:border-gray-800">
+                {scene.directionArchetype && (
+                  <DirectionArchetypeBadge archetype={scene.directionArchetype} />
+                )}
+                {scene.directionStyleMood && (
+                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{scene.directionStyleMood}</p>
+                )}
+                {!scene.directionArchetype && !scene.directionStyleMood && (
+                  <span className="text-xs text-gray-400 dark:text-gray-600">—</span>
+                )}
+              </td>
+              <td className="border-b border-gray-200 px-3 py-2 dark:border-gray-800">
+                <p className="text-xs leading-snug text-gray-700 dark:text-gray-300">
+                  {scene.cinematicApproach ?? "—"}
+                </p>
               </td>
             </tr>
           ))}

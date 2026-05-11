@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { sourceText, projectId } = body;
+    const { sourceText, projectId, adaptedScenes } = body;
 
     if (!sourceText) {
       return NextResponse.json({ error: "sourceText is required" }, { status: 400 });
@@ -32,6 +32,7 @@ export async function POST(request: NextRequest) {
       body: JSON.stringify({
         source_text: sourceText,
         project_id: projectId || "",
+        adapted_scenes: adaptedScenes || [],
       }),
     });
 

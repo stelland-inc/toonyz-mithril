@@ -240,6 +240,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
     storyboardGenerator,
     storyAdaptation,
     startStoryboardGeneration,
+    cancelStoryboardGeneration,
     splitStartEndFrames,
     importStoryboard,
     clearStoryboardGeneration,
@@ -438,6 +439,10 @@ export default function WebnovelTrailerStoryboardGenerator() {
       "Image Prompt B",
       "Image Prompt C",
       "Image Prompt D",
+      "Video Prompt A",
+      "Video Prompt B",
+      "Video Prompt C",
+      "Video Prompt D",
       "Video Prompt",
       "Sora Video Prompt",
       "Veo Video Prompt",
@@ -477,6 +482,10 @@ export default function WebnovelTrailerStoryboardGenerator() {
           q(clip.imagePromptB || ""),
           q(clip.imagePromptC || ""),
           q(clip.imagePromptD || ""),
+          q(clip.videoPromptA || ""),
+          q(clip.videoPromptB || ""),
+          q(clip.videoPromptC || ""),
+          q(clip.videoPromptD || ""),
           q(clip.videoPrompt),
           q(clip.soraVideoPrompt),
           q(clip.veoVideoPrompt),
@@ -541,6 +550,10 @@ export default function WebnovelTrailerStoryboardGenerator() {
       "Image Prompt B",
       "Image Prompt C",
       "Image Prompt D",
+      "Video Prompt A",
+      "Video Prompt B",
+      "Video Prompt C",
+      "Video Prompt D",
       "Video Prompt",
       "Sora Video Prompt",
       "Veo Video Prompt",
@@ -577,6 +590,10 @@ export default function WebnovelTrailerStoryboardGenerator() {
         clip.imagePromptB || "",
         clip.imagePromptC || "",
         clip.imagePromptD || "",
+        clip.videoPromptA || "",
+        clip.videoPromptB || "",
+        clip.videoPromptC || "",
+        clip.videoPromptD || "",
         clip.videoPrompt,
         clip.soraVideoPrompt,
         clip.veoVideoPrompt,
@@ -987,6 +1004,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
         <TrailerSurvey
           initialSourceText={splitParts[0]}
           initialFileName={chapterFileName}
+          adaptedScenes={storyAdaptation.result?.adaptedScenes as Array<Record<string, unknown>> | undefined}
           onStart={(text, option) => {
             setTrailerSourceText(text);
             setSelectedTrailerScript(option);
@@ -1358,6 +1376,28 @@ export default function WebnovelTrailerStoryboardGenerator() {
         >
           <Sparkles className="w-5 h-5" />
           {isGenerating ? phrase(dictionary, "storyboard_generating", language) : phrase(dictionary, "storyboard_generate", language)}
+        </button>
+        <button
+          onClick={async () => {
+            try {
+              await cancelStoryboardGeneration();
+              toast({
+                variant: "success",
+                title: "Storyboard generation cancelled",
+              });
+            } catch (err: unknown) {
+              toast({
+                variant: "destructive",
+                title: "Failed to cancel storyboard generation",
+                description: err instanceof Error ? err.message : "An unknown error occurred.",
+              });
+            }
+          }}
+          disabled={!isGenerating}
+          className="flex items-center gap-2 px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Ban className="w-5 h-5" />
+          Cancel Generation
         </button>
 
         <input

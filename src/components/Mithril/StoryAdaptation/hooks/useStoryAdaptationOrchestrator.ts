@@ -17,6 +17,7 @@ interface SubmitJobParams {
   genreHint?: string;
   targetDuration?: string;
   customInstruction?: string;
+  adaptationMode?: "animation" | "trailer";
   locationEntities?: Array<{ id: string; name: string; description: string }>;
 }
 
@@ -138,6 +139,7 @@ export function useStoryAdaptationOrchestrator({
           genreHint: params.genreHint,
           targetDuration: params.targetDuration,
           customInstruction: params.customInstruction,
+          adaptationMode: params.adaptationMode,
           locationEntities: params.locationEntities,
           apiKey: customApiKey,
         }),
