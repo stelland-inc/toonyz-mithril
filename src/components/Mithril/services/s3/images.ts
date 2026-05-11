@@ -1767,3 +1767,37 @@ export {
   getI2VPanelColorizerKey,
   getI2VPanelColorizerRefKey,
 };
+
+// ============================================================================
+// Thumbnail
+// ============================================================================
+
+/**
+ * Upload a thumbnail image to S3 using a timestamped raw key.
+ * @returns S3 URL for the uploaded thumbnail
+ */
+export async function uploadThumbnailImage(
+  projectId: string,
+  base64: string,
+  mimeType = 'image/webp'
+): Promise<string> {
+  const timestamp = Date.now();
+  const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/jpeg' ? 'jpg' : 'webp';
+  const request: UploadImageRequest = {
+    projectId,
+    imageType: 'raw',
+    rawKey: `mithril/${projectId}/thumbnail/${timestamp}.${ext}`,
+    base64,
+    mimeType,
+  };
+
+  const response = await fetch(IMAGE_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+
+  const result: UploadImageResponse = await response.json();
+  if (!result.success) throw new Error(result.error || 'Failed to upload thumbnail');
+  return result.url;
+}
