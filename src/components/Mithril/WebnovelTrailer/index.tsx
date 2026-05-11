@@ -69,7 +69,7 @@ interface TrailerClipCardProps {
   onCancel: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
   onGenerateAllVariants: (id: string) => void;
   onDelete: (id: string) => void;
-  onUpdatePrompt: (id: string, field: 'veoPrompt' | 'soraPrompt' | 'veoPromptOverride' | 'pixaiPrompt', value: string) => void;
+  onUpdatePrompt: (id: string, field: PromptField, value: string) => void;
   onUpdateStartImage: (id: string, data: string | null) => void;
   onUpdateVariantImage: (id: string, variant: 'A' | 'B' | 'C' | 'D', data: string | null) => void;
   onUpdateDuration: (id: string, duration: string) => void;
@@ -85,16 +85,28 @@ const VARIANT_DEFS = [
   { key: 'D' as const, label: 'Mood',       imageKey: 'imageUrlD' as const, attentionKey: 'attentionMood' as const },
 ];
 
-function getEffectivePromptField(provider: string): 'soraPrompt' | 'veoPromptOverride' | 'pixaiPrompt' | 'veoPrompt' {
+type VariantKey = 'A' | 'B' | 'C' | 'D';
+type ProviderPromptField = 'soraPrompt' | 'veoPromptOverride' | 'pixaiPrompt' | 'veoPrompt';
+type VariantPromptField = 'videoPromptA' | 'videoPromptB' | 'videoPromptC' | 'videoPromptD';
+type PromptField = ProviderPromptField | VariantPromptField;
+
+function getEffectivePromptField(provider: string): ProviderPromptField {
   if (provider === 'sora') return 'soraPrompt';
   if (provider === 'veo3' || provider === 'veo') return 'veoPromptOverride';
   if (provider === 'pixai') return 'pixaiPrompt';
   return 'veoPrompt';
 }
 
-function getEffectivePromptValue(frame: WebnovelTrailerFrame, provider: string): string {
+function getVariantPromptField(variant: VariantKey): VariantPromptField {
+  return `videoPrompt${variant}` as VariantPromptField;
+}
+
+function getEffectivePromptValue(frame: WebnovelTrailerFrame, provider: string, variant: VariantKey): string {
+  const variantPrompt = frame[getVariantPromptField(variant)]?.trim();
+  if (variantPrompt) return variantPrompt;
   const field = getEffectivePromptField(provider);
-  return (field !== 'veoPrompt' && frame[field]?.trim()) ? frame[field]! : frame.veoPrompt;
+  if (field !== 'veoPrompt' && frame[field]?.trim()) return frame[field]!;
+  return frame.veoPrompt;
 }
 
 function getSelectedImageUrl(frame: WebnovelTrailerFrame): string | null {
@@ -103,10 +115,10 @@ function getSelectedImageUrl(frame: WebnovelTrailerFrame): string | null {
     ?? frame.imageUrl ?? null;
 }
 
-function getVariantVideoUrl(frame: WebnovelTrailerFrame, v: 'A' | 'B' | 'C' | 'D'): string | null | undefined {
+function getVariantVideoUrl(frame: WebnovelTrailerFrame, v: VariantKey): string | null | undefined {
   return { A: frame.videoUrlA, B: frame.videoUrlB, C: frame.videoUrlC, D: frame.videoUrlD }[v] ?? frame.videoUrl;
 }
-function getVariantStatus(frame: WebnovelTrailerFrame, v: 'A' | 'B' | 'C' | 'D'): string | undefined {
+function getVariantStatus(frame: WebnovelTrailerFrame, v: VariantKey): string | undefined {
   return { A: frame.statusA, B: frame.statusB, C: frame.statusC, D: frame.statusD }[v] ?? frame.status;
 }
 
@@ -132,9 +144,9 @@ function TrailerClipCard({
   const [uploadingVariant, setUploadingVariant] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
 
   const effectiveProvider = frame.videoApi || globalProvider;
-  const promptField = getEffectivePromptField(effectiveProvider);
-  const promptValue = getEffectivePromptValue(frame, effectiveProvider);
   const selectedVariant = frame.selectedVariant ?? 'A';
+  const promptField = getVariantPromptField(selectedVariant);
+  const promptValue = getEffectivePromptValue(frame, effectiveProvider, selectedVariant);
   const selectedImageUrl = getSelectedImageUrl(frame);
   const startImageSrc = frame.imageData || selectedImageUrl;
 
@@ -168,11 +180,7 @@ function TrailerClipCard({
     e.target.value = '';
   };
 
-  const promptFieldLabel =
-    promptField === 'soraPrompt' ? 'Sora Prompt' :
-    promptField === 'veoPromptOverride' ? 'Veo Prompt' :
-    promptField === 'pixaiPrompt' ? 'PixAI Prompt' :
-    'Video Prompt';
+  const promptFieldLabel = `Video Prompt (${selectedVariant})`;
 
   return (
     <div className="bg-gray-900 rounded-lg border border-gray-700 overflow-hidden flex flex-col shadow-md hover:shadow-xl transition-all duration-300">
@@ -364,8 +372,8 @@ function TrailerClipCard({
             onChange={(e) => onUpdatePrompt(frame.id, promptField, e.target.value)}
             placeholder={`${promptFieldLabel}...`}
           />
-          {promptField !== 'veoPrompt' && frame.veoPrompt && (
-            <p className="text-[9px] text-gray-600 mt-0.5 truncate">Generic: {frame.veoPrompt.slice(0, 80)}{frame.veoPrompt.length > 80 ? '…' : ''}</p>
+          {frame.veoPrompt && (
+            <p className="text-[9px] text-gray-600 mt-0.5 truncate">Fallback: {frame.veoPrompt.slice(0, 80)}{frame.veoPrompt.length > 80 ? '…' : ''}</p>
           )}
           {showContext && (
             <div className="mt-1.5 bg-gray-950 rounded p-2 border border-gray-700 text-[10px] text-gray-500 space-y-0.5">
@@ -527,6 +535,7 @@ export default function WebnovelTrailer() {
     setIsLoadingData(true);
     setFrames([]);
     activeJobsRef.current.clear();
+    variantJobMapRef.current.clear();
   }, [currentProjectId]);
 
   useEffect(() => {
@@ -566,6 +575,14 @@ export default function WebnovelTrailer() {
         if (targetIndex === -1) return prev;
         const next = [...prev];
         const target = next[targetIndex];
+
+        // Don't downgrade a variant that's already completed with a persisted video
+        const persistedVideoUrl = target[videoUrlKey] as string | null;
+        const isAlreadyCompleted = target[statusKey] === 'completed' && !!persistedVideoUrl;
+        if (isAlreadyCompleted && !isTerminal) {
+          return prev;
+        }
+
         next[targetIndex] = {
           ...target,
           [jobIdKey]: update.jobId,
@@ -735,10 +752,30 @@ export default function WebnovelTrailer() {
           imageUrlB: clip.imageUrlB ?? null,
           imageUrlC: clip.imageUrlC ?? null,
           imageUrlD: clip.imageUrlD ?? null,
+          videoUrlA: clip.videoRefA ?? null,
+          videoUrlB: clip.videoRefB ?? null,
+          videoUrlC: clip.videoRefC ?? null,
+          videoUrlD: clip.videoRefD ?? null,
+          jobIdA: clip.jobIdA ?? null,
+          jobIdB: clip.jobIdB ?? null,
+          jobIdC: clip.jobIdC ?? null,
+          jobIdD: clip.jobIdD ?? null,
+          statusA: (clip.statusA as WebnovelTrailerFrame['statusA']) ?? undefined,
+          statusB: (clip.statusB as WebnovelTrailerFrame['statusB']) ?? undefined,
+          statusC: (clip.statusC as WebnovelTrailerFrame['statusC']) ?? undefined,
+          statusD: (clip.statusD as WebnovelTrailerFrame['statusD']) ?? undefined,
+          s3FileNameA: clip.s3FileNameA ?? null,
+          s3FileNameB: clip.s3FileNameB ?? null,
+          s3FileNameC: clip.s3FileNameC ?? null,
+          s3FileNameD: clip.s3FileNameD ?? null,
           imagePromptA: clip.imagePromptA ?? undefined,
           imagePromptB: clip.imagePromptB ?? undefined,
           imagePromptC: clip.imagePromptC ?? undefined,
           imagePromptD: clip.imagePromptD ?? undefined,
+          videoPromptA: clip.videoPromptA ?? undefined,
+          videoPromptB: clip.videoPromptB ?? undefined,
+          videoPromptC: clip.videoPromptC ?? undefined,
+          videoPromptD: clip.videoPromptD ?? undefined,
           backgroundIdA: clip.backgroundIdA ?? undefined,
           backgroundIdB: clip.backgroundIdB ?? undefined,
           backgroundIdC: clip.backgroundIdC ?? undefined,
@@ -752,6 +789,19 @@ export default function WebnovelTrailer() {
           pixaiPrompt: clip.pixaiPrompt ?? undefined,
         }));
 
+        // Restore variantJobMapRef from persisted jobIdX fields so stale in-flight
+        // variant jobs are correctly routed through the variant path (not the legacy
+        // path which only updates the base status field).
+        variantJobMapRef.current.clear();
+        restoredFrames.forEach((frame) => {
+          (['A', 'B', 'C', 'D'] as const).forEach((v) => {
+            const jobId = frame[`jobId${v}` as keyof WebnovelTrailerFrame] as string | null;
+            if (jobId) {
+              variantJobMapRef.current.set(jobId, { frameId: frame.id, variant: v });
+            }
+          });
+        });
+
         const activeJobs = await getActiveProjectJobs(currentProjectId);
         const frameIndexByRowIndex = new Map<number, number>();
         restoredFrames.forEach((f, idx) => frameIndexByRowIndex.set(f.rowIndex, idx));
@@ -764,13 +814,25 @@ export default function WebnovelTrailer() {
           const update = mapJobToClipUpdate(job);
 
           // Guard against stale/colliding active jobs on refresh.
-          // If the restored clip is already completed with a persisted video URL,
-          // do not downgrade it to "generating" unless this is the same jobId.
+          // Check both the base status and variant-specific statuses.
           const hasPersistedVideo = !!existingFrame.videoUrl;
           const isCompletedClip = existingFrame.status === 'completed' && hasPersistedVideo;
           const isSameJob = !!existingFrame.jobId && existingFrame.jobId === update.jobId;
           if (isCompletedClip && !isSameJob) {
             return;
+          }
+
+          // Also skip if the job matches a variant that's already completed
+          const matchedVariantEntry = variantJobMapRef.current.get(update.jobId);
+          if (matchedVariantEntry) {
+            const variantStatusKey = `status${matchedVariantEntry.variant}` as keyof WebnovelTrailerFrame;
+            const variantVideoKey = `videoUrl${matchedVariantEntry.variant}` as keyof WebnovelTrailerFrame;
+            const isVariantCompleted =
+              existingFrame[variantStatusKey] === 'completed' &&
+              !!(existingFrame[variantVideoKey] as string | null);
+            if (isVariantCompleted) {
+              return;
+            }
           }
 
           activeJobsRef.current.add(update.jobId);
@@ -888,6 +950,10 @@ export default function WebnovelTrailer() {
               imagePromptB:        frame.imagePromptB,
               imagePromptC:        frame.imagePromptC,
               imagePromptD:        frame.imagePromptD,
+              videoPromptA:        frame.videoPromptA,
+              videoPromptB:        frame.videoPromptB,
+              videoPromptC:        frame.videoPromptC,
+              videoPromptD:        frame.videoPromptD,
               backgroundIdA:       frame.backgroundIdA,
               backgroundIdB:       frame.backgroundIdB,
               backgroundIdC:       frame.backgroundIdC,
@@ -913,11 +979,20 @@ export default function WebnovelTrailer() {
   }, [frames, headers, mapping, currentProjectId, toast, selectedPartIndex]);
 
   const handleConfirmMapping = useCallback(async () => {
-    const hasPrompt = mapping.veoPrompt || mapping.imagePromptA || mapping.imagePromptB || mapping.imagePromptC || mapping.imagePromptD;
+    const hasPrompt =
+      mapping.veoPrompt ||
+      mapping.videoPromptA ||
+      mapping.videoPromptB ||
+      mapping.videoPromptC ||
+      mapping.videoPromptD ||
+      mapping.imagePromptA ||
+      mapping.imagePromptB ||
+      mapping.imagePromptC ||
+      mapping.imagePromptD;
     if (!hasPrompt) {
       toast({
         title: 'Missing required column',
-        description: 'Please map at least a Video Prompt or one of the Image Prompt columns.',
+        description: 'Please map at least a Video Prompt (generic or variant) or one of the Image Prompt columns.',
         variant: 'destructive',
       });
       return;
@@ -963,6 +1038,10 @@ export default function WebnovelTrailer() {
               imagePromptB:        frame.imagePromptB,
               imagePromptC:        frame.imagePromptC,
               imagePromptD:        frame.imagePromptD,
+              videoPromptA:        frame.videoPromptA,
+              videoPromptB:        frame.videoPromptB,
+              videoPromptC:        frame.videoPromptC,
+              videoPromptD:        frame.videoPromptD,
               backgroundIdA:       frame.backgroundIdA,
               backgroundIdB:       frame.backgroundIdB,
               backgroundIdC:       frame.backgroundIdC,
@@ -1069,7 +1148,7 @@ export default function WebnovelTrailer() {
     editDebounceRef.current.set(key, timer);
   }, [currentProjectId]);
 
-  const updatePrompt = useCallback((id: string, field: 'veoPrompt' | 'soraPrompt' | 'veoPromptOverride' | 'pixaiPrompt', value: string) => {
+  const updatePrompt = useCallback((id: string, field: PromptField, value: string) => {
     setFrames((prev) => {
       const updated = prev.map((f) => (f.id === id ? { ...f, [field]: value } : f));
       const frame = updated.find((f) => f.id === id);
@@ -1078,6 +1157,10 @@ export default function WebnovelTrailer() {
           field === 'soraPrompt' ? { soraPrompt: value } :
           field === 'veoPromptOverride' ? { veoPromptOverride: value } :
           field === 'pixaiPrompt' ? { pixaiPrompt: value } :
+          field === 'videoPromptA' ? { videoPromptA: value } :
+          field === 'videoPromptB' ? { videoPromptB: value } :
+          field === 'videoPromptC' ? { videoPromptC: value } :
+          field === 'videoPromptD' ? { videoPromptD: value } :
           { videoPrompt: value };
         debounceSaveClip(frame, firestoreField);
       }
@@ -1388,7 +1471,7 @@ export default function WebnovelTrailer() {
           throw new Error(`No image for variant ${variant}. Please upload an image before generating.`);
         }
 
-        const prompt = getEffectivePromptValue(frame, effectiveProvider);
+        const prompt = getEffectivePromptValue(frame, effectiveProvider, variant);
 
         const response = await submitJob({
           projectId:   currentProjectId,
@@ -1552,6 +1635,10 @@ export default function WebnovelTrailer() {
       imageUrlB: null,
       imageUrlC: null,
       imageUrlD: null,
+      videoPromptA: '',
+      videoPromptB: '',
+      videoPromptC: '',
+      videoPromptD: '',
     };
     setFrames((prev) => [...prev, newFrame]);
     toast({ title: `Clip #${newFrame.frameNumber} added`, variant: 'success' });
@@ -1698,6 +1785,10 @@ export default function WebnovelTrailer() {
         partIndex:  f.partIndex ?? 0,
         frameNumber: f.frameNumber,
         veoPrompt:   f.veoPrompt,
+        videoPromptA: f.videoPromptA,
+        videoPromptB: f.videoPromptB,
+        videoPromptC: f.videoPromptC,
+        videoPromptD: f.videoPromptD,
         dialogue:    f.dialogue,
         sfx:         f.sfx,
         clipLength:  f.clipLength,
@@ -1753,6 +1844,10 @@ export default function WebnovelTrailer() {
           partIndex:         selectedPartIndex,
           frameNumber:       f.frameNumber || String(i + 1),
           veoPrompt:         f.veoPrompt || '',
+          videoPromptA:      f.videoPromptA,
+          videoPromptB:      f.videoPromptB,
+          videoPromptC:      f.videoPromptC,
+          videoPromptD:      f.videoPromptD,
           referenceFilename: '',
           dialogue:          f.dialogue,
           sfx:               f.sfx,
@@ -1935,7 +2030,7 @@ export default function WebnovelTrailer() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                   </svg>
                   <span className="text-gray-300 font-medium">Click to upload CSV Script(s)</span>
-                  <span className="text-gray-500 text-sm mt-1">Multiple files supported — rows are concatenated. Video prompts default to column AF.</span>
+                  <span className="text-gray-500 text-sm mt-1">Multiple files supported — rows are concatenated. Supports Video Prompt and Video Prompt A/B/C/D.</span>
                 </label>
               </div>
 
@@ -1967,7 +2062,7 @@ export default function WebnovelTrailer() {
           {csvStep === 2 && (
             <div className="space-y-4">
               <p className="text-gray-400 text-sm">
-                Map your CSV columns. Video prompt defaults to column AF.
+                Map your CSV columns. Supports both generic and per-variant video prompts.
               </p>
 
               {/* Required fields */}
@@ -2078,6 +2173,24 @@ export default function WebnovelTrailer() {
                       className="w-full bg-gray-950 border border-gray-700 rounded-md px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-0"
                       value={mapping[`imagePrompt${v}` as keyof WebnovelTrailerColumnMapping]}
                       onChange={(e) => setMapping({ ...mapping, [`imagePrompt${v}`]: e.target.value })}
+                    >
+                      <option value="">-- None --</option>
+                      {headers.map((h) => <option key={h} value={h}>{h}</option>)}
+                    </select>
+                  </div>
+                ))}
+              </div>
+
+              <div className="h-px bg-gray-700 w-full my-4"></div>
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Video Prompt Variants (Optional)</p>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-2">
+                {(['A', 'B', 'C', 'D'] as const).map((v) => (
+                  <div key={`video-${v}`}>
+                    <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Video Prompt {v}</label>
+                    <select
+                      className="w-full bg-gray-950 border border-gray-700 rounded-md px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-0"
+                      value={mapping[`videoPrompt${v}` as keyof WebnovelTrailerColumnMapping]}
+                      onChange={(e) => setMapping({ ...mapping, [`videoPrompt${v}`]: e.target.value })}
                     >
                       <option value="">-- None --</option>
                       {headers.map((h) => <option key={h} value={h}>{h}</option>)}

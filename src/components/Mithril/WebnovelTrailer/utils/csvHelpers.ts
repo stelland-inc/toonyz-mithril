@@ -86,9 +86,9 @@ export function autoDetectMapping(headers: string[]): WebnovelTrailerColumnMappi
 
   const h = (idx: number) => headers[idx] ?? '';
 
-  // Video Prompt: detect by name first, then by position (new CSV col 19, old storyboard col 31)
+  // Video Prompt: detect by name first, then by legacy positions for backward compatibility.
   const videoPromptByName = findByName('Video Prompt', '비디오 프롬프트', '영상 프롬프트');
-  const veoPromptHeader = videoPromptByName || h(19) || h(31);
+  const veoPromptHeader = videoPromptByName || h(23) || h(19) || h(31);
 
   const videoApiCol = findByName('Video API', 'videoapi', 'VideoAPI');
 
@@ -117,9 +117,13 @@ export function autoDetectMapping(headers: string[]): WebnovelTrailerColumnMappi
     imagePromptB:        h(16),
     imagePromptC:        h(17),
     imagePromptD:        h(18),
-    soraPrompt:          findByName('Sora Video Prompt', 'Sora Prompt') || h(20),
-    veoPromptCol:        findByName('Veo Video Prompt', 'Veo Prompt') || h(21),
-    pixaiPrompt:         findByName('PixAI Prompt', 'Pixai Prompt') || h(22),
+    videoPromptA:        findByName('Video Prompt A') || h(19),
+    videoPromptB:        findByName('Video Prompt B') || h(20),
+    videoPromptC:        findByName('Video Prompt C') || h(21),
+    videoPromptD:        findByName('Video Prompt D') || h(22),
+    soraPrompt:          findByName('Sora Video Prompt', 'Sora Prompt') || h(24) || h(20),
+    veoPromptCol:        findByName('Veo Video Prompt', 'Veo Prompt') || h(25) || h(21),
+    pixaiPrompt:         findByName('PixAI Prompt', 'Pixai Prompt') || h(26) || h(22),
     dialogueKo:          findByName('Dialogue (Ko)', 'dialogue_ko') || h(23),
     dialogueEn:          findByName('Dialogue (En)', 'dialogue_en') || h(24),
     narrationKo:         findByName('Narration (Ko)', 'narration_ko') || h(25),
@@ -156,9 +160,13 @@ export function applyMapping(
     const imagePromptB    = get(row, mapping.imagePromptB);
     const imagePromptC    = get(row, mapping.imagePromptC);
     const imagePromptD    = get(row, mapping.imagePromptD);
+    const videoPromptA    = stripBgmFromPrompt(get(row, mapping.videoPromptA));
+    const videoPromptB    = stripBgmFromPrompt(get(row, mapping.videoPromptB));
+    const videoPromptC    = stripBgmFromPrompt(get(row, mapping.videoPromptC));
+    const videoPromptD    = stripBgmFromPrompt(get(row, mapping.videoPromptD));
 
-    // Row is valid if it has a video prompt or at least one image prompt
-    if (!veoPrompt && !imagePromptA && !imagePromptB && !imagePromptC && !imagePromptD) {
+    // Row is valid if it has any video prompt or at least one image prompt
+    if (!veoPrompt && !videoPromptA && !videoPromptB && !videoPromptC && !videoPromptD && !imagePromptA && !imagePromptB && !imagePromptC && !imagePromptD) {
       rowIndex++;
       continue;
     }
@@ -167,7 +175,7 @@ export function applyMapping(
     const veoPromptCol    = get(row, mapping.veoPromptCol);
     const pixaiPrompt     = get(row, mapping.pixaiPrompt);
     const videoApiRaw     = normalizeVideoApiValue(get(row, mapping.videoApi));
-    const videoApi        = videoApiRaw ?? detectApiForPrompt(veoPrompt || imagePromptA);
+    const videoApi        = videoApiRaw ?? detectApiForPrompt(videoPromptA || veoPrompt || imagePromptA);
     const clipLength      = get(row, mapping.clipLength).replace(/[^0-9.]/g, '') || '5';
     const dialogue        = get(row, mapping.dialogueEn) || get(row, mapping.dialogue) || undefined;
     const sfx             = get(row, mapping.sfxEn) || get(row, mapping.sfx) || undefined;
@@ -209,6 +217,10 @@ export function applyMapping(
       imagePromptB:      imagePromptB || undefined,
       imagePromptC:      imagePromptC || undefined,
       imagePromptD:      imagePromptD || undefined,
+      videoPromptA:      videoPromptA || undefined,
+      videoPromptB:      videoPromptB || undefined,
+      videoPromptC:      videoPromptC || undefined,
+      videoPromptD:      videoPromptD || undefined,
       backgroundIdA:     get(row, mapping.backgroundIdA) || undefined,
       backgroundIdB:     get(row, mapping.backgroundIdB) || undefined,
       backgroundIdC:     get(row, mapping.backgroundIdC) || undefined,
