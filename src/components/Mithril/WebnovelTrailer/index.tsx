@@ -115,11 +115,25 @@ function getSelectedImageUrl(frame: WebnovelTrailerFrame): string | null {
     ?? frame.imageUrl ?? null;
 }
 
+function usesPerVariantVideoState(frame: WebnovelTrailerFrame): boolean {
+  return Boolean(
+    frame.imageUrlA || frame.imageUrlB || frame.imageUrlC || frame.imageUrlD ||
+    frame.videoPromptA || frame.videoPromptB || frame.videoPromptC || frame.videoPromptD ||
+    frame.videoUrlA || frame.videoUrlB || frame.videoUrlC || frame.videoUrlD ||
+    frame.statusA || frame.statusB || frame.statusC || frame.statusD ||
+    frame.jobIdA || frame.jobIdB || frame.jobIdC || frame.jobIdD
+  );
+}
+
 function getVariantVideoUrl(frame: WebnovelTrailerFrame, v: VariantKey): string | null | undefined {
-  return { A: frame.videoUrlA, B: frame.videoUrlB, C: frame.videoUrlC, D: frame.videoUrlD }[v] ?? frame.videoUrl;
+  const variantVideoUrl = { A: frame.videoUrlA, B: frame.videoUrlB, C: frame.videoUrlC, D: frame.videoUrlD }[v];
+  if (usesPerVariantVideoState(frame)) return variantVideoUrl;
+  return variantVideoUrl ?? frame.videoUrl;
 }
 function getVariantStatus(frame: WebnovelTrailerFrame, v: VariantKey): string | undefined {
-  return { A: frame.statusA, B: frame.statusB, C: frame.statusC, D: frame.statusD }[v] ?? frame.status;
+  const variantStatus = { A: frame.statusA, B: frame.statusB, C: frame.statusC, D: frame.statusD }[v];
+  if (usesPerVariantVideoState(frame)) return variantStatus;
+  return variantStatus ?? frame.status;
 }
 
 function TrailerClipCard({
