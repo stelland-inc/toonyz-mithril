@@ -651,6 +651,94 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     [projectId, customApiKey, provider, submitJob, cancelJob, fetchImageAsBase64]
   );
 
+  // ── Cleanup panel (remove text/bubbles) ─────────────────────────────
+  const cleanupPanel = useCallback(
+    async (id: string) => {
+      const panel = stateRef.current.panels.find((p) => p.id === id);
+      if (!panel?.resultUrl) return;
+
+      const existingJobId = activeJobsRef.current.get(id);
+      if (existingJobId) {
+        try { await cancelJob({ jobId: existingJobId }); } catch { /* ignore */ }
+        activeJobsRef.current.delete(id);
+      }
+
+      restoredWithResultRef.current.delete(id);
+      dispatch({ type: 'UPDATE_PANEL', id, updates: { status: ProcessingStatus.Pending, error: undefined } });
+
+      try {
+        const imageBase64 = await fetchImageAsBase64(panel.resultUrl);
+
+        const response = await submitJob({
+          projectId,
+          sessionId: sessionIdRef.current,
+          panelId: id,
+          fileName: panel.fileName,
+          imageBase64,
+          mimeType: 'image/jpeg',
+          referenceImages: [],
+          globalPrompt: '',
+          targetAspectRatio: stateRef.current.config.targetAspectRatio,
+          apiKey: customApiKey || undefined,
+          provider,
+          mode: 'cleanup',
+        });
+
+        activeJobsRef.current.set(id, response.jobId);
+      } catch (error: unknown) {
+        if (!isMountedRef.current) return;
+        dispatch({
+          type: 'UPDATE_PANEL',
+          id,
+          updates: {
+            status: ProcessingStatus.Error,
+            error: error instanceof Error ? error.message : 'Cleanup failed',
+          },
+        });
+      }
+    },
+    [projectId, customApiKey, provider, submitJob, cancelJob, fetchImageAsBase64]
+  );
+
+  // ── Cleanup all panels ───────────────────────────────────────────────
+  const cleanupAllPanels = useCallback(async () => {
+    cancelProcessingRef.current = false;
+    dispatch({ type: 'SET_PROCESSING', isProcessing: true });
+
+    const readyPanels = stateRef.current.panels.filter(
+      (p) => p.status === ProcessingStatus.Success && p.resultUrl
+    );
+
+    const concurrency = 2;
+    const queue = [...readyPanels];
+
+    const worker = async () => {
+      while (queue.length > 0) {
+        if (cancelProcessingRef.current) break;
+        const panel = queue.shift();
+        if (panel) {
+          if (cancelProcessingRef.current) break;
+          await cleanupPanel(panel.id);
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+      }
+    };
+
+    const workers = Array(concurrency).fill(null).map(() => worker());
+    await Promise.all(workers);
+
+    if (cancelProcessingRef.current) {
+      stateRef.current.panels.forEach((p) => {
+        if (p.status === ProcessingStatus.Pending) {
+          dispatch({ type: 'UPDATE_PANEL', id: p.id, updates: { status: ProcessingStatus.Success } });
+        }
+      });
+    }
+
+    dispatch({ type: 'SET_PROCESSING', isProcessing: false });
+    cancelProcessingRef.current = false;
+  }, [cleanupPanel]);
+
   // ── Convert time of day ──────────────────────────────────────────────
   const convertTimeOfDay = useCallback(
     async (id: string, time: string) => {
@@ -816,6 +904,8 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     retryPanel,
     remixPanel,
     inpaintPanel,
+    cleanupPanel,
+    cleanupAllPanels,
     convertTimeOfDay,
     clearPanels,
     provider,

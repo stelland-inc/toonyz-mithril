@@ -49,6 +49,8 @@ export default function PanelColorizer() {
     retryPanel,
     remixPanel,
     inpaintPanel,
+    cleanupPanel,
+    cleanupAllPanels,
     convertTimeOfDay,
     provider,
     setProvider,
@@ -152,6 +154,7 @@ export default function PanelColorizer() {
         onRegenerate={retryPanel}
         onRemix={remixPanel}
         onInpaint={inpaintPanel}
+        onCleanup={cleanupPanel}
         onConvertTimeOfDay={convertTimeOfDay}
       />
     );
@@ -340,6 +343,14 @@ export default function PanelColorizer() {
               Go to Editor →
             </button>
           )}
+          {successCount > 0 && !isProcessing && (
+            <button
+              onClick={cleanupAllPanels}
+              className="px-4 py-1.5 text-xs font-medium text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800 rounded-md hover:bg-teal-100 dark:hover:bg-teal-900/40"
+            >
+              ✂ Clean Up All
+            </button>
+          )}
           {isProcessing ? (
             <button
               onClick={cancelProcessing}
@@ -440,6 +451,7 @@ export default function PanelColorizer() {
                 onRemove={removePanel}
                 onRetry={retryPanel}
                 onColorize={processSinglePanel}
+                onCleanup={cleanupPanel}
               />
             ))}
           </div>
@@ -455,11 +467,13 @@ function PanelCard({
   onRemove,
   onRetry,
   onColorize,
+  onCleanup,
 }: {
   panel: PanelData;
   onRemove: (id: string) => void;
   onRetry: (id: string) => void;
   onColorize: (id: string) => void;
+  onCleanup: (id: string) => void;
 }) {
   const statusLabel = (() => {
     switch (panel.status) {
@@ -517,6 +531,15 @@ function PanelCard({
               title="Retry colorization"
             >
               Retry
+            </button>
+          )}
+          {panel.status === ProcessingStatus.Success && panel.resultUrl && (
+            <button
+              onClick={() => onCleanup(panel.id)}
+              className="px-2 py-1 text-xs text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/20 rounded"
+              title="Remove text, speech bubbles, and panel borders"
+            >
+              ✂ Clean Up
             </button>
           )}
           <button
@@ -615,6 +638,7 @@ function PanelEditor({
   onRegenerate,
   onRemix,
   onInpaint,
+  onCleanup,
   onConvertTimeOfDay,
 }: {
   panels: PanelData[];
@@ -623,6 +647,7 @@ function PanelEditor({
   onRegenerate: (id: string) => void;
   onRemix: (id: string, prompt: string) => void;
   onInpaint: (id: string, maskDataUrl: string, prompt: string, strength: number, width: number, height: number) => void;
+  onCleanup: (id: string) => void;
   onConvertTimeOfDay: (id: string, time: string) => void;
 }) {
   const completedPanels = panels.filter((p) => p.status === ProcessingStatus.Success && p.resultUrl);
@@ -663,6 +688,7 @@ function PanelEditor({
             onRegenerate={onRegenerate}
             onRemix={onRemix}
             onInpaint={onInpaint}
+            onCleanup={onCleanup}
             onConvertTimeOfDay={onConvertTimeOfDay}
           />
         ))}
@@ -683,6 +709,7 @@ function EditorPanelCard({
   onRegenerate,
   onRemix,
   onInpaint,
+  onCleanup,
   onConvertTimeOfDay,
 }: {
   panel: PanelData;
@@ -690,6 +717,7 @@ function EditorPanelCard({
   onRegenerate: (id: string) => void;
   onRemix: (id: string, prompt: string) => void;
   onInpaint: (id: string, maskDataUrl: string, prompt: string, strength: number, width: number, height: number) => void;
+  onCleanup: (id: string) => void;
   onConvertTimeOfDay: (id: string, time: string) => void;
 }) {
   const [remixOpen, setRemixOpen] = useState(false);
@@ -746,7 +774,7 @@ function EditorPanelCard({
 
         {/* Regenerate / Remix / Inpaint buttons */}
         {hasResult && !remixOpen && (
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap">
             <button
               onClick={() => onRegenerate(panel.id)}
               disabled={isProcessing}
@@ -767,6 +795,14 @@ function EditorPanelCard({
               className="flex-1 px-2 py-1.5 text-xs font-medium text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded hover:bg-orange-100 dark:hover:bg-orange-900/40 disabled:opacity-50"
             >
               🖌️ Inpaint
+            </button>
+            <button
+              onClick={() => onCleanup(panel.id)}
+              disabled={isProcessing}
+              className="flex-1 px-2 py-1.5 text-xs font-medium text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800 rounded hover:bg-teal-100 dark:hover:bg-teal-900/40 disabled:opacity-50"
+              title="Remove text, speech bubbles, SFX, and panel borders"
+            >
+              ✂ Clean Up
             </button>
           </div>
         )}

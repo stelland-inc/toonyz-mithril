@@ -17,9 +17,9 @@ interface PanelColorizerJobSubmitRequest {
   globalPrompt: string;
   targetAspectRatio: "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
   apiKey?: string;
-  provider?: "gemini" | "gemini_flash" | "grok" | "z_image_turbo" | "flux2_dev";
+  provider?: "gemini" | "gemini_flash" | "grok" | "z_image_turbo" | "flux2_dev" | "flux_klein";
   timeOfDay?: string;
-  mode?: "colorize" | "remix" | "inpaint";
+  mode?: "colorize" | "remix" | "inpaint" | "cleanup";
   inpaintMaskBase64?: string;
   inpaintPrompt?: string;
   inpaintStrength?: number;
@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
         global_prompt: body.globalPrompt || "",
         target_aspect_ratio: body.targetAspectRatio,
         api_key: body.apiKey,
-        provider: body.provider ?? "gemini",
+        provider: body.provider ?? "flux_klein",
         time_of_day: body.timeOfDay ?? null,
         colorizer_mode: body.mode ?? "colorize",
         inpaint_mask_base64: body.inpaintMaskBase64,

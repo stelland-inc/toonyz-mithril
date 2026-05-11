@@ -46,6 +46,27 @@ _LIGHTING_PRESETS = {
 }
 
 
+def build_cleanup_prompt() -> str:
+    """Build prompt for removing text/bubbles from a colorized panel."""
+    return """You are a manga/comic art processor. Your task is to REMOVE ALL TEXT ELEMENTS from this colorized manga panel while PRESERVING everything else perfectly.
+
+REMOVE COMPLETELY:
+- All speech bubbles (the bubble shapes AND the text inside them)
+- All thought bubbles
+- All narration boxes and caption boxes
+- All sound effects (SFX / onomatopoeia — e.g. BOOM, CRASH, WHOOSH)
+- All typography and lettering of any kind
+- All panel border lines and dividing lines between panels
+
+PRESERVE PERFECTLY:
+- All character art, poses, and expressions
+- All colors exactly as they appear
+- All background artwork and environments
+- All background effects (lighting, shadows, atmosphere, color grading)
+
+Fill every removed bubble, text box, and border area by seamlessly continuing the background artwork that logically exists behind them."""
+
+
 def build_colorizer_prompt(
     target_aspect_ratio: str,
     global_prompt: str,
@@ -134,13 +155,13 @@ async def _generate_colorized_image_gemini(
     reference_images: list[dict],
     api_key: str,
     aspect_ratio: str = "16:9",
+    model: str = "gemini-3-pro-image-preview",
 ) -> bytes:
     """Generate colorized panel image using Gemini API (supports reference images)."""
     from google import genai
     from google.genai import types
 
     client = genai.Client(api_key=api_key)
-    model = "gemini-3-pro-image-preview"
 
     contents = []
 
@@ -193,9 +214,15 @@ async def generate_colorized_image_for_provider(
     api_key: str,
 ) -> bytes:
     """Dispatch colorized panel image generation to the appropriate provider."""
-    if provider_id in ("gemini", "gemini_flash"):
+    if provider_id == "gemini":
         return await _generate_colorized_image_gemini(
             image_base64, mime_type, prompt, reference_images, api_key, aspect_ratio,
+            model="gemini-3-pro-image-preview",
+        )
+    if provider_id == "gemini_flash":
+        return await _generate_colorized_image_gemini(
+            image_base64, mime_type, prompt, reference_images, api_key, aspect_ratio,
+            model="gemini-3.1-flash-image-preview",
         )
     if provider_id == "flux_klein":
         return await _generate_colorized_image_flux_klein(
@@ -329,6 +356,8 @@ async def _stage_prepare(
 
     if job.colorizer_mode == "inpaint":
         prompt = job.inpaint_prompt or ""
+    elif job.colorizer_mode == "cleanup":
+        prompt = build_cleanup_prompt()
     else:
         prompt = build_colorizer_prompt(
             target_aspect_ratio=job.aspect_ratio,
