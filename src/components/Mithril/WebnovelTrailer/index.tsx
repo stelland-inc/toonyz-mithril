@@ -136,6 +136,25 @@ function getVariantStatus(frame: WebnovelTrailerFrame, v: VariantKey): string | 
   return variantStatus ?? frame.status;
 }
 
+function normalizeSequenceNumber(value: string | number | null | undefined): string | null {
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+  const digits = raw.match(/\d+/)?.[0];
+  if (!digits) return raw.toLowerCase();
+  return String(parseInt(digits, 10));
+}
+
+function parseBulkVariantFilename(fileName: string): { sequenceNumber: string; variant: VariantKey } | null {
+  const baseName = fileName.replace(/\.[^.]+$/, '').trim();
+  const match = baseName.match(/^(?:frame|clip)?[_\-\s]*0*(\d+)[_\-\s]*([ABCD])$/i);
+  if (!match) return null;
+
+  return {
+    sequenceNumber: String(parseInt(match[1], 10)),
+    variant: match[2].toUpperCase() as VariantKey,
+  };
+}
+
 function TrailerClipCard({
   frame,
   globalProvider,
@@ -1147,6 +1166,149 @@ export default function WebnovelTrailer() {
       );
     },
     [frames, currentProjectId]
+  );
+
+  const handleBulkImagesUploadedByFilename = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      if (!e.target.files || e.target.files.length === 0) return;
+
+      const sorted = Array.from(e.target.files).sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+      );
+
+      const frameBySequence = new Map<string, WebnovelTrailerFrame>();
+      frames.forEach((frame) => {
+        const normalized = normalizeSequenceNumber(frame.shotGroup || (frame.rowIndex + 1));
+        if (normalized) frameBySequence.set(normalized, frame);
+      });
+
+      const matchedUploads = new Map<string, { frame: WebnovelTrailerFrame; variant: VariantKey; file: File }>();
+      let invalidNameCount = 0;
+      let unmatchedFrameCount = 0;
+      let duplicateCount = 0;
+
+      sorted.forEach((file) => {
+        const parsed = parseBulkVariantFilename(file.name);
+        if (!parsed) {
+          invalidNameCount += 1;
+          return;
+        }
+
+        const frame = frameBySequence.get(parsed.sequenceNumber);
+        if (!frame) {
+          unmatchedFrameCount += 1;
+          return;
+        }
+
+        const uploadKey = `${frame.id}_${parsed.variant}`;
+        if (matchedUploads.has(uploadKey)) duplicateCount += 1;
+        matchedUploads.set(uploadKey, { frame, variant: parsed.variant, file });
+      });
+
+      const uploads = Array.from(matchedUploads.values());
+      if (uploads.length === 0) {
+        e.target.value = '';
+        toast({
+          title: 'No matching images found',
+          description: 'Use filenames like frame1_A, frame1_B, frame2_C to map images to clip variants.',
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      const dataUrls = await Promise.all(
+        uploads.map(
+          ({ file }) =>
+            new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onload = (evt) => resolve(evt.target?.result as string);
+              reader.readAsDataURL(file);
+            })
+        )
+      );
+
+      setFrames((prev) =>
+        prev.map((frame) => {
+          let nextFrame = frame;
+
+          uploads.forEach((upload, index) => {
+            if (upload.frame.id !== frame.id) return;
+            const imageUrlKey = `imageUrl${upload.variant}` as 'imageUrlA' | 'imageUrlB' | 'imageUrlC' | 'imageUrlD';
+            nextFrame = {
+              ...nextFrame,
+              [imageUrlKey]: dataUrls[index],
+              imageUrl: (nextFrame.selectedVariant ?? 'A') === upload.variant ? dataUrls[index] : nextFrame.imageUrl,
+              imageData: null,
+            };
+          });
+
+          return nextFrame;
+        })
+      );
+
+      e.target.value = '';
+
+      if (!currentProjectId) {
+        toast({
+          title: 'Images assigned locally',
+          description: `Matched ${uploads.length} file${uploads.length !== 1 ? 's' : ''} by filename.`,
+        });
+        return;
+      }
+
+      await Promise.all(
+        uploads.map(async ({ frame, variant }, index) => {
+          const data = dataUrls[index];
+          const clipId = buildClipId(frame);
+          const imageUrlKey = `imageUrl${variant}` as 'imageUrlA' | 'imageUrlB' | 'imageUrlC' | 'imageUrlD';
+
+          try {
+            const rawBase64 = data.split(',')[1];
+            const base64 = await compressBase64Image(rawBase64, 1500, 0.8);
+            const response = await fetch('/api/mithril/s3/image', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                projectId: currentProjectId,
+                imageType: 'csv-frame',
+                csvFrameIndex: frame.rowIndex,
+                csvVariant: variant,
+                base64,
+                mimeType: 'image/jpeg',
+              }),
+            });
+            const result: { success: boolean; url?: string } = await response.json();
+            if (result.success && result.url) {
+              const displayUrl = `${result.url}?t=${Date.now()}`;
+              setFrames((prev) =>
+                prev.map((f) => {
+                  if (f.id !== frame.id) return f;
+                  return {
+                    ...f,
+                    [imageUrlKey]: displayUrl,
+                    imageUrl: (f.selectedVariant ?? 'A') === variant ? displayUrl : f.imageUrl,
+                  };
+                })
+              );
+              await updateWebnovelTrailerClipStatus(currentProjectId, clipId, { [imageUrlKey]: displayUrl });
+            }
+          } catch (err) {
+            console.error(`WebnovelTrailer: failed to upload variant ${variant} image for clip ${frame.rowIndex}`, err);
+          }
+        })
+      );
+
+      const summaryParts = [`Matched ${uploads.length} file${uploads.length !== 1 ? 's' : ''}`];
+      if (invalidNameCount > 0) summaryParts.push(`${invalidNameCount} invalid name${invalidNameCount !== 1 ? 's' : ''}`);
+      if (unmatchedFrameCount > 0) summaryParts.push(`${unmatchedFrameCount} unmatched frame${unmatchedFrameCount !== 1 ? 's' : ''}`);
+      if (duplicateCount > 0) summaryParts.push(`${duplicateCount} duplicate${duplicateCount !== 1 ? 's were' : ' was'} overwritten`);
+
+      toast({
+        title: 'Images uploaded',
+        description: summaryParts.join(' • '),
+      });
+    },
+    [frames, currentProjectId, toast]
   );
 
   // ── Frame updaters ───────────────────────────────────────
@@ -2280,7 +2442,7 @@ export default function WebnovelTrailer() {
               type="file"
               accept="image/*"
               multiple
-              onChange={handleBulkImagesUploaded}
+              onChange={handleBulkImagesUploadedByFilename}
               className="hidden"
               id="wt-bulk-image-upload"
             />
@@ -2290,9 +2452,12 @@ export default function WebnovelTrailer() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
                 </svg>
               </div>
-              <span className="text-gray-300 font-medium">Click to upload images in order</span>
+              <span className="text-gray-300 font-medium">Click to upload named variant images</span>
               <span className="text-gray-500 text-sm mt-1">
                 Images are sorted by filename and assigned sequentially — first image → first clip
+              </span>
+              <span className="text-[#DB2777] text-xs mt-2">
+                Recommended format: frame1_A, frame1_B, frame2_C
               </span>
             </label>
           </div>

@@ -13,6 +13,8 @@ export interface ProjectMetadata {
   updatedAt: Timestamp;
   currentStage: number;
   ownerId: string; // User ID who owns this project
+  thumbnailRef?: string;      // S3 URL of the selected thumbnail
+  thumbnailOptions?: string[]; // S3 URLs of all generated thumbnail candidates
 }
 
 export interface CreateProjectInput {
@@ -24,6 +26,8 @@ export interface CreateProjectInput {
 export interface UpdateProjectInput {
   name?: string;
   currentStage?: number;
+  thumbnailRef?: string;
+  thumbnailOptions?: string[];
 }
 
 // ============================================

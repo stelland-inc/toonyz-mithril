@@ -49,6 +49,8 @@ export default function PanelColorizer() {
     retryPanel,
     remixPanel,
     inpaintPanel,
+    cleanupPanel,
+    cleanupAllPanels,
     convertTimeOfDay,
     provider,
     setProvider,
@@ -152,6 +154,7 @@ export default function PanelColorizer() {
         onRegenerate={retryPanel}
         onRemix={remixPanel}
         onInpaint={inpaintPanel}
+        onCleanup={cleanupPanel}
         onConvertTimeOfDay={convertTimeOfDay}
       />
     );
@@ -199,7 +202,7 @@ export default function PanelColorizer() {
           </label>
           <Select
             value={provider}
-            onValueChange={(v) => setProvider(v as 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev')}
+            onValueChange={(v) => setProvider(v as 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev' | 'flux_klein')}
             disabled={isProcessing}
           >
             <SelectTrigger className="w-full bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600">
@@ -236,11 +239,17 @@ export default function PanelColorizer() {
                   <span className="text-xs text-gray-500 dark:text-gray-400">ModelsLab — Flux2 image-to-image (no reference images)</span>
                 </div>
               </SelectItem>
+              <SelectItem value="flux_klein" className="cursor-pointer">
+                <div className="flex flex-col">
+                  <span className="font-medium">Flux Klein <span className="text-gray-500 dark:text-gray-400 font-normal">(flux-klein)</span></span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">ModelsLab — flat colorization, preserves line art (no reference images)</span>
+                </div>
+              </SelectItem>
             </SelectContent>
           </Select>
-          {(provider === 'grok' || provider === 'z_image_turbo' || provider === 'flux2_dev') && (
+          {(provider === 'grok' || provider === 'z_image_turbo' || provider === 'flux2_dev' || provider === 'flux_klein') && (
             <p className="text-xs text-gray-400 dark:text-gray-500 mt-1.5">
-              Enter your {provider === 'grok' ? 'xAI' : 'ModelsLab'} API key in the field above. Reference images will not be used with this provider.
+              Enter your {provider === 'grok' ? 'xAI' : 'ModelsLab'} API key in the field above. Reference images are not supported with this provider.
             </p>
           )}
         </div>
@@ -332,6 +341,14 @@ export default function PanelColorizer() {
               className="px-3 py-1.5 text-xs font-medium text-[#DB2777] dark:text-pink-400 bg-pink-50 dark:bg-pink-900/20 border border-pink-200 dark:border-pink-800 rounded-md hover:bg-pink-100 dark:hover:bg-pink-900/40"
             >
               Go to Editor →
+            </button>
+          )}
+          {successCount > 0 && !isProcessing && (
+            <button
+              onClick={cleanupAllPanels}
+              className="px-4 py-1.5 text-xs font-medium text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800 rounded-md hover:bg-teal-100 dark:hover:bg-teal-900/40"
+            >
+              ✂ Clean Up All
             </button>
           )}
           {isProcessing ? (
@@ -434,6 +451,7 @@ export default function PanelColorizer() {
                 onRemove={removePanel}
                 onRetry={retryPanel}
                 onColorize={processSinglePanel}
+                onCleanup={cleanupPanel}
               />
             ))}
           </div>
@@ -449,11 +467,13 @@ function PanelCard({
   onRemove,
   onRetry,
   onColorize,
+  onCleanup,
 }: {
   panel: PanelData;
   onRemove: (id: string) => void;
   onRetry: (id: string) => void;
   onColorize: (id: string) => void;
+  onCleanup: (id: string) => void;
 }) {
   const statusLabel = (() => {
     switch (panel.status) {
@@ -511,6 +531,15 @@ function PanelCard({
               title="Retry colorization"
             >
               Retry
+            </button>
+          )}
+          {panel.status === ProcessingStatus.Success && panel.resultUrl && (
+            <button
+              onClick={() => onCleanup(panel.id)}
+              className="px-2 py-1 text-xs text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/20 rounded"
+              title="Remove text, speech bubbles, and panel borders"
+            >
+              ✂ Clean Up
             </button>
           )}
           <button
@@ -609,6 +638,7 @@ function PanelEditor({
   onRegenerate,
   onRemix,
   onInpaint,
+  onCleanup,
   onConvertTimeOfDay,
 }: {
   panels: PanelData[];
@@ -617,6 +647,7 @@ function PanelEditor({
   onRegenerate: (id: string) => void;
   onRemix: (id: string, prompt: string) => void;
   onInpaint: (id: string, maskDataUrl: string, prompt: string, strength: number, width: number, height: number) => void;
+  onCleanup: (id: string) => void;
   onConvertTimeOfDay: (id: string, time: string) => void;
 }) {
   const completedPanels = panels.filter((p) => p.status === ProcessingStatus.Success && p.resultUrl);
@@ -657,6 +688,7 @@ function PanelEditor({
             onRegenerate={onRegenerate}
             onRemix={onRemix}
             onInpaint={onInpaint}
+            onCleanup={onCleanup}
             onConvertTimeOfDay={onConvertTimeOfDay}
           />
         ))}
@@ -677,6 +709,7 @@ function EditorPanelCard({
   onRegenerate,
   onRemix,
   onInpaint,
+  onCleanup,
   onConvertTimeOfDay,
 }: {
   panel: PanelData;
@@ -684,6 +717,7 @@ function EditorPanelCard({
   onRegenerate: (id: string) => void;
   onRemix: (id: string, prompt: string) => void;
   onInpaint: (id: string, maskDataUrl: string, prompt: string, strength: number, width: number, height: number) => void;
+  onCleanup: (id: string) => void;
   onConvertTimeOfDay: (id: string, time: string) => void;
 }) {
   const [remixOpen, setRemixOpen] = useState(false);
@@ -740,7 +774,7 @@ function EditorPanelCard({
 
         {/* Regenerate / Remix / Inpaint buttons */}
         {hasResult && !remixOpen && (
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap">
             <button
               onClick={() => onRegenerate(panel.id)}
               disabled={isProcessing}
@@ -761,6 +795,14 @@ function EditorPanelCard({
               className="flex-1 px-2 py-1.5 text-xs font-medium text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded hover:bg-orange-100 dark:hover:bg-orange-900/40 disabled:opacity-50"
             >
               🖌️ Inpaint
+            </button>
+            <button
+              onClick={() => onCleanup(panel.id)}
+              disabled={isProcessing}
+              className="flex-1 px-2 py-1.5 text-xs font-medium text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800 rounded hover:bg-teal-100 dark:hover:bg-teal-900/40 disabled:opacity-50"
+              title="Remove text, speech bubbles, SFX, and panel borders"
+            >
+              ✂ Clean Up
             </button>
           </div>
         )}

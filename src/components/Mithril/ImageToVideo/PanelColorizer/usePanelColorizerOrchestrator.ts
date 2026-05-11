@@ -20,9 +20,9 @@ interface SubmitPanelColorizerJobParams {
   globalPrompt: string;
   targetAspectRatio: AspectRatio;
   apiKey?: string;
-  provider?: 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev';
+  provider?: 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev' | 'flux_klein';
   timeOfDay?: string;
-  mode?: 'colorize' | 'remix' | 'inpaint';
+  mode?: 'colorize' | 'remix' | 'inpaint' | 'cleanup';
   inpaintMaskBase64?: string;
   inpaintPrompt?: string;
   inpaintStrength?: number;

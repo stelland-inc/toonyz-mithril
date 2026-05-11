@@ -517,9 +517,9 @@ class PanelColorizerJobSubmitRequest(BaseModel):
     global_prompt: str = ""  # Scene description (lighting, atmosphere)
     target_aspect_ratio: Literal["1:1", "16:9", "9:16", "4:3", "3:4"] = "16:9"
     api_key: str | None = None  # Custom API key (optional)
-    provider: Literal["gemini", "gemini_flash", "grok", "z_image_turbo", "flux2_dev"] = "gemini"  # Image generation provider
+    provider: Literal["gemini", "gemini_flash", "grok", "z_image_turbo", "flux2_dev", "flux_klein"] = "flux_klein"  # Image generation provider
     time_of_day: str | None = None  # Lighting: "Morning", "Daylight", "Evening", "Night"
-    colorizer_mode: Literal["colorize", "remix", "inpaint"] = "colorize"  # colorize=default, remix=no master prompt, inpaint=region edit
+    colorizer_mode: Literal["colorize", "remix", "inpaint", "cleanup"] = "colorize"  # colorize=default, remix=no master prompt, inpaint=region edit, cleanup=remove text/bubbles
     inpaint_mask_base64: str | None = None  # Base64 PNG mask (white=edit, black=keep) for inpaint mode
     inpaint_prompt: str | None = None  # Prompt for inpaint region
     inpaint_source_url: str | None = None  # URL of colorized image to inpaint

@@ -46,6 +46,27 @@ _LIGHTING_PRESETS = {
 }
 
 
+def build_cleanup_prompt() -> str:
+    """Build prompt for removing text/bubbles from a colorized panel."""
+    return """You are a manga/comic art processor. Your task is to REMOVE ALL TEXT ELEMENTS from this colorized manga panel while PRESERVING everything else perfectly.
+
+REMOVE COMPLETELY:
+- All speech bubbles (the bubble shapes AND the text inside them)
+- All thought bubbles
+- All narration boxes and caption boxes
+- All sound effects (SFX / onomatopoeia — e.g. BOOM, CRASH, WHOOSH)
+- All typography and lettering of any kind
+- All panel border lines and dividing lines between panels
+
+PRESERVE PERFECTLY:
+- All character art, poses, and expressions
+- All colors exactly as they appear
+- All background artwork and environments
+- All background effects (lighting, shadows, atmosphere, color grading)
+
+Fill every removed bubble, text box, and border area by seamlessly continuing the background artwork that logically exists behind them."""
+
+
 def build_colorizer_prompt(
     target_aspect_ratio: str,
     global_prompt: str,
@@ -57,88 +78,74 @@ def build_colorizer_prompt(
     """
     Build the prompt for manga panel colorization.
 
-    Adapted from the reference project's transformMangaToAnime prompt.
-
     Args:
-        mode: "colorize" prepends the master colorization instruction;
+        mode: "colorize" applies flat colorization to the line art;
               "remix" uses raw global_prompt as the sole user instruction.
-        time_of_day: Optional lighting preset inserted before the user prompt.
+        time_of_day: Optional lighting preset that tints the applied colors.
     """
-    if has_references:
-        reference_instructions = f"""
-    INPUT CONTEXT:
-    - IMAGES 1 to {reference_count}: REFERENCE IMAGES (Character Sheets / Color Refs).
-    - IMAGE {reference_count + 1}: TARGET MANGA PANEL.
+    if mode == "remix":
+        return global_prompt or "Refine this image."
 
-    STRICT REFERENCE USAGE:
-    - Extract ONLY the Hair Color, Eye Color, and Skin Tone from the REFERENCE IMAGES.
-    - APPLY these specific colors to the character in the TARGET MANGA PANEL.
-    - DO NOT transfer the clothing, pose, or body shape from REFERENCE IMAGES unless they match exactly.
-    - DO NOT change the clothing design drawn in the TARGET MANGA PANEL. Color the clothing in the TARGET MANGA PANEL as it is drawn."""
+    if has_references:
+        reference_section = f"""INPUT:
+- IMAGES 1–{reference_count}: COLOR REFERENCE IMAGES (character sheets / color guides).
+- IMAGE {reference_count + 1}: TARGET MANGA PANEL (black-and-white line art).
+
+COLOR EXTRACTION:
+- Extract Hair Color, Eye Color, Skin Tone, and Clothing Colors from the REFERENCE IMAGES.
+- Apply those exact colors to the matching elements in the TARGET MANGA PANEL.
+- Do NOT copy the pose, framing, or composition from the reference images."""
     else:
-        reference_instructions = """
-    INPUT CONTEXT:
-    - IMAGE 1: TARGET MANGA PANEL."""
+        reference_section = """INPUT:
+- IMAGE 1: TARGET MANGA PANEL (black-and-white line art)."""
 
     lighting_section = ""
     if time_of_day:
         lighting_text = _LIGHTING_PRESETS.get(time_of_day, f"LIGHTING: {time_of_day}.")
         lighting_section = f"""
-    CRITICAL LIGHTING INSTRUCTION:
-    {lighting_text}
-    Ensure the entire scene reflects this time of day.
+LIGHTING:
+{lighting_text}
+Apply this lighting as a color tint over the scene while keeping all line art intact.
 """
 
-    if mode == "remix":
-        user_prompt_section = global_prompt or "Refine this image."
-    else:
-        master = (
-            "color this manga panel in anime screenshot style. "
-            "color the characters according to the character sheets that I uploaded "
-            "(in the color reference section). "
-            "Dont' draw the eye if the manga panel didn't have one, for simplification purposes"
-        )
-        user_prompt_section = f"{master}{f' Additional Context: {global_prompt}' if global_prompt else ''}"
+    extra = f"\nADDITIONAL INSTRUCTIONS: {global_prompt}" if global_prompt else ""
 
-    prompt = f"""ACT AS A MASTER ANIME BACKGROUND ARTIST AND COMPOSITOR.
+    prompt = f"""You are a manga colorist. Your only job is to add flat color to a black-and-white manga panel.
 
-    {reference_instructions}
-
-    CORE TASK:
-    Transform the source manga panel into a clean, borderless, full-color {target_aspect_ratio} Anime Screenshot.
-    {lighting_section}
-    MANDATORY CLEANUP & RESTORATION (PRIORITY 1):
-    1. REMOVE ALL TEXT & SYMBOLS:
-       - Erase ALL speech bubbles, dialogue boxes, and narration rectangles.
-       - Erase ALL sound effects (SFX), katakana/hiragana onomatopoeia, and hand-lettered text.
-       - INPAINT the background seamlessly behind these removed elements.
-
-    2. REMOVE PANEL BORDERS:
-       - Erase the black frame lines/borders of the manga panel.
-       - Eliminate any white gutters or adjacent panel fragments.
-
-    3. EXPAND TO {target_aspect_ratio} FULL SCREEN:
-       - The output MUST be a full rectangular image ({target_aspect_ratio}).
-       - OUTPAINT/EXTEND the scene to fill the canvas where the borders/gutters used to be.
-       - If the panel was irregular (e.g., slanted), fill the empty corners with the scene's background (sky, wall, trees, etc.).
-       - Do NOT leave any white space or black bars.
-
-    STRICT COMPOSITION RULES:
-    1. NO HALLUCINATIONS: Do NOT add characters that are not in the line art.
-    2. PRESERVE ZOOM LEVEL:
-       - If the input is a CLOSE-UP (e.g., eye, hand, object), KEEP IT A CLOSE-UP.
-       - Simply extend the skin texture, clothing, or background blur to fill the {target_aspect_ratio} width.
-       - Do NOT zoom out to reveal the whole head/body if it wasn't drawn.
-    3. PRESERVE LINE ART: Colorize the existing drawing; do not redraw the character's features.
-
-    VISUAL STYLE:
-    - High-end anime broadcast quality (vibrant colors, cel-shading, compositing).
-    - No paper texture, no halftone dots.
-
-    USER PROMPT:
-    {user_prompt_section}"""
+{reference_section}
+{lighting_section}
+STRICT RULES — FOLLOW EXACTLY:
+1. PRESERVE EVERY LINE: Do not move, erase, redraw, or soften any line from the original panel.
+2. PRESERVE ALL CONTENT: Keep all text, speech bubbles, sound effects, panel borders, and gutters exactly as they appear.
+3. PRESERVE COMPOSITION: Do not crop, expand, outpaint, or change the aspect ratio or framing.
+4. COLORIZE ONLY: Fill the white/grey areas between the existing lines with color. The line art itself stays black.
+5. NO NEW ELEMENTS: Do not add characters, objects, backgrounds, or any detail not already drawn in the line art.
+6. COLOR FIDELITY: Use the reference images as the authoritative color source for each character.{extra}"""
 
     return prompt
+
+
+async def _generate_colorized_image_flux_klein(
+    image_base64: str,
+    mime_type: str,
+    prompt: str,
+    api_key: str,
+) -> bytes:
+    """Generate colorized panel image using ModelsLab flux-klein (img2img)."""
+    from app.workers.handlers.modelslab_style_converter_generation import (
+        _upload_source_to_s3,
+        _submit_task,
+        _poll_for_result,
+        _download_image,
+    )
+
+    source_url = await _upload_source_to_s3(image_base64, mime_type)
+    image_url, fetch_url = await _submit_task(api_key, source_url, prompt)
+    if fetch_url:
+        import asyncio
+        # reuse a dummy job_id sentinel — cancellation is handled at the colorizer level
+        image_url = await _poll_for_result(fetch_url, api_key, "_colorizer_")
+    return await _download_image(image_url)  # type: ignore[arg-type]
 
 
 async def _generate_colorized_image_gemini(
@@ -148,13 +155,13 @@ async def _generate_colorized_image_gemini(
     reference_images: list[dict],
     api_key: str,
     aspect_ratio: str = "16:9",
+    model: str = "gemini-3-pro-image-preview",
 ) -> bytes:
     """Generate colorized panel image using Gemini API (supports reference images)."""
     from google import genai
     from google.genai import types
 
     client = genai.Client(api_key=api_key)
-    model = "gemini-3-pro-image-preview"
 
     contents = []
 
@@ -210,9 +217,18 @@ async def generate_colorized_image_for_provider(
     if provider_id == "gemini":
         return await _generate_colorized_image_gemini(
             image_base64, mime_type, prompt, reference_images, api_key, aspect_ratio,
+            model="gemini-3-pro-image-preview",
         )
-    # For non-Gemini providers, use the panel generation dispatch
-    # (reference images are not supported; prompt-only colorization)
+    if provider_id == "gemini_flash":
+        return await _generate_colorized_image_gemini(
+            image_base64, mime_type, prompt, reference_images, api_key, aspect_ratio,
+            model="gemini-3.1-flash-image-preview",
+        )
+    if provider_id == "flux_klein":
+        return await _generate_colorized_image_flux_klein(
+            image_base64, mime_type, prompt, api_key,
+        )
+    # Fallback: route through generic panel generation dispatch
     from app.workers.handlers.panel_generation import generate_panel_image_for_provider
     return await generate_panel_image_for_provider(
         provider_id=provider_id,
@@ -316,14 +332,9 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
             raise VideoJobError.invalid_request("No xAI API key configured for Grok provider")
         return settings.xai_api_key
 
-    if job.provider_id == "z_image_turbo":
+    if job.provider_id in ("flux_klein", "z_image_turbo", "flux2_dev"):
         if not settings.modelslab_api_key:
-            raise VideoJobError.invalid_request("No ModelsLab API key configured for Z-Image Turbo provider")
-        return settings.modelslab_api_key
-
-    if job.provider_id == "flux2_dev":
-        if not settings.modelslab_api_key:
-            raise VideoJobError.invalid_request("No ModelsLab API key configured for Flux2 Dev provider")
+            raise VideoJobError.invalid_request(f"No ModelsLab API key configured for {job.provider_id} provider")
         return settings.modelslab_api_key
 
     if not settings.gemini_api_key:
@@ -345,6 +356,8 @@ async def _stage_prepare(
 
     if job.colorizer_mode == "inpaint":
         prompt = job.inpaint_prompt or ""
+    elif job.colorizer_mode == "cleanup":
+        prompt = build_cleanup_prompt()
     else:
         prompt = build_colorizer_prompt(
             target_aspect_ratio=job.aspect_ratio,
@@ -372,7 +385,7 @@ async def _stage_generate(
     """Stage 2: Generate colorized image using the selected provider."""
     job_queue_service = get_job_queue_service()
 
-    provider_id = job.provider_id or "gemini"
+    provider_id = job.provider_id or "flux_klein"
     logger.info(f"[PANEL-COLORIZER] {job.id} - Stage 2: GENERATING with {provider_id}")
     state_machine.transition_to(JobStatus.GENERATING)
     await job_queue_service.update_job_status(job.id, JobStatus.GENERATING, progress=0.3)
