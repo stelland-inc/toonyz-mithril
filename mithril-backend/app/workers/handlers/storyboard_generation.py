@@ -915,7 +915,7 @@ async def _generate_storyboard_with_gemini(
     19-A. **videoPromptA/B/C/D** (Seedance 카메라 변형): videoPrompt와 **동일한 씬**을 묘사하되, 각각 지정된 카메라 지시어 하나만 사용합니다.
       **[공통 규칙]**
       - 조명 묘사 1개 포함 필수 (예: soft golden hour, dramatic rim light, natural window light, neon-lit, backlit, overcast)
-      - 'cinematic' 단독·'epic'·'amazing' 금지. 구체적인 스타일 레퍼런스 사용 (예: cinematic film tone 35mm, Studio Ghibli-inspired, Hollywood IMAX blockbuster quality)
+      - 'cinematic' 단독·'epic'·'amazing' 금지. 스타일 레퍼런스는 반드시 "high-quality anime"로 고정 사용.
       - 대사가 있는 클립은 "(pronoun) speaks [tone]" 형식으로 말하는 동작 포함
       - 각 프롬프트는 60단어 이내
       - **videoPromptA** (Seedance Variant A — slow push-in): 카메라 지시어는 반드시 "camera slow push-in"만 사용. 감정 강조·클로즈업 집중에 적합.
@@ -1304,7 +1304,7 @@ async def _generate_trailer_storyboard_with_gemini(
     19-A. **videoPromptA/B/C/D** (Seedance 카메라 변형): videoPrompt와 **동일한 씬**을 묘사하되, 각각 지정된 카메라 지시어 하나만 사용합니다.
       **[공통 규칙]**
       - 조명 묘사 1개 포함 필수 (예: soft golden hour, dramatic rim light, natural window light, neon-lit, backlit, overcast)
-      - 'cinematic' 단독·'epic'·'amazing' 금지. 구체적인 스타일 레퍼런스 사용 (예: cinematic film tone 35mm, Studio Ghibli-inspired, Hollywood IMAX blockbuster quality)
+      - 'cinematic' 단독·'epic'·'amazing' 금지. 스타일 레퍼런스는 반드시 "high-quality anime"로 고정 사용.
       - 대사가 있는 클립은 "(pronoun) speaks [tone]" 형식으로 말하는 동작 포함
       - 각 프롬프트는 60단어 이내
       - **videoPromptA** (Seedance Variant A — slow push-in): 카메라 지시어는 반드시 "camera slow push-in"만 사용. 감정 강조·클로즈업 집중에 적합.

@@ -169,7 +169,7 @@ export default function StoryboardGenerator() {
 7. When a character is speaking, attach the prompt "(pronoun)'s head angle stays still" at the back to prevent the character from turning the head.
 8. 각 비디오 프롬프트에 조명 묘사를 반드시 1개 포함한다. (예: soft golden hour lighting, dramatic rim light, natural window light, neon-lit, backlit silhouette, overcast diffused light)
 9. 카메라 지시어(camera instruction)는 반드시 하나만 사용한다. 복합 카메라 무빙 금지. 다음 8가지 중 장면에 가장 적합한 하나를 선택: slow push-in (감정/클로즈업 강조), slow pull-out (배경 공개), pan/lateral motion (씬 스캔), tracking shot (이동/액션), orbit (인물·오브젝트 순환), aerial (대규모 장면), handheld (현실감), fixed/locked-off (캐릭터 행동 집중)
-10. 'cinematic' 단독·'epic'·'amazing' 등 모호한 스타일 단어 사용 금지. 구체적인 스타일 레퍼런스 사용 필수. (예: cinematic film tone 35mm, Studio Ghibli-inspired, Hollywood IMAX blockbuster quality, high-quality anime)`,
+10. 'cinematic' 단독·'epic'·'amazing' 등 모호한 스타일 단어 사용 금지. 스타일 레퍼런스는 반드시 "high-quality anime"로 고정 사용.`,
       sound: `1. 음향은 **대사(Dialogue/Narration)**, **효과음(SFX)**, **배경음악(BGM)**으로 명확히 구분하여 생성됩니다.
 2. '스토리' 열에 포함된 대사/속마음은 '대사' 열에 반드시 동일하게 표기한다.
 3. 인물명 (대사) 형식을 준수한다.
