@@ -543,6 +543,46 @@ def _sanitize_video_prompt(prompt: str, *, remove_speech: bool, remove_camera: b
     return ', '.join(kept_segments).strip(' ,')
 
 
+def _ensure_seedance_i2v_prompt(prompt: str) -> str:
+    """Ensure the default I2V videoPrompt follows Seedance image-to-video rules."""
+    cleaned = (prompt or "").strip()
+    if not cleaned:
+        cleaned = "Preserve the provided image composition, character identity, colors, and lighting."
+
+    additions: list[str] = []
+    lower = cleaned.lower()
+
+    if "preserve" not in lower:
+        additions.append("Preserve the provided image composition, character identity, colors, and lighting.")
+    if not re.search(r"\b(camera|static shot|fixed|locked-off|tracking shot|push-in|pull-out|pan|tilt|zoom|dolly|handheld)\b", lower):
+        additions.append("Camera fixed, locked-off.")
+    if not re.search(r"\b(light|lighting|lit|golden hour|rim light|window light|neon|backlit|overcast|shadow|glow)\b", lower):
+        additions.append("Soft natural window light.")
+    if not re.search(r"\b(style|anime|film tone|35mm|naturalistic|storybook|documentary)\b", lower):
+        additions.append("Style high-quality anime film tone.")
+
+    constraints: list[str] = []
+    if "avoid jitter" not in lower:
+        constraints.append("jitter")
+    if "avoid temporal flicker" not in lower:
+        constraints.append("temporal flicker")
+    if "avoid bent limbs" not in lower:
+        constraints.append("bent limbs")
+    if "avoid identity drift" not in lower:
+        constraints.append("identity drift")
+    if "random japanese" not in lower:
+        constraints.append("random Japanese elements")
+
+    if constraints:
+        additions.append("Avoid " + ", ".join(constraints) + ".")
+
+    if additions:
+        connector = " " if cleaned.endswith((".", "!", "?")) else ". "
+        cleaned = f"{cleaned}{connector}{' '.join(additions)}"
+
+    return cleaned.strip()
+
+
 def _allows_video_prompt_terms(video_condition: str, video_instruction: str) -> tuple[bool, bool]:
     """Infer whether camera/speech terms should be retained from user-provided rules."""
     merged = f"{video_condition}\n{video_instruction}".lower()
@@ -562,7 +602,9 @@ def _allows_video_prompt_terms(video_condition: str, video_instruction: str) -> 
         'do not use speaks', 'no speech verbs', '발화 표현 금지', '대사 동사 금지',
     ])
 
-    return (allows_camera and not forbids_camera), (allows_speech and not forbids_speech)
+    # Seedance is now the default baseline, so camera terms are required and
+    # restrained speaking motion is allowed unless the user explicitly forbids it.
+    return (not forbids_camera) or allows_camera, (not forbids_speech) or allows_speech
 
 
 def _normalize_clip_defaults(result: dict[str, Any], total_panels: int) -> dict[str, Any]:
@@ -900,7 +942,13 @@ async def _generate_i2v_storyboard_with_gemini(
     # Build conditions
     story_condition = job.story_condition or "원본 텍스트의 내용을 충실히 반영하되, 애니메이션의 특성에 맞게 시각적 서사를 강화한다."
     image_condition = job.image_condition or "캐릭터의 외형적 특징을 고정한다. 샷의 앵글과 구도는 Background ID의 지침을 따른다."
-    video_condition = job.video_condition or "카메라 앵글과 동작 위주로 간결하게 구성한다. 캐릭터 이름 대신 대명사를 사용하세요."
+    video_condition = job.video_condition or (
+        "Seedance 2.0 image-to-video baseline. Do not re-describe everything already visible in the panel/reference image. "
+        "Focus on preserving the image composition, colors, identity, and lighting while adding one concrete motion and exactly one primary camera instruction. "
+        "Include one lighting detail, a specific style anchor, and constraints such as preserve composition, avoid jitter, avoid temporal flicker. "
+        "Include avoid bent limbs for character panels and avoid identity drift for recurring characters. "
+        "Avoid cinematic by itself, epic, amazing, and lots of movement. Use pronouns or role descriptions instead of character names."
+    )
     sound_condition = job.sound_condition or "음향은 대사, 효과음, 배경음악으로 구분한다. 망가 패널의 텍스트가 있는 경우 이를 최우선으로 반영한다."
     image_guide = job.image_guide or "없음"
     video_guide = job.video_guide or "없음"
@@ -966,12 +1014,12 @@ async def _generate_i2v_storyboard_with_gemini(
 - 모든 클립의 길이는 **절대로 4초를 넘을 수 없습니다.**
 - 'accumulatedTime' 필드는 각 클립의 누적 시간을 MM:SS 형식으로 기록합니다 (총 시간 제한 없음).
 
-**[CRITICAL: 비디오 프롬프트 규칙]**
-- `videoPrompt`에서는 누가 어떤 말을 하는지, speaks / talking / yelling / shouting / whispering 같은 발화 표현을 절대 쓰지 마세요.
-- `videoPrompt`에서는 camera movement, tracking shot, pan, tilt, zoom, dolly, handheld, low angle, close-up 등 카메라 움직임/샷 용어를 절대 쓰지 마세요.
-- `videoPrompt`에서는 "head stays still", "head angle stays still" 같은 표현을 절대 쓰지 마세요.
-- 얼굴이 보이지 않는 패널(Face Present: No)에 대응하는 클립은 특히 발화/입모양/머리 고정 관련 표현을 완전히 제외하세요.
-- 대신 인물의 상태, 분위기, 표면 디테일만 간결하게 적으세요.
+**[CRITICAL: Seedance I2V videoPrompt rules]**
+- `videoPrompt` is the default editable Seedance prompt. It MUST follow the 6-step structure: preserve/reference intent, specific subject or role, one concrete motion, visible environment or preserved setting with one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints.
+- For image-to-video, do not re-describe every visible detail from the panel. Start from preservation: preserve composition, colors, identity, lighting, and panel framing.
+- Camera is required, but use exactly one primary instruction only. Prefer "Camera fixed, locked-off" for dialogue/still panels, "camera slow push-in" for emotional close beats, and "camera tracking shot" only for walking/action panels.
+- Dialogue panels may include restrained speaking motion when the face or mouth is visible, such as "she speaks softly, head angle stays still." Do not invent speech if the panel is B-roll or the face is not visible.
+- Include constraints: avoid jitter, avoid temporal flicker, avoid bent limbs for character panels, avoid identity drift for recurring characters, avoid random Japanese elements.
 
 **[사용자 특별 지시사항 (스토리 흐름)]**
 {custom_instruction if custom_instruction else "특별한 지시 없음"}
@@ -989,7 +1037,7 @@ async def _generate_i2v_storyboard_with_gemini(
 각 필드 가이드라인:
 - **story**: 규칙: {story_condition}. 반드시 누가 무슨 행동을 했는지, 어떠한 장면인지 구체적으로 서술하세요. (한국어 필수)
 - **imagePrompt**: 규칙: {image_condition}. 가이드: {image_guide}. (의상/색상 묘사 금지)
-- **videoPrompt**: 규칙: {video_condition}. 가이드: {video_guide}.
+- **videoPrompt**: 규칙: {video_condition}. 가이드: {video_guide}. Must be 40-80 English words and include preservation, one action, one camera instruction, lighting, style, and constraints.
 - **dialogue/sfx/bgm**: 규칙: {sound_condition}.
 
 {source_text_section}
@@ -1131,6 +1179,9 @@ async def _generate_i2v_storyboard_with_gemini(
         allow_camera_terms=allow_camera_terms,
         allow_speech_terms=allow_speech_terms,
     )
+    for scene in result.get("scenes", []):
+        for clip in scene.get("clips", []):
+            clip["videoPrompt"] = _ensure_seedance_i2v_prompt(clip.get("videoPrompt", ""))
     result = _enforce_required_clip_count(result, required_clip_count, total_panels)
     result = _normalize_clip_defaults(result, total_panels)
     result = _dedupe_background_ids(result)

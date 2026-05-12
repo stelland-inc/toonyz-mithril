@@ -26,6 +26,12 @@ MODEL_NAME = "gemini-2.5-pro"
 IMAGE_PROMPT_SUFFIX = "No vfx or visual effects, no dust particles"
 PIXAI_PROMPT_SUFFIX = "Maintain the original eyes and hair color. Do not change cultural nuance, don't render random Japanese elements that didn't exist"
 VIDEO_PROMPT_SUFFIX = "Don't generate random Japanese element"
+SEEDANCE_VIDEO_PROMPT_SUFFIX = (
+    "Camera fixed, locked-off. Soft natural window light. "
+    "Style high-quality anime film tone. "
+    "Avoid jitter, avoid temporal flicker, avoid bent limbs, avoid identity drift, "
+    "don't generate random Japanese elements."
+)
 
 BATCH_SIZE = 50  # Max panels per Gemini call; above this, batch automatically
 
@@ -228,6 +234,46 @@ def _append_suffix(prompt: str) -> str:
     # Connect naturally based on punctuation
     connector = " " if (trimmed.endswith('.') or trimmed.endswith(',')) else ", "
     return f"{trimmed}{connector}{IMAGE_PROMPT_SUFFIX}"
+
+
+def _ensure_seedance_video_prompt(prompt: str) -> str:
+    """Make the generic/default videoPrompt usable as a Seedance baseline."""
+    cleaned = (prompt or "").strip()
+    if not cleaned:
+        cleaned = "A character holds still in the scene."
+
+    additions: list[str] = []
+    lower = cleaned.lower()
+
+    if not re.search(r"\b(camera|static shot|fixed|locked-off|tracking shot|push-in|pull-out|pan|tilt|zoom|dolly|handheld)\b", lower):
+        additions.append("Camera fixed, locked-off.")
+
+    if not re.search(r"\b(light|lighting|lit|golden hour|rim light|window light|neon|backlit|overcast|shadow|glow)\b", lower):
+        additions.append("Soft natural window light.")
+
+    if not re.search(r"\b(style|anime|film tone|35mm|naturalistic|storybook|imax|documentary)\b", lower):
+        additions.append("Style high-quality anime film tone.")
+
+    constraints: list[str] = []
+    if "avoid jitter" not in lower:
+        constraints.append("avoid jitter")
+    if "avoid temporal flicker" not in lower:
+        constraints.append("avoid temporal flicker")
+    if "avoid bent limbs" not in lower:
+        constraints.append("avoid bent limbs")
+    if "avoid identity drift" not in lower:
+        constraints.append("avoid identity drift")
+    if "random japanese" not in lower:
+        constraints.append("random Japanese elements")
+
+    if constraints:
+        additions.append("Avoid " + ", ".join(c.replace("avoid ", "") for c in constraints) + ".")
+
+    if additions:
+        connector = " " if cleaned.endswith((".", "!", "?")) else ". "
+        cleaned = f"{cleaned}{connector}{' '.join(additions)}"
+
+    return cleaned.strip()
 
 
 def _repair_json(text: str) -> str:
@@ -886,6 +932,7 @@ async def _generate_storyboard_with_gemini(
 
 
     5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
+    **Seedance/default baseline rule**: videoPrompt is the default editable prompt for Seedance 2.0. It MUST follow the 6-step Seedance structure in natural English: specific subject/role, one concrete action, environment with one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints. Keep it 40-80 words. Do not output a short fragment. Do not use "cinematic" alone, "epic", "amazing", or "lots of movement". Include avoid jitter, avoid temporal flicker; include avoid bent limbs for character clips and avoid identity drift for recurring characters. If the scene has no better camera direction, use "Camera fixed, locked-off."
     스토리나 대사에서 캐릭터가 떨고있거나(shivering), 기침하거나(coughing), 눈물을 흘리거나(tears flowing) 등 신체적/감정적 상태가 암시되는 경우, 해당 키워드를 반드시 videoPrompt에 명시하십시오.
 
     6. **dialogue**: 한국어 대사. 규칙: {sound_condition}
@@ -1105,12 +1152,7 @@ def _postprocess_storyboard_result(result: dict) -> None:
 
             clip["imagePrompt"] = _append_suffix(clip.get("imagePrompt", ""))
 
-            vp = clip.get("videoPrompt", "").strip()
-            if vp:
-                connector = " " if (vp.endswith('.') or vp.endswith(',')) else ", "
-                clip["videoPrompt"] = f"{vp}{connector}{VIDEO_PROMPT_SUFFIX}"
-            else:
-                clip["videoPrompt"] = VIDEO_PROMPT_SUFFIX
+            clip["videoPrompt"] = _ensure_seedance_video_prompt(clip.get("videoPrompt", ""))
 
             raw = clip.get("pixAiPrompt", "").strip()
             clip["pixAiPrompt"] = f"{raw}, {PIXAI_PROMPT_SUFFIX}" if raw else PIXAI_PROMPT_SUFFIX
@@ -1280,6 +1322,7 @@ async def _generate_trailer_storyboard_with_gemini(
     - 기본 자세는 standing. 앉거나 누울 경우 구체적 위치 명시.
 
     5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
+    **Seedance/default baseline rule**: videoPrompt is the default editable prompt for Seedance 2.0. It MUST follow the 6-step Seedance structure in natural English: specific subject/role, one concrete action, environment with one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints. Keep it 40-80 words. Do not output a short fragment. Do not use "cinematic" alone, "epic", "amazing", or "lots of movement". Include avoid jitter, avoid temporal flicker; include avoid bent limbs for character clips and avoid identity drift for recurring characters. If the scene has no better camera direction, use "Camera fixed, locked-off."
 
     6. **dialogue**: 한국어 대사. 반드시 원본 텍스트에서 토씨 하나 틀리지 않고 발췌. 규칙: {sound_condition}
 
