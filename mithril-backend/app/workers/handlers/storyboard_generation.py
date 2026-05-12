@@ -912,13 +912,16 @@ async def _generate_storyboard_with_gemini(
       - **배경만 있는 클립 (캐릭터 없음)**: `Fixed lo-fi static background wallpaper, slow dolly-in`
       - **캐릭터 + 나레이션이 있는 클립 (대사 없음)**: `Static storybook lofi wallpaper, narration says "[narrationEn 내용]"`
 
-    19-A. **videoPromptA/B/C/D**: 각 컷(imagePromptA/B/C/D)에 대응하는 Veo 비디오 프롬프트. 각 컷의 imagePromptX를 시각적 묘사로 사용하여 아래 규칙에 따라 생성합니다:
-      - **videoPromptA** (항상 인물 없는 오브젝트/인서트컷): `Fixed lo-fi static background wallpaper, slow dolly-in`
-      - **videoPromptB / videoPromptC / videoPromptD**:
-        - 대사가 있는 클립: `Static shot of [imagePromptX의 시각적 묘사], saying "[dialogueEn 내용]"`
-        - 나레이션이 있는 클립 (대사 없음): `Static shot of [imagePromptX의 시각적 묘사], narration says "[narrationEn 내용]"`
-        - 배경만 있는 클립 (캐릭터 없음): `Fixed lo-fi static background wallpaper, slow dolly-in`
-      **[중요]** videoPromptB/C/D는 각자의 imagePromptB/C/D를 시각적 묘사로 사용하므로 서로 다른 값이어야 합니다. 동일한 값을 복사하지 마십시오.
+    19-A. **videoPromptA/B/C/D** (Seedance 카메라 변형): videoPrompt와 **동일한 씬**을 묘사하되, 각각 지정된 카메라 지시어 하나만 사용합니다.
+      **[공통 규칙]**
+      - 조명 묘사 1개 포함 필수 (예: soft golden hour, dramatic rim light, natural window light, neon-lit, backlit, overcast)
+      - 'cinematic' 단독·'epic'·'amazing' 금지. 구체적인 스타일 레퍼런스 사용 (예: cinematic film tone 35mm, Studio Ghibli-inspired, Hollywood IMAX blockbuster quality)
+      - 대사가 있는 클립은 "(pronoun) speaks [tone]" 형식으로 말하는 동작 포함
+      - 각 프롬프트는 60단어 이내
+      - **videoPromptA** (Seedance Variant A — slow push-in): 카메라 지시어는 반드시 "camera slow push-in"만 사용. 감정 강조·클로즈업 집중에 적합.
+      - **videoPromptB** (Seedance Variant B — tracking shot): 카메라 지시어는 반드시 "camera tracking shot"만 사용. 이동·액션 장면 추적에 적합.
+      - **videoPromptC** (Seedance Variant C — fixed/locked-off): 카메라 지시어는 반드시 "camera fixed, locked-off"만 사용. 피사체 행동 자체에 집중하는 데 적합.
+      - **videoPromptD** (Seedance Variant D — slow pull-out): 카메라 지시어는 반드시 "camera slow pull-out"만 사용. 배경·공간을 서서히 공개하는 데 적합.
 
     13. **length**: "1초", "2초", "4초" 형식
 
@@ -1298,13 +1301,16 @@ async def _generate_trailer_storyboard_with_gemini(
       - 배경만: `Fixed lo-fi static background wallpaper, slow dolly-in`
       - 나레이션 있음 (대사 없음): `Static storybook lofi wallpaper, narration says "[narrationEn]"`
 
-    19-A. **videoPromptA/B/C/D**: 각 컷(imagePromptA/B/C/D)에 대응하는 Veo 비디오 프롬프트. 각 컷의 imagePromptX를 시각적 묘사로 사용하여 아래 규칙에 따라 생성합니다:
-      - **videoPromptA** (항상 인물 없는 오브젝트/인서트컷): `Fixed lo-fi static background wallpaper, slow dolly-in`
-      - **videoPromptB / videoPromptC / videoPromptD**:
-        - 대사가 있는 클립: `Static shot of [imagePromptX의 시각적 묘사], saying "[dialogueEn 내용]"`
-        - 나레이션이 있는 클립 (대사 없음): `Static shot of [imagePromptX의 시각적 묘사], narration says "[narrationEn 내용]"`
-        - 배경만 있는 클립 (캐릭터 없음): `Fixed lo-fi static background wallpaper, slow dolly-in`
-      **[중요]** videoPromptB/C/D는 각자의 imagePromptB/C/D를 시각적 묘사로 사용하므로 서로 다른 값이어야 합니다. 동일한 값을 복사하지 마십시오.
+    19-A. **videoPromptA/B/C/D** (Seedance 카메라 변형): videoPrompt와 **동일한 씬**을 묘사하되, 각각 지정된 카메라 지시어 하나만 사용합니다.
+      **[공통 규칙]**
+      - 조명 묘사 1개 포함 필수 (예: soft golden hour, dramatic rim light, natural window light, neon-lit, backlit, overcast)
+      - 'cinematic' 단독·'epic'·'amazing' 금지. 구체적인 스타일 레퍼런스 사용 (예: cinematic film tone 35mm, Studio Ghibli-inspired, Hollywood IMAX blockbuster quality)
+      - 대사가 있는 클립은 "(pronoun) speaks [tone]" 형식으로 말하는 동작 포함
+      - 각 프롬프트는 60단어 이내
+      - **videoPromptA** (Seedance Variant A — slow push-in): 카메라 지시어는 반드시 "camera slow push-in"만 사용. 감정 강조·클로즈업 집중에 적합.
+      - **videoPromptB** (Seedance Variant B — tracking shot): 카메라 지시어는 반드시 "camera tracking shot"만 사용. 이동·액션 장면 추적에 적합.
+      - **videoPromptC** (Seedance Variant C — fixed/locked-off): 카메라 지시어는 반드시 "camera fixed, locked-off"만 사용. 피사체 행동 자체에 집중하는 데 적합.
+      - **videoPromptD** (Seedance Variant D — slow pull-out): 카메라 지시어는 반드시 "camera slow pull-out"만 사용. 배경·공간을 서서히 공개하는 데 적합.
 
     13. **length**: "1초", "2초", "4초" 형식
     14. **accumulatedTime**: "MM:SS" 형식 누적 시간
