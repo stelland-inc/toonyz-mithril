@@ -22,6 +22,10 @@ import { ASPECT_RATIOS } from "./types";
 import type { AspectRatio } from "./providers/types";
 import type { Scene } from "../StoryboardGenerator/types";
 import {
+  getProviderPrompt,
+  getProviderPromptSource,
+} from "./utils/promptSelection";
+import {
   getVideoMeta,
   getVideoClips,
   saveVideoMeta,
@@ -461,15 +465,19 @@ export default function VideoGenerator() {
             : prev
         );
 
-        // 1. Submit job - use custom prompt if provided, otherwise use provider-specific prompt
-        const providerPrompt = selectedProvider === "veo3"
-          ? (clip.veoVideoPrompt || clip.videoPrompt)
-          : (clip.soraVideoPrompt || clip.videoPrompt);
+        // 1. Submit job - use custom prompt if provided, otherwise use provider-specific prompt.
+        // `videoPrompt` is the Seedance/default baseline.
+        const providerPrompt = getProviderPrompt(clip, selectedProvider);
         const promptToUse = customPrompt || clip.customPrompt || providerPrompt;
+        const promptSource = customPrompt
+          ? "custom(arg)"
+          : clip.customPrompt
+          ? "custom(saved)"
+          : getProviderPromptSource(clip, selectedProvider);
 
         console.log(`[VideoGenerator] Scene ${sceneIndex + 1}, Clip ${clipIndex + 1}`, {
           provider: selectedProvider,
-          promptSource: customPrompt ? 'custom(arg)' : clip.customPrompt ? 'custom(saved)' : selectedProvider === 'veo3' ? 'veoVideoPrompt' : 'soraVideoPrompt',
+          promptSource,
           promptToUse: promptToUse?.substring(0, 120),
           allPrompts: {
             customArg: customPrompt?.substring(0, 60),

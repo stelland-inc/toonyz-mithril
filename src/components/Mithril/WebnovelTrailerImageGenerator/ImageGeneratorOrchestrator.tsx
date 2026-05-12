@@ -44,6 +44,7 @@ import {
 } from "../services/s3/images";
 import FrameCard from "./FrameCard";
 import ImageModal from "./ImageModal";
+import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
 import { parseCsvData, parseCellReference, colLetterToIndex } from "@/utils/csvHelper";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import JSZip from "jszip";
@@ -632,6 +633,61 @@ export default function ImageGeneratorOrchestrator() {
         : backgroundAssets,
     [backgroundAssets, framePartIndices.length, selectedPartIndex]
   );
+
+  const thumbnailClips = useMemo(() => {
+    const scenes = getScenesForPart(selectedPartIndex);
+    if (scenes.length === 0) return [];
+
+    const attentionPriority: Record<string, number> = {
+      Expression: 4,
+      Action: 3,
+      Mood: 2,
+      Device: 1,
+    };
+    const bestFrameByClip = new Map<string, ImageGenFrame>();
+
+    filteredFrames.forEach((frame) => {
+      const key = `${frame.sceneIndex}-${frame.clipIndex}`;
+      if (!frame.imageBase64 && !frame.imageUrl) return;
+
+      const existing = bestFrameByClip.get(key);
+      if (!existing) {
+        bestFrameByClip.set(key, frame);
+        return;
+      }
+
+      const existingPriority = attentionPriority[existing.attentionLabel || ""] ?? 0;
+      const nextPriority = attentionPriority[frame.attentionLabel || ""] ?? 0;
+
+      if (nextPriority > existingPriority) {
+        bestFrameByClip.set(key, frame);
+      }
+    });
+
+    return scenes.flatMap((scene, sceneIndex) =>
+      scene.clips
+        .map((clip, clipIndex) => {
+          const bestFrame = bestFrameByClip.get(`${sceneIndex}-${clipIndex}`);
+          const contextParts = [
+            scene.sceneTitle ? `Scene Title: ${scene.sceneTitle}` : "",
+            clip.story ? `Story Beat: ${clip.story}` : "",
+            clip.videoPrompt ? `Video Prompt: ${clip.videoPrompt}` : "",
+            bestFrame?.prompt ? `Reference Frame Prompt: ${bestFrame.prompt}` : "",
+            bestFrame?.attentionLabel ? `Reference Focus: ${bestFrame.attentionLabel}` : "",
+          ].filter(Boolean);
+
+          return {
+            sceneIndex,
+            clipIndex,
+            sceneTitle: scene.sceneTitle,
+            videoPrompt: contextParts.join("\n"),
+            imageBase64: bestFrame?.imageBase64 ?? null,
+            imageUrl: bestFrame?.imageUrl ?? null,
+          };
+        })
+        .filter((clip) => clip.videoPrompt.trim().length > 0)
+    );
+  }, [filteredFrames, getScenesForPart, selectedPartIndex]);
 
   // Group frames by shotGroup for display
   const groupedFrames = useMemo(() => {
@@ -2476,6 +2532,17 @@ export default function ImageGeneratorOrchestrator() {
           )}
         </div>
       </div>
+
+      {currentProjectId && thumbnailClips.length > 0 && (
+        <div className="flex-shrink-0">
+          <ThumbnailCreator
+            projectId={currentProjectId}
+            apiKey={customApiKey || undefined}
+            aspectRatio={settings.aspectRatio === "1:1" ? undefined : settings.aspectRatio}
+            clips={thumbnailClips}
+          />
+        </div>
+      )}
 
       {/* Image Modal */}
       {selectedImageUrl && (

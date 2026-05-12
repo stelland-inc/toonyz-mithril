@@ -5,6 +5,7 @@ export interface Continuity {
   imagePromptEnd?: string;
   videoPrompt: string;
   soraVideoPrompt: string;
+  veoVideoPrompt?: string;
   dialogue: string;
   dialogueEn: string;
   sfx: string;

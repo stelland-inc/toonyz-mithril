@@ -166,7 +166,10 @@ export default function StoryboardGenerator() {
 4. 이미지 조건과 다르게 비디오 조건에는 캐릭터 이름 대신 대명사같은걸로 대체되어야 해. 예를들어 Arel(이름)이 애기 캐릭터면 the baby, Chena가 시녀의 이름이라면 비디오 프롬프트에서는 the nanny 이런식으로 이름 아닌 descriptive 단어로 표기바람.
 5. 손을 입으로 가리고 있는 등, 무언가가 인물의 입의 일부를 가리는 장면이 나와도 반드시 어떠한 형식으로든 말하고 있다는 키워드는 꼭 부여해줘.
 6. 캐릭터가 질문을 하는 장면도, 그냥 speaking, yelling, shouting 등 직관적인 용어로 이미지 프롬팅에 키워드 부여해줘. 예를들어 He repeats his question은 말하고있는지 정확하지 않아. He speaks으로 하는게 더 유리해. Convert all keyword 'questions' to 'speaks' for video prompting
-7. When a character is speaking, attach the prompt "(pronoun)'s head angle stays still" at the back to prevent the character from turning the head.`,
+7. When a character is speaking, attach the prompt "(pronoun)'s head angle stays still" at the back to prevent the character from turning the head.
+8. 각 비디오 프롬프트에 조명 묘사를 반드시 1개 포함한다. (예: soft golden hour lighting, dramatic rim light, natural window light, neon-lit, backlit silhouette, overcast diffused light)
+9. 카메라 지시어(camera instruction)는 반드시 하나만 사용한다. 복합 카메라 무빙 금지. 다음 8가지 중 장면에 가장 적합한 하나를 선택: slow push-in (감정/클로즈업 강조), slow pull-out (배경 공개), pan/lateral motion (씬 스캔), tracking shot (이동/액션), orbit (인물·오브젝트 순환), aerial (대규모 장면), handheld (현실감), fixed/locked-off (캐릭터 행동 집중)
+10. 'cinematic' 단독·'epic'·'amazing' 등 모호한 스타일 단어 사용 금지. 스타일 레퍼런스는 반드시 "high-quality anime"로 고정 사용.`,
       sound: `1. 음향은 **대사(Dialogue/Narration)**, **효과음(SFX)**, **배경음악(BGM)**으로 명확히 구분하여 생성됩니다.
 2. '스토리' 열에 포함된 대사/속마음은 '대사' 열에 반드시 동일하게 표기한다.
 3. 인물명 (대사) 형식을 준수한다.
@@ -201,7 +204,7 @@ export default function StoryboardGenerator() {
   const [targetTime, setTargetTime] = useState("03:00");
   const [customInstruction, setCustomInstruction] = useState("");
   const [backgroundInstruction, setBackgroundInstruction] = useState("");
-  const [negativeInstruction, setNegativeInstruction] = useState("");
+  const [negativeInstruction, setNegativeInstruction] = useState("avoid jitter, avoid bent limbs, avoid temporal flicker, avoid identity drift, avoid chaotic composition");
   const [videoInstruction, setVideoInstruction] = useState("");
 
   // Local UI state (not lifted to context)
