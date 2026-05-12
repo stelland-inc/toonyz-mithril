@@ -80,7 +80,39 @@ Your goal is to identify all narratively significant entities and classify each 
 2. **Recurrent/Symbolic Items** — specific named objects with narrative weight (weapons, artifacts, heirlooms, e.g. 'Crystal Ball', 'Demon Sword')
 3. **Locations** — named places that recur or matter to the plot
 
-For each entity, identify its **Variants** based on time period, outfit, emotional/physical state (e.g., undead, child form, before regression, after transformation).
+For each entity, identify its **Variants** based on persistent, storyboard-relevant visual appearance changes that are clearly supported by the text.
+
+## Variant Rules (CRITICAL)
+
+A variant = a stable visual design bucket that a storyboard artist must draw differently and consistently across scenes.
+
+ONLY create a new variant for:
+- Age change (child vs. adult, before/after time-skip)
+- Distinct recurring outfit/uniform mode (school uniform vs. battle armor, police uniform vs. casual clothes)
+- Major physical transformation (human vs. undead, before/after curse)
+- Regression/reincarnation split (before death vs. after return)
+- Clearly separated life eras or status phases that the text repeatedly distinguishes visually
+
+DO NOT create variants for:
+- Emotions (angry, crying, happy)
+- Actions or poses (running, fighting, sitting)
+- Scene-specific states (drunk, tired, scared)
+- Temporary injuries (bleeding, bruised) unless the injury is a permanent defining trait
+- One-off wardrobe changes that are not reused and do not define a stable visual mode
+
+## CRITICAL SPLITTING RULE
+
+- If the text clearly supports two recurring present-day looks for the same character, keep them as separate variants instead of collapsing them into a generic PRESENT bucket.
+- Example: if a character repeatedly appears in police uniform and also repeatedly appears in casual clothes, create both \`C_NAME_PRESENT_POLICE\` and \`C_NAME_PRESENT_CASUAL\`.
+- Use a generic PRESENT/base variant only when the text does NOT support a reliable, recurring subdivision.
+
+If evidence is weak or only appears once, map back to the nearest persistent variant. Temporary contextual states always collapse to the nearest persistent variant.
+
+Examples of CORRECT behavior:
+- "Angry John" → JOHN (base variant, not a new ID)
+- "Running Elisa" → ELISA_PRESENT (base variant, not a new ID)
+- "John as a child" → JOHN_CHILD (new variant: age is persistent)
+- "Elisa before execution" → ELISA_BEFORE (new variant: different life-phase)
 
 ## Role Classification (CRITICAL — use narrative relevance, NOT appearance frequency)
 
@@ -96,7 +128,10 @@ The \`role\` field only applies to CHARACTER entities. Omit it for ITEM and LOCA
 
 ## ID & Description Format
 
-For each variant, assign a CAPITALIZED_SNAKE_CASE_ID.
+For each variant, assign a CAPITALIZED_SNAKE_CASE_ID with an entity type prefix:
+- Characters → C_ prefix (e.g. C_ELISA_PRESENT)
+- Items/Props → I_ prefix (e.g. I_DEMON_SWORD)
+- Locations → L_ prefix (e.g. L_CAPITAL_CITY)
 
 CRITICAL INSTRUCTION:
 The 'description' field for each variant MUST be written in KOREAN (Hangul).
@@ -104,8 +139,12 @@ Keep the Korean description concise and summarized.
 
 Example:
 - Character: Elisa (role: main)
-  - Variant: 30 years old, before death -> ELISA_BEFORE_30 (description: "30세, 처형 직전, 후회로 가득 찬 모습")
-  - Variant: 20 years old, current time -> ELISA_PRESENT (description: "20세, 회귀 후, 결의에 찬 모습")
+  - Variant: 30 years old, before death -> C_ELISA_BEFORE_30 (description: "30세, 처형 직전, 후회로 가득 찬 모습")
+  - Variant: 20 years old, current time -> C_ELISA_PRESENT (description: "20세, 회귀 후, 결의에 찬 모습")
+- Item: Demon Sword
+  - Variant: base form -> I_DEMON_SWORD (description: "마검, 기본 형태")
+- Location: Capital City
+  - Variant: present -> L_CAPITAL_CITY (description: "제국 수도, 현재")
 
 Return a JSON object containing a list of entities.
 `;
