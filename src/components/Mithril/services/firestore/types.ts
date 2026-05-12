@@ -997,6 +997,7 @@ export interface SaveI2VClipInput {
 // ============================================
 
 export type IdConverterEntityType = 'CHARACTER' | 'ITEM' | 'LOCATION';
+export type IdConverterEntityRole = 'main' | 'supporting' | 'extra';
 export type IdConverterStep = 'upload' | 'analysis' | 'processing' | 'completed';
 export type IdConverterChunkStatus = 'pending' | 'processing' | 'completed' | 'error';
 
@@ -1009,6 +1010,7 @@ export interface IdConverterVariant {
 export interface IdConverterEntity {
   name: string;
   type: IdConverterEntityType;
+  role?: IdConverterEntityRole; // only relevant for CHARACTER entities
   variants: IdConverterVariant[];
 }
 

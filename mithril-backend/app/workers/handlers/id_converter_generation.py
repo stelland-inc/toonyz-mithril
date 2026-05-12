@@ -190,19 +190,38 @@ async def _analyze_glossary_with_gemini(
 You are a professional storyboard script analyzer for Webnovels.
 Read the provided webnovel text/file.
 
-Your goal is to identify:
-1. Main Characters
-2. Recurrent/Symbolic Items (e.g., specific weapons, artifacts like 'Crystal Ball')
-3. Crucially, identify "Variants" of these characters/items based on time period, outfit, state (e.g., undead, child, before regression).
+Your goal is to identify all narratively significant entities and classify each one by role.
+
+## What to Extract
+
+1. Characters — all named characters who have any narrative significance (see role criteria below)
+2. Recurrent/Symbolic Items — specific named objects with narrative weight (weapons, artifacts, heirlooms, e.g. 'Crystal Ball', 'Demon Sword')
+3. Locations — named places that recur or matter to the plot
+
+For each entity, identify its Variants based on time period, outfit, emotional/physical state (e.g., undead, child form, before regression, after transformation).
+
+## Role Classification (CRITICAL — use narrative relevance, NOT appearance frequency)
+
+Assign a `role` to every CHARACTER entity:
+
+- main: Protagonist, central antagonist, or primary POV character. The story revolves around them.
+- supporting: Named character who meaningfully affects the plot, relationships, or character development — even if they appear infrequently. Includes: mentors, key allies, rivals, love interests, catalysts for major events, characters with speaking roles who drive scenes.
+- extra: Truly interchangeable background figures — unnamed guards, anonymous crowd members, one-line servants with zero narrative impact.
+
+IMPORTANT: Low appearance frequency does NOT make a character an extra. A character who appears only once but delivers a pivotal revelation, triggers a regression, or is the target of the protagonist's quest MUST be classified as supporting or main. When in doubt, prefer supporting over extra.
+
+The `role` field only applies to CHARACTER entities. Omit it for ITEM and LOCATION.
+
+## ID & Description Format
 
 For each variant, assign a CAPITALIZED_SNAKE_CASE_ID.
 
 CRITICAL INSTRUCTION:
 The 'description' field for each variant MUST be written in KOREAN (Hangul).
-Keep the Korean description concise and summarized (similar length to English summary).
+Keep the Korean description concise and summarized.
 
 Example:
-- Character: Elisa
+- Character: Elisa (role: main)
   - Variant: 30 years old, before death -> ELISA_BEFORE_30 (description: "30세, 처형 직전, 후회로 가득 찬 모습")
   - Variant: 20 years old, current time -> ELISA_PRESENT (description: "20세, 회귀 후, 결의에 찬 모습")
 
@@ -234,6 +253,7 @@ Return a JSON object containing a list of entities.
                             "properties": {
                                 "name": {"type": "string"},
                                 "type": {"type": "string", "enum": ["CHARACTER", "ITEM", "LOCATION"]},
+                                "role": {"type": "string", "enum": ["main", "supporting", "extra"]},
                                 "variants": {
                                     "type": "array",
                                     "items": {

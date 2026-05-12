@@ -16,6 +16,7 @@ interface Variant {
 interface Entity {
   name: string;
   type: 'CHARACTER' | 'ITEM' | 'LOCATION';
+  role: 'main' | 'supporting' | 'extra';
   variants: Variant[];
 }
 
@@ -71,9 +72,14 @@ Target Entity Name: "${entityName}"
 
 1. Search the text for this character, item, or location.
 2. Identify its type (CHARACTER, ITEM, or LOCATION).
-3. Identify "Variants" based on time period, outfit, state, etc.
-4. Assign CAPITALIZED_SNAKE_CASE_ID for each variant.
-5. Write descriptions in KOREAN (Hangul), concise and summarized.
+3. If the entity is a CHARACTER, assign its narrative role:
+   - main: protagonist, central antagonist, primary POV character
+   - supporting: named character with plot significance — even if they appear infrequently
+   - extra: truly interchangeable background figure with no narrative impact
+   Omit role for ITEM and LOCATION entities.
+4. Identify "Variants" based on time period, outfit, state, etc.
+5. Assign CAPITALIZED_SNAKE_CASE_ID for each variant.
+6. Write descriptions in KOREAN (Hangul), concise and summarized.
 
 Return a JSON object containing the 'entity' details.
 If the entity is not found in the text at all, return null for the entity field.
@@ -101,6 +107,7 @@ If the entity is not found in the text at all, return null for the entity field.
             properties: {
               name: { type: Type.STRING },
               type: { type: Type.STRING, enum: ['CHARACTER', 'ITEM', 'LOCATION'] },
+              role: { type: Type.STRING, enum: ['main', 'supporting', 'extra'] },
               variants: {
                 type: Type.ARRAY,
                 items: {
