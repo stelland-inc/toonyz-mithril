@@ -1747,6 +1747,7 @@ const { language, dictionary } = useLanguage();
       const baseFrame = {
         sceneIndex: 0,
         clipIndex: index,
+        partIndex: selectedPartIndex,
         backgroundId: "",
         refFrame: "",
         imageUrl: null,
@@ -1830,21 +1831,26 @@ const { language, dictionary } = useLanguage();
       return;
     }
 
-    setFrames(newFrames);
+    // Replace only this part's frames, keeping other parts intact
+    setFrames((prev) => [
+      ...prev.filter((f) => (f.partIndex ?? 0) !== selectedPartIndex),
+      ...newFrames,
+    ]);
     setIsCsvPanelOpen(false);
     setError(null);
 
     // Persist CSV-imported frames to Firestore so they survive refresh
     if (currentProjectId) {
       try {
-        // Clear existing frames first (CSV replaces everything)
-        await clearImageGen(currentProjectId);
+        // Clear only this part's frames (CSV replaces this part only)
+        await deleteImageGenFramesByPart(currentProjectId, selectedPartIndex);
 
         const frameInputs = newFrames.map((f) => ({
           id: f.id,
           input: {
             sceneIndex: f.sceneIndex,
             clipIndex: f.clipIndex,
+            partIndex: selectedPartIndex,
             frameLabel: f.frameLabel,
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
@@ -1870,6 +1876,7 @@ const { language, dictionary } = useLanguage();
             id: f.id,
             sceneIndex: f.sceneIndex,
             clipIndex: f.clipIndex,
+            partIndex: selectedPartIndex,
             frameLabel: f.frameLabel,
             imageRef: null,
             status: f.status,
@@ -1887,7 +1894,7 @@ const { language, dictionary } = useLanguage();
       description: `Created ${newFrames.length} frames from CSV.`,
       variant: "default",
     });
-  }, [parsedCsvData, csvHeaders, csvPromptStart, csvPromptEnd, csvEndFrameCol, csvBgIdCol, toast, currentProjectId, settings, setStageResult]);
+  }, [parsedCsvData, csvHeaders, csvPromptStart, csvPromptEnd, csvEndFrameCol, csvBgIdCol, toast, currentProjectId, selectedPartIndex, settings, setStageResult]);
 
   // Handle asset file upload - immediately upload to S3 so URLs are available for orchestrator
   const handleAssetUpload = useCallback(
