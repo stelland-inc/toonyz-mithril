@@ -303,6 +303,7 @@ export default function WebnovelStoryboardGenerator() {
   // State from Stage 2 (StorySplitter)
   const [splitParts, setSplitParts] = useState<string[]>([]);
   const [selectedSourcePartIndex, setSelectedSourcePartIndex] = useState<number>(0);
+  const selectedStoryAdaptation = storyAdaptation.parts[selectedSourcePartIndex] ?? null;
 
   // Conditions state
   const [storyCondition, setStoryCondition] = useState(defaultConditions.story);
@@ -387,7 +388,7 @@ export default function WebnovelStoryboardGenerator() {
       imagePromptQA,
       selectedTrailerScript: "",
       isTrailerMode: false,
-      adaptedScenes: storyAdaptation.result?.adaptedScenes ?? undefined,
+      adaptedScenes: selectedStoryAdaptation?.adaptedScenes ?? undefined,
     }, selectedSourcePartIndex);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
@@ -413,7 +414,7 @@ export default function WebnovelStoryboardGenerator() {
     imageInstruction,
     clipCount,
     imagePromptQA,
-    storyAdaptation,
+    selectedStoryAdaptation,
     startStoryboardGeneration,
     storyboardGenerator,
     toast,

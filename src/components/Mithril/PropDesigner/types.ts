@@ -89,6 +89,7 @@ export interface PropMetadata {
   descriptionKo: string;
   csvDescription?: string;
   appearingClips: string[];
+  contextPrompts?: PropContext[];
   designSheetPrompt: string;
   designSheetImageRef: string; // S3 URL
   referenceImageRef?: string; // S3 URL (legacy single)

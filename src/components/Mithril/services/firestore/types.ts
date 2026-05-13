@@ -218,6 +218,7 @@ export interface PropDesignerDocument {
 export interface PropContextDocument {
   clipId: string;
   text: string;
+  refFileName?: string;
 }
 
 export interface PropDocument {
