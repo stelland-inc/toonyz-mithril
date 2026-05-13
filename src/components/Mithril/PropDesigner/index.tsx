@@ -422,7 +422,7 @@ export default function PropDesigner() {
         descriptionKo: p.descriptionKo,
         csvDescription: p.csvDescription,
         appearingClips: p.appearingClips || [],
-        contextPrompts: [],
+        contextPrompts: p.contextPrompts || [],
         designSheetPrompt: p.designSheetPrompt || "",
         designSheetImageUrl: p.designSheetImageRef,
         referenceImageUrl: p.referenceImageRef,
@@ -459,7 +459,7 @@ export default function PropDesigner() {
             descriptionKo: p.descriptionKo,
             csvDescription: p.csvDescription,
             appearingClips: p.appearingClips || [],
-            contextPrompts: [],
+            contextPrompts: p.contextPrompts || [],
             designSheetPrompt: p.designSheetPrompt || "",
             designSheetImageUrl: p.designSheetImageRef,
             referenceImageUrl: p.referenceImageRef,
@@ -651,6 +651,7 @@ export default function PropDesigner() {
     descriptionKo: p.descriptionKo,
     csvDescription: p.csvDescription,
     appearingClips: p.appearingClips,
+    contextPrompts: p.contextPrompts,
     designSheetPrompt: p.designSheetPrompt,
     designSheetImageRef: p.designSheetImageUrl || "",
     referenceImageRef: p.referenceImageUrl,
@@ -667,6 +668,63 @@ export default function PropDesigner() {
     variantVisuals: p.variantVisuals,
     pushedToAssets: p.pushedToAssets,
   }), []);
+
+  const persistPropDesignerSnapshot = useCallback(async (updatedSessions: DetectionSession[]) => {
+    if (!currentProjectId) return;
+
+    await savePropDesignerSettings(currentProjectId, {
+      styleKeyword,
+      propBasePrompt: "",
+      genre,
+    });
+
+    await saveDetectedIds(
+      currentProjectId,
+      detectedIds.map((d) => ({
+        id: d.id,
+        category: d.category,
+        clipIds: d.clipIds,
+        contexts: d.contexts,
+        occurrences: d.occurrences,
+      }))
+    );
+
+    const snapshotProps = updatedSessions.flatMap((s) => s.props);
+    for (const prop of snapshotProps) {
+      await saveProp(currentProjectId, {
+        id: prop.id,
+        name: prop.name,
+        category: prop.category,
+        description: prop.description,
+        descriptionKo: prop.descriptionKo,
+        csvDescription: prop.csvDescription,
+        appearingClips: prop.appearingClips,
+        contextPrompts: (prop.contextPrompts || []).map((ctx) => ({
+          clipId: ctx.clipId,
+          text: ctx.text,
+          ...(ctx.refFileName ? { refFileName: ctx.refFileName } : {}),
+        })),
+        designSheetPrompt: prop.designSheetPrompt,
+        designSheetImageRef: prop.designSheetImageUrl,
+        referenceImageRef: prop.referenceImageUrl,
+        referenceImageRefs: prop.referenceImages?.filter((img) =>
+          img.startsWith("http://") || img.startsWith("https://")
+        ),
+        age: prop.age,
+        gender: prop.gender,
+        hairColor: prop.hairColor,
+        hairStyle: prop.hairStyle,
+        eyeColor: prop.eyeColor,
+        dominantOutfitColor: prop.dominantOutfitColor,
+        expression: prop.expression,
+        personality: prop.personality,
+        role: prop.role,
+        isVariant: prop.isVariant,
+        variantDetails: prop.variantDetails,
+        variantVisuals: prop.variantVisuals,
+      });
+    }
+  }, [currentProjectId, detectedIds, genre, styleKeyword]);
 
   // Helper to sync all sessions to context
   const syncToContext = useCallback((updatedSessions: DetectionSession[]) => {
@@ -797,61 +855,14 @@ export default function PropDesigner() {
         });
       }
 
-      // Save to Firestore
-      if (currentProjectId) {
-        await savePropDesignerSettings(currentProjectId, {
-          styleKeyword,
-          propBasePrompt: "",
-          genre,
-        });
-
-        await saveDetectedIds(
-          currentProjectId,
-          detectedIds.map((d) => ({
-            id: d.id,
-            category: d.category,
-            clipIds: d.clipIds,
-            contexts: d.contexts,
-            occurrences: d.occurrences,
-          }))
-        );
-
-        for (const prop of newProps) {
-          await saveProp(currentProjectId, {
-            id: prop.id,
-            name: prop.name,
-            category: prop.category,
-            description: prop.description,
-            descriptionKo: prop.descriptionKo,
-            csvDescription: prop.csvDescription,
-            appearingClips: prop.appearingClips,
-            contextPrompts: prop.contextPrompts,
-            designSheetPrompt: prop.designSheetPrompt,
-            designSheetImageRef: prop.designSheetImageUrl,
-            referenceImageRef: prop.referenceImageUrl,
-            referenceImageRefs: prop.referenceImages,
-            age: prop.age,
-            gender: prop.gender,
-            hairColor: prop.hairColor,
-            hairStyle: prop.hairStyle,
-            eyeColor: prop.eyeColor,
-            dominantOutfitColor: prop.dominantOutfitColor,
-            expression: prop.expression,
-            personality: prop.personality,
-            role: prop.role,
-            isVariant: prop.isVariant,
-            variantDetails: prop.variantDetails,
-            variantVisuals: prop.variantVisuals,
-          });
-        }
-      }
+      await persistPropDesignerSnapshot(updatedSessions);
 
       // Update context
       syncToContext(updatedSessions);
 
       return targetSession.id;
     },
-    [currentProjectId, detectedIds, genre, sessions, styleKeyword, characterSessionCount, objectSessionCount, syncToContext]
+    [sessions, characterSessionCount, objectSessionCount, syncToContext, persistPropDesignerSnapshot]
   );
 
   // Detect characters using AI
@@ -1205,6 +1216,7 @@ export default function PropDesigner() {
     customApiKey,
     allProps,
     createSessionFromDetection,
+    styleKeyword,
   ]);
 
   // Generate design sheet image for a prop via WaveSpeed backend orchestrator

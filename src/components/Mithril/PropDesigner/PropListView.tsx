@@ -265,6 +265,31 @@ export default function PropListView({
     return initial;
   });
 
+  useEffect(() => {
+    setEditablePrompts((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      const currentIds = new Set(sortedProps.map((prop) => prop.id));
+
+      sortedProps.forEach((prop) => {
+        if (next[prop.id] !== undefined) return;
+        const desc = prop.description ? ` ${prop.description}` : "";
+        next[prop.id] = prop.designSheetPrompt.includes(prop.description)
+          ? prop.designSheetPrompt
+          : `${prop.designSheetPrompt}${desc}`;
+        changed = true;
+      });
+
+      Object.keys(next).forEach((propId) => {
+        if (currentIds.has(propId)) return;
+        delete next[propId];
+        changed = true;
+      });
+
+      return changed ? next : prev;
+    });
+  }, [sortedProps]);
+
   // Track which prop is currently generating
   const [activeLoadingId, setActiveLoadingId] = useState<string | null>(null);
 

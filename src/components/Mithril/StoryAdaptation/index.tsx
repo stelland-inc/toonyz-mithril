@@ -46,6 +46,10 @@ export default function StoryAdaptation() {
   const { isGenerating, error, result } = storyAdaptation;
 
   useEffect(() => {
+    setSelectedPartIndex(storyAdaptation.activePartIndex);
+  }, [storyAdaptation.activePartIndex]);
+
+  useEffect(() => {
     const loadParts = async () => {
       if (isStageSkipped(2)) {
         if (!currentProjectId) return;
@@ -69,6 +73,7 @@ export default function StoryAdaptation() {
   const handleJobUpdate = useCallback((update: StoryAdaptationJobUpdate) => {
     if (update.status === "completed" && update.result) {
       saveStoryAdaptationResult({
+        partIndex: update.partIndex ?? selectedPartIndex,
         adaptedScenes: update.result.adaptedScenes as AdaptedScene[],
         genre: update.result.genre,
         adaptationNotes: update.result.adaptationNotes,
@@ -81,7 +86,7 @@ export default function StoryAdaptation() {
     } else if (update.status === "generating" || update.status === "pending" || update.status === "retrying") {
       setStoryAdaptationGenerating(true);
     }
-  }, [saveStoryAdaptationResult, setStoryAdaptationGenerating]);
+  }, [saveStoryAdaptationResult, selectedPartIndex, setStoryAdaptationGenerating]);
 
   const { submitJob, cancelJob, pendingCompletedUpdates, clearPendingUpdates } =
     useStoryAdaptationOrchestrator({
@@ -150,9 +155,9 @@ export default function StoryAdaptation() {
   }, [cancelJob, setStoryAdaptationGenerating]);
 
   const handleClear = useCallback(async () => {
-    await clearStoryAdaptation();
+    await clearStoryAdaptation(selectedPartIndex);
     activeJobIdRef.current = null;
-  }, [clearStoryAdaptation]);
+  }, [clearStoryAdaptation, selectedPartIndex]);
 
   const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -179,6 +184,7 @@ export default function StoryAdaptation() {
     );
 
     await saveStoryAdaptationResult({
+      partIndex: result.partIndex ?? selectedPartIndex,
       adaptedScenes: updatedScenes,
       genre: result.genre,
       adaptationNotes: result.adaptationNotes,
@@ -186,7 +192,7 @@ export default function StoryAdaptation() {
       characterSummary: result.characterSummary,
       jobId: result.jobId,
     });
-  }, [result, saveStoryAdaptationResult]);
+  }, [result, selectedPartIndex, saveStoryAdaptationResult]);
 
   const totalClips = result?.adaptedScenes.reduce((sum, scene) => sum + scene.estimatedClipCount, 0) ?? 0;
 
@@ -224,7 +230,10 @@ export default function StoryAdaptation() {
                       ? "bg-[#DB2777] text-white"
                       : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
                   }`}
-                  onClick={() => { setSelectedPartIndex(index); setStoryAdaptationActivePartIndex(index); }}
+                  onClick={() => {
+                    setSelectedPartIndex(index);
+                    setStoryAdaptationActivePartIndex(index);
+                  }}
                 >
                   Part {index + 1}
                 </button>
@@ -348,7 +357,7 @@ export default function StoryAdaptation() {
       )}
 
       {/* Result */}
-      {result && (
+      {result && (result.partIndex ?? 0) === selectedPartIndex && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold text-gray-800 dark:text-gray-200">Adaptation Result</h3>

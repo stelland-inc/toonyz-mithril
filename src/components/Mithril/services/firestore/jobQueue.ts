@@ -2175,6 +2175,7 @@ export interface StoryAdaptationJobUpdate {
   jobId: string;
   status: StoryAdaptationJobStatus;
   progress: number;
+  partIndex?: number;
   result?: {
     adaptedScenes: Array<{
       sceneTitle: string;
@@ -2217,6 +2218,7 @@ export function mapStoryAdaptationJobToUpdate(job: JobQueueDocument): StoryAdapt
     jobId: job.id,
     status: mapJobStatusToStoryAdaptationStatus(job.status, job.retry_count),
     progress: job.progress,
+    partIndex: job.part_index,
     result: job.story_adaptation_result,
     error: job.error_message,
   };
