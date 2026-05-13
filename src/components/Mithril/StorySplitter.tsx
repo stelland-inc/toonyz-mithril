@@ -9,7 +9,17 @@ import { useProject } from "@/contexts/ProjectContext";
 import { getChapter, getIdConverter } from "./services/firestore";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
-import { Download, Trash2, Upload, FileText } from "lucide-react";
+import { Download, Trash2, Upload, FileText, AlertTriangle, AlertCircle } from "lucide-react";
+
+const CHAR_WARN = 100_000;
+const CHAR_DANGER = 250_000;
+const CHAR_RECOMMENDED_MAX = 340_000;
+
+function getCharCountStatus(len: number): "safe" | "warn" | "danger" {
+  if (len >= CHAR_DANGER) return "danger";
+  if (len >= CHAR_WARN) return "warn";
+  return "safe";
+}
 
 const GENRE_PRESETS: Record<string, string> = {
   fantasy: `[Core Principles]
@@ -314,9 +324,24 @@ export default function StorySplitter() {
               <FileText className="w-4 h-4 inline mr-1" />
               {fileName}
             </span>
-            <span className="text-xs text-gray-500 dark:text-gray-400">
-              {originalText.length.toLocaleString()} {phrase(dictionary, "chars", language)}
-            </span>
+            {(() => {
+              const status = getCharCountStatus(originalText.length);
+              const pct = Math.min(100, Math.round((originalText.length / CHAR_RECOMMENDED_MAX) * 100));
+              const badgeClass =
+                status === "danger"
+                  ? "bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-400"
+                  : status === "warn"
+                  ? "bg-yellow-100 dark:bg-yellow-900/40 text-yellow-700 dark:text-yellow-400"
+                  : "bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-400";
+              return (
+                <div className="flex items-center gap-2">
+                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${badgeClass}`}>
+                    {originalText.length.toLocaleString()} {phrase(dictionary, "chars", language)}
+                    {" "}/ {CHAR_RECOMMENDED_MAX.toLocaleString()} 권장 한도 ({pct}%)
+                  </span>
+                </div>
+              );
+            })()}
           </div>
           <div className="max-h-24 overflow-y-auto scrollbar-hide">
             <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
@@ -330,6 +355,43 @@ export default function StorySplitter() {
           <p className="text-sm text-yellow-700 dark:text-yellow-400">
             {phrase(dictionary, "storysplitter_upload_file_first", language)}
           </p>
+        </div>
+      )}
+
+      {/* Large-input warning banner */}
+      {originalText && getCharCountStatus(originalText.length) !== "safe" && (
+        <div
+          className={`flex gap-3 items-start p-4 rounded-lg border text-sm ${
+            getCharCountStatus(originalText.length) === "danger"
+              ? "bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-700 dark:text-red-400"
+              : "bg-yellow-50 dark:bg-yellow-900/20 border-yellow-200 dark:border-yellow-800 text-yellow-700 dark:text-yellow-400"
+          }`}
+        >
+          {getCharCountStatus(originalText.length) === "danger" ? (
+            <AlertCircle className="w-5 h-5 mt-0.5 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-5 h-5 mt-0.5 shrink-0" />
+          )}
+          <div className="space-y-1">
+            {getCharCountStatus(originalText.length) === "danger" ? (
+              <>
+                <p className="font-semibold">대용량 입력 — 처리 시간이 길어질 수 있습니다</p>
+                <p>
+                  현재 입력({originalText.length.toLocaleString()}자)이 권장 한도({CHAR_DANGER.toLocaleString()}자)를 초과합니다.
+                  처리는 가능하지만 AI 분석 단계를 병렬로 나누어 실행하므로 완료까지 수 분이 소요될 수 있습니다.
+                  안정적인 처리를 위해 에피소드당 8,000자 기준으로 분량을 확인해 주세요.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="font-semibold">대용량 입력 — 처리 가능하나 주의 필요</p>
+                <p>
+                  현재 입력({originalText.length.toLocaleString()}자)이 {CHAR_WARN.toLocaleString()}자를 초과합니다.
+                  분할 및 분석은 정상적으로 진행되며, 파트 수를 늘릴수록 더 정확한 분석이 가능합니다.
+                </p>
+              </>
+            )}
+          </div>
         </div>
       )}
 

@@ -223,142 +223,109 @@ async def _split_story_with_gemini(
     guidelines: str,
     num_parts: int,
     api_key: str,
-) -> list[dict]:
+) -> tuple[list[dict], object]:
     """
-    Call Gemini API to split story text into parts with cliffhanger analysis.
+    Split story text into parts with cliffhanger analysis using a two-pass approach.
 
-    Args:
-        text: Full story text to split
-        guidelines: Genre-specific splitting guidelines
-        num_parts: Number of parts to split into
-        api_key: Gemini API key
+    Pass 1: Ask Gemini only for the N-1 split sentences (small output schema).
+            Retried up to 2 times if a sentence can't be located in the text.
+    Pass 2: Analyze each part independently in parallel (one Gemini call per part).
+            Each call handles a fraction of the text, reducing hallucination risk.
 
     Returns:
-        List of part dictionaries with text and cliffhangers
+        Tuple of (list of part dicts with text and cliffhangers, combined usage metadata)
     """
+    import asyncio
+
     client = genai.Client(api_key=api_key)
 
+    # --- Pass 1: obtain split sentences ---
+    text_parts, split_usage = await _get_split_sentences(
+        client, text, guidelines, num_parts
+    )
+    logger.info(f"[STORY-SPLITTER] Pass 1 complete: {len(text_parts)} parts split from text")
+
+    # --- Pass 2: analyze cliffhangers per part in parallel ---
+    analysis_results = await asyncio.gather(
+        *[_analyze_part(client, part_text, guidelines, part_index, num_parts)
+          for part_index, part_text in enumerate(text_parts)],
+        return_exceptions=True,
+    )
+
+    parts_with_analysis = []
+    for i, (part_text, result) in enumerate(zip(text_parts, analysis_results)):
+        if isinstance(result, Exception):
+            logger.warning(f"[STORY-SPLITTER] Pass 2 part {i + 1} analysis failed: {result}. Using empty cliffhangers.")
+            cliffhangers = []
+        else:
+            cliffhangers = result
+        parts_with_analysis.append({"text": part_text, "cliffhangers": cliffhangers})
+
+    logger.info(f"[STORY-SPLITTER] Pass 2 complete: cliffhanger analysis done for {len(parts_with_analysis)} parts")
+    return parts_with_analysis, split_usage
+
+
+async def _get_split_sentences(
+    client: genai.Client,
+    text: str,
+    guidelines: str,
+    num_parts: int,
+) -> tuple[list[str], object]:
+    """
+    Pass 1: ask Gemini only for the N-1 sentences that mark part boundaries.
+    Returns (list_of_text_parts, usage_metadata).
+    Retried up to 2 times if the AI returns an unlocatable sentence.
+    """
+    import asyncio
+
     system_instruction = f"""
-당신은 텍스트 분할 및 클리프행어 분석을 위한 AI 도구입니다. 당신의 임무는 두 가지입니다:
-
-**임무 1: 텍스트 분할**
-주어진 텍스트를 {num_parts}개의 파트로 나누기 위해, 각 파트(마지막 파트 제외)를 마무리할 **마지막 문장**을 찾아내세요.
-
-**임무 2: 클리프행어 분석**
-각 파트에서 3개의 핵심 클리프행어 포인트를 분석하세요:
-1. BEGINNING (도입부 훅) - 파트 초반에서 독자를 끌어들이는 문장
-2. MIDDLE (중반부) - 파트 중간에서 긴장감을 유지하는 문장
-3. ENDING (절단면) - 파트 끝에서 다음 파트로 이어지는 클리프행어 문장
+당신은 텍스트 분할 전문가입니다. 주어진 텍스트를 {num_parts}개의 균등한 파트로 나누기 위해,
+각 파트(마지막 파트 제외)를 마무리할 **마지막 문장**을 정확히 {num_parts - 1}개 찾아내세요.
 
 **절대적인 규칙:**
 1. "cliffhangerSentences" 배열에는 **정확히 {num_parts - 1}개**의 문장이 포함되어야 합니다.
-2. "partAnalysis" 배열에는 **정확히 {num_parts}개**의 파트 분석이 포함되어야 합니다.
-3. 각 파트 분석에는 **정확히 3개**의 클리프행어가 포함되어야 합니다 (BEGINNING, MIDDLE, ENDING 순서).
-4. 모든 문장은 원본 텍스트에 있는 문장과 **정확히 일치**해야 합니다. 단어, 구두점, 띄어쓰기 등을 절대 변경하지 마십시오.
-5. 각 클리프행어의 "reason"은 왜 이 문장이 해당 위치에서 효과적인 클리프행어인지 한국어로 간결하게 설명해야 합니다.
-
-**부차적인 목표:**
-1. 각 파트의 분량이 가능한 한 균등하도록 해주세요.
-2. 선택된 각 문장은 그 자체로 다음 내용에 대한 궁금증을 유발하는 훌륭한 클리프행어여야 합니다.
+2. 모든 문장은 원본 텍스트에 있는 문장과 **정확히 일치**해야 합니다. 단어, 구두점, 띄어쓰기 등을 절대 변경하지 마십시오.
+3. 각 파트의 분량이 가능한 한 균등하도록 해주세요.
+4. 선택된 각 문장은 그 자체로 다음 내용에 대한 궁금증을 유발하는 훌륭한 클리프행어여야 합니다.
 
 사용자 가이드라인: {guidelines or "추가 가이드라인 없음."}
 """
 
-    # Define response schema
     response_schema = {
         "type": "OBJECT",
         "properties": {
             "cliffhangerSentences": {
                 "type": "ARRAY",
-                "description": f"An array of exactly {num_parts - 1} strings. Each string is the last sentence of a part and must be an exact quote from the source text.",
-                "items": {
-                    "type": "STRING",
-                },
-            },
-            "partAnalysis": {
-                "type": "ARRAY",
-                "description": f"An array of exactly {num_parts} part analyses. Each analysis contains 3 cliffhangers (BEGINNING, MIDDLE, ENDING).",
-                "items": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "cliffhangers": {
-                            "type": "ARRAY",
-                            "description": "Array of exactly 3 cliffhangers: BEGINNING, MIDDLE, ENDING in order.",
-                            "items": {
-                                "type": "OBJECT",
-                                "properties": {
-                                    "sentence": {
-                                        "type": "STRING",
-                                        "description": "The exact sentence from the source text.",
-                                    },
-                                    "reason": {
-                                        "type": "STRING",
-                                        "description": "Korean explanation of why this sentence is an effective cliffhanger at this position.",
-                                    },
-                                },
-                                "required": ["sentence", "reason"],
-                            },
-                        },
-                    },
-                    "required": ["cliffhangers"],
-                },
+                "description": f"Exactly {num_parts - 1} sentences — each the last sentence of a part, exact quote from source text.",
+                "items": {"type": "STRING"},
             },
         },
-        "required": ["cliffhangerSentences", "partAnalysis"],
+        "required": ["cliffhangerSentences"],
     }
 
-    prompt = f"다음 전체 스크립트를 {num_parts}개의 파트로 나누고, 각 파트의 클리프행어를 분석해주세요:\n\n---\n{text}\n---"
+    prompt = f"다음 전체 스크립트를 {num_parts}개의 파트로 나눌 분할 지점을 찾아주세요:\n\n---\n{text}\n---"
 
-    import asyncio
-
-    # Outer loop: retry the full API call + validation when AI returns unlocatable sentences
     max_validation_retries = 2
     for validation_attempt in range(max_validation_retries + 1):
-        # Call Gemini with retry logic (handles transient 503s)
-        max_retries = 3
-        initial_delay = 2000
-        delay = initial_delay
-
-        for attempt in range(max_retries):
-            try:
-                response = await client.aio.models.generate_content(
-                    model=MODEL_NAME,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_instruction,
-                        response_mime_type="application/json",
-                        response_schema=response_schema,
-                    ),
-                )
-                break
-            except Exception as e:
-                error_msg = str(e)
-                if ("503" in error_msg or "overloaded" in error_msg or "UNAVAILABLE" in error_msg) and attempt < max_retries - 1:
-                    logger.warning(f"Attempt {attempt + 1} failed due to model overload. Retrying in {delay}ms...")
-                    await asyncio.sleep(delay / 1000)
-                    delay *= 2
-                else:
-                    raise
+        response = await _call_gemini_with_retry(client, prompt, system_instruction, response_schema)
 
         response_text = response.text.strip() if response.text else ""
         if not response_text:
-            raise ValueError("Empty response from Gemini API")
+            raise ValueError("Empty response from Gemini API (Pass 1)")
 
         result = json.loads(response_text)
-
         cliffhanger_sentences = result.get("cliffhangerSentences", [])
-        part_analysis = result.get("partAnalysis", [])
 
         if not isinstance(cliffhanger_sentences, list):
             raise ValueError("AI returned invalid format for cliffhanger sentences")
 
         if len(cliffhanger_sentences) != num_parts - 1:
             raise ValueError(
-                f"AI failed to generate requested number of cliffhanger sentences. "
+                f"AI failed to generate requested number of split sentences. "
                 f"Requested: {num_parts - 1}, Generated: {len(cliffhanger_sentences)}"
             )
 
-        # Split the text into parts
+        # Locate each sentence in the text and build parts
         text_parts = []
         remaining_text = text
         unlocatable_sentence = None
@@ -371,20 +338,18 @@ async def _split_story_with_gemini(
                 unlocatable_sentence = search_sentence
                 break
 
-            part = remaining_text[:split_point]
-            text_parts.append(part.strip())
+            text_parts.append(remaining_text[:split_point].strip())
             remaining_text = remaining_text[split_point:]
 
         if unlocatable_sentence is not None:
             if validation_attempt < max_validation_retries:
                 logger.warning(
-                    f"Validation attempt {validation_attempt + 1}: could not find cliffhanger "
-                    f"'{unlocatable_sentence[:60]}...' — retrying Gemini call"
+                    f"[STORY-SPLITTER] Pass 1 attempt {validation_attempt + 1}: "
+                    f"could not locate '{unlocatable_sentence[:60]}...' — retrying"
                 )
                 continue
-            logger.error(f"Could not find cliffhanger: '{unlocatable_sentence[:50]}...' in remaining text")
             raise ValueError(
-                "AI returned a cliffhanger sentence that could not be found in the original script. "
+                "AI returned a split sentence that could not be found in the original script. "
                 "The AI may have altered the sentence."
             )
 
@@ -392,20 +357,107 @@ async def _split_story_with_gemini(
 
         if len(text_parts) != num_parts:
             raise ValueError(
-                f"Final number of parts after splitting does not match expected count. "
-                f"Expected: {num_parts}, Actual: {len(text_parts)}"
+                f"Part count mismatch after splitting. Expected: {num_parts}, Got: {len(text_parts)}"
             )
 
-        # Combine text parts with analysis
-        parts_with_analysis = []
-        for i, text_part in enumerate(text_parts):
-            analysis = part_analysis[i] if i < len(part_analysis) else {}
-            parts_with_analysis.append({
-                "text": text_part,
-                "cliffhangers": analysis.get("cliffhangers", []),
-            })
+        return text_parts, response.usage_metadata
 
-        return parts_with_analysis, response.usage_metadata
+
+async def _analyze_part(
+    client: genai.Client,
+    part_text: str,
+    guidelines: str,
+    part_index: int,
+    total_parts: int,
+) -> list[dict]:
+    """
+    Pass 2: analyze cliffhangers for a single text part.
+    Returns list of 3 cliffhanger dicts (BEGINNING, MIDDLE, ENDING).
+    """
+    system_instruction = f"""
+당신은 클리프행어 분석 전문가입니다. 주어진 파트({part_index + 1}/{total_parts})에서
+3개의 핵심 클리프행어 포인트를 분석하세요:
+
+1. BEGINNING (도입부 훅) - 파트 초반에서 독자를 끌어들이는 문장
+2. MIDDLE (중반부) - 파트 중간에서 긴장감을 유지하는 문장
+3. ENDING (절단면) - 파트 끝에서 다음 파트로 이어지는 클리프행어 문장
+
+**절대적인 규칙:**
+1. "cliffhangers" 배열에는 **정확히 3개**의 항목이 포함되어야 합니다 (BEGINNING, MIDDLE, ENDING 순서).
+2. 모든 문장("sentence")은 원본 텍스트에 있는 문장과 **정확히 일치**해야 합니다.
+3. 각 "reason"은 왜 이 문장이 해당 위치에서 효과적인 클리프행어인지 한국어로 간결하게 설명해야 합니다.
+
+사용자 가이드라인: {guidelines or "추가 가이드라인 없음."}
+"""
+
+    response_schema = {
+        "type": "OBJECT",
+        "properties": {
+            "cliffhangers": {
+                "type": "ARRAY",
+                "description": "Exactly 3 cliffhangers: BEGINNING, MIDDLE, ENDING in order.",
+                "items": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "sentence": {
+                            "type": "STRING",
+                            "description": "Exact sentence from the source text.",
+                        },
+                        "reason": {
+                            "type": "STRING",
+                            "description": "Korean explanation of why this is an effective cliffhanger.",
+                        },
+                    },
+                    "required": ["sentence", "reason"],
+                },
+            },
+        },
+        "required": ["cliffhangers"],
+    }
+
+    prompt = f"다음 파트({part_index + 1}/{total_parts})의 클리프행어를 분석해주세요:\n\n---\n{part_text}\n---"
+
+    response = await _call_gemini_with_retry(client, prompt, system_instruction, response_schema)
+
+    response_text = response.text.strip() if response.text else ""
+    if not response_text:
+        logger.warning(f"[STORY-SPLITTER] Empty response for part {part_index + 1} analysis")
+        return []
+
+    result = json.loads(response_text)
+    return result.get("cliffhangers", [])
+
+
+async def _call_gemini_with_retry(
+    client: genai.Client,
+    prompt: str,
+    system_instruction: str,
+    response_schema: dict,
+    max_retries: int = 3,
+) -> object:
+    """Call Gemini with exponential backoff on 503/overload errors."""
+    import asyncio
+
+    delay = 2.0
+    for attempt in range(max_retries):
+        try:
+            return await client.aio.models.generate_content(
+                model=MODEL_NAME,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    response_mime_type="application/json",
+                    response_schema=response_schema,
+                ),
+            )
+        except Exception as e:
+            error_msg = str(e)
+            if ("503" in error_msg or "overloaded" in error_msg or "UNAVAILABLE" in error_msg) and attempt < max_retries - 1:
+                logger.warning(f"Gemini attempt {attempt + 1} overloaded, retrying in {delay:.1f}s...")
+                await asyncio.sleep(delay)
+                delay *= 2
+            else:
+                raise
 
 
 async def _save_story_splits(
