@@ -43,6 +43,7 @@ def _get_analysis_semaphore() -> "asyncio.Semaphore":
 # Parts outside [avg * MIN, avg * MAX] trigger a corrective retry.
 _BALANCE_MAX_RATIO = 1.8
 _BALANCE_MIN_RATIO = 0.4
+_BALANCE_MAX_RETRIES = 2
 
 
 class CancellationRequested(Exception):
@@ -293,19 +294,15 @@ async def _get_split_sentences(
     guidelines: str,
     num_parts: int,
     balance_feedback: str = "",
+    _balance_attempt: int = 0,
 ) -> tuple[list[str], object]:
     """
     Pass 1: ask Gemini only for the N-1 boundary sentences.
 
-    Suggestion 1 -- injects a numeric character-count target and tolerance band
-    so Gemini has a concrete size constraint, not just a vague "keep equal" ask.
-
-    Suggestion 3 -- adds narrative event and transition rules so split points
-    land between story beats, not mid-scene.
-
-    Suggestion 2 -- after splitting, validates part sizes. If any part is outside
-    [avg * _BALANCE_MIN_RATIO, avg * _BALANCE_MAX_RATIO], retries once with
-    explicit feedback identifying which parts are too large or too small.
+    Injects numeric character-count targets and narrative transition rules.
+    After splitting, validates part sizes against [avg * MIN, avg * MAX].
+    If imbalanced, retries up to _BALANCE_MAX_RETRIES times with corrective
+    feedback; balance is re-checked after every retry (not just the first).
     """
     target_chars = len(text) // num_parts
     min_chars = int(target_chars * _BALANCE_MIN_RATIO)
@@ -405,8 +402,8 @@ async def _get_split_sentences(
         if len(text_parts) != num_parts:
             raise ValueError(f"Part count mismatch: expected {num_parts}, got {len(text_parts)}")
 
-        # Suggestion 2: balance validation — only run on the first attempt (no feedback yet)
-        if not balance_feedback:
+        # Balance validation — always runs; retries up to _BALANCE_MAX_RETRIES times.
+        if _balance_attempt < _BALANCE_MAX_RETRIES:
             avg_len = sum(len(p) for p in text_parts) / num_parts
             imbalanced = [
                 (i + 1, len(p))
@@ -416,11 +413,18 @@ async def _get_split_sentences(
             if imbalanced:
                 feedback_lines = []
                 for part_num, part_len in imbalanced:
+                    is_last = part_num == num_parts
                     if part_len > avg_len * _BALANCE_MAX_RATIO:
-                        feedback_lines.append(
-                            f"- 파트 {part_num}: {part_len:,}자 -> 너무 큽니다 (목표: ~{int(avg_len):,}자). "
-                            f"이 구간 내에서 추가 분할 지점을 찾아야 합니다."
-                        )
+                        if is_last:
+                            feedback_lines.append(
+                                f"- 파트 {part_num} (마지막 파트): {part_len:,}자 -> 너무 큽니다 (목표: ~{int(avg_len):,}자). "
+                                f"{num_parts - 1}번째 분할 문장을 텍스트 더 뒤쪽으로 이동시켜 마지막 파트의 크기를 줄이세요."
+                            )
+                        else:
+                            feedback_lines.append(
+                                f"- 파트 {part_num}: {part_len:,}자 -> 너무 큽니다 (목표: ~{int(avg_len):,}자). "
+                                f"이 파트의 끝 문장을 텍스트 앞쪽으로 당기거나, 다음 파트의 시작을 이 파트로 흡수하세요."
+                            )
                     else:
                         feedback_lines.append(
                             f"- 파트 {part_num}: {part_len:,}자 -> 너무 작습니다 (목표: ~{int(avg_len):,}자). "
@@ -431,11 +435,13 @@ async def _get_split_sentences(
                     + f"\n목표 파트당 글자 수: 약 {int(avg_len):,}자"
                 )
                 logger.warning(
-                    f"[STORY-SPLITTER] Balance check failed for parts "
+                    f"[STORY-SPLITTER] Balance check failed (attempt {_balance_attempt + 1}) for parts "
                     f"{[p for p, _ in imbalanced]} — retrying with corrective feedback"
                 )
                 return await _get_split_sentences(
-                    client, text, guidelines, num_parts, balance_feedback=feedback
+                    client, text, guidelines, num_parts,
+                    balance_feedback=feedback,
+                    _balance_attempt=_balance_attempt + 1,
                 )
 
         return text_parts, response.usage_metadata
