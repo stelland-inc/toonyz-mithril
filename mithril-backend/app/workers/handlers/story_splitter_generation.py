@@ -405,31 +405,61 @@ async def _get_split_sentences(
         # Balance validation — always runs; retries up to _BALANCE_MAX_RETRIES times.
         if _balance_attempt < _BALANCE_MAX_RETRIES:
             avg_len = sum(len(p) for p in text_parts) / num_parts
+            total_chars = len(text)
             imbalanced = [
                 (i + 1, len(p))
                 for i, p in enumerate(text_parts)
                 if len(p) > avg_len * _BALANCE_MAX_RATIO or len(p) < avg_len * _BALANCE_MIN_RATIO
             ]
             if imbalanced:
+                # Compute cumulative positions of each split boundary so feedback
+                # can tell Gemini exactly where each split currently sits and where
+                # it should move — without imposing hard position targets upfront.
+                cumulative = 0
+                split_positions = []
+                for part in text_parts[:-1]:
+                    cumulative += len(part)
+                    split_positions.append(cumulative)
+
                 feedback_lines = []
                 for part_num, part_len in imbalanced:
                     is_last = part_num == num_parts
+                    target_cumulative = int(avg_len * part_num)
                     if part_len > avg_len * _BALANCE_MAX_RATIO:
                         if is_last:
+                            current_pos = split_positions[part_num - 2]
+                            current_pct = current_pos * 100 // total_chars
+                            target_pos = int(avg_len * (num_parts - 1))
+                            target_pct = target_pos * 100 // total_chars
                             feedback_lines.append(
                                 f"- 파트 {part_num} (마지막 파트): {part_len:,}자 -> 너무 큽니다 (목표: ~{int(avg_len):,}자). "
-                                f"{num_parts - 1}번째 분할 문장을 텍스트 더 뒤쪽으로 이동시켜 마지막 파트의 크기를 줄이세요."
+                                f"{num_parts - 1}번째 분할 문장이 현재 약 {current_pos:,}자 지점 (전체의 {current_pct}%)에 있습니다. "
+                                f"약 {target_pos:,}자 지점 (전체의 {target_pct}%) 근처에서 새로운 분할 문장을 찾아주세요."
+                            )
+                        else:
+                            current_pos = split_positions[part_num - 1]
+                            current_pct = current_pos * 100 // total_chars
+                            target_pct = target_cumulative * 100 // total_chars
+                            feedback_lines.append(
+                                f"- 파트 {part_num}: {part_len:,}자 -> 너무 큽니다 (목표: ~{int(avg_len):,}자). "
+                                f"{part_num}번째 분할 문장이 현재 약 {current_pos:,}자 지점 (전체의 {current_pct}%)에 있습니다. "
+                                f"약 {target_cumulative:,}자 지점 (전체의 {target_pct}%) 근처로 이동해주세요."
+                            )
+                    else:
+                        if not is_last:
+                            current_pos = split_positions[part_num - 1]
+                            current_pct = current_pos * 100 // total_chars
+                            target_pct = target_cumulative * 100 // total_chars
+                            feedback_lines.append(
+                                f"- 파트 {part_num}: {part_len:,}자 -> 너무 작습니다 (목표: ~{int(avg_len):,}자). "
+                                f"{part_num}번째 분할 문장이 현재 약 {current_pos:,}자 지점 (전체의 {current_pct}%)에 있습니다. "
+                                f"약 {target_cumulative:,}자 지점 (전체의 {target_pct}%) 근처로 이동해주세요."
                             )
                         else:
                             feedback_lines.append(
-                                f"- 파트 {part_num}: {part_len:,}자 -> 너무 큽니다 (목표: ~{int(avg_len):,}자). "
-                                f"이 파트의 끝 문장을 텍스트 앞쪽으로 당기거나, 다음 파트의 시작을 이 파트로 흡수하세요."
+                                f"- 파트 {part_num} (마지막 파트): {part_len:,}자 -> 너무 작습니다 (목표: ~{int(avg_len):,}자). "
+                                f"앞 파트와의 경계를 앞쪽으로 당겨주세요."
                             )
-                    else:
-                        feedback_lines.append(
-                            f"- 파트 {part_num}: {part_len:,}자 -> 너무 작습니다 (목표: ~{int(avg_len):,}자). "
-                            f"앞/뒤 파트와의 경계를 조정해 주세요."
-                        )
                 feedback = (
                     "\n".join(feedback_lines)
                     + f"\n목표 파트당 글자 수: 약 {int(avg_len):,}자"
