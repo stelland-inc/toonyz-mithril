@@ -2855,12 +2855,15 @@ export default function BgSheetGenerator() {
     e.target.value = ""; // Reset input
   }, [toast, dictionary, language]);
 
-  // ZIP Download handler - downloads all images as ZIP
+  // ZIP Download handler - downloads images from the currently selected part
   const handleZipDownload = useCallback(async () => {
     const zip = new JSZip();
     let imageCount = 0;
 
-    const sortedBgs = [...backgrounds].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    // Download only the currently displayed part's backgrounds.
+    const sortedBgs = [...displayedBackgrounds].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { numeric: true })
+    );
 
     for (const [bgIdx, bg] of sortedBgs.entries()) {
       // Create folder for each background
@@ -2906,14 +2909,14 @@ export default function BgSheetGenerator() {
 
     // Generate and download ZIP
     const content = await zip.generateAsync({ type: "blob" });
-    saveAs(content, `bgsheet_images_${new Date().toISOString().slice(0, 10)}.zip`);
+    saveAs(content, `bgsheet_part_${selectedPartIndex + 1}_images_${new Date().toISOString().slice(0, 10)}.zip`);
 
     toast({
       variant: "success",
       title: phrase(dictionary, "bgsheet_download_success", language) || "Download Started",
       description: `${imageCount} ${phrase(dictionary, "bgsheet_images_in_zip", language) || "images in ZIP"}`,
     });
-  }, [backgrounds, toast, dictionary, language]);
+  }, [displayedBackgrounds, selectedPartIndex, toast, dictionary, language]);
 
   return (
     <div className="space-y-6">

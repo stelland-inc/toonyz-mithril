@@ -271,6 +271,36 @@ const ClipTableRow = React.memo(function ClipTableRow({
           />
         </td>
 
+        {/* Per-cut video prompts (A/B/C/D) */}
+        <td className="px-4 py-4 text-sm text-purple-600 dark:text-purple-300 min-w-[200px]">
+          <EditablePromptCell
+            value={row.videoPromptA || ""}
+            originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'videoPromptA')}
+            onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'videoPromptA', newValue)}
+          />
+        </td>
+        <td className="px-4 py-4 text-sm text-purple-600 dark:text-purple-300 min-w-[200px]">
+          <EditablePromptCell
+            value={row.videoPromptB || ""}
+            originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'videoPromptB')}
+            onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'videoPromptB', newValue)}
+          />
+        </td>
+        <td className="px-4 py-4 text-sm text-purple-600 dark:text-purple-300 min-w-[200px]">
+          <EditablePromptCell
+            value={row.videoPromptC || ""}
+            originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'videoPromptC')}
+            onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'videoPromptC', newValue)}
+          />
+        </td>
+        <td className="px-4 py-4 text-sm text-purple-600 dark:text-purple-300 min-w-[200px]">
+          <EditablePromptCell
+            value={row.videoPromptD || ""}
+            originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'videoPromptD')}
+            onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'videoPromptD', newValue)}
+          />
+        </td>
+
         {/* Editable Video Prompt */}
         <td className="px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[200px]">
           <EditablePromptCell
@@ -282,27 +312,27 @@ const ClipTableRow = React.memo(function ClipTableRow({
         </td>
 
         <td className="px-4 py-4 text-sm text-blue-600 dark:text-blue-300 min-w-[200px]">
-          <EditablePromptCell
-            value={row.soraVideoPrompt}
-            originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'soraVideoPrompt')}
-            onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'soraVideoPrompt', newValue)}
-          />
+          {row.directionAnalysis ? (
+            <EditablePromptCell
+              value={row.soraVideoPrompt}
+              originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'soraVideoPrompt')}
+              onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'soraVideoPrompt', newValue)}
+            />
+          ) : (
+            <span className="badge badge-ghost badge-sm text-xs opacity-50">연출 분析 후 생성됨</span>
+          )}
         </td>
 
         <td className="px-4 py-4 text-sm text-purple-600 dark:text-purple-300 min-w-[200px]">
-          <EditablePromptCell
-            value={row.veoVideoPrompt}
-            originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'veoVideoPrompt')}
-            onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'veoVideoPrompt', newValue)}
-          />
-        </td>
-
-        <td className="px-4 py-4 text-sm text-pink-600 dark:text-pink-300 min-w-[200px]">
-          <EditablePromptCell
-            value={row.pixAiPrompt || ""}
-            originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'pixAiPrompt')}
-            onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'pixAiPrompt', newValue)}
-          />
+          {row.directionAnalysis ? (
+            <EditablePromptCell
+              value={row.veoVideoPrompt}
+              originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'veoVideoPrompt')}
+              onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'veoVideoPrompt', newValue)}
+            />
+          ) : (
+            <span className="badge badge-ghost badge-sm text-xs opacity-50">연출 분析 후 생성됨</span>
+          )}
         </td>
 
         {/* Editable Dialogue (Ko) */}

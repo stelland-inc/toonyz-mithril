@@ -27,7 +27,7 @@ export type CharacterImageSubtype = 'profile' | 'mastersheet' | 'legacy' | 'mode
 
 export type ImageGenImageSubtype = 'frame' | 'remix' | 'edited' | 'inpaint';
 
-export type I2VImageSubtype = 'page' | 'panel' | 'panel-editor' | 'storyboard-frame' | 'storyboard-frame-end' | 'storyboard-asset' | 'storyboard-reference';
+export type I2VImageSubtype = 'page' | 'panel' | 'panel-editor' | 'panel-colorizer' | 'panel-colorizer-ref' | 'storyboard-frame' | 'storyboard-frame-end' | 'storyboard-asset' | 'storyboard-reference';
 
 export interface UploadImageRequest {
   projectId: string;
@@ -64,8 +64,11 @@ export interface UploadImageRequest {
   assetType?: 'character' | 'background';
   // For i2v panel-editor originals
   panelEditorId?: string;
+  // For i2v panel-colorizer originals and references
+  panelColorizerId?: string;
   // For csv-frame images
   csvFrameIndex?: number;
+  csvVariant?: 'A' | 'B' | 'C' | 'D';
   // Image data
   base64: string;
   mimeType?: string;
@@ -111,8 +114,11 @@ export interface DeleteImageRequest {
   assetType?: 'character' | 'background';
   // For i2v panel-editor originals
   panelEditorId?: string;
+  // For i2v panel-colorizer originals and references
+  panelColorizerId?: string;
   // For csv-frame images
   csvFrameIndex?: number;
+  csvVariant?: 'A' | 'B' | 'C' | 'D';
 }
 
 export interface DeleteImageResponse {
@@ -189,8 +195,9 @@ export function getStoryboardImageKey(projectId: string, sceneIndex: number, cli
   return `${S3_BASE_PATH}/${projectId}/storyboard/${sceneIndex}_${clipIndex}.webp`;
 }
 
-export function getCsvFrameImageKey(projectId: string, frameIndex: number): string {
-  return `${S3_BASE_PATH}/${projectId}/csv-frames/${frameIndex}.webp`;
+export function getCsvFrameImageKey(projectId: string, frameIndex: number, variant?: 'A' | 'B' | 'C' | 'D'): string {
+  const suffix = variant ? `_${variant}` : '';
+  return `${S3_BASE_PATH}/${projectId}/csv-frames/${frameIndex}${suffix}.webp`;
 }
 
 export function getVideoKey(projectId: string, clipId: string): string {
@@ -378,6 +385,20 @@ export function getI2VPanelPrefix(projectId: string, pageIndex: number, panelInd
  */
 export function getI2VPanelEditorKey(projectId: string, panelEditorId: string): string {
   return `${S3_BASE_PATH}/${projectId}/i2v/panel-editor/${panelEditorId}.webp`;
+}
+
+/**
+ * Get S3 key for I2V panel-colorizer original image
+ */
+export function getI2VPanelColorizerKey(projectId: string, panelColorizerId: string): string {
+  return `${S3_BASE_PATH}/${projectId}/i2v/panel-colorizer/${panelColorizerId}.webp`;
+}
+
+/**
+ * Get S3 key for I2V panel-colorizer reference image (character sheet)
+ */
+export function getI2VPanelColorizerRefKey(projectId: string, panelColorizerId: string): string {
+  return `${S3_BASE_PATH}/${projectId}/i2v/panel-colorizer-ref/${panelColorizerId}.webp`;
 }
 
 /**

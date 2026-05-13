@@ -16,6 +16,7 @@ interface Variant {
 interface Entity {
   name: string;
   type: 'CHARACTER' | 'ITEM' | 'LOCATION';
+  role: 'main' | 'supporting' | 'extra';
   variants: Variant[];
 }
 
@@ -71,9 +72,23 @@ Target Entity Name: "${entityName}"
 
 1. Search the text for this character, item, or location.
 2. Identify its type (CHARACTER, ITEM, or LOCATION).
-3. Identify "Variants" based on time period, outfit, state, etc.
-4. Assign CAPITALIZED_SNAKE_CASE_ID for each variant.
-5. Write descriptions in KOREAN (Hangul), concise and summarized.
+3. If the entity is a CHARACTER, assign its narrative role:
+   - main: protagonist, central antagonist, primary POV character
+   - supporting: named character with plot significance - even if they appear infrequently
+   - extra: truly interchangeable background figure with no narrative impact
+   Omit role for ITEM and LOCATION entities.
+4. Identify "Variants" based on persistent, storyboard-relevant visual appearance changes that are clearly supported by the text.
+   ONLY create a new variant for: age change, distinct recurring outfit/uniform mode, major physical transformation (e.g. undead, curse), regression/reincarnation split, or clearly separated life/status phases that are repeatedly distinguished visually.
+   DO NOT create variants for: emotions, actions/poses, scene-specific states (drunk, tired, scared), temporary injuries, or one-off wardrobe changes that do not define a stable visual mode.
+   If the text clearly supports two recurring present-day looks for the same character, keep them separate instead of collapsing them into a generic PRESENT bucket.
+   Example: recurring police-uniform scenes plus recurring off-duty scenes -> C_NAME_PRESENT_POLICE and C_NAME_PRESENT_CASUAL.
+   Use a generic PRESENT/base variant only when the text does NOT support a reliable, recurring subdivision.
+   If evidence is weak or appears only once, map back to the nearest persistent variant -> "Angry John" -> JOHN, "Running Elisa" -> ELISA_PRESENT.
+5. Assign CAPITALIZED_SNAKE_CASE_ID for each variant with an entity type prefix:
+   - Characters -> C_ prefix (e.g. C_ELISA_PRESENT)
+   - Items/Props -> I_ prefix (e.g. I_DEMON_SWORD)
+   - Locations -> L_ prefix (e.g. L_CAPITAL_CITY)
+6. Write descriptions in KOREAN (Hangul), concise and summarized.
 
 Return a JSON object containing the 'entity' details.
 If the entity is not found in the text at all, return null for the entity field.
@@ -101,6 +116,7 @@ If the entity is not found in the text at all, return null for the entity field.
             properties: {
               name: { type: Type.STRING },
               type: { type: Type.STRING, enum: ['CHARACTER', 'ITEM', 'LOCATION'] },
+              role: { type: Type.STRING, enum: ['main', 'supporting', 'extra'] },
               variants: {
                 type: Type.ARRAY,
                 items: {

@@ -41,6 +41,8 @@ import {
   getI2VPageKey,
   getI2VPanelKey,
   getI2VPanelEditorKey,
+  getI2VPanelColorizerKey,
+  getI2VPanelColorizerRefKey,
 } from './types';
 
 const IMAGE_API_URL = '/api/mithril/s3/image';
@@ -1376,6 +1378,112 @@ export async function overwriteS3Image(
 }
 
 /**
+ * Upload a panel colorizer original image to S3
+ */
+export async function uploadI2VPanelColorizerImage(
+  projectId: string,
+  panelColorizerId: string,
+  base64: string,
+  mimeType = 'image/webp'
+): Promise<string> {
+  const request: UploadImageRequest = {
+    projectId,
+    imageType: 'i2v',
+    i2vSubtype: 'panel-colorizer',
+    panelColorizerId,
+    base64,
+    mimeType,
+  };
+
+  const response = await fetch(IMAGE_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+
+  const result: UploadImageResponse = await response.json();
+  if (!result.success) throw new Error(result.error || 'Failed to upload panel colorizer image');
+  return result.url;
+}
+
+/**
+ * Upload a panel colorizer reference image (character sheet) to S3
+ */
+export async function uploadI2VPanelColorizerRefImage(
+  projectId: string,
+  panelColorizerId: string,
+  base64: string,
+  mimeType = 'image/webp'
+): Promise<string> {
+  const request: UploadImageRequest = {
+    projectId,
+    imageType: 'i2v',
+    i2vSubtype: 'panel-colorizer-ref',
+    panelColorizerId,
+    base64,
+    mimeType,
+  };
+
+  const response = await fetch(IMAGE_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+
+  const result: UploadImageResponse = await response.json();
+  if (!result.success) throw new Error(result.error || 'Failed to upload panel colorizer reference image');
+  return result.url;
+}
+
+/**
+ * Delete a panel colorizer original image from S3
+ */
+export async function deleteI2VPanelColorizerImage(
+  projectId: string,
+  panelColorizerId: string
+): Promise<void> {
+  const request: DeleteImageRequest = {
+    projectId,
+    imageType: 'i2v',
+    i2vSubtype: 'panel-colorizer',
+    panelColorizerId,
+  };
+
+  const response = await fetch(IMAGE_API_URL, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+
+  const result: DeleteImageResponse = await response.json();
+  if (!result.success) throw new Error(result.error || 'Failed to delete panel colorizer image');
+}
+
+/**
+ * Delete a panel colorizer reference image from S3
+ */
+export async function deleteI2VPanelColorizerRefImage(
+  projectId: string,
+  panelColorizerId: string
+): Promise<void> {
+  const request: DeleteImageRequest = {
+    projectId,
+    imageType: 'i2v',
+    i2vSubtype: 'panel-colorizer-ref',
+    panelColorizerId,
+  };
+
+  const response = await fetch(IMAGE_API_URL, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+
+  const result: DeleteImageResponse = await response.json();
+  if (!result.success) throw new Error(result.error || 'Failed to delete panel colorizer reference image');
+}
+
+/**
  * Delete a panel editor original image from S3
  */
 export async function deleteI2VPanelEditorImage(
@@ -1656,4 +1764,40 @@ export {
   getI2VPageKey,
   getI2VPanelKey,
   getI2VPanelEditorKey,
+  getI2VPanelColorizerKey,
+  getI2VPanelColorizerRefKey,
 };
+
+// ============================================================================
+// Thumbnail
+// ============================================================================
+
+/**
+ * Upload a thumbnail image to S3 using a timestamped raw key.
+ * @returns S3 URL for the uploaded thumbnail
+ */
+export async function uploadThumbnailImage(
+  projectId: string,
+  base64: string,
+  mimeType = 'image/webp'
+): Promise<string> {
+  const timestamp = Date.now();
+  const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/jpeg' ? 'jpg' : 'webp';
+  const request: UploadImageRequest = {
+    projectId,
+    imageType: 'raw',
+    rawKey: `mithril/${projectId}/thumbnail/${timestamp}.${ext}`,
+    base64,
+    mimeType,
+  };
+
+  const response = await fetch(IMAGE_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+
+  const result: UploadImageResponse = await response.json();
+  if (!result.success) throw new Error(result.error || 'Failed to upload thumbnail');
+  return result.url;
+}

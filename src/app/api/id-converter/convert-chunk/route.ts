@@ -99,7 +99,9 @@ EXAMPLES OF CORRECT VS INCORRECT:
 
 CRITICAL INSTRUCTION - ID REPLACEMENT:
 1. In narrative descriptions, stage directions, and action lines, you MUST replace names, pronouns (where unambiguous), and references to specific items with their corresponding IDs from the glossary below.
-2. Infer the correct Variant ID based on the narrative context (time, appearance, mood).
+2. Infer the correct Variant ID based on the narrative context (time period, persistent appearance).
+3. ONLY use IDs that already exist in the glossary above. Never invent a new ID.
+4. If no variant perfectly matches the current scene (e.g., character is angry, running, or scared), use the character's base/present variant — transient states do NOT create a new ID.
 
 CRITICAL INSTRUCTION - DIALOGUE PROTECTION:
 1. **DO NOT** replace names or terms inside spoken dialogue (text within quotation marks).

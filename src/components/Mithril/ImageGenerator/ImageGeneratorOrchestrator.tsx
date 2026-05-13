@@ -61,6 +61,7 @@ import {
   type JobQueueDocument,
 } from "../services/firestore/jobQueue";
 import { InpaintModal } from "../ImageToVideo/PanelEditor/InpaintModal";
+import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
 
 const ID_CANDIDATE_REGEX = /(?:^|[^A-Z0-9_-])([A-Z][A-Z0-9_-]{2,})(?=$|[^A-Z0-9_-])/g;
 function extractIdCandidates(prompt: string): string[] {
@@ -858,6 +859,61 @@ const { language, dictionary } = useLanguage();
         : backgroundAssets,
     [backgroundAssets, allPartIndices.length, selectedPartIndex]
   );
+
+  const thumbnailClips = useMemo(() => {
+    const scenes = getScenesForPart(selectedPartIndex);
+    if (scenes.length === 0) return [];
+
+    const attentionPriority: Record<string, number> = {
+      Expression: 4,
+      Action: 3,
+      Mood: 2,
+      Device: 1,
+    };
+    const bestFrameByClip = new Map<string, ImageGenFrame>();
+
+    displayedFrames.forEach((frame) => {
+      const key = `${frame.sceneIndex}-${frame.clipIndex}`;
+      if (!frame.imageBase64 && !frame.imageUrl) return;
+
+      const existing = bestFrameByClip.get(key);
+      if (!existing) {
+        bestFrameByClip.set(key, frame);
+        return;
+      }
+
+      const existingPriority = attentionPriority[existing.attentionLabel || ""] ?? 0;
+      const nextPriority = attentionPriority[frame.attentionLabel || ""] ?? 0;
+
+      if (nextPriority > existingPriority) {
+        bestFrameByClip.set(key, frame);
+      }
+    });
+
+    return scenes.flatMap((scene, sceneIndex) =>
+      scene.clips
+        .map((clip, clipIndex) => {
+          const bestFrame = bestFrameByClip.get(`${sceneIndex}-${clipIndex}`);
+          const contextParts = [
+            scene.sceneTitle ? `Scene Title: ${scene.sceneTitle}` : "",
+            clip.story ? `Story Beat: ${clip.story}` : "",
+            clip.videoPrompt ? `Video Prompt: ${clip.videoPrompt}` : "",
+            bestFrame?.prompt ? `Reference Frame Prompt: ${bestFrame.prompt}` : "",
+            bestFrame?.attentionLabel ? `Reference Focus: ${bestFrame.attentionLabel}` : "",
+          ].filter(Boolean);
+
+          return {
+            sceneIndex,
+            clipIndex,
+            sceneTitle: scene.sceneTitle,
+            videoPrompt: contextParts.join("\n"),
+            imageBase64: bestFrame?.imageBase64 ?? null,
+            imageUrl: bestFrame?.imageUrl ?? null,
+          };
+        })
+        .filter((clip) => clip.videoPrompt.trim().length > 0)
+    );
+  }, [displayedFrames, getScenesForPart, selectedPartIndex]);
 
   // Group frames by shotGroup for display
   const groupedFrames = useMemo(() => {
@@ -2836,8 +2892,11 @@ const { language, dictionary } = useLanguage();
         )}
       </div>
 
-      {/* Right Side - Storyboard */}
-      <div className="flex-1 min-w-0 bg-slate-900/40 rounded-2xl border border-slate-700/50 shadow-inner h-[calc(100vh-6rem)] flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col gap-4">
+        
+
+        {/* Right Side - Storyboard */}
+        <div className="bg-slate-900/40 rounded-2xl border border-slate-700/50 shadow-inner h-[calc(100vh-6rem)] flex flex-col">
         {/* Sticky Header */}
         <div className="flex-shrink-0 bg-slate-900/95 backdrop-blur-md border-b border-slate-700/50 p-4">
           {/* Part selector - visible when at least one storyboard part exists */}
@@ -2965,7 +3024,20 @@ const { language, dictionary } = useLanguage();
               </div>
             ))
           )}
+
+          </div>
         </div>
+
+        {currentProjectId && thumbnailClips.length > 0 && (
+          <div className="flex-shrink-0">
+            <ThumbnailCreator
+              projectId={currentProjectId}
+              apiKey={customApiKey || undefined}
+              aspectRatio={settings.aspectRatio === "1:1" ? undefined : settings.aspectRatio}
+              clips={thumbnailClips}
+            />
+          </div>
+        )}
       </div>
 
       {/* Image Modal */}

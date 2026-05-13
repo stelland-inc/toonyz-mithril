@@ -21,6 +21,14 @@ import {
   StoryboardJobUpdate,
 } from "./services/firestore/jobQueue";
 
+// Story Adaptation Firestore service
+import {
+  getStoryAdaptation,
+  saveStoryAdaptation,
+  deleteStoryAdaptation,
+  type AdaptedScene,
+} from "./services/firestore/storyAdaptation";
+
 // Firestore services
 import {
   getMetadata,
@@ -48,6 +56,7 @@ import {
   saveScene,
   saveClip,
   saveVoicePrompts,
+  updateStoryboardJobId,
   updateClipField as updateClipFieldFirestore,
   clearStoryboard,
   // Part-namespaced storyboard functions
@@ -79,13 +88,13 @@ import {
   getMangaPages,
   getMangaPanels,
 } from "./services/firestore";
-import type { UploadType } from "./services/firestore/types";
+import type { UploadType, StoryAdaptationDocument } from "./services/firestore/types";
 import { deleteAllBackgroundImages } from "./services/s3";
 
 const TOTAL_STAGES = 8;
 
 // Editable clip field type (shared across components)
-export type EditableClipField = 'imagePrompt' | 'imagePromptEnd' | 'imagePromptA' | 'imagePromptB' | 'imagePromptC' | 'imagePromptD' | 'attentionDevice' | 'attentionAction' | 'attentionExpression' | 'attentionMood' | 'videoPrompt' | 'dialogue' | 'dialogueEn' | 'sfx' | 'sfxEn' | 'bgm' | 'bgmEn' | 'story' | 'soraVideoPrompt' | 'veoVideoPrompt' | 'pixAiPrompt' | 'narration' | 'narrationEn' | 'trailerScriptKo' | 'trailerScriptEn' | 'backgroundId' | 'backgroundPrompt' | 'backgroundIdA' | 'backgroundIdB' | 'backgroundIdC' | 'backgroundIdD';
+export type EditableClipField = 'imagePrompt' | 'imagePromptEnd' | 'imagePromptA' | 'imagePromptB' | 'imagePromptC' | 'imagePromptD' | 'attentionDevice' | 'attentionAction' | 'attentionExpression' | 'attentionMood' | 'videoPrompt' | 'videoPromptA' | 'videoPromptB' | 'videoPromptC' | 'videoPromptD' | 'dialogue' | 'dialogueEn' | 'sfx' | 'sfxEn' | 'bgm' | 'bgmEn' | 'story' | 'soraVideoPrompt' | 'veoVideoPrompt' | 'pixAiPrompt' | 'narration' | 'narrationEn' | 'trailerScriptKo' | 'trailerScriptEn' | 'backgroundId' | 'backgroundPrompt' | 'backgroundIdA' | 'backgroundIdB' | 'backgroundIdC' | 'backgroundIdD';
 
 // Types for Story Splitter
 interface Cliffhanger {
@@ -106,6 +115,14 @@ interface StorySplitterState {
   isLoading: boolean;
   error: string | null;
   result: SplitResult | null;
+}
+
+// Types for Story Adaptation (Stage 4a)
+interface StoryAdaptationState {
+  isGenerating: boolean;
+  error: string | null;
+  result: StoryAdaptationDocument | null;
+  activePartIndex: number;
 }
 
 // Types for Storyboard Generator
@@ -199,6 +216,8 @@ interface GenerateStoryboardParams {
   isTrailerMode?: boolean;
   // ID Converter location data
   detectedLocations?: Array<{ id: string; name: string; description: string }>;
+  // Story Adaptation (Stage 4a) output
+  adaptedScenes?: AdaptedScene[];
 }
 
 // Types for shared state
@@ -243,12 +262,20 @@ interface MithrilContextProps {
   startStorySplit: (text: string, guidelines: string, numParts: number) => Promise<void>;
   clearStorySplit: () => void;
 
+  // Story Adaptation (Stage 4a)
+  storyAdaptation: StoryAdaptationState;
+  saveStoryAdaptationResult: (data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>) => Promise<void>;
+  clearStoryAdaptation: () => Promise<void>;
+  setStoryAdaptationGenerating: (isGenerating: boolean, error?: string | null) => void;
+  setStoryAdaptationActivePartIndex: (partIndex: number) => void;
+
   // Storyboard Generator (Stage 5)
   storyboardGenerator: StoryboardGeneratorState;
   startStoryboardGeneration: (params: GenerateStoryboardParams, partIndex?: number) => Promise<void>;
   splitStartEndFrames: () => Promise<void>;
   importStoryboard: (scenes: Scene[], voicePrompts: VoicePrompt[], characterIdSummary?: CharacterIdSummary[], genre?: string, partIndex?: number) => Promise<void>;
   clearStoryboardGeneration: (partIndex?: number) => Promise<void>;
+  cancelStoryboardGeneration: () => Promise<void>;
   updateClipPrompt: (sceneIndex: number, clipIndex: number, field: EditableClipField, value: string) => void;
   updateClipImageRef: (sceneIndex: number, clipIndex: number, imageRef: string) => void;
   getOriginalClipPrompt: (sceneIndex: number, clipIndex: number, field: EditableClipField) => string | null;
@@ -400,6 +427,14 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [storySplitterJobId, setStorySplitterJobId] = useState<string | null>(null);
   const storySplitterJobIdRef = useRef<string | null>(null);
   const storySplitterPendingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Story Adaptation state (Stage 4a)
+  const [storyAdaptation, setStoryAdaptation] = useState<StoryAdaptationState>({
+    isGenerating: false,
+    error: null,
+    result: null,
+    activePartIndex: 0,
+  });
 
   // Storyboard Generator state (Stage 5)
   const [storyboardGenerator, setStoryboardGenerator] = useState<StoryboardGeneratorState>({
@@ -594,6 +629,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         }
       }
 
+      // Load story adaptation data (Stage 4a)
+      const adaptationData = await getStoryAdaptation(currentProjectId);
+      if (adaptationData) {
+        setStoryAdaptation(prev => ({ ...prev, result: adaptationData }));
+      }
+
       // Load character sheet data
       const charSettings = await getCharacterSheetSettings(currentProjectId);
       const characters = await getCharacters(currentProjectId);
@@ -678,6 +719,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           imagePrompt: clip.imagePrompt,
           imagePromptEnd: clip.imagePromptEnd,
           videoPrompt: clip.videoPrompt,
+          videoPromptA: clip.videoPromptA || "",
+          videoPromptB: clip.videoPromptB || "",
+          videoPromptC: clip.videoPromptC || "",
+          videoPromptD: clip.videoPromptD || "",
           soraVideoPrompt: clip.soraVideoPrompt,
           veoVideoPrompt: clip.veoVideoPrompt || "",
           pixAiPrompt: clip.pixAiPrompt || "",
@@ -701,6 +746,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           imageRef: clip.imageRef || "",
           trailerScriptKo: clip.trailerScriptKo || "",
           trailerScriptEn: clip.trailerScriptEn || "",
+          directionAnalysis: clip.directionAnalysis || undefined,
         }));
       };
 
@@ -765,6 +811,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                   imagePrompt: clip.imagePrompt,
                   imagePromptEnd: clip.imagePromptEnd,
                   videoPrompt: clip.videoPrompt,
+                  videoPromptA: clip.videoPromptA || "",
+                  videoPromptB: clip.videoPromptB || "",
+                  videoPromptC: clip.videoPromptC || "",
+                  videoPromptD: clip.videoPromptD || "",
                   soraVideoPrompt: clip.soraVideoPrompt,
                   veoVideoPrompt: clip.veoVideoPrompt || "",
                   pixAiPrompt: clip.pixAiPrompt || "",
@@ -788,6 +838,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                   imageRef: clip.imageRef, // S3 URL for storyboard image
                   trailerScriptKo: clip.trailerScriptKo || "",
                   trailerScriptEn: clip.trailerScriptEn || "",
+                  directionAnalysis: clip.directionAnalysis || undefined,
                 })),
               };
             })
@@ -839,7 +890,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
               setStoryboardJobId(null);
 
               // Normalize scenes to ensure optional fields have default values
-              const normalizedScenes: Scene[] = jobStatus.scenes.map((scene: { sceneTitle: string; clips: Array<{ story: string; attentionDevice?: string; attentionAction?: string; attentionExpression?: string; attentionMood?: string; imagePromptA?: string; imagePromptB?: string; imagePromptC?: string; imagePromptD?: string; imagePrompt: string; imagePromptEnd?: string; videoPrompt: string; soraVideoPrompt: string; veoVideoPrompt?: string; pixAiPrompt?: string; backgroundPrompt: string; backgroundId: string; backgroundIdA?: string; backgroundIdB?: string; backgroundIdC?: string; backgroundIdD?: string; dialogue: string; dialogueEn: string; narration?: string; narrationEn?: string; sfx: string; sfxEn: string; bgm: string; bgmEn: string; length: string; accumulatedTime: string; trailerScriptKo?: string; trailerScriptEn?: string; }> }) => ({
+              const normalizedScenes: Scene[] = jobStatus.scenes.map((scene: { sceneTitle: string; clips: Array<{ story: string; attentionDevice?: string; attentionAction?: string; attentionExpression?: string; attentionMood?: string; imagePromptA?: string; imagePromptB?: string; imagePromptC?: string; imagePromptD?: string; imagePrompt: string; imagePromptEnd?: string; videoPrompt: string; videoPromptA?: string; videoPromptB?: string; videoPromptC?: string; videoPromptD?: string; soraVideoPrompt: string; veoVideoPrompt?: string; pixAiPrompt?: string; backgroundPrompt: string; backgroundId: string; backgroundIdA?: string; backgroundIdB?: string; backgroundIdC?: string; backgroundIdD?: string; dialogue: string; dialogueEn: string; narration?: string; narrationEn?: string; sfx: string; sfxEn: string; bgm: string; bgmEn: string; length: string; accumulatedTime: string; trailerScriptKo?: string; trailerScriptEn?: string; directionAnalysis?: { archetypeCategory: string; sceneArchetype: string; styleMood: string; dynamicDescription: string; staticDescription: string; audioNotes?: string; }; }> }) => ({
                 sceneTitle: scene.sceneTitle,
                 clips: scene.clips.map(clip => ({
                   story: clip.story,
@@ -854,6 +905,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                   imagePrompt: clip.imagePrompt,
                   imagePromptEnd: clip.imagePromptEnd,
                   videoPrompt: clip.videoPrompt,
+                  videoPromptA: clip.videoPromptA || "",
+                  videoPromptB: clip.videoPromptB || "",
+                  videoPromptC: clip.videoPromptC || "",
+                  videoPromptD: clip.videoPromptD || "",
                   soraVideoPrompt: clip.soraVideoPrompt,
                   veoVideoPrompt: clip.veoVideoPrompt || "",
                   pixAiPrompt: clip.pixAiPrompt || "",
@@ -875,6 +930,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                   accumulatedTime: clip.accumulatedTime,
                   trailerScriptKo: clip.trailerScriptKo || "",
                   trailerScriptEn: clip.trailerScriptEn || "",
+                  directionAnalysis: clip.directionAnalysis || undefined,
                 })),
               }));
 
@@ -1196,6 +1252,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
             imagePrompt: clip.imagePrompt,
             imagePromptEnd: clip.imagePromptEnd,
             videoPrompt: clip.videoPrompt,
+            videoPromptA: clip.videoPromptA || "",
+            videoPromptB: clip.videoPromptB || "",
+            videoPromptC: clip.videoPromptC || "",
+            videoPromptD: clip.videoPromptD || "",
             soraVideoPrompt: clip.soraVideoPrompt,
             veoVideoPrompt: clip.veoVideoPrompt || "",
             pixAiPrompt: clip.pixAiPrompt || "",
@@ -1217,6 +1277,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
             accumulatedTime: clip.accumulatedTime,
             trailerScriptKo: clip.trailerScriptKo || "",
             trailerScriptEn: clip.trailerScriptEn || "",
+            directionAnalysis: clip.directionAnalysis || undefined,
           })),
         }));
 
@@ -1284,6 +1345,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                     imagePrompt: clip.imagePrompt || "",
                     imagePromptEnd: clip.imagePromptEnd || "",
                     videoPrompt: clip.videoPrompt || "",
+                    videoPromptA: clip.videoPromptA || "",
+                    videoPromptB: clip.videoPromptB || "",
+                    videoPromptC: clip.videoPromptC || "",
+                    videoPromptD: clip.videoPromptD || "",
                     soraVideoPrompt: clip.soraVideoPrompt || "",
                     veoVideoPrompt: clip.veoVideoPrompt || "",
                     pixAiPrompt: clip.pixAiPrompt || "",
@@ -1331,6 +1396,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                     imagePrompt: clip.imagePrompt || "",
                     imagePromptEnd: clip.imagePromptEnd || "",
                     videoPrompt: clip.videoPrompt || "",
+                    videoPromptA: clip.videoPromptA || "",
+                    videoPromptB: clip.videoPromptB || "",
+                    videoPromptC: clip.videoPromptC || "",
+                    videoPromptD: clip.videoPromptD || "",
                     soraVideoPrompt: clip.soraVideoPrompt || "",
                     veoVideoPrompt: clip.veoVideoPrompt || "",
                     pixAiPrompt: clip.pixAiPrompt || "",
@@ -1566,6 +1635,47 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     clearStageResult(2);
   }, [currentProjectId, clearStageResult]);
 
+  // Story Adaptation methods (Stage 4a)
+  const saveStoryAdaptationResult = useCallback(async (
+    data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>
+  ) => {
+    if (!currentProjectId) return;
+    try {
+      await saveStoryAdaptation(currentProjectId, data);
+      setStoryAdaptation(prev => ({
+        ...prev,
+        result: { ...data, projectId: currentProjectId } as StoryAdaptationDocument,
+        isGenerating: false,
+        error: null,
+      }));
+    } catch (error) {
+      console.error("Error saving story adaptation:", error);
+    }
+  }, [currentProjectId]);
+
+  const clearStoryAdaptation = useCallback(async () => {
+    setStoryAdaptation({ isGenerating: false, error: null, result: null, activePartIndex: 0 });
+    if (currentProjectId) {
+      try {
+        await deleteStoryAdaptation(currentProjectId);
+      } catch (error) {
+        console.error("Error deleting story adaptation from Firestore:", error);
+      }
+    }
+  }, [currentProjectId]);
+
+  const setStoryAdaptationGenerating = useCallback((isGenerating: boolean, error?: string | null) => {
+    setStoryAdaptation(prev => ({
+      ...prev,
+      isGenerating,
+      error: error !== undefined ? error ?? null : prev.error,
+    }));
+  }, []);
+
+  const setStoryAdaptationActivePartIndex = useCallback((partIndex: number) => {
+    setStoryAdaptation(prev => ({ ...prev, activePartIndex: partIndex }));
+  }, []);
+
   // Storyboard Generator methods
   const startStoryboardGeneration = useCallback(async (params: GenerateStoryboardParams, partIndex: number = 0) => {
 
@@ -1627,6 +1737,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           selectedTrailerScript: params.selectedTrailerScript || "",
           isTrailerMode: params.isTrailerMode ?? false,
           detectedLocations: params.detectedLocations ?? null,
+          adaptedScenes: params.adaptedScenes ?? null,
           // API key
           apiKey: customApiKey,
         }),
@@ -1656,6 +1767,50 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       }));
     }
   }, [currentProjectId, customApiKey]);
+
+  const cancelStoryboardGeneration = useCallback(async () => {
+    const activeJobId = storyboardJobIdRef.current || storyboardJobId;
+
+    if (!activeJobId) {
+      setStoryboardGenerator(prev => ({
+        ...prev,
+        isGenerating: false,
+      }));
+      return;
+    }
+
+    try {
+      const response = await fetch("/api/storyboard/orchestrator/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jobId: activeJobId }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Failed to cancel storyboard generation.");
+
+      if (currentProjectId) {
+        await updateStoryboardJobId(currentProjectId, null);
+      }
+
+      setStoryboardGenerator(prev => ({
+        ...prev,
+        isGenerating: false,
+        error: null,
+      }));
+    } catch (err: unknown) {
+      const errorMessage = err instanceof Error ? err.message : "An unknown error occurred.";
+      setStoryboardGenerator(prev => ({
+        ...prev,
+        isGenerating: false,
+        error: errorMessage,
+      }));
+      throw err instanceof Error ? err : new Error(errorMessage);
+    } finally {
+      storyboardJobIdRef.current = null;
+      setStoryboardJobId(null);
+    }
+  }, [currentProjectId, storyboardJobId]);
 
   // Split image prompts into Start/End frames for Vidu video AI
   const splitStartEndFrames = useCallback(async () => {
@@ -1756,6 +1911,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
               imagePrompt: clip.imagePrompt || "",
               imagePromptEnd: clip.imagePromptEnd || "",
               videoPrompt: clip.videoPrompt || "",
+              videoPromptA: clip.videoPromptA || "",
+              videoPromptB: clip.videoPromptB || "",
+              videoPromptC: clip.videoPromptC || "",
+              videoPromptD: clip.videoPromptD || "",
               soraVideoPrompt: clip.soraVideoPrompt || "",
               veoVideoPrompt: clip.veoVideoPrompt || "",
               pixAiPrompt: clip.pixAiPrompt || "",
@@ -2519,12 +2678,19 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         storySplitter,
         startStorySplit,
         clearStorySplit,
+        // Story Adaptation (Stage 4a)
+        storyAdaptation,
+        saveStoryAdaptationResult,
+        clearStoryAdaptation,
+        setStoryAdaptationGenerating,
+        setStoryAdaptationActivePartIndex,
         // Storyboard Generator
         storyboardGenerator,
         startStoryboardGeneration,
         splitStartEndFrames,
         importStoryboard,
         clearStoryboardGeneration,
+        cancelStoryboardGeneration,
         updateClipPrompt,
         updateClipImageRef,
         getOriginalClipPrompt,

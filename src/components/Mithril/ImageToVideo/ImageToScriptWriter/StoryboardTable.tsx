@@ -29,7 +29,6 @@ export const StoryboardTable: React.FC<StoryboardTableProps> = ({ data, voicePro
     ...(hasEndPrompt ? ["Image Prompt (End)"] : []),
     "Video Prompt",
     "Video API",
-    "Pix AI",
     "Dialogue (Ko)", "Dialogue (En)",
     "SFX (Ko)", "SFX (En)",
     "BGM (Ko)", "BGM (En)"
@@ -267,7 +266,6 @@ export const StoryboardTable: React.FC<StoryboardTableProps> = ({ data, voicePro
                         <span className="text-[11px] text-gray-300">{clip.videoApi || 'Grok'}</span>
                       )}
                     </td>
-                    <td className="px-3 py-3 text-[11px] text-cyan-200/80 min-w-[180px] border-r border-gray-800">{clip.pixAiPrompt || "-"}</td>
                     <td className="px-3 py-3 text-[12px] text-gray-200 min-w-[120px] border-r border-gray-800">{clip.dialogue}</td>
                     <td className="px-3 py-3 text-[11px] text-gray-400 min-w-[120px] border-r border-gray-800 italic">{clip.dialogueEn}</td>
                     <td className="px-3 py-3 text-[11px] text-orange-200/60 min-w-[100px] border-r border-gray-800">{clip.sfx}</td>

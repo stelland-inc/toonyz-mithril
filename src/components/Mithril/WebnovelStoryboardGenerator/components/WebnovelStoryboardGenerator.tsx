@@ -236,12 +236,14 @@ export default function WebnovelStoryboardGenerator() {
     getStageResult,
     storyboardGenerator,
     startStoryboardGeneration,
+    cancelStoryboardGeneration,
     splitStartEndFrames,
     importStoryboard,
     clearStoryboardGeneration,
     setActiveStoryboardPartIndex,
     getGeneratedPartIndices,
     isStageSkipped,
+    storyAdaptation,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre, activePartIndex } = storyboardGenerator;
   const { toast } = useToast();
@@ -385,6 +387,7 @@ export default function WebnovelStoryboardGenerator() {
       imagePromptQA,
       selectedTrailerScript: "",
       isTrailerMode: false,
+      adaptedScenes: storyAdaptation.result?.adaptedScenes ?? undefined,
     }, selectedSourcePartIndex);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
@@ -410,6 +413,7 @@ export default function WebnovelStoryboardGenerator() {
     imageInstruction,
     clipCount,
     imagePromptQA,
+    storyAdaptation,
     startStoryboardGeneration,
     storyboardGenerator,
     toast,
@@ -440,10 +444,13 @@ export default function WebnovelStoryboardGenerator() {
       "Image Prompt B",
       "Image Prompt C",
       "Image Prompt D",
+      "Video Prompt A",
+      "Video Prompt B",
+      "Video Prompt C",
+      "Video Prompt D",
       "Video Prompt",
       "Sora Video Prompt",
       "Veo Video Prompt",
-      "PixAI Prompt",
       "Dialogue (Ko)",
       "Dialogue (En)",
       "Narration (Ko)",
@@ -478,10 +485,13 @@ export default function WebnovelStoryboardGenerator() {
           q(clip.imagePromptB || ""),
           q(clip.imagePromptC || ""),
           q(clip.imagePromptD || ""),
+          q(clip.videoPromptA || ""),
+          q(clip.videoPromptB || ""),
+          q(clip.videoPromptC || ""),
+          q(clip.videoPromptD || ""),
           q(clip.videoPrompt),
           q(clip.soraVideoPrompt),
           q(clip.veoVideoPrompt),
-          q(clip.pixAiPrompt || ""),
           q(clip.dialogue),
           q(clip.dialogueEn),
           q(clip.narration || ""),
@@ -541,10 +551,13 @@ export default function WebnovelStoryboardGenerator() {
       "Image Prompt B",
       "Image Prompt C",
       "Image Prompt D",
+      "Video Prompt A",
+      "Video Prompt B",
+      "Video Prompt C",
+      "Video Prompt D",
       "Video Prompt",
       "Sora Video Prompt",
       "Veo Video Prompt",
-      "PixAI Prompt",
       "Dialogue (Ko)",
       "Dialogue (En)",
       "Narration (Ko)",
@@ -576,10 +589,13 @@ export default function WebnovelStoryboardGenerator() {
         clip.imagePromptB || "",
         clip.imagePromptC || "",
         clip.imagePromptD || "",
+        clip.videoPromptA || "",
+        clip.videoPromptB || "",
+        clip.videoPromptC || "",
+        clip.videoPromptD || "",
         clip.videoPrompt,
         clip.soraVideoPrompt,
         clip.veoVideoPrompt,
-        clip.pixAiPrompt || "",
         clip.dialogue,
         clip.dialogueEn,
         clip.narration || "",
@@ -1347,6 +1363,28 @@ export default function WebnovelStoryboardGenerator() {
           <Sparkles className="w-5 h-5" />
           {isGenerating ? phrase(dictionary, "storyboard_generating", language) : phrase(dictionary, "storyboard_generate", language)}
         </button>
+        <button
+          onClick={async () => {
+            try {
+              await cancelStoryboardGeneration();
+              toast({
+                variant: "success",
+                title: "Storyboard generation cancelled",
+              });
+            } catch (err: unknown) {
+              toast({
+                variant: "destructive",
+                title: "Failed to cancel storyboard generation",
+                description: err instanceof Error ? err.message : "An unknown error occurred.",
+              });
+            }
+          }}
+          disabled={!isGenerating}
+          className="flex items-center gap-2 px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Ban className="w-5 h-5" />
+          Cancel Generation
+        </button>
 
         <input
           type="file"
@@ -1499,6 +1537,7 @@ export default function WebnovelStoryboardGenerator() {
             genre={genre}
             showTrailerColumns={false}
           />
+
         </div>
       )}
     </div>

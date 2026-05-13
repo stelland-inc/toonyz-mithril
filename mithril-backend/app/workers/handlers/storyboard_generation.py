@@ -26,6 +26,12 @@ MODEL_NAME = "gemini-2.5-pro"
 IMAGE_PROMPT_SUFFIX = "No vfx or visual effects, no dust particles"
 PIXAI_PROMPT_SUFFIX = "Maintain the original eyes and hair color. Do not change cultural nuance, don't render random Japanese elements that didn't exist"
 VIDEO_PROMPT_SUFFIX = "Don't generate random Japanese element"
+SEEDANCE_VIDEO_PROMPT_SUFFIX = (
+    "Camera fixed, locked-off. Soft natural window light. "
+    "Style high-quality anime film tone. "
+    "Avoid jitter, avoid temporal flicker, avoid bent limbs, avoid identity drift, "
+    "don't generate random Japanese elements."
+)
 
 BATCH_SIZE = 50  # Max panels per Gemini call; above this, batch automatically
 
@@ -56,7 +62,10 @@ STORYBOARD_RESPONSE_SCHEMA = {
                                 "videoPrompt": {"type": "STRING"},
                                 "soraVideoPrompt": {"type": "STRING"},
                                 "veoVideoPrompt": {"type": "STRING"},
-                                "pixAiPrompt": {"type": "STRING"},
+                                "videoPromptA": {"type": "STRING"},
+                                "videoPromptB": {"type": "STRING"},
+                                "videoPromptC": {"type": "STRING"},
+                                "videoPromptD": {"type": "STRING"},
                                 "dialogue": {"type": "STRING"},
                                 "dialogueEn": {"type": "STRING"},
                                 "narration": {"type": "STRING"},
@@ -79,7 +88,8 @@ STORYBOARD_RESPONSE_SCHEMA = {
                             "required": [
                                 "story", "attentionDevice", "attentionAction", "attentionExpression", "attentionMood",
                                 "imagePromptA", "imagePromptB", "imagePromptC", "imagePromptD",
-                                "imagePrompt", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt", "pixAiPrompt",
+                                "imagePrompt", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
+                                "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD",
                                 "dialogue", "dialogueEn", "narration", "narrationEn",
                                 "sfx", "sfxEn", "bgm", "bgmEn",
                                 "length", "accumulatedTime", "backgroundPrompt", "backgroundId",
@@ -158,6 +168,57 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
     return settings.gemini_api_key
 
 
+def _build_cinematic_palette_block(job: JobDocument) -> str:
+    """Build a cinematic style palette from adapted_scenes for trailer prompts."""
+    adapted_scenes = getattr(job, "adapted_scenes", None)
+    if not adapted_scenes:
+        return ""
+
+    entries = []
+    for scene in adapted_scenes:
+        mood = scene.get("directionStyleMood", "").strip()
+        approach = scene.get("cinematicApproach", "").strip()
+        if mood or approach:
+            entries.append(f"- {mood} | {approach}" if (mood and approach) else f"- {mood or approach}")
+
+    if not entries:
+        return ""
+
+    lines = ["**[이 작품의 연출 스타일 팔레트 — image/video prompt 작성 시 이 스타일을 참고하세요]**"]
+    lines.extend(entries)
+    return "\n    ".join(lines) + "\n\n    "
+
+
+def _build_adapted_scenes_block(job: JobDocument) -> str:
+    """If the job has adapted_scenes, inject them as structured guidance into the storyboard prompt."""
+    adapted_scenes = getattr(job, "adapted_scenes", None)
+    if not adapted_scenes:
+        return ""
+
+    lines = ["**[스토리 각색 결과 + 연출 계획 — 이 구조와 연출 방식을 따라 클립을 생성하세요]**"]
+    for i, scene in enumerate(adapted_scenes, 1):
+        lines.append(
+            f"씬 {i}: {scene.get('sceneTitle', '')} "
+            f"[{scene.get('hookType', '')}] "
+            f"(예상 {scene.get('estimatedClipCount', 0)}클립) — "
+            f"{scene.get('narrativeBeat', '')}"
+        )
+        if scene.get("keyDialogue"):
+            lines.append(f"  핵심 대사: {scene['keyDialogue']}")
+        if scene.get("directionArchetype"):
+            lines.append(f"  연출 아키타입: {scene['directionArchetype']}")
+        if scene.get("directionStyleMood"):
+            lines.append(f"  스타일/무드: {scene['directionStyleMood']}")
+        if scene.get("cinematicApproach"):
+            lines.append(f"  연출 방식: {scene['cinematicApproach']}")
+            lines.append(
+                f"  → soraVideoPrompt/veoVideoPrompt 템플릿: "
+                f"\"Style & Mood: {scene.get('directionStyleMood', '')} | {scene['cinematicApproach']}\""
+            )
+    lines.append("")
+    return "\n    ".join(lines) + "\n\n    "
+
+
 def _append_suffix(prompt: str) -> str:
     """Append the image prompt suffix if not already present."""
     if not prompt:
@@ -173,6 +234,46 @@ def _append_suffix(prompt: str) -> str:
     # Connect naturally based on punctuation
     connector = " " if (trimmed.endswith('.') or trimmed.endswith(',')) else ", "
     return f"{trimmed}{connector}{IMAGE_PROMPT_SUFFIX}"
+
+
+def _ensure_seedance_video_prompt(prompt: str) -> str:
+    """Make the generic/default videoPrompt usable as a Seedance baseline."""
+    cleaned = (prompt or "").strip()
+    if not cleaned:
+        cleaned = "A character holds still in the scene."
+
+    additions: list[str] = []
+    lower = cleaned.lower()
+
+    if not re.search(r"\b(camera|static shot|fixed|locked-off|tracking shot|push-in|pull-out|pan|tilt|zoom|dolly|handheld)\b", lower):
+        additions.append("Camera fixed, locked-off.")
+
+    if not re.search(r"\b(light|lighting|lit|golden hour|rim light|window light|neon|backlit|overcast|shadow|glow)\b", lower):
+        additions.append("Soft natural window light.")
+
+    if not re.search(r"\b(style|anime|film tone|35mm|naturalistic|storybook|imax|documentary)\b", lower):
+        additions.append("Style high-quality anime film tone.")
+
+    constraints: list[str] = []
+    if "avoid jitter" not in lower:
+        constraints.append("avoid jitter")
+    if "avoid temporal flicker" not in lower:
+        constraints.append("avoid temporal flicker")
+    if "avoid bent limbs" not in lower:
+        constraints.append("avoid bent limbs")
+    if "avoid identity drift" not in lower:
+        constraints.append("avoid identity drift")
+    if "random japanese" not in lower:
+        constraints.append("random Japanese elements")
+
+    if constraints:
+        additions.append("Avoid " + ", ".join(c.replace("avoid ", "") for c in constraints) + ".")
+
+    if additions:
+        connector = " " if cleaned.endswith((".", "!", "?")) else ". "
+        cleaned = f"{cleaned}{connector}{' '.join(additions)}"
+
+    return cleaned.strip()
 
 
 def _repair_json(text: str) -> str:
@@ -831,6 +932,7 @@ async def _generate_storyboard_with_gemini(
 
 
     5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
+    **Seedance/default baseline rule**: videoPrompt is the default editable prompt for Seedance 2.0. It MUST follow the 6-step Seedance structure in natural English: specific subject/role, one concrete action, environment with one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints. Keep it 40-80 words. Do not output a short fragment. Do not use "cinematic" alone, "epic", "amazing", or "lots of movement". Include avoid jitter, avoid temporal flicker; include avoid bent limbs for character clips and avoid identity drift for recurring characters. If the scene has no better camera direction, use "Camera fixed, locked-off."
     스토리나 대사에서 캐릭터가 떨고있거나(shivering), 기침하거나(coughing), 눈물을 흘리거나(tears flowing) 등 신체적/감정적 상태가 암시되는 경우, 해당 키워드를 반드시 videoPrompt에 명시하십시오.
 
     6. **dialogue**: 한국어 대사. 규칙: {sound_condition}
@@ -857,7 +959,16 @@ async def _generate_storyboard_with_gemini(
       - **배경만 있는 클립 (캐릭터 없음)**: `Fixed lo-fi static background wallpaper, slow dolly-in`
       - **캐릭터 + 나레이션이 있는 클립 (대사 없음)**: `Static storybook lofi wallpaper, narration says "[narrationEn 내용]"`
 
-    20. **pixAiPrompt**: PixAI 애니메이션 스타일 이미지 생성 AI용 영어 프롬프트. imagePrompt의 핵심 시각 요소(캐릭터 ID, 동작, 카메라 앵글, 배경, 분위기)를 PixAI에 적합하게 간결하게 재작성합니다.
+    19-A. **videoPromptA/B/C/D** (Seedance 카메라 변형): videoPrompt와 **동일한 씬**을 묘사하되, 각각 지정된 카메라 지시어 하나만 사용합니다.
+      **[공통 규칙]**
+      - 조명 묘사 1개 포함 필수 (예: soft golden hour, dramatic rim light, natural window light, neon-lit, backlit, overcast)
+      - 'cinematic' 단독·'epic'·'amazing' 금지. 스타일 레퍼런스는 반드시 "high-quality anime"로 고정 사용.
+      - 대사가 있는 클립은 "(pronoun) speaks [tone]" 형식으로 말하는 동작 포함
+      - 각 프롬프트는 60단어 이내
+      - **videoPromptA** (Seedance Variant A — slow push-in): 카메라 지시어는 반드시 "camera slow push-in"만 사용. 감정 강조·클로즈업 집중에 적합.
+      - **videoPromptB** (Seedance Variant B — tracking shot): 카메라 지시어는 반드시 "camera tracking shot"만 사용. 이동·액션 장면 추적에 적합.
+      - **videoPromptC** (Seedance Variant C — fixed/locked-off): 카메라 지시어는 반드시 "camera fixed, locked-off"만 사용. 피사체 행동 자체에 집중하는 데 적합.
+      - **videoPromptD** (Seedance Variant D — slow pull-out): 카메라 지시어는 반드시 "camera slow pull-out"만 사용. 배경·공간을 서서히 공개하는 데 적합.
 
     13. **length**: "1초", "2초", "4초" 형식
 
@@ -924,7 +1035,7 @@ async def _generate_storyboard_with_gemini(
 
     {continuation_block}
 
-    원본 텍스트:
+    {_build_adapted_scenes_block(job)}원본 텍스트:
     ---
     {source_text}
     ---
@@ -1041,12 +1152,7 @@ def _postprocess_storyboard_result(result: dict) -> None:
 
             clip["imagePrompt"] = _append_suffix(clip.get("imagePrompt", ""))
 
-            vp = clip.get("videoPrompt", "").strip()
-            if vp:
-                connector = " " if (vp.endswith('.') or vp.endswith(',')) else ", "
-                clip["videoPrompt"] = f"{vp}{connector}{VIDEO_PROMPT_SUFFIX}"
-            else:
-                clip["videoPrompt"] = VIDEO_PROMPT_SUFFIX
+            clip["videoPrompt"] = _ensure_seedance_video_prompt(clip.get("videoPrompt", ""))
 
             raw = clip.get("pixAiPrompt", "").strip()
             clip["pixAiPrompt"] = f"{raw}, {PIXAI_PROMPT_SUFFIX}" if raw else PIXAI_PROMPT_SUFFIX
@@ -1113,11 +1219,14 @@ async def _generate_trailer_storyboard_with_gemini(
     image_prompt_qa = job.image_prompt_qa or ""
     source_text = job.source_text or ""
 
+    cinematic_palette_block = _build_cinematic_palette_block(job)
+    adapted_scenes_block = _build_adapted_scenes_block(job)
+
     prompt = f"""
     다음 원본 텍스트를 기반으로 **트레일러 콘티**를 제작해 주세요.
     이 콘티는 원본 스토리의 시간 순서를 따르지 않습니다. 아래 트레일러 스크립트의 극적 구조를 따릅니다.
 
-    **[CRITICAL: 떡밥 식별 및 활용 원칙]**
+    {cinematic_palette_block}{adapted_scenes_block}**[CRITICAL: 떡밥 식별 및 활용 원칙]**
     원본 텍스트를 분석하여 작품 내 '의도적으로 해소되지 않은 떡밥(미스터리, 숨겨진 정보, 불완전한 단서)'을 우선적으로 식별하십시오.
     다음 유형을 반드시 탐지하고 활용하십시오:
     - 정체가 다른 인물 / 동일 인물처럼 보이나 결정적 차이가 있는 존재 (예: 도플갱어 구조)
@@ -1213,6 +1322,7 @@ async def _generate_trailer_storyboard_with_gemini(
     - 기본 자세는 standing. 앉거나 누울 경우 구체적 위치 명시.
 
     5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
+    **Seedance/default baseline rule**: videoPrompt is the default editable prompt for Seedance 2.0. It MUST follow the 6-step Seedance structure in natural English: specific subject/role, one concrete action, environment with one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints. Keep it 40-80 words. Do not output a short fragment. Do not use "cinematic" alone, "epic", "amazing", or "lots of movement". Include avoid jitter, avoid temporal flicker; include avoid bent limbs for character clips and avoid identity drift for recurring characters. If the scene has no better camera direction, use "Camera fixed, locked-off."
 
     6. **dialogue**: 한국어 대사. 반드시 원본 텍스트에서 토씨 하나 틀리지 않고 발췌. 규칙: {sound_condition}
 
@@ -1234,7 +1344,16 @@ async def _generate_trailer_storyboard_with_gemini(
       - 배경만: `Fixed lo-fi static background wallpaper, slow dolly-in`
       - 나레이션 있음 (대사 없음): `Static storybook lofi wallpaper, narration says "[narrationEn]"`
 
-    20. **pixAiPrompt**: PixAI 애니메이션 스타일 이미지 생성 AI용 영어 프롬프트.
+    19-A. **videoPromptA/B/C/D** (Seedance 카메라 변형): videoPrompt와 **동일한 씬**을 묘사하되, 각각 지정된 카메라 지시어 하나만 사용합니다.
+      **[공통 규칙]**
+      - 조명 묘사 1개 포함 필수 (예: soft golden hour, dramatic rim light, natural window light, neon-lit, backlit, overcast)
+      - 'cinematic' 단독·'epic'·'amazing' 금지. 스타일 레퍼런스는 반드시 "high-quality anime"로 고정 사용.
+      - 대사가 있는 클립은 "(pronoun) speaks [tone]" 형식으로 말하는 동작 포함
+      - 각 프롬프트는 60단어 이내
+      - **videoPromptA** (Seedance Variant A — slow push-in): 카메라 지시어는 반드시 "camera slow push-in"만 사용. 감정 강조·클로즈업 집중에 적합.
+      - **videoPromptB** (Seedance Variant B — tracking shot): 카메라 지시어는 반드시 "camera tracking shot"만 사용. 이동·액션 장면 추적에 적합.
+      - **videoPromptC** (Seedance Variant C — fixed/locked-off): 카메라 지시어는 반드시 "camera fixed, locked-off"만 사용. 피사체 행동 자체에 집중하는 데 적합.
+      - **videoPromptD** (Seedance Variant D — slow pull-out): 카메라 지시어는 반드시 "camera slow pull-out"만 사용. 배경·공간을 서서히 공개하는 데 적합.
 
     13. **length**: "1초", "2초", "4초" 형식
     14. **accumulatedTime**: "MM:SS" 형식 누적 시간

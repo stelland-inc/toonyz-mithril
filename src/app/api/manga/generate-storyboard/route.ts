@@ -202,7 +202,7 @@ export async function POST(request: NextRequest) {
 각 필드 가이드라인:
 - **story**: 규칙: ${storyCondition || '원본 텍스트의 내용을 충실히 반영하되, 애니메이션의 특성에 맞게 시각적 서사를 강화한다.'}. 반드시 누가 무슨 행동을 했는지, 어떠한 장면인지 구체적으로 서술하세요. (한국어 필수)
 - **imagePrompt**: 규칙: ${imageCondition || '캐릭터의 외형적 특징을 고정한다. 샷의 앵글과 구도는 Background ID의 지침을 따른다.'}. 가이드: ${imageGuide || '없음'}. (의상/색상 묘사 금지)
-- **videoPrompt**: 규칙: ${videoCondition || '카메라 앵글과 동작 위주로 간결하게 구성한다. 캐릭터 이름 대신 대명사를 사용하세요.'}. 가이드: ${videoGuide || '없음'}.
+- **videoPrompt**: 규칙: ${videoCondition || 'Seedance 2.0 image-to-video baseline. Do not re-describe everything already visible in the panel/reference image. Focus on preserving the image composition, colors, identity, and lighting while adding one concrete motion and exactly one primary camera instruction. Include one lighting detail, a specific style anchor, duration/aspect intent when relevant, and constraints such as "preserve composition, avoid jitter, avoid temporal flicker"; include "avoid bent limbs" for character panels and "avoid identity drift" for recurring characters. Avoid "cinematic" by itself, "epic", "amazing", and "lots of movement". Use pronouns or role descriptions instead of character names.'}. 가이드: ${videoGuide || '없음'}.
 - **dialogue/sfx/bgm**: 규칙: ${soundCondition || '음향은 대사, 효과음, 배경음악으로 구분한다. 망가 패널의 텍스트가 있는 경우 이를 최우선으로 반영한다.'}.
 
 ${sourceText ? `원본 텍스트:\n---\n${sourceText}\n---` : '망가 패널 이미지를 기반으로 스토리를 구성하세요.'}
@@ -227,7 +227,11 @@ ${sourceText ? `원본 텍스트:\n---\n${sourceText}\n---` : '망가 패널 이
                   properties: {
                     story: { type: Type.STRING },
                     imagePrompt: { type: Type.STRING },
-                    videoPrompt: { type: Type.STRING },
+                    videoPrompt: {
+                      type: Type.STRING,
+                      description:
+                        "Seedance/default I2V prompt. Preserve the reference image and describe only motion, one camera instruction, lighting/style, and constraints.",
+                    },
                     dialogue: { type: Type.STRING },
                     dialogueEn: { type: Type.STRING },
                     sfx: { type: Type.STRING },

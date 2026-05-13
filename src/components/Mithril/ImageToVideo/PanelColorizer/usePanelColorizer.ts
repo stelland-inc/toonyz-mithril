@@ -12,20 +12,33 @@ import { usePanelColorizerOrchestrator, PanelColorizerUpdate } from './usePanelC
 import { useMithril } from '../../MithrilContext';
 import { compressImage } from '../ImageToScriptWriter/utils/imageCompression';
 import { getMangaPages, getMangaPanels } from '../../services/firestore/imageSplitter';
+import {
+  getPanelColorizerMeta,
+  savePanelColorizerMeta,
+  getPanelColorizerPanels,
+  savePanelColorizerPanel,
+  updatePanelColorizerPanelResult,
+  updatePanelColorizerPanelStatus,
+  deletePanelColorizerPanel,
+  clearPanelColorizerData,
+} from '../../services/firestore/panelColorizer';
+import {
+  uploadI2VPanelColorizerImage,
+  uploadI2VPanelColorizerRefImage,
+  deleteI2VPanelColorizerImage,
+  deleteI2VPanelColorizerRefImage,
+} from '../../services/s3/images';
 
 interface UsePanelColorizerOptions {
   projectId: string;
 }
 
-// Helper to convert File to base64
 const fileToBase64 = (file: File): Promise<string> => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       const result = reader.result as string;
-      // Remove data URL prefix (e.g., "data:image/png;base64,")
-      const base64 = result.split(',')[1];
-      resolve(base64);
+      resolve(result.split(',')[1]);
     };
     reader.onerror = reject;
     reader.readAsDataURL(file);
@@ -34,34 +47,41 @@ const fileToBase64 = (file: File): Promise<string> => {
 
 export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
   const [state, dispatch] = useReducer(panelColorizerReducer, initialState);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
   const cancelProcessingRef = useRef(false);
   const isMountedRef = useRef(true);
+  const isLoadingRef = useRef(false);
 
-  // Generate a unique session ID for this instance
-  const [sessionId, setSessionId] = useState(() => uuidv4());
+  const [sessionId, setSessionId] = useState<string>('');
+  const sessionIdRef = useRef<string>('');
 
-  // Use the global API key from MithrilContext
   const { customApiKey } = useMithril();
 
-  // Provider selection
-  const [provider, setProvider] = useState<'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev'>('gemini');
+  const [provider, setProviderInternal] = useState<'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev' | 'flux_klein'>('flux_klein');
 
-  // Loading state for pre-populating from ImageSplitter
+  const setProvider = useCallback((p: 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev' | 'flux_klein') => {
+    setProviderInternal(p);
+    if (projectId && sessionIdRef.current) {
+      savePanelColorizerMeta(projectId, {
+        sessionId: sessionIdRef.current,
+        targetAspectRatio: stateRef.current.config.targetAspectRatio,
+        provider: p,
+        globalPrompt: stateRef.current.globalPrompt,
+        referenceImageRefs: stateRef.current.referenceImages.map((r) => r.s3Url).filter(Boolean) as string[],
+        totalPanels: stateRef.current.panels.length,
+      }).catch(console.error);
+    }
+  }, [projectId]);
+
   const [isLoadingSplitterPanels, setIsLoadingSplitterPanels] = useState(false);
+  const [isLoadingPanels, setIsLoadingPanels] = useState(false);
 
-  // Track active jobs: panelId -> jobId
   const activeJobsRef = useRef<Map<string, string>>(new Map());
 
-  // Reset state when projectId changes
-  const prevProjectIdRef = useRef(projectId);
-  useEffect(() => {
-    if (prevProjectIdRef.current !== projectId && prevProjectIdRef.current !== '') {
-      dispatch({ type: 'RESET_STATE' });
-      activeJobsRef.current.clear();
-      setSessionId(uuidv4());
-    }
-    prevProjectIdRef.current = projectId;
-  }, [projectId]);
+  // Prevents pending Firestore updates from overwriting a restored result with stale job data
+  const restoredWithResultRef = useRef<Set<string>>(new Set());
 
   // Cleanup on unmount
   useEffect(() => {
@@ -72,64 +92,198 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     };
   }, []);
 
-  // Pre-populate from ImageSplitter
+  // ── Load persisted data from Firestore on mount / projectId change ──
   useEffect(() => {
     if (!projectId) return;
+    // Reset state for new project
+    dispatch({ type: 'RESET_STATE' });
+    activeJobsRef.current.clear();
+    restoredWithResultRef.current.clear();
+    isLoadingRef.current = false;
+    setSessionId('');
+    sessionIdRef.current = '';
 
-    const loadSplitterPanels = async () => {
-      setIsLoadingSplitterPanels(true);
+    isLoadingRef.current = true;
+    let cancelled = false;
+
+    const load = async () => {
+      setIsLoadingPanels(true);
       try {
-        const pages = await getMangaPages(projectId);
-        if (!pages.length) return;
-
-        const files: File[] = [];
-        const sortedPages = [...pages].sort((a, b) => a.pageIndex - b.pageIndex);
-        for (const page of sortedPages) {
-          const panels = await getMangaPanels(projectId, page.pageIndex);
-          const sortedPanels = [...panels].sort((a, b) => a.panelIndex - b.panelIndex);
-
-          for (const panel of sortedPanels) {
-            if (!panel.imageRef) continue;
-
-            try {
-              const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.imageRef)}`;
-              const response = await fetch(proxyUrl);
-              if (!response.ok) continue;
-
-              const blob = await response.blob();
-              const mimeType = blob.type || 'image/jpeg';
-              const ext = mimeType.split('/')[1] || 'jpg';
-              const fileName = `page${page.pageIndex + 1}_panel${panel.panelIndex + 1}.${ext}`;
-              files.push(new File([blob], fileName, { type: mimeType }));
-            } catch {
-              // Skip panels that fail to load
+        const meta = await getPanelColorizerMeta(projectId);
+        if (cancelled) return;
+        let sid: string;
+        if (meta?.sessionId) {
+          sid = meta.sessionId;
+          if (meta.targetAspectRatio) {
+            dispatch({ type: 'SET_CONFIG', config: { targetAspectRatio: meta.targetAspectRatio as AspectRatio } });
+          }
+          if (meta.provider) {
+            setProvider(meta.provider as 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev' | 'flux_klein');
+          }
+          if (meta.globalPrompt) {
+            dispatch({ type: 'SET_GLOBAL_PROMPT', prompt: meta.globalPrompt });
+          }
+          // Restore reference images from S3
+          if (meta.referenceImageRefs?.length) {
+            const refs: ReferenceImage[] = [];
+            for (const s3Url of meta.referenceImageRefs) {
+              if (cancelled) break;
+              try {
+                const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(s3Url)}`;
+                const res = await fetch(proxyUrl);
+                if (!res.ok) continue;
+                const blob = await res.blob();
+                const mimeType = blob.type || 'image/jpeg';
+                const file = new File([blob], 'reference.jpg', { type: mimeType });
+                const base64 = await fileToBase64(file);
+                const id = s3Url.split('/').pop()?.replace('.webp', '') || uuidv4();
+                refs.push({
+                  id,
+                  previewUrl: URL.createObjectURL(blob),
+                  base64,
+                  mimeType,
+                  s3Url,
+                });
+              } catch {
+                // Skip refs that fail to load
+              }
+            }
+            if (refs.length > 0 && !cancelled) {
+              dispatch({ type: 'SET_REFERENCE_IMAGES', images: refs });
             }
           }
+        } else {
+          sid = uuidv4();
         }
+        if (cancelled) return;
+        sessionIdRef.current = sid;
 
-        if (files.length > 0 && isMountedRef.current) {
-          dispatch({ type: 'ADD_FILES_TO_LIBRARY', files });
+        // Load saved panels
+        const savedPanels = await getPanelColorizerPanels(projectId);
+        if (cancelled) return;
+        if (savedPanels.length > 0) {
+          const panels: PanelData[] = savedPanels
+            .filter((saved) => !!saved.originalImageRef)
+            .map((saved) => ({
+              id: saved.id,
+              previewUrl: `/api/mithril/s3/proxy?url=${encodeURIComponent(saved.originalImageRef)}`,
+              fileName: saved.fileName,
+              status: (saved.status as ProcessingStatus) || ProcessingStatus.Idle,
+              resultUrl: saved.resultImageRef,
+              error: saved.error,
+              timeOfDay: saved.timeOfDay,
+              originalImageRef: saved.originalImageRef,
+            }));
+
+          if (panels.length > 0) {
+            restoredWithResultRef.current = new Set(
+              panels.filter((p) => !!p.resultUrl).map((p) => p.id)
+            );
+            dispatch({ type: 'ADD_PANELS', panels });
+          }
+          setSessionId(sid);
+        } else {
+          // No saved panels — pre-populate from ImageSplitter
+          setIsLoadingSplitterPanels(true);
+          try {
+            const pages = await getMangaPages(projectId);
+            if (pages.length > 0 && !cancelled) {
+              const files: File[] = [];
+              const sortedPages = [...pages].sort((a, b) => a.pageIndex - b.pageIndex);
+              for (const page of sortedPages) {
+                if (cancelled) break;
+                const panels = await getMangaPanels(projectId, page.pageIndex);
+                const sortedPanels = [...panels].sort((a, b) => a.panelIndex - b.panelIndex);
+                for (const panel of sortedPanels) {
+                  if (!panel.imageRef) continue;
+                  try {
+                    const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.imageRef)}`;
+                    const res = await fetch(proxyUrl);
+                    if (!res.ok) continue;
+                    const blob = await res.blob();
+                    const mimeType = blob.type || 'image/jpeg';
+                    const ext = mimeType.split('/')[1] || 'jpg';
+                    const fileName = `page${page.pageIndex + 1}_panel${panel.panelIndex + 1}.${ext}`;
+                    const file = new File([blob], fileName, { type: mimeType });
+                    (file as File & { _s3Url?: string })._s3Url = panel.imageRef;
+                    files.push(file);
+                  } catch {
+                    // Skip panels that fail to load
+                  }
+                }
+              }
+              if (files.length > 0 && !cancelled) {
+                dispatch({ type: 'ADD_FILES_TO_LIBRARY', files });
+              }
+            }
+          } catch {
+            // Silently skip if no ImageSplitter data
+          } finally {
+            if (!cancelled) setIsLoadingSplitterPanels(false);
+          }
+          if (!cancelled) setSessionId(sid);
         }
       } catch {
-        // Silently skip if no ImageSplitter data
+        if (cancelled) return;
+        const sid = uuidv4();
+        sessionIdRef.current = sid;
+        setSessionId(sid);
       } finally {
-        if (isMountedRef.current) {
-          setIsLoadingSplitterPanels(false);
-        }
+        isLoadingRef.current = false;
+        if (!cancelled) setIsLoadingPanels(false);
       }
     };
 
-    loadSplitterPanels();
+    load();
+    return () => { cancelled = true; };
   }, [projectId]);
 
-  // Handle panel updates from Firestore
+  // ── Persist meta to Firestore ────────────────────────────────────────
+  const persistMeta = useCallback(
+    (overrides?: { globalPrompt?: string; referenceImageRefs?: string[] }) => {
+      if (!projectId || !sessionIdRef.current) return;
+      savePanelColorizerMeta(projectId, {
+        sessionId: sessionIdRef.current,
+        targetAspectRatio: stateRef.current.config.targetAspectRatio,
+        provider,
+        globalPrompt: overrides?.globalPrompt ?? stateRef.current.globalPrompt,
+        referenceImageRefs: overrides?.referenceImageRefs ??
+          stateRef.current.referenceImages.map((r) => r.s3Url).filter(Boolean) as string[],
+        totalPanels: stateRef.current.panels.length,
+      }).catch(console.error);
+    },
+    [projectId, provider]
+  );
+
+  // ── Persist a new panel to S3 + Firestore ───────────────────────────
+  const persistNewPanel = useCallback(async (panel: PanelData) => {
+    if (!projectId) return;
+    try {
+      let originalImageRef = panel.originalImageRef;
+      if (!originalImageRef) {
+        if (!panel.file) return;
+        const base64 = await compressImage(panel.file, 1500, 0.8);
+        originalImageRef = await uploadI2VPanelColorizerImage(projectId, panel.id, base64, 'image/jpeg');
+        dispatch({ type: 'UPDATE_PANEL', id: panel.id, updates: { originalImageRef } });
+      }
+      await savePanelColorizerPanel(projectId, panel.id, {
+        panelIndex: stateRef.current.panels.findIndex((p) => p.id === panel.id),
+        fileName: panel.fileName,
+        originalImageRef,
+        status: panel.status,
+      });
+      persistMeta();
+    } catch (err) {
+      console.error('Failed to persist panel:', err);
+    }
+  }, [projectId, persistMeta]);
+
+  // ── Handle panel updates from Firestore ─────────────────────────────
   const handlePanelUpdate = useCallback((update: PanelColorizerUpdate) => {
     if (!isMountedRef.current) return;
 
     const trackedJobId = activeJobsRef.current.get(update.panelId);
-    if (!trackedJobId || trackedJobId !== update.jobId) {
-      return;
-    }
+    if (!trackedJobId || trackedJobId !== update.jobId) return;
 
     let status: ProcessingStatus;
     switch (update.status) {
@@ -161,40 +315,52 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
       },
     });
 
+    // Persist result on terminal states
+    if (update.status === 'completed' && update.imageUrl && projectId) {
+      updatePanelColorizerPanelResult(projectId, update.panelId, update.imageUrl, ProcessingStatus.Success)
+        .catch((err) => console.error('Failed to persist panel result:', err));
+    } else if ((update.status === 'failed' || update.status === 'cancelled') && projectId) {
+      updatePanelColorizerPanelStatus(projectId, update.panelId, ProcessingStatus.Error, update.error)
+        .catch((err) => console.error('Failed to persist panel status:', err));
+    }
+
     if (update.status === 'completed' || update.status === 'failed' || update.status === 'cancelled') {
       activeJobsRef.current.delete(update.panelId);
     }
-  }, []);
+  }, [projectId]);
 
-  // Use the orchestrator hook
   const { submitJob, cancelJob, pendingUpdates, clearPendingUpdates } = usePanelColorizerOrchestrator({
-    sessionId,
+    sessionId: sessionId || null,
     onPanelUpdate: handlePanelUpdate,
-    enabled: true,
+    enabled: !!sessionId,
   });
 
   // Apply pending updates from initial Firestore snapshot
   useEffect(() => {
     if (pendingUpdates.length === 0) return;
-
     pendingUpdates.forEach((update) => {
       const isTerminal = update.status === 'completed' || update.status === 'failed' || update.status === 'cancelled';
       if (!isTerminal) {
         activeJobsRef.current.set(update.panelId, update.jobId);
+      }
+      if (update.status === 'completed' && restoredWithResultRef.current.has(update.panelId)) {
+        return;
       }
       handlePanelUpdate(update);
     });
     clearPendingUpdates();
   }, [pendingUpdates, handlePanelUpdate, clearPendingUpdates]);
 
-  // Add files to library
+  // ── Add files to library ─────────────────────────────────────────────
   const addFilesToLibrary = useCallback((files: File[]) => {
     dispatch({ type: 'ADD_FILES_TO_LIBRARY', files });
   }, []);
 
-  // Import all from library
+  // ── Import all from library ──────────────────────────────────────────
   const importAllFromLibrary = useCallback(() => {
-    const libraryFiles = Object.values(state.fileLibrary) as File[];
+    const existingFileNames = new Set(stateRef.current.panels.map((p) => p.fileName));
+    const libraryFiles = (Object.values(state.fileLibrary) as (File & { _s3Url?: string })[])
+      .filter((file) => !existingFileNames.has(file.name));
     if (libraryFiles.length === 0) return;
     const newPanels: PanelData[] = libraryFiles.map((file) => ({
       id: uuidv4(),
@@ -202,11 +368,13 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
       previewUrl: URL.createObjectURL(file),
       fileName: file.name,
       status: ProcessingStatus.Idle,
+      originalImageRef: file._s3Url,
     }));
     dispatch({ type: 'ADD_PANELS', panels: newPanels });
-  }, [state.fileLibrary]);
+    newPanels.forEach((p) => persistNewPanel(p));
+  }, [state.fileLibrary, persistNewPanel]);
 
-  // Add panels directly
+  // ── Add panels directly ──────────────────────────────────────────────
   const addPanels = useCallback((files: File[]) => {
     const newPanels: PanelData[] = files.map((file) => ({
       id: uuidv4(),
@@ -216,35 +384,60 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
       status: ProcessingStatus.Idle,
     }));
     dispatch({ type: 'ADD_PANELS', panels: newPanels });
-  }, []);
+    newPanels.forEach((p) => persistNewPanel(p));
+  }, [persistNewPanel]);
 
-  // Add reference images
+  // ── Add reference images ─────────────────────────────────────────────
   const addReferenceImages = useCallback(async (files: File[]) => {
     const refs: ReferenceImage[] = [];
     for (const file of files) {
       const base64 = await fileToBase64(file);
+      const id = uuidv4();
+      let s3Url: string | undefined;
+      try {
+        s3Url = await uploadI2VPanelColorizerRefImage(projectId, id, base64, file.type || 'image/png');
+      } catch (err) {
+        console.error('Failed to upload reference image to S3:', err);
+      }
       refs.push({
-        id: uuidv4(),
+        id,
         file,
         previewUrl: URL.createObjectURL(file),
         base64,
         mimeType: file.type || 'image/png',
+        s3Url,
       });
     }
     dispatch({ type: 'ADD_REFERENCE_IMAGES', images: refs });
-  }, []);
+    // Persist updated ref list to meta
+    const updatedRefs = [
+      ...stateRef.current.referenceImages.map((r) => r.s3Url).filter(Boolean) as string[],
+      ...refs.map((r) => r.s3Url).filter(Boolean) as string[],
+    ];
+    persistMeta({ referenceImageRefs: updatedRefs });
+  }, [projectId, persistMeta]);
 
-  // Remove a reference image
+  // ── Remove a reference image ─────────────────────────────────────────
   const removeReferenceImage = useCallback((id: string) => {
+    const ref = stateRef.current.referenceImages.find((r) => r.id === id);
     dispatch({ type: 'REMOVE_REFERENCE_IMAGE', id });
-  }, []);
+    if (ref?.s3Url) {
+      deleteI2VPanelColorizerRefImage(projectId, id).catch(console.error);
+    }
+    const updatedRefs = stateRef.current.referenceImages
+      .filter((r) => r.id !== id)
+      .map((r) => r.s3Url)
+      .filter(Boolean) as string[];
+    persistMeta({ referenceImageRefs: updatedRefs });
+  }, [projectId, persistMeta]);
 
-  // Set global prompt
+  // ── Set global prompt ────────────────────────────────────────────────
   const setGlobalPrompt = useCallback((prompt: string) => {
     dispatch({ type: 'SET_GLOBAL_PROMPT', prompt });
-  }, []);
+    persistMeta({ globalPrompt: prompt });
+  }, [persistMeta]);
 
-  // Remove a panel
+  // ── Remove a panel ───────────────────────────────────────────────────
   const removePanel = useCallback((id: string) => {
     const jobId = activeJobsRef.current.get(id);
     if (jobId) {
@@ -252,57 +445,64 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
       activeJobsRef.current.delete(id);
     }
     dispatch({ type: 'REMOVE_PANEL', id });
-  }, [cancelJob]);
+    if (projectId) {
+      deletePanelColorizerPanel(projectId, id).catch(console.error);
+      deleteI2VPanelColorizerImage(projectId, id).catch(console.error);
+    }
+  }, [cancelJob, projectId]);
 
-  // Update config
+  // ── Update config ────────────────────────────────────────────────────
   const updateConfig = useCallback((config: Partial<PanelColorizerConfig>) => {
     dispatch({ type: 'SET_CONFIG', config });
-  }, []);
+    persistMeta();
+  }, [persistMeta]);
 
-  // Process single panel via orchestrator
+  // ── Process single panel via orchestrator ────────────────────────────
   const processSinglePanel = useCallback(
     async (id: string) => {
-      const panel = state.panels.find((p) => p.id === id);
+      const panel = stateRef.current.panels.find((p) => p.id === id);
       if (!panel) return;
 
-      // Cancel existing job
+      restoredWithResultRef.current.delete(id);
+
       const existingJobId = activeJobsRef.current.get(id);
       if (existingJobId) {
-        try {
-          await cancelJob({ jobId: existingJobId });
-        } catch {
-          // Ignore cancel errors
-        }
+        try { await cancelJob({ jobId: existingJobId }); } catch { /* ignore */ }
         activeJobsRef.current.delete(id);
       }
 
-      dispatch({
-        type: 'UPDATE_PANEL',
-        id,
-        updates: { status: ProcessingStatus.Pending, error: undefined },
-      });
+      dispatch({ type: 'UPDATE_PANEL', id, updates: { status: ProcessingStatus.Pending, error: undefined } });
 
       try {
-        // Compress image
-        const imageBase64 = await compressImage(panel.file, 1500, 0.8);
+        // Lazily fetch blob for restored panels
+        let file = panel.file;
+        if (!file) {
+          if (!panel.originalImageRef) return;
+          const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.originalImageRef)}`;
+          const res = await fetch(proxyUrl);
+          if (!res.ok) throw new Error('Failed to fetch panel image');
+          const blob = await res.blob();
+          file = new File([blob], panel.fileName, { type: blob.type || 'image/jpeg' });
+          dispatch({ type: 'UPDATE_PANEL', id, updates: { file } });
+        }
 
-        // Prepare reference images
-        const referenceImages = state.referenceImages.map((ref) => ({
+        const imageBase64 = await compressImage(file, 1500, 0.8);
+
+        const referenceImages = stateRef.current.referenceImages.map((ref) => ({
           base64: ref.base64,
           mimeType: ref.mimeType,
         }));
 
-        // Submit job
         const response = await submitJob({
           projectId,
-          sessionId,
+          sessionId: sessionIdRef.current,
           panelId: panel.id,
           fileName: panel.fileName,
           imageBase64,
           mimeType: 'image/jpeg',
           referenceImages,
-          globalPrompt: state.globalPrompt,
-          targetAspectRatio: state.config.targetAspectRatio,
+          globalPrompt: stateRef.current.globalPrompt,
+          targetAspectRatio: stateRef.current.config.targetAspectRatio,
           apiKey: customApiKey || undefined,
           provider,
         });
@@ -312,11 +512,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         if (!isMountedRef.current) return;
 
         if (cancelProcessingRef.current) {
-          dispatch({
-            type: 'UPDATE_PANEL',
-            id,
-            updates: { status: ProcessingStatus.Idle },
-          });
+          dispatch({ type: 'UPDATE_PANEL', id, updates: { status: ProcessingStatus.Idle } });
           return;
         }
 
@@ -330,15 +526,15 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         });
       }
     },
-    [state.panels, state.config.targetAspectRatio, state.globalPrompt, state.referenceImages, projectId, sessionId, customApiKey, provider, submitJob, cancelJob]
+    [projectId, customApiKey, provider, submitJob, cancelJob]
   );
 
-  // Process all panels
+  // ── Process all panels ───────────────────────────────────────────────
   const processAllPanels = useCallback(async () => {
     cancelProcessingRef.current = false;
     dispatch({ type: 'SET_PROCESSING', isProcessing: true });
 
-    const pendingPanels = state.panels.filter(
+    const pendingPanels = stateRef.current.panels.filter(
       (p) => p.status === ProcessingStatus.Idle || p.status === ProcessingStatus.Error
     );
 
@@ -357,28 +553,22 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
       }
     };
 
-    const workers = Array(concurrency)
-      .fill(null)
-      .map(() => worker());
+    const workers = Array(concurrency).fill(null).map(() => worker());
     await Promise.all(workers);
 
     if (cancelProcessingRef.current) {
-      state.panels.forEach((p) => {
+      stateRef.current.panels.forEach((p) => {
         if (p.status === ProcessingStatus.Pending) {
-          dispatch({
-            type: 'UPDATE_PANEL',
-            id: p.id,
-            updates: { status: ProcessingStatus.Idle },
-          });
+          dispatch({ type: 'UPDATE_PANEL', id: p.id, updates: { status: ProcessingStatus.Idle } });
         }
       });
     }
 
     dispatch({ type: 'SET_PROCESSING', isProcessing: false });
     cancelProcessingRef.current = false;
-  }, [state.panels, processSinglePanel]);
+  }, [processSinglePanel]);
 
-  // Cancel processing
+  // ── Cancel processing ────────────────────────────────────────────────
   const cancelProcessing = useCallback(async () => {
     cancelProcessingRef.current = true;
 
@@ -389,27 +579,18 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     await Promise.all(cancelPromises);
     activeJobsRef.current.clear();
 
-    state.panels.forEach((p) => {
+    stateRef.current.panels.forEach((p) => {
       if (p.status === ProcessingStatus.Pending) {
-        dispatch({
-          type: 'UPDATE_PANEL',
-          id: p.id,
-          updates: { status: ProcessingStatus.Idle },
-        });
+        dispatch({ type: 'UPDATE_PANEL', id: p.id, updates: { status: ProcessingStatus.Idle } });
       }
     });
     dispatch({ type: 'SET_PROCESSING', isProcessing: false });
-  }, [state.panels, cancelJob]);
+  }, [cancelJob]);
 
-  // Retry a single panel
-  const retryPanel = useCallback(
-    (id: string) => {
-      processSinglePanel(id);
-    },
-    [processSinglePanel]
-  );
+  // ── Retry a single panel ─────────────────────────────────────────────
+  const retryPanel = useCallback((id: string) => { processSinglePanel(id); }, [processSinglePanel]);
 
-  // Helper: fetch an image URL and return compressed base64
+  // ── Helper: fetch an image URL and return compressed base64 ──────────
   const fetchImageAsBase64 = useCallback(async (url: string): Promise<string> => {
     const fetchUrl = url.startsWith('http')
       ? `/api/mithril/s3/proxy?url=${encodeURIComponent(url)}`
@@ -421,10 +602,10 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     return compressImage(file, 1500, 0.8);
   }, []);
 
-  // Remix: re-process the generated result with a custom user prompt
+  // ── Remix panel ──────────────────────────────────────────────────────
   const remixPanel = useCallback(
     async (id: string, remixPrompt: string) => {
-      const panel = state.panels.find((p) => p.id === id);
+      const panel = stateRef.current.panels.find((p) => p.id === id);
       if (!panel?.resultUrl) return;
 
       const existingJobId = activeJobsRef.current.get(id);
@@ -433,6 +614,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         activeJobsRef.current.delete(id);
       }
 
+      restoredWithResultRef.current.delete(id);
       dispatch({ type: 'UPDATE_PANEL', id, updates: { status: ProcessingStatus.Pending, error: undefined } });
 
       try {
@@ -440,14 +622,14 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
 
         const response = await submitJob({
           projectId,
-          sessionId,
+          sessionId: sessionIdRef.current,
           panelId: id,
           fileName: panel.fileName,
           imageBase64,
           mimeType: 'image/jpeg',
           referenceImages: [],
           globalPrompt: remixPrompt,
-          targetAspectRatio: state.config.targetAspectRatio,
+          targetAspectRatio: stateRef.current.config.targetAspectRatio,
           apiKey: customApiKey || undefined,
           provider,
           mode: 'remix',
@@ -466,14 +648,13 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         });
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.panels, state.config.targetAspectRatio, projectId, sessionId, customApiKey, provider, submitJob, cancelJob, fetchImageAsBase64]
+    [projectId, customApiKey, provider, submitJob, cancelJob, fetchImageAsBase64]
   );
 
-  // Time of Day: re-colorize the original panel with the generated result as color reference
-  const convertTimeOfDay = useCallback(
-    async (id: string, time: string) => {
-      const panel = state.panels.find((p) => p.id === id);
+  // ── Cleanup panel (remove text/bubbles) ─────────────────────────────
+  const cleanupPanel = useCallback(
+    async (id: string) => {
+      const panel = stateRef.current.panels.find((p) => p.id === id);
       if (!panel?.resultUrl) return;
 
       const existingJobId = activeJobsRef.current.get(id);
@@ -482,26 +663,123 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         activeJobsRef.current.delete(id);
       }
 
-      dispatch({
-        type: 'UPDATE_PANEL',
-        id,
-        updates: { status: ProcessingStatus.Pending, error: undefined, timeOfDay: time },
-      });
+      restoredWithResultRef.current.delete(id);
+      dispatch({ type: 'UPDATE_PANEL', id, updates: { status: ProcessingStatus.Pending, error: undefined } });
 
       try {
-        const originalBase64 = await compressImage(panel.file, 1500, 0.8);
+        const imageBase64 = await fetchImageAsBase64(panel.resultUrl);
+
+        const response = await submitJob({
+          projectId,
+          sessionId: sessionIdRef.current,
+          panelId: id,
+          fileName: panel.fileName,
+          imageBase64,
+          mimeType: 'image/jpeg',
+          referenceImages: [],
+          globalPrompt: '',
+          targetAspectRatio: stateRef.current.config.targetAspectRatio,
+          apiKey: customApiKey || undefined,
+          provider,
+          mode: 'cleanup',
+        });
+
+        activeJobsRef.current.set(id, response.jobId);
+      } catch (error: unknown) {
+        if (!isMountedRef.current) return;
+        dispatch({
+          type: 'UPDATE_PANEL',
+          id,
+          updates: {
+            status: ProcessingStatus.Error,
+            error: error instanceof Error ? error.message : 'Cleanup failed',
+          },
+        });
+      }
+    },
+    [projectId, customApiKey, provider, submitJob, cancelJob, fetchImageAsBase64]
+  );
+
+  // ── Cleanup all panels ───────────────────────────────────────────────
+  const cleanupAllPanels = useCallback(async () => {
+    cancelProcessingRef.current = false;
+    dispatch({ type: 'SET_PROCESSING', isProcessing: true });
+
+    const readyPanels = stateRef.current.panels.filter(
+      (p) => p.status === ProcessingStatus.Success && p.resultUrl
+    );
+
+    const concurrency = 2;
+    const queue = [...readyPanels];
+
+    const worker = async () => {
+      while (queue.length > 0) {
+        if (cancelProcessingRef.current) break;
+        const panel = queue.shift();
+        if (panel) {
+          if (cancelProcessingRef.current) break;
+          await cleanupPanel(panel.id);
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+      }
+    };
+
+    const workers = Array(concurrency).fill(null).map(() => worker());
+    await Promise.all(workers);
+
+    if (cancelProcessingRef.current) {
+      stateRef.current.panels.forEach((p) => {
+        if (p.status === ProcessingStatus.Pending) {
+          dispatch({ type: 'UPDATE_PANEL', id: p.id, updates: { status: ProcessingStatus.Success } });
+        }
+      });
+    }
+
+    dispatch({ type: 'SET_PROCESSING', isProcessing: false });
+    cancelProcessingRef.current = false;
+  }, [cleanupPanel]);
+
+  // ── Convert time of day ──────────────────────────────────────────────
+  const convertTimeOfDay = useCallback(
+    async (id: string, time: string) => {
+      const panel = stateRef.current.panels.find((p) => p.id === id);
+      if (!panel?.resultUrl) return;
+
+      const existingJobId = activeJobsRef.current.get(id);
+      if (existingJobId) {
+        try { await cancelJob({ jobId: existingJobId }); } catch { /* ignore */ }
+        activeJobsRef.current.delete(id);
+      }
+
+      restoredWithResultRef.current.delete(id);
+      dispatch({ type: 'UPDATE_PANEL', id, updates: { status: ProcessingStatus.Pending, error: undefined, timeOfDay: time } });
+
+      try {
+        // Lazily fetch original blob for restored panels
+        let file = panel.file;
+        if (!file) {
+          if (!panel.originalImageRef) return;
+          const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.originalImageRef)}`;
+          const res = await fetch(proxyUrl);
+          if (!res.ok) throw new Error('Failed to fetch panel image');
+          const blob = await res.blob();
+          file = new File([blob], panel.fileName, { type: blob.type || 'image/jpeg' });
+          dispatch({ type: 'UPDATE_PANEL', id, updates: { file } });
+        }
+
+        const originalBase64 = await compressImage(file, 1500, 0.8);
         const resultBase64 = await fetchImageAsBase64(panel.resultUrl);
 
         const response = await submitJob({
           projectId,
-          sessionId,
+          sessionId: sessionIdRef.current,
           panelId: id,
           fileName: panel.fileName,
           imageBase64: originalBase64,
           mimeType: 'image/jpeg',
           referenceImages: [{ base64: resultBase64, mimeType: 'image/jpeg' }],
           globalPrompt: `Change the time of day to ${time}. Maintain the character colors from the reference image exactly.`,
-          targetAspectRatio: state.config.targetAspectRatio,
+          targetAspectRatio: stateRef.current.config.targetAspectRatio,
           apiKey: customApiKey || undefined,
           provider,
           timeOfDay: time,
@@ -521,12 +799,68 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         });
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.panels, state.config.targetAspectRatio, projectId, sessionId, customApiKey, provider, submitJob, cancelJob, fetchImageAsBase64]
+    [projectId, customApiKey, provider, submitJob, cancelJob, fetchImageAsBase64]
   );
 
-  // Clear all panels
+  // ── Inpaint panel ────────────────────────────────────────────────────
+  const inpaintPanel = useCallback(
+    async (id: string, maskDataUrl: string, prompt: string, strength: number, width: number, height: number) => {
+      const panel = stateRef.current.panels.find((p) => p.id === id);
+      if (!panel?.resultUrl) return;
+
+      const existingJobId = activeJobsRef.current.get(id);
+      if (existingJobId) {
+        try { await cancelJob({ jobId: existingJobId }); } catch { /* ignore */ }
+        activeJobsRef.current.delete(id);
+      }
+
+      restoredWithResultRef.current.delete(id);
+      dispatch({ type: 'UPDATE_PANEL', id, updates: { status: ProcessingStatus.Pending, error: undefined } });
+
+      try {
+        const maskBase64 = maskDataUrl.split(',')[1];
+
+        const response = await submitJob({
+          projectId,
+          sessionId: sessionIdRef.current,
+          panelId: id,
+          fileName: panel.fileName,
+          imageBase64: '',
+          mimeType: 'image/jpeg',
+          referenceImages: [],
+          globalPrompt: prompt,
+          targetAspectRatio: stateRef.current.config.targetAspectRatio,
+          apiKey: customApiKey || undefined,
+          provider,
+          mode: 'inpaint',
+          inpaintMaskBase64: maskBase64,
+          inpaintPrompt: prompt,
+          inpaintStrength: strength,
+          inpaintWidth: width,
+          inpaintHeight: height,
+          inpaintSourceUrl: panel.resultUrl,
+        });
+
+        activeJobsRef.current.set(id, response.jobId);
+      } catch (error: unknown) {
+        if (!isMountedRef.current) return;
+        dispatch({
+          type: 'UPDATE_PANEL',
+          id,
+          updates: {
+            status: ProcessingStatus.Error,
+            error: error instanceof Error ? error.message : 'Inpaint failed',
+          },
+        });
+      }
+    },
+    [projectId, customApiKey, provider, submitJob, cancelJob]
+  );
+
+  // ── Clear all panels ─────────────────────────────────────────────────
   const clearPanels = useCallback(async () => {
+    const panelsToDelete = [...stateRef.current.panels];
+
     const cancelPromises: Promise<void>[] = [];
     activeJobsRef.current.forEach((jobId) => {
       cancelPromises.push(cancelJob({ jobId }).catch(console.error));
@@ -535,19 +869,27 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     activeJobsRef.current.clear();
 
     dispatch({ type: 'CLEAR_PANELS' });
-  }, [cancelJob]);
 
-  // Computed values
-  const successCount = state.panels.filter(
-    (p) => p.status === ProcessingStatus.Success
-  ).length;
+    if (projectId && panelsToDelete.length > 0) {
+      await Promise.all(
+        panelsToDelete.map((panel) =>
+          deleteI2VPanelColorizerImage(projectId, panel.id).catch((err) =>
+            console.warn(`Failed to delete colorizer image ${panel.id}:`, err)
+          )
+        )
+      );
+      clearPanelColorizerData(projectId).catch(console.error);
+    }
+  }, [cancelJob, projectId]);
 
+  const successCount = state.panels.filter((p) => p.status === ProcessingStatus.Success).length;
   const hasResults = successCount > 0;
 
   return {
     state,
     sessionId,
     isLoadingSplitterPanels,
+    isLoadingPanels,
     addFilesToLibrary,
     importAllFromLibrary,
     addPanels,
@@ -561,6 +903,9 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     cancelProcessing,
     retryPanel,
     remixPanel,
+    inpaintPanel,
+    cleanupPanel,
+    cleanupAllPanels,
     convertTimeOfDay,
     clearPanels,
     provider,

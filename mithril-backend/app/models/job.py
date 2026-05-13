@@ -26,6 +26,8 @@ class JobType(str, Enum):
     STYLE_CONVERTER = "style_converter"
     KREA_STYLE_CONVERTER = "krea_style_converter"
     MODELSLAB_STYLE_CONVERTER = "modelslab_style_converter"
+    STORY_ADAPTATION = "story_adaptation"
+    DIRECTION_ANALYSIS = "direction_analysis"
 
 
 class JobStatus(str, Enum):
@@ -203,6 +205,18 @@ class JobDocument(BaseModel):
     remix_prompt: str | None = None  # For remix: modification instructions
     asset_image_urls: list[str] = []  # S3 URLs for color reference assets
 
+    # Story Adaptation-specific fields (for type=STORY_ADAPTATION)
+    story_adaptation_text: str | None = None  # Source text for adaptation
+    story_adaptation_text_s3_key: str | None = None  # S3 key for uploaded text
+    genre_hint: str | None = None  # Genre hint for adaptation
+    target_duration: str | None = None  # Target video duration
+    story_adaptation_mode: str | None = None  # "animation" or "trailer"
+    story_adaptation_result: dict | None = None  # {adaptedScenes, genre, adaptationNotes, ...}
+
+    # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
+    direction_analysis_clips_count: int | None = None
+    direction_analysis_completed_count: int | None = None
+
     # Storyboard-specific fields (for type=STORYBOARD)
     source_text: str | None = None  # Source text for storyboard generation
     part_index: int | None = None  # Part index from story splitter
@@ -223,6 +237,7 @@ class JobDocument(BaseModel):
     selected_trailer_script: str | None = None  # JSON-stringified trailer script lines
     is_trailer_mode: bool = False  # True when submitted from WebnovelTrailerStoryboardGenerator
     detected_locations: list[dict] | None = None  # Location entities from ID Converter [{id, name, description}]
+    adapted_scenes: list[dict] | None = None  # AdaptedScene list from story adaptation job
     storyboard_result: dict | None = None  # {scenes: [...], voicePrompts: [...]}
 
     # Status tracking
@@ -502,9 +517,15 @@ class PanelColorizerJobSubmitRequest(BaseModel):
     global_prompt: str = ""  # Scene description (lighting, atmosphere)
     target_aspect_ratio: Literal["1:1", "16:9", "9:16", "4:3", "3:4"] = "16:9"
     api_key: str | None = None  # Custom API key (optional)
-    provider: Literal["gemini", "gemini_flash", "grok", "z_image_turbo", "flux2_dev"] = "gemini"  # Image generation provider
+    provider: Literal["gemini", "gemini_flash", "grok", "z_image_turbo", "flux2_dev", "flux_klein"] = "flux_klein"  # Image generation provider
     time_of_day: str | None = None  # Lighting: "Morning", "Daylight", "Evening", "Night"
-    colorizer_mode: Literal["colorize", "remix"] = "colorize"  # colorize=default, remix=no master prompt
+    colorizer_mode: Literal["colorize", "remix", "inpaint", "cleanup"] = "colorize"  # colorize=default, remix=no master prompt, inpaint=region edit, cleanup=remove text/bubbles
+    inpaint_mask_base64: str | None = None  # Base64 PNG mask (white=edit, black=keep) for inpaint mode
+    inpaint_prompt: str | None = None  # Prompt for inpaint region
+    inpaint_source_url: str | None = None  # URL of colorized image to inpaint
+    inpaint_strength: float | None = None  # Inpaint strength (0.0–1.0)
+    inpaint_width: int | None = None  # Source image width in pixels
+    inpaint_height: int | None = None  # Source image height in pixels
 
 
 class PanelColorizerJobStatusResponse(BaseModel):
@@ -831,6 +852,7 @@ class StoryboardJobSubmitRequest(BaseModel):
     selected_trailer_script: str = ""  # JSON-stringified trailer script lines
     is_trailer_mode: bool = False  # True when submitted from WebnovelTrailerStoryboardGenerator
     detected_locations: list[dict] | None = None  # Location entities from ID Converter [{id, name, description}]
+    adapted_scenes: list[dict] | None = None  # AdaptedScene list from Stage 4a; fallback to raw source_text if absent
     # API key
     api_key: str | None = None
 
@@ -853,6 +875,11 @@ class StoryboardClip(BaseModel):
     videoApi: str = "Grok"
     soraVideoPrompt: str
     veoVideoPrompt: str = ""
+    videoPromptA: str = ""
+    videoPromptB: str = ""
+    videoPromptC: str = ""
+    videoPromptD: str = ""
+    pixAiPrompt: str = ""
     backgroundPrompt: str
     backgroundId: str
     dialogue: str
@@ -983,6 +1010,100 @@ class StoryboardEditorJobStatusResponse(BaseModel):
     progress: float = 0.0
     image_url: str | None = None
     s3_file_name: str | None = None
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+# ============================================================================
+# Story Adaptation Job Models
+# ============================================================================
+
+
+class StoryAdaptationJobSubmitRequest(BaseModel):
+    """Request model for submitting a story adaptation job."""
+
+    project_id: str
+    text: str  # Source story text
+    part_index: int | None = None  # Which part of the story splitter
+    genre_hint: str = ""
+    target_duration: str = "5분"
+    custom_instruction: str = ""
+    adaptation_mode: str = "animation"  # "animation" or "trailer"
+    location_entities: list[dict] = []  # [{id, name, description}] from ID Converter
+    api_key: str | None = None
+
+
+class AdaptedScene(BaseModel):
+    """A single scene from story adaptation."""
+
+    scene_title: str
+    narrative_beat: str
+    hook_type: str
+    estimated_clip_count: int
+    key_dialogue: str | None = None
+    characters_featured: list[str] = []
+    direction_archetype: str | None = None
+    direction_style_mood: str | None = None
+    cinematic_approach: str | None = None
+
+
+class StoryAdaptationResult(BaseModel):
+    """Result of story adaptation."""
+
+    adapted_scenes: list[AdaptedScene]
+    genre: str
+    adaptation_notes: str
+    estimated_total_duration: str
+    character_summary: list[str]
+
+
+class StoryAdaptationJobStatusResponse(BaseModel):
+    """Response model for story adaptation job status queries."""
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    result: StoryAdaptationResult | None = None
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+# ============================================================================
+# Direction Analysis Job Models
+# ============================================================================
+
+
+class DirectionAnalysisJobSubmitRequest(BaseModel):
+    """Request model for submitting a direction analysis job."""
+
+    project_id: str
+    part_index: int | None = None  # Which storyboard part to analyze
+    api_key: str | None = None
+
+
+class DirectionAnalysis(BaseModel):
+    """Direction analysis for a single clip."""
+
+    archetype_category: str  # 'action' | 'general' | 'dialogue'
+    scene_archetype: str     # One of 9 archetypes
+    style_mood: str
+    dynamic_description: str
+    static_description: str
+    audio_notes: str | None = None
+
+
+class DirectionAnalysisJobStatusResponse(BaseModel):
+    """Response model for direction analysis job status queries."""
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    clips_count: int | None = None
+    completed_count: int | None = None
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime

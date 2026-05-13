@@ -6,6 +6,15 @@ const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
 export const maxDuration = 30;
 
+interface AdaptedScene {
+  sceneTitle: string;
+  narrativeBeat: string;
+  hookType: string;
+  estimatedClipCount: number;
+  keyDialogue?: string;
+  charactersFeatured: string[];
+}
+
 interface StoryboardSubmitRequest {
   projectId: string;
   sourceText: string;
@@ -34,6 +43,8 @@ interface StoryboardSubmitRequest {
   isTrailerMode?: boolean;
   // ID Converter location data
   detectedLocations?: Array<{ id: string; name: string; description: string }>;
+  // Story adaptation data (Stage 4a output)
+  adaptedScenes?: AdaptedScene[];
 }
 
 export async function POST(request: NextRequest) {
@@ -85,6 +96,7 @@ export async function POST(request: NextRequest) {
       selected_trailer_script: body.selectedTrailerScript || "",
       is_trailer_mode: body.isTrailerMode ?? false,
       detected_locations: body.detectedLocations ?? null,
+      adapted_scenes: body.adaptedScenes ?? null,
     };
 
 

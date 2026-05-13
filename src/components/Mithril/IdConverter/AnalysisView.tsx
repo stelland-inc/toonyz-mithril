@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { Trash2, Plus, Save, Search, Loader2 } from "lucide-react";
+import { Trash2, Plus, Save, Search, Loader2, ChevronDown, ChevronRight } from "lucide-react";
 import type {
   IdConverterEntity,
+  IdConverterEntityRole,
   IdConverterVariant,
 } from "../services/firestore/types";
 
@@ -21,6 +22,124 @@ const ENTITY_TYPE_STYLES = {
   LOCATION: "bg-blue-500/20 text-blue-300 border-blue-500/30",
 };
 
+const ENTITY_ROLE_STYLES: Record<IdConverterEntityRole, string> = {
+  main: "bg-[#DB2777]/20 text-[#DB2777] border-[#DB2777]/30",
+  supporting: "bg-green-500/20 text-green-300 border-green-500/30",
+  extra: "bg-gray-500/20 text-gray-400 border-gray-500/30",
+};
+
+const ENTITY_ROLE_LABELS: Record<IdConverterEntityRole, string> = {
+  main: "Main",
+  supporting: "Supporting",
+  extra: "Extra",
+};
+
+interface EntityCardProps {
+  entity: IdConverterEntity;
+  entIdx: number;
+  onNameChange: (index: number, name: string) => void;
+  onTypeChange: (index: number, type: IdConverterEntity["type"]) => void;
+  onRoleChange: (index: number, role: IdConverterEntityRole) => void;
+  onRemove: (index: number) => void;
+  onVariantChange: (entityIndex: number, variantIndex: number, field: keyof IdConverterVariant, value: string | string[]) => void;
+  onAddVariant: (entityIndex: number) => void;
+  onRemoveVariant: (entityIndex: number, variantIndex: number) => void;
+}
+
+function EntityCard({
+  entity,
+  entIdx,
+  onNameChange,
+  onTypeChange,
+  onRoleChange,
+  onRemove,
+  onVariantChange,
+  onAddVariant,
+  onRemoveVariant,
+}: EntityCardProps) {
+  const role = entity.role ?? "supporting";
+  return (
+    <div className="bg-gray-800 rounded-lg p-6 border border-gray-700 shadow-lg">
+      <div className="flex items-center gap-3 mb-4 flex-wrap">
+        <select
+          value={entity.type}
+          onChange={(e) => onTypeChange(entIdx, e.target.value as IdConverterEntity["type"])}
+          className={`px-3 py-1.5 rounded text-xs font-bold border ${ENTITY_TYPE_STYLES[entity.type]} bg-transparent cursor-pointer`}
+        >
+          <option value="CHARACTER">CHARACTER</option>
+          <option value="ITEM">ITEM</option>
+          <option value="LOCATION">LOCATION</option>
+        </select>
+        {entity.type === "CHARACTER" && (
+          <select
+            value={role}
+            onChange={(e) => onRoleChange(entIdx, e.target.value as IdConverterEntityRole)}
+            className={`px-3 py-1.5 rounded text-xs font-bold border ${ENTITY_ROLE_STYLES[role]} bg-transparent cursor-pointer`}
+          >
+            <option value="main">Main</option>
+            <option value="supporting">Supporting</option>
+            <option value="extra">Extra</option>
+          </select>
+        )}
+        <input
+          value={entity.name}
+          onChange={(e) => onNameChange(entIdx, e.target.value)}
+          className="bg-transparent text-xl font-bold text-white border-b border-transparent focus:border-[#DB2777] outline-none flex-1 min-w-0"
+        />
+        <button
+          onClick={() => onRemove(entIdx)}
+          className="text-gray-500 hover:text-red-400 hover:bg-red-900/10 p-2 rounded transition-colors"
+          title="Delete entire entity"
+        >
+          <Trash2 size={20} />
+        </button>
+      </div>
+
+      <div className="space-y-3 pl-4 border-l-2 border-gray-700">
+        {entity.variants.map((variant, varIdx) => (
+          <div
+            key={varIdx}
+            className="flex flex-col md:flex-row gap-3 items-start md:items-center bg-gray-900/50 p-3 rounded"
+          >
+            <div className="flex-1 w-full md:w-auto">
+              <label className="text-xs text-gray-500 uppercase font-mono">
+                Context ID
+              </label>
+              <input
+                value={variant.id}
+                onChange={(e) => onVariantChange(entIdx, varIdx, "id", e.target.value)}
+                className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-1 text-[#DB2777] font-mono focus:border-[#DB2777] outline-none"
+              />
+            </div>
+            <div className="flex-[2] w-full md:w-auto">
+              <label className="text-xs text-gray-500 uppercase font-mono">
+                Description (KO)
+              </label>
+              <input
+                value={variant.description}
+                onChange={(e) => onVariantChange(entIdx, varIdx, "description", e.target.value)}
+                className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-1 text-gray-300 focus:border-[#DB2777] outline-none"
+              />
+            </div>
+            <button
+              onClick={() => onRemoveVariant(entIdx, varIdx)}
+              className="text-red-400 hover:bg-red-900/20 p-2 rounded mt-4 md:mt-0 transition-colors"
+            >
+              <Trash2 size={16} />
+            </button>
+          </div>
+        ))}
+        <button
+          onClick={() => onAddVariant(entIdx)}
+          className="flex items-center gap-2 text-sm text-[#DB2777] hover:text-[#DB2777]/80 mt-2"
+        >
+          <Plus size={14} /> Add Variant
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function AnalysisView({
   glossary,
   context,
@@ -32,6 +151,7 @@ export function AnalysisView({
   const [newEntityName, setNewEntityName] = useState("");
   const [isAddingEntity, setIsAddingEntity] = useState(false);
   const [isAnalyzingNew, setIsAnalyzingNew] = useState(false);
+  const [showExtras, setShowExtras] = useState(false);
 
   const handleEntityNameChange = (index: number, newName: string) => {
     const newEntities = [...entities];
@@ -45,6 +165,15 @@ export function AnalysisView({
   ) => {
     const newEntities = [...entities];
     newEntities[index] = { ...newEntities[index], type: newType };
+    setEntities(newEntities);
+  };
+
+  const handleEntityRoleChange = (
+    index: number,
+    newRole: IdConverterEntityRole
+  ) => {
+    const newEntities = [...entities];
+    newEntities[index] = { ...newEntities[index], role: newRole };
     setEntities(newEntities);
   };
 
@@ -149,92 +278,60 @@ export function AnalysisView({
       </div>
 
       <div className="grid gap-6">
-        {entities.map((entity, entIdx) => (
-          <div
+        {entities
+          .map((entity, originalIdx) => ({ entity, originalIdx }))
+          .filter(({ entity }) => entity.type !== "CHARACTER" || (entity.role ?? "supporting") !== "extra")
+          .map(({ entity, originalIdx: entIdx }) => (
+          <EntityCard
             key={entIdx}
-            className="bg-gray-800 rounded-lg p-6 border border-gray-700 shadow-lg"
-          >
-            <div className="flex items-center gap-4 mb-4">
-              <select
-                value={entity.type}
-                onChange={(e) =>
-                  handleEntityTypeChange(
-                    entIdx,
-                    e.target.value as IdConverterEntity["type"]
-                  )
-                }
-                className={`px-3 py-1.5 rounded text-xs font-bold border ${ENTITY_TYPE_STYLES[entity.type]} bg-transparent cursor-pointer`}
-              >
-                <option value="CHARACTER">CHARACTER</option>
-                <option value="ITEM">ITEM</option>
-                <option value="LOCATION">LOCATION</option>
-              </select>
-              <input
-                value={entity.name}
-                onChange={(e) => handleEntityNameChange(entIdx, e.target.value)}
-                className="bg-transparent text-xl font-bold text-white border-b border-transparent focus:border-[#DB2777] outline-none flex-1"
-              />
-              <button
-                onClick={() => removeEntity(entIdx)}
-                className="text-gray-500 hover:text-red-400 hover:bg-red-900/10 p-2 rounded transition-colors"
-                title="Delete entire entity"
-              >
-                <Trash2 size={20} />
-              </button>
-            </div>
-
-            <div className="space-y-3 pl-4 border-l-2 border-gray-700">
-              {entity.variants.map((variant, varIdx) => (
-                <div
-                  key={varIdx}
-                  className="flex flex-col md:flex-row gap-3 items-start md:items-center bg-gray-900/50 p-3 rounded"
-                >
-                  <div className="flex-1 w-full md:w-auto">
-                    <label className="text-xs text-gray-500 uppercase font-mono">
-                      Context ID
-                    </label>
-                    <input
-                      value={variant.id}
-                      onChange={(e) =>
-                        handleVariantChange(entIdx, varIdx, "id", e.target.value)
-                      }
-                      className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-1 text-[#DB2777] font-mono focus:border-[#DB2777] outline-none"
-                    />
-                  </div>
-                  <div className="flex-[2] w-full md:w-auto">
-                    <label className="text-xs text-gray-500 uppercase font-mono">
-                      Description (KO)
-                    </label>
-                    <input
-                      value={variant.description}
-                      onChange={(e) =>
-                        handleVariantChange(
-                          entIdx,
-                          varIdx,
-                          "description",
-                          e.target.value
-                        )
-                      }
-                      className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-1 text-gray-300 focus:border-[#DB2777] outline-none"
-                    />
-                  </div>
-                  <button
-                    onClick={() => removeVariant(entIdx, varIdx)}
-                    className="text-red-400 hover:bg-red-900/20 p-2 rounded mt-4 md:mt-0 transition-colors"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              ))}
-              <button
-                onClick={() => addVariant(entIdx)}
-                className="flex items-center gap-2 text-sm text-[#DB2777] hover:text-[#DB2777]/80 mt-2"
-              >
-                <Plus size={14} /> Add Variant
-              </button>
-            </div>
-          </div>
+            entity={entity}
+            entIdx={entIdx}
+            onNameChange={handleEntityNameChange}
+            onTypeChange={handleEntityTypeChange}
+            onRoleChange={handleEntityRoleChange}
+            onRemove={removeEntity}
+            onVariantChange={handleVariantChange}
+            onAddVariant={addVariant}
+            onRemoveVariant={removeVariant}
+          />
         ))}
+
+        {/* Extras section */}
+        {entities.some((e) => e.type === "CHARACTER" && (e.role ?? "supporting") === "extra") && (
+          <div className="border border-gray-700 rounded-lg overflow-hidden">
+            <button
+              onClick={() => setShowExtras((v) => !v)}
+              className="w-full flex items-center justify-between px-5 py-3 bg-gray-800/60 hover:bg-gray-800 text-gray-400 hover:text-gray-200 transition-colors text-sm font-medium"
+            >
+              <span className="flex items-center gap-2">
+                {showExtras ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                Background / Extra characters ({entities.filter((e) => e.type === "CHARACTER" && (e.role ?? "supporting") === "extra").length})
+              </span>
+              <span className="text-xs text-gray-500">These will still be included in the glossary — promote to Supporting if needed</span>
+            </button>
+            {showExtras && (
+              <div className="grid gap-4 p-4 bg-gray-800/20">
+                {entities
+                  .map((entity, originalIdx) => ({ entity, originalIdx }))
+                  .filter(({ entity }) => entity.type === "CHARACTER" && (entity.role ?? "supporting") === "extra")
+                  .map(({ entity, originalIdx: entIdx }) => (
+                  <EntityCard
+                    key={entIdx}
+                    entity={entity}
+                    entIdx={entIdx}
+                    onNameChange={handleEntityNameChange}
+                    onTypeChange={handleEntityTypeChange}
+                    onRoleChange={handleEntityRoleChange}
+                    onRemove={removeEntity}
+                    onVariantChange={handleVariantChange}
+                    onAddVariant={addVariant}
+                    onRemoveVariant={removeVariant}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Add New Entity Section */}
         {!isAddingEntity ? (

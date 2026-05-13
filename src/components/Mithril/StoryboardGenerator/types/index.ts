@@ -14,7 +14,11 @@ export interface Continuity {
   videoPrompt: string;
   soraVideoPrompt: string;
   veoVideoPrompt: string;
-  pixAiPrompt: string;
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
+  pixAiPrompt?: string;
   dialogue: string;
   dialogueEn: string;
   narration: string; // Narration text (Korean) - for clips without dialogue
@@ -36,6 +40,8 @@ export interface Continuity {
   // Webnovel trailer script fields
   trailerScriptKo?: string;
   trailerScriptEn?: string;
+  // Direction analysis (Stage 4c — optional until direction analysis job completes)
+  directionAnalysis?: import('../../services/firestore/types').DirectionAnalysis;
 }
 
 export interface TrailerOption {

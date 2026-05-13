@@ -246,6 +246,8 @@ async function generateStoryboardWithRetry(
         - 반드시 영어로 작성해야 합니다.
         - 규칙: ${videoCondition}
         - 통합할 가이드 프롬프트: ${videoGuide || '없음'}
+        - **Seedance/default baseline**: This is the default editable video prompt and must be optimized for Seedance 2.0. Follow this structure in natural English: specific subject/role, one concrete action, environment with one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints. Keep it concise (40-80 words), avoid "cinematic" by itself, "epic", "amazing", and "lots of movement". Include "avoid jitter, avoid temporal flicker"; include "avoid bent limbs" for character clips and "avoid identity drift" for recurring character clips.
+        - **Camera rule**: Use exactly one primary camera instruction. Prefer "camera slow push-in" for emotional/dialogue clips, "camera tracking shot" for walking/action clips, "camera fixed, locked-off" for still panels/B-roll/dialogue-heavy clips, and "camera slow pull-out" for establishing/reveal clips. Do not combine multiple camera moves.
         - **지침: 'story'에 묘사된 단일 동작을 기반으로 한 비디오 클립을 영어로 묘사합니다. 'imagePrompt'와 달리, 캐릭터의 실제 이름 대신 'the baby', 'the nanny'와 같이 역할이나 상태를 나타내는 설명적인 명사구를 사용해야 합니다. 대사가 포함된 클립의 경우, 'the character speaks'와 같이 말하는 동작을 명확히 포함해야 합니다. 대사가 2초 이상 지속될 경우 'speaks continuously'와 같이 지속성을 표현해야 합니다. (예: "A door bursts open violently.")**
         - **[B-roll 적용]: 상단 '전체 콘티 공통 연출 가이드라인'에 따라 대사가 길어질 경우, 화자가 아닌 관련 B-roll(풍경, 소품 등)을 묘사하세요.**
 
@@ -289,6 +291,29 @@ async function generateStoryboardWithRetry(
     17. **veoVideoPrompt**:
         - 반드시 영어로 작성해야 합니다.
         - **지침**: Google Veo 비디오 AI용 프롬프트입니다. 상단의 **[CRITICAL: Veo 비디오 프롬프트 생성 규칙]** 및 **상황별 템플릿 적용 규칙**을 엄격히 따르십시오.
+
+    **[SEEDANCE 카메라 변형 프롬프트 (A/B/C/D) 공통 규칙]**
+    아래 videoPromptA~D는 모두 **videoPrompt와 동일한 씬**을 묘사하되, 각각 지정된 카메라 지시어 하나만 사용합니다.
+    - 조명 묘사 1개 포함 필수 (예: soft golden hour, dramatic rim light, natural window light, neon-lit, backlit, overcast)
+    - 'cinematic' 단독·'epic'·'amazing' 금지. 스타일 레퍼런스는 반드시 "high-quality anime"로 고정 사용.
+    - 대사가 있는 클립은 "(pronoun) speaks [tone]" 형식으로 말하는 동작 포함
+    - 각 프롬프트는 60단어 이내로 작성
+
+    18. **videoPromptA** (Seedance Variant A — slow push-in):
+        - 반드시 영어로 작성해야 합니다.
+        - **카메라**: 반드시 "camera slow push-in"만 사용. 감정 강조·클로즈업 집중에 적합.
+
+    19. **videoPromptB** (Seedance Variant B — tracking shot):
+        - 반드시 영어로 작성해야 합니다.
+        - **카메라**: 반드시 "camera tracking shot"만 사용. 이동·액션 장면 추적에 적합.
+
+    20. **videoPromptC** (Seedance Variant C — fixed/locked-off):
+        - 반드시 영어로 작성해야 합니다.
+        - **카메라**: 반드시 "camera fixed, locked-off"만 사용. 피사체 행동 자체에 집중하는 데 적합.
+
+    21. **videoPromptD** (Seedance Variant D — slow pull-out):
+        - 반드시 영어로 작성해야 합니다.
+        - **카메라**: 반드시 "camera slow pull-out"만 사용. 배경·공간을 서서히 공개하는 데 적합.
 
     12. **soraVideoPrompt**:
         - 반드시 영어로 작성해야 합니다.
@@ -383,7 +408,11 @@ async function generateStoryboardWithRetry(
                 properties: {
                   story: { type: Type.STRING },
                   imagePrompt: { type: Type.STRING },
-                  videoPrompt: { type: Type.STRING },
+                  videoPrompt: {
+                    type: Type.STRING,
+                    description:
+                      "Seedance/default editable video prompt. 40-80 words, one action, one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints such as avoid jitter/temporal flicker.",
+                  },
                   soraVideoPrompt: {
                     type: Type.STRING,
                     description:
@@ -451,6 +480,22 @@ async function generateStoryboardWithRetry(
                     description:
                       "Brief character relationships in format 'CHARACTER_ID=relationship, CHARACTER_ID2=relationship'. Empty if no characters appear.",
                   },
+                  videoPromptA: {
+                    type: Type.STRING,
+                    description: "Seedance Variant A: same scene as videoPrompt, camera slow push-in only. Lighting required. 60 words max.",
+                  },
+                  videoPromptB: {
+                    type: Type.STRING,
+                    description: "Seedance Variant B: same scene as videoPrompt, camera tracking shot only. Lighting required. 60 words max.",
+                  },
+                  videoPromptC: {
+                    type: Type.STRING,
+                    description: "Seedance Variant C: same scene as videoPrompt, camera fixed/locked-off only. Lighting required. 60 words max.",
+                  },
+                  videoPromptD: {
+                    type: Type.STRING,
+                    description: "Seedance Variant D: same scene as videoPrompt, camera slow pull-out only. Lighting required. 60 words max.",
+                  },
                 },
                 required: [
                   "story",
@@ -458,6 +503,10 @@ async function generateStoryboardWithRetry(
                   "videoPrompt",
                   "soraVideoPrompt",
                   "veoVideoPrompt",
+                  "videoPromptA",
+                  "videoPromptB",
+                  "videoPromptC",
+                  "videoPromptD",
                   "dialogue",
                   "dialogueEn",
                   "narration",
@@ -491,6 +540,10 @@ async function generateStoryboardWithRetry(
                   "videoPrompt",
                   "soraVideoPrompt",
                   "veoVideoPrompt",
+                  "videoPromptA",
+                  "videoPromptB",
+                  "videoPromptC",
+                  "videoPromptD",
                 ],
               },
             },
