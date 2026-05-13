@@ -24,6 +24,7 @@ import type { Scene, Continuity } from "../StoryboardGenerator/types";
 import type { BgSheetResultMetadata } from "../BgSheetGenerator/types";
 import type {
   ImageGenFrame,
+  ImageGenFrameMetadata,
   ImageGenSettings,
   ImageGenAspectRatio,
   CharacterAssetRef,
@@ -215,6 +216,68 @@ const { language, dictionary } = useLanguage();
     }
   }, [storyPartIndices, generatedPartIndices, selectedPartIndex]);
 
+  const getFrameMetadataKey = useCallback((frame: Pick<ImageGenFrameMetadata, "id" | "sceneIndex" | "clipIndex" | "partIndex" | "frameLabel">) => {
+    return frame.id || `${frame.partIndex ?? 0}:${frame.sceneIndex}:${frame.clipIndex}:${frame.frameLabel}`;
+  }, []);
+
+  const frameToMetadata = useCallback((
+    frame: ImageGenFrame,
+    overrides: Partial<ImageGenFrame> = {}
+  ): ImageGenFrameMetadata => {
+    const merged = { ...frame, ...overrides };
+    return {
+      id: merged.id,
+      sceneIndex: merged.sceneIndex,
+      clipIndex: merged.clipIndex,
+      partIndex: merged.partIndex ?? 0,
+      frameLabel: merged.frameLabel,
+      frameNumber: merged.frameNumber,
+      shotGroup: merged.shotGroup,
+      prompt: merged.prompt,
+      backgroundId: merged.backgroundId,
+      refFrame: merged.refFrame,
+      attentionLabel: merged.attentionLabel,
+      imageRef: merged.imageUrl || "",
+      status: merged.status,
+      remixPrompt: merged.remixPrompt || "",
+      remixImageRef: merged.remixImageUrl || null,
+      editedImageRef: merged.editedImageUrl || null,
+      inpaintImageRef: merged.inpaintedImageUrl || null,
+    };
+  }, []);
+
+  const buildStageResult = useCallback((
+    sourceFrames: ImageGenFrame[],
+    frameOverrides: Record<string, Partial<ImageGenFrame>> = {}
+  ) => {
+    const existingResult = getStageResult(7) as { frames?: ImageGenFrameMetadata[] } | null;
+    const byFrame = new Map<string, ImageGenFrameMetadata>();
+
+    existingResult?.frames?.forEach((frame) => {
+      byFrame.set(getFrameMetadataKey(frame), frame);
+    });
+
+    sourceFrames.forEach((frame) => {
+      byFrame.set(getFrameMetadataKey(frame), frameToMetadata(frame, frameOverrides[frame.id]));
+    });
+
+    const mergedFrames = Array.from(byFrame.values()).sort((a, b) => {
+      const partDiff = (a.partIndex ?? 0) - (b.partIndex ?? 0);
+      if (partDiff !== 0) return partDiff;
+      const sceneDiff = a.sceneIndex - b.sceneIndex;
+      if (sceneDiff !== 0) return sceneDiff;
+      const clipDiff = a.clipIndex - b.clipIndex;
+      if (clipDiff !== 0) return clipDiff;
+      return a.frameLabel.localeCompare(b.frameLabel, undefined, { numeric: true });
+    });
+
+    return {
+      settings,
+      frames: mergedFrames,
+      createdAt: Date.now(),
+    };
+  }, [getFrameMetadataKey, frameToMetadata, getStageResult, settings]);
+
   // Save a single completed frame to Firestore (called from onFrameUpdate)
   const saveCompletedFrame = useCallback(
     async (frame: ImageGenFrame, imageUrl: string) => {
@@ -243,24 +306,14 @@ const { language, dictionary } = useLanguage();
 
         // Update stage result with latest frames
         const latestFrames = framesRef.current;
-        setStageResult(7, {
-          settings,
-          frames: latestFrames.map((f) => ({
-            id: f.id,
-            sceneIndex: f.sceneIndex,
-            clipIndex: f.clipIndex,
-            partIndex: f.partIndex ?? 0,
-            frameLabel: f.frameLabel,
-            imageRef: f.id === frame.id ? imageUrl : f.imageUrl,
-            status: f.id === frame.id ? "completed" : f.status,
-          })),
-          createdAt: Date.now(),
-        });
+        setStageResult(7, buildStageResult(latestFrames, {
+          [frame.id]: { imageUrl, status: "completed", isLoading: false },
+        }));
       } catch (err) {
         console.error(`[ImageGenOrchestrator] Error saving frame ${frame.frameLabel}:`, err);
       }
     },
-    [settings, setStageResult]
+    [buildStageResult, setStageResult]
   );
 
   // Orchestrator hook with real-time Firestore updates
@@ -802,19 +855,7 @@ const { language, dictionary } = useLanguage();
 
           setFrames(mergedFrames);
 
-          setStageResult(7, {
-            settings,
-            frames: mergedFrames.map((f) => ({
-              id: f.id,
-              sceneIndex: f.sceneIndex,
-              clipIndex: f.clipIndex,
-              partIndex: f.partIndex ?? 0,
-              frameLabel: f.frameLabel,
-              imageRef: f.imageUrl,
-              status: f.status,
-            })),
-            createdAt: Date.now(),
-          });
+          setStageResult(7, buildStageResult(mergedFrames));
         } else {
           // No saved frames — show empty state, user can apply from storyboard or import via CSV
           setFrames([]);
@@ -831,7 +872,7 @@ const { language, dictionary } = useLanguage();
     };
 
     loadData();
-  }, [currentStage, currentProjectId, isContextLoading, hasLoaded, loadAssets, loadFramesFromStoryboard, setStageResult]);
+  }, [currentStage, currentProjectId, isContextLoading, hasLoaded, loadAssets, loadFramesFromStoryboard, setStageResult, buildStageResult]);
 
   // All available part indices — prefer StorySplitter result, then storyboard context, then frames
   const allPartIndices = useMemo(() => {
@@ -1301,19 +1342,7 @@ const { language, dictionary } = useLanguage();
       }));
       await saveImageGenFrames(currentProjectId, frameInputs);
 
-      setStageResult(7, {
-        settings,
-        frames: frames.map((f) => ({
-          id: f.id,
-          sceneIndex: f.sceneIndex,
-          clipIndex: f.clipIndex,
-          partIndex: f.partIndex ?? 0,
-          frameLabel: f.frameLabel,
-          imageRef: f.imageUrl,
-          status: f.status,
-        })),
-        createdAt: Date.now(),
-      });
+      setStageResult(7, buildStageResult(frames));
 
       toast({
         title: "Saved",
@@ -1328,7 +1357,7 @@ const { language, dictionary } = useLanguage();
         variant: "destructive",
       });
     }
-  }, [currentProjectId, settings, frames, localAssets, setStageResult, toast]);
+  }, [currentProjectId, settings, frames, localAssets, setStageResult, toast, buildStageResult]);
 
   // Clear all data
   const handleClear = useCallback(async () => {
@@ -1407,19 +1436,7 @@ const { language, dictionary } = useLanguage();
         await saveImageGenFrames(currentProjectId, frameInputs);
         await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'storyboard');
 
-        setStageResult(7, {
-          settings,
-          frames: nextFrames.map((f) => ({
-            id: f.id,
-            sceneIndex: f.sceneIndex,
-            clipIndex: f.clipIndex,
-            partIndex: f.partIndex ?? 0,
-            frameLabel: f.frameLabel,
-            imageRef: f.imageUrl,
-            status: f.status,
-          })),
-          createdAt: Date.now(),
-        });
+        setStageResult(7, buildStageResult(nextFrames));
       } catch (err) {
         console.error("Failed to save imported frames to Firestore:", err);
       }
@@ -1430,7 +1447,7 @@ const { language, dictionary } = useLanguage();
       description: `Loaded ${freshFrames.length} frames from Part ${selectedPartIndex + 1}.`,
       variant: "default",
     });
-  }, [currentProjectId, loadFramesFromStoryboard, selectedPartIndex, settings, setStageResult, toast]);
+  }, [currentProjectId, loadFramesFromStoryboard, selectedPartIndex, settings, setStageResult, toast, buildStageResult]);
 
   // Frame handlers
   const handlePromptChange = useCallback((id: string, value: string) => {
@@ -1967,19 +1984,7 @@ const { language, dictionary } = useLanguage();
         // Also save settings with csv flag so the meta document exists
         await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'csv');
 
-        setStageResult(7, {
-          settings,
-          frames: nextFrames.map((f) => ({
-            id: f.id,
-            sceneIndex: f.sceneIndex,
-            clipIndex: f.clipIndex,
-            partIndex: f.partIndex ?? 0,
-            frameLabel: f.frameLabel,
-            imageRef: f.imageUrl,
-            status: f.status,
-          })),
-          createdAt: Date.now(),
-        });
+        setStageResult(7, buildStageResult(nextFrames));
 
       } catch (err) {
         console.error("[ImageGen] Failed to persist CSV frames to Firestore:", err);
@@ -1991,7 +1996,7 @@ const { language, dictionary } = useLanguage();
       description: `Created ${newFrames.length} frames from CSV.`,
       variant: "default",
     });
-  }, [parsedCsvData, csvHeaders, csvPromptStart, csvPromptEnd, csvEndFrameCol, csvBgIdCol, toast, currentProjectId, selectedPartIndex, settings, setStageResult]);
+  }, [parsedCsvData, csvHeaders, csvPromptStart, csvPromptEnd, csvEndFrameCol, csvBgIdCol, toast, currentProjectId, selectedPartIndex, settings, setStageResult, buildStageResult]);
 
   // Handle asset file upload - immediately upload to S3 so URLs are available for orchestrator
   const handleAssetUpload = useCallback(

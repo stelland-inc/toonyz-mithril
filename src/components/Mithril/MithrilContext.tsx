@@ -1034,6 +1034,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
             descriptionKo: prop.descriptionKo,
             csvDescription: prop.csvDescription,
             appearingClips: prop.appearingClips,
+            contextPrompts: prop.contextPrompts,
             designSheetPrompt: prop.designSheetPrompt,
             designSheetImageRef: prop.designSheetImageRef,
             referenceImageRef: prop.referenceImageRef,
