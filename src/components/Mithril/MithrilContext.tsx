@@ -24,6 +24,7 @@ import {
 // Story Adaptation Firestore service
 import {
   getStoryAdaptation,
+  getStoryAdaptations,
   saveStoryAdaptation,
   deleteStoryAdaptation,
   type AdaptedScene,
@@ -123,6 +124,7 @@ interface StoryAdaptationState {
   error: string | null;
   result: StoryAdaptationDocument | null;
   activePartIndex: number;
+  parts: Record<number, StoryAdaptationDocument>;
 }
 
 // Types for Storyboard Generator
@@ -265,7 +267,7 @@ interface MithrilContextProps {
   // Story Adaptation (Stage 4a)
   storyAdaptation: StoryAdaptationState;
   saveStoryAdaptationResult: (data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>) => Promise<void>;
-  clearStoryAdaptation: () => Promise<void>;
+  clearStoryAdaptation: (partIndex?: number) => Promise<void>;
   setStoryAdaptationGenerating: (isGenerating: boolean, error?: string | null) => void;
   setStoryAdaptationActivePartIndex: (partIndex: number) => void;
 
@@ -434,6 +436,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     error: null,
     result: null,
     activePartIndex: 0,
+    parts: {},
   });
 
   // Storyboard Generator state (Stage 5)
@@ -630,9 +633,35 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       }
 
       // Load story adaptation data (Stage 4a)
-      const adaptationData = await getStoryAdaptation(currentProjectId);
-      if (adaptationData) {
-        setStoryAdaptation(prev => ({ ...prev, result: adaptationData }));
+      const adaptationParts = await getStoryAdaptations(currentProjectId);
+      const adaptationPartIndices = Object.keys(adaptationParts)
+        .map(Number)
+        .sort((a, b) => a - b);
+      if (adaptationPartIndices.length > 0) {
+        setStoryAdaptation(prev => ({
+          ...prev,
+          activePartIndex: adaptationParts[prev.activePartIndex] ? prev.activePartIndex : adaptationPartIndices[0],
+          parts: adaptationParts,
+          result: adaptationParts[adaptationParts[prev.activePartIndex] ? prev.activePartIndex : adaptationPartIndices[0]] ?? null,
+        }));
+      } else {
+        const adaptationData = await getStoryAdaptation(currentProjectId);
+        if (adaptationData) {
+          const partIndex = adaptationData.partIndex ?? 0;
+          const normalized = { ...adaptationData, partIndex };
+          setStoryAdaptation(prev => ({
+            ...prev,
+            activePartIndex: partIndex,
+            parts: { [partIndex]: normalized },
+            result: normalized,
+          }));
+        } else {
+          setStoryAdaptation(prev => ({
+            ...prev,
+            result: null,
+            parts: {},
+          }));
+        }
       }
 
       // Load character sheet data
@@ -1641,28 +1670,47 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   ) => {
     if (!currentProjectId) return;
     try {
-      await saveStoryAdaptation(currentProjectId, data);
+      const partIndex = data.partIndex ?? storyAdaptation.activePartIndex ?? 0;
+      const normalizedData = { ...data, partIndex };
+      await saveStoryAdaptation(currentProjectId, normalizedData);
       setStoryAdaptation(prev => ({
         ...prev,
-        result: { ...data, projectId: currentProjectId } as StoryAdaptationDocument,
+        result: prev.activePartIndex === partIndex
+          ? { ...normalizedData, projectId: currentProjectId } as StoryAdaptationDocument
+          : prev.result,
+        parts: {
+          ...prev.parts,
+          [partIndex]: { ...normalizedData, projectId: currentProjectId } as StoryAdaptationDocument,
+        },
         isGenerating: false,
         error: null,
       }));
     } catch (error) {
       console.error("Error saving story adaptation:", error);
     }
-  }, [currentProjectId]);
+  }, [currentProjectId, storyAdaptation.activePartIndex]);
 
-  const clearStoryAdaptation = useCallback(async () => {
-    setStoryAdaptation({ isGenerating: false, error: null, result: null, activePartIndex: 0 });
+  const clearStoryAdaptation = useCallback(async (partIndex?: number) => {
+    const targetPartIndex = partIndex ?? storyAdaptation.activePartIndex;
+    setStoryAdaptation(prev => {
+      const nextParts = { ...prev.parts };
+      delete nextParts[targetPartIndex];
+      return {
+        ...prev,
+        isGenerating: false,
+        error: null,
+        result: targetPartIndex === prev.activePartIndex ? null : prev.result,
+        parts: nextParts,
+      };
+    });
     if (currentProjectId) {
       try {
-        await deleteStoryAdaptation(currentProjectId);
+        await deleteStoryAdaptation(currentProjectId, targetPartIndex);
       } catch (error) {
         console.error("Error deleting story adaptation from Firestore:", error);
       }
     }
-  }, [currentProjectId]);
+  }, [currentProjectId, storyAdaptation.activePartIndex]);
 
   const setStoryAdaptationGenerating = useCallback((isGenerating: boolean, error?: string | null) => {
     setStoryAdaptation(prev => ({
@@ -1673,7 +1721,11 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   }, []);
 
   const setStoryAdaptationActivePartIndex = useCallback((partIndex: number) => {
-    setStoryAdaptation(prev => ({ ...prev, activePartIndex: partIndex }));
+    setStoryAdaptation(prev => ({
+      ...prev,
+      activePartIndex: partIndex,
+      result: prev.parts[partIndex] ?? null,
+    }));
   }, []);
 
   // Storyboard Generator methods
