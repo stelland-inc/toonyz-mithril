@@ -192,12 +192,20 @@ export default function StoryAdaptation() {
 
   return (
     <div className="space-y-6">
+      {/* Shortcut tip — always visible */}
+      <div className="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
+        <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" />
+        <span>
+          <strong>You can start here directly.</strong> No need to run earlier stages first — just import your story as a .txt file below, then run the adaptation. The result will automatically be applied when you generate the storyboard.
+        </span>
+      </div>
+
       {/* Source Text */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">Source Text</label>
           <button
-            className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+            className="inline-flex items-center gap-1.5 rounded-md border border-sky-400 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-700 transition-colors hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-300 dark:hover:bg-sky-900"
             onClick={() => fileInputRef.current?.click()}
             disabled={isGenerating}
           >
@@ -249,8 +257,8 @@ export default function StoryAdaptation() {
             </div>
           </>
         ) : (
-          <p className="text-sm italic text-gray-500 dark:text-gray-400">
-            Complete Stage 2 story splitting first, or import a .txt file above.
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            Import a .txt file above to get started — or complete Stage 2 (Story Splitter) first if you prefer the full pipeline flow.
           </p>
         )}
       </div>

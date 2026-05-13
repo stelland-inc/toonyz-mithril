@@ -1367,6 +1367,18 @@ export default function WebnovelTrailerStoryboardGenerator() {
         </div>
       </div>
 
+      {/* Direction analysis status */}
+      {storyAdaptation.result?.adaptedScenes ? (
+        <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-800 dark:bg-green-950/40 dark:text-green-300">
+          <CheckCircle className="h-4 w-4 shrink-0" />
+          <span>Direction analysis is active and will be applied to storyboard generation.</span>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+          <span>Tip: Run <strong>Story Adaptation</strong> first to apply direction analysis to this generation — you can do it without going through earlier stages.</span>
+        </div>
+      )}
+
       {/* Action Buttons */}
       <div className="flex flex-wrap items-center gap-3">
         <button
