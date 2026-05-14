@@ -5,12 +5,13 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useToast } from "@/hooks/use-toast";
 import { Pencil, Download, Upload, Sparkles } from "lucide-react";
 import type { TrailerOption } from "../../StoryboardGenerator/types";
+import type { AdaptedScene } from "@/components/Mithril/services/firestore/types";
 
 interface TrailerSurveyProps {
   onStart: (text: string, option: TrailerOption) => void;
   initialSourceText?: string;
   initialFileName?: string;
-  adaptedScenes?: Array<Record<string, unknown>>;
+  adaptedScenes?: AdaptedScene[];
 }
 
 export default function TrailerSurvey({ onStart, initialSourceText, initialFileName, adaptedScenes }: TrailerSurveyProps) {

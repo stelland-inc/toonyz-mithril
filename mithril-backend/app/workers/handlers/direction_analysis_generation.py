@@ -36,38 +36,76 @@ DIRECTION_ANALYSIS_SCHEMA = {
                         "enum": ["pursuit", "duel", "impact", "journey", "atmosphere", "reveal", "confrontation", "interrogation", "negotiation"],
                     },
                     "style_mood": {"type": "STRING"},
-                    "dynamic_description": {"type": "STRING"},
+                    "dynamic_description_a": {"type": "STRING"},
+                    "dynamic_description_b": {"type": "STRING"},
+                    "dynamic_description_c": {"type": "STRING"},
+                    "dynamic_description_d": {"type": "STRING"},
                     "static_description": {"type": "STRING"},
                     "audio_notes": {"type": "STRING"},
                 },
-                "required": ["archetype_category", "scene_archetype", "style_mood", "dynamic_description", "static_description"],
+                "required": ["archetype_category", "scene_archetype", "style_mood", "dynamic_description_a", "dynamic_description_b", "dynamic_description_c", "dynamic_description_d", "static_description"],
             },
-            "sora_video_prompt": {"type": "STRING"},
-            "veo_video_prompt": {"type": "STRING"},
         },
-        "required": ["scene_index", "clip_index", "direction_analysis", "sora_video_prompt", "veo_video_prompt"],
+        "required": ["scene_index", "clip_index", "direction_analysis"],
     },
 }
 
 DIRECTION_ANALYSIS_SYSTEM_PROMPT = """당신은 시네마틱 연출 전문가입니다.
 
-씬 아키타입 분류 기준:
+## 씬 아키타입 분류 기준
 - Action: pursuit (쫓기/도주), duel (교차 우위), impact (단일 충돌)
 - General: journey (공간 이동), atmosphere (분위기 고정), reveal (숨김→공개)
 - Dialogue: confrontation (우위 교차), interrogation (비대칭 추출), negotiation (균형)
 
-카메라 규칙:
-- 모든 컷: shot size + camera mode 이중 대비 필수
-- Dynamic Description: 샷별 산문, 현재형, 충격 전후 속도 변화 명시
-- Static Description: 배경, 소품, 주변 디테일
+## imagePrompt 기반 연출 추론
+
+각 클립의 `imagePrompt`를 분석하여 아래 요소를 추론하세요:
+- 액션 강도: 정적(감정/대화 씬) ↔ 폭발적(전투/충격 씬)
+- 피사체 동세: 자세, 움직임 방향성, 근육 긴장도
+- 감정 톤: 공포, 분노, 슬픔, 긴장, 고요함 등
+- 구도 특성: 클로즈업/원거리, 주요 피사체 위치, 배경 깊이감
+- 환경 역동성: 폭발/잔해/날씨/연기/군중 등 주변 요소
+
+추론된 특성에 따라 카메라 연출을 결정하세요:
+- 폭발·충격·전투 자세 → 공격적 핸드헬드, 빠른 줌, 충격 직후 스로우모션 전환
+- 감정 클로즈업·눈물·응시 → 미세한 푸시인, 호흡하듯 느리고 안정적인 이동
+- 긴장된 대치·정적 장면 → 절제된 저속 크리프, 인물 간 시선 교차 강조
+- 공간 이동·도주·추격 → 피사체 추종 트래킹, 속도감 강조
+- 분위기·환경 강조 → 느린 환경 패닝, 디테일 점진적 공개
+
+샷 타입 레이블(Type A/B/C/D 등)을 카메라 결정의 근거로 사용하지 마세요.
+반드시 imagePrompt의 시각적 내용에서 연출을 추론하세요.
+
+## Dynamic Description 작성 규칙
+
+각 클립에 대해 **네 가지 variant(A/B/C/D)**의 Dynamic Description을 각각 작성하세요.
+각 variant는 해당 imagePrompt(A/B/C/D)의 시각적 구도와 피사체 특성을 반영해야 합니다.
+
+각 dynamic_description_X는 2–3개의 순차적 샷을 현재형으로 묘사하세요. 각 샷은 반드시:
+- **샷 크기**: ECU / CU / MS / LS / WS 중 하나
+- **카메라 모드**: handheld / slow push-in / tracking / fixed / slow pull-out / pan / orbit 중 하나
+
+**절대 금지 (HARD RULES):**
+- 스토리 줄거리를 요약하거나 재서술하는 문장 금지
+- 대사(Dialogue), SFX, BGM 내용을 포함하는 것 금지
+- 단일 카메라 동작 하나만으로 전체 묘사 금지
+- 비유적·문학적 표현 금지 ("as if", "like a", "symbolizing" 등)
+
+**예시 (같은 장면, 4개 variant):**
+- dynamic_description_a (attention_device — 소품 ECU): ECU fixed — 손가락이 전화기를 쥔다, 정지. CU slow push-in — 손목의 힘줄이 긴장.
+- dynamic_description_b (attention_action — 동작 MS): MS handheld — 여자가 전화기를 귀에 댄다, 미세한 흔들림. LS fixed — 전신 실루엣.
+- dynamic_description_c (attention_expression — 감정 CU): CU slow push-in — 눈이 부드럽게 응시, 동공 안정. ECU fixed — 입술 끝이 미세하게 올라간다.
+- dynamic_description_d (attention_mood — 분위기 WS): WS pan — 공간 전체를 훑으며 분위기 확립. MS fixed — 빛의 방향이 인물을 감싼다.
+
+## Static Description 작성 규칙
+주요 피사체가 아닌 배경·소품·주변 환경 요소만 묘사하세요. 인물 행동 묘사 금지.
+
+## 표현 규칙
 - 마이크로 표정 = 물리 묘사 ("턱을 악물다" O, "화난 표정" X)
+- 캐릭터 이름 사용 금지 — 외형·역할로 대체 ("the man in uniform", "the woman gripping the lightbulb")
 - 캐릭터 연령 표현 금지
 
-sora/veo 프롬프트 형식:
-"Style & Mood: {style_mood} Dynamic Description: {dynamic_description} Static Description: {static_description}"
-
-각 클립에 대해 direction_analysis를 작성하고, 그것을 바탕으로 sora_video_prompt와 veo_video_prompt를 생성하세요.
-sora_video_prompt와 veo_video_prompt는 동일한 내용을 영어로 작성하세요."""
+각 클립에 대해 direction_analysis를 작성하세요."""
 
 
 def _build_prompt(clips: list[dict]) -> str:
@@ -78,8 +116,10 @@ def _build_prompt(clips: list[dict]) -> str:
                 "clip_index": c["__clip_index"],
                 "story": c.get("story", ""),
                 "dialogue": c.get("dialogue", ""),
-                "videoPrompt": c.get("videoPrompt", ""),
-                "imagePrompt": c.get("imagePrompt", ""),
+                "imagePromptA": c.get("imagePromptA", "") or c.get("imagePrompt", ""),
+                "imagePromptB": c.get("imagePromptB", "") or c.get("imagePrompt", ""),
+                "imagePromptC": c.get("imagePromptC", "") or c.get("imagePrompt", ""),
+                "imagePromptD": c.get("imagePromptD", "") or c.get("imagePrompt", ""),
             }
             for c in clips
         ],
@@ -91,7 +131,7 @@ def _build_prompt(clips: list[dict]) -> str:
 분석할 클립 목록 (JSON):
 {clips_json}
 
-위 클립 각각에 대해 direction_analysis와 최종 비디오 프롬프트를 JSON 배열로 출력하세요."""
+위 클립 각각에 대해 direction_analysis를 JSON 배열로 출력하세요."""
 
 
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
@@ -175,6 +215,7 @@ async def process_direction_analysis(
             )
 
             raw_text = response.text or ""
+            logger.info(f"[DIRECTION-ANALYSIS] Raw Gemini response:\n{raw_text}")
             results: list[dict] = json.loads(raw_text)
 
             # Write back to Firestore
@@ -183,15 +224,48 @@ async def process_direction_analysis(
                 scene_index = item.get("scene_index", 0)
                 clip_index = item.get("clip_index", 0)
                 da = item.get("direction_analysis", {})
-                sora_prompt = item.get("sora_video_prompt", "")
-                veo_prompt = item.get("veo_video_prompt", "")
+                logger.debug(
+                    f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} parsed fields: "
+                    f"archetype={da.get('archetype_category')}/{da.get('scene_archetype')} | "
+                    f"style_mood={da.get('style_mood')!r} | "
+                    f"dynamic_description_a={da.get('dynamic_description_a')!r} | "
+                    f"static_description={da.get('static_description')!r} | "
+                    f"audio_notes={da.get('audio_notes')!r}"
+                )
+
+                style_mood = da.get("style_mood", "")
+                dynamic_desc_a = da.get("dynamic_description_a", "")
+                dynamic_desc_b = da.get("dynamic_description_b", "")
+                dynamic_desc_c = da.get("dynamic_description_c", "")
+                dynamic_desc_d = da.get("dynamic_description_d", "")
+                static_description = da.get("static_description", "")
+
+                def _build_video_prompt(dynamic: str) -> str:
+                    return (
+                        f"Style & Mood: {style_mood} "
+                        f"Dynamic Description: {dynamic} "
+                        f"Static Description: {static_description}"
+                    ).strip()
+
+                video_prompt_a = _build_video_prompt(dynamic_desc_a)
+                video_prompt_b = _build_video_prompt(dynamic_desc_b)
+                video_prompt_c = _build_video_prompt(dynamic_desc_c)
+                video_prompt_d = _build_video_prompt(dynamic_desc_d)
+
+                logger.info(
+                    f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} "
+                    f"video_prompt_a={video_prompt_a!r}"
+                )
 
                 direction_analysis_doc = {
                     "archetypeCategory": da.get("archetype_category", ""),
                     "sceneArchetype": da.get("scene_archetype", ""),
-                    "styleMood": da.get("style_mood", ""),
-                    "dynamicDescription": da.get("dynamic_description", ""),
-                    "staticDescription": da.get("static_description", ""),
+                    "styleMood": style_mood,
+                    "dynamicDescriptionA": dynamic_desc_a,
+                    "dynamicDescriptionB": dynamic_desc_b,
+                    "dynamicDescriptionC": dynamic_desc_c,
+                    "dynamicDescriptionD": dynamic_desc_d,
+                    "staticDescription": static_description,
                 }
                 if da.get("audio_notes"):
                     direction_analysis_doc["audioNotes"] = da["audio_notes"]
@@ -202,8 +276,10 @@ async def process_direction_analysis(
                         scene_index,
                         clip_index,
                         direction_analysis_doc,
-                        sora_prompt,
-                        veo_prompt,
+                        video_prompt_a=video_prompt_a,
+                        video_prompt_b=video_prompt_b,
+                        video_prompt_c=video_prompt_c,
+                        video_prompt_d=video_prompt_d,
                         part_index=part_index,
                     )
                     completed += 1

@@ -1922,11 +1922,13 @@ class StoryboardService:
         scene_index: int,
         clip_index: int,
         direction_analysis: dict,
-        sora_video_prompt: str,
-        veo_video_prompt: str,
+        video_prompt_a: str,
+        video_prompt_b: str,
+        video_prompt_c: str,
+        video_prompt_d: str,
         part_index: int | None = None,
     ) -> None:
-        """Write direction analysis and final video prompts back to a clip.
+        """Write direction analysis and per-variant video prompts back to a clip.
 
         Writes to the flat path always (backward compat). When part_index is
         provided, also writes to the per-part path which is the primary path
@@ -1934,12 +1936,15 @@ class StoryboardService:
         """
         update_payload = {
             "directionAnalysis": direction_analysis,
-            "soraVideoPrompt": sora_video_prompt,
-            "veoVideoPrompt": veo_video_prompt,
+            "videoPrompt": video_prompt_a,
+            "videoPromptA": video_prompt_a,
+            "videoPromptB": video_prompt_b,
+            "videoPromptC": video_prompt_c,
+            "videoPromptD": video_prompt_d,
         }
         await self._clip_ref(project_id, scene_index, clip_index).update(update_payload)
         if part_index is not None:
-            await self._part_clip_ref(project_id, part_index, scene_index, clip_index).update(update_payload)
+            await self._part_clip_ref(project_id, part_index, scene_index, clip_index).set(update_payload, merge=True)
 
 
 class I2VScriptService:

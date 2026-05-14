@@ -1354,15 +1354,33 @@ export default function WebnovelStoryboardGenerator() {
         </div>
       </div>
 
-      {/* Direction analysis status */}
-      {storyAdaptation.result?.adaptedScenes ? (
-        <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-800 dark:bg-green-950/40 dark:text-green-300">
-          <CheckCircle className="h-4 w-4 shrink-0" />
-          <span>Direction analysis is active and will be applied to storyboard generation.</span>
+      {/* Story Adaptation status */}
+      {selectedStoryAdaptation?.adaptedScenes ? (
+        <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 dark:border-green-800 dark:bg-green-950/40">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <CheckCircle className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
+            <span className="font-medium text-green-800 dark:text-green-300">Story Adaptation active</span>
+            {selectedStoryAdaptation.genre && (
+              <>
+                <span className="text-green-400 dark:text-green-600">·</span>
+                <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{selectedStoryAdaptation.genre}</span>
+              </>
+            )}
+            <span className="text-green-400 dark:text-green-600">·</span>
+            <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{selectedStoryAdaptation.adaptedScenes.length} scenes</span>
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {selectedStoryAdaptation.adaptedScenes.slice(0, 4).map((scene, i) => (
+              <span key={i} className="rounded border border-green-200 bg-white px-2 py-0.5 text-xs text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{scene.sceneTitle}</span>
+            ))}
+            {selectedStoryAdaptation.adaptedScenes.length > 4 && (
+              <span className="text-xs text-green-600 dark:text-green-400">+{selectedStoryAdaptation.adaptedScenes.length - 4} more</span>
+            )}
+          </div>
         </div>
       ) : (
         <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-          <span>Tip: Run <strong>Story Adaptation</strong> first to apply direction analysis to this generation — you can do it without going through earlier stages.</span>
+          <span>Tip: Run <strong>Story Adaptation</strong> first to guide this generation with scene-aware direction.</span>
         </div>
       )}
 

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { CheckCircle, Clock } from "lucide-react";
 import { DirectionAnalysisPanel } from "./DirectionAnalysisPanel";
@@ -52,8 +52,7 @@ export function DirectionAnalysisTable({ scenes, isCompleted }: DirectionAnalysi
                   {hasAnalysis ? (
                     <DirectionAnalysisPanel
                       directionAnalysis={clip.directionAnalysis!}
-                      soraVideoPrompt={clip.soraVideoPrompt || ""}
-                      veoVideoPrompt={clip.veoVideoPrompt || ""}
+                      videoPrompt={clip.videoPrompt || ""}
                     />
                   ) : (
                     <span className="text-xs italic text-gray-400 dark:text-gray-500">

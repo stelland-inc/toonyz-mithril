@@ -666,6 +666,23 @@ async def process_storyboard(
         clip_count = sum(len(s.get("clips", [])) for s in result.get("scenes", []))
 
         logger.info(f"[STORYBOARD] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
+
+        # Chain direction analysis automatically
+        try:
+            from app.models.job import DirectionAnalysisJobSubmitRequest
+            from app.workers.tasks import process_direction_analysis_job
+
+            da_request = DirectionAnalysisJobSubmitRequest(
+                project_id=job.project_id,
+                part_index=job.part_index,
+                api_key=custom_api_key,
+            )
+            da_job = await job_queue_service.create_direction_analysis_job(da_request, job.user_id)
+            await process_direction_analysis_job.kiq(da_job.id, custom_api_key)
+            logger.info(f"[STORYBOARD] {job_id} - Chained direction analysis job {da_job.id}")
+        except Exception as da_exc:
+            logger.warning(f"[STORYBOARD] {job_id} - Failed to chain direction analysis: {da_exc}")
+
         return {
             "job_id": job_id,
             "status": "completed",
