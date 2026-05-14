@@ -19,6 +19,9 @@ import {
   subscribeToProjectStoryboardJobs,
   mapStoryboardJobToUpdate,
   StoryboardJobUpdate,
+  // Direction analysis orchestrator
+  subscribeToProjectDirectionAnalysisJobs,
+  mapDirectionAnalysisJobToUpdate,
 } from "./services/firestore/jobQueue";
 
 // Story Adaptation Firestore service
@@ -455,6 +458,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   const storyboardPartIndexRef = useRef<number>(0);
   const storyboardInitialSnapshotRef = useRef(true);
   const storyboardProcessedJobIdsRef = useRef<Set<string>>(new Set());
+  const directionAnalysisInitialSnapshotRef = useRef(true);
+  const directionAnalysisProcessedJobIdsRef = useRef<Set<string>>(new Set());
 
   // Original storyboard for reset functionality
   const [originalStoryboard, setOriginalStoryboard] = useState<{ scenes: Scene[]; voicePrompts: VoicePrompt[]; characterIdSummary?: CharacterIdSummary[]; genre?: string } | null>(null);
@@ -1529,6 +1534,46 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       unsubscribe();
     };
   }, [currentProjectId]);
+
+  // Direction analysis job subscription — reloads clip data when the chained job completes
+  useEffect(() => {
+    if (!currentProjectId) return;
+
+    directionAnalysisInitialSnapshotRef.current = true;
+    directionAnalysisProcessedJobIdsRef.current = new Set();
+
+    const unsubscribe = subscribeToProjectDirectionAnalysisJobs(currentProjectId, (jobs: JobQueueDocument[]) => {
+      const isInitial = directionAnalysisInitialSnapshotRef.current;
+      directionAnalysisInitialSnapshotRef.current = false;
+
+      if (isInitial) {
+        // Seed processed set so we don't reload on the first snapshot —
+        // loadFromFirestore() already ran on mount and has current data.
+        jobs.forEach((job) => {
+          const update = mapDirectionAnalysisJobToUpdate(job);
+          if (update.status === 'completed' || update.status === 'failed' || update.status === 'cancelled') {
+            directionAnalysisProcessedJobIdsRef.current.add(job.id);
+          }
+        });
+        return;
+      }
+
+      jobs.forEach((job) => {
+        if (!job.id || directionAnalysisProcessedJobIdsRef.current.has(job.id)) return;
+        const update = mapDirectionAnalysisJobToUpdate(job);
+        if (update.status === 'completed') {
+          directionAnalysisProcessedJobIdsRef.current.add(job.id);
+          void loadFromFirestore();
+        } else if (update.status === 'failed' || update.status === 'cancelled') {
+          directionAnalysisProcessedJobIdsRef.current.add(job.id);
+        }
+      });
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [currentProjectId, loadFromFirestore]);
 
   // Story Splitter methods
   const startStorySplit = useCallback(async (text: string, guidelines: string, numParts: number) => {
