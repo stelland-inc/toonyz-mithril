@@ -344,9 +344,14 @@ export interface DirectionAnalysis {
   archetypeCategory: 'action' | 'general' | 'dialogue';
   sceneArchetype: SceneArchetype;
   styleMood: string;
-  dynamicDescription: string;
+  dynamicDescriptionA: string;
+  dynamicDescriptionB: string;
+  dynamicDescriptionC: string;
+  dynamicDescriptionD: string;
   staticDescription: string;
   audioNotes?: string;
+  /** @deprecated use dynamicDescriptionA */
+  dynamicDescription?: string;
 }
 
 // ============================================

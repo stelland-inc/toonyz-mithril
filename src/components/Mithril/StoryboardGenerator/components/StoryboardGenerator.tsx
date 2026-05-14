@@ -182,6 +182,7 @@ export default function StoryboardGenerator() {
   // State from Stage 3 (StorySplitter)
   const [splitParts, setSplitParts] = useState<string[]>([]);
   const [selectedPartIndex, setSelectedPartIndex] = useState<number>(storyboardGenerator.activePartIndex);
+  const activeAdaptation = storyAdaptation.parts[selectedPartIndex] ?? null;
 
   // Genre presets hook
   const {
@@ -306,8 +307,8 @@ export default function StoryboardGenerator() {
       negativeInstruction,
       videoInstruction,
       detectedLocations,
-      // Pass adapted scenes from Stage 4a if available for the same part
-      adaptedScenes: storyAdaptation.result?.adaptedScenes ?? undefined,
+      // Pass adapted scenes from Stage 4a for the same part index being generated
+      adaptedScenes: storyAdaptation.parts[selectedPartIndex]?.adaptedScenes ?? undefined,
     }, selectedPartIndex);
 
     // Show success toast if generation completed without error
@@ -1367,6 +1368,36 @@ export default function StoryboardGenerator() {
           </div>
         )}
       </div>
+
+      {/* Story Adaptation status */}
+      {activeAdaptation?.adaptedScenes ? (
+        <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 dark:border-green-800 dark:bg-green-950/40">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <CheckCircle className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
+            <span className="font-medium text-green-800 dark:text-green-300">Story Adaptation active</span>
+            {activeAdaptation.genre && (
+              <>
+                <span className="text-green-400 dark:text-green-600">·</span>
+                <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{activeAdaptation.genre}</span>
+              </>
+            )}
+            <span className="text-green-400 dark:text-green-600">·</span>
+            <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{activeAdaptation.adaptedScenes.length} scenes</span>
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {activeAdaptation.adaptedScenes.slice(0, 4).map((scene, i) => (
+              <span key={i} className="rounded border border-green-200 bg-white px-2 py-0.5 text-xs text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{scene.sceneTitle}</span>
+            ))}
+            {activeAdaptation.adaptedScenes.length > 4 && (
+              <span className="text-xs text-green-600 dark:text-green-400">+{activeAdaptation.adaptedScenes.length - 4} more</span>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+          <span>Tip: Run <strong>Story Adaptation</strong> first to guide this generation with scene-aware direction.</span>
+        </div>
+      )}
 
       {/* Action Buttons */}
       <div className="flex flex-wrap items-center gap-3">

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Sparkles, X, ChevronRight, Loader2, Download } from "lucide-react";
@@ -103,12 +103,13 @@ export default function DirectionAnalysis() {
       "Attention Device", "Attention Action", "Attention Expression", "Attention Mood",
       "Image Prompt (Start)", "Image Prompt (End)",
       "Image Prompt A", "Image Prompt B", "Image Prompt C", "Image Prompt D",
-      "Video Prompt", "Sora Video Prompt", "Veo Video Prompt",
+      "Video Prompt", "Video Prompt A", "Video Prompt B", "Video Prompt C", "Video Prompt D",
       "Dialogue (Ko)", "Dialogue (En)", "Narration (Ko)", "Narration (En)",
       "SFX (Ko)", "SFX (En)", "BGM (Ko)", "BGM (En)",
       // Direction analysis columns
       "Archetype Category", "Scene Archetype", "Style / Mood",
-      "Dynamic Description", "Static Description", "Audio Notes",
+      "Dynamic Description A", "Dynamic Description B", "Dynamic Description C", "Dynamic Description D",
+      "Static Description", "Audio Notes",
     ];
 
     const rows = scenes.flatMap((scene, si) =>
@@ -137,8 +138,10 @@ export default function DirectionAnalysis() {
           q(clip.imagePromptC || ""),
           q(clip.imagePromptD || ""),
           q(clip.videoPrompt),
-          q(clip.soraVideoPrompt),
-          q(clip.veoVideoPrompt),
+          q(clip.videoPromptA || ""),
+          q(clip.videoPromptB || ""),
+          q(clip.videoPromptC || ""),
+          q(clip.videoPromptD || ""),
           q(clip.dialogue),
           q(clip.dialogueEn),
           q(clip.narration || ""),
@@ -151,7 +154,10 @@ export default function DirectionAnalysis() {
           da ? q(da.archetypeCategory) : "",
           da ? q(da.sceneArchetype) : "",
           da ? q(da.styleMood) : "",
-          da ? q(da.dynamicDescription) : "",
+          da ? q(da.dynamicDescriptionA || da.dynamicDescription || "") : "",
+          da ? q(da.dynamicDescriptionB || "") : "",
+          da ? q(da.dynamicDescriptionC || "") : "",
+          da ? q(da.dynamicDescriptionD || "") : "",
           da ? q(da.staticDescription) : "",
           da ? q(da.audioNotes || "") : "",
         ].join(",");

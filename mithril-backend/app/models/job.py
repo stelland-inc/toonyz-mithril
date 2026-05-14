@@ -1091,7 +1091,10 @@ class DirectionAnalysis(BaseModel):
     archetype_category: str  # 'action' | 'general' | 'dialogue'
     scene_archetype: str     # One of 9 archetypes
     style_mood: str
-    dynamic_description: str
+    dynamic_description_a: str
+    dynamic_description_b: str
+    dynamic_description_c: str
+    dynamic_description_d: str
     static_description: str
     audio_notes: str | None = None
 

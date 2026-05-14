@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
@@ -7,15 +7,25 @@ import { ArchetypeBadge } from "./ArchetypeBadge";
 
 interface DirectionAnalysisPanelProps {
   directionAnalysis: DirectionAnalysis;
-  soraVideoPrompt: string;
-  veoVideoPrompt: string;
+  videoPrompt?: string;
 }
 
-export function DirectionAnalysisPanel({
-  directionAnalysis,
-  veoVideoPrompt,
-}: DirectionAnalysisPanelProps) {
+const VARIANT_LABELS: Record<string, string> = {
+  A: "attention_device",
+  B: "attention_action",
+  C: "attention_expression",
+  D: "attention_mood",
+};
+
+export function DirectionAnalysisPanel({ directionAnalysis, videoPrompt }: DirectionAnalysisPanelProps) {
   const [open, setOpen] = useState(false);
+
+  const variants = [
+    { key: "A", desc: directionAnalysis.dynamicDescriptionA || directionAnalysis.dynamicDescription || "" },
+    { key: "B", desc: directionAnalysis.dynamicDescriptionB || "" },
+    { key: "C", desc: directionAnalysis.dynamicDescriptionC || "" },
+    { key: "D", desc: directionAnalysis.dynamicDescriptionD || "" },
+  ];
 
   return (
     <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-gray-700">
@@ -39,9 +49,15 @@ export function DirectionAnalysisPanel({
             </span>
           </div>
 
-          <div>
-            <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">Dynamic Description</p>
-            <p className="text-xs leading-relaxed text-gray-700 dark:text-gray-300">{directionAnalysis.dynamicDescription}</p>
+          <div className="space-y-2">
+            {variants.map(({ key, desc }) => desc ? (
+              <div key={key}>
+                <p className="mb-0.5 text-xs font-semibold text-gray-500 dark:text-gray-400">
+                  Dynamic {key} <span className="font-normal">({VARIANT_LABELS[key]})</span>
+                </p>
+                <p className="text-xs leading-relaxed text-gray-700 dark:text-gray-300">{desc}</p>
+              </div>
+            ) : null)}
           </div>
 
           <div>
@@ -56,10 +72,10 @@ export function DirectionAnalysisPanel({
             </div>
           )}
 
-          {veoVideoPrompt && (
+          {videoPrompt && (
             <div>
-              <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">Veo Prompt</p>
-              <p className="rounded bg-gray-100 px-2 py-1.5 font-mono text-xs leading-relaxed text-gray-700 dark:bg-gray-800 dark:text-gray-300">{veoVideoPrompt}</p>
+              <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">Video Prompt (A)</p>
+              <p className="rounded bg-gray-100 px-2 py-1.5 font-mono text-xs leading-relaxed text-gray-700 dark:bg-gray-800 dark:text-gray-300">{videoPrompt}</p>
             </div>
           )}
         </div>
