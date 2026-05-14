@@ -65,6 +65,20 @@ export function DirectionAnalysisPanel({ directionAnalysis, videoPrompt }: Direc
             <p className="text-xs leading-relaxed text-gray-600 dark:text-gray-400">{directionAnalysis.staticDescription}</p>
           </div>
 
+          {directionAnalysis.lightingNotes && (
+            <div>
+              <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">Lighting</p>
+              <p className="text-xs leading-relaxed text-gray-600 dark:text-gray-400">{directionAnalysis.lightingNotes}</p>
+            </div>
+          )}
+
+          {directionAnalysis.negativeConstraints && (
+            <div>
+              <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">Avoid</p>
+              <p className="text-xs text-gray-600 dark:text-gray-400">{directionAnalysis.negativeConstraints}</p>
+            </div>
+          )}
+
           {directionAnalysis.audioNotes && (
             <div>
               <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">Audio Notes</p>

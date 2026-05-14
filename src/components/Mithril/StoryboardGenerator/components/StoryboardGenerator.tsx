@@ -292,6 +292,11 @@ export default function StoryboardGenerator() {
       }
     }
 
+    const adaptedScenes = storyAdaptation.parts[selectedPartIndex]?.adaptedScenes ?? undefined;
+    const adaptedClipCount = adaptedScenes
+      ? String(adaptedScenes.reduce((sum, s) => sum + s.estimatedClipCount, 0))
+      : undefined;
+
     await startStoryboardGeneration({
       sourceText,
       storyCondition,
@@ -308,7 +313,9 @@ export default function StoryboardGenerator() {
       videoInstruction,
       detectedLocations,
       // Pass adapted scenes from Stage 4a for the same part index being generated
-      adaptedScenes: storyAdaptation.parts[selectedPartIndex]?.adaptedScenes ?? undefined,
+      adaptedScenes,
+      // Clip count from adaptation takes priority over user's manual input
+      clipCount: adaptedClipCount,
     }, selectedPartIndex);
 
     // Show success toast if generation completed without error

@@ -41,9 +41,11 @@ DIRECTION_ANALYSIS_SCHEMA = {
                     "dynamic_description_c": {"type": "STRING"},
                     "dynamic_description_d": {"type": "STRING"},
                     "static_description": {"type": "STRING"},
+                    "lighting_notes": {"type": "STRING"},
+                    "negative_constraints": {"type": "STRING"},
                     "audio_notes": {"type": "STRING"},
                 },
-                "required": ["archetype_category", "scene_archetype", "style_mood", "dynamic_description_a", "dynamic_description_b", "dynamic_description_c", "dynamic_description_d", "static_description"],
+                "required": ["archetype_category", "scene_archetype", "style_mood", "dynamic_description_a", "dynamic_description_b", "dynamic_description_c", "dynamic_description_d", "static_description", "lighting_notes", "negative_constraints"],
             },
         },
         "required": ["scene_index", "clip_index", "direction_analysis"],
@@ -99,6 +101,21 @@ DIRECTION_ANALYSIS_SYSTEM_PROMPT = """당신은 시네마틱 연출 전문가입
 
 ## Static Description 작성 규칙
 주요 피사체가 아닌 배경·소품·주변 환경 요소만 묘사하세요. 인물 행동 묘사 금지.
+
+## Lighting Notes 작성 규칙
+씬의 주요 광원·방향·색온도·강도를 한 문장으로 명시하세요. 반드시 포함해야 합니다.
+- 광원 위치: 역광 / 측광 / 정면광 / 탑라이트 / 저각광
+- 색온도: 냉색(청백) / 중성 / 난색(금빛·주황)
+- 강도: 강렬한 대비 / 부드러운 확산광 / 희미한 주변광
+예시: "Low side-light from frame-left, warm amber, hard shadow cutting across the face."
+
+## Negative Constraints 작성 규칙
+영상 생성 모델에 전달할 품질 방지 지시어를 작성하세요. 씬 특성에 맞게 선택적으로 추가하세요.
+기본 포함: "avoid jitter, avoid bent limbs"
+- 감정·정적 씬 추가: "avoid sudden cuts, avoid motion blur"
+- 전투·액션 씬 추가: "avoid floating objects, avoid physics errors"
+- 다수 인물 씬 추가: "avoid extra limbs, avoid merged figures"
+예시: "avoid jitter, avoid bent limbs, avoid floating objects, avoid physics errors"
 
 ## 표현 규칙
 - 마이크로 표정 = 물리 묘사 ("턱을 악물다" O, "화난 표정" X)
@@ -239,13 +256,20 @@ async def process_direction_analysis(
                 dynamic_desc_c = da.get("dynamic_description_c", "")
                 dynamic_desc_d = da.get("dynamic_description_d", "")
                 static_description = da.get("static_description", "")
+                lighting_notes = da.get("lighting_notes", "")
+                negative_constraints = da.get("negative_constraints", "")
 
                 def _build_video_prompt(dynamic: str) -> str:
-                    return (
-                        f"Style & Mood: {style_mood} "
-                        f"Dynamic Description: {dynamic} "
-                        f"Static Description: {static_description}"
-                    ).strip()
+                    parts = [
+                        f"Style & Mood: {style_mood}",
+                        f"Dynamic Description: {dynamic}",
+                        f"Static Description: {static_description}",
+                    ]
+                    if lighting_notes:
+                        parts.append(f"Lighting: {lighting_notes}")
+                    if negative_constraints:
+                        parts.append(f"Avoid: {negative_constraints}")
+                    return " ".join(parts).strip()
 
                 video_prompt_a = _build_video_prompt(dynamic_desc_a)
                 video_prompt_b = _build_video_prompt(dynamic_desc_b)
@@ -266,6 +290,8 @@ async def process_direction_analysis(
                     "dynamicDescriptionC": dynamic_desc_c,
                     "dynamicDescriptionD": dynamic_desc_d,
                     "staticDescription": static_description,
+                    "lightingNotes": lighting_notes,
+                    "negativeConstraints": negative_constraints,
                 }
                 if da.get("audio_notes"):
                     direction_analysis_doc["audioNotes"] = da["audio_notes"]
