@@ -190,19 +190,29 @@ def _build_cinematic_palette_block(job: JobDocument) -> str:
 
 
 def _build_adapted_scenes_block(job: JobDocument) -> str:
-    """If the job has adapted_scenes, inject them as structured guidance into the storyboard prompt."""
+    """Build a mandatory scene-structure block from adapted_scenes. The AI must follow this exactly."""
     adapted_scenes = getattr(job, "adapted_scenes", None)
     if not adapted_scenes:
         return ""
 
-    lines = ["**[스토리 각색 결과 + 연출 계획 — 이 구조와 연출 방식을 따라 클립을 생성하세요]**"]
+    total_clips = sum(s.get("estimatedClipCount", 0) for s in adapted_scenes)
+    lines = [
+        "**[CRITICAL: 스토리 각색 결과 — 반드시 이 구조를 그대로 따르십시오]**",
+        f"총 씬 수: **{len(adapted_scenes)}개** (이 숫자에서 벗어나는 것은 절대 금지)",
+        f"총 클립 수: **{total_clips}개** (각 씬의 클립 수를 합산한 값)",
+        "아래 각 씬의 sceneTitle, 클립 수, 연출 방향을 반드시 그대로 사용하십시오. AI가 씬을 임의로 추가·삭제·병합하는 것은 금지입니다.",
+        "",
+    ]
     for i, scene in enumerate(adapted_scenes, 1):
+        clip_count = scene.get("estimatedClipCount", 0)
         lines.append(
             f"씬 {i}: {scene.get('sceneTitle', '')} "
             f"[{scene.get('hookType', '')}] "
-            f"(예상 {scene.get('estimatedClipCount', 0)}클립) — "
+            f"→ **정확히 {clip_count}개 클립** — "
             f"{scene.get('narrativeBeat', '')}"
         )
+        if scene.get("charactersFeatured"):
+            lines.append(f"  등장 캐릭터: {', '.join(scene['charactersFeatured'])}")
         if scene.get("keyDialogue"):
             lines.append(f"  핵심 대사: {scene['keyDialogue']}")
         if scene.get("directionArchetype"):
@@ -210,17 +220,19 @@ def _build_adapted_scenes_block(job: JobDocument) -> str:
         if scene.get("directionStyleMood"):
             lines.append(f"  스타일/무드: {scene['directionStyleMood']}")
         if scene.get("cinematicApproach"):
-            lines.append(f"  연출 방식: {scene['cinematicApproach']}")
-            style = scene.get('directionStyleMood', '')
             approach = scene['cinematicApproach']
+            style = scene.get('directionStyleMood', '')
+            lines.append(f"  연출 방식: {approach}")
             lines.append(
-                f"  → 모든 video 프롬프트 공통 스타일 기준 (soraVideoPrompt / videoPrompt / videoPromptA~D): "
+                f"  → 이 씬의 모든 video 프롬프트 공통 스타일 기준 (soraVideoPrompt / videoPrompt / videoPromptA~D): "
                 f"\"Style & Mood: {style} | {approach}\""
             )
             lines.append(
                 f"  ※ videoPromptA~D는 카메라 지시어(slow push-in / tracking shot / fixed / slow pull-out)는 유지하되, "
                 f"조명·질감·물리적 액션 묘사는 위 스타일 기준을 따르세요."
             )
+    lines.append("")
+    lines.append("**위 구조를 벗어난 출력은 허용되지 않습니다. 씬 수·클립 수·제목은 반드시 위와 일치해야 합니다.**")
     lines.append("")
     return "\n    ".join(lines) + "\n\n    "
 
@@ -753,8 +765,11 @@ async def _generate_storyboard_with_gemini(
     """
     client = genai.Client(api_key=api_key)
 
-    # Determine exact clip count — clip_count takes priority over target_time
-    if job.clip_count and job.clip_count > 0:
+    # Determine exact clip count — adapted_scenes takes priority, then clip_count, then target_time
+    adapted_scenes_list = getattr(job, "adapted_scenes", None) or []
+    if adapted_scenes_list:
+        exact_clip_count = sum(s.get("estimatedClipCount", 0) for s in adapted_scenes_list)
+    elif job.clip_count and job.clip_count > 0:
         exact_clip_count = job.clip_count
     else:
         # Fall back to target_time-based estimate for legacy jobs
@@ -860,10 +875,12 @@ async def _generate_storyboard_with_gemini(
     - 레거시 스타일 키(`attentionDeviceA`, `attentionActionB`, `attentionExpressionC`, `attentionMoodD`)를 쓰지 말고, 위의 표준 키 이름만 사용하십시오.
     """
 
+    adapted_mode = bool(adapted_scenes_list)
+
     prompt = f"""
     다음 원본 텍스트를 기반으로 애니메이션 콘티를 제작해 주세요.
     전체 클립의 수는 **정확히 {exact_clip_count}개**여야 합니다. 이 숫자는 절대적인 요구사항입니다 — 누적 시간에 관계없이 반드시 {exact_clip_count}개의 클립을 생성해야 합니다. 적게 생성하는 것은 허용되지 않습니다.
-    각 '씬'에 포함될 클립의 수는 서사의 흐름에 따라 유동적으로 결정되어야 합니다.
+    {"각 씬의 클립 수는 아래 **[스토리 각색 결과]** 블록에 명시된 estimatedClipCount를 반드시 따라야 합니다. 임의로 클립 수를 조정하지 마십시오." if adapted_mode else "각 '씬'에 포함될 클립의 수는 서사의 흐름에 따라 유동적으로 결정되어야 합니다."}
 
     {detected_locations_block}
 
@@ -897,7 +914,7 @@ async def _generate_storyboard_with_gemini(
     - 출력은 반드시 유효한 JSON 객체여야 하며, 'scenes', 'voicePrompts', 'characterIdSummary', 'genre'라는 네 개의 키를 가져야 합니다.
 
     **[CRITICAL: 씬(Scene) 구분 규칙]**
-    씬은 **서사적 흐름(Narrative Continuity)**을 기준으로 구분합니다. 같은 캐릭터들이 연속적으로 행동하고, 시간 흐름이 이어지며, 감정/액션의 흐름이 끊기지 않는다면 — 장소가 바뀌더라도 — **동일한 씬으로 유지**하십시오. (예: 방 → 복도 → 계단이 연속 행동이면 하나의 씬. 씬을 나누는 기준은 시간 점프, 새 인물 등장, 급격한 감정 전환, 완전히 다른 서사 흐름의 시작입니다.)
+    {"씬의 수와 경계는 아래 **[스토리 각색 결과]** 블록에 정의된 씬 목록을 **그대로** 따릅니다. AI가 씬을 재분할하거나 병합하는 것은 금지입니다. 각 씬의 sceneTitle도 각색 결과의 제목을 그대로 사용하십시오." if adapted_mode else "씬은 **서사적 흐름(Narrative Continuity)**을 기준으로 구분합니다. 같은 캐릭터들이 연속적으로 행동하고, 시간 흐름이 이어지며, 감정/액션의 흐름이 끊기지 않는다면 — 장소가 바뀌더라도 — **동일한 씬으로 유지**하십시오. (예: 방 → 복도 → 계단이 연속 행동이면 하나의 씬. 씬을 나누는 기준은 시간 점프, 새 인물 등장, 급격한 감정 전환, 완전히 다른 서사 흐름의 시작입니다.)"}
 
     각 필드에 대한 지침:
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload } from "lucide-react";
+import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload, Download } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { getChapter } from "../services/firestore";
@@ -19,6 +19,7 @@ export default function StoryAdaptation() {
     clearStoryAdaptation,
     setStoryAdaptationGenerating,
     setStoryAdaptationActivePartIndex,
+    getStoryPartIndices,
     goToNextStage,
     isStageSkipped,
     customApiKey,
@@ -49,20 +50,28 @@ export default function StoryAdaptation() {
     setSelectedPartIndex(storyAdaptation.activePartIndex);
   }, [storyAdaptation.activePartIndex]);
 
+  const storyPartIndices = getStoryPartIndices();
+
   useEffect(() => {
     const loadParts = async () => {
       if (isStageSkipped(2)) {
-        if (!currentProjectId) return;
+        if (!currentProjectId) {
+          setSplitParts([]);
+          return;
+        }
         try {
           const chapter = await getChapter(currentProjectId);
-          if (chapter?.content) setSplitParts([chapter.content]);
+          setSplitParts(chapter?.content ? [chapter.content] : []);
         } catch (err) {
           console.error("Failed to load chapter:", err);
+          setSplitParts([]);
         }
       } else {
         const parts = storySplitter.result?.parts;
         if (parts && parts.length > 0) {
           setSplitParts(parts.map((part) => part.text));
+        } else {
+          setSplitParts([]);
         }
       }
     };
@@ -159,6 +168,26 @@ export default function StoryAdaptation() {
     activeJobIdRef.current = null;
   }, [clearStoryAdaptation, selectedPartIndex]);
 
+  const handleExportJSON = useCallback(() => {
+    if (!result) return;
+    const exportData = {
+      adaptedScenes: result.adaptedScenes,
+      genre: result.genre,
+      adaptationNotes: result.adaptationNotes,
+      estimatedTotalDuration: result.estimatedTotalDuration,
+      characterSummary: result.characterSummary,
+      metadata: {
+        exportedAt: new Date().toISOString(),
+        partIndex: result.partIndex ?? selectedPartIndex,
+      },
+    };
+    const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: "application/json;charset=utf-8;" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `story_adaptation_part${(result.partIndex ?? selectedPartIndex) + 1}.json`;
+    link.click();
+  }, [result, selectedPartIndex]);
+
   const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -195,6 +224,25 @@ export default function StoryAdaptation() {
   }, [result, selectedPartIndex, saveStoryAdaptationResult]);
 
   const totalClips = result?.adaptedScenes.reduce((sum, scene) => sum + scene.estimatedClipCount, 0) ?? 0;
+  const savedPartIndices = Object.keys(storyAdaptation.parts)
+    .map(Number)
+    .sort((a, b) => a - b);
+  const availablePartIndices =
+    storyPartIndices.length > 0
+      ? storyPartIndices
+      : savedPartIndices.length > 0
+        ? savedPartIndices
+        : splitParts.map((_, index) => index);
+  const hasSourceText = Boolean(splitParts[selectedPartIndex]?.trim());
+
+  useEffect(() => {
+    if (availablePartIndices.length === 0) return;
+    if (!availablePartIndices.includes(selectedPartIndex)) {
+      const nextPartIndex = availablePartIndices[0] ?? 0;
+      setSelectedPartIndex(nextPartIndex);
+      setStoryAdaptationActivePartIndex(nextPartIndex);
+    }
+  }, [availablePartIndices, selectedPartIndex, setStoryAdaptationActivePartIndex]);
 
   return (
     <div className="space-y-6">
@@ -227,10 +275,10 @@ export default function StoryAdaptation() {
           />
         </div>
 
-        {splitParts.length > 0 ? (
+        {availablePartIndices.length > 0 ? (
           <>
             <div className="flex flex-wrap gap-2">
-              {splitParts.map((_, index) => (
+              {availablePartIndices.map((index) => (
                 <button
                   key={index}
                   className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
@@ -248,22 +296,28 @@ export default function StoryAdaptation() {
               ))}
             </div>
 
-            <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg">
-              <div className="flex justify-between items-center mb-2">
-                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Part {selectedPartIndex + 1} Preview
-                </span>
-                <span className="text-xs text-gray-500 dark:text-gray-400">
-                  {(splitParts[selectedPartIndex]?.length ?? 0).toLocaleString()} chars
-                </span>
+            {hasSourceText ? (
+              <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg">
+                <div className="flex justify-between items-center mb-2">
+                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                    Part {selectedPartIndex + 1} Preview
+                  </span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">
+                    {(splitParts[selectedPartIndex]?.length ?? 0).toLocaleString()} chars
+                  </span>
+                </div>
+                <div className="max-h-24 overflow-y-auto scrollbar-hide">
+                  <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
+                    {splitParts[selectedPartIndex]?.slice(0, 300)}
+                    {(splitParts[selectedPartIndex]?.length ?? 0) > 300 && "..."}
+                  </pre>
+                </div>
               </div>
-              <div className="max-h-24 overflow-y-auto scrollbar-hide">
-                <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
-                  {splitParts[selectedPartIndex]?.slice(0, 300)}
-                  {(splitParts[selectedPartIndex]?.length ?? 0) > 300 && "..."}
-                </pre>
+            ) : (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                Source text for this saved part is not loaded right now. You can still switch parts and review the saved adaptation below, or import a .txt file to regenerate it.
               </div>
-            </div>
+            )}
           </>
         ) : (
           <p className="text-sm text-gray-500 dark:text-gray-400">
@@ -341,13 +395,22 @@ export default function StoryAdaptation() {
         )}
 
         {result && !isGenerating && (
-          <button
-            className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-100 dark:border-red-900 dark:bg-red-950 dark:text-red-300 dark:hover:bg-red-900/70"
-            onClick={handleClear}
-          >
-            <Trash2 className="h-4 w-4" />
-            Clear
-          </button>
+          <>
+            <button
+              className="inline-flex items-center gap-1 rounded-md border border-sky-300 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-700 transition-colors hover:bg-sky-100 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-300 dark:hover:bg-sky-900/70"
+              onClick={handleExportJSON}
+            >
+              <Download className="h-4 w-4" />
+              Export JSON
+            </button>
+            <button
+              className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-100 dark:border-red-900 dark:bg-red-950 dark:text-red-300 dark:hover:bg-red-900/70"
+              onClick={handleClear}
+            >
+              <Trash2 className="h-4 w-4" />
+              Clear
+            </button>
+          </>
         )}
       </div>
 
