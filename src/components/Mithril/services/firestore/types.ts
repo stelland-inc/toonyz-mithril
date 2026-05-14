@@ -349,6 +349,8 @@ export interface DirectionAnalysis {
   dynamicDescriptionC: string;
   dynamicDescriptionD: string;
   staticDescription: string;
+  lightingNotes: string;
+  negativeConstraints: string;
   audioNotes?: string;
   /** @deprecated use dynamicDescriptionA */
   dynamicDescription?: string;
