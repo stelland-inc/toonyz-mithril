@@ -10,7 +10,7 @@ from app.config import get_settings
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
-from app.services.firestore import get_job_queue_service, get_storyboard_service
+from app.services.firestore import get_db, get_job_queue_service, get_storyboard_service
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -122,27 +122,42 @@ DIRECTION_ANALYSIS_SYSTEM_PROMPT = """당신은 시네마틱 연출 전문가입
 - 캐릭터 이름 사용 금지 — 외형·역할로 대체 ("the man in uniform", "the woman gripping the lightbulb")
 - 캐릭터 연령 표현 금지
 
+## 각색 스타일 시드 (adaptation_style_seed)
+클립 데이터에 `adaptation_style_seed`가 포함된 경우, 해당 씬의 StoryAdaptation 연출 계획이 제공된 것입니다:
+- `style_mood`: 시드의 `directionStyleMood`를 기준점으로 삼되, imagePrompt의 실제 시각 내용에 맞게 구체화·세분화하세요. 시드의 질감·조명·기법 용어를 유지하세요 (예: "anamorphic lens flares", "handheld urgency").
+- `dynamic_description_X`: 시드의 `cinematicApproach`에 명시된 샷 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 참고하여 카메라 연출을 구성하세요. Physics-based 묘사(물리적 충돌 결과)를 우선하세요.
+시드가 없는 클립은 imagePrompt만으로 독립적으로 추론하세요.
+
 각 클립에 대해 direction_analysis를 작성하세요."""
 
 
-def _build_prompt(clips: list[dict]) -> str:
-    clips_json = json.dumps(
-        [
-            {
-                "scene_index": c["__scene_index"],
-                "clip_index": c["__clip_index"],
-                "story": c.get("story", ""),
-                "dialogue": c.get("dialogue", ""),
-                "imagePromptA": c.get("imagePromptA", "") or c.get("imagePrompt", ""),
-                "imagePromptB": c.get("imagePromptB", "") or c.get("imagePrompt", ""),
-                "imagePromptC": c.get("imagePromptC", "") or c.get("imagePrompt", ""),
-                "imagePromptD": c.get("imagePromptD", "") or c.get("imagePrompt", ""),
-            }
-            for c in clips
-        ],
-        ensure_ascii=False,
-        indent=2,
-    )
+def _build_prompt(clips: list[dict], adapted_scenes_by_index: dict[int, dict] | None = None) -> str:
+    entries = []
+    for c in clips:
+        scene_idx = c["__scene_index"]
+        entry: dict = {
+            "scene_index": scene_idx,
+            "clip_index": c["__clip_index"],
+            "story": c.get("story", ""),
+            "dialogue": c.get("dialogue", ""),
+            "imagePromptA": c.get("imagePromptA", "") or c.get("imagePrompt", ""),
+            "imagePromptB": c.get("imagePromptB", "") or c.get("imagePrompt", ""),
+            "imagePromptC": c.get("imagePromptC", "") or c.get("imagePrompt", ""),
+            "imagePromptD": c.get("imagePromptD", "") or c.get("imagePrompt", ""),
+        }
+        if adapted_scenes_by_index:
+            adapted = adapted_scenes_by_index.get(scene_idx)
+            if adapted:
+                seed = {}
+                if adapted.get("directionStyleMood"):
+                    seed["directionStyleMood"] = adapted["directionStyleMood"]
+                if adapted.get("cinematicApproach"):
+                    seed["cinematicApproach"] = adapted["cinematicApproach"]
+                if seed:
+                    entry["adaptation_style_seed"] = seed
+        entries.append(entry)
+
+    clips_json = json.dumps(entries, ensure_ascii=False, indent=2)
     return f"""{DIRECTION_ANALYSIS_SYSTEM_PROMPT}
 
 분석할 클립 목록 (JSON):
@@ -203,6 +218,27 @@ async def process_direction_analysis(
 
     logger.info(f"[DIRECTION-ANALYSIS] Found {len(clips)} clips for project {job.project_id}")
 
+    # Load StoryAdaptation adapted scenes for style seeding
+    adapted_scenes_by_index: dict[int, dict] = {}
+    try:
+        db = get_db()
+        sa_ref = (
+            db.collection("projects")
+            .document(job.project_id)
+            .collection("storyAdaptation")
+            .document("data")
+        )
+        sa_doc = await sa_ref.get()
+        if sa_doc.exists:
+            sa_data = sa_doc.to_dict() or {}
+            for i, scene in enumerate(sa_data.get("adaptedScenes", [])):
+                adapted_scenes_by_index[i] = scene
+            logger.info(f"[DIRECTION-ANALYSIS] Loaded {len(adapted_scenes_by_index)} adapted scenes for style seeding")
+        else:
+            logger.info(f"[DIRECTION-ANALYSIS] No StoryAdaptation data found for project {job.project_id}, proceeding without style seeds")
+    except Exception as sa_exc:
+        logger.warning(f"[DIRECTION-ANALYSIS] Could not load StoryAdaptation data: {sa_exc}")
+
     state_machine = JobStateMachine(job_id, job.status)
     state_machine.transition_to(JobStatus.GENERATING)
     await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
@@ -210,7 +246,7 @@ async def process_direction_analysis(
     await job_queue_service.update_direction_analysis_progress(job_id, len(clips), 0)
 
     api_key = _get_api_key(job, custom_api_key)
-    prompt = _build_prompt(clips)
+    prompt = _build_prompt(clips, adapted_scenes_by_index or None)
 
     max_retries = 3
     for attempt in range(max_retries):

@@ -211,9 +211,15 @@ def _build_adapted_scenes_block(job: JobDocument) -> str:
             lines.append(f"  스타일/무드: {scene['directionStyleMood']}")
         if scene.get("cinematicApproach"):
             lines.append(f"  연출 방식: {scene['cinematicApproach']}")
+            style = scene.get('directionStyleMood', '')
+            approach = scene['cinematicApproach']
             lines.append(
-                f"  → soraVideoPrompt/veoVideoPrompt 템플릿: "
-                f"\"Style & Mood: {scene.get('directionStyleMood', '')} | {scene['cinematicApproach']}\""
+                f"  → 모든 video 프롬프트 공통 스타일 기준 (soraVideoPrompt / videoPrompt / videoPromptA~D): "
+                f"\"Style & Mood: {style} | {approach}\""
+            )
+            lines.append(
+                f"  ※ videoPromptA~D는 카메라 지시어(slow push-in / tracking shot / fixed / slow pull-out)는 유지하되, "
+                f"조명·질감·물리적 액션 묘사는 위 스타일 기준을 따르세요."
             )
     lines.append("")
     return "\n    ".join(lines) + "\n\n    "
