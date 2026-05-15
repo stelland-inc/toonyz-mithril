@@ -1218,21 +1218,6 @@ export default function NsfwStoryboardGenerator() {
                 <FileJson className="w-4 h-4" />
                 {phrase(dictionary, "storyboard_json_download", language)}
               </button>
-              <button
-                onClick={async () => {
-                  await splitStartEndFrames();
-                  toast({
-                    variant: "success",
-                    title: phrase(dictionary, "storyboard_split_complete", language),
-                    description: phrase(dictionary, "storyboard_split_description", language),
-                  });
-                }}
-                disabled={isGenerating}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <SplitSquareHorizontal className="w-4 h-4" />
-                {phrase(dictionary, "storyboard_split_frames", language)}
-              </button>
               {scenes.length > 0 && (
                 <button
                   onClick={() => clearStoryboardGeneration()}

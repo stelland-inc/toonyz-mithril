@@ -34,6 +34,7 @@ import { uploadFileToDrive } from "../services";
 import { getChapter, getIdConverter } from "../../services/firestore";
 import { useProject } from "@/contexts/ProjectContext";
 import type { Scene, Continuity } from "../types";
+import type { AdaptedScene } from "../../services/firestore/types";
 
 /**
  * Parse CSV text into a 2D array, handling quoted fields properly
@@ -105,6 +106,8 @@ export default function StoryboardGenerator() {
     setActiveStoryboardPartIndex,
     isStageSkipped,
     getGeneratedPartIndices,
+    saveStoryAdaptationResult,
+    setCurrentStage,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre } = storyboardGenerator;
   const { toast } = useToast();
@@ -114,6 +117,7 @@ export default function StoryboardGenerator() {
   // File input refs for imports
   const fileInputRef = useRef<HTMLInputElement>(null);
   const csvFileInputRef = useRef<HTMLInputElement>(null);
+  const adaptationFileInputRef = useRef<HTMLInputElement>(null);
 
   // File input refs for configuration file uploads
   const bgInstructionFileRef = useRef<HTMLInputElement>(null);
@@ -182,6 +186,7 @@ export default function StoryboardGenerator() {
   // State from Stage 3 (StorySplitter)
   const [splitParts, setSplitParts] = useState<string[]>([]);
   const [selectedPartIndex, setSelectedPartIndex] = useState<number>(storyboardGenerator.activePartIndex);
+  const activeAdaptation = storyAdaptation.parts[selectedPartIndex] ?? null;
 
   // Genre presets hook
   const {
@@ -250,6 +255,35 @@ export default function StoryboardGenerator() {
     setStageResult(4, { scenes, voicePrompts, characterIdSummary, genre });
   }, [scenes, voicePrompts, characterIdSummary, genre, setStageResult]);
 
+  const handleImportAdaptation = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        const raw = JSON.parse(ev.target?.result as string);
+        const adaptedScenes: AdaptedScene[] = Array.isArray(raw.adaptedScenes) ? raw.adaptedScenes : [];
+        if (adaptedScenes.length === 0) {
+          toast({ variant: "destructive", title: "Invalid file", description: "No adaptedScenes found in the imported JSON." });
+          return;
+        }
+        await saveStoryAdaptationResult({
+          partIndex: selectedPartIndex,
+          adaptedScenes,
+          genre: raw.genre ?? "",
+          adaptationNotes: raw.adaptationNotes ?? "",
+          estimatedTotalDuration: raw.estimatedTotalDuration ?? "",
+          characterSummary: Array.isArray(raw.characterSummary) ? raw.characterSummary : [],
+        });
+        toast({ variant: "success", title: "Story Adaptation imported", description: `${adaptedScenes.length} scenes loaded for Part ${selectedPartIndex + 1}.` });
+      } catch {
+        toast({ variant: "destructive", title: "Import failed", description: "Could not parse the JSON file." });
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  }, [selectedPartIndex, saveStoryAdaptationResult, toast]);
+
   const handleGenerate = useCallback(async () => {
     if (splitParts.length === 0) {
       toast({
@@ -291,6 +325,8 @@ export default function StoryboardGenerator() {
       }
     }
 
+    const adaptedScenes = storyAdaptation.parts[selectedPartIndex]?.adaptedScenes ?? undefined;
+
     await startStoryboardGeneration({
       sourceText,
       storyCondition,
@@ -306,8 +342,8 @@ export default function StoryboardGenerator() {
       negativeInstruction,
       videoInstruction,
       detectedLocations,
-      // Pass adapted scenes from Stage 4a if available for the same part
-      adaptedScenes: storyAdaptation.result?.adaptedScenes ?? undefined,
+      // Pass adapted scenes from Stage 4a for the same part index being generated
+      adaptedScenes,
     }, selectedPartIndex);
 
     // Show success toast if generation completed without error
@@ -1368,11 +1404,66 @@ export default function StoryboardGenerator() {
         )}
       </div>
 
+      {/* Story Adaptation status */}
+      {activeAdaptation?.adaptedScenes ? (
+        <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 dark:border-green-800 dark:bg-green-950/40">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <CheckCircle className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
+            <span className="font-medium text-green-800 dark:text-green-300">Story Adaptation active</span>
+            {activeAdaptation.genre && (
+              <>
+                <span className="text-green-400 dark:text-green-600">·</span>
+                <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{activeAdaptation.genre}</span>
+              </>
+            )}
+            <span className="text-green-400 dark:text-green-600">·</span>
+            <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{activeAdaptation.adaptedScenes.length} scenes</span>
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {activeAdaptation.adaptedScenes.slice(0, 4).map((scene, i) => (
+              <span key={i} className="rounded border border-green-200 bg-white px-2 py-0.5 text-xs text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{scene.sceneTitle}</span>
+            ))}
+            {activeAdaptation.adaptedScenes.length > 4 && (
+              <span className="text-xs text-green-600 dark:text-green-400">+{activeAdaptation.adaptedScenes.length - 4} more</span>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 dark:border-red-800 dark:bg-red-950/40">
+          <p className="mb-2.5 text-sm font-medium text-red-800 dark:text-red-300">
+            Story Adaptation is required before generating the storyboard.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setCurrentStage(35)}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#DB2777] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#BE185D]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Go to Story Adaptation
+            </button>
+            <button
+              onClick={() => adaptationFileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-50 dark:border-red-700 dark:bg-red-950 dark:text-red-300 dark:hover:bg-red-900/60"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Import JSON
+            </button>
+          </div>
+          <input
+            ref={adaptationFileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={handleImportAdaptation}
+          />
+        </div>
+      )}
+
       {/* Action Buttons */}
       <div className="flex flex-wrap items-center gap-3">
         <button
           onClick={handleGenerate}
-          disabled={isGenerating || splitParts.length === 0}
+          disabled={isGenerating || splitParts.length === 0 || !activeAdaptation?.adaptedScenes?.length}
           className="flex items-center gap-2 px-6 py-3 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Sparkles className="w-5 h-5" />
@@ -1475,10 +1566,24 @@ export default function StoryboardGenerator() {
       {scenes.length > 0 && !isGenerating && (
         <div className="space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-3">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
-              {phrase(dictionary, "storyboard_generated", language)} ({scenes.length} {phrase(dictionary, "storyboard_scenes", language)},{" "}
-              {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
-            </h3>
+            <div>
+              <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
+                {phrase(dictionary, "storyboard_generated", language)} ({scenes.length} {phrase(dictionary, "storyboard_scenes", language)},{" "}
+                {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
+              </h3>
+              {activeAdaptation?.adaptedScenes && (
+                <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
+                  <Link2 className="h-3 w-3 shrink-0" />
+                  <span>Based on Story Adaptation:</span>
+                  {activeAdaptation.adaptedScenes.slice(0, 4).map((scene, i) => (
+                    <span key={i} className="rounded border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">{scene.sceneTitle}</span>
+                  ))}
+                  {activeAdaptation.adaptedScenes.length > 4 && (
+                    <span>+{activeAdaptation.adaptedScenes.length - 4} more</span>
+                  )}
+                </div>
+              )}
+            </div>
             <div className="flex gap-2">
               <button
                 onClick={handleDownloadCSV}
@@ -1500,21 +1605,6 @@ export default function StoryboardGenerator() {
               >
                 <FileJson className="w-4 h-4" />
                 {phrase(dictionary, "storyboard_json_download", language)}
-              </button>
-              <button
-                onClick={async () => {
-                  await splitStartEndFrames();
-                  toast({
-                    variant: "success",
-                    title: phrase(dictionary, "storyboard_split_complete", language),
-                    description: phrase(dictionary, "storyboard_split_description", language),
-                  });
-                }}
-                disabled={isGenerating}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <SplitSquareHorizontal className="w-4 h-4" />
-                {phrase(dictionary, "storyboard_split_frames", language)}
               </button>
               {/* <button
                 onClick={handleSaveToDrive}

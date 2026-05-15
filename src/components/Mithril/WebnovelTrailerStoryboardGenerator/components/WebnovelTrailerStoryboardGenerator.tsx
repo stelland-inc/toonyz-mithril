@@ -34,6 +34,7 @@ import DriveSettings from "../../StoryboardGenerator/components/DriveSettings";
 import { getChapter } from "../../services/firestore";
 import { useProject } from "@/contexts/ProjectContext";
 import type { Scene, Continuity, TrailerOption } from "../../StoryboardGenerator/types";
+import type { AdaptedScene } from "../../services/firestore/types";
 import TrailerSurvey from "./TrailerSurvey";
 
 // Default file instruction contents (from 02_작업에 필요한 파일)
@@ -247,8 +248,11 @@ export default function WebnovelTrailerStoryboardGenerator() {
     setActiveStoryboardPartIndex,
     getGeneratedPartIndices,
     isStageSkipped,
+    saveStoryAdaptationResult,
+    setCurrentStage,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre, activePartIndex } = storyboardGenerator;
+  const trailerAdaptation = storyAdaptation.parts[0] ?? null;
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
   const { currentProjectId } = useProject();
@@ -256,6 +260,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
   // File input refs for imports
   const fileInputRef = useRef<HTMLInputElement>(null);
   const csvFileInputRef = useRef<HTMLInputElement>(null);
+  const adaptationFileInputRef = useRef<HTMLInputElement>(null);
 
   // File input refs for configuration file uploads
   const bgInstructionFileRef = useRef<HTMLInputElement>(null);
@@ -351,6 +356,35 @@ export default function WebnovelTrailerStoryboardGenerator() {
     loadParts();
   }, [currentProjectId]);
 
+  const handleImportAdaptation = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        const raw = JSON.parse(ev.target?.result as string);
+        const adaptedScenes: AdaptedScene[] = Array.isArray(raw.adaptedScenes) ? raw.adaptedScenes : [];
+        if (adaptedScenes.length === 0) {
+          toast({ variant: "destructive", title: "Invalid file", description: "No adaptedScenes found in the imported JSON." });
+          return;
+        }
+        await saveStoryAdaptationResult({
+          partIndex: 0,
+          adaptedScenes,
+          genre: raw.genre ?? "",
+          adaptationNotes: raw.adaptationNotes ?? "",
+          estimatedTotalDuration: raw.estimatedTotalDuration ?? "",
+          characterSummary: Array.isArray(raw.characterSummary) ? raw.characterSummary : [],
+        });
+        toast({ variant: "success", title: "Story Adaptation imported", description: `${adaptedScenes.length} scenes loaded.` });
+      } catch {
+        toast({ variant: "destructive", title: "Import failed", description: "Could not parse the JSON file." });
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  }, [saveStoryAdaptationResult, toast]);
+
   const handleGenerate = useCallback(async () => {
     const sourceText = trailerSourceText || splitParts[0];
     if (!sourceText) {
@@ -381,7 +415,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
         ? JSON.stringify(selectedTrailerScript.script)
         : "",
       isTrailerMode: true,
-      adaptedScenes: storyAdaptation.result?.adaptedScenes ?? undefined,
+      adaptedScenes: trailerAdaptation?.adaptedScenes ?? undefined,
     }, 0);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
@@ -1004,7 +1038,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
         <TrailerSurvey
           initialSourceText={splitParts[0]}
           initialFileName={chapterFileName}
-          adaptedScenes={storyAdaptation.result?.adaptedScenes as Array<Record<string, unknown>> | undefined}
+          adaptedScenes={trailerAdaptation?.adaptedScenes}
           onStart={(text, option) => {
             setTrailerSourceText(text);
             setSelectedTrailerScript(option);
@@ -1367,15 +1401,58 @@ export default function WebnovelTrailerStoryboardGenerator() {
         </div>
       </div>
 
-      {/* Direction analysis status */}
-      {storyAdaptation.result?.adaptedScenes ? (
-        <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-800 dark:bg-green-950/40 dark:text-green-300">
-          <CheckCircle className="h-4 w-4 shrink-0" />
-          <span>Direction analysis is active and will be applied to storyboard generation.</span>
+      {/* Story Adaptation status */}
+      {trailerAdaptation?.adaptedScenes ? (
+        <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 dark:border-green-800 dark:bg-green-950/40">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <CheckCircle className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
+            <span className="font-medium text-green-800 dark:text-green-300">Story Adaptation active</span>
+            {trailerAdaptation.genre && (
+              <>
+                <span className="text-green-400 dark:text-green-600">·</span>
+                <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{trailerAdaptation.genre}</span>
+              </>
+            )}
+            <span className="text-green-400 dark:text-green-600">·</span>
+            <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{trailerAdaptation.adaptedScenes.length} scenes</span>
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {trailerAdaptation.adaptedScenes.slice(0, 4).map((scene, i) => (
+              <span key={i} className="rounded border border-green-200 bg-white px-2 py-0.5 text-xs text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{scene.sceneTitle}</span>
+            ))}
+            {trailerAdaptation.adaptedScenes.length > 4 && (
+              <span className="text-xs text-green-600 dark:text-green-400">+{trailerAdaptation.adaptedScenes.length - 4} more</span>
+            )}
+          </div>
         </div>
       ) : (
-        <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-          <span>Tip: Run <strong>Story Adaptation</strong> first to apply direction analysis to this generation — you can do it without going through earlier stages.</span>
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 dark:border-red-800 dark:bg-red-950/40">
+          <p className="mb-2.5 text-sm font-medium text-red-800 dark:text-red-300">
+            Story Adaptation is required before generating the storyboard.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setCurrentStage(35)}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#DB2777] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#BE185D]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Go to Story Adaptation
+            </button>
+            <button
+              onClick={() => adaptationFileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-50 dark:border-red-700 dark:bg-red-950 dark:text-red-300 dark:hover:bg-red-900/60"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Import JSON
+            </button>
+          </div>
+          <input
+            ref={adaptationFileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={handleImportAdaptation}
+          />
         </div>
       )}
 
@@ -1383,7 +1460,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
       <div className="flex flex-wrap items-center gap-3">
         <button
           onClick={handleGenerate}
-          disabled={isGenerating}
+          disabled={isGenerating || !trailerAdaptation?.adaptedScenes?.length}
           className="flex items-center gap-2 px-6 py-3 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Sparkles className="w-5 h-5" />
@@ -1468,10 +1545,12 @@ export default function WebnovelTrailerStoryboardGenerator() {
       {scenes.length > 0 && !isGenerating && (
         <div className="space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-3">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
-              {phrase(dictionary, "storyboard_generated", language)} ({scenes.length} {phrase(dictionary, "storyboard_scenes", language)},{" "}
-              {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
-            </h3>
+            <div>
+              <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
+                {phrase(dictionary, "storyboard_generated", language)} ({scenes.length} {phrase(dictionary, "storyboard_scenes", language)},{" "}
+                {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
+              </h3>
+            </div>
             <div className="flex gap-2">
               <button
                 onClick={handleDownloadCSV}
@@ -1496,25 +1575,10 @@ export default function WebnovelTrailerStoryboardGenerator() {
               </button>
               <button
                 onClick={() => clearStoryboardGeneration(activePartIndex)}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors"
+                className="flex items-center gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors"
               >
                 <Trash2 className="w-4 h-4" />
                 Clear This Part
-              </button>
-              <button
-                onClick={async () => {
-                  await splitStartEndFrames();
-                  toast({
-                    variant: "success",
-                    title: phrase(dictionary, "storyboard_split_complete", language),
-                    description: phrase(dictionary, "storyboard_split_description", language),
-                  });
-                }}
-                disabled={isGenerating}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <SplitSquareHorizontal className="w-4 h-4" />
-                {phrase(dictionary, "storyboard_split_frames", language)}
               </button>
               {scenes.length > 0 && (
                 <button
