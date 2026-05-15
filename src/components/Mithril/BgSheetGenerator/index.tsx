@@ -1505,6 +1505,31 @@ export default function BgSheetGenerator() {
           bg?.description
         );
 
+        // Sync updated referenceAnalysis into stage result so ImageGenerator picks it up
+        setBackgrounds(bgs => {
+          const metadata: BgSheetResultMetadata = {
+            backgrounds: bgs.map((b) => ({
+              id: b.id,
+              name: b.name,
+              description: b.description,
+              partIndex: b.partIndex ?? 0,
+              referenceImageUrl: b.referenceImageUrl,
+              referenceAnalysis: b.referenceAnalysis,
+              plannedPrompts: b.plannedPrompts,
+              images: b.images.map((img) => ({
+                angle: img.angle,
+                prompt: img.prompt,
+                imageId: img.imageUrl || "",
+              })),
+            })),
+            styleKeyword: styleKeywordRef.current,
+            backgroundBasePrompt: backgroundBasePromptRef.current,
+          };
+          setBgSheetResult(metadata);
+          setStageResult(6, metadata);
+          return bgs;
+        });
+
         setIsSaved(true);
       } catch (error) {
         console.error("Failed to persist reference image:", error);

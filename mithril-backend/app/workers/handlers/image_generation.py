@@ -76,7 +76,7 @@ async def process_image_generation(
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
     logger.info(f"[IMAGE-GEN] Job {job_id} loaded: type={job.type}, project={job.project_id}, frame={job.frame_id}, status={job.status}")
-    logger.info(f"[IMAGE-GEN] Prompt: {job.prompt[:100]}...")
+    logger.info(f"[IMAGE-GEN] Prompt:\n{job.prompt}")
     logger.info(f"[IMAGE-GEN] Reference URLs: {len(job.reference_urls or [])} images")
     logger.info(f"[IMAGE-GEN] Aspect ratio: {job.aspect_ratio}")
 

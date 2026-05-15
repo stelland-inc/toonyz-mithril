@@ -77,11 +77,26 @@ export interface CharacterAssetRef {
 }
 
 /**
- * Background asset reference (from Stage 4)
+ * Spatial analysis of a background reference image (mirrors BgSheetGenerator/types.ts)
+ */
+export interface BackgroundReferenceAnalysis {
+  floorType: string;
+  rightObject: string;
+  leftObject: string;
+  rearObject: string;
+  ceilingObject: string;
+  topLeftObject: string;
+  topRightObject: string;
+}
+
+/**
+ * Background asset reference (from Stage 6)
  */
 export interface BackgroundAssetRef {
   id: string;
   name: string;
+  description?: string;
+  referenceAnalysis?: BackgroundReferenceAnalysis;
   partIndex?: number;
   angles: {
     angle: string;
