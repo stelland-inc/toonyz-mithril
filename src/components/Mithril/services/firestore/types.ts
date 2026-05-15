@@ -1009,10 +1009,19 @@ export type IdConverterEntityRole = 'main' | 'supporting' | 'extra';
 export type IdConverterStep = 'upload' | 'analysis' | 'processing' | 'completed';
 export type IdConverterChunkStatus = 'pending' | 'processing' | 'completed' | 'error';
 
+export type AgeCategory =
+  | 'young_child'   // 0–6
+  | 'pre_teen'      // 7–11
+  | 'teenager'      // 12–17
+  | 'young_adult'   // 18–29
+  | 'middle_aged'   // 30–55
+  | 'elderly';      // 56+
+
 export interface IdConverterVariant {
   id: string;           // e.g., "ELISA_BEFORE_30"
   description: string;  // Korean description
   tags: string[];
+  ageCategory?: AgeCategory;
 }
 
 export interface IdConverterEntity {
