@@ -2,8 +2,9 @@
 
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Wand2, FolderOpen, Shield, Globe, LogOut } from "lucide-react";
+import { FolderOpen, Shield, Globe, LogOut } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -80,9 +81,15 @@ export default function MithrilHeader() {
                          border-b border-gray-200 dark:border-gray-800
                          flex items-center justify-between px-4 shadow-sm">
         <div className="flex items-center gap-1">
-          <Link href="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity">
-            <Wand2 size={18} className="text-[#DB2777] shrink-0" />
-            <span className="font-semibold text-lg text-gray-800 dark:text-gray-100">Mithril</span>
+          <Link href="/" className="flex items-center hover:opacity-80 transition-opacity">
+            <Image
+              src="/MITHRIL_logo_color.png"
+              alt="Mithril"
+              width={96}
+              height={32}
+              className="h-8 w-auto dark:invert"
+              priority
+            />
           </Link>
           <DropdownMenu onOpenChange={handleProjectsDropdownOpen}>
             <DropdownMenuTrigger asChild>
