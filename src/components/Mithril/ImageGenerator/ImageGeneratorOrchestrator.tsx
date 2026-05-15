@@ -1008,20 +1008,20 @@ const { language, dictionary } = useLanguage();
 
       const ra = matchedBg.referenceAnalysis;
       if (ra) {
-        const spatial = [
-          ra.floorType && `Floor: ${ra.floorType}`,
-          ra.rearObject && `Rear: ${ra.rearObject}`,
-          ra.leftObject && `Left: ${ra.leftObject}`,
-          ra.rightObject && `Right: ${ra.rightObject}`,
-          ra.ceilingObject && `Ceiling: ${ra.ceilingObject}`,
-          ra.topLeftObject && `Top-left: ${ra.topLeftObject}`,
-          ra.topRightObject && `Top-right: ${ra.topRightObject}`,
-        ].filter(Boolean).join(" | ");
-        if (spatial) parts.push(spatial);
+        const elements = [
+          ra.floorType,
+          ra.rearObject,
+          ra.leftObject,
+          ra.rightObject,
+          ra.ceilingObject,
+          ra.topLeftObject,
+          ra.topRightObject,
+        ].filter(Boolean).join(", ");
+        if (elements) parts.push(`Environment elements (maintain consistency): ${elements}`);
       }
 
       if (parts.length === 0) return "";
-      return `BACKGROUND SETTING (match reference image exactly):\n${parts.join("\n")}`;
+      return `BACKGROUND SETTING (use reference image for visual style):\n${parts.join("\n")}`;
     },
     [localAssets, backgroundAssets]
   );
