@@ -186,6 +186,7 @@ export default function PanelColorizer() {
               <SelectValue placeholder="Select ratio" />
             </SelectTrigger>
             <SelectContent className="bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600">
+              <SelectItem value="original" className="cursor-pointer">Original</SelectItem>
               <SelectItem value="16:9" className="cursor-pointer">16:9 (Landscape)</SelectItem>
               <SelectItem value="9:16" className="cursor-pointer">9:16 (Portrait)</SelectItem>
               <SelectItem value="1:1" className="cursor-pointer">1:1 (Square)</SelectItem>

@@ -68,7 +68,6 @@ Fill every removed bubble, text box, and border area by seamlessly continuing th
 
 
 def build_colorizer_prompt(
-    target_aspect_ratio: str,
     global_prompt: str,
     has_references: bool,
     reference_count: int,
@@ -185,9 +184,10 @@ async def _generate_colorized_image_gemini(
     # Add text prompt
     contents.append(types.Part.from_text(text=prompt))
 
+    use_aspect_ratio = aspect_ratio and aspect_ratio != "original"
     generate_config = types.GenerateContentConfig(
         response_modalities=["IMAGE", "TEXT"],
-        image_config=types.ImageConfig(aspect_ratio=aspect_ratio),
+        **({"image_config": types.ImageConfig(aspect_ratio=aspect_ratio)} if use_aspect_ratio else {}),
     )
 
     response = await client.aio.models.generate_content(
@@ -360,7 +360,6 @@ async def _stage_prepare(
         prompt = build_cleanup_prompt()
     else:
         prompt = build_colorizer_prompt(
-            target_aspect_ratio=job.aspect_ratio,
             global_prompt=job.global_prompt or "",
             has_references=len(reference_images) > 0,
             reference_count=len(reference_images),

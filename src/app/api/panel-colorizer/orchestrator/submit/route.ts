@@ -15,7 +15,7 @@ interface PanelColorizerJobSubmitRequest {
   mimeType: string;
   referenceImages: Array<{ base64: string; mimeType: string }>;
   globalPrompt: string;
-  targetAspectRatio: "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
+  targetAspectRatio: "original" | "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
   apiKey?: string;
   provider?: "gemini" | "gemini_flash" | "grok" | "z_image_turbo" | "flux2_dev" | "flux_klein";
   timeOfDay?: string;
