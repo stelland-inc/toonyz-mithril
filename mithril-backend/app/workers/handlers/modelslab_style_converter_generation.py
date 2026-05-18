@@ -47,7 +47,7 @@ async def _upload_source_to_s3(image_base64: str, mime_type: str) -> str:
 
 async def _submit_task(
     api_key: str,
-    source_url: str,
+    source_url: str | list[str],
     prompt: str,
 ) -> tuple[str | None, str | None]:
     """

@@ -243,12 +243,12 @@ export default function PanelColorizer() {
               <SelectItem value="flux_klein" className="cursor-pointer">
                 <div className="flex flex-col">
                   <span className="font-medium">Flux Klein <span className="text-gray-500 dark:text-gray-400 font-normal">(flux-klein)</span></span>
-                  <span className="text-xs text-gray-500 dark:text-gray-400">ModelsLab — flat colorization, preserves line art (no reference images)</span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">ModelsLab — flat colorization, preserves line art, supports reference images</span>
                 </div>
               </SelectItem>
             </SelectContent>
           </Select>
-          {(provider === 'grok' || provider === 'z_image_turbo' || provider === 'flux2_dev' || provider === 'flux_klein') && (
+          {(provider === 'grok' || provider === 'z_image_turbo' || provider === 'flux2_dev') && (
             <p className="text-xs text-gray-400 dark:text-gray-500 mt-1.5">
               Enter your {provider === 'grok' ? 'xAI' : 'ModelsLab'} API key in the field above. Reference images are not supported with this provider.
             </p>

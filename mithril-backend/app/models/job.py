@@ -4,7 +4,22 @@ from datetime import datetime
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+
+
+def _to_camel(value: str) -> str:
+    """Convert snake_case field names to camelCase aliases."""
+    head, *tail = value.split("_")
+    return head + "".join(part.capitalize() for part in tail)
+
+
+class CamelCompatModel(BaseModel):
+    """Base model that accepts both snake_case and camelCase payloads."""
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        alias_generator=_to_camel,
+    )
 
 
 class JobType(str, Enum):
@@ -497,14 +512,14 @@ class PanelJobStatusResponse(BaseModel):
 # ============================================================================
 
 
-class PanelColorizerReferenceImage(BaseModel):
+class PanelColorizerReferenceImage(CamelCompatModel):
     """A single reference image for colorization (character sheet)."""
 
     base64: str  # Base64 encoded image data
     mime_type: str = "image/png"  # MIME type
 
 
-class PanelColorizerJobSubmitRequest(BaseModel):
+class PanelColorizerJobSubmitRequest(CamelCompatModel):
     """Request model for submitting a panel colorizer job."""
 
     project_id: str  # Project ID for S3 storage
@@ -513,13 +528,16 @@ class PanelColorizerJobSubmitRequest(BaseModel):
     file_name: str  # Original filename
     image_base64: str  # Base64 encoded source manga panel
     mime_type: str = "image/png"  # MIME type of source image
-    reference_images: list[PanelColorizerReferenceImage] = []  # Character sheets for color extraction
+    reference_images: list[PanelColorizerReferenceImage] = Field(default_factory=list)  # Character sheets for color extraction
     global_prompt: str = ""  # Scene description (lighting, atmosphere)
-    target_aspect_ratio: Literal["1:1", "16:9", "9:16", "4:3", "3:4"] = "16:9"
+    target_aspect_ratio: Literal["original", "1:1", "16:9", "9:16", "4:3", "3:4"] = "16:9"
     api_key: str | None = None  # Custom API key (optional)
     provider: Literal["gemini", "gemini_flash", "grok", "z_image_turbo", "flux2_dev", "flux_klein"] = "flux_klein"  # Image generation provider
     time_of_day: str | None = None  # Lighting: "Morning", "Daylight", "Evening", "Night"
-    colorizer_mode: Literal["colorize", "remix", "inpaint", "cleanup"] = "colorize"  # colorize=default, remix=no master prompt, inpaint=region edit, cleanup=remove text/bubbles
+    colorizer_mode: Literal["colorize", "remix", "inpaint", "cleanup"] = Field(
+        default="colorize",
+        validation_alias=AliasChoices("colorizer_mode", "colorizerMode", "mode"),
+    )  # colorize=default, remix=no master prompt, inpaint=region edit, cleanup=remove text/bubbles
     inpaint_mask_base64: str | None = None  # Base64 PNG mask (white=edit, black=keep) for inpaint mode
     inpaint_prompt: str | None = None  # Prompt for inpaint region
     inpaint_source_url: str | None = None  # URL of colorized image to inpaint

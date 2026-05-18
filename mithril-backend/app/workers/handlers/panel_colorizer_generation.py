@@ -118,7 +118,7 @@ STRICT RULES — FOLLOW EXACTLY:
 2. PRESERVE ALL CONTENT: Keep all text, speech bubbles, sound effects, panel borders, and gutters exactly as they appear.
 3. PRESERVE COMPOSITION: Do not crop, expand, outpaint, or change the aspect ratio or framing.
 4. COLORIZE ONLY: Fill the white/grey areas between the existing lines with color. The line art itself stays black.
-5. NO NEW ELEMENTS: Do not add characters, objects, backgrounds, or any detail not already drawn in the line art.
+5. NO NEW ELEMENTS OR TEXTURES: Do not add characters, objects, or any detail not already drawn in the line art. Never add clouds, sky gradients, foliage, water, or environmental textures to plain/white areas — color them with a flat color only. Ignore all dialogue and text when deciding what to draw; scene context comes from the drawn lines only, not from words.
 6. COLOR FIDELITY: Use the reference images as the authoritative color source for each character.{extra}"""
 
     return prompt
@@ -128,6 +128,7 @@ async def _generate_colorized_image_flux_klein(
     image_base64: str,
     mime_type: str,
     prompt: str,
+    reference_images: list[dict],
     api_key: str,
 ) -> bytes:
     """Generate colorized panel image using ModelsLab flux-klein (img2img)."""
@@ -139,7 +140,19 @@ async def _generate_colorized_image_flux_klein(
     )
 
     source_url = await _upload_source_to_s3(image_base64, mime_type)
-    image_url, fetch_url = await _submit_task(api_key, source_url, prompt)
+    init_images: list[str] = [source_url]
+
+    for ref in reference_images:
+        ref_base64 = ref.get("base64")
+        if not ref_base64:
+            continue
+        ref_mime_type = ref.get("mime_type", "image/png")
+        ref_url = await _upload_source_to_s3(ref_base64, ref_mime_type)
+        init_images.append(ref_url)
+
+    logger.info(f"[PANEL-COLORIZER] Flux Klein init_image count: {len(init_images)}")
+
+    image_url, fetch_url = await _submit_task(api_key, init_images, prompt)
     if fetch_url:
         import asyncio
         # reuse a dummy job_id sentinel — cancellation is handled at the colorizer level
@@ -226,7 +239,7 @@ async def generate_colorized_image_for_provider(
         )
     if provider_id == "flux_klein":
         return await _generate_colorized_image_flux_klein(
-            image_base64, mime_type, prompt, api_key,
+            image_base64, mime_type, prompt, reference_images, api_key,
         )
     # Fallback: route through generic panel generation dispatch
     from app.workers.handlers.panel_generation import generate_panel_image_for_provider
