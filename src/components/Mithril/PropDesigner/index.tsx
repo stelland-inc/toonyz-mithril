@@ -97,6 +97,45 @@ const parseCSV = (text: string): string[][] => {
   return result;
 };
 
+const areDetectedIdsEqual = (left: DetectedId[], right: DetectedId[]): boolean => {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+
+  for (let i = 0; i < left.length; i++) {
+    const leftItem = left[i];
+    const rightItem = right[i];
+
+    if (
+      leftItem.id !== rightItem.id ||
+      leftItem.category !== rightItem.category ||
+      leftItem.occurrences !== rightItem.occurrences
+    ) {
+      return false;
+    }
+
+    if (leftItem.clipIds.length !== rightItem.clipIds.length) return false;
+    for (let j = 0; j < leftItem.clipIds.length; j++) {
+      if (leftItem.clipIds[j] !== rightItem.clipIds[j]) return false;
+    }
+
+    if (leftItem.contexts.length !== rightItem.contexts.length) return false;
+    for (let j = 0; j < leftItem.contexts.length; j++) {
+      const leftContext = leftItem.contexts[j];
+      const rightContext = rightItem.contexts[j];
+
+      if (
+        leftContext.clipId !== rightContext.clipId ||
+        leftContext.text !== rightContext.text ||
+        leftContext.refFileName !== rightContext.refFileName
+      ) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+};
+
 export default function PropDesigner() {
   const { currentProjectId } = useProject();
   const {
@@ -243,7 +282,6 @@ export default function PropDesigner() {
         bgmEn: getIdx(["BGM (En)"]),
         refFileName: getIdx(["Reference Filename", "Reference Image", "Ref Image", "참조 이미지"]),
       };
-
 
       const clips: CsvClip[] = [];
       for (let i = 1; i < rows.length; i++) {
@@ -590,7 +628,6 @@ export default function PropDesigner() {
             clip.bgm || "",
             clip.bgmEn || "",
           ].join(" ");
-
           for (const id of knownIds.keys()) {
             if (!combinedText.includes(id)) continue;
             if (!idOccurrences.has(id)) {
@@ -623,7 +660,7 @@ export default function PropDesigner() {
       });
     }
 
-    setDetectedIds(allDetected);
+    setDetectedIds((prev) => (areDetectedIdsEqual(prev, allDetected) ? prev : allDetected));
   }, [scenesForDetection, importVersion, idConverterGlossary]);
 
   // Toggle ID category
@@ -735,14 +772,6 @@ export default function PropDesigner() {
       const pushed = flatProps.filter(p => !!p.pushedToAssets).length;
       const charCount = flatProps.filter(p => p.category === "character").length;
       const objCount = flatProps.filter(p => p.category === "object").length;
-      console.log("[PropDesigner][syncToContext]", {
-        total: flatProps.length,
-        charCount,
-        objCount,
-        withUrl,
-        withBase64,
-        pushed,
-      });
     }
     setPropDesignerResult({
       settings: { styleKeyword, propBasePrompt: "", genre },
@@ -866,8 +895,10 @@ export default function PropDesigner() {
   );
 
   // Detect characters using AI
-  const handleDetectCharacters = useCallback(async () => {
-    const characterIds = detectedIds.filter((d) => d.category === "character").map((d) => d.id);
+  const handleDetectCharacters = useCallback(async (selectedIds?: string[]) => {
+    const characterIds = selectedIds && selectedIds.length > 0
+      ? selectedIds
+      : detectedIds.filter((d) => d.category === "character").map((d) => d.id);
 
     if (characterIds.length === 0) {
       setError("No character IDs to analyze.");
@@ -1130,8 +1161,10 @@ export default function PropDesigner() {
   ]);
 
   // Detect objects using AI
-  const handleDetectObjects = useCallback(async () => {
-    const objectIds = detectedIds.filter((d) => d.category === "object").map((d) => d.id);
+  const handleDetectObjects = useCallback(async (selectedIds?: string[]) => {
+    const objectIds = selectedIds && selectedIds.length > 0
+      ? selectedIds
+      : detectedIds.filter((d) => d.category === "object").map((d) => d.id);
 
     if (objectIds.length === 0) {
       setError("No object IDs to analyze.");
@@ -1309,6 +1342,32 @@ export default function PropDesigner() {
       });
       if (currentProjectId) {
         await updateProp(currentProjectId, propId, { name: newName });
+      }
+    },
+    [syncToContext, currentProjectId]
+  );
+
+  // Delete a single prop from a session (removes from UI, Firestore, and S3)
+  const handleDeleteProp = useCallback(
+    async (sessionId: string, propId: string) => {
+      setSessions(prev => {
+        const updated = prev.map(s =>
+          s.id === sessionId
+            ? { ...s, props: s.props.filter(p => p.id !== propId) }
+            : s
+        );
+        setTimeout(() => syncToContext(updated), 0);
+        return updated;
+      });
+      if (currentProjectId) {
+        await Promise.all([
+          fetch("/api/mithril/s3/image", {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ projectId: currentProjectId, imageType: "prop", propId }),
+          }).catch(console.error),
+          deleteProp(currentProjectId, propId).catch(console.error),
+        ]);
       }
     },
     [syncToContext, currentProjectId]
@@ -1669,16 +1728,24 @@ export default function PropDesigner() {
         </div>
       )}
 
-      {!hasImportedScenes && storyPartIndices.length > 1 && (
+      {storyPartIndices.length > 1 && (
         <div className="space-y-2">
           <p className="text-sm font-medium text-gray-300">Storyboard Parts</p>
           <div className="p-1 flex gap-1 flex-wrap items-center">
             {storyPartIndices.map((partIdx) => (
               <button
                 key={partIdx}
-                onClick={() => setSelectedPartIndex(partIdx)}
+                onClick={() => {
+                  if (hasImportedScenes) {
+                    setImportedScenes([]);
+                    setCsvGenre(null);
+                    setImportVersion(0);
+                    if (csvInputRef.current) csvInputRef.current.value = "";
+                  }
+                  setSelectedPartIndex(partIdx);
+                }}
                 className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                  selectedPartIndex === partIdx
+                  !hasImportedScenes && selectedPartIndex === partIdx
                     ? "bg-[#DB2777] text-white hover:bg-[#BE185D]"
                     : "text-gray-400 hover:text-[#E8E8E8]"
                 }`}
@@ -1844,6 +1911,7 @@ export default function PropDesigner() {
               customTemplates={customTemplates}
               onAddToTemplates={handleAddToTemplates}
               onDeleteCustomTemplate={handleDeleteCustomTemplate}
+              onDeleteProp={(propId) => handleDeleteProp(session.id, propId)}
             />
           ))}
         </>

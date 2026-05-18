@@ -721,6 +721,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
             name: bg.name,
             description: bg.description,
             partIndex: bg.partIndex,
+            referenceImageUrl: bg.referenceImageRef,
+            referenceAnalysis: bg.referenceAnalysis,
+            plannedPrompts: bg.plannedPrompts,
             pushedToAssets: bg.pushedToAssets,
             pushedAngles: bg.pushedAngles,
             images: bg.angles.map(angle => ({

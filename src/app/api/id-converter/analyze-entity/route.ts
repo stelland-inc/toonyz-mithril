@@ -7,10 +7,13 @@ interface AnalyzeEntityRequest {
   apiKey?: string;
 }
 
+type AgeCategory = 'young_child' | 'pre_teen' | 'teenager' | 'young_adult' | 'middle_aged' | 'elderly';
+
 interface Variant {
   id: string;
   description: string;
   tags: string[];
+  ageCategory?: AgeCategory;
 }
 
 interface Entity {
@@ -73,12 +76,14 @@ Target Entity Name: "${entityName}"
 1. Search the text for this character, item, or location.
 2. Identify its type (CHARACTER, ITEM, or LOCATION).
 3. If the entity is a CHARACTER, assign its narrative role:
-   - main: protagonist, central antagonist, primary POV character
-   - supporting: named character with plot significance - even if they appear infrequently
-   - extra: truly interchangeable background figure with no narrative impact
-   Omit role for ITEM and LOCATION entities.
+   - main: protagonist or co-protagonist whose growth, goals, or fate the central narrative arc revolves around. Limit to 1-3 characters; central antagonists are supporting unless the story is told from their POV.
+   - supporting: character who meaningfully affects the plot, relationships, or protagonist's development. Speaking lines count only when they drive scenes, reveal important information, or shape decisions.
+   - extra: minor/background character with no lasting narrative consequence, such as a named servant, guard, classmate, attendant, clerk, messenger, crowd member, or one-scene bystander. If they could be replaced by any generic NPC with no story consequence, they are extra, even if named or given a short line.
+   Do not promote a character to supporting merely because they are named, have dialogue, or appear near the protagonist.
+   For ITEM and LOCATION entities, set role to "extra" as a schema placeholder; it will be ignored after parsing.
 4. Identify "Variants" based on persistent, storyboard-relevant visual appearance changes that are clearly supported by the text.
-   ONLY create a new variant for: age change, distinct recurring outfit/uniform mode, major physical transformation (e.g. undead, curse), regression/reincarnation split, or clearly separated life/status phases that are repeatedly distinguished visually.
+   ONLY create a new variant for: age change across distinct life stages, distinct recurring outfit/uniform mode, major physical transformation (e.g. undead, curse), regression/reincarnation split, or clearly separated life/status phases that are repeatedly distinguished visually.
+   Age life stages: young child (0–6), pre-teen (7–11), teenager (12–17), young adult (18–29), middle-aged (30–55), elderly (56+). Only split into a new variant if the character is clearly portrayed in a different life stage.
    DO NOT create variants for: emotions, actions/poses, scene-specific states (drunk, tired, scared), temporary injuries, or one-off wardrobe changes that do not define a stable visual mode.
    If the text clearly supports two recurring present-day looks for the same character, keep them separate instead of collapsing them into a generic PRESENT bucket.
    Example: recurring police-uniform scenes plus recurring off-duty scenes -> C_NAME_PRESENT_POLICE and C_NAME_PRESENT_CASUAL.
@@ -88,7 +93,9 @@ Target Entity Name: "${entityName}"
    - Characters -> C_ prefix (e.g. C_ELISA_PRESENT)
    - Items/Props -> I_ prefix (e.g. I_DEMON_SWORD)
    - Locations -> L_ prefix (e.g. L_CAPITAL_CITY)
+   For age-differentiated CHARACTER variants, use life-stage suffixes: _CHILD (0–6), _PRETEEN (7–11), _TEEN (12–17), _YOUNG (18–29), _ADULT/_PRESENT (30–55), _ELDER (56+).
 6. Write descriptions in KOREAN (Hangul), concise and summarized.
+7. For each CHARACTER variant, populate 'ageCategory' using exactly one of: "young_child", "pre_teen", "teenager", "young_adult", "middle_aged", "elderly". Omit for ITEM/LOCATION variants and when the character's age is genuinely unknown.
 
 Return a JSON object containing the 'entity' details.
 If the entity is not found in the text at all, return null for the entity field.
@@ -124,13 +131,18 @@ If the entity is not found in the text at all, return null for the entity field.
                   properties: {
                     id: { type: Type.STRING },
                     description: { type: Type.STRING, description: "Description in Korean" },
-                    tags: { type: Type.ARRAY, items: { type: Type.STRING } }
+                    tags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    ageCategory: {
+                      type: Type.STRING,
+                      enum: ['young_child', 'pre_teen', 'teenager', 'young_adult', 'middle_aged', 'elderly'],
+                      description: "Life stage of the character at this variant. Omit for ITEM/LOCATION."
+                    }
                   },
                   required: ['id', 'description']
                 }
               }
             },
-            required: ['name', 'type', 'variants']
+            required: ['name', 'type', 'role', 'variants']
           }
         }
       }
@@ -143,7 +155,15 @@ If the entity is not found in the text at all, return null for the entity field.
   }
 
   const result = JSON.parse(responseText);
-  return result.entity || null;
+  const entity: Entity | null = result.entity || null;
+  // Strip ageCategory from non-CHARACTER variants
+  if (entity && entity.type !== 'CHARACTER') {
+    delete (entity as Partial<Entity>).role;
+    for (const variant of entity.variants) {
+      delete (variant as Partial<Variant>).ageCategory;
+    }
+  }
+  return entity;
 }
 
 export async function POST(request: NextRequest) {

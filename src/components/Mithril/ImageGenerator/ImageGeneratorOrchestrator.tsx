@@ -486,6 +486,8 @@ const { language, dictionary } = useLanguage();
         bgResult.backgrounds.map((bg) => ({
           id: bg.id,
           name: bg.name,
+          description: bg.description,
+          referenceAnalysis: bg.referenceAnalysis,
           partIndex: bg.partIndex,
           angles: bg.images.map((img) => ({
             angle: img.angle,
@@ -967,6 +969,63 @@ const { language, dictionary } = useLanguage();
     return Object.entries(groups).sort((a, b) => Number(a[0]) - Number(b[0]));
   }, [displayedFrames]);
 
+  // Build a text description of the background to inject into the image prompt
+  const buildBackgroundDescription = useCallback(
+    (frame: ImageGenFrame): string => {
+      if (!frame.backgroundId) return "";
+
+      // Local uploaded backgrounds don't have structured metadata
+      const isLocal = localAssets.some(
+        (a) => a.category === "background" && a.id === frame.backgroundId
+      );
+      if (isLocal) return "";
+
+      const framePartIndex = frame.partIndex ?? 0;
+      const partBackgroundAssets = backgroundAssets.filter(
+        (bg) => (bg.partIndex ?? 0) === framePartIndex
+      );
+      const scopedBackgroundAssets =
+        partBackgroundAssets.length > 0 ? partBackgroundAssets : backgroundAssets;
+
+      let matchedBg: (typeof backgroundAssets)[0] | undefined;
+      const slotParts = frame.backgroundId.match(/^(\d+)-(\d+)$/);
+      if (slotParts) {
+        const bgIndex = parseInt(slotParts[1]) - 1;
+        const sortedBgs = [...scopedBackgroundAssets].sort((a, b) =>
+          a.name.localeCompare(b.name, undefined, { numeric: true })
+        );
+        matchedBg = sortedBgs[bgIndex];
+      } else {
+        matchedBg = scopedBackgroundAssets.find((bg) =>
+          bg.angles.some((a) => a.angle === frame.backgroundId)
+        );
+      }
+
+      if (!matchedBg) return "";
+
+      const parts: string[] = [];
+      if (matchedBg.description) parts.push(matchedBg.description);
+
+      const ra = matchedBg.referenceAnalysis;
+      if (ra) {
+        const elements = [
+          ra.floorType,
+          ra.rearObject,
+          ra.leftObject,
+          ra.rightObject,
+          ra.ceilingObject,
+          ra.topLeftObject,
+          ra.topRightObject,
+        ].filter(Boolean).join(", ");
+        if (elements) parts.push(`Environment elements (maintain consistency): ${elements}`);
+      }
+
+      if (parts.length === 0) return "";
+      return `BACKGROUND SETTING (use reference image for visual style):\n${parts.join("\n")}`;
+    },
+    [localAssets, backgroundAssets]
+  );
+
   // Collect reference URLs for a frame (backgrounds + characters)
   const collectReferenceUrls = useCallback(
     async (frame: ImageGenFrame): Promise<string[]> => {
@@ -1107,6 +1166,12 @@ const { language, dictionary } = useLanguage();
         // Collect reference URLs
         const referenceUrls = await collectReferenceUrls(frame);
 
+        // Prepend background spatial description to anchor the model to the reference image
+        const backgroundDescription = buildBackgroundDescription(frame);
+        const finalPrompt = backgroundDescription
+          ? `${backgroundDescription}\n\n${frame.prompt}`
+          : frame.prompt;
+
         // Submit to orchestrator
         const response = await submitJob({
           projectId: currentProjectId,
@@ -1114,7 +1179,7 @@ const { language, dictionary } = useLanguage();
           sceneIndex: frame.sceneIndex,
           clipIndex: frame.clipIndex,
           frameLabel: frame.frameLabel,
-          prompt: frame.prompt,
+          prompt: finalPrompt,
           stylePrompt: settings.stylePrompt,
           referenceUrls,
           aspectRatio: settings.aspectRatio,
@@ -2297,7 +2362,6 @@ const { language, dictionary } = useLanguage();
       for (const candidate of candidates) {
         const matched = propDesignerIdsSet.has(candidate);
         if (matched) ids.add(candidate);
-        else console.log(`[ImageGen] candidate "${candidate}" not in propDesignerIdsSet`);
       }
     }
 

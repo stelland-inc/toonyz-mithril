@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Trash2, Plus, Save, Search, Loader2, ChevronDown, ChevronRight } from "lucide-react";
 import type {
+  AgeCategory,
   IdConverterEntity,
   IdConverterEntityRole,
   IdConverterVariant,
@@ -15,6 +16,15 @@ interface AnalysisViewProps {
   onRetake: () => void;
   apiKey?: string;
 }
+
+const AGE_CATEGORY_LABELS: Record<AgeCategory, string> = {
+  young_child: "Young Child (0–6)",
+  pre_teen:    "Pre-teen (7–11)",
+  teenager:    "Teenager (12–17)",
+  young_adult: "Young Adult (18–29)",
+  middle_aged: "Middle-aged (30–55)",
+  elderly:     "Elderly (56+)",
+};
 
 const ENTITY_TYPE_STYLES = {
   CHARACTER: "bg-purple-500/20 text-purple-300 border-purple-500/30",
@@ -99,34 +109,57 @@ function EntityCard({
         {entity.variants.map((variant, varIdx) => (
           <div
             key={varIdx}
-            className="flex flex-col md:flex-row gap-3 items-start md:items-center bg-gray-900/50 p-3 rounded"
+            className="flex flex-col gap-2 bg-gray-900/50 p-3 rounded"
           >
-            <div className="flex-1 w-full md:w-auto">
-              <label className="text-xs text-gray-500 uppercase font-mono">
-                Context ID
-              </label>
-              <input
-                value={variant.id}
-                onChange={(e) => onVariantChange(entIdx, varIdx, "id", e.target.value)}
-                className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-1 text-[#DB2777] font-mono focus:border-[#DB2777] outline-none"
-              />
+            <div className="flex flex-col md:flex-row gap-3 items-start md:items-center">
+              <div className="flex-1 w-full md:w-auto">
+                <label className="text-xs text-gray-500 uppercase font-mono">
+                  Context ID
+                </label>
+                <input
+                  value={variant.id}
+                  onChange={(e) => onVariantChange(entIdx, varIdx, "id", e.target.value)}
+                  className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-1 text-[#DB2777] font-mono focus:border-[#DB2777] outline-none"
+                />
+              </div>
+              <div className="flex-[2] w-full md:w-auto">
+                <label className="text-xs text-gray-500 uppercase font-mono">
+                  Description (KO)
+                </label>
+                <input
+                  value={variant.description}
+                  onChange={(e) => onVariantChange(entIdx, varIdx, "description", e.target.value)}
+                  className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-1 text-gray-300 focus:border-[#DB2777] outline-none"
+                />
+              </div>
+              <button
+                onClick={() => onRemoveVariant(entIdx, varIdx)}
+                className="text-red-400 hover:bg-red-900/20 p-2 rounded mt-4 md:mt-0 transition-colors"
+              >
+                <Trash2 size={16} />
+              </button>
             </div>
-            <div className="flex-[2] w-full md:w-auto">
-              <label className="text-xs text-gray-500 uppercase font-mono">
-                Description (KO)
-              </label>
-              <input
-                value={variant.description}
-                onChange={(e) => onVariantChange(entIdx, varIdx, "description", e.target.value)}
-                className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-1 text-gray-300 focus:border-[#DB2777] outline-none"
-              />
-            </div>
-            <button
-              onClick={() => onRemoveVariant(entIdx, varIdx)}
-              className="text-red-400 hover:bg-red-900/20 p-2 rounded mt-4 md:mt-0 transition-colors"
-            >
-              <Trash2 size={16} />
-            </button>
+            {entity.type === "CHARACTER" && (
+              <div className="w-full md:w-64">
+                <label className="text-xs text-gray-500 uppercase font-mono">
+                  Age Stage
+                </label>
+                <select
+                  value={variant.ageCategory ?? ""}
+                  onChange={(e) =>
+                    onVariantChange(entIdx, varIdx, "ageCategory", e.target.value)
+                  }
+                  className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-1 text-gray-300 focus:border-[#DB2777] outline-none text-sm"
+                >
+                  <option value="">— unknown —</option>
+                  {(Object.keys(AGE_CATEGORY_LABELS) as AgeCategory[]).map((cat) => (
+                    <option key={cat} value={cat}>
+                      {AGE_CATEGORY_LABELS[cat]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
         ))}
         <button
@@ -197,9 +230,10 @@ export function AnalysisView({
   ) => {
     const newEntities = [...entities];
     const newVariants = [...newEntities[entityIndex].variants];
+    const coercedValue = field === "ageCategory" && value === "" ? undefined : value;
     newVariants[variantIndex] = {
       ...newVariants[variantIndex],
-      [field]: value,
+      [field]: coercedValue,
     };
     newEntities[entityIndex] = { ...newEntities[entityIndex], variants: newVariants };
     setEntities(newEntities);
