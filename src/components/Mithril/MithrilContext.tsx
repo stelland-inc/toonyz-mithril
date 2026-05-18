@@ -1028,37 +1028,64 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       const props = await getProps(currentProjectId);
       const detectedIds = await getDetectedIds(currentProjectId);
       if (propSettings || props.length > 0) {
+        const propEntries = props.map(prop => ({
+          id: prop.id,
+          name: prop.name,
+          category: prop.category,
+          description: prop.description,
+          descriptionKo: prop.descriptionKo,
+          csvDescription: prop.csvDescription,
+          appearingClips: prop.appearingClips,
+          contextPrompts: prop.contextPrompts,
+          designSheetPrompt: prop.designSheetPrompt,
+          designSheetImageRef: prop.designSheetImageRef,
+          referenceImageRef: prop.referenceImageRef,
+          referenceImageRefs: prop.referenceImageRefs,
+          age: prop.age,
+          gender: prop.gender,
+          hairColor: prop.hairColor,
+          hairStyle: prop.hairStyle,
+          eyeColor: prop.eyeColor,
+          dominantOutfitColor: prop.dominantOutfitColor,
+          expression: prop.expression,
+          personality: prop.personality,
+          role: prop.role,
+          isVariant: prop.isVariant,
+          variantDetails: prop.variantDetails,
+          variantVisuals: prop.variantVisuals,
+          pushedToAssets: prop.pushedToAssets,
+        }));
+        const reconstructedSessions: PropDesignerResultMetadata["sessions"] = [];
+        const characterProps = propEntries.filter(prop => prop.category === "character");
+        const objectProps = propEntries.filter(prop => prop.category === "object");
+
+        if (characterProps.length > 0) {
+          reconstructedSessions.push({
+            id: `restored-character-${currentProjectId}`,
+            name: "Character Sheet #1",
+            type: "character",
+            timestamp: Date.now(),
+            props: characterProps,
+          });
+        }
+
+        if (objectProps.length > 0) {
+          reconstructedSessions.push({
+            id: `restored-object-${currentProjectId}`,
+            name: "Object Sheet #1",
+            type: "object",
+            timestamp: Date.now(),
+            props: objectProps,
+          });
+        }
+
         const propMetadata: PropDesignerResultMetadata = {
           settings: {
             styleKeyword: propSettings?.styleKeyword || "",
             propBasePrompt: propSettings?.propBasePrompt || "",
             genre: propSettings?.genre || "Modern",
           },
-          props: props.map(prop => ({
-            id: prop.id,
-            name: prop.name,
-            category: prop.category,
-            description: prop.description,
-            descriptionKo: prop.descriptionKo,
-            csvDescription: prop.csvDescription,
-            appearingClips: prop.appearingClips,
-            contextPrompts: prop.contextPrompts,
-            designSheetPrompt: prop.designSheetPrompt,
-            designSheetImageRef: prop.designSheetImageRef,
-            referenceImageRef: prop.referenceImageRef,
-            referenceImageRefs: prop.referenceImageRefs,
-            age: prop.age,
-            gender: prop.gender,
-            hairColor: prop.hairColor,
-            hairStyle: prop.hairStyle,
-            eyeColor: prop.eyeColor,
-            personality: prop.personality,
-            role: prop.role,
-            isVariant: prop.isVariant,
-            variantDetails: prop.variantDetails,
-            variantVisuals: prop.variantVisuals,
-            pushedToAssets: prop.pushedToAssets,
-          })),
+          props: propEntries,
           detectedIds: detectedIds.map(d => ({
             id: d.id,
             category: d.category,
@@ -1066,6 +1093,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
             contexts: d.contexts,
             occurrences: d.occurrences,
           })),
+          sessions: reconstructedSessions,
         };
         setPropDesignerGenerator(prev => ({ ...prev, result: propMetadata }));
       }

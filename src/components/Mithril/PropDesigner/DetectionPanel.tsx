@@ -9,6 +9,7 @@ interface DetectionPanelProps {
   onRemoveId: (id: string) => void;
   onDetectCharacters: (selectedIds?: string[]) => void;
   onDetectObjects: (selectedIds?: string[]) => void;
+  onAddId: (id: string, category: "character" | "object") => void;
   isAnalyzingCharacters: boolean;
   isAnalyzingObjects: boolean;
   totalClips: number;
@@ -20,11 +21,14 @@ export default function DetectionPanel({
   onRemoveId,
   onDetectCharacters,
   onDetectObjects,
+  onAddId,
   isAnalyzingCharacters,
   isAnalyzingObjects,
   totalClips,
 }: DetectionPanelProps) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [newIdInput, setNewIdInput] = useState("");
+  const [newIdCategory, setNewIdCategory] = useState<"character" | "object">("character");
 
   const toggleSelect = useCallback((id: string) => {
     setSelectedIds(prev => {
@@ -54,6 +58,13 @@ export default function DetectionPanel({
   const handleRemove = (id: string) => {
     setSelectedIds(prev => { const next = new Set(prev); next.delete(id); return next; });
     onRemoveId(id);
+  };
+
+  const handleAddId = () => {
+    const trimmed = newIdInput.trim().toUpperCase().replace(/\s+/g, "_");
+    if (!trimmed) return;
+    onAddId(trimmed, newIdCategory);
+    setNewIdInput("");
   };
 
   return (
@@ -234,9 +245,39 @@ export default function DetectionPanel({
         </div>
       </div>
 
+      {/* Add manual ID */}
+      <div className="flex items-center gap-2 pt-2 border-t border-gray-700">
+        <input
+          type="text"
+          value={newIdInput}
+          onChange={(e) => setNewIdInput(e.target.value.toUpperCase())}
+          onKeyDown={(e) => e.key === "Enter" && handleAddId()}
+          placeholder="ADD_NEW_ID"
+          className="flex-1 bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs font-mono text-gray-300 placeholder-gray-600 focus:ring-1 focus:ring-teal-500 outline-none"
+        />
+        <button
+          onClick={() => setNewIdCategory((c) => (c === "character" ? "object" : "character"))}
+          className={`px-2 py-1 rounded text-[10px] font-bold border transition-colors ${
+            newIdCategory === "character"
+              ? "bg-pink-900/40 border-pink-700 text-pink-300"
+              : "bg-teal-900/40 border-teal-700 text-teal-300"
+          }`}
+          title="Toggle category"
+        >
+          {newIdCategory === "character" ? "Character" : "Object"}
+        </button>
+        <button
+          onClick={handleAddId}
+          disabled={!newIdInput.trim()}
+          className="px-2 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-300 rounded text-xs font-bold transition-colors"
+        >
+          + Add
+        </button>
+      </div>
+
       {/* Help text */}
       <div className="text-[9px] text-gray-600 bg-gray-900/50 rounded p-2">
-        <strong>Tip:</strong> Check IDs to detect only those items. With none checked, all are detected. Click an ID name to switch between Character/Object.
+        <strong>Tip:</strong> Check IDs to detect only those items. With none checked, all are detected. Click an ID name to switch between Character/Object. Use &ldquo;+ Add&rdquo; to manually add IDs missing from the IDConverter.
       </div>
     </div>
   );
