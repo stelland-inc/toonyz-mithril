@@ -1,5 +1,6 @@
 // Aspect ratio options for output
 export enum AspectRatio {
+  Original = "original",
   Square = "1:1",
   Landscape = "16:9",
   Portrait = "9:16",

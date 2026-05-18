@@ -85,10 +85,11 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
 
   // Cleanup on unmount
   useEffect(() => {
+    const activeJobs = activeJobsRef.current;
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      activeJobsRef.current.clear();
+      activeJobs.clear();
     };
   }, []);
 
@@ -236,7 +237,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
 
     load();
     return () => { cancelled = true; };
-  }, [projectId]);
+  }, [projectId, setProvider]);
 
   // ── Persist meta to Firestore ────────────────────────────────────────
   const persistMeta = useCallback(
@@ -457,9 +458,31 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     persistMeta();
   }, [persistMeta]);
 
+  const fetchImageAsBase64 = useCallback(async (url: string): Promise<string> => {
+    const fetchUrl = url.startsWith('http')
+      ? `/api/mithril/s3/proxy?url=${encodeURIComponent(url)}`
+      : url;
+    const response = await fetch(fetchUrl);
+    if (!response.ok) throw new Error('Failed to fetch image');
+    const blob = await response.blob();
+    const file = new File([blob], 'image.jpg', { type: blob.type || 'image/jpeg' });
+    return compressImage(file, 1500, 0.8);
+  }, []);
+
+  const waitForPanelCompletion = useCallback(async (id: string): Promise<void> => {
+    while (isMountedRef.current && !cancelProcessingRef.current) {
+      const panel = stateRef.current.panels.find((p) => p.id === id);
+      if (!panel) return;
+      if (panel.status === ProcessingStatus.Success || panel.status === ProcessingStatus.Error) {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+  }, []);
+
   // ── Process single panel via orchestrator ────────────────────────────
   const processSinglePanel = useCallback(
-    async (id: string) => {
+    async (id: string, waitForCompletion = false) => {
       const panel = stateRef.current.panels.find((p) => p.id === id);
       if (!panel) return;
 
@@ -488,10 +511,27 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
 
         const imageBase64 = await compressImage(file, 1500, 0.8);
 
-        const referenceImages = stateRef.current.referenceImages.map((ref) => ({
+        let referenceImages = stateRef.current.referenceImages.map((ref) => ({
           base64: ref.base64,
           mimeType: ref.mimeType,
         }));
+
+        // Cascade: prepend the nearest preceding completed panel's result as a color reference
+        const panels = stateRef.current.panels;
+        const panelIndex = panels.findIndex((p) => p.id === id);
+        const cascadePanel = panels
+          .slice(0, panelIndex)
+          .reverse()
+          .find((p) => p.status === ProcessingStatus.Success && p.resultUrl);
+
+        if (cascadePanel?.resultUrl) {
+          try {
+            const cascadeBase64 = await fetchImageAsBase64(cascadePanel.resultUrl);
+            referenceImages = [{ base64: cascadeBase64, mimeType: 'image/jpeg' }, ...referenceImages];
+          } catch {
+            // skip silently — don't block colorization if cascade fetch fails
+          }
+        }
 
         const response = await submitJob({
           projectId,
@@ -508,6 +548,9 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         });
 
         activeJobsRef.current.set(id, response.jobId);
+        if (waitForCompletion) {
+          await waitForPanelCompletion(id);
+        }
       } catch (error: unknown) {
         if (!isMountedRef.current) return;
 
@@ -526,7 +569,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         });
       }
     },
-    [projectId, customApiKey, provider, submitJob, cancelJob]
+    [projectId, customApiKey, provider, submitJob, cancelJob, fetchImageAsBase64, waitForPanelCompletion]
   );
 
   // ── Process all panels ───────────────────────────────────────────────
@@ -538,7 +581,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
       (p) => p.status === ProcessingStatus.Idle || p.status === ProcessingStatus.Error
     );
 
-    const concurrency = 2;
+    const concurrency = 1;
     const queue = [...pendingPanels];
 
     const worker = async () => {
@@ -547,7 +590,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         const panel = queue.shift();
         if (panel) {
           if (cancelProcessingRef.current) break;
-          await processSinglePanel(panel.id);
+          await processSinglePanel(panel.id, true);
           await new Promise((resolve) => setTimeout(resolve, 500));
         }
       }
@@ -591,16 +634,6 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
   const retryPanel = useCallback((id: string) => { processSinglePanel(id); }, [processSinglePanel]);
 
   // ── Helper: fetch an image URL and return compressed base64 ──────────
-  const fetchImageAsBase64 = useCallback(async (url: string): Promise<string> => {
-    const fetchUrl = url.startsWith('http')
-      ? `/api/mithril/s3/proxy?url=${encodeURIComponent(url)}`
-      : url;
-    const response = await fetch(fetchUrl);
-    if (!response.ok) throw new Error('Failed to fetch image');
-    const blob = await response.blob();
-    const file = new File([blob], 'image.jpg', { type: blob.type || 'image/jpeg' });
-    return compressImage(file, 1500, 0.8);
-  }, []);
 
   // ── Remix panel ──────────────────────────────────────────────────────
   const remixPanel = useCallback(

@@ -41,13 +41,10 @@ async def generate_grok_panel(
 
     # xAI SDK is synchronous — run in thread pool to avoid blocking the event loop
     async with distributed_rate_limit("grok"):
-        response = await asyncio.to_thread(
-            client.image.sample,
-            prompt=prompt,
-            model=XAI_MODEL,
-            image_url=image_url,
-            aspect_ratio=aspect_ratio,
-        )
+        kwargs: dict = {"prompt": prompt, "model": XAI_MODEL, "image_url": image_url}
+        if aspect_ratio and aspect_ratio != "original":
+            kwargs["aspect_ratio"] = aspect_ratio
+        response = await asyncio.to_thread(client.image.sample, **kwargs)
 
     result_url = response.url
     logger.info(f"[GROK] Generation complete, downloading result from {result_url[:80]}...")
