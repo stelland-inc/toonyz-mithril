@@ -136,6 +136,7 @@ export interface PropDesignerResultMetadata {
   props: PropMetadata[];
   settings: PropDesignerSettings;
   detectedIds: DetectedId[];
+  manualIds?: Array<{id: string; category: PropCategory}>;
   sessions?: DetectionSessionMetadata[];
 }
 

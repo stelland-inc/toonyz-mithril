@@ -197,6 +197,9 @@ export default function PropDesigner() {
     return map;
   }, [sessions]);
 
+  // IDs manually added by the user (supplement IDConverter glossary)
+  const [manualIds, setManualIds] = useState<Array<{id: string; category: "character" | "object"}>>([]);
+
   // IDConverter glossary — authoritative entity source for detection
   const [idConverterGlossary, setIdConverterGlossary] = useState<IdConverterEntity[]>([]);
   // Derived map of variantId → description from IDConverter glossary
@@ -447,10 +450,13 @@ export default function PropDesigner() {
 
     if (propDesignerGenerator.result) {
       const result = propDesignerGenerator.result;
+      const hasRestorableSessionData =
+        (result.sessions?.length ?? 0) > 0 || (result.props?.length ?? 0) > 0;
 
       setGenre(result.settings?.genre || "Modern");
       setStyleKeyword(result.settings?.styleKeyword || "anime 2d style");
       setDetectedIds(result.detectedIds || []);
+      setManualIds(result.manualIds || []);
 
       const loadedProps: Prop[] = result.props.map((p) => ({
         id: p.id,
@@ -556,9 +562,19 @@ export default function PropDesigner() {
         setCharacterSessionCount(charCount);
         setObjectSessionCount(objCount);
       }
-      hasRestoredFromContext.current = true;
+
+      if (hasRestorableSessionData) {
+        hasRestoredFromContext.current = true;
+      }
     }
   }, [propDesignerGenerator.result, hasImportedScenes]);
+
+  // Persist manualIds to context whenever the user adds/removes/toggles one
+  useEffect(() => {
+    if (!hasRestoredFromContext.current) return;
+    syncToContext(sessions);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [manualIds]);
 
   // Sync pushedToAssets from context into local sessions after pushPropsToAssets is called.
   // This prevents the next syncToContext call from wiping the pushed flag.
@@ -599,6 +615,11 @@ export default function PropDesigner() {
       for (const variant of entity.variants) {
         knownIds.set(variant.id, category);
       }
+    }
+
+    // Manual IDs added by the user supplement (and can override category of) glossary entries
+    for (const m of manualIds) {
+      knownIds.set(m.id, m.category);
     }
 
     if (knownIds.size === 0) {
@@ -661,7 +682,7 @@ export default function PropDesigner() {
     }
 
     setDetectedIds((prev) => (areDetectedIdsEqual(prev, allDetected) ? prev : allDetected));
-  }, [scenesForDetection, importVersion, idConverterGlossary]);
+  }, [scenesForDetection, importVersion, idConverterGlossary, manualIds]);
 
   // Toggle ID category
   const handleToggleCategory = useCallback((id: string) => {
@@ -672,11 +693,26 @@ export default function PropDesigner() {
           : d
       )
     );
+    // Keep manual entry in sync so the detection useEffect doesn't revert it
+    setManualIds((prev) =>
+      prev.map((m) =>
+        m.id === id ? { ...m, category: m.category === "character" ? "object" : "character" } : m
+      )
+    );
   }, []);
 
   // Remove ID from detection
   const handleRemoveId = useCallback((id: string) => {
     setDetectedIds((prev) => prev.filter((d) => d.id !== id));
+    setManualIds((prev) => prev.filter((m) => m.id !== id));
+  }, []);
+
+  // Add a new ID that was missed by IDConverter
+  const handleAddManualId = useCallback((id: string, category: "character" | "object") => {
+    setManualIds((prev) => {
+      if (prev.some((m) => m.id === id)) return prev;
+      return [...prev, { id, category }];
+    });
   }, []);
 
   // Helper to convert Prop to metadata for context persistence
@@ -777,6 +813,7 @@ export default function PropDesigner() {
       settings: { styleKeyword, propBasePrompt: "", genre },
       props: flatProps.map(propToMetadata),
       detectedIds,
+      manualIds,
       sessions: updatedSessions.map(s => ({
         id: s.id,
         name: s.name,
@@ -785,7 +822,7 @@ export default function PropDesigner() {
         props: s.props.map(propToMetadata),
       })),
     });
-  }, [styleKeyword, genre, detectedIds, setPropDesignerResult, propToMetadata]);
+  }, [styleKeyword, genre, detectedIds, manualIds, setPropDesignerResult, propToMetadata]);
 
   // Handle real-time prop update from backend orchestrator (WaveSpeed job completed/failed)
   const handlePropOrchestratorUpdate = useCallback((update: PropUpdate) => {
@@ -1839,6 +1876,7 @@ export default function PropDesigner() {
             onRemoveId={handleRemoveId}
             onDetectCharacters={handleDetectCharacters}
             onDetectObjects={handleDetectObjects}
+            onAddId={handleAddManualId}
             isAnalyzingCharacters={isAnalyzingCharacters}
             isAnalyzingObjects={isAnalyzingObjects}
             totalClips={totalClips}

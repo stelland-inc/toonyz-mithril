@@ -72,6 +72,11 @@ const BACKGROUND_ANGLES = [
   "Floor Close-up",
 ];
 
+const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match ? Number(match[1]) : fallbackIndex + 1;
+};
+
 export default function ImageGenerator() {
   const {
     currentStage,
@@ -1971,7 +1976,7 @@ export default function ImageGenerator() {
                 return allEntries.map(({ bg, bgSortedIndex, angle }, angleIndex) => {
                   const standardAngleIndex = BACKGROUND_ANGLES.indexOf(angle.angle);
                   const slotLabel = standardAngleIndex >= 0
-                    ? `${bgSortedIndex + 1}-${standardAngleIndex + 1}`
+                    ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
                     : angle.angle;
                   const angleId = angle.angle;
                   const replaced = isAssetReplaced(angleId);

@@ -45,6 +45,8 @@ interface StoryboardSubmitRequest {
   detectedLocations?: Array<{ id: string; name: string; description: string }>;
   // Story adaptation data (Stage 4a output)
   adaptedScenes?: AdaptedScene[];
+  // Background registry from previous part for cross-part continuity
+  prevPartContext?: Record<string, unknown> | null;
 }
 
 export async function POST(request: NextRequest) {
@@ -59,6 +61,18 @@ export async function POST(request: NextRequest) {
     }
 
     const body: StoryboardSubmitRequest = await request.json();
+
+    console.log("[storyboard/orchestrator/submit] prevPartContext", {
+      partIndex: body.partIndex ?? 0,
+      hasPrevPartContext: !!body.prevPartContext,
+      prevPartContextKeys: body.prevPartContext ? Object.keys(body.prevPartContext) : [],
+      backgroundRegistrySize:
+        body.prevPartContext &&
+        typeof body.prevPartContext.background_registry === "object" &&
+        body.prevPartContext.background_registry
+          ? Object.keys(body.prevPartContext.background_registry as Record<string, unknown>).length
+          : 0,
+    });
 
     if (!body.sourceText) {
       return NextResponse.json(
@@ -97,6 +111,7 @@ export async function POST(request: NextRequest) {
       is_trailer_mode: body.isTrailerMode ?? false,
       detected_locations: body.detectedLocations ?? null,
       adapted_scenes: body.adaptedScenes ?? null,
+      prev_part_context: body.prevPartContext ?? null,
     };
 
 

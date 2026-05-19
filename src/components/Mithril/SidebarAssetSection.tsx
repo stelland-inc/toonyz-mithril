@@ -13,6 +13,11 @@ interface AssetCardProps {
   onRemove?: () => Promise<void>;
 }
 
+const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match ? Number(match[1]) : fallbackIndex + 1;
+};
+
 function AssetCard({ imageUrl, name, onRename, onRemove }: AssetCardProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
@@ -142,7 +147,7 @@ export default function SidebarAssetSection() {
         .map(i => {
           const standardAngleIndex = BACKGROUND_ANGLES.indexOf(i.angle);
           const slotLabel = standardAngleIndex >= 0
-            ? `${bgSortedIndex + 1}-${standardAngleIndex + 1}`
+            ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
             : i.angle;
           return { bg, imageUrl: i.imageId ?? "", angle: i.angle, slotLabel };
         })

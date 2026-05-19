@@ -45,6 +45,32 @@ import {
 import FrameCard from "./FrameCard";
 import ImageModal from "./ImageModal";
 import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
+
+const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match ? Number(match[1]) : fallbackIndex + 1;
+};
+const getBackgroundLocationKeyFromName = (backgroundName: string): string => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match?.[1] ?? "";
+};
+const getBackgroundLocationKeyFromId = (backgroundId: string): string => {
+  const match = backgroundId.match(/^(\d+)-(\d+)$/);
+  return match?.[1] ?? "";
+};
+const getBackgroundCandidatesForLocation = (
+  backgrounds: BackgroundAssetRef[],
+  locationKey: string,
+  preferredPartIndex: number
+): BackgroundAssetRef[] =>
+  backgrounds
+    .filter((bg) => getBackgroundLocationKeyFromName(bg.name) === locationKey)
+    .sort((a, b) => {
+      const aPriority = (a.partIndex ?? 0) === preferredPartIndex ? 0 : 1;
+      const bPriority = (b.partIndex ?? 0) === preferredPartIndex ? 0 : 1;
+      if (aPriority !== bPriority) return aPriority - bPriority;
+      return (a.partIndex ?? 0) - (b.partIndex ?? 0);
+    });
 import { parseCsvData, parseCellReference, colLetterToIndex } from "@/utils/csvHelper";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import JSZip from "jszip";
@@ -627,11 +653,29 @@ export default function ImageGeneratorOrchestrator() {
   }, [frames, selectedPartIndex]);
 
   const filteredBackgroundAssets = useMemo(
-    () =>
-      framePartIndices.length > 1
-        ? backgroundAssets.filter((bg) => (bg.partIndex ?? 0) === selectedPartIndex)
-        : backgroundAssets,
-    [backgroundAssets, framePartIndices.length, selectedPartIndex]
+    () => {
+      if (framePartIndices.length <= 1) return backgroundAssets;
+
+      const referencedLocationKeys = new Set<string>();
+      const scenes = getScenesForPart(selectedPartIndex);
+      for (const scene of scenes) {
+        for (const clip of scene.clips) {
+          [clip.backgroundId, clip.backgroundIdA, clip.backgroundIdB, clip.backgroundIdC, clip.backgroundIdD]
+            .filter((value): value is string => !!value)
+            .forEach((bgId) => {
+              const locationKey = getBackgroundLocationKeyFromId(bgId);
+              if (locationKey) referencedLocationKeys.add(locationKey);
+            });
+        }
+      }
+
+      return backgroundAssets.filter((bg) => {
+        if ((bg.partIndex ?? 0) === selectedPartIndex) return true;
+        const locationKey = getBackgroundLocationKeyFromName(bg.name);
+        return locationKey !== "" && referencedLocationKeys.has(locationKey);
+      });
+    },
+    [backgroundAssets, framePartIndices.length, getScenesForPart, selectedPartIndex]
   );
 
   const thumbnailClips = useMemo(() => {
@@ -714,18 +758,22 @@ export default function ImageGeneratorOrchestrator() {
         if (localBg?.imageUrl) {
           referenceUrls.push(localBg.imageUrl);
         } else {
-          // Check Stage 6 backgrounds
-          // backgroundId is in "N-M" slot format (e.g. "1-3" = 1st bg sorted by name, 3rd angle)
-          // which matches the slot labels shown in the asset panel.
+          // Check Stage 6 backgrounds using the actual location number in N-M.
           let matchedImageRef = "";
           const slotParts = frame.backgroundId.match(/^(\d+)-(\d+)$/);
           if (slotParts) {
-            const bgIndex = parseInt(slotParts[1]) - 1;
+            const locationKey = slotParts[1];
             const angleIndex = parseInt(slotParts[2]) - 1;
-            const sortedBgs = [...backgroundAssets].sort((a, b) =>
-              a.name.localeCompare(b.name, undefined, { numeric: true })
-            );
-            const matchedBg = sortedBgs[bgIndex];
+            const matchedBg = getBackgroundCandidatesForLocation(
+              backgroundAssets,
+              locationKey,
+              frame.partIndex ?? 0
+            ).find((bg) => !!bg.angles[angleIndex]?.imageRef)
+              ?? getBackgroundCandidatesForLocation(
+                backgroundAssets,
+                locationKey,
+                frame.partIndex ?? 0
+              )[0];
             matchedImageRef = matchedBg?.angles[angleIndex]?.imageRef || "";
           } else {
             // Fallback: backgroundId is a raw angle name (e.g. manually typed "Front View")
@@ -2203,7 +2251,7 @@ export default function ImageGeneratorOrchestrator() {
                 return allEntries.filter(({ angle }) => !isAssetRemoved(angle.angle)).map(({ bg, bgSortedIndex, angle }, angleIndex) => {
                   const standardAngleIndex = BACKGROUND_ANGLES.indexOf(angle.angle);
                   const slotLabel = standardAngleIndex >= 0
-                    ? `${bgSortedIndex + 1}-${standardAngleIndex + 1}`
+                    ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
                     : angle.angle;
                   const angleId = angle.angle;
                   const replaced = isAssetReplaced(angleId);
