@@ -253,6 +253,7 @@ class JobDocument(BaseModel):
     is_trailer_mode: bool = False  # True when submitted from WebnovelTrailerStoryboardGenerator
     detected_locations: list[dict] | None = None  # Location entities from ID Converter [{id, name, description}]
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from story adaptation job
+    prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
     storyboard_result: dict | None = None  # {scenes: [...], voicePrompts: [...]}
 
     # Status tracking
@@ -871,6 +872,7 @@ class StoryboardJobSubmitRequest(BaseModel):
     is_trailer_mode: bool = False  # True when submitted from WebnovelTrailerStoryboardGenerator
     detected_locations: list[dict] | None = None  # Location entities from ID Converter [{id, name, description}]
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from Stage 4a; fallback to raw source_text if absent
+    prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
     # API key
     api_key: str | None = None
 

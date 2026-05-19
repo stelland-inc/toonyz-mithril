@@ -855,7 +855,9 @@ class JobQueueService:
             image_prompt_qa=request.image_prompt_qa,
             selected_trailer_script=request.selected_trailer_script,
             is_trailer_mode=request.is_trailer_mode,
+            detected_locations=request.detected_locations,
             adapted_scenes=request.adapted_scenes,
+            prev_part_context=request.prev_part_context,
             max_retries=3,
         )
 

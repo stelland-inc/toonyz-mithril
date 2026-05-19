@@ -66,6 +66,11 @@ const getShotSuffix = (angleString: string): string => {
   return idParts.length >= 2 ? idParts[1] : "";
 };
 
+const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match ? Number(match[1]) : fallbackIndex + 1;
+};
+
 const angleToDetailedPrompt: Record<string, string> = {
   "Front View":
     "A slight closeup of the background. Direct frontal composition.",
@@ -2768,7 +2773,7 @@ export default function BgSheetGenerator() {
       // Create folder for each background
       const folderName = bg.name.replace(/[^a-z0-9-]/gi, "_").toLowerCase();
       const folder = zip.folder(folderName);
-      const bgNum = bgIdx + 1;
+      const bgNum = getBackgroundLocationNumber(bg.name, bgIdx);
 
       for (const img of bg.images) {
         // Skip deactivated frames
@@ -3438,7 +3443,7 @@ export default function BgSheetGenerator() {
                     const globalFrameNum = frameNumbers[`${bg.id}-${idx}`];
                     const standardAngleIndex = BACKGROUND_ANGLES.indexOf(img.angle);
                     const slotLabel = standardAngleIndex >= 0
-                      ? `${bgSortedIndex + 1}-${standardAngleIndex + 1}`
+                      ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
                       : img.angle;
 
                     return (

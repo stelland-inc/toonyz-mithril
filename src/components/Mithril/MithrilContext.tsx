@@ -1805,6 +1805,46 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     }));
   }, []);
 
+  const buildPrevPartContext = useCallback((prevParts: (StoryboardPartData | null | undefined)[]) => {
+    const validParts = prevParts.filter((p): p is StoryboardPartData => !!p && p.scenes.length > 0);
+    if (validParts.length === 0) return null;
+
+    // Registry merges across ALL previous parts — first seen wins (earliest part takes precedence)
+    const registry: Record<string, string> = {};
+    let totalSceneCount = 0;
+    for (const part of validParts) {
+      for (const scene of part.scenes) {
+        for (const clip of scene.clips) {
+          const locationKey = clip.backgroundId?.split("-", 1)[0]?.trim();
+          if (locationKey && clip.backgroundPrompt && !(locationKey in registry)) {
+            registry[locationKey] = clip.backgroundPrompt;
+          }
+        }
+      }
+      totalSceneCount += part.scenes.length;
+    }
+
+    // Continuation state (last_background_id, time, scene title) comes from the most recent part only
+    const lastPart = validParts.at(-1)!;
+    let lastBgId = "";
+    let lastAccTime = "00:00";
+    for (const scene of lastPart.scenes) {
+      for (const clip of scene.clips) {
+        if (clip.backgroundId) lastBgId = clip.backgroundId;
+        if (clip.accumulatedTime) lastAccTime = clip.accumulatedTime;
+      }
+    }
+
+    return {
+      background_registry: registry,
+      last_background_id: lastBgId,
+      last_accumulated_time: lastAccTime,
+      last_scene_title: lastPart.scenes.at(-1)?.sceneTitle ?? "",
+      scene_count: totalSceneCount,
+      character_id_summary: lastPart.characterIdSummary ?? [],
+    };
+  }, []);
+
   // Storyboard Generator methods
   const startStoryboardGeneration = useCallback(async (params: GenerateStoryboardParams, partIndex: number = 0) => {
 
@@ -1835,6 +1875,103 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       genre: undefined,
       activePartIndex: partIndex,
     }));
+
+    // Build cross-part background registry from ALL previous parts
+    let prevPartContext: Record<string, unknown> | null = null;
+    if (partIndex > 0 && currentProjectId) {
+      const allPrevParts: StoryboardPartData[] = [];
+      const partsToCache: Record<number, StoryboardPartData> = {};
+
+      for (let i = 0; i < partIndex; i++) {
+        let part = storyboardGenerator.parts[i];
+
+        if (!part) {
+          try {
+            const partData = await loadStoryboardPart(currentProjectId, i);
+            if (partData.scenes.length > 0) {
+              part = {
+                scenes: partData.scenes.map((scene, si) => ({
+                  sceneTitle: scene.sceneTitle,
+                  clips: (partData.clips[si] || []).map(clip => ({
+                    story: clip.story,
+                    attentionDevice: clip.attentionDevice || "",
+                    attentionAction: clip.attentionAction || "",
+                    attentionExpression: clip.attentionExpression || "",
+                    attentionMood: clip.attentionMood || "",
+                    imagePromptA: clip.imagePromptA || "",
+                    imagePromptB: clip.imagePromptB || "",
+                    imagePromptC: clip.imagePromptC || "",
+                    imagePromptD: clip.imagePromptD || "",
+                    imagePrompt: clip.imagePrompt,
+                    imagePromptEnd: clip.imagePromptEnd,
+                    videoPrompt: clip.videoPrompt,
+                    videoPromptA: clip.videoPromptA || "",
+                    videoPromptB: clip.videoPromptB || "",
+                    videoPromptC: clip.videoPromptC || "",
+                    videoPromptD: clip.videoPromptD || "",
+                    soraVideoPrompt: clip.soraVideoPrompt,
+                    veoVideoPrompt: clip.veoVideoPrompt || "",
+                    pixAiPrompt: clip.pixAiPrompt || "",
+                    backgroundPrompt: clip.backgroundPrompt,
+                    backgroundId: clip.backgroundId,
+                    backgroundIdA: clip.backgroundIdA || "",
+                    backgroundIdB: clip.backgroundIdB || "",
+                    backgroundIdC: clip.backgroundIdC || "",
+                    backgroundIdD: clip.backgroundIdD || "",
+                    characterInfo: clip.characterInfo,
+                    dialogue: clip.dialogue,
+                    dialogueEn: clip.dialogueEn,
+                    narration: clip.narration || "",
+                    narrationEn: clip.narrationEn || "",
+                    sfx: clip.sfx,
+                    sfxEn: clip.sfxEn,
+                    bgm: clip.bgm,
+                    bgmEn: clip.bgmEn,
+                    length: clip.length,
+                    accumulatedTime: clip.accumulatedTime,
+                    imageRef: clip.imageRef || "",
+                    trailerScriptKo: clip.trailerScriptKo || "",
+                    trailerScriptEn: clip.trailerScriptEn || "",
+                    directionAnalysis: clip.directionAnalysis || undefined,
+                  })),
+                })),
+                voicePrompts: partData.voicePrompts.map(vp => ({
+                  promptKo: vp.promptKo,
+                  promptEn: vp.promptEn,
+                })),
+                characterIdSummary: partData.meta?.characterIdSummary || [],
+                genre: partData.meta?.genre || undefined,
+              };
+              partsToCache[i] = part;
+            }
+          } catch (error) {
+            console.error(`[StoryboardSubmit] Failed to load part ${i} from Firestore:`, error);
+          }
+        }
+
+        if (part) allPrevParts.push(part);
+      }
+
+      if (Object.keys(partsToCache).length > 0) {
+        setStoryboardGenerator(prev => ({
+          ...prev,
+          parts: { ...prev.parts, ...partsToCache },
+        }));
+      }
+
+      prevPartContext = buildPrevPartContext(allPrevParts);
+    }
+
+    console.log("[StoryboardSubmit] prevPartContext", {
+      partIndex,
+      availableStoryboardParts: Object.keys(storyboardGenerator.parts),
+      hasPrevPartContext: !!prevPartContext,
+      prevPartContextKeys: prevPartContext ? Object.keys(prevPartContext) : [],
+      backgroundRegistrySize:
+        prevPartContext && typeof prevPartContext.background_registry === "object" && prevPartContext.background_registry
+          ? Object.keys(prevPartContext.background_registry as Record<string, unknown>).length
+          : 0,
+    });
 
     try {
       // Submit job to orchestrator
@@ -1867,6 +2004,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           isTrailerMode: params.isTrailerMode ?? false,
           detectedLocations: params.detectedLocations ?? null,
           adaptedScenes: params.adaptedScenes ?? null,
+          prevPartContext,
           // API key
           apiKey: customApiKey,
         }),
@@ -1895,7 +2033,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         error: errorMessage,
       }));
     }
-  }, [currentProjectId, customApiKey]);
+  }, [buildPrevPartContext, currentProjectId, customApiKey, storyboardGenerator.parts]);
 
   const cancelStoryboardGeneration = useCallback(async () => {
     const activeJobId = storyboardJobIdRef.current || storyboardJobId;

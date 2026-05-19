@@ -65,6 +65,31 @@ import { InpaintModal } from "../ImageToVideo/PanelEditor/InpaintModal";
 import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
 
 const ID_CANDIDATE_REGEX = /(?:^|[^A-Z0-9_-])([A-Z][A-Z0-9_-]{2,})(?=$|[^A-Z0-9_-])/g;
+const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match ? Number(match[1]) : fallbackIndex + 1;
+};
+const getBackgroundLocationKeyFromName = (backgroundName: string): string => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match?.[1] ?? "";
+};
+const getBackgroundLocationKeyFromId = (backgroundId: string): string => {
+  const match = backgroundId.match(/^(\d+)-(\d+)$/);
+  return match?.[1] ?? "";
+};
+const getBackgroundCandidatesForLocation = (
+  backgrounds: BackgroundAssetRef[],
+  locationKey: string,
+  preferredPartIndex: number
+): BackgroundAssetRef[] =>
+  backgrounds
+    .filter((bg) => getBackgroundLocationKeyFromName(bg.name) === locationKey)
+    .sort((a, b) => {
+      const aPriority = (a.partIndex ?? 0) === preferredPartIndex ? 0 : 1;
+      const bPriority = (b.partIndex ?? 0) === preferredPartIndex ? 0 : 1;
+      if (aPriority !== bPriority) return aPriority - bPriority;
+      return (a.partIndex ?? 0) - (b.partIndex ?? 0);
+    });
 function extractIdCandidates(prompt: string): string[] {
   const upper = prompt.toUpperCase();
   const matches: string[] = [];
@@ -894,13 +919,33 @@ const { language, dictionary } = useLanguage();
     [frames, allPartIndices.length, selectedPartIndex]
   );
 
-  // Background assets filtered to the selected part (when multi-part)
+  // Background assets relevant to the selected part.
+  // Keep the current part's own backgrounds, plus reusable backgrounds from
+  // earlier parts whose location numbers are referenced by the selected part.
   const filteredBackgroundAssets = useMemo(
-    () =>
-      allPartIndices.length > 1
-        ? backgroundAssets.filter((bg) => (bg.partIndex ?? 0) === selectedPartIndex)
-        : backgroundAssets,
-    [backgroundAssets, allPartIndices.length, selectedPartIndex]
+    () => {
+      if (allPartIndices.length <= 1) return backgroundAssets;
+
+      const referencedLocationKeys = new Set<string>();
+      const scenes = getScenesForPart(selectedPartIndex);
+      for (const scene of scenes) {
+        for (const clip of scene.clips) {
+          [clip.backgroundId, clip.backgroundIdA, clip.backgroundIdB, clip.backgroundIdC, clip.backgroundIdD]
+            .filter((value): value is string => !!value)
+            .forEach((bgId) => {
+              const locationKey = getBackgroundLocationKeyFromId(bgId);
+              if (locationKey) referencedLocationKeys.add(locationKey);
+            });
+        }
+      }
+
+      return backgroundAssets.filter((bg) => {
+        if ((bg.partIndex ?? 0) === selectedPartIndex) return true;
+        const locationKey = getBackgroundLocationKeyFromName(bg.name);
+        return locationKey !== "" && referencedLocationKeys.has(locationKey);
+      });
+    },
+    [backgroundAssets, allPartIndices.length, getScenesForPart, selectedPartIndex]
   );
 
   const thumbnailClips = useMemo(() => {
@@ -980,23 +1025,17 @@ const { language, dictionary } = useLanguage();
       );
       if (isLocal) return "";
 
-      const framePartIndex = frame.partIndex ?? 0;
-      const partBackgroundAssets = backgroundAssets.filter(
-        (bg) => (bg.partIndex ?? 0) === framePartIndex
-      );
-      const scopedBackgroundAssets =
-        partBackgroundAssets.length > 0 ? partBackgroundAssets : backgroundAssets;
-
       let matchedBg: (typeof backgroundAssets)[0] | undefined;
       const slotParts = frame.backgroundId.match(/^(\d+)-(\d+)$/);
       if (slotParts) {
-        const bgIndex = parseInt(slotParts[1]) - 1;
-        const sortedBgs = [...scopedBackgroundAssets].sort((a, b) =>
-          a.name.localeCompare(b.name, undefined, { numeric: true })
-        );
-        matchedBg = sortedBgs[bgIndex];
+        const locationKey = slotParts[1];
+        matchedBg = getBackgroundCandidatesForLocation(
+          backgroundAssets,
+          locationKey,
+          frame.partIndex ?? 0
+        )[0];
       } else {
-        matchedBg = scopedBackgroundAssets.find((bg) =>
+        matchedBg = backgroundAssets.find((bg) =>
           bg.angles.some((a) => a.angle === frame.backgroundId)
         );
       }
@@ -1040,28 +1079,26 @@ const { language, dictionary } = useLanguage();
         if (localBg?.imageUrl) {
           referenceUrls.push(localBg.imageUrl);
         } else {
-          // Check Stage 6 backgrounds
-          // backgroundId is in "N-M" slot format (e.g. "1-3" = 1st bg sorted by name, 3rd angle)
-          // which matches the slot labels shown in the asset panel.
+          // Check Stage 6 backgrounds using the actual location number in N-M.
           let matchedImageRef = "";
-          const framePartIndex = frame.partIndex ?? 0;
-          const partBackgroundAssets = backgroundAssets.filter(
-            (bg) => (bg.partIndex ?? 0) === framePartIndex
-          );
-          const scopedBackgroundAssets =
-            partBackgroundAssets.length > 0 ? partBackgroundAssets : backgroundAssets;
           const slotParts = frame.backgroundId.match(/^(\d+)-(\d+)$/);
           if (slotParts) {
-            const bgIndex = parseInt(slotParts[1]) - 1;
+            const locationKey = slotParts[1];
             const angleIndex = parseInt(slotParts[2]) - 1;
-            const sortedBgs = [...scopedBackgroundAssets].sort((a, b) =>
-              a.name.localeCompare(b.name, undefined, { numeric: true })
-            );
-            const matchedBg = sortedBgs[bgIndex];
+            const matchedBg = getBackgroundCandidatesForLocation(
+              backgroundAssets,
+              locationKey,
+              frame.partIndex ?? 0
+            ).find((bg) => !!bg.angles[angleIndex]?.imageRef)
+              ?? getBackgroundCandidatesForLocation(
+                backgroundAssets,
+                locationKey,
+                frame.partIndex ?? 0
+              )[0];
             matchedImageRef = matchedBg?.angles[angleIndex]?.imageRef || "";
           } else {
             // Fallback: backgroundId is a raw angle name (e.g. manually typed "Front View")
-            for (const bg of scopedBackgroundAssets) {
+            for (const bg of backgroundAssets) {
               const angle = bg.angles.find((a) => a.angle === frame.backgroundId);
               if (angle?.imageRef) { matchedImageRef = angle.imageRef; break; }
             }
@@ -2757,7 +2794,7 @@ const { language, dictionary } = useLanguage();
                 return allEntries.filter(({ angle }) => !isAssetRemoved(angle.angle)).map(({ bg, bgSortedIndex, angle }, angleIndex) => {
                   const standardAngleIndex = BACKGROUND_ANGLES.indexOf(angle.angle);
                   const slotLabel = standardAngleIndex >= 0
-                    ? `${bgSortedIndex + 1}-${standardAngleIndex + 1}`
+                    ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
                     : angle.angle;
                   const angleId = angle.angle;
                   const replaced = isAssetReplaced(angleId);

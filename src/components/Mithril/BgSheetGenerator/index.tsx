@@ -93,6 +93,11 @@ const getShotSuffix = (angleString: string): string => {
   return idParts.length >= 2 ? idParts[1] : "";
 };
 
+const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match ? Number(match[1]) : fallbackIndex + 1;
+};
+
 const angleToDetailedPrompt: Record<string, string> = {
   "Front View":
     "A slight closeup of the background. Direct frontal composition.",
@@ -2700,8 +2705,18 @@ export default function BgSheetGenerator() {
       return;
     }
 
+    // Skip backgrounds already generated in a previous part (same name = same location)
+    const prevPartBgNames = new Set(
+      backgrounds
+        .filter(bg => (bg.partIndex ?? 0) < selectedPartIndex)
+        .map(bg => bg.name)
+    );
+    const filteredBgOrder = selectedPartIndex > 0
+      ? bgOrder.filter(bgName => !prevPartBgNames.has(bgName))
+      : bgOrder;
+
     // Create backgrounds with the 9 standard perspective angles
-    const newBackgrounds: Background[] = bgOrder.map(bgName => {
+    const newBackgrounds: Background[] = filteredBgOrder.map(bgName => {
       const bgData = bgMap.get(bgName)!;
       return {
         id: `bg-${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -2780,10 +2795,12 @@ export default function BgSheetGenerator() {
       setIsSaved(false);
     }
 
+    const skippedCount = bgMap.size - filteredBgOrder.length;
+    const skippedNote = skippedCount > 0 ? ` (${skippedCount} skipped — already in previous part)` : "";
     toast({
       variant: "success",
       title: phrase(dictionary, "bgsheet_import_success", language) || "Import Successful",
-      description: `${newBackgrounds.length} ${phrase(dictionary, "bgsheet_backgrounds_imported", language) || "backgrounds imported from storyboard"}`,
+      description: `${newBackgrounds.length} ${phrase(dictionary, "bgsheet_backgrounds_imported", language) || "backgrounds imported from storyboard"}${skippedNote}`,
     });
   }, [getScenesForPart, selectedPartIndex, toast, dictionary, language, currentProjectId, styleKeyword, backgroundBasePrompt, setBgSheetResult, setStageResult, backgrounds]);
 
@@ -2909,7 +2926,7 @@ export default function BgSheetGenerator() {
       // Create folder for each background
       const folderName = bg.name.replace(/[^a-z0-9-]/gi, "_").toLowerCase();
       const folder = zip.folder(folderName);
-      const bgNum = bgIdx + 1;
+      const bgNum = getBackgroundLocationNumber(bg.name, bgIdx);
 
       for (const img of bg.images) {
         // Skip deactivated frames
@@ -3607,7 +3624,7 @@ export default function BgSheetGenerator() {
                     const globalFrameNum = frameNumbers[`${bg.id}-${idx}`];
                     const standardAngleIndex = BACKGROUND_ANGLES.indexOf(img.angle);
                     const slotLabel = standardAngleIndex >= 0
-                      ? `${bgSortedIndex + 1}-${standardAngleIndex + 1}`
+                      ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
                       : img.angle;
 
                     return (

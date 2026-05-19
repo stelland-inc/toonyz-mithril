@@ -363,6 +363,41 @@ def _first_sentence(text: str) -> str:
     return text.split(".")[0].strip().lower()
 
 
+def _background_location_key(background_id: str) -> str:
+    """Return the location portion of a background ID like '3-7' -> '3'."""
+    bg_id = background_id.strip()
+    if not bg_id:
+        return ""
+    return bg_id.split("-", 1)[0]
+
+
+def _apply_cross_part_background_consistency(result: dict, prev_part_context: dict | None) -> int:
+    """
+    Overwrite backgroundPrompt for any clip whose backgroundId exists in the previous
+    part's registry, ensuring prompt text is identical across parts for the same location.
+    Returns the number of clips patched.
+    """
+    if not prev_part_context:
+        return 0
+    registry: dict[str, str] = prev_part_context.get("background_registry", {})
+    if not registry:
+        return 0
+
+    patched = 0
+    for scene in result.get("scenes", []):
+        for clip in scene.get("clips", []):
+            bg_id = clip.get("backgroundId", "").strip()
+            if not bg_id:
+                continue
+
+            location_key = _background_location_key(bg_id)
+            prompt = registry.get(bg_id) or registry.get(location_key)
+            if prompt:
+                clip["backgroundPrompt"] = prompt
+                patched += 1
+    return patched
+
+
 def _fix_background_id_conflicts(result: dict) -> int:
     """
     Detect clips where the same backgroundId maps to a different physical location
@@ -488,8 +523,9 @@ def _extract_continuation_context(result: dict, prev_context: dict | None = None
             bg_prompt = clip.get("backgroundPrompt", "").strip()
             if bg_id:
                 last_background_id = bg_id
-                if bg_prompt and bg_id not in background_registry:
-                    background_registry[bg_id] = bg_prompt
+                location_key = _background_location_key(bg_id)
+                if bg_prompt and location_key and location_key not in background_registry:
+                    background_registry[location_key] = bg_prompt
             if clip.get("accumulatedTime", "").strip():
                 last_accumulated_time = clip["accumulatedTime"].strip()
 
@@ -597,7 +633,7 @@ async def process_storyboard(
             batch_results = []
             total_usage_input = 0
             total_usage_output = 0
-            continuation_context = None
+            continuation_context = job.prev_part_context or None
 
             for batch_idx, batch_text in enumerate(batches):
                 await check_cancellation(job_id)
@@ -644,7 +680,9 @@ async def process_storyboard(
             else:
                 logger.info(f"[STORYBOARD] {job_id} - Calling Gemini API for storyboard generation...")
                 result, _usage = await _generate_storyboard_with_gemini(
-                    job, api_key, prompt_variant=prompt_variant
+                    job, api_key,
+                    continuation_context=job.prev_part_context or None,
+                    prompt_variant=prompt_variant,
                 )
             logger.info(f"[STORYBOARD] {job_id} - Generated {len(result.get('scenes', []))} scenes")
 
@@ -661,6 +699,11 @@ async def process_storyboard(
 
         # Check for cancellation after AI call
         await check_cancellation(job_id)
+
+        # Overwrite backgroundPrompt for any clip reusing a previous-part background ID
+        patched = _apply_cross_part_background_consistency(result, job.prev_part_context)
+        if patched:
+            logger.info(f"[STORYBOARD] {job_id} - Patched {patched} clip(s) with previous-part background prompts")
 
         # Save to project's storyboard document
         logger.debug(f"[STORYBOARD] {job_id} - Updating storyboard document in project")

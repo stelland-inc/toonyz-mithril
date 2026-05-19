@@ -317,14 +317,15 @@ function MithrilContent() {
   const finishLabel = phrase(dictionary, "mithril_finish", language);
   const pipelineLabel = projectTypeConfig ? phrase(dictionary, projectTypeConfig.labelKey, language) : "Pipeline";
   const settingsLabel = phrase(dictionary, "mithril_settings", language) || "Settings";
+  const currentStageIndex = stages.findIndex((stage) => stage.id === currentStage);
 
   // Stepper grid — 2-column tile cards for desktop right panel
   const stepperGrid = (
     <div className="grid grid-cols-2 gap-2">
-      {stages.map((stage) => {
+      {stages.map((stage, index) => {
         const skipped = isStageSkipped(stage.id);
         const isActive = stage.id === currentStage;
-        const isCompleted = stage.id < currentStage;
+        const isCompleted = index < currentStageIndex;
         return (
           <button
             key={stage.id}
@@ -456,6 +457,8 @@ function MithrilContent() {
           <div className="flex items-center justify-center min-w-max px-4">
             {stages.map((stage, index) => {
               const skipped = isStageSkipped(stage.id);
+              const isActive = stage.id === currentStage;
+              const isCompleted = index < currentStageIndex;
               return (
                 <div key={stage.id} className="flex items-center">
                   <button
@@ -469,9 +472,9 @@ function MithrilContent() {
                       transition-all duration-200
                       ${skipped
                         ? "bg-gray-300 dark:bg-gray-600 text-gray-400 dark:text-gray-500 line-through cursor-not-allowed"
-                        : stage.id === currentStage
+                        : isActive
                         ? `${stage.color.bg} text-white ring-4 ${stage.color.ring} cursor-pointer`
-                        : stage.id < currentStage
+                        : isCompleted
                         ? `${stage.color.bg} text-white cursor-pointer`
                         : "bg-gray-200 dark:bg-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-300 dark:hover:bg-gray-600 cursor-pointer"
                       }
@@ -482,8 +485,8 @@ function MithrilContent() {
                       mt-2 text-xs font-medium whitespace-nowrap
                       ${skipped
                         ? "text-gray-400 dark:text-gray-500 line-through"
-                        : stage.id === currentStage ? stage.color.text
-                        : stage.id < currentStage ? stage.color.text
+                        : isActive ? stage.color.text
+                        : isCompleted ? stage.color.text
                         : "text-gray-500 dark:text-gray-400"
                       }
                     `}>
@@ -491,7 +494,7 @@ function MithrilContent() {
                     </span>
                   </button>
                   {index < stages.length - 1 && (
-                    <div className={`w-12 h-1 mx-2 self-start mt-5 ${stage.id < currentStage ? "bg-gray-400 dark:bg-gray-500" : "bg-gray-200 dark:bg-gray-700"}`} />
+                    <div className={`w-12 h-1 mx-2 self-start mt-5 ${index < currentStageIndex ? "bg-gray-400 dark:bg-gray-500" : "bg-gray-200 dark:bg-gray-700"}`} />
                   )}
                 </div>
               );
