@@ -222,7 +222,7 @@ export default function HomePage() {
       </header>
 
       {/* ── Hero ── */}
-      <section ref={heroRef} className="relative min-h-screen flex items-center justify-center overflow-hidden">
+      <section ref={heroRef} className="relative min-h-[82vh] flex items-center justify-center overflow-hidden">
 
         {/* Scrolling cover art columns */}
         {mounted && (
@@ -332,7 +332,7 @@ export default function HomePage() {
 
 
       {/* ── Features ── */}
-      <section id="features" className="py-32 px-6 md:px-10">
+      <section id="features" className="pt-8 pb-32 px-6 md:px-10">
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 max-w-2xl">
             <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">What it does</p>
@@ -388,7 +388,7 @@ export default function HomePage() {
       </section>
 
       {/* ── Cover art marquee (visual break) ── */}
-      <div className="py-8 overflow-hidden">
+      <div className="py-4 overflow-hidden">
         <div className="flex gap-3 marquee-track w-max">
           {[...Array(4)].flatMap((_, r) =>
             THUMBNAILS.map((src, i) => (
