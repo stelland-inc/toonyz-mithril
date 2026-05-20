@@ -50,7 +50,7 @@ import {
 import { AdminAuthGate } from '@/components/Mithril/auth';
 import { useMithrilAuth } from '@/components/Mithril/auth';
 import MithrilHeader from '@/components/Mithril/MithrilHeader';
-import type { MithrilUserRole } from '@/components/Mithril/services/firestore/types';
+import type { MithrilUserRole, MithrilApprovalStatus } from '@/components/Mithril/services/firestore/types';
 
 interface AdminUser {
   id: string;
@@ -58,6 +58,7 @@ interface AdminUser {
   role: MithrilUserRole;
   displayName: string;
   isActive: boolean;
+  approvalStatus: MithrilApprovalStatus;
   createdAt: string | null;
   lastLoginAt: string | null;
 }
@@ -281,11 +282,17 @@ function UserManagementContent() {
   }
 
   async function handleToggleActive(user: AdminUser) {
+    const activating = !user.isActive;
+    const body: Record<string, unknown> = { isActive: activating };
+    if (activating && user.approvalStatus === 'pending') {
+      body.approvalStatus = 'approved';
+    }
+
     try {
       const response = await fetch(`/api/mithril/admin/users/${user.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isActive: !user.isActive }),
+        body: JSON.stringify(body),
       });
 
       const data = await response.json();
@@ -421,12 +428,15 @@ function UserManagementContent() {
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        <Badge
-                          variant={user.isActive ? 'default' : 'destructive'}
-                          className={user.isActive ? 'bg-green-600' : ''}
-                        >
-                          {user.isActive ? 'Active' : 'Inactive'}
-                        </Badge>
+                        {user.isActive ? (
+                          <Badge variant="default" className="bg-green-600">Active</Badge>
+                        ) : user.approvalStatus === 'pending' ? (
+                          <Badge variant="outline" className="border-yellow-500 text-yellow-500">Pending Approval</Badge>
+                        ) : user.approvalStatus === 'rejected' ? (
+                          <Badge variant="destructive">Rejected</Badge>
+                        ) : (
+                          <Badge variant="destructive">Inactive</Badge>
+                        )}
                       </TableCell>
                       <TableCell className="text-gray-500">
                         {formatDate(user.lastLoginAt)}
@@ -455,8 +465,9 @@ function UserManagementContent() {
                                 variant="outline"
                                 size="sm"
                                 onClick={() => handleToggleActive(user)}
+                                className={!user.isActive && user.approvalStatus === 'pending' ? 'border-yellow-500 text-yellow-600 hover:bg-yellow-50 dark:hover:bg-yellow-900/20' : ''}
                               >
-                                {user.isActive ? 'Deactivate' : 'Activate'}
+                                {user.isActive ? 'Deactivate' : user.approvalStatus === 'pending' ? 'Approve' : 'Activate'}
                               </Button>
                               <Button
                                 variant="destructive"

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Lock, Mail, Eye, EyeOff, User } from 'lucide-react';
+import { Lock, Mail, Eye, EyeOff, User, Clock } from 'lucide-react';
 import { Input } from '@/components/shadcnUI/Input';
 import { Button } from '@/components/shadcnUI/Button';
 import { useMithrilAuth } from './MithrilAuthContext';
@@ -30,6 +30,7 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
 
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [registrationPending, setRegistrationPending] = useState(false);
   const router = useRouter();
   const { login, register } = useMithrilAuth();
 
@@ -70,7 +71,9 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
 
     try {
       const result = await register(registerEmail, registerPassword, registerDisplayName);
-      if (result.success) {
+      if (result.success && result.pendingApproval) {
+        setRegistrationPending(true);
+      } else if (result.success) {
         router.push(redirectTo);
       } else {
         setError(result.error || 'Registration failed');
@@ -90,6 +93,28 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
   const handleGoBack = () => {
     router.push('/');
   };
+
+  if (registrationPending) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center p-4">
+        <div className="w-full max-w-sm bg-white dark:bg-[#211F21] rounded-xl p-8 shadow-2xl text-center">
+          <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-yellow-500/10 flex items-center justify-center">
+            <Clock className="w-8 h-8 text-yellow-500" />
+          </div>
+          <h1 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Registration Submitted</h1>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">
+            Your account is pending approval. An admin will review your registration and activate your account shortly.
+          </p>
+          <button
+            onClick={() => { setRegistrationPending(false); setTab('login'); }}
+            className="w-full text-sm text-[#DB2777] hover:text-[#BE185D] transition-colors"
+          >
+            Back to Sign In
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-[60vh] flex items-center justify-center p-4">

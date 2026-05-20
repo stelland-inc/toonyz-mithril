@@ -9,7 +9,7 @@ interface MithrilAuthContextProps {
   isLoading: boolean;
   isAdmin: boolean;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  register: (email: string, password: string, displayName: string) => Promise<{ success: boolean; error?: string }>;
+  register: (email: string, password: string, displayName: string) => Promise<{ success: boolean; pendingApproval?: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
@@ -74,7 +74,7 @@ export const MithrilAuthProvider: React.FC<MithrilAuthProviderProps> = ({ childr
     }
   };
 
-  const register = async (email: string, password: string, displayName: string): Promise<{ success: boolean; error?: string }> => {
+  const register = async (email: string, password: string, displayName: string): Promise<{ success: boolean; pendingApproval?: boolean; error?: string }> => {
     try {
       const response = await fetch('/api/mithril/auth/register', {
         method: 'POST',
@@ -90,9 +90,8 @@ export const MithrilAuthProvider: React.FC<MithrilAuthProviderProps> = ({ childr
         return { success: false, error: data.error || 'Registration failed' };
       }
 
-      if (data.success && data.user) {
-        setUser(data.user);
-        return { success: true };
+      if (data.success && data.pendingApproval) {
+        return { success: true, pendingApproval: true };
       }
 
       return { success: false, error: 'Registration failed' };
