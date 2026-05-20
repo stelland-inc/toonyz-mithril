@@ -22,6 +22,8 @@ const MAX_RETRIES = 5;
 const INITIAL_RETRY_DELAY = 5000;
 
 const IMAGE_PROMPT_SUFFIX = "No vfx or visual effects, no dust particles";
+const TEMPORARY_STORYBOARD_PROVIDER_ERROR =
+  "Storyboard generation is temporarily unavailable from the AI provider. Please try again in a moment.";
 
 function appendSuffix(prompt: string): string {
   if (!prompt) return prompt;
@@ -41,6 +43,35 @@ function appendSuffix(prompt: string): string {
 
 async function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isTransientGeminiError(message: string): boolean {
+  const normalized = message.toLowerCase();
+  return (
+    normalized.includes("429") ||
+    normalized.includes("502") ||
+    normalized.includes("503") ||
+    normalized.includes("bad gateway") ||
+    normalized.includes("overloaded") ||
+    normalized.includes("unavailable") ||
+    normalized.includes("resource_exhausted") ||
+    normalized.includes("temporary error") ||
+    normalized.includes("server error")
+  );
+}
+
+function getUserFriendlyStoryboardError(message: string): string {
+  const normalized = message.toLowerCase();
+
+  if (isTransientGeminiError(message) || normalized.includes("<!doctype html")) {
+    return TEMPORARY_STORYBOARD_PROVIDER_ERROR;
+  }
+
+  if (normalized.includes("empty response from gemini api")) {
+    return "Storyboard generation returned an empty response from the AI provider. Please try again.";
+  }
+
+  return message;
 }
 
 async function generateStoryboardWithRetry(
@@ -167,6 +198,8 @@ async function generateStoryboardWithRetry(
          - ❌ ELISA_PRESENT: Protagonist. Sad and weary expression. Default (감정/표정 묘사 금지)
          - ✅ LEON_PRESENT_CHILD: Son of Protagonist. Blonde hair, blue eyes. Default (default는 protagonist 관계 + 외형)
          - ✅ LEON_PAST_ADULT: Adult 25 year old version of LEON_PRESENT_CHILD (variant는 default 언급)
+    - 'adaptation_log' 키의 값은 원본 텍스트를 어떻게 영상 콘티로 각색했는지 기록한 배열입니다. 각 항목은 원본 텍스트의 한 단락/씬 그룹에 해당하며, 다음 키를 가져야 합니다: 'id' (예: "ADAPT_01"), 'original' (원본 텍스트 요약 또는 발췌), 'action' ("keep", "compress", "transform", "remove" 중 하나), 'reason' (왜 이 방식으로 각색했는지 설명), 'output_cuts' (이 원본에서 생성된 클립의 backgroundId 배열).
+
     - 'genre' 키의 값은 원본 텍스트의 장르를 분석하여 한국어와 영어로 모두 표기한 문자열입니다.
       **[genre 생성 규칙]**:
       1. **원본 텍스트의 배경, 설정, 분위기, 캐릭터 관계를 종합적으로 분석하여 가장 적합한 장르를 결정합니다.**
@@ -587,12 +620,28 @@ async function generateStoryboardWithRetry(
         type: Type.STRING,
         description: "Story genre in both Korean and English (e.g., '서양 판타지 (Western Fantasy)', '무협 (Wuxia)').",
       },
+      adaptation_log: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            id: { type: Type.STRING },
+            original: { type: Type.STRING },
+            action: { type: Type.STRING, description: "keep | compress | transform | remove" },
+            reason: { type: Type.STRING },
+            output_cuts: { type: Type.ARRAY, items: { type: Type.STRING } },
+          },
+          required: ["id", "original", "action", "reason", "output_cuts"],
+          propertyOrdering: ["id", "original", "action", "reason", "output_cuts"],
+        },
+      },
     },
-    required: ["scenes", "voicePrompts", "characterIdSummary", "genre"],
-    propertyOrdering: ["scenes", "voicePrompts", "characterIdSummary", "genre"],
+    required: ["scenes", "voicePrompts", "characterIdSummary", "genre", "adaptation_log"],
+    propertyOrdering: ["scenes", "voicePrompts", "characterIdSummary", "genre", "adaptation_log"],
   };
 
   let attempt = 0;
+  let lastError: unknown;
   while (attempt < MAX_RETRIES) {
     attempt++;
     try {
@@ -629,16 +678,11 @@ async function generateStoryboardWithRetry(
 
       return storyboardData;
     } catch (error: unknown) {
+      lastError = error;
       const errorMessage = String(error);
 
       // Check for transient errors that should be retried
-      if (
-        errorMessage.includes("429") ||
-        errorMessage.includes("503") ||
-        errorMessage.includes("overloaded") ||
-        errorMessage.includes("UNAVAILABLE") ||
-        errorMessage.includes("RESOURCE_EXHAUSTED")
-      ) {
+      if (isTransientGeminiError(errorMessage)) {
         if (attempt < MAX_RETRIES) {
           const delay = INITIAL_RETRY_DELAY * Math.pow(2, attempt - 1);
           console.warn(
@@ -654,7 +698,11 @@ async function generateStoryboardWithRetry(
     }
   }
 
-  throw new Error("API call failed after all retries.");
+  throw new Error(
+    getUserFriendlyStoryboardError(
+      lastError instanceof Error ? lastError.message : "API call failed after all retries."
+    )
+  );
 }
 
 export async function POST(request: NextRequest) {
@@ -706,23 +754,20 @@ export async function POST(request: NextRequest) {
 
     const errorMessage = String(error);
 
-    if (
-      errorMessage.includes("429") ||
-      errorMessage.includes("503") ||
-      errorMessage.includes("overloaded") ||
-      errorMessage.includes("UNAVAILABLE")
-    ) {
+    if (isTransientGeminiError(errorMessage)) {
       return NextResponse.json(
         {
-          error:
-            "The AI model is currently overloaded. Please try again in a few moments.",
+          error: TEMPORARY_STORYBOARD_PROVIDER_ERROR,
         },
         { status: 503 }
       );
     }
 
     if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json(
+        { error: getUserFriendlyStoryboardError(error.message) },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json(

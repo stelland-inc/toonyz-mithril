@@ -58,4 +58,6 @@ export {
   // Project cleanup
   clearAllProjectFiles,
   copyAllProjectFiles,
+  // Dataset upload
+  uploadDataset,
 } from './images';

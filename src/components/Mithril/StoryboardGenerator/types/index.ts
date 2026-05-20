@@ -74,11 +74,20 @@ export interface Scene {
   clips: Continuity[];
 }
 
+export interface AdaptationLogEntry {
+  id: string;
+  original: string;
+  action: "keep" | "compress" | "transform" | "remove";
+  reason: string;
+  output_cuts: string[];
+}
+
 export interface GenerationResult {
   scenes: Scene[];
   voicePrompts: VoicePrompt[];
   characterIdSummary?: CharacterIdSummary[]; // Summary of all character IDs with relationships
   genre?: string; // Story genre (e.g., "Western Fantasy", "Wuxia", "Modern Romance")
+  adaptation_log?: AdaptationLogEntry[];
 }
 
 export interface SplitResult {

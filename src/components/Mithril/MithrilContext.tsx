@@ -93,7 +93,9 @@ import {
   getMangaPanels,
 } from "./services/firestore";
 import type { UploadType, StoryAdaptationDocument } from "./services/firestore/types";
-import { deleteAllBackgroundImages } from "./services/s3";
+import { deleteAllBackgroundImages, uploadDataset } from "./services/s3";
+import { buildD1, buildD2 } from "./services/datasets/transform";
+import type { PendingDataset } from "./services/datasets/types";
 
 const TOTAL_STAGES = 8;
 
@@ -280,6 +282,7 @@ interface MithrilContextProps {
   splitStartEndFrames: () => Promise<void>;
   importStoryboard: (scenes: Scene[], voicePrompts: VoicePrompt[], characterIdSummary?: CharacterIdSummary[], genre?: string, partIndex?: number) => Promise<void>;
   clearStoryboardGeneration: (partIndex?: number) => Promise<void>;
+  clearStoryboardError: () => void;
   cancelStoryboardGeneration: () => Promise<void>;
   updateClipPrompt: (sceneIndex: number, clipIndex: number, field: EditableClipField, value: string) => void;
   updateClipImageRef: (sceneIndex: number, clipIndex: number, imageRef: string) => void;
@@ -326,9 +329,19 @@ interface MithrilContextProps {
   // PanelEditor listens and refreshes the affected workspace panel in-place.
   splitterCropUpdates: Array<{ pageIndex: number; panelIndex: number; s3Url: string; ts: number }>;
   notifySplitterCropSaved: (pageIndex: number, panelIndex: number, s3Url: string) => void;
+
+  // Dataset (D1/D2) — built after each storyboard generation, pending user review
+  pendingDataset: PendingDataset | null;
+  pendingDatasets: PendingDataset[];
+  approveDataset: (partIndex?: number) => Promise<void>;
+  rejectDataset: (partIndex?: number) => void;
 }
 
 const MithrilContext = createContext<MithrilContextProps | undefined>(undefined);
+
+function sortPendingDatasets(datasets: PendingDataset[]): PendingDataset[] {
+  return [...datasets].sort((a, b) => a.partIndex - b.partIndex);
+}
 
 export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { currentProject, currentProjectId } = useProject();
@@ -454,6 +467,46 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     parts: {},
   });
   const [storyboardJobId, setStoryboardJobId] = useState<string | null>(null);
+  const [pendingDatasets, setPendingDatasets] = useState<PendingDataset[]>([]);
+  const pendingDatasetProjectRef = useRef<string | null>(null);
+
+  // Restore pendingDataset from sessionStorage when project loads
+  useEffect(() => {
+    if (!currentProjectId) return;
+    if (pendingDatasetProjectRef.current === currentProjectId) return;
+    pendingDatasetProjectRef.current = currentProjectId;
+    try {
+      const raw = sessionStorage.getItem(`mithril_pending_dataset_${currentProjectId}`);
+      if (!raw) {
+        setPendingDatasets([]);
+        return;
+      }
+
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        setPendingDatasets(sortPendingDatasets(parsed as PendingDataset[]));
+      } else if (parsed && typeof parsed === "object") {
+        setPendingDatasets(sortPendingDatasets([parsed as PendingDataset]));
+      } else {
+        setPendingDatasets([]);
+      }
+    } catch {
+      // ignore malformed session data
+      setPendingDatasets([]);
+    }
+  }, [currentProjectId]);
+
+  // Persist pendingDatasets to sessionStorage whenever it changes
+  useEffect(() => {
+    if (!currentProjectId) return;
+    const key = `mithril_pending_dataset_${currentProjectId}`;
+    if (pendingDatasets.length > 0) {
+      try { sessionStorage.setItem(key, JSON.stringify(pendingDatasets)); } catch { /* quota exceeded */ }
+    } else {
+      sessionStorage.removeItem(key);
+    }
+  }, [pendingDatasets, currentProjectId]);
+
   const storyboardJobIdRef = useRef<string | null>(null);
   const storyboardPartIndexRef = useRef<number>(0);
   const storyboardInitialSnapshotRef = useRef(true);
@@ -813,6 +866,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         if (firstPart) {
           setStoryboardGenerator(prev => ({
             ...prev,
+            isGenerating: false,
+            error: null,
             scenes: firstPart.scenes,
             voicePrompts: firstPart.voicePrompts,
             characterIdSummary: firstPart.characterIdSummary || [],
@@ -891,6 +946,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
           setStoryboardGenerator(prev => ({
             ...prev,
+            isGenerating: false,
+            error: null,
             scenes: scenesWithClips,
             voicePrompts: storyboardData.voicePrompts,
             characterIdSummary: storyboardMeta.characterIdSummary || [],
@@ -925,6 +982,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
               // Job completed while we were away - update state with results
               storyboardJobIdRef.current = null;
               setStoryboardJobId(null);
+              await updateStoryboardJobId(currentProjectId, null);
 
               // Normalize scenes to ensure optional fields have default values
               const normalizedScenes: Scene[] = jobStatus.scenes.map((scene: { sceneTitle: string; clips: Array<{ story: string; attentionDevice?: string; attentionAction?: string; attentionExpression?: string; attentionMood?: string; imagePromptA?: string; imagePromptB?: string; imagePromptC?: string; imagePromptD?: string; imagePrompt: string; imagePromptEnd?: string; videoPrompt: string; videoPromptA?: string; videoPromptB?: string; videoPromptC?: string; videoPromptD?: string; soraVideoPrompt: string; veoVideoPrompt?: string; pixAiPrompt?: string; backgroundPrompt: string; backgroundId: string; backgroundIdA?: string; backgroundIdB?: string; backgroundIdC?: string; backgroundIdD?: string; dialogue: string; dialogueEn: string; narration?: string; narrationEn?: string; sfx: string; sfxEn: string; bgm: string; bgmEn: string; length: string; accumulatedTime: string; trailerScriptKo?: string; trailerScriptEn?: string; directionAnalysis?: { archetypeCategory: string; sceneArchetype: string; styleMood: string; dynamicDescriptionA?: string; dynamicDescriptionB?: string; dynamicDescriptionC?: string; dynamicDescriptionD?: string; dynamicDescription?: string; staticDescription: string; audioNotes?: string; }; }> }) => ({
@@ -1002,6 +1060,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
               // Job failed while we were away
               storyboardJobIdRef.current = null;
               setStoryboardJobId(null);
+              await updateStoryboardJobId(currentProjectId, null);
               setStoryboardGenerator(prev => ({
                 ...prev,
                 isGenerating: false,
@@ -1301,6 +1360,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         // Job completed - update state with results
         storyboardJobIdRef.current = null;
         setStoryboardJobId(null);
+        updateStoryboardJobId(currentProjectId, null).catch(error => {
+          console.error("Error clearing storyboard job ID after completion:", error);
+        });
 
         // Normalize scenes to ensure optional fields have default values
         const normalizedScenes: Scene[] = update.scenes.map(scene => ({
@@ -1390,10 +1452,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                 characterIdSummary: normalizedCharacterIdSummary,
                 genre: normalizedGenre,
               });
-              await savePartVoicePrompts(currentProjectId, partIdx, update.voicePrompts || []);
+              await savePartVoicePrompts(currentProjectId, partIdx, normalizedVoicePrompts);
 
-              for (let sceneIndex = 0; sceneIndex < update.scenes!.length; sceneIndex++) {
-                const scene = update.scenes![sceneIndex];
+              for (let sceneIndex = 0; sceneIndex < normalizedScenes.length; sceneIndex++) {
+                const scene = normalizedScenes[sceneIndex];
                 await savePartScene(currentProjectId, partIdx, sceneIndex, { sceneTitle: scene.sceneTitle });
 
                 for (let clipIndex = 0; clipIndex < scene.clips.length; clipIndex++) {
@@ -1443,9 +1505,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
               // Also save to flat path (for backwards compat with ImageGenerator reads)
               await clearStoryboard(currentProjectId);
               await saveStoryboardMeta(currentProjectId, undefined, undefined, normalizedCharacterIdSummary, normalizedGenre);
-              await saveVoicePrompts(currentProjectId, update.voicePrompts || []);
-              for (let sceneIndex = 0; sceneIndex < update.scenes!.length; sceneIndex++) {
-                const scene = update.scenes![sceneIndex];
+              await saveVoicePrompts(currentProjectId, normalizedVoicePrompts);
+              for (let sceneIndex = 0; sceneIndex < normalizedScenes.length; sceneIndex++) {
+                const scene = normalizedScenes[sceneIndex];
                 await saveScene(currentProjectId, sceneIndex, { sceneTitle: scene.sceneTitle });
                 for (let clipIndex = 0; clipIndex < scene.clips.length; clipIndex++) {
                   const clip = scene.clips[clipIndex];
@@ -1490,6 +1552,36 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                   });
                 }
               }
+              // Build D1/D2 dataset for review (non-blocking — does not affect storyboard UI)
+              try {
+                const projectName = currentProject?.name ?? currentProjectId ?? "unknown";
+                const sourceText = storySplitter.result?.parts?.[partIdx]?.text ?? "";
+                const adaptedScenes = storyAdaptation.parts[partIdx]?.adaptedScenes ?? [];
+                const generationResult = {
+                  scenes: normalizedScenes,
+                  voicePrompts: normalizedVoicePrompts,
+                  characterIdSummary: normalizedCharacterIdSummary,
+                  genre: normalizedGenre,
+                  adaptation_log: update.adaptation_log,
+                } as unknown as import("./StoryboardGenerator/types").GenerationResult;
+                const d1 = buildD1(
+                  generationResult,
+                  (update.adaptation_log ?? []) as import("./StoryboardGenerator/types").AdaptationLogEntry[],
+                  projectName,
+                  partIdx,
+                  {
+                    sourceText,
+                    adaptedScenes,
+                  },
+                );
+                const d2 = buildD2(d1);
+                setPendingDatasets(prev => sortPendingDatasets([
+                  { d1, d2, partIndex: partIdx },
+                  ...prev.filter(dataset => dataset.partIndex !== partIdx),
+                ]));
+              } catch (datasetErr) {
+                console.error("[MithrilContext:Dataset] ERROR building dataset:", datasetErr);
+              }
             } catch (saveErr) {
               console.error("[MithrilContext:StoryboardSave] ERROR saving storyboard:", saveErr);
             }
@@ -1499,6 +1591,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         storyboardProcessedJobIdsRef.current.add(update.jobId);
         storyboardJobIdRef.current = null;
         setStoryboardJobId(null);
+        updateStoryboardJobId(currentProjectId, null).catch(error => {
+          console.error("Error clearing storyboard job ID after failure:", error);
+        });
         setStoryboardGenerator(prev => ({
           ...prev,
           isGenerating: false,
@@ -1529,7 +1624,6 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         jobs.forEach((job) => {
           const update = mapStoryboardJobToUpdate(job);
           const isInFlight = update.status === "generating" || update.status === "pending";
-          const isTerminal = update.status === "completed" || update.status === "failed";
 
           if (isInFlight) {
             // Re-track the in-flight job
@@ -1540,10 +1634,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
               isGenerating: true,
               error: null,
             }));
-          } else if (isTerminal) {
             // Queue terminal job for processing — loadFromFirestore will handle it
             // via the status API, but process it here too as a fallback
-            processStoryboardUpdate(update, true);
           }
         });
         return;
@@ -1564,7 +1656,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     return () => {
       unsubscribe();
     };
-  }, [currentProjectId]);
+  }, [currentProjectId, currentProject?.name, storySplitter.result, storyAdaptation.parts]);
 
   // Direction analysis job subscription — reloads clip data when the chained job completes
   useEffect(() => {
@@ -2078,6 +2170,39 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       setStoryboardJobId(null);
     }
   }, [currentProjectId, storyboardJobId]);
+
+  const clearStoryboardError = useCallback(() => {
+    setStoryboardGenerator(prev => ({
+      ...prev,
+      error: null,
+    }));
+  }, []);
+
+  const pendingDataset = pendingDatasets[0] ?? null;
+
+  const approveDataset = useCallback(async (partIndex?: number) => {
+    if (!currentProjectId) return;
+    const target = typeof partIndex === "number"
+      ? pendingDatasets.find(dataset => dataset.partIndex === partIndex)
+      : pendingDatasets[0];
+    if (!target) return;
+
+    const { d1, d2 } = target;
+    const targetPartIndex = target.partIndex;
+
+    await uploadDataset(currentProjectId, "d1", targetPartIndex, d1);
+    await uploadDataset(currentProjectId, "d2", targetPartIndex, d2);
+    setPendingDatasets(prev => prev.filter(dataset => dataset.partIndex !== targetPartIndex));
+  }, [pendingDatasets, currentProjectId]);
+
+  const rejectDataset = useCallback((partIndex?: number) => {
+    if (typeof partIndex === "number") {
+      setPendingDatasets(prev => prev.filter(dataset => dataset.partIndex !== partIndex));
+      return;
+    }
+
+    setPendingDatasets(prev => prev.slice(1));
+  }, []);
 
   // Split image prompts into Start/End frames for Vidu video AI
   const splitStartEndFrames = useCallback(async () => {
@@ -2957,6 +3082,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         splitStartEndFrames,
         importStoryboard,
         clearStoryboardGeneration,
+        clearStoryboardError,
         cancelStoryboardGeneration,
         updateClipPrompt,
         updateClipImageRef,
@@ -2995,6 +3121,11 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         // Splitter crop event bus
         splitterCropUpdates,
         notifySplitterCropSaved,
+        // Dataset review
+        pendingDataset,
+        pendingDatasets,
+        approveDataset,
+        rejectDataset,
       }}
     >
       {children}
