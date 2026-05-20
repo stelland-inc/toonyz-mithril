@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: result.error }, { status: 400 });
     }
 
-    return NextResponse.json({ success: true, user: result.user });
+    return NextResponse.json({ success: true, pendingApproval: true });
   } catch (error) {
     console.error('Registration error:', error);
     return NextResponse.json({ error: 'An error occurred during registration' }, { status: 500 });

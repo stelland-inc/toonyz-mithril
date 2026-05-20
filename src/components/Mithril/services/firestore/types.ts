@@ -798,6 +798,8 @@ export interface UpdateVideoClipInput {
 
 export type MithrilUserRole = 'admin' | 'user';
 
+export type MithrilApprovalStatus = 'pending' | 'approved' | 'rejected';
+
 export interface MithrilUser {
   id: string;
   email: string;
@@ -808,6 +810,7 @@ export interface MithrilUser {
   createdBy: string;
   lastLoginAt: Timestamp | null;
   isActive: boolean;
+  approvalStatus: MithrilApprovalStatus;
 }
 
 export interface MithrilSession {
@@ -829,6 +832,7 @@ export interface MithrilUserPublic {
 
 export interface MithrilUserAdmin extends MithrilUserPublic {
   isActive: boolean;
+  approvalStatus: MithrilApprovalStatus;
   createdAt: string | null;
   lastLoginAt: string | null;
 }
