@@ -4,14 +4,11 @@ import { motion, useInView, useScroll, useTransform } from 'framer-motion'
 import Link from 'next/link'
 import Image from 'next/image'
 import { useRef, useState, useEffect } from 'react'
-import { Cinzel, Cormorant_Garamond } from 'next/font/google'
+import { Cinzel, DM_Sans, Exo_2 } from 'next/font/google'
 
 const cinzel = Cinzel({ subsets: ['latin'], weight: ['400', '700', '900'] })
-const cormorant = Cormorant_Garamond({
-  subsets: ['latin'],
-  weight: ['300', '400', '600', '700'],
-  style: ['normal', 'italic'],
-})
+const dmSans = DM_Sans({ subsets: ['latin'], weight: ['300', '400', '500'] })
+const exo2 = Exo_2({ subsets: ['latin'], weight: ['700', '800'] })
 
 // ── Cover art infinite scroll columns ──────────────────────────────────────
 
@@ -209,15 +206,15 @@ export default function HomePage() {
             <span className="text-[11px] font-medium tracking-[0.18em] text-[#DB2777] border border-[#DB277740] px-1.5 py-0.5 rounded uppercase">Studio</span>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-8 text-[14px] text-[#7A7672]">
-            <a href="#features" className="text-[#9A9490] font-medium tracking-[0.06em] hover:text-white transition-colors duration-200">Features</a>
-            <a href="#how-it-works" className="text-[#9A9490] font-medium tracking-[0.06em] hover:text-white transition-colors duration-200">How it works</a>
-            <a href="#for-who" className="text-[#9A9490] font-medium tracking-[0.06em] hover:text-white transition-colors duration-200">Who it&apos;s for</a>
+          <nav className="hidden md:flex items-center gap-8 text-[15px] text-[#7A7672]">
+            <a href="#features" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">Features</a>
+            <a href="#how-it-works" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">How it works</a>
+            <a href="#for-who" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">Who it&apos;s for</a>
           </nav>
 
           <Link
             href="/mithril"
-            className="text-[14px] font-semibold px-4 py-2 rounded-lg bg-[#DB2777] hover:bg-[#BE185D] text-white transition-all duration-200 hover:shadow-[0_0_20px_rgba(219,39,119,0.4)]"
+            className="text-[15px] font-semibold px-4 py-2 rounded-lg bg-[#DB2777] hover:bg-[#BE185D] text-white transition-all duration-200 hover:shadow-[0_0_20px_rgba(219,39,119,0.4)]"
           >
             Get Started
           </Link>
@@ -278,8 +275,8 @@ export default function HomePage() {
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 1, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className={`${cormorant.className} leading-[0.92] font-light text-white mb-6`}
-            style={{ fontSize: 'clamp(56px, 10vw, 108px)' }}
+            className={`${exo2.className} leading-[0.92] font-extrabold text-white mb-6`}
+            style={{ fontSize: 'clamp(56px, 10vw, 108px)', letterSpacing: '-0.03em' }}
           >
             Original to draft,<br />
             <em style={{ color: '#DB2777', fontStyle: 'italic' }}>in hours.</em>
@@ -289,7 +286,7 @@ export default function HomePage() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.38, ease: [0.16, 1, 0.3, 1] }}
-            className="text-[17px] md:text-[19px] text-[#8A8480] max-w-xl mx-auto mb-10 leading-relaxed font-light"
+            className={`${dmSans.className} text-[17px] md:text-[19px] text-[#8A8480] max-w-xl mx-auto mb-10 leading-[1.3] font-light`}
           >
             An internal workflow that converts webnovels, webtoons, and manga into structured short animation drafts — ready for the next stage of production.
           </motion.p>
@@ -339,7 +336,7 @@ export default function HomePage() {
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 max-w-2xl">
             <p className="text-[11px] tracking-[0.28em] uppercase text-[#DB2777] mb-4">What it does</p>
-            <h2 className={`${cormorant.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)' }}>
+            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
               A complete pipeline,<br />
               <em>from source to draft.</em>
             </h2>
@@ -368,7 +365,7 @@ export default function HomePage() {
                     </div>
 
                     <h3 className="text-[17px] font-semibold text-white mb-3 leading-snug">{f.title}</h3>
-                    <p className="text-[15px] text-[#7E7B78] leading-relaxed mb-6">{f.desc}</p>
+                    <p className={`${dmSans.className} text-[16px] text-[#7E7B78] leading-[1.3] mb-6`}>{f.desc}</p>
 
                     {/* Format pills */}
                     <div className="flex flex-wrap gap-1.5">
@@ -414,7 +411,7 @@ export default function HomePage() {
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-20 text-center">
             <p className="text-[11px] tracking-[0.28em] uppercase text-[#DB2777] mb-4">The Process</p>
-            <h2 className={`${cormorant.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)' }}>
+            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
               Simple steps to<br />
               <em>your animated story.</em>
             </h2>
@@ -439,7 +436,7 @@ export default function HomePage() {
                   {/* Content */}
                   <div className="pt-1.5 pb-2">
                     <h3 className="text-[17px] font-semibold text-white mb-2">{step.title}</h3>
-                    <p className="text-[15px] text-[#8A8480] leading-relaxed">{step.desc}</p>
+                    <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{step.desc}</p>
                   </div>
                 </div>
               </FadeIn>
@@ -453,7 +450,7 @@ export default function HomePage() {
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 text-center">
             <p className="text-[11px] tracking-[0.28em] uppercase text-[#DB2777] mb-4">Who it&apos;s for</p>
-            <h2 className={`${cormorant.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)' }}>
+            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
               Built for every<br />
               <em>kind of storyteller.</em>
             </h2>
@@ -467,8 +464,8 @@ export default function HomePage() {
                   style={{ background: '#0F0E0E' }}
                 >
                   <span className="text-[#DB2777] text-lg mb-5 block">✦</span>
-                  <h3 className={`${cormorant.className} text-[28px] font-semibold text-white mb-3`}>{a.label}</h3>
-                  <p className="text-[15px] text-[#8A8480] leading-relaxed">{a.desc}</p>
+                  <h3 className={`${exo2.className} text-[28px] font-semibold text-white mb-3`}>{a.label}</h3>
+                  <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{a.desc}</p>
                 </div>
               </FadeIn>
             ))}
@@ -500,13 +497,13 @@ export default function HomePage() {
             <div className="relative z-10">
               <p className="text-[11px] tracking-[0.28em] uppercase text-[#DB2777] mb-5">Get Started Today</p>
               <h2
-                className={`${cormorant.className} font-light text-white leading-tight mb-6`}
-                style={{ fontSize: 'clamp(40px, 7vw, 72px)' }}
+                className={`${exo2.className} font-light text-white leading-tight mb-6`}
+                style={{ fontSize: 'clamp(40px, 7vw, 72px)', letterSpacing: '-0.03em' }}
               >
                 Start your<br />
                 <em>first draft.</em>
               </h2>
-              <p className="text-[#6A6663] text-[16px] mb-10 max-w-sm mx-auto leading-relaxed">
+              <p className={`${dmSans.className} text-[#6A6663] text-[16px] mb-10 max-w-sm mx-auto leading-[1.3]`}>
                 Turn your original into a structured short animation draft — faster than any traditional pre-production pipeline.
               </p>
               <Link
