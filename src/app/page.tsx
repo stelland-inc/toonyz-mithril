@@ -330,15 +330,32 @@ export default function HomePage() {
         </motion.div>
       </section>
 
+      {/* ── Cover art marquee (visual break) ── */}
+      <div className="py-4 overflow-hidden">
+        <div className="flex gap-3 marquee-track w-max">
+          {[...Array(4)].flatMap((_, r) =>
+            THUMBNAILS.map((src, i) => (
+              <div key={`${r}-${i}`} className="flex-shrink-0 rounded-xl overflow-hidden" style={{ width: 110, height: 148 }}>
+                <Image
+                  src={src}
+                  alt=""
+                  width={110}
+                  height={148}
+                  className="object-cover w-full h-full opacity-40 hover:opacity-70 transition-opacity duration-300"
+                />
+              </div>
+            ))
+          )}
+        </div>
+      </div>    
 
       {/* ── Features ── */}
-      <section id="features" className="pt-8 pb-32 px-6 md:px-10">
+      <section id="features" className="pt-12 pb-32 px-6 md:px-10">
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 max-w-2xl">
             <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">What it does</p>
-            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
-              A complete pipeline,<br />
-              <em>from source to draft.</em>
+            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(20px, 2.4vw, 36px)', letterSpacing: '-0.03em' }}>
+              A complete pipeline, <em>from source to draft.</em>
             </h2>
           </FadeIn>
 
@@ -386,25 +403,6 @@ export default function HomePage() {
           </div>
         </div>
       </section>
-
-      {/* ── Cover art marquee (visual break) ── */}
-      <div className="py-4 overflow-hidden">
-        <div className="flex gap-3 marquee-track w-max">
-          {[...Array(4)].flatMap((_, r) =>
-            THUMBNAILS.map((src, i) => (
-              <div key={`${r}-${i}`} className="flex-shrink-0 rounded-xl overflow-hidden" style={{ width: 110, height: 148 }}>
-                <Image
-                  src={src}
-                  alt=""
-                  width={110}
-                  height={148}
-                  className="object-cover w-full h-full opacity-40 hover:opacity-70 transition-opacity duration-300"
-                />
-              </div>
-            ))
-          )}
-        </div>
-      </div>
 
       {/* ── How it works ── */}
       <section id="how-it-works" className="py-32 px-6 md:px-10 border-t border-white/[0.06]">
