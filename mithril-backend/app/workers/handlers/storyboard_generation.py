@@ -22,6 +22,10 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 MODEL_NAME = "gemini-2.5-pro"
+TEMPORARY_STORYBOARD_PROVIDER_ERROR = (
+    "Storyboard generation is temporarily unavailable from the AI provider. "
+    "Please try again in a moment."
+)
 
 IMAGE_PROMPT_SUFFIX = "No vfx or visual effects, no dust particles"
 PIXAI_PROMPT_SUFFIX = "Maintain the original eyes and hair color. Do not change cultural nuance, don't render random Japanese elements that didn't exist"
@@ -125,9 +129,24 @@ STORYBOARD_RESPONSE_SCHEMA = {
             },
         },
         "genre": {"type": "STRING"},
+        "adaptation_log": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "id": {"type": "STRING"},
+                    "original": {"type": "STRING"},
+                    "action": {"type": "STRING"},
+                    "reason": {"type": "STRING"},
+                    "output_cuts": {"type": "ARRAY", "items": {"type": "STRING"}},
+                },
+                "required": ["id", "original", "action", "reason", "output_cuts"],
+                "propertyOrdering": ["id", "original", "action", "reason", "output_cuts"],
+            },
+        },
     },
-    "required": ["scenes", "voicePrompts", "characterIdSummary", "genre"],
-    "propertyOrdering": ["scenes", "voicePrompts", "characterIdSummary", "genre"],
+    "required": ["scenes", "voicePrompts", "characterIdSummary", "genre", "adaptation_log"],
+    "propertyOrdering": ["scenes", "voicePrompts", "characterIdSummary", "genre", "adaptation_log"],
 }
 
 
@@ -336,6 +355,41 @@ def _repair_json(text: str) -> str:
         opener = stack.pop()
         text += "}" if opener == "{" else "]"
     return text
+
+
+def _is_transient_gemini_error(message: str) -> bool:
+    """Return True when the provider error looks temporary and worth retrying."""
+    normalized = message.lower()
+    transient_indicators = (
+        "429",
+        "502",
+        "503",
+        "bad gateway",
+        "overloaded",
+        "unavailable",
+        "resource_exhausted",
+        "temporary error",
+        "server error",
+    )
+    return any(indicator in normalized for indicator in transient_indicators)
+
+
+def _sanitize_storyboard_error_message(exc: Exception) -> str:
+    """Collapse raw provider/HTML failures into a short user-facing message."""
+    message = str(exc).strip()
+    if not message:
+        return "Storyboard generation failed due to an unexpected error."
+
+    if _is_transient_gemini_error(message) or "<!doctype html" in message.lower():
+        return TEMPORARY_STORYBOARD_PROVIDER_ERROR
+
+    if "empty response from gemini api" in message.lower():
+        return (
+            "Storyboard generation returned an empty response from the AI provider. "
+            "Please try again."
+        )
+
+    return message
 
 
 def _normalize_attention_fields(clip: dict) -> None:
@@ -768,20 +822,21 @@ async def process_storyboard(
 
         # Classify the error
         error_info = classify_exception(e)
+        friendly_error_message = _sanitize_storyboard_error_message(e)
 
         # Update job status to failed
         await job_queue_service.update_job_status(
             job_id,
             JobStatus.FAILED,
             error_code=error_info.code.value,
-            error_message=str(e),
+            error_message=friendly_error_message,
             error_retryable=error_info.retryable,
         )
 
         return {
             "job_id": job_id,
             "status": "failed",
-            "error": str(e),
+            "error": friendly_error_message,
             "error_code": error_info.code.value,
             "retryable": error_info.retryable,
         }
@@ -954,7 +1009,7 @@ async def _generate_storyboard_with_gemini(
 
     **[가장 중요한 규칙]**
     - 하나의 클립은 반드시 하나의 단일 동작이나 정지된 장면만을 묘사해야 합니다.
-    - 출력은 반드시 유효한 JSON 객체여야 하며, 'scenes', 'voicePrompts', 'characterIdSummary', 'genre'라는 네 개의 키를 가져야 합니다.
+    - 출력은 반드시 유효한 JSON 객체여야 하며, 'scenes', 'voicePrompts', 'characterIdSummary', 'genre', 'adaptation_log'라는 다섯 개의 키를 가져야 합니다.
 
     **[CRITICAL: 씬(Scene) 구분 규칙]**
     {"씬의 수와 경계는 아래 **[스토리 각색 결과]** 블록에 정의된 씬 목록을 **그대로** 따릅니다. AI가 씬을 재분할하거나 병합하는 것은 금지입니다. 각 씬의 sceneTitle도 각색 결과의 제목을 그대로 사용하십시오." if adapted_mode else "씬은 **서사적 흐름(Narrative Continuity)**을 기준으로 구분합니다. 같은 캐릭터들이 연속적으로 행동하고, 시간 흐름이 이어지며, 감정/액션의 흐름이 끊기지 않는다면 — 장소가 바뀌더라도 — **동일한 씬으로 유지**하십시오. (예: 방 → 복도 → 계단이 연속 행동이면 하나의 씬. 씬을 나누는 기준은 시간 점프, 새 인물 등장, 급격한 감정 전환, 완전히 다른 서사 흐름의 시작입니다.)"}
@@ -1086,6 +1141,13 @@ async def _generate_storyboard_with_gemini(
     18. **genre**: 원본 텍스트의 장르를 분석하여 한국어와 영어로 모두 표기한 문자열입니다.
       **형식: "한국어 장르명 (English Genre Name)"** (예: "서양 판타지 (Western Fantasy)", "현대 로맨스 (Modern Romance)")
 
+    19. **adaptation_log**: 원본 텍스트의 각 단락/장면이 콘티로 각색된 방식을 기록한 배열입니다. 각 항목은 다음 키를 가져야 합니다:
+      - **id**: 원본 단락/장면의 식별자 (예: "p1", "p2", "scene_3")
+      - **original**: 원본 텍스트에서 해당 단락/장면의 첫 30자 요약
+      - **action**: 각색 방식 — 반드시 다음 중 하나: "keep" (원본 유지), "compress" (여러 단락을 하나로 압축), "transform" (형식·관점 변환), "remove" (삭제)
+      - **reason**: 해당 action을 선택한 이유 (한국어로 간결하게)
+      - **output_cuts**: 이 단락에서 생성된 클립의 backgroundId 목록 (예: ["1-3", "2-5"]). "remove"인 경우 빈 배열.
+
     {f'''
     **[사용자 특별 지시사항]**
     {custom_instruction}
@@ -1142,6 +1204,7 @@ async def _call_gemini_and_parse(
     initial_delay = 2000
     delay = initial_delay
     response = None
+    last_error: Exception | None = None
 
     for attempt in range(max_retries):
         try:
@@ -1156,14 +1219,20 @@ async def _call_gemini_and_parse(
             )
             break
         except Exception as e:
+            last_error = e
             error_msg = str(e)
-            if ("503" in error_msg or "overloaded" in error_msg or "UNAVAILABLE" in error_msg) and attempt < max_retries - 1:
+            if _is_transient_gemini_error(error_msg) and attempt < max_retries - 1:
                 logger.warning(f"Attempt {attempt + 1} failed due to model overload. Retrying in {delay}ms...")
                 import asyncio
                 await asyncio.sleep(delay / 1000)
                 delay *= 2
             else:
                 raise
+
+    if response is None:
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("Storyboard generation failed before receiving a response.")
 
     response_text = response.text.strip() if response.text else ""
     if not response_text:

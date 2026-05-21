@@ -155,6 +155,13 @@ export interface JobQueueDocument {
       description: string;
     }>;
     genre?: string;
+    adaptation_log?: Array<{
+      id: string;
+      original: string;
+      action: string;
+      reason: string;
+      output_cuts: string[];
+    }>;
   };
   // I2V Storyboard-specific fields
   panel_urls?: string[];
@@ -1631,6 +1638,7 @@ export interface StoryboardJobUpdate {
   voicePrompts?: StoryboardVoicePrompt[];
   characterIdSummary?: Array<{ characterId: string; description: string }>;
   genre?: string;
+  adaptation_log?: Array<{ id: string; original: string; action: string; reason: string; output_cuts: string[] }>;
   sceneCount?: number;
   clipCount?: number;
   // Error info
@@ -1739,6 +1747,7 @@ export function mapStoryboardJobToUpdate(job: JobQueueDocument): StoryboardJobUp
     voicePrompts: result?.voicePrompts,
     characterIdSummary: result?.characterIdSummary,
     genre: result?.genre,
+    adaptation_log: result?.adaptation_log,
     sceneCount: result?.scenes?.length,
     clipCount,
     error: job.error_message,

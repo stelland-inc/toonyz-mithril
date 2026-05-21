@@ -475,3 +475,11 @@ export function getImageGenReplacementsFolderPrefix(projectId: string): string {
 export function getIdConverterTextKey(projectId: string): string {
   return `${S3_BASE_PATH}/${projectId}/id-converter/source.txt`;
 }
+
+/**
+ * Get S3 key for a D1 or D2 dataset JSON file
+ */
+export function getDatasetKey(projectId: string, type: "d1" | "d2", partIndex: number): string {
+  const timestamp = Date.now();
+  return `${S3_BASE_PATH}/${projectId}/datasets/${type}/part${partIndex}_${timestamp}.json`;
+}

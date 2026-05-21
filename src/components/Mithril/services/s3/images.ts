@@ -47,6 +47,7 @@ import {
 
 const IMAGE_API_URL = '/api/mithril/s3/image';
 const VIDEO_API_URL = '/api/mithril/s3/video';
+const TEXT_API_URL = '/api/mithril/s3/text';
 const CLEAR_PROJECT_API_URL = '/api/mithril/s3/clear-project';
 const COPY_PROJECT_API_URL = '/api/mithril/s3/copy-project';
 
@@ -1799,5 +1800,31 @@ export async function uploadThumbnailImage(
 
   const result: UploadImageResponse = await response.json();
   if (!result.success) throw new Error(result.error || 'Failed to upload thumbnail');
+  return result.url;
+}
+
+// ============================================================================
+// Dataset Upload
+// ============================================================================
+
+export async function uploadDataset(
+  projectId: string,
+  type: "d1" | "d2",
+  partIndex: number,
+  data: object,
+): Promise<string> {
+  const response = await fetch(TEXT_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      projectId,
+      text: JSON.stringify(data, null, 2),
+      textType: `dataset-${type}`,
+      partIndex,
+    }),
+  });
+
+  const result = await response.json();
+  if (!result.success) throw new Error(result.error || `Failed to upload ${type} dataset`);
   return result.url;
 }

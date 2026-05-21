@@ -270,11 +270,45 @@ export default function WebnovelStoryboardGenerator() {
     storyAdaptation,
     saveStoryAdaptationResult,
     setCurrentStage,
+    pendingDataset,
+    pendingDatasets,
+    approveDataset,
+    rejectDataset,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre, activePartIndex } = storyboardGenerator;
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
   const { currentProjectId } = useProject();
+
+  const [datasetPreviewOpen, setDatasetPreviewOpen] = useState(false);
+  const [datasetPreviewTab, setDatasetPreviewTab] = useState<"d1" | "d2">("d1");
+  const [datasetApproving, setDatasetApproving] = useState(false);
+  const [selectedPendingDatasetPartIndex, setSelectedPendingDatasetPartIndex] = useState<number | null>(null);
+
+  const selectedPendingDatasetPartIndexRef = useRef(selectedPendingDatasetPartIndex);
+  selectedPendingDatasetPartIndexRef.current = selectedPendingDatasetPartIndex;
+
+  useEffect(() => {
+    if (pendingDatasets.length === 0) {
+      setSelectedPendingDatasetPartIndex(null);
+      return;
+    }
+
+    const current = selectedPendingDatasetPartIndexRef.current;
+    const hasDatasetForActivePart = pendingDatasets.some(dataset => dataset.partIndex === activePartIndex);
+    const currentSelectionStillValid = pendingDatasets.some(dataset => dataset.partIndex === current);
+
+    if (hasDatasetForActivePart) {
+      setSelectedPendingDatasetPartIndex(activePartIndex ?? null);
+    } else if (!currentSelectionStillValid) {
+      setSelectedPendingDatasetPartIndex(pendingDatasets[0].partIndex);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDatasets, activePartIndex]);
+
+  const activePendingDataset = pendingDatasets.find(
+    dataset => dataset.partIndex === selectedPendingDatasetPartIndex
+  ) ?? pendingDataset;
 
   // File input refs for imports
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1664,6 +1698,92 @@ export default function WebnovelStoryboardGenerator() {
             showTrailerColumns={false}
           />
 
+        </div>
+      )}
+
+      {/* Dataset Review Panel */}
+      {activePendingDataset && (
+        <div className="mt-6 border border-indigo-300 dark:border-indigo-700 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-semibold text-indigo-900 dark:text-indigo-200">
+                {pendingDatasets.length > 1 ? `Datasets Ready for Review (${pendingDatasets.length})` : "Dataset Ready for Review"}
+              </h3>
+              <p className="text-sm text-indigo-700 dark:text-indigo-400 mt-0.5">
+                {activePendingDataset.d1.shots.length} shots &middot;{" "}
+                {activePendingDataset.d1.adaptation_log.length} adaptation entries &middot;{" "}
+                {activePendingDataset.d1.characters.length} characters &middot;{" "}
+                Part {activePendingDataset.partIndex + 1}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={async () => {
+                  const reviewPartIndex = activePendingDataset.partIndex;
+                  setDatasetApproving(true);
+                  try {
+                    await approveDataset(reviewPartIndex);
+                    toast({ title: "Dataset saved to S3", description: `D1 + D2 for Part ${reviewPartIndex + 1}` });
+                  } catch {
+                    toast({ title: "Save failed", description: "Could not upload dataset to S3", variant: "destructive" });
+                  } finally {
+                    setDatasetApproving(false);
+                  }
+                }}
+                disabled={datasetApproving}
+                className="px-4 py-2 text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors disabled:opacity-50"
+              >
+                {datasetApproving ? "Saving…" : "Save Dataset"}
+              </button>
+              <button
+                onClick={() => rejectDataset(activePendingDataset.partIndex)}
+                disabled={datasetApproving}
+                className="px-4 py-2 text-sm font-medium bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg transition-colors disabled:opacity-50"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+
+          {pendingDatasets.length > 1 && (
+            <div className="flex flex-wrap gap-2">
+              {pendingDatasets.map(dataset => (
+                <button
+                  key={dataset.partIndex}
+                  onClick={() => setSelectedPendingDatasetPartIndex(dataset.partIndex)}
+                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${dataset.partIndex === activePendingDataset.partIndex ? "bg-indigo-600 text-white" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
+                >
+                  Part {dataset.partIndex + 1}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            onClick={() => setDatasetPreviewOpen(v => !v)}
+            className="flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+          >
+            {datasetPreviewOpen ? "▲" : "▼"} {datasetPreviewOpen ? "Hide" : "Preview"} JSON
+          </button>
+
+          {datasetPreviewOpen && (
+            <div className="space-y-2">
+              <div className="flex gap-1">
+                {(["d1", "d2"] as const).map(tab => (
+                  <button
+                    key={tab}
+                    onClick={() => setDatasetPreviewTab(tab)}
+                    className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${datasetPreviewTab === tab ? "bg-indigo-600 text-white" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
+                  >
+                    {tab.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <pre className="text-xs bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg p-4 overflow-auto max-h-72 text-gray-700 dark:text-gray-300">
+                {JSON.stringify(activePendingDataset[datasetPreviewTab], null, 2)}
+              </pre>
+            </div>
+          )}
         </div>
       )}
     </div>
