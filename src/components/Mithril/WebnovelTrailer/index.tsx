@@ -606,10 +606,6 @@ export default function WebnovelTrailer() {
     if (variantEntry) {
       // Per-variant job path
       const { frameId, variant } = variantEntry;
-      if (isTerminal) {
-        activeJobsRef.current.delete(update.jobId);
-        variantJobMapRef.current.delete(update.jobId);
-      }
 
       const statusKey = `status${variant}` as keyof WebnovelTrailerFrame;
       const videoUrlKey = `videoUrl${variant}` as keyof WebnovelTrailerFrame;
@@ -619,22 +615,38 @@ export default function WebnovelTrailer() {
       const currentFrames = framesRef.current;
       const syncTarget = currentFrames.find((f) => f.id === frameId) ?? null;
 
+      // Check activeJobsRef BEFORE deleting (terminal jobs are removed below).
+      // A job is "active" only if the user explicitly triggered it this session.
+      // Historical completed jobs restored from Firestore on load populate
+      // variantJobMapRef but are never added to activeJobsRef — so if the
+      // orchestrator snapshot replays them, wasActiveJob=false and we skip.
+      const wasActiveJob = activeJobsRef.current.has(update.jobId);
+
+      if (isTerminal) {
+        activeJobsRef.current.delete(update.jobId);
+        variantJobMapRef.current.delete(update.jobId);
+      }
+
+      // Guard: if this variant already has a completed video and the job firing
+      // this update was never actively tracked, it's a snapshot replay (e.g. the
+      // orchestrator re-delivering the original video job after an inpaint edit).
+      // Block both the in-memory update and the Firestore write.
+      if (syncTarget) {
+        const persistedVideoUrl = syncTarget[videoUrlKey] as string | null;
+        const isAlreadyCompleted = (syncTarget[statusKey] === 'completed') && !!persistedVideoUrl;
+        console.log('[handleClipUpdate:variant] jobId=%s variant=%s status=%s isAlreadyCompleted=%s wasActiveJob=%s persistedUrl=%s incomingUrl=%s',
+          update.jobId, variant, update.status, isAlreadyCompleted, wasActiveJob, persistedVideoUrl, update.videoUrl);
+        if (isAlreadyCompleted && !wasActiveJob) {
+          console.log('[handleClipUpdate:variant] BLOCKED — not an active job, would overwrite completed variant');
+          return;
+        }
+      }
+
       setFrames((prev) => {
         const targetIndex = prev.findIndex((f) => f.id === frameId);
         if (targetIndex === -1) return prev;
         const next = [...prev];
         const target = next[targetIndex];
-
-        // Don't overwrite a variant that's already completed unless it's the same job.
-        // Blocking by job identity (not just terminal/non-terminal) prevents the
-        // orchestrator's initial snapshot from re-applying the original video job and
-        // overwriting an inpaint edit that was saved after that job completed.
-        const persistedVideoUrl = target[videoUrlKey] as string | null;
-        const isAlreadyCompleted = target[statusKey] === 'completed' && !!persistedVideoUrl;
-        const isSameJob = (target[jobIdKey] as string | null) === update.jobId;
-        if (isAlreadyCompleted && !isSameJob) {
-          return prev;
-        }
 
         next[targetIndex] = {
           ...target,
@@ -650,6 +662,7 @@ export default function WebnovelTrailer() {
       });
 
       if (update.status === 'completed' && update.videoUrl && currentProjectId && syncTarget) {
+        console.log('[handleClipUpdate:variant] writing completed videoRef%s=%s to Firestore doc=%s', variant, update.videoUrl, buildClipId(syncTarget));
         updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(syncTarget), {
           [`videoRef${variant}`]: update.videoUrl,
           [`s3FileName${variant}`]: update.s3FileName ?? undefined,
@@ -736,6 +749,8 @@ export default function WebnovelTrailer() {
   // ── Apply pending updates once data is loaded ────────────
   useEffect(() => {
     if (isLoadingData || !hasLoaded || pendingUpdates.length === 0) return;
+    console.log('[orchestrator:pending] Applying %d pending updates from initial snapshot:', pendingUpdates.length,
+      pendingUpdates.map((u) => ({ jobId: u.jobId, clipIndex: u.clipIndex, status: u.status, videoUrl: u.videoUrl })));
     pendingUpdates.forEach((update) => {
       handleClipUpdate(update);
     });
@@ -899,6 +914,8 @@ export default function WebnovelTrailer() {
         });
 
         if (!cancelled) {
+          console.log('[load:clips] Loaded %d clips from Firestore. Video URLs:', restoredFrames.length,
+            restoredFrames.map((f) => ({ id: f.id, vA: f.videoUrlA, vB: f.videoUrlB, vC: f.videoUrlC, vD: f.videoUrlD, sel: f.selectedVariant })));
           setFrames(restoredFrames);
           setShowImageUploader(restoredFrames.length === 0);
         }
@@ -1372,6 +1389,11 @@ export default function WebnovelTrailer() {
     const statusKey = `status${variant}` as keyof WebnovelTrailerFrame;
     const nextS3FileName = editedS3FileName ?? null;
 
+    const frame = framesRef.current.find((f) => f.id === frameId);
+    console.log('[inpaint:complete] frameId=%s variant=%s editedVideoUrl=%s s3=%s clipDocId=%s',
+      frameId, variant, editedVideoUrl, nextS3FileName,
+      frame ? buildClipId(frame) : '(frame not found)');
+
     setFrames((prev) => prev.map((f) => f.id === frameId ? {
       ...f,
       videoUrl: editedVideoUrl,
@@ -1383,9 +1405,8 @@ export default function WebnovelTrailer() {
       [statusKey]: 'completed',
     } as WebnovelTrailerFrame : f));
 
-    const frame = framesRef.current.find((f) => f.id === frameId);
     if (frame && currentProjectId) {
-      await updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(frame), {
+      const firestorePayload = {
         videoRef: editedVideoUrl,
         s3FileName: nextS3FileName,
         status: 'completed',
@@ -1393,7 +1414,17 @@ export default function WebnovelTrailer() {
         [`videoRef${variant}`]: editedVideoUrl,
         [`s3FileName${variant}`]: nextS3FileName,
         [`status${variant}`]: 'completed',
-      } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]);
+      };
+      console.log('[inpaint:firestore-write] docId=%s payload=%o', buildClipId(frame), firestorePayload);
+      try {
+        await updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(frame), firestorePayload as Parameters<typeof updateWebnovelTrailerClipStatus>[2]);
+        console.log('[inpaint:firestore-write] SUCCESS');
+      } catch (err) {
+        console.error('[inpaint:firestore-write] FAILED', err);
+        throw err;
+      }
+    } else {
+      console.warn('[inpaint:firestore-write] SKIPPED — frame=%o projectId=%s', frame, currentProjectId);
     }
     setInpaintModal(null);
     toast({

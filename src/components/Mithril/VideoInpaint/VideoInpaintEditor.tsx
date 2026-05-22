@@ -415,17 +415,32 @@ function ProcessingStep({
   const isDone = status === "completed" || status === "failed" || status === "cancelled";
   const [isApplying, setIsApplying] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
+  const isMountedRef = useRef(true);
+  const isApplyingRef = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const handleApply = useCallback(async () => {
+    if (isApplyingRef.current) return;
     if (!onApply || !job?.videoUrl) return;
+    isApplyingRef.current = true;
     setIsApplying(true);
     setApplyError(null);
     try {
       await onApply(job.videoUrl, job.s3FileName);
     } catch (err) {
-      setApplyError(err instanceof Error ? err.message : "Failed to apply edit");
+      if (isMountedRef.current) {
+        setApplyError(err instanceof Error ? err.message : "Failed to apply edit");
+      }
     } finally {
-      setIsApplying(false);
+      isApplyingRef.current = false;
+      if (isMountedRef.current) {
+        setIsApplying(false);
+      }
     }
   }, [job?.s3FileName, job?.videoUrl, onApply]);
 
