@@ -155,7 +155,8 @@ export function useVideoInpaintOrchestrator({
 
   const submitJob = useCallback(
     async (params: {
-      videoGcsUri: string;
+      videoGcsUri?: string;
+      s3VideoUrl?: string;
       maskGcsUri: string;
       prompt: string;
       aspectRatio: "16:9" | "9:16";

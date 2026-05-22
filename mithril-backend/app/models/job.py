@@ -222,7 +222,8 @@ class JobDocument(BaseModel):
     asset_image_urls: list[str] = []  # S3 URLs for color reference assets
 
     # Video Inpaint-specific fields (for type=VIDEO_INPAINT)
-    video_gcs_uri: str | None = None   # gs:// URI of source video
+    video_gcs_uri: str | None = None   # gs:// URI of source video (set after S3→GCS transfer when s3_video_url used)
+    s3_video_url: str | None = None    # CloudFront/S3 URL of source video (alternative to video_gcs_uri)
     mask_gcs_uri: str | None = None    # gs:// URI of binary mask PNG
     negative_prompt: str | None = None
     # Story Adaptation-specific fields (for type=STORY_ADAPTATION)
@@ -1050,7 +1051,8 @@ class VideoInpaintSubmitRequest(BaseModel):
     """Request model for submitting a video inpainting (object insertion) job."""
 
     project_id: str
-    video_gcs_uri: str        # gs://bucket/path/to/video.mp4
+    video_gcs_uri: str | None = None  # gs://bucket/path/to/video.mp4 (required if s3_video_url absent)
+    s3_video_url: str | None = None   # CloudFront/S3 URL alternative to video_gcs_uri
     mask_gcs_uri: str         # gs://bucket/path/to/mask.png  (white = insert area)
     prompt: str               # Text description of object to insert
     aspect_ratio: Literal["16:9", "9:16"] = "16:9"

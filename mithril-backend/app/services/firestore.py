@@ -1009,6 +1009,7 @@ class JobQueueService:
             user_id=user_id,
             # Inpaint-specific fields
             video_gcs_uri=request.video_gcs_uri,
+            s3_video_url=request.s3_video_url,
             mask_gcs_uri=request.mask_gcs_uri,
             negative_prompt=request.negative_prompt,
             max_retries=1,  # Video inpainting is expensive; limit retries

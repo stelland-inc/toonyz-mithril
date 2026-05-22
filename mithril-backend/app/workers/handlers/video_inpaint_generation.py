@@ -101,8 +101,10 @@ async def _stage_submit(
     """Stage 1: Submit to Vertex AI. Returns the operation name."""
     job_queue_service = get_job_queue_service()
 
-    if not job.video_gcs_uri or not job.mask_gcs_uri:
-        raise VideoJobError.invalid_request("Missing video_gcs_uri or mask_gcs_uri")
+    if not job.video_gcs_uri and not job.s3_video_url:
+        raise VideoJobError.invalid_request("Missing video_gcs_uri or s3_video_url")
+    if not job.mask_gcs_uri:
+        raise VideoJobError.invalid_request("Missing mask_gcs_uri")
 
     if not settings.vertex_service_account_json:
         raise VideoJobError.invalid_request("VERTEX_SERVICE_ACCOUNT_JSON not configured")
@@ -111,6 +113,28 @@ async def _stage_submit(
     if not settings.gcs_output_bucket:
         raise VideoJobError.invalid_request("GCS_OUTPUT_BUCKET not configured")
 
+    # If the source video is an S3/CloudFront URL, download it and upload to GCS first
+    video_gcs_uri = job.video_gcs_uri
+    if not video_gcs_uri:
+        if not settings.gcs_input_bucket:
+            raise VideoJobError.invalid_request("GCS_INPUT_BUCKET not configured")
+        try:
+            video_bytes = await vertex_inpaint.download_video_from_url(job.s3_video_url)  # type: ignore[arg-type]
+        except Exception as e:
+            raise classify_exception(e)
+        blob_name = f"video-inpaint/{job.project_id}/video/{job.id}_source.mp4"
+        try:
+            video_gcs_uri = await vertex_inpaint.upload_bytes_to_gcs(
+                data=video_bytes,
+                bucket=settings.gcs_input_bucket,
+                blob_name=blob_name,
+                content_type="video/mp4",
+                service_account_json=settings.vertex_service_account_json,
+            )
+        except Exception as e:
+            raise VideoJobError.internal(f"GCS source video upload failed: {e}")
+        logger.info(f"[{job.id}] Transferred source video from S3 to GCS: {video_gcs_uri}")
+
     try:
         operation_name = await vertex_inpaint.submit_inpaint_job(
             project_id=settings.vertex_ai_project_id,
@@ -118,7 +142,7 @@ async def _stage_submit(
             service_account_json=settings.vertex_service_account_json,
             output_bucket=settings.gcs_output_bucket,
             job_id=job.id,
-            video_gcs_uri=job.video_gcs_uri,
+            video_gcs_uri=video_gcs_uri,
             mask_gcs_uri=job.mask_gcs_uri,
             prompt=job.prompt,
             aspect_ratio=job.aspect_ratio,

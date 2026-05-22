@@ -982,6 +982,12 @@ async def _generate_storyboard_with_gemini(
 
     {detected_locations_block}
 
+    **[Background ID conflict check]**
+    The first number in backgroundId is the background sheet location ID. It must represent one exact physical background environment, not a broad building, region, institution, or story area. The second number is only the camera/angle variant for that exact same environment.
+    Before reusing any location number, compare the first four sentences of the already registered backgroundPrompt with the first four sentences of the candidate backgroundPrompt. If the architectural type, indoor/outdoor status, floor/ground material, major set pieces, lighting source, or color palette describe a different physical space, assign a new location number.
+    Do not group different rooms or areas inside the same building under the same first number. Example: an outdoor royal training ground with dusty earth, weapon racks, and overcast gray light must NOT share location number 1 with an opulent royal palace hallway with marble floors, gilded decorations, tapestries, and chandelier light. They must use different first numbers, such as 1-9 and 2-1.
+    Only reuse the same first number when the first four sentences clearly describe the same reusable background sheet location and differ only by camera angle, character placement, mood wording, or minor lighting variation.
+
     **[배경 ID 사전 등록 규칙 — 필수 준수]**
     콘티 클립을 작성하기 전에 다음 2단계를 반드시 거치십시오.
 

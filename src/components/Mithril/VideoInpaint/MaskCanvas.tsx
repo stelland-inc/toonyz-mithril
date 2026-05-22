@@ -13,7 +13,8 @@ export interface MaskCanvasHandle {
 }
 
 interface MaskCanvasProps {
-  videoFile: File;
+  videoFile?: File;
+  videoUrl?: string;
   width?: number;
   height?: number;
 }
@@ -29,7 +30,7 @@ interface MaskCanvasProps {
  * exportMask() returns a binary PNG Blob at the video's native resolution.
  */
 const MaskCanvas = forwardRef<MaskCanvasHandle, MaskCanvasProps>(
-  function MaskCanvas({ videoFile, width = 640, height = 360 }, ref) {
+  function MaskCanvas({ videoFile, videoUrl, width = 640, height = 360 }, ref) {
     const frameCanvasRef = useRef<HTMLCanvasElement>(null);
     const maskCanvasRef = useRef<HTMLCanvasElement>(null);
     const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -45,12 +46,14 @@ const MaskCanvas = forwardRef<MaskCanvasHandle, MaskCanvasProps>(
 
     // ── Load video and extract first frame ────────────────────────────────
     useEffect(() => {
-      const url = URL.createObjectURL(videoFile);
-      objectUrlRef.current = url;
+      const src = videoFile ? URL.createObjectURL(videoFile) : videoUrl;
+      if (!src) return;
+      if (videoFile) objectUrlRef.current = src;
 
       const video = document.createElement("video");
-      video.src = url;
-      video.crossOrigin = "anonymous";
+      video.src = src;
+      // crossOrigin only for object URLs; external URLs don't need it (we only read the mask canvas)
+      if (videoFile) video.crossOrigin = "anonymous";
       video.muted = true;
       video.preload = "metadata";
       videoRef.current = video;
@@ -105,10 +108,12 @@ const MaskCanvas = forwardRef<MaskCanvasHandle, MaskCanvasProps>(
         video.removeEventListener("seeked", onSeeked);
         video.src = "";
         videoRef.current = null;
-        URL.revokeObjectURL(url);
-        objectUrlRef.current = null;
+        if (objectUrlRef.current) {
+          URL.revokeObjectURL(objectUrlRef.current);
+          objectUrlRef.current = null;
+        }
       };
-    }, [videoFile, width, height]);
+    }, [videoFile, videoUrl, width, height]);
 
     // ── Seek to a specific time and redraw the frame ───────────────────────
     const seekTo = (time: number) => {

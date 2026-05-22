@@ -226,6 +226,48 @@ async def download_video_from_gcs(
     return video_bytes
 
 
+async def download_video_from_url(url: str) -> bytes:
+    """Download a video from an HTTP/HTTPS URL (e.g. CloudFront/S3)."""
+    async with httpx.AsyncClient(timeout=120.0, follow_redirects=True) as client:
+        response = await client.get(url)
+    if not response.is_success:
+        raise Exception(f"Failed to download video from URL (HTTP {response.status_code}): {url}")
+    logger.info(f"[vertex_inpaint] Downloaded {len(response.content)} bytes from {url}")
+    return response.content
+
+
+async def upload_bytes_to_gcs(
+    *,
+    data: bytes,
+    bucket: str,
+    blob_name: str,
+    content_type: str,
+    service_account_json: str,
+) -> str:
+    """Upload raw bytes to GCS via the JSON API. Returns gs:// URI."""
+    import urllib.parse
+
+    access_token = await _get_access_token(service_account_json)
+    encoded_name = urllib.parse.quote(blob_name, safe="")
+    url = f"https://storage.googleapis.com/upload/storage/v1/b/{bucket}/o?uploadType=media&name={encoded_name}"
+
+    async with httpx.AsyncClient(timeout=120.0) as client:
+        response = await client.post(
+            url,
+            content=data,
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": content_type,
+            },
+        )
+
+    if not response.is_success:
+        raise Exception(f"GCS upload failed: {response.status_code} {response.text[:200]}")
+
+    logger.info(f"[vertex_inpaint] Uploaded {len(data)} bytes to gs://{bucket}/{blob_name}")
+    return f"gs://{bucket}/{blob_name}"
+
+
 async def generate_signed_upload_url(
     *,
     bucket_name: str,

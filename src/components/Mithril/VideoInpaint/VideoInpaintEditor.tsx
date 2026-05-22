@@ -11,10 +11,14 @@ const MAX_VIDEO_SIZE_MB = 100;
 
 interface VideoInpaintEditorProps {
   projectId: string;
+  /** Pre-load a video from a URL (e.g. an already-generated clip). Skips the upload step. */
+  initialVideoUrl?: string;
+  /** Called with the resulting video URL when a job completes and the user clicks "Apply". */
+  onComplete?: (videoUrl: string, s3FileName?: string | null) => void | Promise<void>;
 }
 
-export default function VideoInpaintEditor({ projectId }: VideoInpaintEditorProps) {
-  const [step, setStep] = useState<Step>("upload");
+export default function VideoInpaintEditor({ projectId, initialVideoUrl, onComplete }: VideoInpaintEditorProps) {
+  const [step, setStep] = useState<Step>(initialVideoUrl ? "mask" : "upload");
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoGcsUri, setVideoGcsUri] = useState<string | null>(null);
   const [maskGcsUri, setMaskGcsUri] = useState<string | null>(null);
@@ -134,7 +138,8 @@ export default function VideoInpaintEditor({ projectId }: VideoInpaintEditorProp
   // ── Step 3: Submit job ─────────────────────────────────────────────────────
   const handleSubmit = useCallback(async () => {
     setError(null);
-    if (!videoGcsUri || !maskGcsUri) return;
+    if (!maskGcsUri) return;
+    if (!videoGcsUri && !initialVideoUrl) return;
     if (!prompt.trim()) {
       setError("Please enter a prompt describing the object to insert");
       return;
@@ -142,7 +147,8 @@ export default function VideoInpaintEditor({ projectId }: VideoInpaintEditorProp
 
     try {
       const jobId = await submitJob({
-        videoGcsUri,
+        videoGcsUri: videoGcsUri ?? undefined,
+        s3VideoUrl: !videoGcsUri && initialVideoUrl ? initialVideoUrl : undefined,
         maskGcsUri,
         prompt: prompt.trim(),
         aspectRatio,
@@ -153,7 +159,7 @@ export default function VideoInpaintEditor({ projectId }: VideoInpaintEditorProp
     } catch (err) {
       setError(err instanceof Error ? err.message : "Submit failed");
     }
-  }, [videoGcsUri, maskGcsUri, prompt, negativePrompt, aspectRatio, submitJob]);
+  }, [videoGcsUri, initialVideoUrl, maskGcsUri, prompt, negativePrompt, aspectRatio, submitJob]);
 
   // ── Step 4: Result / reset ─────────────────────────────────────────────────
   const handleReset = useCallback(() => {
@@ -189,10 +195,16 @@ export default function VideoInpaintEditor({ projectId }: VideoInpaintEditorProp
       )}
 
       {/* ── Step 2: Mask ── */}
-      {step === "mask" && videoFile && (
+      {step === "mask" && (videoFile || initialVideoUrl) && (
         <div className="flex flex-col gap-4">
           <h2 className="text-lg font-semibold text-white">Draw insertion mask</h2>
-          <MaskCanvas ref={maskRef} videoFile={videoFile} width={640} height={360} />
+          <MaskCanvas
+            ref={maskRef}
+            videoFile={videoFile ?? undefined}
+            videoUrl={!videoFile ? initialVideoUrl : undefined}
+            width={640}
+            height={360}
+          />
           <button
             onClick={handleMaskNext}
             className="self-end px-5 py-2 rounded bg-white text-black text-sm font-medium hover:bg-white/90 transition-colors"
@@ -273,6 +285,7 @@ export default function VideoInpaintEditor({ projectId }: VideoInpaintEditorProp
           job={activeJob}
           onReset={handleReset}
           onCancel={() => activeJobId && cancelJob(activeJobId)}
+          onApply={onComplete}
         />
       )}
     </div>
@@ -380,10 +393,12 @@ function ProcessingStep({
   job,
   onReset,
   onCancel,
+  onApply,
 }: {
   job: ReturnType<typeof useVideoInpaintOrchestrator>["jobs"][number] | null;
   onReset: () => void;
   onCancel: () => void;
+  onApply?: (videoUrl: string, s3FileName?: string | null) => void | Promise<void>;
 }) {
   const statusLabel: Record<string, string> = {
     pending: "Queued",
@@ -398,6 +413,21 @@ function ProcessingStep({
   const progress = job?.progress ?? 0;
   const status = job?.status ?? "pending";
   const isDone = status === "completed" || status === "failed" || status === "cancelled";
+  const [isApplying, setIsApplying] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
+
+  const handleApply = useCallback(async () => {
+    if (!onApply || !job?.videoUrl) return;
+    setIsApplying(true);
+    setApplyError(null);
+    try {
+      await onApply(job.videoUrl, job.s3FileName);
+    } catch (err) {
+      setApplyError(err instanceof Error ? err.message : "Failed to apply edit");
+    } finally {
+      setIsApplying(false);
+    }
+  }, [job?.s3FileName, job?.videoUrl, onApply]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -434,13 +464,24 @@ function ProcessingStep({
             >
               Download
             </a>
-            <button
-              onClick={onReset}
-              className="px-5 py-2 rounded bg-white text-black text-sm font-medium hover:bg-white/90 transition-colors"
-            >
-              New edit
-            </button>
+            {onApply ? (
+              <button
+                onClick={handleApply}
+                disabled={isApplying}
+                className="px-5 py-2 rounded bg-white text-black text-sm font-medium hover:bg-white/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              >
+                {isApplying ? "Applying..." : "Apply to clip"}
+              </button>
+            ) : (
+              <button
+                onClick={onReset}
+                className="px-5 py-2 rounded bg-white text-black text-sm font-medium hover:bg-white/90 transition-colors"
+              >
+                New edit
+              </button>
+            )}
           </div>
+          {applyError && <p className="text-sm text-red-300">{applyError}</p>}
         </div>
       )}
 

@@ -76,9 +76,17 @@ async def submit_inpaint_job(
     """
     Submit a video inpainting job.
 
-    Requires video_gcs_uri and mask_gcs_uri from a prior /signed-upload-url call.
+    Requires mask_gcs_uri from a prior /signed-upload-url call, plus either
+    video_gcs_uri (from a prior /signed-upload-url call) or s3_video_url
+    (a CloudFront/S3 URL for an existing video — the backend will transfer it to GCS).
     """
     job_queue_service = get_job_queue_service()
+
+    if not request.video_gcs_uri and not request.s3_video_url:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Either video_gcs_uri or s3_video_url must be provided",
+        )
 
     # Validate config
     if not settings.vertex_service_account_json:

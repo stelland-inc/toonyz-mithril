@@ -8,7 +8,8 @@ export const maxDuration = 30;
 
 interface VideoInpaintSubmitRequest {
   projectId: string;
-  videoGcsUri: string;
+  videoGcsUri?: string;
+  s3VideoUrl?: string;
   maskGcsUri: string;
   prompt: string;
   aspectRatio: "16:9" | "9:16";
@@ -36,7 +37,8 @@ export async function POST(request: NextRequest) {
         },
         body: JSON.stringify({
           project_id: body.projectId,
-          video_gcs_uri: body.videoGcsUri,
+          video_gcs_uri: body.videoGcsUri ?? null,
+          s3_video_url: body.s3VideoUrl ?? null,
           mask_gcs_uri: body.maskGcsUri,
           prompt: body.prompt,
           aspect_ratio: body.aspectRatio,
