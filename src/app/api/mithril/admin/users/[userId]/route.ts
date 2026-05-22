@@ -17,12 +17,13 @@ export async function PATCH(
 
     const { userId } = await params;
     const body = await request.json();
-    const { displayName, role, isActive, password } = body;
+    const { displayName, role, isActive, approvalStatus, password } = body;
 
     const updates: {
       displayName?: string;
       role?: string;
       isActive?: boolean;
+      approvalStatus?: 'pending' | 'approved' | 'rejected';
       password?: string;
     } = {};
 
@@ -64,6 +65,13 @@ export async function PATCH(
       }
 
       updates.isActive = isActive;
+    }
+
+    if (approvalStatus !== undefined) {
+      if (!['pending', 'approved', 'rejected'].includes(approvalStatus)) {
+        return NextResponse.json({ error: 'Invalid approvalStatus' }, { status: 400 });
+      }
+      updates.approvalStatus = approvalStatus;
     }
 
     if (password !== undefined) {

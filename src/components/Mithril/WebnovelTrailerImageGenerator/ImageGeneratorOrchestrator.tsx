@@ -44,6 +44,33 @@ import {
 } from "../services/s3/images";
 import FrameCard from "./FrameCard";
 import ImageModal from "./ImageModal";
+import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
+
+const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match ? Number(match[1]) : fallbackIndex + 1;
+};
+const getBackgroundLocationKeyFromName = (backgroundName: string): string => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match?.[1] ?? "";
+};
+const getBackgroundLocationKeyFromId = (backgroundId: string): string => {
+  const match = backgroundId.match(/^(\d+)-(\d+)$/);
+  return match?.[1] ?? "";
+};
+const getBackgroundCandidatesForLocation = (
+  backgrounds: BackgroundAssetRef[],
+  locationKey: string,
+  preferredPartIndex: number
+): BackgroundAssetRef[] =>
+  backgrounds
+    .filter((bg) => getBackgroundLocationKeyFromName(bg.name) === locationKey)
+    .sort((a, b) => {
+      const aPriority = (a.partIndex ?? 0) === preferredPartIndex ? 0 : 1;
+      const bPriority = (b.partIndex ?? 0) === preferredPartIndex ? 0 : 1;
+      if (aPriority !== bPriority) return aPriority - bPriority;
+      return (a.partIndex ?? 0) - (b.partIndex ?? 0);
+    });
 import { parseCsvData, parseCellReference, colLetterToIndex } from "@/utils/csvHelper";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import JSZip from "jszip";
@@ -55,6 +82,17 @@ import {
   getActiveProjectImageJobs,
   mapImageJobToFrameUpdate,
 } from "../services/firestore/jobQueue";
+
+const ID_CANDIDATE_REGEX = /(?:^|[^A-Z0-9_-])([A-Z][A-Z0-9_-]{2,})(?=$|[^A-Z0-9_-])/g;
+function extractIdCandidates(prompt: string): string[] {
+  const upper = prompt.toUpperCase();
+  const matches: string[] = [];
+  for (const m of upper.matchAll(ID_CANDIDATE_REGEX)) {
+    const candidate = m[1];
+    if (candidate) matches.push(candidate);
+  }
+  return matches;
+}
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -97,6 +135,7 @@ export default function ImageGeneratorOrchestrator() {
     propDesignerGenerator,
     getScenesForPart,
     getGeneratedPartIndices,
+    renameProp,
   } = useMithril();
   const { language, dictionary } = useLanguage();
   const { toast } = useToast();
@@ -132,7 +171,6 @@ export default function ImageGeneratorOrchestrator() {
 
   // Local uploaded assets state
   const [localAssets, setLocalAssets] = useState<LocalAssetRef[]>([]);
-  const [charNameOverrides, setCharNameOverrides] = useState<Record<string, string>>({});
 
   // Inline asset name editing state
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
@@ -190,6 +228,7 @@ export default function ImageGeneratorOrchestrator() {
           prompt: frame.prompt,
           backgroundId: frame.backgroundId,
           refFrame: frame.refFrame,
+          attentionLabel: frame.attentionLabel,
           imageRef: imageUrl,
           imageUpdatedAt: Date.now(),
           status: "completed",
@@ -309,20 +348,18 @@ export default function ImageGeneratorOrchestrator() {
     // Load characters AND objects from PropDesigner (Stage 5)
     const propResult = propDesignerGenerator.result;
     if (propResult?.props) {
-      const characterAndObjectProps = propResult.props.filter(p => p.category === 'character' || p.category === 'object');
-      setCharacterAssets(
-        characterAndObjectProps.map((prop) => {
-          let imageUrl = prop.designSheetImageRef || prop.referenceImageRef || "";
-          if (!imageUrl && prop.referenceImageRefs && prop.referenceImageRefs.length > 0) {
-            imageUrl = prop.referenceImageRefs[0];
-          }
-          return {
-            id: prop.id,
-            name: prop.name,
-            imageUrl,
-          };
-        })
+      const characterAndObjectProps = propResult.props.filter(
+        p => (p.category === 'character' || p.category === 'object') && !!p.designSheetImageRef
       );
+      setCharacterAssets(
+        characterAndObjectProps.map((prop) => ({
+          id: prop.id,
+          name: prop.name,
+          imageUrl: prop.designSheetImageRef,
+        }))
+      );
+    } else {
+      setCharacterAssets([]);
     }
 
     // Load backgrounds from Stage 6
@@ -332,12 +369,15 @@ export default function ImageGeneratorOrchestrator() {
         bgResult.backgrounds.map((bg) => ({
           id: bg.id,
           name: bg.name,
+          partIndex: bg.partIndex,
           angles: bg.images.map((img) => ({
             angle: img.angle,
             imageRef: img.imageId || "",
           })),
         }))
       );
+    } else {
+      setBackgroundAssets([]);
     }
   }, [propDesignerGenerator.result, getStageResult]);
 
@@ -365,44 +405,26 @@ export default function ImageGeneratorOrchestrator() {
         scene.clips.forEach((clip: Continuity, clipIndex) => {
           const frameNumber = `${String(sceneIndex + 1).padStart(2, "0")}${String(clipIndex + 1).padStart(2, "0")}`;
 
-          // Create frame A from imagePrompt
-          if (clip.imagePrompt) {
-            newFrames.push({
-              id: uuidv4(),
-              sceneIndex,
-              clipIndex,
-              partIndex: partIdx,
-              frameLabel: clip.imagePromptEnd ? `${shotGroup}A` : `${shotGroup}`,
-              frameNumber: clip.imagePromptEnd ? `${frameNumber}A` : frameNumber,
-              shotGroup,
-              prompt: clip.imagePrompt,
-              backgroundId: clip.backgroundId || "",
-              refFrame: "",
-              imageUrl: clip.imageRef || null,
-              imageBase64: null,
-              status: clip.imageRef ? "completed" : "pending",
-              isLoading: false,
-              remixPrompt: "",
-              remixImageUrl: null,
-              remixImageBase64: null,
-              hasDrawingEdits: false,
-              editedImageUrl: null,
-            });
-          }
+          const variants = [
+            { prompt: clip.imagePromptA, bgId: clip.backgroundIdA, suffix: "A", attention: "Device" },
+            { prompt: clip.imagePromptB, bgId: clip.backgroundIdB, suffix: "B", attention: "Action" },
+            { prompt: clip.imagePromptC, bgId: clip.backgroundIdC, suffix: "C", attention: "Expression" },
+            { prompt: clip.imagePromptD, bgId: clip.backgroundIdD, suffix: "D", attention: "Mood" },
+          ].filter((v) => v.prompt?.trim());
 
-          // Create frame B from imagePromptEnd if exists
-          if (clip.imagePromptEnd) {
+          variants.forEach((v) => {
             newFrames.push({
               id: uuidv4(),
               sceneIndex,
               clipIndex,
               partIndex: partIdx,
-              frameLabel: `${shotGroup}B`,
-              frameNumber: `${frameNumber}B`,
+              frameLabel: `${shotGroup}${v.suffix}`,
+              frameNumber: `${frameNumber}${v.suffix}`,
               shotGroup,
-              prompt: clip.imagePromptEnd,
-              backgroundId: clip.backgroundId || "",
+              prompt: v.prompt!,
+              backgroundId: v.bgId || clip.backgroundId || "",
               refFrame: "",
+              attentionLabel: v.attention,
               imageUrl: null,
               imageBase64: null,
               status: "pending",
@@ -413,7 +435,7 @@ export default function ImageGeneratorOrchestrator() {
               hasDrawingEdits: false,
               editedImageUrl: null,
             });
-          }
+          });
 
           shotGroup++;
         });
@@ -473,9 +495,6 @@ export default function ImageGeneratorOrchestrator() {
             }));
             setLocalAssets(assetMetadata);
           }
-          if (savedMeta.charNameOverrides) {
-            setCharNameOverrides(savedMeta.charNameOverrides as Record<string, string>);
-          }
         }
 
         if (savedFrames.length > 0) {
@@ -497,6 +516,7 @@ export default function ImageGeneratorOrchestrator() {
               prompt: sf.prompt,
               backgroundId: sf.backgroundId,
               refFrame: sf.refFrame,
+              attentionLabel: sf.attentionLabel,
               imageUrl: sf.imageRef || null,
               imageBase64: null,
               imageUpdatedAt: sf.imageUpdatedAt || undefined,
@@ -526,6 +546,7 @@ export default function ImageGeneratorOrchestrator() {
                     prompt: savedFrame.prompt || sbFrame.prompt,
                     backgroundId: savedFrame.backgroundId || sbFrame.backgroundId,
                     refFrame: savedFrame.refFrame || sbFrame.refFrame,
+                    attentionLabel: savedFrame.attentionLabel ?? sbFrame.attentionLabel,
                     imageUrl: savedFrame.imageRef || null,
                     imageUpdatedAt: savedFrame.imageUpdatedAt || (savedFrame.imageRef ? Date.now() : undefined),
                     status: savedFrame.status ?? sbFrame.status,
@@ -543,6 +564,7 @@ export default function ImageGeneratorOrchestrator() {
                 partIndex: sf.partIndex ?? 0,
                 frameLabel: sf.frameLabel, frameNumber: sf.frameNumber, shotGroup: sf.shotGroup,
                 prompt: sf.prompt, backgroundId: sf.backgroundId, refFrame: sf.refFrame,
+                attentionLabel: sf.attentionLabel,
                 imageUrl: sf.imageRef || null, imageBase64: null,
                 imageUpdatedAt: sf.imageUpdatedAt || (sf.imageRef ? Date.now() : undefined),
                 status: sf.status || ("pending" as const), isLoading: false,
@@ -630,6 +652,87 @@ export default function ImageGeneratorOrchestrator() {
     return frames.filter((f) => (f.partIndex ?? 0) === selectedPartIndex);
   }, [frames, selectedPartIndex]);
 
+  const filteredBackgroundAssets = useMemo(
+    () => {
+      if (framePartIndices.length <= 1) return backgroundAssets;
+
+      const referencedLocationKeys = new Set<string>();
+      const scenes = getScenesForPart(selectedPartIndex);
+      for (const scene of scenes) {
+        for (const clip of scene.clips) {
+          [clip.backgroundId, clip.backgroundIdA, clip.backgroundIdB, clip.backgroundIdC, clip.backgroundIdD]
+            .filter((value): value is string => !!value)
+            .forEach((bgId) => {
+              const locationKey = getBackgroundLocationKeyFromId(bgId);
+              if (locationKey) referencedLocationKeys.add(locationKey);
+            });
+        }
+      }
+
+      return backgroundAssets.filter((bg) => {
+        if ((bg.partIndex ?? 0) === selectedPartIndex) return true;
+        const locationKey = getBackgroundLocationKeyFromName(bg.name);
+        return locationKey !== "" && referencedLocationKeys.has(locationKey);
+      });
+    },
+    [backgroundAssets, framePartIndices.length, getScenesForPart, selectedPartIndex]
+  );
+
+  const thumbnailClips = useMemo(() => {
+    const scenes = getScenesForPart(selectedPartIndex);
+    if (scenes.length === 0) return [];
+
+    const attentionPriority: Record<string, number> = {
+      Expression: 4,
+      Action: 3,
+      Mood: 2,
+      Device: 1,
+    };
+    const bestFrameByClip = new Map<string, ImageGenFrame>();
+
+    filteredFrames.forEach((frame) => {
+      const key = `${frame.sceneIndex}-${frame.clipIndex}`;
+      if (!frame.imageBase64 && !frame.imageUrl) return;
+
+      const existing = bestFrameByClip.get(key);
+      if (!existing) {
+        bestFrameByClip.set(key, frame);
+        return;
+      }
+
+      const existingPriority = attentionPriority[existing.attentionLabel || ""] ?? 0;
+      const nextPriority = attentionPriority[frame.attentionLabel || ""] ?? 0;
+
+      if (nextPriority > existingPriority) {
+        bestFrameByClip.set(key, frame);
+      }
+    });
+
+    return scenes.flatMap((scene, sceneIndex) =>
+      scene.clips
+        .map((clip, clipIndex) => {
+          const bestFrame = bestFrameByClip.get(`${sceneIndex}-${clipIndex}`);
+          const contextParts = [
+            scene.sceneTitle ? `Scene Title: ${scene.sceneTitle}` : "",
+            clip.story ? `Story Beat: ${clip.story}` : "",
+            clip.videoPrompt ? `Video Prompt: ${clip.videoPrompt}` : "",
+            bestFrame?.prompt ? `Reference Frame Prompt: ${bestFrame.prompt}` : "",
+            bestFrame?.attentionLabel ? `Reference Focus: ${bestFrame.attentionLabel}` : "",
+          ].filter(Boolean);
+
+          return {
+            sceneIndex,
+            clipIndex,
+            sceneTitle: scene.sceneTitle,
+            videoPrompt: contextParts.join("\n"),
+            imageBase64: bestFrame?.imageBase64 ?? null,
+            imageUrl: bestFrame?.imageUrl ?? null,
+          };
+        })
+        .filter((clip) => clip.videoPrompt.trim().length > 0)
+    );
+  }, [filteredFrames, getScenesForPart, selectedPartIndex]);
+
   // Group frames by shotGroup for display
   const groupedFrames = useMemo(() => {
     const groups: Record<number, ImageGenFrame[]> = {};
@@ -655,18 +758,22 @@ export default function ImageGeneratorOrchestrator() {
         if (localBg?.imageUrl) {
           referenceUrls.push(localBg.imageUrl);
         } else {
-          // Check Stage 6 backgrounds
-          // backgroundId is in "N-M" slot format (e.g. "1-3" = 1st bg sorted by name, 3rd angle)
-          // which matches the slot labels shown in the asset panel.
+          // Check Stage 6 backgrounds using the actual location number in N-M.
           let matchedImageRef = "";
           const slotParts = frame.backgroundId.match(/^(\d+)-(\d+)$/);
           if (slotParts) {
-            const bgIndex = parseInt(slotParts[1]) - 1;
+            const locationKey = slotParts[1];
             const angleIndex = parseInt(slotParts[2]) - 1;
-            const sortedBgs = [...backgroundAssets].sort((a, b) =>
-              a.name.localeCompare(b.name, undefined, { numeric: true })
-            );
-            const matchedBg = sortedBgs[bgIndex];
+            const matchedBg = getBackgroundCandidatesForLocation(
+              backgroundAssets,
+              locationKey,
+              frame.partIndex ?? 0
+            ).find((bg) => !!bg.angles[angleIndex]?.imageRef)
+              ?? getBackgroundCandidatesForLocation(
+                backgroundAssets,
+                locationKey,
+                frame.partIndex ?? 0
+              )[0];
             matchedImageRef = matchedBg?.angles[angleIndex]?.imageRef || "";
           } else {
             // Fallback: backgroundId is a raw angle name (e.g. manually typed "Front View")
@@ -970,6 +1077,7 @@ export default function ImageGeneratorOrchestrator() {
           backgroundId: f.backgroundId,
           refFrame: f.refFrame,
           status: f.status,
+          ...(f.attentionLabel !== undefined && { attentionLabel: f.attentionLabel }),
           ...(f.imageUrl && { imageRef: f.imageUrl }),
           ...(f.remixPrompt && { remixPrompt: f.remixPrompt }),
           ...(f.remixImageUrl !== null && { remixImageRef: f.remixImageUrl }),
@@ -1072,6 +1180,7 @@ export default function ImageGeneratorOrchestrator() {
             remixPrompt: "",
             remixImageRef: null,
             editedImageRef: null,
+            ...(f.attentionLabel !== undefined && { attentionLabel: f.attentionLabel }),
           },
         }));
         await saveImageGenFrames(currentProjectId, frameInputs);
@@ -1254,8 +1363,27 @@ export default function ImageGeneratorOrchestrator() {
     const mainHeader = csvHeaders[mainColIdx];
     const endHeader = endColIdx !== -1 && csvHeaders[endColIdx] ? csvHeaders[endColIdx] : null;
     const bgHeader = bgColIdx !== -1 && csvHeaders[bgColIdx] ? csvHeaders[bgColIdx] : null;
+    const findHeader = (names: string[]): string | null => {
+      const exact = csvHeaders.find((header) =>
+        names.some((name) => header.trim().toLowerCase() === name.toLowerCase())
+      );
+      if (exact) return exact;
+      const fuzzy = csvHeaders.find((header) =>
+        names.some((name) => header.toLowerCase().includes(name.toLowerCase()))
+      );
+      return fuzzy || null;
+    };
+    const promptAHeader = findHeader(["Image Prompt A1", "Image Prompt A"]);
+    const promptBHeader = findHeader(["Image Prompt B1", "Image Prompt B"]);
+    const promptCHeader = findHeader(["Image Prompt C1", "Image Prompt C"]);
+    const promptDHeader = findHeader(["Image Prompt D1", "Image Prompt D"]);
+    const bgAHeader = findHeader(["Bg ID (A)", "Background ID A", "BG ID A"]);
+    const bgBHeader = findHeader(["Bg ID (B)", "Background ID B", "BG ID B"]);
+    const bgCHeader = findHeader(["Bg ID (C)", "Background ID C", "BG ID C"]);
+    const bgDHeader = findHeader(["Bg ID (D)", "Background ID D", "BG ID D"]);
+    const hasAbcdFormat = !!(promptAHeader || promptBHeader || promptCHeader || promptDHeader);
 
-    if (!mainHeader) {
+    if (!hasAbcdFormat && !mainHeader) {
       toast({
         title: "Invalid Column",
         description: "Main prompt column not found in CSV headers.",
@@ -1266,6 +1394,10 @@ export default function ImageGeneratorOrchestrator() {
 
     const newFrames: ImageGenFrame[] = [];
     let seq = 1;
+    const extractBackgroundId = (prompt: string): string => {
+      const match = prompt.match(/Background\s*ID\s*:\s*([^\r\n]+)/i);
+      return match?.[1]?.trim() || "";
+    };
 
     rows.forEach((row, index) => {
       const spreadsheetRow = startRowIndex + index + 2;
@@ -1273,13 +1405,23 @@ export default function ImageGeneratorOrchestrator() {
 
       const startPrompt = row[mainHeader]?.trim() || "";
       const endPrompt = endHeader ? row[endHeader]?.trim() || "" : "";
-      const bgId = bgHeader ? row[bgHeader]?.trim() || "" : "";
+      const bgIdFromColumn = bgHeader ? row[bgHeader]?.trim() || "" : "";
+      const startBgId = bgIdFromColumn || extractBackgroundId(startPrompt);
+      const endBgId = bgIdFromColumn || extractBackgroundId(endPrompt);
+      const promptA = promptAHeader ? row[promptAHeader]?.trim() || "" : "";
+      const promptB = promptBHeader ? row[promptBHeader]?.trim() || "" : "";
+      const promptC = promptCHeader ? row[promptCHeader]?.trim() || "" : "";
+      const promptD = promptDHeader ? row[promptDHeader]?.trim() || "" : "";
+      const bgA = bgAHeader ? row[bgAHeader]?.trim() || "" : "";
+      const bgB = bgBHeader ? row[bgBHeader]?.trim() || "" : "";
+      const bgC = bgCHeader ? row[bgCHeader]?.trim() || "" : "";
+      const bgD = bgDHeader ? row[bgDHeader]?.trim() || "" : "";
 
       const baseFrame = {
         sceneIndex: 0,
         clipIndex: index,
         partIndex: selectedPartIndex,
-        backgroundId: bgId,
+        backgroundId: "",
         refFrame: "",
         imageUrl: null,
         imageBase64: null,
@@ -1292,9 +1434,34 @@ export default function ImageGeneratorOrchestrator() {
         editedImageUrl: null,
       };
 
-      if (startPrompt && endPrompt) {
+      if (hasAbcdFormat) {
+        const variants = [
+          { suffix: "A", prompt: promptA, bg: bgA, attention: "Device" },
+          { suffix: "B", prompt: promptB, bg: bgB, attention: "Action" },
+          { suffix: "C", prompt: promptC, bg: bgC, attention: "Expression" },
+          { suffix: "D", prompt: promptD, bg: bgD, attention: "Mood" },
+        ].filter((variant) => variant.prompt);
+
+        variants.forEach((variant) => {
+          newFrames.push({
+            ...baseFrame,
+            backgroundId: variant.bg || extractBackgroundId(variant.prompt) || bgIdFromColumn,
+            attentionLabel: variant.attention,
+            id: uuidv4(),
+            prompt: variant.prompt,
+            frameLabel: `${seq}${variant.suffix}`,
+            frameNumber: `${frameNumBase}${variant.suffix}`,
+            shotGroup: seq,
+          });
+        });
+
+        if (variants.length > 0) {
+          seq++;
+        }
+      } else if (startPrompt && endPrompt) {
         newFrames.push({
           ...baseFrame,
+          backgroundId: startBgId,
           id: uuidv4(),
           prompt: startPrompt,
           frameLabel: `${seq}A`,
@@ -1303,6 +1470,7 @@ export default function ImageGeneratorOrchestrator() {
         });
         newFrames.push({
           ...baseFrame,
+          backgroundId: endBgId || startBgId,
           id: uuidv4(),
           prompt: endPrompt,
           frameLabel: `${seq}B`,
@@ -1311,10 +1479,13 @@ export default function ImageGeneratorOrchestrator() {
         });
         seq++;
       } else if (startPrompt || endPrompt) {
+        const singlePrompt = startPrompt || endPrompt;
+        const singleBgId = bgIdFromColumn || extractBackgroundId(singlePrompt);
         newFrames.push({
           ...baseFrame,
+          backgroundId: singleBgId,
           id: uuidv4(),
-          prompt: startPrompt || endPrompt,
+          prompt: singlePrompt,
           frameLabel: `${seq}`,
           frameNumber: frameNumBase,
           shotGroup: seq,
@@ -1359,6 +1530,7 @@ export default function ImageGeneratorOrchestrator() {
             remixPrompt: "",
             remixImageRef: null,
             editedImageRef: null,
+            ...(f.attentionLabel !== undefined && { attentionLabel: f.attentionLabel }),
           },
         }));
         await saveImageGenFrames(currentProjectId, frameInputs);
@@ -1439,8 +1611,14 @@ export default function ImageGeneratorOrchestrator() {
           try {
             const allAssets = [...localAssets, ...newAssets];
             const assetsForFirestore = allAssets
-              .filter((a) => a.imageUrl)
-              .map((a) => ({ id: a.id, name: a.name, imageUrl: a.imageUrl!, category: a.category }));
+              .map((a) => ({
+                id: a.id,
+                name: a.name,
+                imageUrl: a.imageUrl || "",
+                category: a.category,
+                isRemoved: !!a.isRemoved,
+              }))
+              .filter((a) => a.isRemoved || !!a.imageUrl);
             await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore);
           } catch (err) {
             console.warn("[ImageGen] Failed to persist asset metadata:", err);
@@ -1464,13 +1642,15 @@ export default function ImageGeneratorOrchestrator() {
     const asset = localAssets.find((a) => a.id === assetId);
     if (!asset) return;
 
-    if (currentProjectId) {
+    if (currentProjectId && !asset.isRemoved) {
       try {
         await deleteImageGenReplacementAsset(currentProjectId, assetId, asset.category);
       } catch (err) {
         console.warn(`Failed to delete replacement asset from S3:`, err);
       }
+    }
 
+    if (currentProjectId) {
       try {
         const remainingAssets = localAssets
           .filter((a) => a.id !== assetId)
@@ -1479,8 +1659,9 @@ export default function ImageGeneratorOrchestrator() {
             name: a.name,
             imageUrl: a.imageUrl || "",
             category: a.category,
+            isRemoved: !!a.isRemoved,
           }))
-          .filter((a) => a.imageUrl);
+          .filter((a) => a.isRemoved || !!a.imageUrl);
 
         await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, remainingAssets);
       } catch (err) {
@@ -1505,6 +1686,7 @@ export default function ImageGeneratorOrchestrator() {
           base64,
           mimeType: file.type || "image/png",
           category,
+          isRemoved: false,
         };
 
         // Upload to S3 immediately if project exists (orchestrator needs URLs)
@@ -1526,8 +1708,14 @@ export default function ImageGeneratorOrchestrator() {
           // Persist to Firestore
           if (currentProjectId) {
             const assetsForFirestore = updated
-              .filter((a) => a.imageUrl)
-              .map((a) => ({ id: a.id, name: a.name, imageUrl: a.imageUrl!, category: a.category }));
+              .map((a) => ({
+                id: a.id,
+                name: a.name,
+                imageUrl: a.imageUrl || "",
+                category: a.category,
+                isRemoved: !!a.isRemoved,
+              }))
+              .filter((a) => a.isRemoved || !!a.imageUrl);
             saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore)
               .catch((err) => console.warn("[ImageGen] Failed to persist asset metadata:", err));
           }
@@ -1573,23 +1761,14 @@ export default function ImageGeneratorOrchestrator() {
     [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio]
   );
 
-  // Override the display name for a prop-designer character asset
+  // Rename a prop-designer character/object asset — writes to canonical prop document
   const handleRenameCharAsset = useCallback(
     async (assetId: string, newName: string) => {
       const trimmed = newName.trim();
-      if (!trimmed || !currentProjectId) return;
-      const updated = { ...charNameOverrides, [assetId]: trimmed };
-      setCharNameOverrides(updated);
-      await saveImageGenMeta(
-        currentProjectId,
-        settings.stylePrompt,
-        settings.aspectRatio,
-        undefined,
-        undefined,
-        updated
-      );
+      if (!trimmed) return;
+      await renameProp(assetId, trimmed);
     },
-    [charNameOverrides, currentProjectId, settings.stylePrompt, settings.aspectRatio]
+    [renameProp]
   );
 
   // Check if an asset has been replaced
@@ -1645,16 +1824,51 @@ export default function ImageGeneratorOrchestrator() {
   const localCharacterAssets = useMemo(
     () => {
       const propDesignerIds = new Set(characterAssets.map((c) => c.id));
-      return localAssets.filter((a) => a.category === "character" && !propDesignerIds.has(a.id));
+      return localAssets.filter((a) => a.category === "character" && !a.isRemoved && !propDesignerIds.has(a.id));
     },
     [localAssets, characterAssets]
   );
   const localBackgroundAssets = useMemo(
     () => {
-      const bgSheetIds = new Set(backgroundAssets.flatMap((bg) => bg.angles?.map((angle) => angle.angle) || []));
+      const bgSheetIds = new Set(filteredBackgroundAssets.flatMap((bg) => bg.angles?.map((angle) => angle.angle) || []));
       return localAssets.filter((a) => a.category === "background" && !bgSheetIds.has(a.id));
     },
-    [localAssets, backgroundAssets]
+    [localAssets, filteredBackgroundAssets]
+  );
+
+  const visibleCharacterAssets = useMemo(
+    () => characterAssets.filter((c) => !isAssetRemoved(c.id)),
+    [characterAssets, isAssetRemoved]
+  );
+
+  const propDesignerIdsSet = useMemo(() => {
+    const ids = new Set<string>();
+    const propResult = propDesignerGenerator.result as { detectedIds?: { id: string }[] } | null;
+    for (const d of propResult?.detectedIds ?? []) {
+      if (d.id?.trim()) ids.add(d.id.trim().toUpperCase());
+    }
+    return ids;
+  }, [propDesignerGenerator.result]);
+
+  const detectedIds = useMemo(() => {
+    if (propDesignerIdsSet.size === 0) return [];
+    const ids = new Set<string>();
+    for (const f of frames) {
+      if (!f.prompt?.trim()) continue;
+      for (const candidate of extractIdCandidates(f.prompt)) {
+        if (propDesignerIdsSet.has(candidate)) ids.add(candidate);
+      }
+    }
+    return [...ids].sort();
+  }, [frames, propDesignerIdsSet]);
+
+  const characterAssetIdSet = useMemo(
+    () =>
+      new Set([
+        ...visibleCharacterAssets.map((c) => c.name.toUpperCase()),
+        ...localCharacterAssets.map((a) => a.name.toUpperCase()),
+      ]),
+    [visibleCharacterAssets, localCharacterAssets]
   );
 
   // Loading state
@@ -1832,7 +2046,7 @@ export default function ImageGeneratorOrchestrator() {
         <div className="bg-slate-800/60 rounded-xl p-4 border border-yellow-500/30">
           <div className="flex justify-between items-center mb-3">
             <h3 className="text-[10px] font-black text-yellow-500 uppercase">
-              Characters & Props ({characterAssets.length + localCharacterAssets.length})
+              Characters & Props ({visibleCharacterAssets.length + localCharacterAssets.length})
             </h3>
             <label className="cursor-pointer bg-yellow-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-yellow-400 transition-colors">
               UPLOAD
@@ -1845,19 +2059,24 @@ export default function ImageGeneratorOrchestrator() {
               />
             </label>
           </div>
-          {characterAssets.length === 0 && localCharacterAssets.length === 0 ? (
+          {visibleCharacterAssets.length === 0 && localCharacterAssets.length === 0 ? (
             <p className="text-[10px] text-slate-500 italic text-center py-2">
               No assets - upload or use Prop Designer
             </p>
           ) : (
             <div className="grid grid-cols-3 gap-2 max-h-40 overflow-y-auto no-scrollbar">
-              {characterAssets.filter((char) => !isAssetRemoved(char.id)).map((char) => {
+              {visibleCharacterAssets.filter((char) => !isAssetRemoved(char.id)).map((char) => {
+                const removed = isAssetRemoved(char.id);
                 const replaced = isAssetReplaced(char.id);
                 const replacementAsset = localAssets.find((a) => a.id === char.id);
                 const replacementSrc = replacementAsset?.base64
                   ? `data:${replacementAsset.mimeType};base64,${replacementAsset.base64}`
                   : replacementAsset?.imageUrl || "";
-                const hasImage = replaced ? (!!replacementAsset?.base64 || !!replacementAsset?.imageUrl) : !!char.imageUrl;
+                const hasImage = removed
+                  ? false
+                  : replaced
+                  ? (!!replacementAsset?.base64 || !!replacementAsset?.imageUrl)
+                  : !!char.imageUrl;
                 return (
                   <div
                     key={char.id}
@@ -1882,7 +2101,7 @@ export default function ImageGeneratorOrchestrator() {
                         <button
                           onClick={() => handleRemoveAsset(char.id)}
                           className="absolute top-1 right-1 w-4 h-4 bg-red-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                          title="Remove replacement"
+                          title={removed ? "Restore original image" : "Remove replacement"}
                         >
                           x
                         </button>
@@ -1909,9 +2128,9 @@ export default function ImageGeneratorOrchestrator() {
                           </label>
                         </>
                       )}
-                      {replaced && (
-                        <div className="absolute bottom-0 left-0 right-0 bg-green-600/80 py-0.5 text-center">
-                          <span className="text-[7px] font-black text-white uppercase">Replaced</span>
+                      {(replaced || removed) && (
+                        <div className={`absolute bottom-0 left-0 right-0 py-0.5 text-center ${removed ? "bg-red-600/80" : "bg-green-600/80"}`}>
+                          <span className="text-[7px] font-black text-white uppercase">{removed ? "Removed" : "Replaced"}</span>
                         </div>
                       )}
                     </div>
@@ -1932,9 +2151,9 @@ export default function ImageGeneratorOrchestrator() {
                         <span
                           className="text-[8px] text-yellow-200 font-bold truncate block cursor-text"
                           title="Double-click to rename"
-                          onDoubleClick={() => { setEditingAssetId(char.id); setEditingAssetName(charNameOverrides[char.id] ?? char.name); }}
+                          onDoubleClick={() => { setEditingAssetId(char.id); setEditingAssetName(char.name); }}
                         >
-                          {charNameOverrides[char.id] ?? char.name}
+                          {char.name}
                         </span>
                       )}
                     </div>
@@ -2012,7 +2231,7 @@ export default function ImageGeneratorOrchestrator() {
               />
             </label>
           </div>
-          {backgroundAssets.length === 0 && localBackgroundAssets.length === 0 ? (
+          {filteredBackgroundAssets.length === 0 && localBackgroundAssets.length === 0 ? (
             <p className="text-[10px] text-slate-500 italic text-center py-2">
               No backgrounds - upload or complete Stage 4
             </p>
@@ -2020,7 +2239,7 @@ export default function ImageGeneratorOrchestrator() {
             <div className="grid grid-cols-3 gap-2 max-h-48 overflow-y-auto no-scrollbar">
               {(() => {
                 // Sort backgrounds by name (same as BgSheetGenerator) to compute consistent slot labels
-                const sortedBgs = [...backgroundAssets].sort((a, b) =>
+                const sortedBgs = [...filteredBackgroundAssets].sort((a, b) =>
                   a.name.localeCompare(b.name, undefined, { numeric: true })
                 );
 
@@ -2032,7 +2251,7 @@ export default function ImageGeneratorOrchestrator() {
                 return allEntries.filter(({ angle }) => !isAssetRemoved(angle.angle)).map(({ bg, bgSortedIndex, angle }, angleIndex) => {
                   const standardAngleIndex = BACKGROUND_ANGLES.indexOf(angle.angle);
                   const slotLabel = standardAngleIndex >= 0
-                    ? `${bgSortedIndex + 1}-${standardAngleIndex + 1}`
+                    ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
                     : angle.angle;
                   const angleId = angle.angle;
                   const replaced = isAssetReplaced(angleId);
@@ -2142,6 +2361,42 @@ export default function ImageGeneratorOrchestrator() {
             </div>
           )}
         </div>
+
+        {/* Detected Characters / IDs */}
+        {detectedIds.length > 0 && (
+          <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-600/30">
+            <div className="flex justify-between items-center mb-3">
+              <h3 className="text-[10px] font-black text-slate-300 uppercase">
+                Detected Characters / IDs
+              </h3>
+              <span className="text-[9px] font-bold text-slate-400 bg-slate-700 px-2 py-0.5 rounded-full">
+                {detectedIds.length} IDs
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {detectedIds.map((id) => {
+                const hasSheet = characterAssetIdSet.has(id.toUpperCase());
+                return (
+                  <span
+                    key={id}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold border ${
+                      hasSheet
+                        ? "bg-emerald-900/40 border-emerald-500/60 text-emerald-300"
+                        : "bg-slate-700/60 border-slate-600/50 text-slate-400"
+                    }`}
+                    title={hasSheet ? "Character sheet found in Asset Manager" : "No character sheet"}
+                  >
+                    {id}
+                    {hasSheet && <span className="text-emerald-400">✓</span>}
+                  </span>
+                );
+              })}
+            </div>
+            <p className="text-[8px] text-slate-600 italic mt-2">
+              * Extracted from ALL CAPS words in frame prompts. Green = matching character asset found.
+            </p>
+          </div>
+        )}
 
         {/* Batch Controls */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30 space-y-3">
@@ -2325,6 +2580,17 @@ export default function ImageGeneratorOrchestrator() {
           )}
         </div>
       </div>
+
+      {currentProjectId && thumbnailClips.length > 0 && (
+        <div className="flex-shrink-0">
+          <ThumbnailCreator
+            projectId={currentProjectId}
+            apiKey={customApiKey || undefined}
+            aspectRatio={settings.aspectRatio === "1:1" ? undefined : settings.aspectRatio}
+            clips={thumbnailClips}
+          />
+        </div>
+      )}
 
       {/* Image Modal */}
       {selectedImageUrl && (

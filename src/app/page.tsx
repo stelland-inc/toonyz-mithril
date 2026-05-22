@@ -4,14 +4,11 @@ import { motion, useInView, useScroll, useTransform } from 'framer-motion'
 import Link from 'next/link'
 import Image from 'next/image'
 import { useRef, useState, useEffect } from 'react'
-import { Cinzel, Cormorant_Garamond } from 'next/font/google'
+import { Cinzel, DM_Sans, Exo_2 } from 'next/font/google'
 
 const cinzel = Cinzel({ subsets: ['latin'], weight: ['400', '700', '900'] })
-const cormorant = Cormorant_Garamond({
-  subsets: ['latin'],
-  weight: ['300', '400', '600', '700'],
-  style: ['normal', 'italic'],
-})
+const dmSans = DM_Sans({ subsets: ['latin'], weight: ['300', '400', '500'] })
+const exo2 = Exo_2({ subsets: ['latin'], weight: ['700', '800'] })
 
 // ── Cover art infinite scroll columns ──────────────────────────────────────
 
@@ -204,22 +201,20 @@ export default function HomePage() {
       {/* ── Navbar ── */}
       <header className="fixed top-0 left-0 right-0 z-50" style={{ background: 'linear-gradient(to bottom, rgba(8,8,8,0.96) 0%, transparent 100%)' }}>
         <div className="max-w-7xl mx-auto px-6 md:px-10 h-16 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5">
-            {/* <Image src="/favicon.svg" alt="Mithril" width={26} height={26} className="rounded" /> */}
-            {/* <span className={`${cinzel.className} text-[14px] font-bold tracking-[0.14em] text-white`}>Rivell</span> */}
-            <span className="font-semibold text-lg text-gray-800 dark:text-gray-100">Mithril</span>
-            <span className="text-[11px] font-medium tracking-[0.18em] text-[#DB2777] border border-[#DB277740] px-1.5 py-0.5 rounded uppercase">Studio</span>
+          <Link href="/" className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
+            <Image src="/MITHRIL_logo_color.png" alt="Mithril" width={96} height={32} className="h-8 w-auto invert" priority />
+            <span className="text-[11px] font-medium tracking-[0.18em] text-[#619CD1] border border-[#619CD140] px-1.5 py-0.5 rounded uppercase">Studio</span>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-8 text-[14px] text-[#7A7672]">
-            <a href="#features" className="text-[#9A9490] font-medium tracking-[0.06em] hover:text-white transition-colors duration-200">Features</a>
-            <a href="#how-it-works" className="text-[#9A9490] font-medium tracking-[0.06em] hover:text-white transition-colors duration-200">How it works</a>
-            <a href="#for-who" className="text-[#9A9490] font-medium tracking-[0.06em] hover:text-white transition-colors duration-200">Who it&apos;s for</a>
+          <nav className="hidden md:flex items-center gap-8 text-[15px] text-[#7A7672]">
+            <a href="#features" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">Features</a>
+            <a href="#how-it-works" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">How it works</a>
+            <a href="#for-who" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">Who it&apos;s for</a>
           </nav>
 
           <Link
             href="/mithril"
-            className="text-[14px] font-semibold px-4 py-2 rounded-lg bg-[#DB2777] hover:bg-[#BE185D] text-white transition-all duration-200 hover:shadow-[0_0_20px_rgba(219,39,119,0.4)]"
+            className="text-[15px] font-semibold px-4 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white transition-all duration-200 hover:shadow-[0_0_20px_rgba(97,156,209,0.4)]"
           >
             Get Started
           </Link>
@@ -227,7 +222,7 @@ export default function HomePage() {
       </header>
 
       {/* ── Hero ── */}
-      <section ref={heroRef} className="relative min-h-screen flex items-center justify-center overflow-hidden">
+      <section ref={heroRef} className="relative min-h-[82vh] flex items-center justify-center overflow-hidden">
 
         {/* Scrolling cover art columns */}
         {mounted && (
@@ -246,7 +241,7 @@ export default function HomePage() {
         <div
           className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[500px] rounded-full pointer-events-none"
           style={{
-            background: 'radial-gradient(ellipse, rgba(219,39,119,0.14) 0%, transparent 68%)',
+            background: 'radial-gradient(ellipse, rgba(97,156,209,0.14) 0%, transparent 68%)',
             animation: 'glow-pulse 7s ease-in-out infinite',
           }}
         />
@@ -270,9 +265,9 @@ export default function HomePage() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.7, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-            className="inline-flex items-center gap-2 text-[10px] tracking-[0.28em] uppercase text-[#DB2777] border border-[#DB277728] rounded-full px-4 py-1.5 mb-8 bg-[#DB27770D]"
+            className="inline-flex items-center gap-2 text-[10px] tracking-[0.28em] uppercase text-[#619CD1] border border-[#619CD128] rounded-full px-4 py-1.5 mb-8 bg-[#619CD10D]"
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-[#DB2777] animate-pulse" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#619CD1] animate-pulse" />
             Pre-Production Workflow
           </motion.div>
 
@@ -280,18 +275,18 @@ export default function HomePage() {
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 1, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className={`${cormorant.className} leading-[0.92] font-light text-white mb-6`}
-            style={{ fontSize: 'clamp(56px, 10vw, 108px)' }}
+            className={`${exo2.className} leading-[0.92] font-extrabold text-white mb-6`}
+            style={{ fontSize: 'clamp(56px, 10vw, 108px)', letterSpacing: '-0.03em' }}
           >
             Original to draft,<br />
-            <em style={{ color: '#DB2777', fontStyle: 'italic' }}>in hours.</em>
+            <em style={{ color: '#619CD1', fontStyle: 'italic' }}>in hours.</em>
           </motion.h1>
 
           <motion.p
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.38, ease: [0.16, 1, 0.3, 1] }}
-            className="text-[17px] md:text-[19px] text-[#8A8480] max-w-xl mx-auto mb-10 leading-relaxed font-light"
+            className={`${dmSans.className} text-[17px] md:text-[19px] text-[#8A8480] max-w-xl mx-auto mb-10 leading-[1.3] font-light`}
           >
             An internal workflow that converts webnovels, webtoons, and manga into structured short animation drafts — ready for the next stage of production.
           </motion.p>
@@ -304,7 +299,7 @@ export default function HomePage() {
           >
             <Link
               href="/mithril"
-              className="group flex items-center gap-2.5 px-7 py-3.5 bg-[#DB2777] hover:bg-[#BE185D] text-white rounded-xl text-[14px] font-semibold transition-all duration-200 hover:shadow-[0_0_32px_rgba(219,39,119,0.45)] hover:-translate-y-0.5"
+              className="group flex items-center gap-2.5 px-7 py-3.5 bg-[#619CD1] hover:bg-[#4A85BA] text-white rounded-xl text-[14px] font-semibold transition-all duration-200 hover:shadow-[0_0_32px_rgba(97,156,209,0.45)] hover:-translate-y-0.5"
             >
               Get Started
               <svg className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -330,20 +325,37 @@ export default function HomePage() {
           <motion.div
             animate={{ y: [0, 7, 0] }}
             transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
-            className="w-px h-10 bg-gradient-to-b from-[#DB277740] to-transparent"
+            className="w-px h-10 bg-gradient-to-b from-[#619CD140] to-transparent"
           />
         </motion.div>
       </section>
 
+      {/* ── Cover art marquee (visual break) ── */}
+      <div className="py-4 overflow-hidden">
+        <div className="flex gap-3 marquee-track w-max">
+          {[...Array(4)].flatMap((_, r) =>
+            THUMBNAILS.map((src, i) => (
+              <div key={`${r}-${i}`} className="flex-shrink-0 rounded-xl overflow-hidden" style={{ width: 110, height: 148 }}>
+                <Image
+                  src={src}
+                  alt=""
+                  width={110}
+                  height={148}
+                  className="object-cover w-full h-full opacity-40 hover:opacity-70 transition-opacity duration-300"
+                />
+              </div>
+            ))
+          )}
+        </div>
+      </div>    
 
       {/* ── Features ── */}
-      <section id="features" className="py-32 px-6 md:px-10">
+      <section id="features" className="pt-12 pb-32 px-6 md:px-10">
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 max-w-2xl">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#DB2777] mb-4">What it does</p>
-            <h2 className={`${cormorant.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)' }}>
-              A complete pipeline,<br />
-              <em>from source to draft.</em>
+            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">What it does</p>
+            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(20px, 2.4vw, 36px)', letterSpacing: '-0.03em' }}>
+              A complete pipeline, <em>from source to draft.</em>
             </h2>
           </FadeIn>
 
@@ -370,7 +382,7 @@ export default function HomePage() {
                     </div>
 
                     <h3 className="text-[17px] font-semibold text-white mb-3 leading-snug">{f.title}</h3>
-                    <p className="text-[15px] text-[#7E7B78] leading-relaxed mb-6">{f.desc}</p>
+                    <p className={`${dmSans.className} text-[16px] text-[#7E7B78] leading-[1.3] mb-6`}>{f.desc}</p>
 
                     {/* Format pills */}
                     <div className="flex flex-wrap gap-1.5">
@@ -392,31 +404,12 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ── Cover art marquee (visual break) ── */}
-      <div className="py-8 overflow-hidden">
-        <div className="flex gap-3 marquee-track w-max">
-          {[...Array(4)].flatMap((_, r) =>
-            THUMBNAILS.map((src, i) => (
-              <div key={`${r}-${i}`} className="flex-shrink-0 rounded-xl overflow-hidden" style={{ width: 110, height: 148 }}>
-                <Image
-                  src={src}
-                  alt=""
-                  width={110}
-                  height={148}
-                  className="object-cover w-full h-full opacity-40 hover:opacity-70 transition-opacity duration-300"
-                />
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-
       {/* ── How it works ── */}
       <section id="how-it-works" className="py-32 px-6 md:px-10 border-t border-white/[0.06]">
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-20 text-center">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#DB2777] mb-4">The Process</p>
-            <h2 className={`${cormorant.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)' }}>
+            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">The Process</p>
+            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
               Simple steps to<br />
               <em>your animated story.</em>
             </h2>
@@ -429,19 +422,19 @@ export default function HomePage() {
                   {/* Step indicator + connector */}
                   <div className="flex flex-col items-center flex-shrink-0">
                     <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center border border-[#DB277730] bg-[#DB27770D] flex-shrink-0"
+                      className="w-10 h-10 rounded-xl flex items-center justify-center border border-[#619CD130] bg-[#619CD10D] flex-shrink-0"
                     >
-                      <span className={`${cinzel.className} text-[11px] font-bold text-[#DB2777]`}>{step.n}</span>
+                      <span className={`${cinzel.className} text-[11px] font-bold text-[#619CD1]`}>{step.n}</span>
                     </div>
                     {i < STEPS.length - 1 && (
-                      <div className="w-px flex-1 mt-2" style={{ background: 'linear-gradient(to bottom, #DB277728, transparent)' }} />
+                      <div className="w-px flex-1 mt-2" style={{ background: 'linear-gradient(to bottom, #619CD128, transparent)' }} />
                     )}
                   </div>
 
                   {/* Content */}
                   <div className="pt-1.5 pb-2">
                     <h3 className="text-[17px] font-semibold text-white mb-2">{step.title}</h3>
-                    <p className="text-[15px] text-[#8A8480] leading-relaxed">{step.desc}</p>
+                    <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{step.desc}</p>
                   </div>
                 </div>
               </FadeIn>
@@ -454,8 +447,8 @@ export default function HomePage() {
       <section id="for-who" className="py-32 px-6 md:px-10">
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 text-center">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#DB2777] mb-4">Who it&apos;s for</p>
-            <h2 className={`${cormorant.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)' }}>
+            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">Who it&apos;s for</p>
+            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
               Built for every<br />
               <em>kind of storyteller.</em>
             </h2>
@@ -468,9 +461,9 @@ export default function HomePage() {
                   className="rounded-2xl border border-white/[0.07] p-8 h-full transition-all duration-300 hover:border-white/[0.12]"
                   style={{ background: '#0F0E0E' }}
                 >
-                  <span className="text-[#DB2777] text-lg mb-5 block">✦</span>
-                  <h3 className={`${cormorant.className} text-[28px] font-semibold text-white mb-3`}>{a.label}</h3>
-                  <p className="text-[15px] text-[#8A8480] leading-relaxed">{a.desc}</p>
+                  <span className="text-[#619CD1] text-lg mb-5 block">✦</span>
+                  <h3 className={`${exo2.className} text-[28px] font-semibold text-white mb-3`}>{a.label}</h3>
+                  <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{a.desc}</p>
                 </div>
               </FadeIn>
             ))}
@@ -488,7 +481,7 @@ export default function HomePage() {
             {/* Radial glow */}
             <div
               className="absolute inset-0 pointer-events-none"
-              style={{ background: 'radial-gradient(ellipse at 50% 0%, rgba(219,39,119,0.18) 0%, transparent 60%)' }}
+              style={{ background: 'radial-gradient(ellipse at 50% 0%, rgba(97,156,209,0.18) 0%, transparent 60%)' }}
             />
 
             {/* Flanking cover arts */}
@@ -500,20 +493,20 @@ export default function HomePage() {
             </div>
 
             <div className="relative z-10">
-              <p className="text-[11px] tracking-[0.28em] uppercase text-[#DB2777] mb-5">Get Started Today</p>
+              <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-5">Get Started Today</p>
               <h2
-                className={`${cormorant.className} font-light text-white leading-tight mb-6`}
-                style={{ fontSize: 'clamp(40px, 7vw, 72px)' }}
+                className={`${exo2.className} font-light text-white leading-tight mb-6`}
+                style={{ fontSize: 'clamp(40px, 7vw, 72px)', letterSpacing: '-0.03em' }}
               >
                 Start your<br />
                 <em>first draft.</em>
               </h2>
-              <p className="text-[#6A6663] text-[16px] mb-10 max-w-sm mx-auto leading-relaxed">
+              <p className={`${dmSans.className} text-[#6A6663] text-[16px] mb-10 max-w-sm mx-auto leading-[1.3]`}>
                 Turn your original into a structured short animation draft — faster than any traditional pre-production pipeline.
               </p>
               <Link
                 href="/mithril"
-                className="inline-flex items-center gap-2.5 px-8 py-4 bg-[#DB2777] hover:bg-[#BE185D] text-white rounded-xl text-[14px] font-semibold transition-all duration-200 hover:shadow-[0_0_40px_rgba(219,39,119,0.5)] hover:-translate-y-0.5"
+                className="inline-flex items-center gap-2.5 px-8 py-4 bg-[#619CD1] hover:bg-[#4A85BA] text-white rounded-xl text-[14px] font-semibold transition-all duration-200 hover:shadow-[0_0_40px_rgba(97,156,209,0.5)] hover:-translate-y-0.5"
               >
                 Get Started
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -529,7 +522,7 @@ export default function HomePage() {
       <footer className="border-t border-white/[0.06] py-10 px-6 md:px-10">
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-5">
           <div className="flex items-center gap-2.5">
-            <Image src="/favicon.svg" alt="Rivell" width={20} height={20} className="rounded opacity-50" />
+            <Image src="/Mithril_square.png" alt="Rivell" width={20} height={20} className="rounded opacity-50" />
             <span className={`${cinzel.className} text-[11px] font-bold tracking-[0.18em] text-[#3A3835]`}>
               MITHRIL ANIMATION STUDIO
             </span>

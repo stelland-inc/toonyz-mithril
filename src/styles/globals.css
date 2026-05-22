@@ -40,6 +40,15 @@ del { text-decoration: none; }
     --destructive-foreground: 210 40% 98%;
     --ring: 215 20.2% 65.1%;
     --radius: 0.5rem;
+    --base-100: 0 0% 100%;
+    --base-200: 220 14% 96%;
+    --base-300: 220 13% 91%;
+    --base-content: 222 47% 12%;
+    --info: 199 89% 48%;
+    --success: 160 84% 39%;
+    --warning: 38 92% 50%;
+    --error: 0 84% 60%;
+    --neutral: 220 14% 35%;
   }
  
   .dark {
@@ -63,8 +72,179 @@ del { text-decoration: none; }
     --destructive: 0 63% 31%;
     --destructive-foreground: 210 40% 98%;
     --ring: 216 34% 17%;
+    --base-100: 222 16% 14%;
+    --base-200: 222 16% 18%;
+    --base-300: 222 16% 24%;
+    --base-content: 213 31% 91%;
+    --info: 198 93% 60%;
+    --success: 160 84% 45%;
+    --warning: 38 92% 58%;
+    --error: 0 90% 68%;
+    --neutral: 220 9% 64%;
   }
 
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-border bg-card text-card-foreground shadow-sm;
+  }
+
+  .card-body {
+    @apply flex flex-col p-4;
+  }
+
+  .card-title {
+    @apply text-lg font-semibold leading-tight;
+  }
+
+  .card-actions {
+    @apply flex items-center gap-2;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-md border border-transparent px-4 py-2 text-sm font-medium transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply bg-primary text-primary-foreground hover:opacity-90;
+  }
+
+  .btn-ghost {
+    @apply border-border bg-transparent text-foreground hover:bg-muted;
+  }
+
+  .btn-sm {
+    @apply h-8 px-3 text-xs;
+  }
+
+  .alert {
+    @apply rounded-lg border border-border bg-card px-3 py-2 text-foreground;
+  }
+
+  .alert-info {
+    @apply border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-200;
+  }
+
+  .alert-success {
+    @apply border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200;
+  }
+
+  .alert-warning {
+    @apply border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200;
+  }
+
+  .alert-error {
+    @apply border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200;
+  }
+
+  .table {
+    @apply w-full border-collapse;
+  }
+
+  .table :where(th, td) {
+    @apply border-b border-border px-3 py-2 text-left align-middle;
+  }
+
+  .table-sm :where(th, td) {
+    @apply px-2 py-1.5 text-xs;
+  }
+
+  .badge {
+    @apply inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium;
+  }
+
+  .badge-sm {
+    @apply px-1.5 py-0 text-[10px];
+  }
+
+  .badge-ghost {
+    @apply border-border bg-transparent text-foreground;
+  }
+
+  .badge-info {
+    @apply border-sky-300 bg-sky-100 text-sky-800 dark:border-sky-800 dark:bg-sky-900/70 dark:text-sky-200;
+  }
+
+  .badge-success {
+    @apply border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-900/70 dark:text-emerald-200;
+  }
+
+  .badge-warning {
+    @apply border-amber-300 bg-amber-100 text-amber-800 dark:border-amber-800 dark:bg-amber-900/70 dark:text-amber-200;
+  }
+
+  .badge-error {
+    @apply border-red-300 bg-red-100 text-red-800 dark:border-red-800 dark:bg-red-900/70 dark:text-red-200;
+  }
+
+  .badge-neutral {
+    @apply border-zinc-300 bg-zinc-100 text-zinc-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200;
+  }
+
+  .badge-outline {
+    @apply border-current bg-transparent;
+  }
+
+  .input,
+  .textarea,
+  .select {
+    @apply w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm outline-none transition focus:ring-2 focus:ring-ring;
+  }
+
+  .input-sm,
+  .textarea-sm,
+  .select-sm {
+    @apply px-2.5 py-1.5 text-xs;
+  }
+
+  .input-bordered,
+  .textarea-bordered,
+  .select-bordered {
+    @apply border-input;
+  }
+
+  .input-ghost,
+  .textarea-ghost,
+  .select-ghost {
+    @apply border-transparent bg-transparent shadow-none;
+  }
+
+  .form-control {
+    @apply flex flex-col;
+  }
+
+  .label {
+    @apply mb-1 flex items-center justify-between;
+  }
+
+  .label-text {
+    @apply text-sm font-medium text-foreground;
+  }
+
+  .progress {
+    @apply h-2 w-full overflow-hidden rounded-full border-0 bg-muted;
+  }
+
+  .progress::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  .progress::-webkit-progress-value {
+    @apply bg-primary;
+  }
+
+  .progress::-moz-progress-bar {
+    @apply bg-primary;
+  }
+
+  .progress-primary::-webkit-progress-value {
+    @apply bg-primary;
+  }
+
+  .progress-primary::-moz-progress-bar {
+    @apply bg-primary;
+  }
 }
  
 @layer base {

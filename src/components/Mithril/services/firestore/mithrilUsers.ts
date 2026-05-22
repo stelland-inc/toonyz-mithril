@@ -18,6 +18,7 @@ import {
   MithrilUserPublic,
   MithrilUserAdmin,
   CreateMithrilUserInput,
+  MithrilApprovalStatus,
 } from './types';
 import bcrypt from 'bcryptjs';
 
@@ -107,6 +108,7 @@ export function toAdminUser(user: MithrilUser): MithrilUserAdmin {
     role: user.role,
     displayName: user.displayName,
     isActive: user.isActive,
+    approvalStatus: user.approvalStatus ?? 'approved',
     createdAt: user.createdAt ? user.createdAt.toDate().toISOString() : null,
     lastLoginAt: user.lastLoginAt ? user.lastLoginAt.toDate().toISOString() : null,
   };
@@ -125,6 +127,8 @@ export async function createUser(input: CreateMithrilUserInput): Promise<string>
 
   const now = Timestamp.now();
   const passwordHash = bcrypt.hashSync(input.password, BCRYPT_ROUNDS);
+  const isSelfRegistered = input.createdBy === 'self';
+  const approvalStatus: MithrilApprovalStatus = isSelfRegistered ? 'pending' : 'approved';
 
   const userData = {
     email: normalizedEmail,
@@ -134,7 +138,8 @@ export async function createUser(input: CreateMithrilUserInput): Promise<string>
     createdAt: now,
     createdBy: input.createdBy,
     lastLoginAt: null,
-    isActive: true,
+    isActive: !isSelfRegistered,
+    approvalStatus,
   };
 
   const docRef = await addDoc(collection(db, USERS_COLLECTION), userData);
@@ -165,6 +170,7 @@ export async function updateUser(
     displayName?: string;
     role?: string;
     isActive?: boolean;
+    approvalStatus?: MithrilApprovalStatus;
     password?: string;
   }
 ): Promise<void> {
@@ -182,6 +188,10 @@ export async function updateUser(
 
   if (updates.isActive !== undefined) {
     updateData.isActive = updates.isActive;
+  }
+
+  if (updates.approvalStatus !== undefined) {
+    updateData.approvalStatus = updates.approvalStatus;
   }
 
   if (updates.password) {

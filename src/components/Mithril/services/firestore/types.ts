@@ -13,6 +13,8 @@ export interface ProjectMetadata {
   updatedAt: Timestamp;
   currentStage: number;
   ownerId: string; // User ID who owns this project
+  thumbnailRef?: string;      // S3 URL of the selected thumbnail
+  thumbnailOptions?: string[]; // S3 URLs of all generated thumbnail candidates
 }
 
 export interface CreateProjectInput {
@@ -24,6 +26,8 @@ export interface CreateProjectInput {
 export interface UpdateProjectInput {
   name?: string;
   currentStage?: number;
+  thumbnailRef?: string;
+  thumbnailOptions?: string[];
 }
 
 // ============================================
@@ -58,6 +62,35 @@ export interface StorySplitsDocument {
   parts: PartWithAnalysisDocument[];
   generatedAt: Timestamp;
   jobId?: string;  // Active/last story splitter job ID
+}
+
+// ============================================
+// Story Adaptation (Stage 4a)
+// ============================================
+
+export interface AdaptedScene {
+  sceneTitle: string;
+  narrativeBeat: string;
+  hookType: 'opening_hook' | 'escalation' | 'cliffhanger' | 'reveal' | 'climax' | 'resolution';
+  estimatedClipCount: number;
+  keyDialogue?: string;
+  charactersFeatured: string[];
+  directionArchetype?: 'pursuit' | 'duel' | 'impact' | 'journey' | 'atmosphere' | 'reveal' | 'confrontation' | 'interrogation' | 'negotiation';
+  directionStyleMood?: string;
+  cinematicApproach?: string;
+}
+
+export interface StoryAdaptationDocument {
+  projectId: string;
+  partIndex?: number;
+  adaptedScenes: AdaptedScene[];
+  genre: string;
+  adaptationNotes: string;
+  estimatedTotalDuration: string;
+  characterSummary: string[];
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+  jobId?: string;
 }
 
 // ============================================
@@ -185,6 +218,7 @@ export interface PropDesignerDocument {
 export interface PropContextDocument {
   clipId: string;
   text: string;
+  refFileName?: string;
 }
 
 export interface PropDocument {
@@ -207,6 +241,8 @@ export interface PropDocument {
   hairColor?: string; // e.g., 'Silver', 'Dark brown'
   hairStyle?: string; // e.g., 'Long straight', 'Short spiky'
   eyeColor?: string; // e.g., 'Golden', 'Blue'
+  dominantOutfitColor?: string; // e.g., 'Navy blue', 'Crimson red'
+  expression?: string; // e.g., 'Gentle smile', 'Cold stare'
   personality?: string;
   role?: string; // Relationship to protagonist (Partner, Rival, Enemy, etc.)
 
@@ -253,6 +289,8 @@ export interface SavePropInput {
   hairColor?: string;
   hairStyle?: string;
   eyeColor?: string;
+  dominantOutfitColor?: string;
+  expression?: string;
   personality?: string;
   role?: string;
 
@@ -294,6 +332,31 @@ export interface UpdatePropInput {
 }
 
 // ============================================
+// Direction Analysis (Stage 4c)
+// ============================================
+
+export type SceneArchetype =
+  | 'pursuit' | 'duel' | 'impact'
+  | 'journey' | 'atmosphere' | 'reveal'
+  | 'confrontation' | 'interrogation' | 'negotiation';
+
+export interface DirectionAnalysis {
+  archetypeCategory: 'action' | 'general' | 'dialogue';
+  sceneArchetype: SceneArchetype;
+  styleMood: string;
+  dynamicDescriptionA: string;
+  dynamicDescriptionB: string;
+  dynamicDescriptionC: string;
+  dynamicDescriptionD: string;
+  staticDescription: string;
+  lightingNotes: string;
+  negativeConstraints: string;
+  audioNotes?: string;
+  /** @deprecated use dynamicDescriptionA */
+  dynamicDescription?: string;
+}
+
+// ============================================
 // Storyboard (Stage 4)
 // ============================================
 
@@ -329,15 +392,31 @@ export interface ClipDocument {
   partIndex?: number;
   // Story content
   story: string;
+  attentionDevice?: string;
+  attentionAction?: string;
+  attentionExpression?: string;
+  attentionMood?: string;
+  imagePromptA?: string;
+  imagePromptB?: string;
+  imagePromptC?: string;
+  imagePromptD?: string;
   // Prompts
   imagePrompt: string;
   imagePromptEnd?: string;
   videoPrompt: string;
   soraVideoPrompt: string;
   veoVideoPrompt: string;
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
   pixAiPrompt?: string;
   backgroundPrompt: string;
   backgroundId: string;
+  backgroundIdA?: string;
+  backgroundIdB?: string;
+  backgroundIdC?: string;
+  backgroundIdD?: string;
   characterInfo?: string;
   // Dialogue
   dialogue: string;
@@ -350,12 +429,17 @@ export interface ClipDocument {
   sfxEn: string;
   bgm: string;
   bgmEn: string;
+  // Trailer script (optional — only present for trailer storyboards)
+  trailerScriptKo?: string;
+  trailerScriptEn?: string;
   // Timing
   length: string;
   accumulatedTime: string;
   // Image reference (S3 URL)
   imageRef: string;
   selectedBgId: string | null;
+  // Direction analysis (Stage 4c — optional, filled after direction analysis job completes)
+  directionAnalysis?: DirectionAnalysis;
 }
 
 // ============================================
@@ -391,12 +475,14 @@ export interface ImageGenFrameDocument {
   prompt: string;
   backgroundId: string;
   refFrame: string;
+  attentionLabel?: string;
   imageRef: string; // S3 URL
   imageUpdatedAt?: number; // Timestamp for cache busting
   status: ImageGenFrameStatus;
   remixPrompt: string;
   remixImageRef: string | null;
   editedImageRef: string | null;
+  inpaintImageRef?: string | null;
   // NSFW variant fields
   promptVariant?: 'A' | 'B' | 'C';
   clipNumber?: number;
@@ -413,12 +499,14 @@ export interface SaveImageGenFrameInput {
   prompt: string;
   backgroundId: string;
   refFrame: string;
+  attentionLabel?: string;
   imageRef?: string;
   imageUpdatedAt?: number; // Timestamp for cache busting
   status?: ImageGenFrameStatus;
   remixPrompt?: string;
   remixImageRef?: string | null;
   editedImageRef?: string | null;
+  inpaintImageRef?: string | null;
   // NSFW variant fields
   promptVariant?: 'A' | 'B' | 'C';
   clipNumber?: number;
@@ -435,6 +523,7 @@ export interface UpdateImageGenFrameInput {
   remixPrompt?: string;
   remixImageRef?: string | null;
   editedImageRef?: string | null;
+  inpaintImageRef?: string | null;
   isFinalized?: boolean;
 }
 
@@ -595,14 +684,30 @@ export interface SaveSceneInput {
 export interface SaveClipInput {
   partIndex?: number;
   story: string;
+  attentionDevice?: string;
+  attentionAction?: string;
+  attentionExpression?: string;
+  attentionMood?: string;
+  imagePromptA?: string;
+  imagePromptB?: string;
+  imagePromptC?: string;
+  imagePromptD?: string;
   imagePrompt: string;
   imagePromptEnd?: string;
   videoPrompt: string;
   soraVideoPrompt: string;
   veoVideoPrompt: string;
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
   pixAiPrompt?: string;
   backgroundPrompt: string;
   backgroundId: string;
+  backgroundIdA?: string;
+  backgroundIdB?: string;
+  backgroundIdC?: string;
+  backgroundIdD?: string;
   characterInfo?: string;
   dialogue: string;
   dialogueEn: string;
@@ -618,19 +723,36 @@ export interface SaveClipInput {
   trailerScriptEn?: string;
   imageRef?: string;
   selectedBgId?: string | null;
+  directionAnalysis?: DirectionAnalysis;
 }
 
 export interface UpdateClipInput {
   partIndex?: number;
   story?: string;
+  attentionDevice?: string;
+  attentionAction?: string;
+  attentionExpression?: string;
+  attentionMood?: string;
+  imagePromptA?: string;
+  imagePromptB?: string;
+  imagePromptC?: string;
+  imagePromptD?: string;
   imagePrompt?: string;
   imagePromptEnd?: string;
   videoPrompt?: string;
   soraVideoPrompt?: string;
   veoVideoPrompt?: string;
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
   pixAiPrompt?: string;
   backgroundPrompt?: string;
   backgroundId?: string;
+  backgroundIdA?: string;
+  backgroundIdB?: string;
+  backgroundIdC?: string;
+  backgroundIdD?: string;
   characterInfo?: string;
   dialogue?: string;
   dialogueEn?: string;
@@ -646,6 +768,7 @@ export interface UpdateClipInput {
   trailerScriptEn?: string;
   imageRef?: string;
   selectedBgId?: string | null;
+  directionAnalysis?: DirectionAnalysis;
 }
 
 export interface SaveVideoClipInput {
@@ -675,6 +798,8 @@ export interface UpdateVideoClipInput {
 
 export type MithrilUserRole = 'admin' | 'user';
 
+export type MithrilApprovalStatus = 'pending' | 'approved' | 'rejected';
+
 export interface MithrilUser {
   id: string;
   email: string;
@@ -685,6 +810,7 @@ export interface MithrilUser {
   createdBy: string;
   lastLoginAt: Timestamp | null;
   isActive: boolean;
+  approvalStatus: MithrilApprovalStatus;
 }
 
 export interface MithrilSession {
@@ -706,6 +832,7 @@ export interface MithrilUserPublic {
 
 export interface MithrilUserAdmin extends MithrilUserPublic {
   isActive: boolean;
+  approvalStatus: MithrilApprovalStatus;
   createdAt: string | null;
   lastLoginAt: string | null;
 }
@@ -882,18 +1009,29 @@ export interface SaveI2VClipInput {
 // ============================================
 
 export type IdConverterEntityType = 'CHARACTER' | 'ITEM' | 'LOCATION';
+export type IdConverterEntityRole = 'main' | 'supporting' | 'extra';
 export type IdConverterStep = 'upload' | 'analysis' | 'processing' | 'completed';
 export type IdConverterChunkStatus = 'pending' | 'processing' | 'completed' | 'error';
+
+export type AgeCategory =
+  | 'young_child'   // 0–6
+  | 'pre_teen'      // 7–11
+  | 'teenager'      // 12–17
+  | 'young_adult'   // 18–29
+  | 'middle_aged'   // 30–55
+  | 'elderly';      // 56+
 
 export interface IdConverterVariant {
   id: string;           // e.g., "ELISA_BEFORE_30"
   description: string;  // Korean description
   tags: string[];
+  ageCategory?: AgeCategory;
 }
 
 export interface IdConverterEntity {
   name: string;
   type: IdConverterEntityType;
+  role?: IdConverterEntityRole; // only relevant for CHARACTER entities
   variants: IdConverterVariant[];
 }
 

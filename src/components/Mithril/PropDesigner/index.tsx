@@ -3,21 +3,30 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { Prop, DetectedId, DetectionSession, ID_PATTERN, categorizeId, CHARACTER_KEYWORDS, getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt, getEasyModeCharacterPrompt } from "./types";
+import { Prop, DetectedId, DetectionSession, getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt, getEasyModeCharacterPrompt } from "./types";
+import type { IdConverterEntity } from "../services/firestore/types";
 import { getSuggestedTemplates } from "./characterTemplates";
 import DetectionPanel from "./DetectionPanel";
 import PropListView from "./PropListView";
 import StoryboardTable from "./StoryboardTable";
+import { usePropImageOrchestrator } from "./usePropImageOrchestrator";
+import type { PropUpdate } from "./usePropImageOrchestrator";
 import {
   savePropDesignerSettings,
   saveProp,
   saveDetectedIds,
-  updatePropDesignSheetImage,
+  updateProp,
   updatePropReferenceImage,
   getProps,
   deleteProp,
+  getIdConverter,
 } from "../services/firestore";
-import { deletePropDesignSheetImage } from "../services/s3";
+import {
+  getCustomMannequinTemplates,
+  addCustomMannequinTemplate,
+  deleteCustomMannequinTemplate,
+  type CustomMannequinTemplate,
+} from "../services/firestore/mannequinTemplates";
 
 // CSV clip structure for imported data
 // CSV headers: Scene,Clip,Length,Accumulated Time,Background ID,Background Prompt,Story,
@@ -88,6 +97,45 @@ const parseCSV = (text: string): string[][] => {
   return result;
 };
 
+const areDetectedIdsEqual = (left: DetectedId[], right: DetectedId[]): boolean => {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+
+  for (let i = 0; i < left.length; i++) {
+    const leftItem = left[i];
+    const rightItem = right[i];
+
+    if (
+      leftItem.id !== rightItem.id ||
+      leftItem.category !== rightItem.category ||
+      leftItem.occurrences !== rightItem.occurrences
+    ) {
+      return false;
+    }
+
+    if (leftItem.clipIds.length !== rightItem.clipIds.length) return false;
+    for (let j = 0; j < leftItem.clipIds.length; j++) {
+      if (leftItem.clipIds[j] !== rightItem.clipIds[j]) return false;
+    }
+
+    if (leftItem.contexts.length !== rightItem.contexts.length) return false;
+    for (let j = 0; j < leftItem.contexts.length; j++) {
+      const leftContext = leftItem.contexts[j];
+      const rightContext = rightItem.contexts[j];
+
+      if (
+        leftContext.clipId !== rightContext.clipId ||
+        leftContext.text !== rightContext.text ||
+        leftContext.refFileName !== rightContext.refFileName
+      ) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+};
+
 export default function PropDesigner() {
   const { currentProjectId } = useProject();
   const {
@@ -123,6 +171,9 @@ export default function PropDesigner() {
   const [characterSessionCount, setCharacterSessionCount] = useState(0);
   const [objectSessionCount, setObjectSessionCount] = useState(0);
 
+  // Global custom mannequin templates (shared across all projects)
+  const [customTemplates, setCustomTemplates] = useState<CustomMannequinTemplate[]>([]);
+
   // Derive flat props array from all sessions (for context persistence compatibility)
   const allProps = useMemo(() => sessions.flatMap(s => s.props), [sessions]);
 
@@ -146,12 +197,26 @@ export default function PropDesigner() {
     return map;
   }, [sessions]);
 
+  // IDs manually added by the user (supplement IDConverter glossary)
+  const [manualIds, setManualIds] = useState<Array<{id: string; category: "character" | "object"}>>([]);
+
+  // IDConverter glossary — authoritative entity source for detection
+  const [idConverterGlossary, setIdConverterGlossary] = useState<IdConverterEntity[]>([]);
+  // Derived map of variantId → description from IDConverter glossary
+  const idDescriptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const entity of idConverterGlossary) {
+      if (entity.type === "LOCATION") continue;
+      for (const variant of entity.variants) {
+        if (variant.description) map.set(variant.id, variant.description);
+      }
+    }
+    return map;
+  }, [idConverterGlossary]);
   // CSV imported scenes (local storyboard data)
   const [importedScenes, setImportedScenes] = useState<CsvScene[]>([]);
   // Version counter to force re-computation when CSV is imported
   const [importVersion, setImportVersion] = useState(0);
-  // CSV Character ID descriptions (CHARACTER_ID -> description from CSV)
-  const [csvCharacterDescriptions, setCsvCharacterDescriptions] = useState<Map<string, string>>(new Map());
   // CSV Genre
   const [csvGenre, setCsvGenre] = useState<string | null>(null);
   const [selectedPartIndex, setSelectedPartIndex] = useState<number>(0);
@@ -221,7 +286,6 @@ export default function PropDesigner() {
         refFileName: getIdx(["Reference Filename", "Reference Image", "Ref Image", "참조 이미지"]),
       };
 
-
       const clips: CsvClip[] = [];
       for (let i = 1; i < rows.length; i++) {
         const row = rows[i];
@@ -256,50 +320,21 @@ export default function PropDesigner() {
       }
 
 
-      // Parse Character ID Summary and Genre from remaining rows
-      const characterDescMap = new Map<string, string>();
+      // Parse Genre from remaining rows
       let parsedGenre: string | null = null;
-      let inCharacterSection = false;
-      
+
       for (let i = 1; i < rows.length; i++) {
         const row = rows[i];
         if (!row || row.length === 0) continue;
-        
-        // Detect Character ID Summary section
         const firstCol = row[0]?.trim() || "";
-        if (firstCol.toLowerCase().includes("character id") || 
-            firstCol.toLowerCase().includes("캐릭터 id")) {
-          // Check if this is a section header (not a data row)
-          // Skip if second column is "Description" or empty (header row)
-          if (row.length < 2 || !row[1]?.trim() || 
-              row[1].toLowerCase().includes("description") || 
-              row[1].toLowerCase().includes("설명")) {
-            inCharacterSection = true;
-            continue;
-          }
-        }
-        
-        // Detect Genre section
         if (firstCol.toLowerCase().includes("genre") || firstCol.toLowerCase().includes("장르")) {
-          inCharacterSection = false;
-          // Genre value might be in same row or next column
           if (row.length > 1 && row[1]?.trim()) {
             parsedGenre = row[1].trim();
           }
-          continue;
-        }
-        
-        // Parse character ID entries (format: CHARACTER_ID, description)
-        if (inCharacterSection && row.length >= 2) {
-          const characterId = row[0]?.trim();
-          const description = row[1]?.trim();
-          if (characterId && description && characterId.match(/^[A-Z][A-Z0-9_]+$/)) {
-            characterDescMap.set(characterId, description);
-          }
+          break;
         }
       }
 
-      
       // Clear existing sessions and detected IDs to start fresh with imported data
       setSessions([]);
       setCharacterSessionCount(0);
@@ -310,9 +345,7 @@ export default function PropDesigner() {
       const newScenes: CsvScene[] = [{ clips }];
       setImportedScenes(newScenes);
       setImportVersion(prev => prev + 1);
-      
-      // Store character descriptions and genre
-      setCsvCharacterDescriptions(characterDescMap);
+
       if (parsedGenre) {
         setCsvGenre(parsedGenre);
         setGenre(parsedGenre);
@@ -352,9 +385,33 @@ export default function PropDesigner() {
     }
   }, [storyPartIndices, selectedPartIndex]);
 
+  // Load IDConverter glossary whenever the project changes
+  useEffect(() => {
+    if (!currentProjectId) return;
+    getIdConverter(currentProjectId).then((doc) => {
+      setIdConverterGlossary(doc?.glossary ?? []);
+    });
+  }, [currentProjectId]);
+
+  // Load global custom mannequin templates once on mount
+  useEffect(() => {
+    getCustomMannequinTemplates().then(setCustomTemplates).catch(() => {});
+  }, []);
+
+  const handleAddToTemplates = useCallback(async (prop: Prop) => {
+    if (!prop.designSheetImageUrl) return;
+    await addCustomMannequinTemplate(prop.designSheetImageUrl, prop.name.toUpperCase());
+    const updated = await getCustomMannequinTemplates();
+    setCustomTemplates(updated);
+  }, []);
+
+  const handleDeleteCustomTemplate = useCallback(async (id: string) => {
+    await deleteCustomMannequinTemplate(id);
+    setCustomTemplates((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
   // Determine active scenes (context or imported)
   const contextScenes = getScenesForPart(selectedPartIndex);
-  const contextCharacterIdSummary = storyboardGenerator.characterIdSummary;
   const contextGenre = storyboardGenerator.genre;
   const hasContextScenes = contextScenes && contextScenes.length > 0;
   const hasImportedScenes = importedScenes.length > 0;
@@ -393,10 +450,13 @@ export default function PropDesigner() {
 
     if (propDesignerGenerator.result) {
       const result = propDesignerGenerator.result;
+      const hasRestorableSessionData =
+        (result.sessions?.length ?? 0) > 0 || (result.props?.length ?? 0) > 0;
 
       setGenre(result.settings?.genre || "Modern");
       setStyleKeyword(result.settings?.styleKeyword || "anime 2d style");
       setDetectedIds(result.detectedIds || []);
+      setManualIds(result.manualIds || []);
 
       const loadedProps: Prop[] = result.props.map((p) => ({
         id: p.id,
@@ -406,7 +466,7 @@ export default function PropDesigner() {
         descriptionKo: p.descriptionKo,
         csvDescription: p.csvDescription,
         appearingClips: p.appearingClips || [],
-        contextPrompts: [],
+        contextPrompts: p.contextPrompts || [],
         designSheetPrompt: p.designSheetPrompt || "",
         designSheetImageUrl: p.designSheetImageRef,
         referenceImageUrl: p.referenceImageRef,
@@ -416,6 +476,8 @@ export default function PropDesigner() {
         hairColor: p.hairColor,
         hairStyle: p.hairStyle,
         eyeColor: p.eyeColor,
+        dominantOutfitColor: p.dominantOutfitColor,
+        expression: p.expression,
         personality: p.personality,
         role: p.role,
         isVariant: p.isVariant,
@@ -441,7 +503,7 @@ export default function PropDesigner() {
             descriptionKo: p.descriptionKo,
             csvDescription: p.csvDescription,
             appearingClips: p.appearingClips || [],
-            contextPrompts: [],
+            contextPrompts: p.contextPrompts || [],
             designSheetPrompt: p.designSheetPrompt || "",
             designSheetImageUrl: p.designSheetImageRef,
             referenceImageUrl: p.referenceImageRef,
@@ -451,6 +513,8 @@ export default function PropDesigner() {
             hairColor: p.hairColor,
             hairStyle: p.hairStyle,
             eyeColor: p.eyeColor,
+            dominantOutfitColor: p.dominantOutfitColor,
+            expression: p.expression,
             personality: p.personality,
             role: p.role,
             isVariant: p.isVariant,
@@ -498,9 +562,19 @@ export default function PropDesigner() {
         setCharacterSessionCount(charCount);
         setObjectSessionCount(objCount);
       }
-      hasRestoredFromContext.current = true;
+
+      if (hasRestorableSessionData) {
+        hasRestoredFromContext.current = true;
+      }
     }
   }, [propDesignerGenerator.result, hasImportedScenes]);
+
+  // Persist manualIds to context whenever the user adds/removes/toggles one
+  useEffect(() => {
+    if (!hasRestoredFromContext.current) return;
+    syncToContext(sessions);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [manualIds]);
 
   // Sync pushedToAssets from context into local sessions after pushPropsToAssets is called.
   // This prevents the next syncToContext call from wiping the pushed flag.
@@ -519,7 +593,7 @@ export default function PropDesigner() {
     })));
   }, [propDesignerGenerator.result?.props]);
 
-  // Load characterIdSummary and genre from storyboard context (when not using CSV import)
+  // Load genre from storyboard context (when not using CSV import)
   useEffect(() => {
     if (hasImportedScenes) return;
     if (propDesignerGenerator.result) return; // Already loaded from saved state
@@ -527,96 +601,88 @@ export default function PropDesigner() {
     if (contextGenre) {
       setGenre(contextGenre);
     }
-    if (contextCharacterIdSummary && contextCharacterIdSummary.length > 0) {
-      const descMap = new Map<string, string>();
-      for (const char of contextCharacterIdSummary) {
-        descMap.set(char.characterId, char.description);
-      }
-      setCsvCharacterDescriptions(descMap);
-    }
-  }, [contextCharacterIdSummary, contextGenre, hasImportedScenes, propDesignerGenerator.result]);
+  }, [contextGenre, hasImportedScenes, propDesignerGenerator.result]);
 
   // Extract IDs from storyboard clips (context or imported)
-  // Use useEffect for the side effect (setDetectedIds) instead of useMemo
-  // Include importVersion to force re-run when CSV is imported
+  // Build detected IDs from IDConverter glossary, then scan clips for occurrence data
   useEffect(() => {
+    // Build authoritative ID→category map from IDConverter glossary
+    // LOCATION entities are excluded — they belong to BgSheetGenerator, not PropDesigner
+    const knownIds = new Map<string, "character" | "object">();
+    for (const entity of idConverterGlossary) {
+      if (entity.type === "LOCATION") continue;
+      const category = entity.type === "CHARACTER" ? "character" : "object";
+      for (const variant of entity.variants) {
+        knownIds.set(variant.id, category);
+      }
+    }
 
-    if (!scenesForDetection || scenesForDetection.length === 0) {
+    // Manual IDs added by the user supplement (and can override category of) glossary entries
+    for (const m of manualIds) {
+      knownIds.set(m.id, m.category);
+    }
+
+    if (knownIds.size === 0) {
       setDetectedIds([]);
       return;
     }
 
-    const characterIds = new Set<string>();
-    const objectIds = new Set<string>();
+    // Scan clips only to build occurrence data for known IDs
     const idOccurrences = new Map<string, { clipIds: string[]; contexts: { clipId: string; text: string; refFileName?: string }[] }>();
 
-    scenesForDetection.forEach((scene, sIdx) => {
-      scene.clips.forEach((clip, cIdx) => {
-        const clipId = `${sIdx + 1}-${cIdx + 1}`;
-        // Include all text fields for ID extraction
-        const combinedText = [
-          clip.story || "",
-          clip.imagePrompt || "",
-          clip.imagePromptEnd || "",
-          clip.videoPrompt || "",
-          clip.dialogue || "",
-          clip.dialogueEn || "",
-          clip.backgroundId || "",
-          clip.backgroundPrompt || "",
-          clip.soraVideoPrompt || "",
-          clip.sfx || "",
-          clip.sfxEn || "",
-          clip.bgm || "",
-          clip.bgmEn || "",
-        ].join(" ");
-        const matches = combinedText.match(ID_PATTERN);
-
-        if (matches) {
-          matches.forEach((id) => {
-            // Track occurrences
+    if (scenesForDetection && scenesForDetection.length > 0) {
+      scenesForDetection.forEach((scene, sIdx) => {
+        scene.clips.forEach((clip, cIdx) => {
+          const clipId = `${sIdx + 1}-${cIdx + 1}`;
+          const combinedText = [
+            clip.story || "",
+            clip.imagePrompt || "",
+            clip.imagePromptEnd || "",
+            clip.videoPrompt || "",
+            clip.dialogue || "",
+            clip.dialogueEn || "",
+            clip.backgroundId || "",
+            clip.backgroundPrompt || "",
+            clip.soraVideoPrompt || "",
+            clip.sfx || "",
+            clip.sfxEn || "",
+            clip.bgm || "",
+            clip.bgmEn || "",
+          ].join(" ");
+          for (const id of knownIds.keys()) {
+            if (!combinedText.includes(id)) continue;
             if (!idOccurrences.has(id)) {
               idOccurrences.set(id, { clipIds: [], contexts: [] });
             }
             const occ = idOccurrences.get(id)!;
             if (!occ.clipIds.includes(clipId)) {
               occ.clipIds.push(clipId);
-              // Extract context - take the sentence containing the ID
               const contextText = clip.imagePrompt || clip.story || "";
               if (contextText.includes(id)) {
                 const refFileName = (clip as CsvClip).refFileName || undefined;
                 occ.contexts.push({ clipId, text: contextText.substring(0, 200), ...(refFileName ? { refFileName } : {}) });
               }
             }
-
-            // Categorize
-            const category = categorizeId(id, CHARACTER_KEYWORDS as unknown as string[]);
-            if (category === "character") {
-              characterIds.add(id);
-            } else {
-              objectIds.add(id);
-            }
-          });
-        }
-      });
-    });
-
-    // Build detected IDs with occurrence data
-    const allDetected: DetectedId[] = [];
-    [...characterIds, ...objectIds].forEach((id) => {
-      const occ = idOccurrences.get(id);
-      if (occ) {
-        allDetected.push({
-          id,
-          category: characterIds.has(id) ? "character" : "object",
-          clipIds: occ.clipIds,
-          contexts: occ.contexts,
-          occurrences: occ.clipIds.length,
+          }
         });
-      }
-    });
+      });
+    }
 
-    setDetectedIds(allDetected);
-  }, [scenesForDetection, importVersion]);
+    // All glossary IDs are included, with 0 occurrences if not found in any clip
+    const allDetected: DetectedId[] = [];
+    for (const [id, category] of knownIds) {
+      const occ = idOccurrences.get(id);
+      allDetected.push({
+        id,
+        category,
+        clipIds: occ?.clipIds ?? [],
+        contexts: occ?.contexts ?? [],
+        occurrences: occ?.clipIds.length ?? 0,
+      });
+    }
+
+    setDetectedIds((prev) => (areDetectedIdsEqual(prev, allDetected) ? prev : allDetected));
+  }, [scenesForDetection, importVersion, idConverterGlossary, manualIds]);
 
   // Toggle ID category
   const handleToggleCategory = useCallback((id: string) => {
@@ -627,11 +693,26 @@ export default function PropDesigner() {
           : d
       )
     );
+    // Keep manual entry in sync so the detection useEffect doesn't revert it
+    setManualIds((prev) =>
+      prev.map((m) =>
+        m.id === id ? { ...m, category: m.category === "character" ? "object" : "character" } : m
+      )
+    );
   }, []);
 
   // Remove ID from detection
   const handleRemoveId = useCallback((id: string) => {
     setDetectedIds((prev) => prev.filter((d) => d.id !== id));
+    setManualIds((prev) => prev.filter((m) => m.id !== id));
+  }, []);
+
+  // Add a new ID that was missed by IDConverter
+  const handleAddManualId = useCallback((id: string, category: "character" | "object") => {
+    setManualIds((prev) => {
+      if (prev.some((m) => m.id === id)) return prev;
+      return [...prev, { id, category }];
+    });
   }, []);
 
   // Helper to convert Prop to metadata for context persistence
@@ -643,6 +724,7 @@ export default function PropDesigner() {
     descriptionKo: p.descriptionKo,
     csvDescription: p.csvDescription,
     appearingClips: p.appearingClips,
+    contextPrompts: p.contextPrompts,
     designSheetPrompt: p.designSheetPrompt,
     designSheetImageRef: p.designSheetImageUrl || "",
     referenceImageRef: p.referenceImageUrl,
@@ -660,6 +742,63 @@ export default function PropDesigner() {
     pushedToAssets: p.pushedToAssets,
   }), []);
 
+  const persistPropDesignerSnapshot = useCallback(async (updatedSessions: DetectionSession[]) => {
+    if (!currentProjectId) return;
+
+    await savePropDesignerSettings(currentProjectId, {
+      styleKeyword,
+      propBasePrompt: "",
+      genre,
+    });
+
+    await saveDetectedIds(
+      currentProjectId,
+      detectedIds.map((d) => ({
+        id: d.id,
+        category: d.category,
+        clipIds: d.clipIds,
+        contexts: d.contexts,
+        occurrences: d.occurrences,
+      }))
+    );
+
+    const snapshotProps = updatedSessions.flatMap((s) => s.props);
+    for (const prop of snapshotProps) {
+      await saveProp(currentProjectId, {
+        id: prop.id,
+        name: prop.name,
+        category: prop.category,
+        description: prop.description,
+        descriptionKo: prop.descriptionKo,
+        csvDescription: prop.csvDescription,
+        appearingClips: prop.appearingClips,
+        contextPrompts: (prop.contextPrompts || []).map((ctx) => ({
+          clipId: ctx.clipId,
+          text: ctx.text,
+          ...(ctx.refFileName ? { refFileName: ctx.refFileName } : {}),
+        })),
+        designSheetPrompt: prop.designSheetPrompt,
+        designSheetImageRef: prop.designSheetImageUrl,
+        referenceImageRef: prop.referenceImageUrl,
+        referenceImageRefs: prop.referenceImages?.filter((img) =>
+          img.startsWith("http://") || img.startsWith("https://")
+        ),
+        age: prop.age,
+        gender: prop.gender,
+        hairColor: prop.hairColor,
+        hairStyle: prop.hairStyle,
+        eyeColor: prop.eyeColor,
+        dominantOutfitColor: prop.dominantOutfitColor,
+        expression: prop.expression,
+        personality: prop.personality,
+        role: prop.role,
+        isVariant: prop.isVariant,
+        variantDetails: prop.variantDetails,
+        variantVisuals: prop.variantVisuals,
+      });
+    }
+  }, [currentProjectId, detectedIds, genre, styleKeyword]);
+
   // Helper to sync all sessions to context
   const syncToContext = useCallback((updatedSessions: DetectionSession[]) => {
     const flatProps = updatedSessions.flatMap(s => s.props);
@@ -669,19 +808,12 @@ export default function PropDesigner() {
       const pushed = flatProps.filter(p => !!p.pushedToAssets).length;
       const charCount = flatProps.filter(p => p.category === "character").length;
       const objCount = flatProps.filter(p => p.category === "object").length;
-      console.log("[PropDesigner][syncToContext]", {
-        total: flatProps.length,
-        charCount,
-        objCount,
-        withUrl,
-        withBase64,
-        pushed,
-      });
     }
     setPropDesignerResult({
       settings: { styleKeyword, propBasePrompt: "", genre },
       props: flatProps.map(propToMetadata),
       detectedIds,
+      manualIds,
       sessions: updatedSessions.map(s => ({
         id: s.id,
         name: s.name,
@@ -690,36 +822,88 @@ export default function PropDesigner() {
         props: s.props.map(propToMetadata),
       })),
     });
-  }, [styleKeyword, genre, detectedIds, setPropDesignerResult, propToMetadata]);
+  }, [styleKeyword, genre, detectedIds, manualIds, setPropDesignerResult, propToMetadata]);
+
+  // Handle real-time prop update from backend orchestrator (WaveSpeed job completed/failed)
+  const handlePropOrchestratorUpdate = useCallback((update: PropUpdate) => {
+    if (update.status === "completed" && update.imageUrl) {
+      setSessions(prev => {
+        const updated = prev.map(s => ({
+          ...s,
+          props: s.props.map(p =>
+            p.id === update.propId
+              ? { ...p, isGenerating: false, designSheetImageUrl: update.imageUrl! }
+              : p
+          ),
+        }));
+        setTimeout(() => syncToContext(updated), 0);
+        return updated;
+      });
+    } else if (update.status === "failed") {
+      setSessions(prev =>
+        prev.map(s => ({
+          ...s,
+          props: s.props.map(p =>
+            p.id === update.propId ? { ...p, isGenerating: false } : p
+          ),
+        }))
+      );
+      if (update.error) setError(update.error);
+    }
+  }, [syncToContext]);
+
+  const { submitJob: submitPropJob } = usePropImageOrchestrator({
+    projectId: currentProjectId || "",
+    onPropUpdate: handlePropOrchestratorUpdate,
+    enabled: !!currentProjectId,
+  });
 
   // Helper to create a new session from detection results and save to Firestore
   const createSessionFromDetection = useCallback(
     async (newProps: Prop[], category: "character" | "object") => {
-      // Create new session
-      const sessionNumber = category === "character"
-        ? characterSessionCount + 1
-        : objectSessionCount + 1;
-      const sessionName = category === "character"
-        ? `Character Sheet #${sessionNumber}`
-        : `Object Sheet #${sessionNumber}`;
+      // If a session of this category already exists, update the most recent one in-place
+      const existingSessionIndex = sessions.reduce<number>(
+        (found, s, i) => (s.type === category ? i : found),
+        -1
+      );
 
-      const newSession: DetectionSession = {
-        id: crypto.randomUUID(),
-        name: sessionName,
-        type: category,
-        props: newProps,
-        timestamp: Date.now(),
-        isMinimized: false, // Open expanded for new detections
-      };
+      let targetSession: DetectionSession;
+      let updatedSessions: DetectionSession[];
 
-      // Update session counter
-      if (category === "character") {
-        setCharacterSessionCount(prev => prev + 1);
+      if (existingSessionIndex !== -1) {
+        targetSession = {
+          ...sessions[existingSessionIndex],
+          props: newProps,
+          timestamp: Date.now(),
+          isMinimized: false,
+        };
+        updatedSessions = sessions.map((s, i) => (i === existingSessionIndex ? targetSession : s));
       } else {
-        setObjectSessionCount(prev => prev + 1);
+        const sessionNumber = category === "character"
+          ? characterSessionCount + 1
+          : objectSessionCount + 1;
+        const sessionName = category === "character"
+          ? `Character Sheet #${sessionNumber}`
+          : `Object Sheet #${sessionNumber}`;
+
+        targetSession = {
+          id: crypto.randomUUID(),
+          name: sessionName,
+          type: category,
+          props: newProps,
+          timestamp: Date.now(),
+          isMinimized: false,
+        };
+
+        if (category === "character") {
+          setCharacterSessionCount(prev => prev + 1);
+        } else {
+          setObjectSessionCount(prev => prev + 1);
+        }
+
+        updatedSessions = [...sessions, targetSession];
       }
 
-      const updatedSessions = [...sessions, newSession];
       setSessions(updatedSessions);
 
       if (process.env.NODE_ENV !== "production") {
@@ -732,68 +916,26 @@ export default function PropDesigner() {
           withUrl,
           withBase64,
           withRefs,
-          sessionName: newSession.name,
+          sessionName: targetSession.name,
+          reused: existingSessionIndex !== -1,
         });
       }
 
-      // Save to Firestore
-      if (currentProjectId) {
-        await savePropDesignerSettings(currentProjectId, {
-          styleKeyword,
-          propBasePrompt: "",
-          genre,
-        });
-
-        await saveDetectedIds(
-          currentProjectId,
-          detectedIds.map((d) => ({
-            id: d.id,
-            category: d.category,
-            clipIds: d.clipIds,
-            contexts: d.contexts,
-            occurrences: d.occurrences,
-          }))
-        );
-
-        for (const prop of newProps) {
-          await saveProp(currentProjectId, {
-            id: prop.id,
-            name: prop.name,
-            category: prop.category,
-            description: prop.description,
-            descriptionKo: prop.descriptionKo,
-            csvDescription: prop.csvDescription,
-            appearingClips: prop.appearingClips,
-            contextPrompts: prop.contextPrompts,
-            designSheetPrompt: prop.designSheetPrompt,
-            designSheetImageRef: prop.designSheetImageUrl,
-            referenceImageRef: prop.referenceImageUrl,
-            referenceImageRefs: prop.referenceImages,
-            age: prop.age,
-            gender: prop.gender,
-            hairColor: prop.hairColor,
-            hairStyle: prop.hairStyle,
-            eyeColor: prop.eyeColor,
-            personality: prop.personality,
-            role: prop.role,
-            isVariant: prop.isVariant,
-            variantDetails: prop.variantDetails,
-            variantVisuals: prop.variantVisuals,
-          });
-        }
-      }
+      await persistPropDesignerSnapshot(updatedSessions);
 
       // Update context
       syncToContext(updatedSessions);
 
-      return newSession.id;
+      return targetSession.id;
     },
-    [currentProjectId, detectedIds, genre, sessions, styleKeyword, characterSessionCount, objectSessionCount, syncToContext]
+    [sessions, characterSessionCount, objectSessionCount, syncToContext, persistPropDesignerSnapshot]
   );
 
   // Detect characters using AI
-  const handleDetectCharacters = useCallback(async () => {
-    const characterIds = detectedIds.filter((d) => d.category === "character").map((d) => d.id);
+  const handleDetectCharacters = useCallback(async (selectedIds?: string[]) => {
+    const characterIds = selectedIds && selectedIds.length > 0
+      ? selectedIds
+      : detectedIds.filter((d) => d.category === "character").map((d) => d.id);
 
     if (characterIds.length === 0) {
       setError("No character IDs to analyze.");
@@ -804,9 +946,9 @@ export default function PropDesigner() {
     setError(null);
 
     try {
-      // Convert csvCharacterDescriptions Map to a plain object for the API
+      // Convert IDConverter variant descriptions to a plain object for the API
       const charDescObj: Record<string, string> = {};
-      for (const [id, desc] of csvCharacterDescriptions.entries()) {
+      for (const [id, desc] of idDescriptions.entries()) {
         charDescObj[id] = desc;
       }
 
@@ -835,7 +977,7 @@ export default function PropDesigner() {
       });
 
       // Convert API response to Prop objects for characters
-      const newCharacters: Prop[] = (data.characters || []).map((char: {
+      const newCharactersRaw: Prop[] = (data.characters || []).map((char: {
         name: string;
         description: string;
         descriptionKo: string;
@@ -848,6 +990,8 @@ export default function PropDesigner() {
         hairColor?: string;
         hairStyle?: string;
         eyeColor?: string;
+        dominantOutfitColor?: string;
+        expression?: string;
         personality?: string;
         role?: string;
         // Variant detection
@@ -857,17 +1001,15 @@ export default function PropDesigner() {
       }) => {
         const existing = existingPropsByName.get(char.name.toLowerCase());
         
-        // Check if we have CSV description for this character ID
-        // Match by exact name or by characterId contained in the name
+        // Look up IDConverter variant description for this character
         let csvDescription: string | null = null;
-        // Try exact match first, then partial match
-        if (csvCharacterDescriptions.has(char.name)) {
-          csvDescription = csvCharacterDescriptions.get(char.name)!;
-        } else if (csvCharacterDescriptions.has(char.name.toUpperCase())) {
-          csvDescription = csvCharacterDescriptions.get(char.name.toUpperCase())!;
+        if (idDescriptions.has(char.name)) {
+          csvDescription = idDescriptions.get(char.name)!;
+        } else if (idDescriptions.has(char.name.toUpperCase())) {
+          csvDescription = idDescriptions.get(char.name.toUpperCase())!;
         } else {
-          for (const [characterId, desc] of csvCharacterDescriptions.entries()) {
-            if (char.name.includes(characterId) || char.name.toUpperCase().includes(characterId)) {
+          for (const [variantId, desc] of idDescriptions.entries()) {
+            if (char.name.includes(variantId) || char.name.toUpperCase().includes(variantId)) {
               csvDescription = desc;
               break;
             }
@@ -893,6 +1035,23 @@ export default function PropDesigner() {
           }
         }
         
+        // Find base character for variants to inherit physical traits
+        let baseChar: Prop | undefined;
+        if (char.isVariant) {
+          const vd = (char.variantDetails || '').toLowerCase();
+          const vn = char.name.toLowerCase();
+          baseChar = allProps.find(p => {
+            if (p.isVariant || p.category !== 'character') return false;
+            const bn = p.name.toLowerCase();
+            const bid = p.id.toLowerCase();
+            return vd.includes(bn) || vd.includes(bid) || vn.includes(bid.split('_')[0]);
+          });
+        }
+
+        // Base character's colors take priority over variant's API-returned values
+        const resolvedHairColor = baseChar?.hairColor || char.hairColor;
+        const resolvedEyeColor = baseChar?.eyeColor || char.eyeColor;
+
         // Build design sheet prompt using CSV description if available
         let designPrompt = existing?.designSheetPrompt || char.characterSheetPrompt;
         if (!designPrompt || designPrompt.trim() === "") {
@@ -905,9 +1064,9 @@ export default function PropDesigner() {
                 csvDescription: csvDescription || undefined,
                 age: char.age,
                 gender: char.gender,
-                hairColor: char.hairColor,
+                hairColor: resolvedHairColor,
                 hairStyle: char.hairStyle,
-                eyeColor: char.eyeColor,
+                eyeColor: resolvedEyeColor,
                 personality: char.personality,
                 role: resolvedRole,
               },
@@ -929,7 +1088,19 @@ export default function PropDesigner() {
             }
           }
         }
-        
+
+        // For variants, append color consistency note when the prompt doesn't already embed it
+        // (Easy Mode without csvDescription already embeds colors via getEasyModeCharacterPrompt)
+        if (char.isVariant && baseChar && (resolvedHairColor || resolvedEyeColor)) {
+          const isEasyModeNoCsv = isEasyMode && !csvDescription;
+          if (!isEasyModeNoCsv) {
+            const parts: string[] = [];
+            if (resolvedHairColor) parts.push(`${resolvedHairColor} hair`);
+            if (resolvedEyeColor) parts.push(`${resolvedEyeColor} eyes`);
+            designPrompt += ` Must keep the same ${parts.join(' and ')} as the base character.`;
+          }
+        }
+
         return {
           id: existing?.id || crypto.randomUUID(),
           name: char.name,
@@ -948,9 +1119,11 @@ export default function PropDesigner() {
           // Easy Mode metadata (preserve existing if available)
           age: existing?.age || char.age,
           gender: existing?.gender || char.gender,
-          hairColor: existing?.hairColor || char.hairColor,
+          hairColor: existing?.hairColor || resolvedHairColor,
           hairStyle: existing?.hairStyle || char.hairStyle,
-          eyeColor: existing?.eyeColor || char.eyeColor,
+          eyeColor: existing?.eyeColor || resolvedEyeColor,
+          dominantOutfitColor: existing?.dominantOutfitColor || char.dominantOutfitColor,
+          expression: existing?.expression || char.expression,
           personality: existing?.personality || char.personality,
           role: existing?.role || resolvedRole,
           // Variant detection
@@ -959,6 +1132,53 @@ export default function PropDesigner() {
           variantVisuals: char.variantVisuals || undefined,
         };
       });
+
+      // Guardrail: keep only requested character IDs, and dedupe by ID/name.
+      // This prevents inflated counts when the model returns extra/duplicate entries.
+      const normalizeId = (value: string) => value.trim().toUpperCase();
+      const requestedCharacterIdSet = new Set(characterIds.map(normalizeId));
+      const filteredCharacters = newCharactersRaw.filter((char) =>
+        requestedCharacterIdSet.has(normalizeId(char.name))
+      );
+
+      const dedupedCharacterMap = new Map<string, Prop>();
+      for (const char of filteredCharacters) {
+        const key = normalizeId(char.name);
+        const existing = dedupedCharacterMap.get(key);
+        if (!existing) {
+          dedupedCharacterMap.set(key, char);
+          continue;
+        }
+
+        const mergedAppearingClips = Array.from(
+          new Set([...(existing.appearingClips || []), ...(char.appearingClips || [])])
+        );
+        const mergedContextPrompts = Array.from(
+          new Map(
+            [...(existing.contextPrompts || []), ...(char.contextPrompts || [])].map((ctx) => [
+              `${ctx.clipId}::${ctx.text}`,
+              ctx,
+            ])
+          ).values()
+        );
+
+        dedupedCharacterMap.set(key, {
+          ...existing,
+          appearingClips: mergedAppearingClips,
+          contextPrompts: mergedContextPrompts,
+          // Prefer longer textual details when one entry is richer.
+          description: (char.description?.length || 0) > (existing.description?.length || 0)
+            ? char.description
+            : existing.description,
+          descriptionKo: (char.descriptionKo?.length || 0) > (existing.descriptionKo?.length || 0)
+            ? char.descriptionKo
+            : existing.descriptionKo,
+          isVariant: existing.isVariant || char.isVariant,
+          variantDetails: existing.variantDetails || char.variantDetails,
+          variantVisuals: existing.variantVisuals || char.variantVisuals,
+        });
+      }
+      const newCharacters: Prop[] = Array.from(dedupedCharacterMap.values());
 
       await createSessionFromDetection(newCharacters, "character");
     } catch (err) {
@@ -973,13 +1193,15 @@ export default function PropDesigner() {
     customApiKey,
     allProps,
     createSessionFromDetection,
-    csvCharacterDescriptions,
+    idDescriptions,
     isEasyMode,
   ]);
 
   // Detect objects using AI
-  const handleDetectObjects = useCallback(async () => {
-    const objectIds = detectedIds.filter((d) => d.category === "object").map((d) => d.id);
+  const handleDetectObjects = useCallback(async (selectedIds?: string[]) => {
+    const objectIds = selectedIds && selectedIds.length > 0
+      ? selectedIds
+      : detectedIds.filter((d) => d.category === "object").map((d) => d.id);
 
     if (objectIds.length === 0) {
       setError("No object IDs to analyze.");
@@ -1064,159 +1286,43 @@ export default function PropDesigner() {
     customApiKey,
     allProps,
     createSessionFromDetection,
+    styleKeyword,
   ]);
 
-  // Generate design sheet image for a prop (supports multiple reference images)
-  // sessionId is curried when creating session-specific callbacks
+  // Generate design sheet image for a prop via WaveSpeed backend orchestrator
   const handleGenerateImage = useCallback(
     async (sessionId: string, propId: string, prompt: string, referenceImages?: string[]) => {
       updateSessionProps(sessionId, props =>
         props.map((p) => (p.id === propId ? { ...p, isGenerating: true } : p))
       );
 
-      try {
-        if (process.env.NODE_ENV !== "production") {
-          console.log("[PropDesigner][generate] start", { sessionId, propId, hasRefs: !!referenceImages?.length });
-        }
-        // Delete old design sheet image from S3 before generating new one
-        if (currentProjectId) {
-          try {
-            await deletePropDesignSheetImage(currentProjectId, propId);
-          } catch (error) {
-            console.warn(`[PropDesigner] Failed to delete old design sheet (may not exist):`, error);
-          }
-        }
+      // Find prop name and category for orchestrator submission
+      const prop = sessions.flatMap(s => s.props).find(p => p.id === propId);
+      if (!prop) {
+        setError("Prop not found");
+        return;
+      }
 
-        // Support both single reference (legacy) and multiple references
-        const refImagesForApi = referenceImages;
+      const result = await submitPropJob({
+        propId,
+        propName: prop.name,
+        category: prop.category,
+        prompt,
+        genre,
+        styleKeyword,
+        referenceImages,
+        aspectRatio: "16:9",
+      });
 
-        const response = await fetch("/api/generate_prop_sheet/generate-image", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            prompt,
-            referenceImages: refImagesForApi,
-            // Legacy support: also send first image as referenceImageBase64
-            referenceImageBase64: refImagesForApi?.[0],
-            aspectRatio: "16:9",
-            customApiKey: customApiKey || undefined,
-          }),
-        });
-
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Image generation failed");
-
-        // Upload to S3
-        if (currentProjectId) {
-          const uploadResponse = await fetch("/api/mithril/s3/image", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              projectId: currentProjectId,
-              imageType: "prop",
-              propId,
-              propSubtype: "designsheet",
-              base64: data.imageBase64,
-            }),
-          });
-
-          const uploadData = await uploadResponse.json();
-          if (uploadResponse.ok) {
-            if (process.env.NODE_ENV !== "production") {
-              console.log("[PropDesigner][generate] uploaded", { propId, url: uploadData.url });
-            }
-            // Update Firestore
-            await updatePropDesignSheetImage(
-              currentProjectId,
-              propId,
-              uploadData.url,
-              prompt
-            );
-
-            // Update local state with S3 URL
-            setSessions(prev => {
-              const updatedSessions = prev.map(s => {
-                if (s.id !== sessionId) return s;
-                const generatedProp = s.props.find(p => p.id === propId);
-                const isDefaultCharacter = generatedProp && generatedProp.category === "character" && !generatedProp.isVariant;
-
-                const updatedProps = s.props.map(p => {
-                  if (p.id === propId) {
-                    return { ...p, designSheetImageUrl: uploadData.url, designSheetPrompt: prompt, isGenerating: false };
-                  }
-                  // Auto-link default character's design sheet to related variants
-                  if (isDefaultCharacter && p.isVariant && p.category === "character" && generatedProp) {
-                    const variantDetails = p.variantDetails?.toLowerCase() || "";
-                    const characterName = generatedProp.name.toLowerCase();
-                    const characterId = generatedProp.name.toUpperCase();
-                    if (variantDetails.includes(characterName) || variantDetails.includes(characterId) || p.name.includes(characterId.split("_")[0])) {
-                      const currentRefs = p.referenceImages || [];
-                      if (!currentRefs.includes(uploadData.url)) {
-                        console.log(`[Auto-link] Adding ${generatedProp.name} design sheet to variant ${p.name}`);
-                        return { ...p, referenceImages: [uploadData.url, ...currentRefs] };
-                      }
-                    }
-                  }
-                  return p;
-                });
-                return { ...s, props: updatedProps };
-              });
-
-              setTimeout(() => syncToContext(updatedSessions), 0);
-              return updatedSessions;
-            });
-
-            // Auto-link: save variants to Firestore
-            const targetSession = sessions.find(s => s.id === sessionId);
-            const targetProp = targetSession?.props.find(p => p.id === propId);
-            const isDefaultChar = targetProp && targetProp.category === "character" && !targetProp.isVariant;
-
-            if (currentProjectId && isDefaultChar && targetProp && targetSession) {
-              const variantsToUpdate = targetSession.props.filter(p => {
-                if (!p.isVariant || p.category !== "character") return false;
-                const variantDetails = p.variantDetails?.toLowerCase() || "";
-                const characterName = targetProp.name.toLowerCase();
-                const characterId = targetProp.name.toUpperCase();
-                return variantDetails.includes(characterName) || variantDetails.includes(characterId) || p.name.includes(characterId.split("_")[0]);
-              });
-
-              for (const variant of variantsToUpdate) {
-                const currentRefs = variant.referenceImages || [];
-                if (!currentRefs.includes(uploadData.url)) {
-                  const newRefs = [uploadData.url, ...currentRefs];
-                  try {
-                    await saveProp(currentProjectId, {
-                      ...propToMetadata(variant),
-                      referenceImageRefs: newRefs,
-                      contextPrompts: variant.contextPrompts,
-                    });
-                    console.log(`[Auto-link] Saved ${variant.name} to Firestore with auto-linked reference`);
-                  } catch (error) {
-                    console.error(`[Auto-link] Failed to save variant ${variant.name}:`, error);
-                  }
-                }
-              }
-            }
-
-            return;
-          }
-        }
-
-        // Fallback to base64 if upload fails
-        if (process.env.NODE_ENV !== "production") {
-          console.log("[PropDesigner][generate] fallback_base64", { propId });
-        }
-        updateSessionProps(sessionId, props =>
-          props.map(p => p.id === propId ? { ...p, designSheetImageBase64: data.imageBase64, designSheetPrompt: prompt, isGenerating: false } : p)
-        );
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Image generation failed");
+      if (!result.success) {
+        setError(result.error || "Failed to submit generation job");
         updateSessionProps(sessionId, props =>
           props.map(p => p.id === propId ? { ...p, isGenerating: false } : p)
         );
       }
+      // On success: isGenerating stays true; handlePropOrchestratorUpdate clears it when job completes
     },
-    [currentProjectId, customApiKey, sessions, syncToContext, updateSessionProps, propToMetadata]
+    [sessions, genre, styleKeyword, submitPropJob, updateSessionProps]
   );
 
   // Set reference images for a prop (supports multiple images)
@@ -1231,8 +1337,13 @@ export default function PropDesigner() {
         setTimeout(() => syncToContext(updated), 0);
         return updated;
       });
+      // Persist S3 URLs to Firestore (skip base64 — too large for Firestore)
+      if (currentProjectId) {
+        const urlRefs = images.filter(img => img.startsWith("http://") || img.startsWith("https://"));
+        updateProp(currentProjectId, propId, { referenceImageRefs: urlRefs }).catch(console.error);
+      }
     },
-    [syncToContext]
+    [syncToContext, currentProjectId]
   );
 
   // Update prop fields and sync to context
@@ -1252,6 +1363,51 @@ export default function PropDesigner() {
       });
     },
     [syncToContext]
+  );
+
+  // Update prop name in memory + persist to Firestore
+  const handleRenameProp = useCallback(
+    async (sessionId: string, propId: string, newName: string) => {
+      setSessions(prev => {
+        const updated = prev.map(s =>
+          s.id === sessionId
+            ? { ...s, props: s.props.map(p => p.id === propId ? { ...p, name: newName } : p) }
+            : s
+        );
+        setTimeout(() => syncToContext(updated), 0);
+        return updated;
+      });
+      if (currentProjectId) {
+        await updateProp(currentProjectId, propId, { name: newName });
+      }
+    },
+    [syncToContext, currentProjectId]
+  );
+
+  // Delete a single prop from a session (removes from UI, Firestore, and S3)
+  const handleDeleteProp = useCallback(
+    async (sessionId: string, propId: string) => {
+      setSessions(prev => {
+        const updated = prev.map(s =>
+          s.id === sessionId
+            ? { ...s, props: s.props.filter(p => p.id !== propId) }
+            : s
+        );
+        setTimeout(() => syncToContext(updated), 0);
+        return updated;
+      });
+      if (currentProjectId) {
+        await Promise.all([
+          fetch("/api/mithril/s3/image", {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ projectId: currentProjectId, imageType: "prop", propId }),
+          }).catch(console.error),
+          deleteProp(currentProjectId, propId).catch(console.error),
+        ]);
+      }
+    },
+    [syncToContext, currentProjectId]
   );
 
   // Close a session (remove it)
@@ -1609,16 +1765,24 @@ export default function PropDesigner() {
         </div>
       )}
 
-      {!hasImportedScenes && storyPartIndices.length > 1 && (
+      {storyPartIndices.length > 1 && (
         <div className="space-y-2">
           <p className="text-sm font-medium text-gray-300">Storyboard Parts</p>
           <div className="p-1 flex gap-1 flex-wrap items-center">
             {storyPartIndices.map((partIdx) => (
               <button
                 key={partIdx}
-                onClick={() => setSelectedPartIndex(partIdx)}
+                onClick={() => {
+                  if (hasImportedScenes) {
+                    setImportedScenes([]);
+                    setCsvGenre(null);
+                    setImportVersion(0);
+                    if (csvInputRef.current) csvInputRef.current.value = "";
+                  }
+                  setSelectedPartIndex(partIdx);
+                }}
                 className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                  selectedPartIndex === partIdx
+                  !hasImportedScenes && selectedPartIndex === partIdx
                     ? "bg-[#DB2777] text-white hover:bg-[#BE185D]"
                     : "text-gray-400 hover:text-[#E8E8E8]"
                 }`}
@@ -1683,11 +1847,6 @@ export default function PropDesigner() {
             <span>
               Using imported CSV data ({totalClips} clips)
             </span>
-            {csvCharacterDescriptions.size > 0 && (
-              <span className="text-xs text-teal-400">
-                • {csvCharacterDescriptions.size} character{csvCharacterDescriptions.size !== 1 ? 's' : ''} with descriptions
-              </span>
-            )}
             {csvGenre && (
               <span className="text-xs text-teal-400">
                 • Genre: {csvGenre}
@@ -1697,8 +1856,9 @@ export default function PropDesigner() {
           <button
             onClick={() => {
               setImportedScenes([]);
-              setCsvCharacterDescriptions(new Map());
               setCsvGenre(null);
+              setImportVersion(0);
+              if (csvInputRef.current) csvInputRef.current.value = "";
             }}
             className="text-teal-400 hover:text-teal-300 text-xs font-bold"
           >
@@ -1716,6 +1876,7 @@ export default function PropDesigner() {
             onRemoveId={handleRemoveId}
             onDetectCharacters={handleDetectCharacters}
             onDetectObjects={handleDetectObjects}
+            onAddId={handleAddManualId}
             isAnalyzingCharacters={isAnalyzingCharacters}
             isAnalyzingObjects={isAnalyzingObjects}
             totalClips={totalClips}
@@ -1774,6 +1935,7 @@ export default function PropDesigner() {
               onGenerateImage={(propId, prompt, refs) => handleGenerateImage(session.id, propId, prompt, refs)}
               onSetReferenceImages={(propId, images) => handleSetReferenceImages(session.id, propId, images)}
               onUpdateProp={(propId, updates) => handleUpdateProp(session.id, propId, updates)}
+              onSaveName={(propId, newName) => handleRenameProp(session.id, propId, newName)}
               onClose={() => handleCloseSession(session.id)}
               onToggleMinimize={() => handleToggleMinimize(session.id)}
               title={session.name}
@@ -1784,6 +1946,10 @@ export default function PropDesigner() {
               isEasyMode={isEasyMode}
               onToggleEasyMode={setIsEasyMode}
               suggestedStartingImages={suggestedStartingImages[session.id] || {}}
+              customTemplates={customTemplates}
+              onAddToTemplates={handleAddToTemplates}
+              onDeleteCustomTemplate={handleDeleteCustomTemplate}
+              onDeleteProp={(propId) => handleDeleteProp(session.id, propId)}
             />
           ))}
         </>

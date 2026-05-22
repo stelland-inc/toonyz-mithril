@@ -8,11 +8,12 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
+import type { DirectionAnalysis } from './types';
 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
  */
-export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint';
+export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint' | 'story_adaptation' | 'direction_analysis';
 
 /**
  * Job status from the orchestrator
@@ -100,17 +101,33 @@ export interface JobQueueDocument {
       sceneTitle: string;
       clips: Array<{
         story: string;
+        attentionDevice?: string;
+        attentionAction?: string;
+        attentionExpression?: string;
+        attentionMood?: string;
+        imagePromptA?: string;
+        imagePromptB?: string;
+        imagePromptC?: string;
+        imagePromptD?: string;
         storyDetailKo?: string;
         storyGroupLabel?: string;
         storyGroupSize?: number;
         imagePrompt: string;
         imagePromptEnd?: string;
         videoPrompt: string;
+        videoPromptA?: string;
+        videoPromptB?: string;
+        videoPromptC?: string;
+        videoPromptD?: string;
         videoApi?: string;
         soraVideoPrompt: string;
         veoVideoPrompt?: string;
         backgroundPrompt: string;
         backgroundId: string;
+        backgroundIdA?: string;
+        backgroundIdB?: string;
+        backgroundIdC?: string;
+        backgroundIdD?: string;
         dialogue: string;
         dialogueEn: string;
         narration?: string;
@@ -121,6 +138,8 @@ export interface JobQueueDocument {
         bgmEn: string;
         length: string;
         accumulatedTime: string;
+        trailerScriptKo?: string;
+        trailerScriptEn?: string;
         referenceImageIndex?: number;
         refFileName?: string;
         pixAiPrompt?: string;
@@ -136,6 +155,13 @@ export interface JobQueueDocument {
       description: string;
     }>;
     genre?: string;
+    adaptation_log?: Array<{
+      id: string;
+      original: string;
+      action: string;
+      reason: string;
+      output_cuts: string[];
+    }>;
   };
   // I2V Storyboard-specific fields
   panel_urls?: string[];
@@ -152,6 +178,24 @@ export interface JobQueueDocument {
   video_gcs_uri?: string;
   mask_gcs_uri?: string;
   negative_prompt?: string;
+  // Story Adaptation-specific fields
+  story_adaptation_result?: {
+    adaptedScenes: Array<{
+      sceneTitle: string;
+      narrativeBeat: string;
+      hookType: string;
+      estimatedClipCount: number;
+      keyDialogue?: string;
+      charactersFeatured: string[];
+    }>;
+    genre: string;
+    adaptationNotes: string;
+    estimatedTotalDuration: string;
+    characterSummary: string[];
+  };
+  // Direction Analysis-specific fields
+  direction_analysis_clips_count?: number;
+  direction_analysis_completed_count?: number;
 }
 
 /**
@@ -1530,6 +1574,14 @@ export interface StoryboardScene {
   sceneTitle: string;
   clips: Array<{
     story: string;
+    attentionDevice?: string;
+    attentionAction?: string;
+    attentionExpression?: string;
+    attentionMood?: string;
+    imagePromptA?: string;
+    imagePromptB?: string;
+    imagePromptC?: string;
+    imagePromptD?: string;
     storyDetailKo?: string;
     storyGroupLabel?: string;
     storyGroupSize?: number;
@@ -1539,8 +1591,16 @@ export interface StoryboardScene {
     videoApi?: string;
     soraVideoPrompt: string;
     veoVideoPrompt?: string;
+    videoPromptA?: string;
+    videoPromptB?: string;
+    videoPromptC?: string;
+    videoPromptD?: string;
     backgroundPrompt: string;
     backgroundId: string;
+    backgroundIdA?: string;
+    backgroundIdB?: string;
+    backgroundIdC?: string;
+    backgroundIdD?: string;
     dialogue: string;
     dialogueEn: string;
     narration?: string;
@@ -1557,6 +1617,7 @@ export interface StoryboardScene {
     facePresent?: boolean;
     trailerScriptKo?: string;
     trailerScriptEn?: string;
+    directionAnalysis?: DirectionAnalysis;
   }>;
 }
 
@@ -1581,6 +1642,7 @@ export interface StoryboardJobUpdate {
   voicePrompts?: StoryboardVoicePrompt[];
   characterIdSummary?: Array<{ characterId: string; description: string }>;
   genre?: string;
+  adaptation_log?: Array<{ id: string; original: string; action: string; reason: string; output_cuts: string[] }>;
   sceneCount?: number;
   clipCount?: number;
   // Error info
@@ -1689,6 +1751,7 @@ export function mapStoryboardJobToUpdate(job: JobQueueDocument): StoryboardJobUp
     voicePrompts: result?.voicePrompts,
     characterIdSummary: result?.characterIdSummary,
     genre: result?.genre,
+    adaptation_log: result?.adaptation_log,
     sceneCount: result?.scenes?.length,
     clipCount,
     error: job.error_message,
@@ -2146,6 +2209,164 @@ function mapJobStatusToStyleConverterStatus(
       return 'generating';
     case 'uploading':
       return 'uploading';
+    case 'completed':
+      return 'completed';
+    case 'failed':
+      return 'failed';
+    case 'cancelled':
+      return 'cancelled';
+    default:
+      return 'pending';
+  }
+}
+
+
+// ============================================================================
+// Story Adaptation Job Functions
+// ============================================================================
+
+export type StoryAdaptationJobStatus =
+  | 'pending'
+  | 'generating'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'retrying';
+
+export interface StoryAdaptationJobUpdate {
+  jobId: string;
+  status: StoryAdaptationJobStatus;
+  progress: number;
+  partIndex?: number;
+  result?: {
+    adaptedScenes: Array<{
+      sceneTitle: string;
+      narrativeBeat: string;
+      hookType: string;
+      estimatedClipCount: number;
+      keyDialogue?: string;
+      charactersFeatured: string[];
+    }>;
+    genre: string;
+    adaptationNotes: string;
+    estimatedTotalDuration: string;
+    characterSummary: string[];
+  };
+  error?: string;
+}
+
+export function subscribeToProjectStoryAdaptationJobs(
+  projectId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'story_adaptation')
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    const jobs = snapshot.docs.map((docSnapshot) => ({
+      ...docSnapshot.data(),
+      id: docSnapshot.id,
+    } as JobQueueDocument));
+
+    callback(jobs);
+  });
+}
+
+export function mapStoryAdaptationJobToUpdate(job: JobQueueDocument): StoryAdaptationJobUpdate {
+  return {
+    jobId: job.id,
+    status: mapJobStatusToStoryAdaptationStatus(job.status, job.retry_count),
+    progress: job.progress,
+    partIndex: job.part_index,
+    result: job.story_adaptation_result,
+    error: job.error_message,
+  };
+}
+
+function mapJobStatusToStoryAdaptationStatus(
+  jobStatus: JobStatus,
+  retryCount: number = 0
+): StoryAdaptationJobStatus {
+  switch (jobStatus) {
+    case 'pending':
+      return retryCount > 0 ? 'retrying' : 'pending';
+    case 'generating':
+      return 'generating';
+    case 'completed':
+      return 'completed';
+    case 'failed':
+      return 'failed';
+    case 'cancelled':
+      return 'cancelled';
+    default:
+      return 'pending';
+  }
+}
+
+// ============================================================================
+// Direction Analysis Job Functions
+// ============================================================================
+
+export type DirectionAnalysisJobStatus =
+  | 'pending'
+  | 'generating'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'retrying';
+
+export interface DirectionAnalysisJobUpdate {
+  jobId: string;
+  status: DirectionAnalysisJobStatus;
+  progress: number;
+  clipsCount?: number;
+  completedCount?: number;
+  error?: string;
+}
+
+export function subscribeToProjectDirectionAnalysisJobs(
+  projectId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'direction_analysis')
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    const jobs = snapshot.docs.map((docSnapshot) => ({
+      ...docSnapshot.data(),
+      id: docSnapshot.id,
+    } as JobQueueDocument));
+
+    callback(jobs);
+  });
+}
+
+export function mapDirectionAnalysisJobToUpdate(job: JobQueueDocument): DirectionAnalysisJobUpdate {
+  return {
+    jobId: job.id,
+    status: _mapJobStatusToDirectionAnalysisStatus(job.status, job.retry_count),
+    progress: job.progress,
+    clipsCount: job.direction_analysis_clips_count,
+    completedCount: job.direction_analysis_completed_count,
+    error: job.error_message,
+  };
+}
+
+function _mapJobStatusToDirectionAnalysisStatus(
+  jobStatus: JobStatus,
+  retryCount: number = 0
+): DirectionAnalysisJobStatus {
+  switch (jobStatus) {
+    case 'pending':
+      return retryCount > 0 ? 'retrying' : 'pending';
+    case 'generating':
+      return 'generating';
     case 'completed':
       return 'completed';
     case 'failed':

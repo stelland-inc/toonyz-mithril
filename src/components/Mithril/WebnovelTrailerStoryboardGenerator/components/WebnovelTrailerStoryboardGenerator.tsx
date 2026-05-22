@@ -27,12 +27,14 @@ import {
   Image,
   Search,
   ArrowLeft,
+  Link2,
 } from "lucide-react";
 import StoryboardTable from "../../StoryboardGenerator/components/StoryboardTable";
 import DriveSettings from "../../StoryboardGenerator/components/DriveSettings";
 import { getChapter } from "../../services/firestore";
 import { useProject } from "@/contexts/ProjectContext";
 import type { Scene, Continuity, TrailerOption } from "../../StoryboardGenerator/types";
+import type { AdaptedScene } from "../../services/firestore/types";
 import TrailerSurvey from "./TrailerSurvey";
 
 // Default file instruction contents (from 02_작업에 필요한 파일)
@@ -93,15 +95,48 @@ Sora Video Prompt Column.
 const DEFAULT_VIDEO_INSTRUCTION = `Video Prompt Column.
 
 1. Character/object ID changes to one-word descriptor (the knight, the mage, the rogue, the archer, the squire, the awakened one, etc)
-2. 모든 비디오 프롬프트의 가장 시작 부분에 반드시 카메라 워킹(Camera Movement)을 명시하십시오. (예: Still shot, Tracking shot, POV crane shot, Panning left, Panning right, Panning up, Panning down, Tilt up, Tilt down, Zoom in, Zoom out 등). 이는 어떠한 경우에도 생략해서는 안 되며, 최우선 문법 규칙으로 적용됩니다.
-3. 강적 등장 장면: Low Angle + Backlighting 실루엣 (드래곤, 악마, 거대 적)
- 이동/추격: Tracking 또는 Dynamic Follow (기사 추격, 기병 돌진)
- 긴장 고조: Slow Push-In 또는 Snap Zoom-In (마법 폭발 직전, 적 등장 직전)
-4. Always include word of (speaks / talks / yells / shouts), even when face partially covered by hand (i.e. The maid speaks softly) and always attach "(pronoun)'s head stays still" for less chaos
-5. 전투 중 발화 장면 규칙
- 구조: Speak moment → Quick camera reaction → Maintain head angle
- 예: "the knight shouts during impact, the camera snap-zooms in, his head angle stays still"
- 폭발·충돌 직전 발화: Low Angle → Backlighting → Shout → Head angle stays still`;
+2. Always include word of (speaks / talks / yells / shouts), even when face partially covered by hand (i.e. The maid speaks softly) and always attach "(pronoun)'s head stays still" for less chaos
+3. 전투 중 발화 장면 규칙
+ 구조: Speak moment → Maintain head angle
+ 예: "the knight shouts during impact, his head angle stays still"
+ 폭발·충돌 직전 발화: Backlighting → Shout → Head angle stays still`;
+
+const DEFAULT_IMAGE_PROMPT_QA = `You are a director working like a camera man, projecting a scene from three different perspectives. Each Clip must contain 4 Types of the same scene, divided into Image Prompt A, Image Prompt B, Image Prompt C, and Image Prompt D. Understand the pattern within the example prompts (what the prompt starts with, what is constantly emphasized and what is intentionally left out).
+
+Example Source Text:
+It was raining outside, the cloud blocking off any hint of hope of sunlight despite being morning. ELISA_PAST threw the TELEPHONE on to the floor, breaking it to pieces. At this point, Tears were already flowing in her eyes, and there was no point of return.
+There was only despair at this point.
+
+
+
+Image Prompt A should be centered around the attention_device of an a central object, or extreme close-up of a hand, or extreme close-up of foot. Should not be a person's face or expression. Mark as recommended prompt clip is B-roll of the previous clip, or as insert clip.
+Examples:
+(1) Extreme close-up shot of ELISA_PAST's foot on the floor, as the TELEPHONE hits the floor and  shatters into pieces.
+(2) Extreme close-up of ELISA_PAST's hand tossing the TELEPHONE. The TELEPHONE is already Inches away in the air, and the background is rendered white, shallow depth of field.
+(3) Extreme close-up of puddle on the ground. It is raining, and the raindrops create ripples on the small body of water. Time of the day is morning, but cloudy and no sun.
+
+
+Image Prompt B should be centered around the attention_action of an action taken by a person. Mark as recommended prompt if clips are placed around the start of a new scene, or an introductory phase of an action before rolling into B-roll clip.
+Examples:
+(1) Eye-level Full Shot of ELISA_PAST holding her TELEPHONE close to her ear. Her eyes are widened, and tears are flowing from her eyes.
+(2) High angle Bird's eye view of ELISA_PAST holding her TELEPHONE close to her ear. Her eyes are widened, and tears are flowing from her eyes.
+(3) Low angle Side close-up of ELISA_PAST tossing her TELEPHONE onto the floor. Her eyes are widened, and tears are flowing from her eyes.
+The first word of Prompt A must be camera-distance related, choose appropriately between Full Shot, Wide Shot, Medium Close Up, Side Close Up, Back view, Bird's eye view. Pair with Eye-level, low angle, or high angle.
+
+
+Image Prompt C should be centered around the an emotion via attention_emotion. Examples will usually contain extreme close-up of eye or the pupils to exaggerate a dramatic emotion, with accompaniment of background of a solid color.
+Example:
+(1) Extreme close-up of ELISA_PAST's eyes widening in fear, as tears start flowing. Background is rendered black.
+(2) Low angle close-up of ELISA_PAST's face turning pale as her eyes widen. Her eyes have no highlights. Background is rendered red.
+Use image prompt C if the clip elaborates on the extreme peak of a character's expression.
+(3) Extreme close-up of ELISA_PAST's eyes widening in fear, as tears start flowing. Background is rendered black.
+
+
+Image Prompt D should be centered around the emotional effect exaggerated via attention_mood. Use method by all means to achieve exaggerated effect of a certain emotion, the point is to add dynamic, provocative, shocking clips to intensify a scene. Below are examples for Prompt D, attention_device being 'despair'
+Example:
+(1) Side close up view of ELISA_PAST screaming in to the distance, obscure her eyes with face shadow effect, render background in white, shallow depth of field
+(2) Extreme close-up of ELISA_PAST's eyes, all worn out and void of any highlight, some of hair loose on her face (from aggressive hair ruffling).
+(3) Close-up of TELEPHONE crashing onto the wall, numerous shattered particles flying at the camera.`;
 
 const DEFAULT_IMAGE_INSTRUCTION = `You are a director working like a camera man, projecting a scene from four different perspectives. Each Clip must contain 4 Types of the same scene, divided into Image Prompt A, Image Prompt B, Image Prompt C, and Image Prompt D. Each type has 5 variations (A1-A5, B1-B5, C1-C5, D1-D5). Understand the pattern within the example prompts.
 
@@ -204,22 +239,62 @@ export default function WebnovelTrailerStoryboardGenerator() {
   const {
     getStageResult,
     storyboardGenerator,
+    storyAdaptation,
     startStoryboardGeneration,
+    cancelStoryboardGeneration,
     splitStartEndFrames,
     importStoryboard,
     clearStoryboardGeneration,
     setActiveStoryboardPartIndex,
     getGeneratedPartIndices,
     isStageSkipped,
+    saveStoryAdaptationResult,
+    setCurrentStage,
+    pendingDataset,
+    pendingDatasets,
+    approveDataset,
+    rejectDataset,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre, activePartIndex } = storyboardGenerator;
+  const trailerAdaptation = storyAdaptation.parts[0] ?? null;
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
   const { currentProjectId } = useProject();
 
+  const [datasetPreviewOpen, setDatasetPreviewOpen] = useState(false);
+  const [datasetPreviewTab, setDatasetPreviewTab] = useState<"d1" | "d2">("d1");
+  const [datasetApproving, setDatasetApproving] = useState(false);
+  const [selectedPendingDatasetPartIndex, setSelectedPendingDatasetPartIndex] = useState<number | null>(null);
+
+  const selectedPendingDatasetPartIndexRef = useRef(selectedPendingDatasetPartIndex);
+  selectedPendingDatasetPartIndexRef.current = selectedPendingDatasetPartIndex;
+
+  useEffect(() => {
+    if (pendingDatasets.length === 0) {
+      setSelectedPendingDatasetPartIndex(null);
+      return;
+    }
+
+    const current = selectedPendingDatasetPartIndexRef.current;
+    const hasDatasetForActivePart = pendingDatasets.some(dataset => dataset.partIndex === activePartIndex);
+    const currentSelectionStillValid = pendingDatasets.some(dataset => dataset.partIndex === current);
+
+    if (hasDatasetForActivePart) {
+      setSelectedPendingDatasetPartIndex(activePartIndex ?? null);
+    } else if (!currentSelectionStillValid) {
+      setSelectedPendingDatasetPartIndex(pendingDatasets[0].partIndex);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDatasets, activePartIndex]);
+
+  const activePendingDataset = pendingDatasets.find(
+    dataset => dataset.partIndex === selectedPendingDatasetPartIndex
+  ) ?? pendingDataset;
+
   // File input refs for imports
   const fileInputRef = useRef<HTMLInputElement>(null);
   const csvFileInputRef = useRef<HTMLInputElement>(null);
+  const adaptationFileInputRef = useRef<HTMLInputElement>(null);
 
   // File input refs for configuration file uploads
   const bgInstructionFileRef = useRef<HTMLInputElement>(null);
@@ -234,7 +309,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
   const [trailerSourceText, setTrailerSourceText] = useState<string>("");
 
   // Image Prompt QA Package
-  const [imagePromptQA, setImagePromptQA] = useState("");
+  const [imagePromptQA, setImagePromptQA] = useState(DEFAULT_IMAGE_PROMPT_QA);
 
   // Find & Replace
   const [findText, setFindText] = useState("");
@@ -257,13 +332,11 @@ export default function WebnovelTrailerStoryboardGenerator() {
 23. 16:9 비율에 최적화된 이미지 프롬프트여야 한다.
 24. 시각적 인물 수 제한: 등장인물의 수는 반드시 최대 5명 이하로 제한한다.
 25. imagePrompt에 등장하는 주요 캐릭터명과 고유 아이템/소품은 반드시 대문자(UPPERCASE)로 표기하십시오.`,
-      video: `0. [가장 중요한 규칙] 모든 비디오 프롬프트의 가장 시작 부분에 반드시 카메라 워킹(Camera Movement)을 명시하십시오.
-1. 카메라 앵글과 동작 위주로 간결하게 구성한다.
-2. 대사가 있는 장면에는 반드시 "speaks / talks / yells / shouts" 등 직설적 발화 키워드를 포함한다.
-3. 캐릭터 이름 대신 역할 기반 묘사 사용
-4. 입이 반쯤 가려져 있어도 반드시 발화 키워드 포함
-5. 질문 장면도 직관적 키워드 "speaks / yells / shouts / talks"로 통일
-6. 말하는 장면에는 항상 "(pronoun)'s head angle stays still" 추가`,
+      video: `1. 대사가 있는 장면에는 반드시 "speaks / talks / yells / shouts" 등 직설적 발화 키워드를 포함한다.
+2. 캐릭터 이름 대신 역할 기반 묘사 사용
+3. 입이 반쯤 가려져 있어도 반드시 발화 키워드 포함
+4. 질문 장면도 직관적 키워드 "speaks / yells / shouts / talks"로 통일
+5. 말하는 장면에는 항상 "(pronoun)'s head angle stays still" 추가`,
       sound: `1. 음향은 **대사(Dialogue/Narration)**, **효과음(SFX)**, **배경음악(BGM)**으로 각자의 Column에 구분하여 따로 생성된다.
 2. 효과음(SFX)에는 () 괄호 없이 생성하도록 한다.
 3. '스토리' 열에 포함된 대사/속마음은 '대사' 열에 반드시 동일하게 표기한다.
@@ -274,9 +347,9 @@ export default function WebnovelTrailerStoryboardGenerator() {
     []
   );
 
-  // State from Stage 2 (StorySplitter)
+  // State from Stage 2 (StorySplitter) — trailer always has exactly 1 part
   const [splitParts, setSplitParts] = useState<string[]>([]);
-  const [selectedSourcePartIndex, setSelectedSourcePartIndex] = useState<number>(0);
+  const [chapterFileName, setChapterFileName] = useState<string>("");
   const generatedPartIndices = getGeneratedPartIndices();
 
   // Conditions state
@@ -299,43 +372,55 @@ export default function WebnovelTrailerStoryboardGenerator() {
   const [showDriveSettings, setShowDriveSettings] = useState(false);
   const [showConditions, setShowConditions] = useState(false);
 
-  // Load split parts from context on mount
+  // Load source text from IdConverter chapter (trailer has no StorySplitter stage)
   useEffect(() => {
+    if (!currentProjectId) return;
     const loadParts = async () => {
-      if (isStageSkipped(2)) {
-        if (!currentProjectId) return;
-        try {
-          const chapter = await getChapter(currentProjectId);
-          if (chapter?.content) {
-            setSplitParts([chapter.content]);
-          }
-        } catch (err) {
-          console.error("Failed to load chapter from Firestore:", err);
+      try {
+        const chapter = await getChapter(currentProjectId);
+        console.log('[WebnovelTrailerSBG] chapter from Firestore:', chapter ? { filename: chapter.filename, contentLength: chapter.content?.length } : null);
+        if (chapter?.content) {
+          setSplitParts([chapter.content]);
+          setChapterFileName(chapter.filename || "");
         }
-      } else {
-        const contextResult = getStageResult(2) as { parts: Array<{ text: string } | string> } | undefined;
-        if (contextResult?.parts && Array.isArray(contextResult.parts)) {
-          const texts = contextResult.parts.map((part) =>
-            typeof part === "string" ? part : part.text
-          );
-          setSplitParts(texts);
-        }
+      } catch (err) {
+        console.error('[WebnovelTrailerSBG] Failed to load chapter from Firestore:', err);
       }
     };
     loadParts();
-  }, [getStageResult, isStageSkipped, currentProjectId]);
+  }, [currentProjectId]);
+
+  const handleImportAdaptation = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        const raw = JSON.parse(ev.target?.result as string);
+        const adaptedScenes: AdaptedScene[] = Array.isArray(raw.adaptedScenes) ? raw.adaptedScenes : [];
+        if (adaptedScenes.length === 0) {
+          toast({ variant: "destructive", title: "Invalid file", description: "No adaptedScenes found in the imported JSON." });
+          return;
+        }
+        await saveStoryAdaptationResult({
+          partIndex: 0,
+          adaptedScenes,
+          genre: raw.genre ?? "",
+          adaptationNotes: raw.adaptationNotes ?? "",
+          estimatedTotalDuration: raw.estimatedTotalDuration ?? "",
+          characterSummary: Array.isArray(raw.characterSummary) ? raw.characterSummary : [],
+        });
+        toast({ variant: "success", title: "Story Adaptation imported", description: `${adaptedScenes.length} scenes loaded.` });
+      } catch {
+        toast({ variant: "destructive", title: "Import failed", description: "Could not parse the JSON file." });
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  }, [saveStoryAdaptationResult, toast]);
 
   const handleGenerate = useCallback(async () => {
-    if (splitParts.length === 0) {
-      toast({
-        variant: "destructive",
-        title: phrase(dictionary, "storysplitter_error", language).replace(":", ""),
-        description: phrase(dictionary, "storyboard_toast_no_parts", language),
-      });
-      return;
-    }
-
-    const sourceText = trailerSourceText || splitParts[selectedSourcePartIndex];
+    const sourceText = trailerSourceText || splitParts[0];
     if (!sourceText) {
       toast({
         variant: "destructive",
@@ -363,7 +448,9 @@ export default function WebnovelTrailerStoryboardGenerator() {
       selectedTrailerScript: selectedTrailerScript
         ? JSON.stringify(selectedTrailerScript.script)
         : "",
-    }, selectedSourcePartIndex);
+      isTrailerMode: true,
+      adaptedScenes: trailerAdaptation?.adaptedScenes ?? undefined,
+    }, 0);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
       toast({
@@ -375,7 +462,6 @@ export default function WebnovelTrailerStoryboardGenerator() {
   }, [
     trailerSourceText,
     splitParts,
-    selectedSourcePartIndex,
     storyCondition,
     imageCondition,
     videoCondition,
@@ -390,6 +476,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
     clipCount,
     imagePromptQA,
     selectedTrailerScript,
+    storyAdaptation,
     startStoryboardGeneration,
     storyboardGenerator,
     toast,
@@ -406,36 +493,27 @@ export default function WebnovelTrailerStoryboardGenerator() {
       "Length",
       "Accumulated Time",
       "Background ID",
-      "Background Prompt",
+      "Background",
+      "Bg ID (A)",
+      "Bg ID (B)",
+      "Bg ID (C)",
+      "Bg ID (D)",
       "Story",
-      "attention_device(A)",
-      "Image Prompt A1",
-      "Image Prompt A2",
-      "Image Prompt A3",
-      "Image Prompt A4",
-      "Image Prompt A5",
-      "attention_action(B)",
-      "Image Prompt B1",
-      "Image Prompt B2",
-      "Image Prompt B3",
-      "Image Prompt B4",
-      "Image Prompt B5",
-      "attention_expression(C)",
-      "Image Prompt C1",
-      "Image Prompt C2",
-      "Image Prompt C3",
-      "Image Prompt C4",
-      "Image Prompt C5",
-      "attention_mood(D)",
-      "Image Prompt D1",
-      "Image Prompt D2",
-      "Image Prompt D3",
-      "Image Prompt D4",
-      "Image Prompt D5",
+      "Attention Device",
+      "Attention Action",
+      "Attention Expression",
+      "Attention Mood",
+      "Image Prompt A",
+      "Image Prompt B",
+      "Image Prompt C",
+      "Image Prompt D",
+      "Video Prompt A",
+      "Video Prompt B",
+      "Video Prompt C",
+      "Video Prompt D",
       "Video Prompt",
       "Sora Video Prompt",
       "Veo Video Prompt",
-      "PixAI Prompt",
       "Dialogue (Ko)",
       "Dialogue (En)",
       "Narration (Ko)",
@@ -459,35 +537,26 @@ export default function WebnovelTrailerStoryboardGenerator() {
           clip.accumulatedTime,
           clip.backgroundId,
           q(clip.backgroundPrompt),
+          q(clip.backgroundIdA || ""),
+          q(clip.backgroundIdB || ""),
+          q(clip.backgroundIdC || ""),
+          q(clip.backgroundIdD || ""),
           q(clip.story),
           q(clip.attentionDevice || ""),
-          q(clip.imagePromptA1 || ""),
-          q(clip.imagePromptA2 || ""),
-          q(clip.imagePromptA3 || ""),
-          q(clip.imagePromptA4 || ""),
-          q(clip.imagePromptA5 || ""),
           q(clip.attentionAction || ""),
-          q(clip.imagePromptB1 || ""),
-          q(clip.imagePromptB2 || ""),
-          q(clip.imagePromptB3 || ""),
-          q(clip.imagePromptB4 || ""),
-          q(clip.imagePromptB5 || ""),
           q(clip.attentionExpression || ""),
-          q(clip.imagePromptC1 || ""),
-          q(clip.imagePromptC2 || ""),
-          q(clip.imagePromptC3 || ""),
-          q(clip.imagePromptC4 || ""),
-          q(clip.imagePromptC5 || ""),
           q(clip.attentionMood || ""),
-          q(clip.imagePromptD1 || ""),
-          q(clip.imagePromptD2 || ""),
-          q(clip.imagePromptD3 || ""),
-          q(clip.imagePromptD4 || ""),
-          q(clip.imagePromptD5 || ""),
+          q(clip.imagePromptA || ""),
+          q(clip.imagePromptB || ""),
+          q(clip.imagePromptC || ""),
+          q(clip.imagePromptD || ""),
+          q(clip.videoPromptA || ""),
+          q(clip.videoPromptB || ""),
+          q(clip.videoPromptC || ""),
+          q(clip.videoPromptD || ""),
           q(clip.videoPrompt),
           q(clip.soraVideoPrompt),
           q(clip.veoVideoPrompt),
-          q(clip.pixAiPrompt || ""),
           q(clip.dialogue),
           q(clip.dialogueEn),
           q(clip.narration || ""),
@@ -535,36 +604,27 @@ export default function WebnovelTrailerStoryboardGenerator() {
       "Length",
       "Accumulated Time",
       "Background ID",
-      "Background Prompt",
+      "Background",
+      "Bg ID (A)",
+      "Bg ID (B)",
+      "Bg ID (C)",
+      "Bg ID (D)",
       "Story",
-      "attention_device(A)",
-      "Image Prompt A1",
-      "Image Prompt A2",
-      "Image Prompt A3",
-      "Image Prompt A4",
-      "Image Prompt A5",
-      "attention_action(B)",
-      "Image Prompt B1",
-      "Image Prompt B2",
-      "Image Prompt B3",
-      "Image Prompt B4",
-      "Image Prompt B5",
-      "attention_expression(C)",
-      "Image Prompt C1",
-      "Image Prompt C2",
-      "Image Prompt C3",
-      "Image Prompt C4",
-      "Image Prompt C5",
-      "attention_mood(D)",
-      "Image Prompt D1",
-      "Image Prompt D2",
-      "Image Prompt D3",
-      "Image Prompt D4",
-      "Image Prompt D5",
+      "Attention Device",
+      "Attention Action",
+      "Attention Expression",
+      "Attention Mood",
+      "Image Prompt A",
+      "Image Prompt B",
+      "Image Prompt C",
+      "Image Prompt D",
+      "Video Prompt A",
+      "Video Prompt B",
+      "Video Prompt C",
+      "Video Prompt D",
       "Video Prompt",
       "Sora Video Prompt",
       "Veo Video Prompt",
-      "PixAI Prompt",
       "Dialogue (Ko)",
       "Dialogue (En)",
       "Narration (Ko)",
@@ -585,35 +645,26 @@ export default function WebnovelTrailerStoryboardGenerator() {
         clip.accumulatedTime,
         clip.backgroundId,
         clip.backgroundPrompt,
+        clip.backgroundIdA || "",
+        clip.backgroundIdB || "",
+        clip.backgroundIdC || "",
+        clip.backgroundIdD || "",
         clip.story,
         clip.attentionDevice || "",
-        clip.imagePromptA1 || "",
-        clip.imagePromptA2 || "",
-        clip.imagePromptA3 || "",
-        clip.imagePromptA4 || "",
-        clip.imagePromptA5 || "",
         clip.attentionAction || "",
-        clip.imagePromptB1 || "",
-        clip.imagePromptB2 || "",
-        clip.imagePromptB3 || "",
-        clip.imagePromptB4 || "",
-        clip.imagePromptB5 || "",
         clip.attentionExpression || "",
-        clip.imagePromptC1 || "",
-        clip.imagePromptC2 || "",
-        clip.imagePromptC3 || "",
-        clip.imagePromptC4 || "",
-        clip.imagePromptC5 || "",
         clip.attentionMood || "",
-        clip.imagePromptD1 || "",
-        clip.imagePromptD2 || "",
-        clip.imagePromptD3 || "",
-        clip.imagePromptD4 || "",
-        clip.imagePromptD5 || "",
+        clip.imagePromptA || "",
+        clip.imagePromptB || "",
+        clip.imagePromptC || "",
+        clip.imagePromptD || "",
+        clip.videoPromptA || "",
+        clip.videoPromptB || "",
+        clip.videoPromptC || "",
+        clip.videoPromptD || "",
         clip.videoPrompt,
         clip.soraVideoPrompt,
         clip.veoVideoPrompt,
-        clip.pixAiPrompt || "",
         clip.dialogue,
         clip.dialogueEn,
         clip.narration || "",
@@ -796,34 +847,22 @@ export default function WebnovelTrailerStoryboardGenerator() {
           length: findIdx(["Length", "길이", "시간"]),
           accTime: findIdx(["Accumulated", "누적"]),
           bgId: findIdx(["Background ID", "배경 ID", "BG ID"]),
-          bgPrompt: findIdx(["Background Prompt", "배경 프롬프트", "BG Prompt"]),
+          bgIdA: findIdx(["Bg ID (A)", "Background ID A", "BG ID A"]),
+          bgIdB: findIdx(["Bg ID (B)", "Background ID B", "BG ID B"]),
+          bgIdC: findIdx(["Bg ID (C)", "Background ID C", "BG ID C"]),
+          bgIdD: findIdx(["Bg ID (D)", "Background ID D", "BG ID D"]),
+          bgPrompt: findIdx(["Background Prompt", "Background", "배경 프롬프트", "BG Prompt"]),
           story: findIdx(["Story", "스토리", "내용"]),
           imgStart: findIdx(["Image Prompt (Start)", "이미지 프롬프트 (Start)", "Image Prompt", "이미지 프롬프트"]),
           imgEnd: findIdx(["Image Prompt (End)", "이미지 프롬프트 (End)"]),
-          attentionDevice: findIdx(["attention_device(A)", "attention_device (A)", "attention_device"]),
-          imgA1: findIdx(["Image Prompt A1"]),
-          imgA2: findIdx(["Image Prompt A2"]),
-          imgA3: findIdx(["Image Prompt A3"]),
-          imgA4: findIdx(["Image Prompt A4"]),
-          imgA5: findIdx(["Image Prompt A5"]),
-          attentionAction: findIdx(["attention_action(B)", "attention_action (B)", "attention_action"]),
-          imgB1: findIdx(["Image Prompt B1"]),
-          imgB2: findIdx(["Image Prompt B2"]),
-          imgB3: findIdx(["Image Prompt B3"]),
-          imgB4: findIdx(["Image Prompt B4"]),
-          imgB5: findIdx(["Image Prompt B5"]),
-          attentionExpression: findIdx(["attention_expression(C)", "attention_expression (C)", "attention_expression"]),
-          imgC1: findIdx(["Image Prompt C1"]),
-          imgC2: findIdx(["Image Prompt C2"]),
-          imgC3: findIdx(["Image Prompt C3"]),
-          imgC4: findIdx(["Image Prompt C4"]),
-          imgC5: findIdx(["Image Prompt C5"]),
-          attentionMood: findIdx(["attention_mood(D)", "attention_mood (D)", "attention_mood"]),
-          imgD1: findIdx(["Image Prompt D1"]),
-          imgD2: findIdx(["Image Prompt D2"]),
-          imgD3: findIdx(["Image Prompt D3"]),
-          imgD4: findIdx(["Image Prompt D4"]),
-          imgD5: findIdx(["Image Prompt D5"]),
+          attentionDevice: findIdx(["attention_device(A)", "attention_device (A)", "attention_device", "Attention Device"]),
+          imgA1: findIdx(["Image Prompt A1", "Image Prompt A"]),
+          attentionAction: findIdx(["attention_action(B)", "attention_action (B)", "attention_action", "Attention Action"]),
+          imgB1: findIdx(["Image Prompt B1", "Image Prompt B"]),
+          attentionExpression: findIdx(["attention_expression(C)", "attention_expression (C)", "attention_expression", "Attention Expression"]),
+          imgC1: findIdx(["Image Prompt C1", "Image Prompt C"]),
+          attentionMood: findIdx(["attention_mood(D)", "attention_mood (D)", "attention_mood", "Attention Mood"]),
+          imgD1: findIdx(["Image Prompt D1", "Image Prompt D"]),
           video: findIdx(["Video Prompt", "비디오 프롬프트"]),
           sora: findIdx(["Sora", "소라", "Sora Video Prompt"]),
           veo: findIdx(["Veo", "Veo Video Prompt"]),
@@ -846,6 +885,10 @@ export default function WebnovelTrailerStoryboardGenerator() {
         const parsedScenes: Scene[] = [];
         let currentScene: Scene | null = null;
         let lastSceneLabel = "";
+        const extractBackgroundId = (text: string): string => {
+          const match = text.match(/Background\s*ID\s*:\s*([^\r\n]+)/i);
+          return match?.[1]?.trim() || "";
+        };
 
         for (let i = 1; i < rows.length; i++) {
           const cols = rows[i];
@@ -857,39 +900,31 @@ export default function WebnovelTrailerStoryboardGenerator() {
           };
 
           const sceneLabel = getVal(idx.scene);
+          const imagePromptA = getVal(idx.imgA1);
+          const imagePromptB = getVal(idx.imgB1);
+          const imagePromptC = getVal(idx.imgC1);
+          const imagePromptD = getVal(idx.imgD1);
 
           const clip: Continuity = {
             length: getVal(idx.length),
             accumulatedTime: getVal(idx.accTime),
             backgroundId: getVal(idx.bgId),
+            backgroundIdA: getVal(idx.bgIdA) || extractBackgroundId(imagePromptA) || undefined,
+            backgroundIdB: getVal(idx.bgIdB) || extractBackgroundId(imagePromptB) || undefined,
+            backgroundIdC: getVal(idx.bgIdC) || extractBackgroundId(imagePromptC) || undefined,
+            backgroundIdD: getVal(idx.bgIdD) || extractBackgroundId(imagePromptD) || undefined,
             backgroundPrompt: getVal(idx.bgPrompt),
             story: getVal(idx.story),
-            imagePrompt: hasAbcdFormat ? getVal(idx.imgA1) : getVal(idx.imgStart),
+            imagePrompt: hasAbcdFormat ? imagePromptA : getVal(idx.imgStart),
             imagePromptEnd: getVal(idx.imgEnd) || undefined,
             attentionDevice: getVal(idx.attentionDevice) || undefined,
-            imagePromptA1: getVal(idx.imgA1) || undefined,
-            imagePromptA2: getVal(idx.imgA2) || undefined,
-            imagePromptA3: getVal(idx.imgA3) || undefined,
-            imagePromptA4: getVal(idx.imgA4) || undefined,
-            imagePromptA5: getVal(idx.imgA5) || undefined,
+            imagePromptA: imagePromptA || undefined,
             attentionAction: getVal(idx.attentionAction) || undefined,
-            imagePromptB1: getVal(idx.imgB1) || undefined,
-            imagePromptB2: getVal(idx.imgB2) || undefined,
-            imagePromptB3: getVal(idx.imgB3) || undefined,
-            imagePromptB4: getVal(idx.imgB4) || undefined,
-            imagePromptB5: getVal(idx.imgB5) || undefined,
+            imagePromptB: imagePromptB || undefined,
             attentionExpression: getVal(idx.attentionExpression) || undefined,
-            imagePromptC1: getVal(idx.imgC1) || undefined,
-            imagePromptC2: getVal(idx.imgC2) || undefined,
-            imagePromptC3: getVal(idx.imgC3) || undefined,
-            imagePromptC4: getVal(idx.imgC4) || undefined,
-            imagePromptC5: getVal(idx.imgC5) || undefined,
+            imagePromptC: imagePromptC || undefined,
             attentionMood: getVal(idx.attentionMood) || undefined,
-            imagePromptD1: getVal(idx.imgD1) || undefined,
-            imagePromptD2: getVal(idx.imgD2) || undefined,
-            imagePromptD3: getVal(idx.imgD3) || undefined,
-            imagePromptD4: getVal(idx.imgD4) || undefined,
-            imagePromptD5: getVal(idx.imgD5) || undefined,
+            imagePromptD: imagePromptD || undefined,
             videoPrompt: getVal(idx.video),
             soraVideoPrompt: getVal(idx.sora),
             veoVideoPrompt: getVal(idx.veo),
@@ -1035,7 +1070,9 @@ export default function WebnovelTrailerStoryboardGenerator() {
       {/* TrailerSurvey view */}
       {currentView === 'survey' && (
         <TrailerSurvey
-          initialSourceText={splitParts[selectedSourcePartIndex]}
+          initialSourceText={splitParts[0]}
+          initialFileName={chapterFileName}
+          adaptedScenes={trailerAdaptation?.adaptedScenes}
           onStart={(text, option) => {
             setTrailerSourceText(text);
             setSelectedTrailerScript(option);
@@ -1056,57 +1093,34 @@ export default function WebnovelTrailerStoryboardGenerator() {
           트레일러 서베이로 돌아가기
         </button>
 
-      {/* Part Selection */}
-      {splitParts.length > 0 ? (
-        <div className="space-y-3">
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-            {phrase(dictionary, "storyboard_select_part", language)}
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {splitParts.map((_, index) => (
-              <button
-                key={index}
-                onClick={() => setSelectedSourcePartIndex(index)}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                  selectedSourcePartIndex === index
-                    ? "bg-[#DB2777] text-white"
-                    : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
-                }`}
-              >
-                {phrase(dictionary, "storysplitter_part", language)} {index + 1}
-              </button>
-            ))}
-          </div>
-
-          <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg">
-            <div className="flex justify-between items-center mb-2">
-              <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                {trailerSourceText
-                  ? "트레일러 텍스트 미리보기"
-                  : `${phrase(dictionary, "storysplitter_part", language)} ${selectedSourcePartIndex + 1} ${phrase(dictionary, "storyboard_part_preview", language)}`}
+      {/* Source Text Preview — trailer always has 1 part */}
+      <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg">
+        <div className="flex justify-between items-center mb-2">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+              {trailerSourceText
+                ? "트레일러 텍스트 미리보기"
+                : phrase(dictionary, "storyboard_part_preview", language)}
+            </span>
+            {isStageSkipped(2) && (
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-blue-400 bg-blue-500/10 border border-blue-500/20 rounded-full px-2 py-0.5">
+                <Link2 size={10} />
+                IdConverter
               </span>
-              <span className="text-xs text-gray-500 dark:text-gray-400">
-                {((trailerSourceText || splitParts[selectedSourcePartIndex])?.length ?? 0).toLocaleString()}{" "}
-                {phrase(dictionary, "chars", language)}
-              </span>
-            </div>
-            <div className="max-h-24 overflow-y-auto scrollbar-hide">
-              <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
-                {(trailerSourceText || splitParts[selectedSourcePartIndex])?.slice(0, 300)}
-                {(trailerSourceText || splitParts[selectedSourcePartIndex])?.length > 300 && "..."}
-              </pre>
-            </div>
+            )}
           </div>
+          <span className="text-xs text-gray-500 dark:text-gray-400">
+            {((trailerSourceText || splitParts[0])?.length ?? 0).toLocaleString()}{" "}
+            {phrase(dictionary, "chars", language)}
+          </span>
         </div>
-      ) : (
-        <div className="p-4 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
-          <p className="text-sm text-yellow-700 dark:text-yellow-400">
-            {isStageSkipped(2)
-              ? phrase(dictionary, "storyboard_no_upload", language)
-              : phrase(dictionary, "storyboard_no_parts", language)}
-          </p>
+        <div className="max-h-24 overflow-y-auto scrollbar-hide">
+          <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
+            {(trailerSourceText || splitParts[0])?.slice(0, 300)}
+            {(trailerSourceText || splitParts[0])?.length > 300 && "..."}
+          </pre>
         </div>
-      )}
+      </div>
 
       {/* Collapsible Conditions Section — now first */}
       <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
@@ -1421,15 +1435,92 @@ export default function WebnovelTrailerStoryboardGenerator() {
         </div>
       </div>
 
+      {/* Story Adaptation status */}
+      {trailerAdaptation?.adaptedScenes ? (
+        <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 dark:border-green-800 dark:bg-green-950/40">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <CheckCircle className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
+            <span className="font-medium text-green-800 dark:text-green-300">Story Adaptation active</span>
+            {trailerAdaptation.genre && (
+              <>
+                <span className="text-green-400 dark:text-green-600">·</span>
+                <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{trailerAdaptation.genre}</span>
+              </>
+            )}
+            <span className="text-green-400 dark:text-green-600">·</span>
+            <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{trailerAdaptation.adaptedScenes.length} scenes</span>
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {trailerAdaptation.adaptedScenes.slice(0, 4).map((scene, i) => (
+              <span key={i} className="rounded border border-green-200 bg-white px-2 py-0.5 text-xs text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{scene.sceneTitle}</span>
+            ))}
+            {trailerAdaptation.adaptedScenes.length > 4 && (
+              <span className="text-xs text-green-600 dark:text-green-400">+{trailerAdaptation.adaptedScenes.length - 4} more</span>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 dark:border-red-800 dark:bg-red-950/40">
+          <p className="mb-2.5 text-sm font-medium text-red-800 dark:text-red-300">
+            Story Adaptation is required before generating the storyboard.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setCurrentStage(35)}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#DB2777] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#BE185D]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Go to Story Adaptation
+            </button>
+            <button
+              onClick={() => adaptationFileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-50 dark:border-red-700 dark:bg-red-950 dark:text-red-300 dark:hover:bg-red-900/60"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Import JSON
+            </button>
+          </div>
+          <input
+            ref={adaptationFileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={handleImportAdaptation}
+          />
+        </div>
+      )}
+
       {/* Action Buttons */}
       <div className="flex flex-wrap items-center gap-3">
         <button
           onClick={handleGenerate}
-          disabled={isGenerating || splitParts.length === 0}
+          disabled={isGenerating || !trailerAdaptation?.adaptedScenes?.length}
           className="flex items-center gap-2 px-6 py-3 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Sparkles className="w-5 h-5" />
           {isGenerating ? phrase(dictionary, "storyboard_generating", language) : phrase(dictionary, "storyboard_generate", language)}
+        </button>
+        <button
+          onClick={async () => {
+            try {
+              await cancelStoryboardGeneration();
+              toast({
+                variant: "success",
+                title: "Storyboard generation cancelled",
+              });
+            } catch (err: unknown) {
+              toast({
+                variant: "destructive",
+                title: "Failed to cancel storyboard generation",
+                description: err instanceof Error ? err.message : "An unknown error occurred.",
+              });
+            }
+          }}
+          disabled={!isGenerating}
+          className="flex items-center gap-2 px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Ban className="w-5 h-5" />
+          Cancel Generation
         </button>
 
         <input
@@ -1484,39 +1575,16 @@ export default function WebnovelTrailerStoryboardGenerator() {
       {/* Loader */}
       {isGenerating && <Loader dictionary={dictionary} language={language} />}
 
-      {/* Generated Parts */}
-      {generatedPartIndices.length > 0 && (
-        <div className="space-y-2">
-          <p className="text-sm font-medium text-gray-700 dark:text-gray-300">Generated Parts</p>
-          <div className="p-1 bg-[#211F21] border border-[#272727] rounded-lg flex gap-1 flex-wrap">
-            {generatedPartIndices.map((partIdx) => (
-              <button
-                key={partIdx}
-                onClick={() => {
-                  console.log("[Storyboard UI] tab click -> part", partIdx);
-                  setActiveStoryboardPartIndex(partIdx);
-                }}
-                className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                  activePartIndex === partIdx
-                    ? "bg-[#DB2777] text-white hover:bg-[#BE185D]"
-                    : "text-gray-400 hover:text-[#E8E8E8]"
-                }`}
-              >
-                Part {partIdx + 1}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* Results */}
       {scenes.length > 0 && !isGenerating && (
         <div className="space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-3">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
-              {phrase(dictionary, "storyboard_generated", language)} ({scenes.length} {phrase(dictionary, "storyboard_scenes", language)},{" "}
-              {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
-            </h3>
+            <div>
+              <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
+                {phrase(dictionary, "storyboard_generated", language)} ({scenes.length} {phrase(dictionary, "storyboard_scenes", language)},{" "}
+                {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
+              </h3>
+            </div>
             <div className="flex gap-2">
               <button
                 onClick={handleDownloadCSV}
@@ -1541,25 +1609,10 @@ export default function WebnovelTrailerStoryboardGenerator() {
               </button>
               <button
                 onClick={() => clearStoryboardGeneration(activePartIndex)}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors"
+                className="flex items-center gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors"
               >
                 <Trash2 className="w-4 h-4" />
                 Clear This Part
-              </button>
-              <button
-                onClick={async () => {
-                  await splitStartEndFrames();
-                  toast({
-                    variant: "success",
-                    title: phrase(dictionary, "storyboard_split_complete", language),
-                    description: phrase(dictionary, "storyboard_split_description", language),
-                  });
-                }}
-                disabled={isGenerating}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <SplitSquareHorizontal className="w-4 h-4" />
-                {phrase(dictionary, "storyboard_split_frames", language)}
               </button>
               {scenes.length > 0 && (
                 <button
@@ -1611,6 +1664,92 @@ export default function WebnovelTrailerStoryboardGenerator() {
         </div>
       )}
         </>
+      )}
+
+      {/* Dataset Review Panel */}
+      {activePendingDataset && (
+        <div className="mt-6 border border-indigo-300 dark:border-indigo-700 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-semibold text-indigo-900 dark:text-indigo-200">
+                {pendingDatasets.length > 1 ? `Datasets Ready for Review (${pendingDatasets.length})` : "Dataset Ready for Review"}
+              </h3>
+              <p className="text-sm text-indigo-700 dark:text-indigo-400 mt-0.5">
+                {activePendingDataset.d1.shots.length} shots &middot;{" "}
+                {activePendingDataset.d1.adaptation_log.length} adaptation entries &middot;{" "}
+                {activePendingDataset.d1.characters.length} characters &middot;{" "}
+                Part {activePendingDataset.partIndex + 1}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={async () => {
+                  const reviewPartIndex = activePendingDataset.partIndex;
+                  setDatasetApproving(true);
+                  try {
+                    await approveDataset(reviewPartIndex);
+                    toast({ title: "Dataset saved to S3", description: `D1 + D2 for Part ${reviewPartIndex + 1}` });
+                  } catch {
+                    toast({ title: "Save failed", description: "Could not upload dataset to S3", variant: "destructive" });
+                  } finally {
+                    setDatasetApproving(false);
+                  }
+                }}
+                disabled={datasetApproving}
+                className="px-4 py-2 text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors disabled:opacity-50"
+              >
+                {datasetApproving ? "Saving…" : "Save Dataset"}
+              </button>
+              <button
+                onClick={() => rejectDataset(activePendingDataset.partIndex)}
+                disabled={datasetApproving}
+                className="px-4 py-2 text-sm font-medium bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg transition-colors disabled:opacity-50"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+
+          {pendingDatasets.length > 1 && (
+            <div className="flex flex-wrap gap-2">
+              {pendingDatasets.map(dataset => (
+                <button
+                  key={dataset.partIndex}
+                  onClick={() => setSelectedPendingDatasetPartIndex(dataset.partIndex)}
+                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${dataset.partIndex === activePendingDataset.partIndex ? "bg-indigo-600 text-white" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
+                >
+                  Part {dataset.partIndex + 1}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            onClick={() => setDatasetPreviewOpen(v => !v)}
+            className="flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+          >
+            {datasetPreviewOpen ? "▲" : "▼"} {datasetPreviewOpen ? "Hide" : "Preview"} JSON
+          </button>
+
+          {datasetPreviewOpen && (
+            <div className="space-y-2">
+              <div className="flex gap-1">
+                {(["d1", "d2"] as const).map(tab => (
+                  <button
+                    key={tab}
+                    onClick={() => setDatasetPreviewTab(tab)}
+                    className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${datasetPreviewTab === tab ? "bg-indigo-600 text-white" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
+                  >
+                    {tab.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <pre className="text-xs bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg p-4 overflow-auto max-h-72 text-gray-700 dark:text-gray-300">
+                {JSON.stringify(activePendingDataset[datasetPreviewTab], null, 2)}
+              </pre>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

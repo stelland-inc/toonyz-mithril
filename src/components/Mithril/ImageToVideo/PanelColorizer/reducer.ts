@@ -11,7 +11,7 @@ export const initialState: PanelColorizerState = {
   referenceImages: [],
   globalPrompt: '',
   config: {
-    targetAspectRatio: AspectRatio.Portrait, // Default to 9:16
+    targetAspectRatio: AspectRatio.Original,
   },
   isProcessing: false,
   progress: { current: 0, total: 0 },

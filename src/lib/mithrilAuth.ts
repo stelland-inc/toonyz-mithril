@@ -113,8 +113,15 @@ export async function login(
     return { error: 'Invalid email or password' };
   }
 
-  // Check if user is active
+  // Check if user is active / approved
   if (!user.isActive) {
+    const status = user.approvalStatus ?? 'approved';
+    if (status === 'pending') {
+      return { error: 'Your account is pending approval. Please wait for an admin to approve your registration.' };
+    }
+    if (status === 'rejected') {
+      return { error: 'Your account registration was rejected. Please contact an admin.' };
+    }
     return { error: 'Account is disabled' };
   }
 
@@ -164,15 +171,15 @@ export async function isAdmin(): Promise<boolean> {
 }
 
 /**
- * Register a new user with role 'user' and auto-login
+ * Register a new user — account starts as pending, requires admin approval before login
  */
 export async function register(
   email: string,
   password: string,
   displayName: string
-): Promise<{ user: MithrilUserPublic } | { error: string }> {
+): Promise<{ pending: true } | { error: string }> {
   try {
-    const userId = await createUser({
+    await createUser({
       email,
       password,
       displayName,
@@ -180,16 +187,7 @@ export async function register(
       createdBy: 'self',
     });
 
-    const user = await getUserByEmail(email.toLowerCase().trim());
-    if (!user) {
-      return { error: 'Registration failed' };
-    }
-
-    const sessionId = generateSessionId();
-    await createSession(sessionId, { ...user, id: userId }, SESSION_DURATION_DAYS);
-    await setSessionCookie(sessionId);
-
-    return { user: toPublicUser({ ...user, id: userId }) };
+    return { pending: true };
   } catch (error) {
     if (error instanceof Error && error.message === 'Email already exists') {
       return { error: 'An account with this email already exists' };

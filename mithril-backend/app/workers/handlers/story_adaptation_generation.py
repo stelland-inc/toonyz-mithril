@@ -1,0 +1,301 @@
+"""Story Adaptation generation task handler."""
+
+import json
+import logging
+from datetime import datetime, timezone
+
+from google import genai
+from google.genai import types
+
+from app.config import get_settings
+from app.core.errors import VideoJobError, classify_exception
+from app.core.state_machine import JobStateMachine
+from app.models.job import JobDocument, JobStatus
+from app.services.firestore import get_job_queue_service
+
+logger = logging.getLogger(__name__)
+settings = get_settings()
+
+MODEL_NAME = "gemini-2.5-pro"
+
+STORY_ADAPTATION_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "adapted_scenes": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "scene_title": {"type": "STRING"},
+                    "narrative_beat": {"type": "STRING"},
+                    "hook_type": {
+                        "type": "STRING",
+                        "enum": ["opening_hook", "escalation", "cliffhanger", "reveal", "climax", "resolution"],
+                    },
+                    "estimated_clip_count": {"type": "INTEGER"},
+                    "key_dialogue": {"type": "STRING"},
+                    "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "direction_archetype": {
+                        "type": "STRING",
+                        "enum": ["pursuit", "duel", "impact", "journey", "atmosphere", "reveal", "confrontation", "interrogation", "negotiation"],
+                    },
+                    "direction_style_mood": {"type": "STRING"},
+                    "cinematic_approach": {"type": "STRING"},
+                },
+                "required": ["scene_title", "narrative_beat", "hook_type", "estimated_clip_count", "characters_featured"],
+            },
+        },
+        "genre": {"type": "STRING"},
+        "adaptation_notes": {"type": "STRING"},
+        "estimated_total_duration": {"type": "STRING"},
+        "character_summary": {"type": "ARRAY", "items": {"type": "STRING"}},
+    },
+    "required": ["adapted_scenes", "genre", "adaptation_notes", "estimated_total_duration", "character_summary"],
+}
+
+
+def _build_animation_prompt(
+    source_text: str,
+    genre_hint: str,
+    target_duration: str,
+    custom_instruction: str,
+) -> str:
+    genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
+    custom_line = f"\n추가 지시사항: {custom_instruction}" if custom_instruction else ""
+    return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
+
+소설/스토리를 숏폼 애니메이션에 최적화된 구조로 재구성하세요.
+{genre_line}
+목표 영상 길이: {target_duration}
+{custom_line}
+
+각색 원칙:
+- 오프닝 훅: 첫 장면은 원작의 강렬한 도입부 갈등을 활용해 즉각적인 훅을 만드세요 (시간 순서를 지킵니다)
+- 스토리 흐름 유지: 사건의 시간적 순서를 존중하되, 숏폼에 맞게 불필요한 장면을 압축하세요
+- 감정 페이싱: 씬 내부에서 감정의 고조와 해소를 조율하여 각 씬이 독립적으로 몰입감을 가지도록 하세요
+- 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
+- 씬당 예상 클립 수 명시 (총 목표 길이 기준)
+- hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
+
+액션 밀도 원칙 (각 클립에 적용):
+- Visual Hook: 클립의 첫 1초에 가장 큰 시각적 변화(폭발, 빠른 줌인, Fast Motion 등)를 배치하세요
+- Time-Slice Structure: 각 클립(약 5초)을 [0-1.5s / 1.5-3.5s / 3.5-5s] 3구간으로 나눠, 구간마다 카메라 앵글 또는 동작 강도가 달라지도록 구성하세요
+- Double Contrast: 모든 씬 전환 시 샷 사이즈(Close-up → Wide 등)와 카메라 모드(Static → Handheld 등)를 동시에 바꾸세요
+- Physics-Based Action: "싸운다"가 아니라 "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다"처럼 물리적 충돌 결과를 묘사하세요
+
+연출 계획 (direction plan) — 각 씬에 대해:
+- directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
+- directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Handheld urgency' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, handheld urgency, anamorphic lens flares")
+- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 반드시 3단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)와 샷 사이즈·카메라 모드 전환을 명시하세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
+
+소설 텍스트:
+{source_text}
+
+위 원칙에 따라 JSON으로 출력하세요."""
+
+
+def _build_trailer_prompt(
+    source_text: str,
+    genre_hint: str,
+    target_duration: str,
+    custom_instruction: str,
+) -> str:
+    genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
+    custom_line = f"\n추가 지시사항: {custom_instruction}" if custom_instruction else ""
+    return f"""당신은 숏폼 트레일러 각색 전문가입니다.
+
+소설/스토리에서 가장 자극적이고 매력적인 장면들을 선별해 트레일러 구조로 재구성하세요.
+{genre_line}
+목표 영상 길이: {target_duration}
+{custom_line}
+
+각색 원칙:
+- 오프닝 훅: 원작 전체에서 가장 폭발적인 장면으로 시작하세요 (시간 순서 무시, 임팩트 최우선)
+- 감정적 임팩트 순서: 시간 순서가 아닌 감정의 파고(波高) 순서로 씬을 배열하세요
+- 캐릭터 부각: 주인공과 핵심 캐릭터의 매력·갈등·감정을 최대한 부각시키세요
+- 하이라이트 선별: 스토리 전체에서 가장 긴장감 높은 순간들만 발췌하세요
+- 여운 남기기: 결말을 직접 보여주지 말고 호기심과 궁금증을 남기며 마무리하세요
+- 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
+- 씬당 예상 클립 수 명시 (총 목표 길이 기준)
+- hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
+
+연출 계획 (direction plan) — 각 씬에 대해:
+- directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
+- directionStyleMood: 시각적 톤과 분위기를 영어로 (예: "dark suspense, kinetic close-up energy")
+- cinematicApproach: 씬 연출 방식 1-2문장 영어 (예: "Open with an insert cut, escalate through tight cross-cuts, resolve with a wide pull-back")
+
+소설 텍스트:
+{source_text}
+
+위 원칙에 따라 JSON으로 출력하세요."""
+
+
+def _build_prompt(
+    source_text: str,
+    genre_hint: str,
+    target_duration: str,
+    custom_instruction: str,
+    adaptation_mode: str = "animation",
+) -> str:
+    if adaptation_mode == "trailer":
+        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction)
+    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction)
+
+
+def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
+    if custom_api_key:
+        return custom_api_key
+    if not settings.gemini_api_key:
+        raise VideoJobError.invalid_request("No Gemini API key configured")
+    return settings.gemini_api_key
+
+
+def _to_camel_case_result(raw: dict) -> dict:
+    """Convert snake_case Gemini response to camelCase for Firestore/frontend."""
+    scenes = []
+    for s in raw.get("adapted_scenes", []):
+        scenes.append({
+            "sceneTitle": s.get("scene_title", ""),
+            "narrativeBeat": s.get("narrative_beat", ""),
+            "hookType": s.get("hook_type", ""),
+            "estimatedClipCount": s.get("estimated_clip_count", 0),
+            "keyDialogue": s.get("key_dialogue"),
+            "charactersFeatured": s.get("characters_featured", []),
+            "directionArchetype": s.get("direction_archetype"),
+            "directionStyleMood": s.get("direction_style_mood"),
+            "cinematicApproach": s.get("cinematic_approach"),
+        })
+    return {
+        "adaptedScenes": scenes,
+        "genre": raw.get("genre", ""),
+        "adaptationNotes": raw.get("adaptation_notes", ""),
+        "estimatedTotalDuration": raw.get("estimated_total_duration", ""),
+        "characterSummary": raw.get("character_summary", []),
+    }
+
+
+async def process_story_adaptation(
+    job_id: str,
+    custom_api_key: str | None = None,
+    worker_id: str = "worker-1",
+) -> dict:
+    """
+    Adapt a story for short-form animation.
+
+    Pipeline:
+    1. PENDING -> GENERATING: Call Gemini to restructure story
+    2. GENERATING -> COMPLETED: Save result to Firestore
+
+    Args:
+        job_id: The job ID to process
+        custom_api_key: Optional custom API key
+        worker_id: ID of the worker processing this job
+
+    Returns:
+        dict with status and result information
+    """
+    job_queue_service = get_job_queue_service()
+
+    logger.info(f"[{worker_id}] ========== Starting story adaptation job {job_id} ==========")
+
+    job = await job_queue_service.get_job(job_id)
+    if not job:
+        logger.error(f"[STORY-ADAPTATION] Job {job_id} not found in Firestore")
+        return {"job_id": job_id, "status": "error", "error": "Job not found"}
+
+    # Load source text from S3
+    source_text = ""
+    if job.story_adaptation_text_s3_key:
+        try:
+            from app.services.s3 import download_text_object
+            source_text = await download_text_object(job.story_adaptation_text_s3_key)
+        except Exception as exc:
+            logger.warning(f"[STORY-ADAPTATION] Failed to download source text from S3: {exc}")
+    if not source_text:
+        source_text = job.story_adaptation_text or ""
+
+    if not source_text:
+        await job_queue_service.fail_job(job_id, "invalid_request", "No source text provided", retryable=False)
+        return {"job_id": job_id, "status": "failed", "error": "No source text provided"}
+
+    state_machine = JobStateMachine(job_id, job.status)
+    state_machine.transition_to(JobStatus.GENERATING)
+    await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
+
+    api_key = _get_api_key(job, custom_api_key)
+    prompt = _build_prompt(
+        source_text=source_text,
+        genre_hint=job.genre_hint or "",
+        target_duration=job.target_duration or "5분",
+        custom_instruction=job.custom_instruction or "",
+        adaptation_mode=job.story_adaptation_mode or "animation",
+    )
+
+    max_retries = 3
+    for attempt in range(max_retries):
+        try:
+            # Check for cancellation
+            refreshed = await job_queue_service.get_job(job_id)
+            if refreshed and refreshed.cancellation_requested:
+                await job_queue_service.cancel_job(job_id)
+                return {"job_id": job_id, "status": "cancelled"}
+
+            client = genai.Client(api_key=api_key)
+            response = await client.aio.models.generate_content(
+                model=MODEL_NAME,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=STORY_ADAPTATION_SCHEMA,
+                    temperature=1.0,
+                ),
+            )
+
+            raw_text = response.text or ""
+            raw_data = json.loads(raw_text)
+            result = _to_camel_case_result(raw_data)
+
+            # Save result to job document
+            await job_queue_service.update_story_adaptation_result(job_id, result)
+
+            # Save to storyAdaptation Firestore collection
+            from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+            from app.services.firestore import get_db
+            db = get_db()
+            adaptation_ref = (
+                db.collection("projects")
+                .document(job.project_id)
+                .collection("storyAdaptation")
+                .document("data")
+            )
+            await adaptation_ref.set({
+                "projectId": job.project_id,
+                "partIndex": job.part_index,
+                "adaptedScenes": result["adaptedScenes"],
+                "genre": result["genre"],
+                "adaptationNotes": result["adaptationNotes"],
+                "estimatedTotalDuration": result["estimatedTotalDuration"],
+                "characterSummary": result["characterSummary"],
+                "jobId": job_id,
+                "updatedAt": SERVER_TIMESTAMP,
+                "createdAt": SERVER_TIMESTAMP,
+            }, merge=True)
+
+            state_machine.transition_to(JobStatus.COMPLETED)
+            await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+            logger.info(f"[STORY-ADAPTATION] Job {job_id} completed with {len(result['adaptedScenes'])} scenes")
+            return {"job_id": job_id, "status": "completed", "result": result}
+
+        except Exception as exc:
+            error_code, retryable = classify_exception(exc)
+            logger.warning(f"[STORY-ADAPTATION] Attempt {attempt + 1}/{max_retries} failed: {exc}")
+
+            if attempt < max_retries - 1 and retryable:
+                import asyncio
+                await asyncio.sleep(2 ** attempt)
+                continue
+
+            await job_queue_service.fail_job(job_id, error_code, str(exc), retryable=retryable)
+            return {"job_id": job_id, "status": "failed", "error": str(exc)}
+
+    return {"job_id": job_id, "status": "failed", "error": "Max retries exceeded"}

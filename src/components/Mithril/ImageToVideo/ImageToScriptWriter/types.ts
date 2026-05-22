@@ -10,6 +10,7 @@ export interface Continuity {
   videoApi?: string;
   pixAiPrompt?: string;
   soraVideoPrompt: string;
+  veoVideoPrompt?: string;
   dialogue: string;
   dialogueEn: string;
   sfx: string;

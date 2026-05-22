@@ -24,9 +24,10 @@ import {
   getImageGenFrames,
 } from "../services/firestore";
 import { useVideoOrchestrator, type ClipUpdate } from "../VideoGenerator/useVideoOrchestrator";
-import type { CsvFrame, WebnovelTrailerColumnMapping } from "./types";
+import type { WebnovelTrailerFrame, WebnovelTrailerColumnMapping } from "./types";
 import { DEFAULT_WEBNOVEL_MAPPING } from "./types";
 import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
+import { detectSeedanceAlert, requiresBgmStripping, stripBgmFromPrompt } from "./utils/apiSelector";
 
 // ============================================================
 // Loader
@@ -42,21 +43,116 @@ function Loader({ message }: { message: string }) {
 }
 
 // ============================================================
+// Shot group color utility
+// ============================================================
+
+const getShotColor = (index: number) => {
+  const colors = [
+    "border-l-cyan-500/50 bg-cyan-500/5",
+    "border-l-purple-500/50 bg-purple-500/5",
+    "border-l-amber-500/50 bg-amber-500/5",
+    "border-l-emerald-500/50 bg-emerald-500/5",
+    "border-l-indigo-500/50 bg-indigo-500/5",
+  ];
+  return colors[index % colors.length];
+};
+
+// ============================================================
 // TrailerClipCard
 // ============================================================
 
 interface TrailerClipCardProps {
-  frame: CsvFrame;
+  frame: WebnovelTrailerFrame;
   globalProvider: string;
-  onGenerate: (id: string) => void;
-  onRegenerate: (id: string) => void;
-  onCancel: (id: string) => void;
+  onGenerate: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
+  onRegenerate: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
+  onCancel: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
+  onGenerateAllVariants: (id: string) => void;
   onDelete: (id: string) => void;
-  onUpdatePrompt: (id: string, prompt: string) => void;
+  onUpdatePrompt: (id: string, field: PromptField, value: string) => void;
   onUpdateStartImage: (id: string, data: string | null) => void;
+  onUpdateVariantImage: (id: string, variant: 'A' | 'B' | 'C' | 'D', data: string | null) => void;
   onUpdateDuration: (id: string, duration: string) => void;
   onUpdateVideoApi: (id: string, videoApi: string) => void;
   onRefinePrompt: (id: string) => Promise<void>;
+  onSelectVariant: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
+}
+
+const VARIANT_DEFS = [
+  { key: 'A' as const, label: 'Device',     imageKey: 'imageUrlA' as const, attentionKey: 'attentionDevice' as const },
+  { key: 'B' as const, label: 'Action',     imageKey: 'imageUrlB' as const, attentionKey: 'attentionAction' as const },
+  { key: 'C' as const, label: 'Expression', imageKey: 'imageUrlC' as const, attentionKey: 'attentionExpression' as const },
+  { key: 'D' as const, label: 'Mood',       imageKey: 'imageUrlD' as const, attentionKey: 'attentionMood' as const },
+];
+
+type VariantKey = 'A' | 'B' | 'C' | 'D';
+type ProviderPromptField = 'soraPrompt' | 'veoPromptOverride' | 'pixaiPrompt' | 'veoPrompt';
+type VariantPromptField = 'videoPromptA' | 'videoPromptB' | 'videoPromptC' | 'videoPromptD';
+type PromptField = ProviderPromptField | VariantPromptField;
+
+function getEffectivePromptField(provider: string): ProviderPromptField {
+  if (provider === 'sora') return 'soraPrompt';
+  if (provider === 'veo3' || provider === 'veo') return 'veoPromptOverride';
+  if (provider === 'pixai') return 'pixaiPrompt';
+  return 'veoPrompt';
+}
+
+function getVariantPromptField(variant: VariantKey): VariantPromptField {
+  return `videoPrompt${variant}` as VariantPromptField;
+}
+
+function getEffectivePromptValue(frame: WebnovelTrailerFrame, provider: string, variant: VariantKey): string {
+  const variantPrompt = frame[getVariantPromptField(variant)]?.trim();
+  if (variantPrompt) return variantPrompt;
+  const field = getEffectivePromptField(provider);
+  if (field !== 'veoPrompt' && frame[field]?.trim()) return frame[field]!;
+  return frame.veoPrompt;
+}
+
+function getSelectedImageUrl(frame: WebnovelTrailerFrame): string | null {
+  const v = frame.selectedVariant ?? 'A';
+  return { A: frame.imageUrlA, B: frame.imageUrlB, C: frame.imageUrlC, D: frame.imageUrlD }[v]
+    ?? frame.imageUrl ?? null;
+}
+
+function usesPerVariantVideoState(frame: WebnovelTrailerFrame): boolean {
+  return Boolean(
+    frame.imageUrlA || frame.imageUrlB || frame.imageUrlC || frame.imageUrlD ||
+    frame.videoPromptA || frame.videoPromptB || frame.videoPromptC || frame.videoPromptD ||
+    frame.videoUrlA || frame.videoUrlB || frame.videoUrlC || frame.videoUrlD ||
+    frame.statusA || frame.statusB || frame.statusC || frame.statusD ||
+    frame.jobIdA || frame.jobIdB || frame.jobIdC || frame.jobIdD
+  );
+}
+
+function getVariantVideoUrl(frame: WebnovelTrailerFrame, v: VariantKey): string | null | undefined {
+  const variantVideoUrl = { A: frame.videoUrlA, B: frame.videoUrlB, C: frame.videoUrlC, D: frame.videoUrlD }[v];
+  if (usesPerVariantVideoState(frame)) return variantVideoUrl;
+  return variantVideoUrl ?? frame.videoUrl;
+}
+function getVariantStatus(frame: WebnovelTrailerFrame, v: VariantKey): string | undefined {
+  const variantStatus = { A: frame.statusA, B: frame.statusB, C: frame.statusC, D: frame.statusD }[v];
+  if (usesPerVariantVideoState(frame)) return variantStatus;
+  return variantStatus ?? frame.status;
+}
+
+function normalizeSequenceNumber(value: string | number | null | undefined): string | null {
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+  const digits = raw.match(/\d+/)?.[0];
+  if (!digits) return raw.toLowerCase();
+  return String(parseInt(digits, 10));
+}
+
+function parseBulkVariantFilename(fileName: string): { sequenceNumber: string; variant: VariantKey } | null {
+  const baseName = fileName.replace(/\.[^.]+$/, '').trim();
+  const match = baseName.match(/^(?:frame|clip)?[_\-\s]*0*(\d+)[_\-\s]*([ABCD])$/i);
+  if (!match) return null;
+
+  return {
+    sequenceNumber: String(parseInt(match[1], 10)),
+    variant: match[2].toUpperCase() as VariantKey,
+  };
 }
 
 function TrailerClipCard({
@@ -65,388 +161,37 @@ function TrailerClipCard({
   onGenerate,
   onRegenerate,
   onCancel,
+  onGenerateAllVariants,
   onDelete,
   onUpdatePrompt,
   onUpdateStartImage,
+  onUpdateVariantImage,
   onUpdateDuration,
   onUpdateVideoApi,
   onRefinePrompt,
+  onSelectVariant,
 }: TrailerClipCardProps) {
   const { language, dictionary } = useLanguage();
   const [isRefiningClip, setIsRefiningClip] = useState(false);
+  const [showContext, setShowContext] = useState(false);
+  const [uploadingVariant, setUploadingVariant] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
 
-  const canGenerate = !!(frame.imageData || frame.imageUrl) && !!frame.veoPrompt;
-  const isProcessing =
-    frame.status === 'pending' || frame.status === 'generating' || frame.status === 'retrying';
-  const isDone = frame.status === 'completed' && !!frame.videoUrl;
-  const isError = frame.status === 'failed';
+  const effectiveProvider = frame.videoApi || globalProvider;
+  const selectedVariant = frame.selectedVariant ?? 'A';
+  const promptField = getVariantPromptField(selectedVariant);
+  const promptValue = getEffectivePromptValue(frame, effectiveProvider, selectedVariant);
+  const selectedImageUrl = getSelectedImageUrl(frame);
+  const startImageSrc = frame.imageData || selectedImageUrl;
 
-  const currentDuration = frame.clipLength
-    ? frame.clipLength.replace(/[^0-9.]/g, '')
-    : '5';
+  const selectedVideoUrl = getVariantVideoUrl(frame, selectedVariant);
+  const selectedStatus = getVariantStatus(frame, selectedVariant);
+  const canGenerate = !!((frame[`imageUrl${selectedVariant}` as keyof WebnovelTrailerFrame] as string | null) || frame.imageData) && !!promptValue.trim();
+  const isProcessing = selectedStatus === 'pending' || selectedStatus === 'generating' || selectedStatus === 'retrying';
+  const isDone = selectedStatus === 'completed' && !!selectedVideoUrl;
+  const isError = selectedStatus === 'failed';
+  const currentDuration = frame.clipLength ? frame.clipLength.replace(/[^0-9.]/g, '') : '5';
 
   const handleStartImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      onUpdateStartImage(frame.id, evt.target?.result as string);
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
-  };
-
-  const startImageSrc = frame.imageData || frame.imageUrl;
-
-  return (
-    <div className="bg-gray-900 rounded-lg border border-gray-700 overflow-hidden flex flex-col shadow-md hover:shadow-xl transition-all duration-300">
-      {/* Header */}
-      <div className="bg-gray-950 px-4 py-2 border-b border-gray-800 flex justify-between items-center">
-        <div className="flex items-center gap-4">
-          <span className="font-mono text-sm text-[#DB2777] font-bold">#{frame.frameNumber}</span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* Delete button */}
-          <button
-            onClick={() => onDelete(frame.id)}
-            className="p-1 text-gray-600 hover:text-red-500 transition-colors"
-            title="Delete clip"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-
-          {/* Per-frame Provider Selector */}
-          <div className="flex items-center gap-1">
-            <span className="text-[10px] text-gray-500 uppercase font-bold">API:</span>
-            <select
-              className="bg-gray-800 text-xs text-gray-300 border border-gray-700 rounded px-1 py-0.5 focus:outline-none focus:ring-0"
-              value={frame.videoApi || ''}
-              onChange={(e) => onUpdateVideoApi(frame.id, e.target.value)}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <option value="">Default ({getProviderOptions().find(p => p.id === globalProvider)?.name || globalProvider})</option>
-              {getProviderOptions().map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Duration Selector */}
-          <div className="flex items-center gap-1">
-            <span className="text-[10px] text-gray-500 uppercase font-bold">Dur:</span>
-            <select
-              className="bg-gray-800 text-xs text-gray-300 border border-gray-700 rounded px-1 py-0.5 focus:outline-none focus:ring-0"
-              value={currentDuration}
-              onChange={(e) => onUpdateDuration(frame.id, e.target.value)}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <option value="5">5s</option>
-              <option value="8">8s</option>
-              <option value="10">10s</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <div className="flex flex-col md:flex-row h-full">
-        {/* Inputs Section */}
-        <div className="p-4 flex-1 flex flex-col gap-4 border-b md:border-b-0 md:border-r border-gray-800">
-          {/* Images Area (Start & End) */}
-          <div className="flex gap-2 h-64 shrink-0">
-            {/* Start Frame — from bulk upload, replaceable per-frame */}
-            <div className="flex-1 bg-gray-950 rounded-md overflow-hidden relative group border border-gray-800 flex items-center justify-center">
-              <span className="absolute top-2 left-2 bg-black/70 text-[10px] text-gray-200 px-2 py-0.5 rounded backdrop-blur-sm z-10 font-bold">
-                START
-              </span>
-              {startImageSrc ? (
-                <>
-                  <img
-                    src={startImageSrc}
-                    alt="Start"
-                    className="w-full h-full object-contain"
-                  />
-                  {/* Hover overlay: replace or remove */}
-                  <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 z-10">
-                    <label className="cursor-pointer flex items-center gap-1 bg-gray-800/90 hover:bg-[#DB2777] text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors">
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={handleStartImageUpload}
-                      />
-                      <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-                        <path fillRule="evenodd" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" clipRule="evenodd" />
-                      </svg>
-                      Replace
-                    </label>
-                    <button
-                      onClick={() => onUpdateStartImage(frame.id, null)}
-                      className="flex items-center gap-1 bg-gray-800/90 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors"
-                    >
-                      <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor">
-                        <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
-                      </svg>
-                      Remove
-                    </button>
-                  </div>
-                </>
-              ) : (
-                /* Placeholder — image comes from bulk upload above */
-                <div className="flex flex-col items-center justify-center text-gray-600 px-4 text-center">
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                  </svg>
-                  <span className="text-xs">No image</span>
-                  <span className="text-[10px] text-gray-700 mt-0.5">Upload images above</span>
-                  <label className="mt-2 cursor-pointer text-[10px] text-[#DB2777]/60 hover:text-[#DB2777] underline">
-                    <input type="file" accept="image/*" className="hidden" onChange={handleStartImageUpload} />
-                    or upload individually
-                  </label>
-                </div>
-              )}
-            </div>
-
-          </div>
-
-          {/* Script Context (Dialogue / SFX) */}
-          {(frame.dialogue || frame.sfx) && (
-            <div className="bg-gray-950/50 p-2 rounded border border-gray-800 space-y-2">
-              {frame.dialogue && (
-                <div>
-                  <span className="text-[10px] text-gray-500 uppercase font-bold block">Dialogue</span>
-                  <p className="text-sm text-gray-300 font-serif italic">&ldquo;{frame.dialogue}&rdquo;</p>
-                </div>
-              )}
-              {frame.sfx && (
-                <div>
-                  <span className="text-[10px] text-gray-500 uppercase font-bold block">SFX</span>
-                  <p className="text-xs text-gray-400 font-mono">[{frame.sfx}]</p>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Prompt Input */}
-          <div className="flex-1 flex flex-col min-h-[100px]">
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs text-gray-500 uppercase font-bold">
-                {phrase(dictionary, 'prompt', language) || 'Video Prompt'}
-              </label>
-              {(frame.imageData || frame.imageUrl) && frame.veoPrompt.trim() && (
-                <button
-                  onClick={async () => {
-                    setIsRefiningClip(true);
-                    await onRefinePrompt(frame.id);
-                    setIsRefiningClip(false);
-                  }}
-                  disabled={isRefiningClip}
-                  className="flex items-center gap-1 text-[10px] text-gray-500 hover:text-[#DB2777] transition-colors disabled:opacity-50"
-                  title="Refine prompt to match reference image"
-                >
-                  <Sparkles className="h-3 w-3" />
-                  {isRefiningClip ? 'Refining...' : 'Refine'}
-                </button>
-              )}
-            </div>
-            <textarea
-              className="w-full flex-1 min-h-[80px] bg-gray-950 border border-gray-700 rounded p-2 text-sm text-gray-300 focus:outline-none focus:ring-0 resize-vertical"
-              value={frame.veoPrompt}
-              onChange={(e) => onUpdatePrompt(frame.id, e.target.value)}
-              placeholder="Enter video prompt..."
-            />
-          </div>
-        </div>
-
-        {/* Output Section */}
-        <div className="p-4 flex-1 flex flex-col items-center justify-center bg-black/20 relative min-h-[250px]">
-          {isDone ? (
-            <div className="relative w-full h-full group">
-              <video
-                src={frame.videoUrl!}
-                controls
-                className="w-full h-full object-contain rounded shadow-lg"
-                poster={startImageSrc || undefined}
-              />
-              <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                <a
-                  href={frame.s3FileName ? `/api/video/download?s3FileName=${encodeURIComponent(frame.s3FileName)}&downloadFileName=${encodeURIComponent(`clip_${frame.frameNumber}.mp4`)}` : frame.videoUrl!}
-                  download
-                  className="bg-gray-900/80 p-2 rounded-full text-white hover:bg-[#DB2777] block"
-                  title="Download"
-                >
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                    <path fillRule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clipRule="evenodd" />
-                  </svg>
-                </a>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center h-full w-full">
-              {isProcessing ? (
-                <div className="flex flex-col items-center">
-                  <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-[#DB2777] mb-2"></div>
-                  <span className="text-xs text-[#DB2777] animate-pulse">
-                    {frame.status === 'retrying' ? 'Retrying...' : 'Generating...'}
-                  </span>
-                </div>
-              ) : isError ? (
-                <div className="text-center px-4">
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 text-red-400 mx-auto mb-2" viewBox="0 0 20 20" fill="currentColor">
-                    <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-                  </svg>
-                  <p className="text-red-400 text-xs mt-1">{frame.error || 'Failed'}</p>
-                  <button
-                    onClick={() => onRegenerate(frame.id)}
-                    className="mt-2 text-xs underline text-gray-400 hover:text-white"
-                  >
-                    Retry
-                  </button>
-                </div>
-              ) : (
-                <div className="text-center opacity-30">
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-10 w-10 mx-auto mb-2 text-gray-400" viewBox="0 0 20 20" fill="currentColor">
-                    <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clipRule="evenodd" />
-                  </svg>
-                  <p className="text-xs">Ready to Generate</p>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Action Footer */}
-      <div className="bg-gray-950 p-3 flex justify-between items-center border-t border-gray-800">
-        <div className="flex items-center">
-          {isDone && !isProcessing && (
-            <span className="flex items-center text-green-400 text-xs font-bold mr-3">
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 mr-1" viewBox="0 0 20 20" fill="currentColor">
-                <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-              </svg>
-              {phrase(dictionary, 'sora_status_done', language) || 'Completed'}
-            </span>
-          )}
-          {isProcessing && (
-            <span className="text-xs text-gray-500 font-mono">
-              {phrase(dictionary, 'sora_status_generating', language) || 'Processing...'}
-            </span>
-          )}
-          {frame.status === 'pending' && (
-            <span className="text-xs text-yellow-500 font-mono">
-              {phrase(dictionary, 'sora_status_pending', language) || 'Pending...'}
-            </span>
-          )}
-        </div>
-
-        {isProcessing ? (
-          <button
-            onClick={() => onCancel(frame.id)}
-            className="text-xs font-bold py-1.5 px-4 rounded transition-colors bg-red-700 hover:bg-red-600 text-white"
-          >
-            Cancel
-          </button>
-        ) : (
-          <button
-            onClick={() => (isDone ? onRegenerate(frame.id) : onGenerate(frame.id))}
-            disabled={!canGenerate}
-            className={`text-xs font-bold py-1.5 px-4 rounded transition-colors ${
-              canGenerate
-                ? 'bg-[#DB2777] hover:bg-[#BE185D] text-white'
-                : 'bg-gray-800 text-gray-500 cursor-not-allowed'
-            }`}
-          >
-            {isDone
-              ? (phrase(dictionary, 'sora_clip_regenerate', language) || 'Regenerate')
-              : (phrase(dictionary, 'sora_clip_generate', language) || 'Generate')}
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ============================================================
-// A/B pair grouping
-// ============================================================
-
-type FrameGroup =
-  | { type: 'single'; frame: CsvFrame }
-  | { type: 'pair'; frameA: CsvFrame; frameB: CsvFrame };
-
-function groupFrames(frames: CsvFrame[]): FrameGroup[] {
-  const groups: FrameGroup[] = [];
-  let i = 0;
-  while (i < frames.length) {
-    const curr = frames[i];
-    const next = frames[i + 1];
-    const currBase = curr.frameNumber.replace(/ A$/i, '').trim();
-    const nextBase = next?.frameNumber.replace(/ B$/i, '').trim();
-    if (
-      next &&
-      / A$/i.test(curr.frameNumber) &&
-      / B$/i.test(next.frameNumber) &&
-      currBase === nextBase
-    ) {
-      groups.push({ type: 'pair', frameA: curr, frameB: next });
-      i += 2;
-    } else {
-      groups.push({ type: 'single', frame: curr });
-      i++;
-    }
-  }
-  return groups;
-}
-
-// ============================================================
-// PairedClipCard — shows two sibling frames (A + B) in one card
-// ============================================================
-
-interface PairedClipCardProps {
-  frameA: CsvFrame;
-  frameB: CsvFrame;
-  globalProvider: string;
-  onGenerate: (id: string) => void;
-  onRegenerate: (id: string) => void;
-  onCancel: (id: string) => void;
-  onDelete: (id: string) => void;
-  onUpdatePrompt: (id: string, prompt: string) => void;
-  onUpdateStartImage: (id: string, data: string | null) => void;
-  onUpdateDuration: (id: string, duration: string) => void;
-  onUpdateVideoApi: (id: string, videoApi: string) => void;
-  onRefinePrompt: (id: string) => Promise<void>;
-}
-
-interface ClipHalfProps extends Omit<PairedClipCardProps, 'frameA' | 'frameB'> {
-  frame: CsvFrame;
-  label: 'A' | 'B';
-}
-
-function ClipHalf({
-  frame,
-  label,
-  globalProvider,
-  onGenerate,
-  onRegenerate,
-  onCancel,
-  onDelete,
-  onUpdatePrompt,
-  onUpdateStartImage,
-  onUpdateDuration,
-  onUpdateVideoApi,
-  onRefinePrompt,
-}: ClipHalfProps) {
-  const { language, dictionary } = useLanguage();
-  const [isRefiningClip, setIsRefiningClip] = useState(false);
-
-  const canGenerate = !!(frame.imageData || frame.imageUrl) && !!frame.veoPrompt;
-  const isProcessing = frame.status === 'pending' || frame.status === 'generating' || frame.status === 'retrying';
-  const isDone = frame.status === 'completed' && !!frame.videoUrl;
-  const isError = frame.status === 'failed';
-  const currentDuration = frame.clipLength ? frame.clipLength.replace(/[^0-9.]/g, '') : '5';
-  const imageSrc = frame.imageData || frame.imageUrl;
-
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
@@ -455,14 +200,29 @@ function ClipHalf({
     e.target.value = '';
   };
 
+  const handleVariantImageUpload = (variant: 'A' | 'B' | 'C' | 'D') => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingVariant(variant);
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      onUpdateVariantImage(frame.id, variant, evt.target?.result as string);
+      setUploadingVariant(null);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const promptFieldLabel = `Video Prompt (${selectedVariant})`;
+
   return (
-    <div className="flex flex-col flex-1 min-w-0 border-r last:border-r-0 border-gray-800">
-      {/* Sub-header */}
-      <div className="px-3 py-1.5 bg-gray-950 border-b border-gray-800 flex justify-between items-center">
-        <span className="text-xs font-bold text-gray-400 uppercase">Video {label}</span>
+    <div className="bg-gray-900 rounded-lg border border-gray-700 overflow-hidden flex flex-col shadow-md hover:shadow-xl transition-all duration-300">
+      {/* Header */}
+      <div className="bg-gray-950 px-4 py-2 border-b border-gray-800 flex justify-between items-center">
+        <span className="font-mono text-sm text-[#DB2777] font-bold">#{frame.frameNumber}</span>
         <div className="flex items-center gap-2">
-          <button onClick={() => onDelete(frame.id)} className="text-gray-600 hover:text-red-500 transition-colors" title={`Delete clip ${label}`}>
-            <Trash2 className="h-3 w-3" />
+          <button onClick={() => onDelete(frame.id)} className="p-1 text-gray-600 hover:text-red-500 transition-colors" title="Delete clip">
+            <Trash2 className="h-3.5 w-3.5" />
           </button>
           <div className="flex items-center gap-1">
             <span className="text-[10px] text-gray-500 uppercase font-bold">API:</span>
@@ -491,63 +251,197 @@ function ClipHalf({
       </div>
 
       <div className="flex flex-col flex-1 p-3 gap-3">
-        {/* Image */}
-        <div className="h-48 bg-gray-950 rounded-md overflow-hidden relative group border border-gray-800 flex items-center justify-center shrink-0">
-          {imageSrc ? (
-            <>
-              <img src={imageSrc} alt={`Frame ${label}`} className="w-full h-full object-contain" />
-              <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 z-10">
-                <label className="cursor-pointer flex items-center gap-1 bg-gray-800/90 hover:bg-[#DB2777] text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors">
-                  <input type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
-                  Replace
-                </label>
-                <button onClick={() => onUpdateStartImage(frame.id, null)} className="flex items-center gap-1 bg-gray-800/90 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors">
-                  Remove
-                </button>
-              </div>
-            </>
-          ) : (
-            <label className="flex flex-col items-center justify-center text-gray-600 cursor-pointer hover:text-gray-400 transition-colors w-full h-full">
-              <input type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-7 w-7 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-              </svg>
-              <span className="text-xs">Upload image</span>
-            </label>
-          )}
+        {/* Section 1: Variant Image Strip — each slot has its own upload */}
+        <div className="grid grid-cols-4 gap-1.5">
+          {VARIANT_DEFS.map((v) => {
+            const url = frame[v.imageKey];
+            const isSelected = (frame.selectedVariant ?? 'A') === v.key;
+            const attentionLabel = frame[v.attentionKey];
+            const isUploading = uploadingVariant === v.key;
+            const vStatus = getVariantStatus(frame, v.key);
+            const vVideoUrl = getVariantVideoUrl(frame, v.key);
+            const vGenerating = vStatus === 'generating' || vStatus === 'pending' || vStatus === 'retrying';
+            const vDone = vStatus === 'completed' && !!vVideoUrl;
+            const vFailed = vStatus === 'failed';
+            return (
+              <button
+                key={v.key}
+                onClick={() => onSelectVariant(frame.id, v.key)}
+                className={`relative rounded overflow-hidden border-2 transition-all group ${isSelected ? 'border-pink-500' : 'border-gray-700 hover:border-gray-500'}`}
+                style={{ aspectRatio: '1/1' }}
+              >
+                {isUploading ? (
+                  <div className="w-full h-full bg-gray-800 flex items-center justify-center">
+                    <span className="text-gray-500 text-[10px]">...</span>
+                  </div>
+                ) : url ? (
+                  <img src={url} alt={`Variant ${v.key}`} className="w-full h-full object-cover" />
+                ) : (
+                  <div className="w-full h-full bg-gray-800 flex items-center justify-center">
+                    <span className="text-gray-600 text-xs font-bold">{v.key}</span>
+                  </div>
+                )}
+
+                {/* Per-variant video status indicator — always visible */}
+                {(vGenerating || vDone || vFailed) && (
+                  <div className="absolute top-0.5 left-0.5 z-10 pointer-events-none">
+                    {vGenerating && <div className="w-3 h-3 rounded-full border border-[#DB2777] border-t-transparent animate-spin" />}
+                    {vDone && <div className="w-3 h-3 rounded-full bg-green-500 flex items-center justify-center"><svg className="w-2 h-2 text-white" viewBox="0 0 12 12" fill="currentColor"><path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth={1.5} fill="none" strokeLinecap="round" strokeLinejoin="round"/></svg></div>}
+                    {vFailed && <div className="w-3 h-3 rounded-full bg-red-500 flex items-center justify-center"><span className="text-white text-[8px] font-bold">!</span></div>}
+                  </div>
+                )}
+
+                {/* Corner icons: upload + generate/cancel — visible on hover */}
+                <div className="absolute top-0.5 right-0.5 flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity z-10">
+                  {/* Upload */}
+                  <label
+                    className="cursor-pointer flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-[#DB2777] rounded text-white"
+                    onClick={(e) => e.stopPropagation()}
+                    title={url ? 'Replace image' : 'Upload image'}
+                  >
+                    <input type="file" accept="image/*" className="hidden" onChange={handleVariantImageUpload(v.key)} />
+                    <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M16 8l-4-4-4 4M12 4v12" />
+                    </svg>
+                  </label>
+                  {/* Generate / Cancel */}
+                  {url && (
+                    vGenerating ? (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); onCancel(frame.id, v.key); }}
+                        className="flex items-center justify-center w-4 h-4 bg-red-700/80 hover:bg-red-600 rounded text-white"
+                        title="Cancel generation"
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+                      </button>
+                    ) : (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); vDone ? onRegenerate(frame.id, v.key) : onGenerate(frame.id, v.key); }}
+                        className="flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-[#DB2777] rounded text-white"
+                        title={vDone ? 'Regenerate video' : 'Generate video'}
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                      </button>
+                    )
+                  )}
+                  {/* Remove image */}
+                  {url && (
+                    <button
+                      onClick={(e) => { e.stopPropagation(); onUpdateVariantImage(frame.id, v.key, null); }}
+                      className="flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-red-600 rounded text-white"
+                      title="Remove image"
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+
+                <div className={`absolute bottom-0 left-0 right-0 px-1 py-0.5 text-center text-[9px] font-bold truncate pointer-events-none ${isSelected ? 'bg-pink-500/80 text-white' : 'bg-black/60 text-gray-300'}`}>
+                  {attentionLabel || v.label}
+                </div>
+              </button>
+            );
+          })}
         </div>
 
-        {/* Prompt */}
-        <div className="flex flex-col flex-1 min-h-[80px]">
-          <div className="flex items-center justify-between mb-1">
-            <label className="text-[10px] text-gray-500 uppercase font-bold">Prompt</label>
-            {(frame.imageData || frame.imageUrl) && frame.veoPrompt.trim() && (
-              <button
-                onClick={async () => { setIsRefiningClip(true); await onRefinePrompt(frame.id); setIsRefiningClip(false); }}
-                disabled={isRefiningClip}
-                className="flex items-center gap-1 text-[10px] text-gray-500 hover:text-[#DB2777] transition-colors disabled:opacity-50"
-              >
-                <Sparkles className="h-3 w-3" />
-                {isRefiningClip ? 'Refining...' : 'Refine'}
-              </button>
+        {/* Upload fallback shown only when all 4 slots are empty (legacy single-image path) */}
+        {!frame.imageUrlA && !frame.imageUrlB && !frame.imageUrlC && !frame.imageUrlD && (
+          <div className="h-24 bg-gray-950 rounded-md overflow-hidden relative group border border-gray-800 flex items-center justify-center shrink-0">
+            {startImageSrc ? (
+              <>
+                <img src={startImageSrc} alt="Start frame" className="w-full h-full object-contain" />
+                <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 z-10">
+                  <label className="cursor-pointer flex items-center gap-1 bg-gray-800/90 hover:bg-[#DB2777] text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors">
+                    <input type="file" accept="image/*" className="hidden" onChange={handleStartImageUpload} />
+                    Replace
+                  </label>
+                  <button onClick={() => onUpdateStartImage(frame.id, null)} className="flex items-center gap-1 bg-gray-800/90 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors">
+                    Remove
+                  </button>
+                </div>
+              </>
+            ) : (
+              <label className="flex flex-col items-center justify-center text-gray-600 cursor-pointer hover:text-gray-400 transition-colors w-full h-full">
+                <input type="file" accept="image/*" className="hidden" onChange={handleStartImageUpload} />
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+                <span className="text-xs">Upload image</span>
+              </label>
             )}
           </div>
+        )}
+
+        {/* Section 2: Provider-specific prompt */}
+        <div className="flex flex-col flex-1 min-h-[80px]">
+          <div className="flex items-center justify-between mb-1">
+            <label className="text-[10px] text-gray-500 uppercase font-bold">{promptFieldLabel}</label>
+            <div className="flex items-center gap-2">
+              {(frame.imageData || selectedImageUrl) && frame.veoPrompt.trim() && (
+                <button
+                  onClick={async () => { setIsRefiningClip(true); await onRefinePrompt(frame.id); setIsRefiningClip(false); }}
+                  disabled={isRefiningClip}
+                  className="flex items-center gap-1 text-[10px] text-gray-500 hover:text-[#DB2777] transition-colors disabled:opacity-50"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  {isRefiningClip ? 'Refining...' : 'Refine'}
+                </button>
+              )}
+              {(frame.dialogue || frame.sfx || frame.story) && (
+                <button
+                  onClick={() => setShowContext((v) => !v)}
+                  className="text-[10px] text-gray-500 hover:text-gray-300 transition-colors"
+                >
+                  {showContext ? 'Hide context' : 'Context'}
+                </button>
+              )}
+            </div>
+          </div>
           <textarea
-            className="w-full flex-1 min-h-[70px] bg-gray-950 border border-gray-700 rounded p-2 text-xs text-gray-300 focus:outline-none focus:ring-0 resize-vertical"
-            value={frame.veoPrompt}
-            onChange={(e) => onUpdatePrompt(frame.id, e.target.value)}
-            placeholder="Video prompt..."
+            className="w-full flex-1 min-h-[100px] bg-gray-950 border border-gray-700 rounded p-2 text-xs text-gray-300 focus:outline-none focus:ring-0 resize-vertical"
+            value={promptValue}
+            onChange={(e) => onUpdatePrompt(frame.id, promptField, e.target.value)}
+            placeholder={`${promptFieldLabel}...`}
           />
+          {frame.veoPrompt && (
+            <p className="text-[9px] text-gray-600 mt-0.5 truncate">Fallback: {frame.veoPrompt.slice(0, 80)}{frame.veoPrompt.length > 80 ? '…' : ''}</p>
+          )}
+          {showContext && (
+            <div className="mt-1.5 bg-gray-950 rounded p-2 border border-gray-700 text-[10px] text-gray-500 space-y-0.5">
+              {frame.story && <p><span className="text-gray-400 font-bold">Story:</span> {frame.story}</p>}
+              {frame.dialogue && <p><span className="text-gray-400 font-bold">Dialogue:</span> {frame.dialogue}</p>}
+              {frame.sfx && <p><span className="text-gray-400 font-bold">SFX:</span> {frame.sfx}</p>}
+            </div>
+          )}
+          {(() => {
+            const seedance = detectSeedanceAlert(promptValue);
+            if (!seedance) return null;
+            const seedanceLabel = seedance === 'ACTION' ? 'ACTION SCENE' : seedance === 'DANCE' ? 'DANCE SCENE' : 'TRANSFORMATION SCENE';
+            return (
+              <a
+                href="https://higgsfield.ai/ai/video"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-1 mt-1 text-[10px] text-yellow-400 hover:text-yellow-300 font-mono transition-colors"
+              >
+                ⚔ {seedanceLabel} 감지 — 플랫폼에서 생성 ↗
+              </a>
+            );
+          })()}
         </div>
 
-        {/* Output */}
-        <div className="h-40 bg-black/20 rounded-md flex items-center justify-center relative">
+        {/* Section 3: Video output — shows selected variant */}
+        <div className="h-52 bg-black/20 rounded-md flex items-center justify-center relative">
           {isDone ? (
             <div className="relative w-full h-full group">
-              <video src={frame.videoUrl!} controls className="w-full h-full object-contain rounded" poster={imageSrc || undefined} />
+              <video src={selectedVideoUrl!} controls className="w-full h-full object-contain rounded" poster={startImageSrc || undefined} />
               <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity">
                 <a
-                  href={frame.s3FileName ? `/api/video/download?s3FileName=${encodeURIComponent(frame.s3FileName)}&downloadFileName=${encodeURIComponent(`clip_${frame.frameNumber}.mp4`)}` : frame.videoUrl!}
+                  href={frame[`s3FileName${selectedVariant}` as keyof WebnovelTrailerFrame] as string
+                    ? `/api/video/download?s3FileName=${encodeURIComponent(frame[`s3FileName${selectedVariant}` as keyof WebnovelTrailerFrame] as string)}&downloadFileName=${encodeURIComponent(`clip_${frame.frameNumber}_${selectedVariant}.mp4`)}`
+                    : selectedVideoUrl!}
                   download
                   className="bg-gray-900/80 p-1.5 rounded-full text-white hover:bg-[#DB2777] block"
                 >
@@ -558,77 +452,47 @@ function ClipHalf({
           ) : isProcessing ? (
             <div className="flex flex-col items-center">
               <div className="animate-spin rounded-full h-6 w-6 border-t-2 border-b-2 border-[#DB2777] mb-1"></div>
-              <span className="text-xs text-[#DB2777] animate-pulse">{frame.status === 'retrying' ? 'Retrying...' : 'Generating...'}</span>
+              <span className="text-xs text-[#DB2777] animate-pulse">{selectedStatus === 'retrying' ? 'Retrying...' : 'Generating...'}</span>
             </div>
           ) : isError ? (
             <div className="text-center px-2">
-              <p className="text-red-400 text-xs">{frame.error || 'Failed'}</p>
-              <button onClick={() => onRegenerate(frame.id)} className="mt-1 text-xs underline text-gray-400 hover:text-white">Retry</button>
+              <p className="text-red-400 text-xs">{(frame as unknown as Record<string, string>)[`error${selectedVariant}`] || 'Failed'}</p>
+              <button onClick={() => onRegenerate(frame.id, selectedVariant)} className="mt-1 text-xs underline text-gray-400 hover:text-white">Retry</button>
             </div>
           ) : (
             <div className="text-center opacity-30">
               <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 mx-auto mb-1 text-gray-400" viewBox="0 0 20 20" fill="currentColor">
                 <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clipRule="evenodd" />
               </svg>
-              <p className="text-xs">Ready</p>
+              <p className="text-xs">Ready ({selectedVariant})</p>
             </div>
           )}
         </div>
 
         {/* Action */}
-        <div>
+        <div className="flex gap-1.5">
           {isProcessing ? (
-            <button onClick={() => onCancel(frame.id)} className="w-full text-xs font-bold py-1.5 px-4 rounded bg-red-700 hover:bg-red-600 text-white">Cancel</button>
+            <button onClick={() => onCancel(frame.id, selectedVariant)} className="flex-1 text-xs font-bold py-1.5 px-4 rounded bg-red-700 hover:bg-red-600 text-white">Cancel</button>
           ) : (
-            <button
-              onClick={() => isDone ? onRegenerate(frame.id) : onGenerate(frame.id)}
-              disabled={!canGenerate}
-              className={`w-full text-xs font-bold py-1.5 px-4 rounded transition-colors ${canGenerate ? 'bg-[#DB2777] hover:bg-[#BE185D] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'}`}
-            >
-              {isDone ? 'Regenerate' : 'Generate'}
-            </button>
+            <>
+              <button
+                onClick={() => isDone ? onRegenerate(frame.id, selectedVariant) : onGenerate(frame.id, selectedVariant)}
+                disabled={!canGenerate}
+                className={`flex-1 text-xs font-bold py-1.5 px-4 rounded transition-colors ${canGenerate ? 'bg-[#DB2777] hover:bg-[#BE185D] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'}`}
+              >
+                {isDone ? `Regen ${selectedVariant}` : `Generate ${selectedVariant}`}
+              </button>
+              <button
+                onClick={() => onGenerateAllVariants(frame.id)}
+                disabled={!promptValue.trim()}
+                title="Generate all 4 variants"
+                className={`text-xs font-bold py-1.5 px-2 rounded transition-colors ${promptValue.trim() ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-800 text-gray-600 cursor-not-allowed'}`}
+              >
+                All
+              </button>
+            </>
           )}
         </div>
-      </div>
-    </div>
-  );
-}
-
-function PairedClipCard(props: PairedClipCardProps) {
-  const { frameA, frameB } = props;
-  const baseNumber = frameA.frameNumber.replace(/ A$/i, '').trim();
-
-  const sharedHalfProps = {
-    globalProvider:    props.globalProvider,
-    onGenerate:        props.onGenerate,
-    onRegenerate:      props.onRegenerate,
-    onCancel:          props.onCancel,
-    onDelete:          props.onDelete,
-    onUpdatePrompt:    props.onUpdatePrompt,
-    onUpdateStartImage: props.onUpdateStartImage,
-    onUpdateDuration:  props.onUpdateDuration,
-    onUpdateVideoApi:  props.onUpdateVideoApi,
-    onRefinePrompt:    props.onRefinePrompt,
-  };
-
-  return (
-    <div className="bg-gray-900 rounded-lg border border-gray-700 overflow-hidden shadow-md hover:shadow-xl transition-all duration-300">
-      {/* Shared header */}
-      <div className="bg-gray-950 px-4 py-2 border-b border-gray-800 flex items-center gap-3">
-        <span className="font-mono text-sm text-[#DB2777] font-bold">#{baseNumber}</span>
-        <span className="text-[10px] bg-gray-800 text-gray-400 px-1.5 py-0.5 rounded font-bold">A + B</span>
-        {(frameA.dialogue || frameA.sfx) && (
-          <div className="flex gap-3 ml-2">
-            {frameA.dialogue && <span className="text-xs text-gray-500 italic truncate max-w-[200px]">&ldquo;{frameA.dialogue}&rdquo;</span>}
-            {frameA.sfx && <span className="text-xs text-gray-600 font-mono">[{frameA.sfx}]</span>}
-          </div>
-        )}
-      </div>
-
-      {/* Two halves side by side */}
-      <div className="flex flex-col md:flex-row">
-        <ClipHalf frame={frameA} label="A" {...sharedHalfProps} />
-        <ClipHalf frame={frameB} label="B" {...sharedHalfProps} />
       </div>
     </div>
   );
@@ -654,7 +518,7 @@ export default function WebnovelTrailer() {
   const [hasLoaded, setHasLoaded] = useState(false);
 
   // ── Frame state ──────────────────────────────────────────
-  const [frames, setFrames] = useState<CsvFrame[]>([]);
+  const [frames, setFrames] = useState<WebnovelTrailerFrame[]>([]);
   const [selectedPartIndex, setSelectedPartIndex] = useState(0);
   const [showImageUploader, setShowImageUploader] = useState(true);
   const storyboardPartIndices = getGeneratedPartIndices();
@@ -665,7 +529,7 @@ export default function WebnovelTrailer() {
     return [0];
   }, [getStoryPartIndices, storyboardPartIndices]);
   const filteredFrames = frames;
-  const buildClipId = (frame: CsvFrame) => `${frame.partIndex ?? 0}_${frame.rowIndex}`;
+  const buildClipId = (frame: WebnovelTrailerFrame) => `${frame.partIndex ?? 0}_${frame.rowIndex}`;
 
   // ── CSV import state ─────────────────────────────────────
   const [csvStep, setCsvStep] = useState<1 | 2>(1);
@@ -687,6 +551,12 @@ export default function WebnovelTrailer() {
   const activeJobsRef             = useRef<Set<string>>(new Set());
   const pendingCancellationsRef   = useRef<Set<string>>(new Set()); // frame IDs cancelled before jobId was known
   const editDebounceRef           = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const framesRef                 = useRef<WebnovelTrailerFrame[]>([]); // mirrors `frames` for sync reads inside callbacks
+  // Maps jobId → { frameId, variant } so handleClipUpdate can route per-variant jobs
+  const variantJobMapRef          = useRef<Map<string, { frameId: string; variant: 'A' | 'B' | 'C' | 'D' }>>(new Map());
+  // Keep framesRef current on every render so handleClipUpdate can read the latest
+  // frames synchronously without relying on setState updater side-effects.
+  framesRef.current = frames;
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -698,6 +568,7 @@ export default function WebnovelTrailer() {
     setIsLoadingData(true);
     setFrames([]);
     activeJobsRef.current.clear();
+    variantJobMapRef.current.clear();
   }, [currentProjectId]);
 
   useEffect(() => {
@@ -710,26 +581,100 @@ export default function WebnovelTrailer() {
   // ── Orchestrator hook ────────────────────────────────────
   const handleClipUpdate = useCallback((update: ClipUpdate) => {
     if (!isMountedRef.current) return;
+    if (update.sceneIndex !== 0) return;
 
-    let matchedFrame: CsvFrame | null = null;
+    // Check if this job belongs to a specific variant
+    const variantEntry = variantJobMapRef.current.get(update.jobId);
+    const isTerminal = update.status === 'completed' || update.status === 'failed';
+
+    if (variantEntry) {
+      // Per-variant job path
+      const { frameId, variant } = variantEntry;
+      if (isTerminal) {
+        activeJobsRef.current.delete(update.jobId);
+        variantJobMapRef.current.delete(update.jobId);
+      }
+
+      const statusKey = `status${variant}` as keyof WebnovelTrailerFrame;
+      const videoUrlKey = `videoUrl${variant}` as keyof WebnovelTrailerFrame;
+      const s3FileNameKey = `s3FileName${variant}` as keyof WebnovelTrailerFrame;
+      const jobIdKey = `jobId${variant}` as keyof WebnovelTrailerFrame;
+
+      const currentFrames = framesRef.current;
+      const syncTarget = currentFrames.find((f) => f.id === frameId) ?? null;
+
+      setFrames((prev) => {
+        const targetIndex = prev.findIndex((f) => f.id === frameId);
+        if (targetIndex === -1) return prev;
+        const next = [...prev];
+        const target = next[targetIndex];
+
+        // Don't downgrade a variant that's already completed with a persisted video
+        const persistedVideoUrl = target[videoUrlKey] as string | null;
+        const isAlreadyCompleted = target[statusKey] === 'completed' && !!persistedVideoUrl;
+        if (isAlreadyCompleted && !isTerminal) {
+          return prev;
+        }
+
+        next[targetIndex] = {
+          ...target,
+          [jobIdKey]: update.jobId,
+          [statusKey]: update.status === 'completed' ? 'completed'
+            : update.status === 'failed' ? 'failed'
+              : update.status === 'retrying' ? 'retrying'
+                : 'generating',
+          [videoUrlKey]: update.videoUrl ?? (target[videoUrlKey] as string | null),
+          [s3FileNameKey]: update.s3FileName ?? (target[s3FileNameKey] as string | null),
+        } as WebnovelTrailerFrame;
+        return next;
+      });
+
+      if (update.status === 'completed' && update.videoUrl && currentProjectId && syncTarget) {
+        updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(syncTarget), {
+          [`videoRef${variant}`]: update.videoUrl,
+          [`s3FileName${variant}`]: update.s3FileName ?? undefined,
+          [`jobId${variant}`]: update.jobId,
+          [`status${variant}`]: 'completed',
+        } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]).catch(console.error);
+      }
+      return;
+    }
+
+    // Legacy single-video path (backward compat for jobs not in variantJobMapRef)
+    const currentFrames = framesRef.current;
+    const byJobIdIndex = currentFrames.findIndex((f) => f.jobId === update.jobId);
+    const trackedJob = activeJobsRef.current.has(update.jobId);
+    const fallbackIndex = trackedJob
+      ? currentFrames.findIndex((f) => f.rowIndex === update.clipIndex)
+      : -1;
+    const terminalFallbackIndex = isTerminal
+      ? currentFrames.findIndex((f) => f.rowIndex === update.clipIndex)
+      : -1;
+    const syncTargetIndex = byJobIdIndex !== -1
+      ? byJobIdIndex
+      : (fallbackIndex !== -1 ? fallbackIndex : terminalFallbackIndex);
+    const syncTarget = syncTargetIndex !== -1 ? currentFrames[syncTargetIndex] : null;
+
     setFrames((prev) => {
-      if (update.sceneIndex !== 0) return prev;
-
-      const byJobIdIndex = prev.findIndex((f) => f.jobId === update.jobId);
-      const trackedJob = activeJobsRef.current.has(update.jobId);
-      const fallbackIndex = trackedJob
+      const prevByJobId = prev.findIndex((f) => f.jobId === update.jobId);
+      const prevTracked = activeJobsRef.current.has(update.jobId);
+      const prevFallback = prevTracked
         ? prev.findIndex((f) => f.rowIndex === update.clipIndex)
         : -1;
-      const targetIndex = byJobIdIndex !== -1 ? byJobIdIndex : fallbackIndex;
+      const prevTerminalFallback = isTerminal
+        ? prev.findIndex((f) => f.rowIndex === update.clipIndex)
+        : -1;
+      const targetIndex = prevByJobId !== -1
+        ? prevByJobId
+        : (prevFallback !== -1 ? prevFallback : prevTerminalFallback);
 
       if (targetIndex === -1) return prev;
 
-      const isTerminal = update.status === 'completed' || update.status === 'failed';
       if (isTerminal) activeJobsRef.current.delete(update.jobId);
 
       const next = [...prev];
       const target = next[targetIndex];
-      const updated = {
+      next[targetIndex] = {
         ...target,
         jobId: update.jobId,
         status: update.status === 'completed' ? 'completed'
@@ -740,14 +685,18 @@ export default function WebnovelTrailer() {
         s3FileName: update.s3FileName ?? target.s3FileName,
         error: update.error,
         providerId: update.providerId,
-      } as CsvFrame;
-      next[targetIndex] = updated;
-      matchedFrame = updated;
+      } as WebnovelTrailerFrame;
       return next;
     });
 
-    if (update.status === 'completed' && update.videoUrl && currentProjectId && matchedFrame) {
-      updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(matchedFrame), {
+    if (update.status === 'completed' && update.videoUrl && currentProjectId && syncTarget) {
+      const savedFrame = {
+        ...syncTarget,
+        videoUrl: update.videoUrl,
+        s3FileName: update.s3FileName ?? syncTarget.s3FileName,
+        providerId: update.providerId,
+      } as WebnovelTrailerFrame;
+      updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(savedFrame), {
         videoRef: update.videoUrl,
         s3FileName: update.s3FileName ?? undefined,
         jobId: update.jobId,
@@ -810,25 +759,81 @@ export default function WebnovelTrailer() {
         const savedClips = await getWebnovelTrailerClipsByPart(currentProjectId, selectedPartIndex);
         if (cancelled) return;
 
-        const restoredFrames: CsvFrame[] = savedClips.map((clip) => ({
+        const restoredFrames: WebnovelTrailerFrame[] = savedClips.map((clip, idx) => ({
           id: `frame-${selectedPartIndex}-${clip.clipIndex}-restored`,
           rowIndex: clip.clipIndex,
           partIndex: selectedPartIndex,
           frameNumber: clip.sceneTitle?.replace('Clip ', '') || String(clip.clipIndex + 1),
-          veoPrompt: clip.videoPrompt || '',
+          veoPrompt: stripBgmFromPrompt(clip.videoPrompt || ''),
           referenceFilename: '',
           clipLength: clip.length?.replace(/[^0-9]/g, '') || '5',
           videoApi: clip.videoApi ?? undefined,
           imageData: null,
           endFrameData: null,
-          imageUrl: clip.imageUrl ?? null,
+          imageUrl: clip.imageUrlA ?? clip.imageUrl ?? null,
           videoUrl: clip.videoRef ?? null,
           jobId: clip.jobId ?? null,
           s3FileName: clip.s3FileName ?? null,
-          status: (clip.status as CsvFrame['status']) || 'idle',
+          status: (clip.status as WebnovelTrailerFrame['status']) || 'idle',
           error: clip.error,
           providerId: clip.providerId,
+          shotGroup: clip.shotGroup ?? (idx + 1),
+          sceneIndex: clip.sceneIndex ?? 0,
+          clipIndex: clip.clipIndex ?? idx,
+          selectedVariant: clip.selectedVariant ?? 'A',
+          imageUrlA: clip.imageUrlA ?? clip.imageUrl ?? null,
+          imageUrlB: clip.imageUrlB ?? null,
+          imageUrlC: clip.imageUrlC ?? null,
+          imageUrlD: clip.imageUrlD ?? null,
+          videoUrlA: clip.videoRefA ?? null,
+          videoUrlB: clip.videoRefB ?? null,
+          videoUrlC: clip.videoRefC ?? null,
+          videoUrlD: clip.videoRefD ?? null,
+          jobIdA: clip.jobIdA ?? null,
+          jobIdB: clip.jobIdB ?? null,
+          jobIdC: clip.jobIdC ?? null,
+          jobIdD: clip.jobIdD ?? null,
+          statusA: (clip.statusA as WebnovelTrailerFrame['statusA']) ?? undefined,
+          statusB: (clip.statusB as WebnovelTrailerFrame['statusB']) ?? undefined,
+          statusC: (clip.statusC as WebnovelTrailerFrame['statusC']) ?? undefined,
+          statusD: (clip.statusD as WebnovelTrailerFrame['statusD']) ?? undefined,
+          s3FileNameA: clip.s3FileNameA ?? null,
+          s3FileNameB: clip.s3FileNameB ?? null,
+          s3FileNameC: clip.s3FileNameC ?? null,
+          s3FileNameD: clip.s3FileNameD ?? null,
+          imagePromptA: clip.imagePromptA ?? undefined,
+          imagePromptB: clip.imagePromptB ?? undefined,
+          imagePromptC: clip.imagePromptC ?? undefined,
+          imagePromptD: clip.imagePromptD ?? undefined,
+          videoPromptA: clip.videoPromptA ?? undefined,
+          videoPromptB: clip.videoPromptB ?? undefined,
+          videoPromptC: clip.videoPromptC ?? undefined,
+          videoPromptD: clip.videoPromptD ?? undefined,
+          backgroundIdA: clip.backgroundIdA ?? undefined,
+          backgroundIdB: clip.backgroundIdB ?? undefined,
+          backgroundIdC: clip.backgroundIdC ?? undefined,
+          backgroundIdD: clip.backgroundIdD ?? undefined,
+          attentionDevice: clip.attentionDevice ?? undefined,
+          attentionAction: clip.attentionAction ?? undefined,
+          attentionExpression: clip.attentionExpression ?? undefined,
+          attentionMood: clip.attentionMood ?? undefined,
+          soraPrompt: clip.soraPrompt ?? undefined,
+          veoPromptOverride: clip.veoPromptOverride ?? undefined,
+          pixaiPrompt: clip.pixaiPrompt ?? undefined,
         }));
+
+        // Restore variantJobMapRef from persisted jobIdX fields so stale in-flight
+        // variant jobs are correctly routed through the variant path (not the legacy
+        // path which only updates the base status field).
+        variantJobMapRef.current.clear();
+        restoredFrames.forEach((frame) => {
+          (['A', 'B', 'C', 'D'] as const).forEach((v) => {
+            const jobId = frame[`jobId${v}` as keyof WebnovelTrailerFrame] as string | null;
+            if (jobId) {
+              variantJobMapRef.current.set(jobId, { frameId: frame.id, variant: v });
+            }
+          });
+        });
 
         const activeJobs = await getActiveProjectJobs(currentProjectId);
         const frameIndexByRowIndex = new Map<number, number>();
@@ -838,7 +843,31 @@ export default function WebnovelTrailer() {
           if (job.scene_index !== 0) return;
           const frameIdx = frameIndexByRowIndex.get(job.clip_index) ?? -1;
           if (frameIdx === -1) return;
+          const existingFrame = restoredFrames[frameIdx];
           const update = mapJobToClipUpdate(job);
+
+          // Guard against stale/colliding active jobs on refresh.
+          // Check both the base status and variant-specific statuses.
+          const hasPersistedVideo = !!existingFrame.videoUrl;
+          const isCompletedClip = existingFrame.status === 'completed' && hasPersistedVideo;
+          const isSameJob = !!existingFrame.jobId && existingFrame.jobId === update.jobId;
+          if (isCompletedClip && !isSameJob) {
+            return;
+          }
+
+          // Also skip if the job matches a variant that's already completed
+          const matchedVariantEntry = variantJobMapRef.current.get(update.jobId);
+          if (matchedVariantEntry) {
+            const variantStatusKey = `status${matchedVariantEntry.variant}` as keyof WebnovelTrailerFrame;
+            const variantVideoKey = `videoUrl${matchedVariantEntry.variant}` as keyof WebnovelTrailerFrame;
+            const isVariantCompleted =
+              existingFrame[variantStatusKey] === 'completed' &&
+              !!(existingFrame[variantVideoKey] as string | null);
+            if (isVariantCompleted) {
+              return;
+            }
+          }
+
           activeJobsRef.current.add(update.jobId);
           restoredFrames[frameIdx] = {
             ...restoredFrames[frameIdx],
@@ -939,14 +968,34 @@ export default function WebnovelTrailer() {
           offsetFrames.map((frame) => ({
             clipId: buildClipId(frame),
             input: {
-              clipIndex:   frame.rowIndex,
-              sceneIndex:  0,
-              sceneTitle:  `Clip ${frame.frameNumber}`,
-              videoPrompt: frame.veoPrompt,
-              length:      `${frame.clipLength || '5'}초`,
-              videoApi:    frame.videoApi ?? null,
-              partIndex:   frame.partIndex ?? 0,
-              imageUrl:    null,
+              clipIndex:           frame.rowIndex,
+              sceneIndex:          0,
+              sceneTitle:          `Clip ${frame.frameNumber}`,
+              videoPrompt:         frame.veoPrompt,
+              soraPrompt:          frame.soraPrompt ?? null,
+              veoPromptOverride:   frame.veoPromptOverride ?? null,
+              pixaiPrompt:         frame.pixaiPrompt ?? null,
+              length:              `${frame.clipLength || '5'}초`,
+              videoApi:            frame.videoApi ?? null,
+              partIndex:           frame.partIndex ?? 0,
+              shotGroup:           frame.shotGroup,
+              imagePromptA:        frame.imagePromptA,
+              imagePromptB:        frame.imagePromptB,
+              imagePromptC:        frame.imagePromptC,
+              imagePromptD:        frame.imagePromptD,
+              videoPromptA:        frame.videoPromptA,
+              videoPromptB:        frame.videoPromptB,
+              videoPromptC:        frame.videoPromptC,
+              videoPromptD:        frame.videoPromptD,
+              backgroundIdA:       frame.backgroundIdA,
+              backgroundIdB:       frame.backgroundIdB,
+              backgroundIdC:       frame.backgroundIdC,
+              backgroundIdD:       frame.backgroundIdD,
+              attentionDevice:     frame.attentionDevice,
+              attentionAction:     frame.attentionAction,
+              attentionExpression: frame.attentionExpression,
+              attentionMood:       frame.attentionMood,
+              imageUrl:            null,
             },
           }))
         );
@@ -963,10 +1012,20 @@ export default function WebnovelTrailer() {
   }, [frames, headers, mapping, currentProjectId, toast, selectedPartIndex]);
 
   const handleConfirmMapping = useCallback(async () => {
-    if (!mapping.veoPrompt) {
+    const hasPrompt =
+      mapping.veoPrompt ||
+      mapping.videoPromptA ||
+      mapping.videoPromptB ||
+      mapping.videoPromptC ||
+      mapping.videoPromptD ||
+      mapping.imagePromptA ||
+      mapping.imagePromptB ||
+      mapping.imagePromptC ||
+      mapping.imagePromptD;
+    if (!hasPrompt) {
       toast({
         title: 'Missing required column',
-        description: 'Please map the Video Prompt column (default: column AF).',
+        description: 'Please map at least a Video Prompt (generic or variant) or one of the Image Prompt columns.',
         variant: 'destructive',
       });
       return;
@@ -997,14 +1056,34 @@ export default function WebnovelTrailer() {
           newFrames.map((frame) => ({
             clipId: buildClipId(frame),
             input: {
-              clipIndex:   frame.rowIndex,
-              sceneIndex:  0,
-              sceneTitle:  `Clip ${frame.frameNumber}`,
-              videoPrompt: frame.veoPrompt,
-              length:      `${frame.clipLength || '5'}초`,
-              videoApi:    frame.videoApi ?? null,
-              partIndex:   frame.partIndex ?? 0,
-              imageUrl:    null,
+              clipIndex:           frame.rowIndex,
+              sceneIndex:          0,
+              sceneTitle:          `Clip ${frame.frameNumber}`,
+              videoPrompt:         frame.veoPrompt,
+              soraPrompt:          frame.soraPrompt ?? null,
+              veoPromptOverride:   frame.veoPromptOverride ?? null,
+              pixaiPrompt:         frame.pixaiPrompt ?? null,
+              length:              `${frame.clipLength || '5'}초`,
+              videoApi:            frame.videoApi ?? null,
+              partIndex:           frame.partIndex ?? 0,
+              shotGroup:           frame.shotGroup,
+              imagePromptA:        frame.imagePromptA,
+              imagePromptB:        frame.imagePromptB,
+              imagePromptC:        frame.imagePromptC,
+              imagePromptD:        frame.imagePromptD,
+              videoPromptA:        frame.videoPromptA,
+              videoPromptB:        frame.videoPromptB,
+              videoPromptC:        frame.videoPromptC,
+              videoPromptD:        frame.videoPromptD,
+              backgroundIdA:       frame.backgroundIdA,
+              backgroundIdB:       frame.backgroundIdB,
+              backgroundIdC:       frame.backgroundIdC,
+              backgroundIdD:       frame.backgroundIdD,
+              attentionDevice:     frame.attentionDevice,
+              attentionAction:     frame.attentionAction,
+              attentionExpression: frame.attentionExpression,
+              attentionMood:       frame.attentionMood,
+              imageUrl:            null,
             },
           }))
         );
@@ -1089,8 +1168,151 @@ export default function WebnovelTrailer() {
     [frames, currentProjectId]
   );
 
+  const handleBulkImagesUploadedByFilename = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      if (!e.target.files || e.target.files.length === 0) return;
+
+      const sorted = Array.from(e.target.files).sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+      );
+
+      const frameBySequence = new Map<string, WebnovelTrailerFrame>();
+      frames.forEach((frame) => {
+        const normalized = normalizeSequenceNumber(frame.shotGroup || (frame.rowIndex + 1));
+        if (normalized) frameBySequence.set(normalized, frame);
+      });
+
+      const matchedUploads = new Map<string, { frame: WebnovelTrailerFrame; variant: VariantKey; file: File }>();
+      let invalidNameCount = 0;
+      let unmatchedFrameCount = 0;
+      let duplicateCount = 0;
+
+      sorted.forEach((file) => {
+        const parsed = parseBulkVariantFilename(file.name);
+        if (!parsed) {
+          invalidNameCount += 1;
+          return;
+        }
+
+        const frame = frameBySequence.get(parsed.sequenceNumber);
+        if (!frame) {
+          unmatchedFrameCount += 1;
+          return;
+        }
+
+        const uploadKey = `${frame.id}_${parsed.variant}`;
+        if (matchedUploads.has(uploadKey)) duplicateCount += 1;
+        matchedUploads.set(uploadKey, { frame, variant: parsed.variant, file });
+      });
+
+      const uploads = Array.from(matchedUploads.values());
+      if (uploads.length === 0) {
+        e.target.value = '';
+        toast({
+          title: 'No matching images found',
+          description: 'Use filenames like frame1_A, frame1_B, frame2_C to map images to clip variants.',
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      const dataUrls = await Promise.all(
+        uploads.map(
+          ({ file }) =>
+            new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onload = (evt) => resolve(evt.target?.result as string);
+              reader.readAsDataURL(file);
+            })
+        )
+      );
+
+      setFrames((prev) =>
+        prev.map((frame) => {
+          let nextFrame = frame;
+
+          uploads.forEach((upload, index) => {
+            if (upload.frame.id !== frame.id) return;
+            const imageUrlKey = `imageUrl${upload.variant}` as 'imageUrlA' | 'imageUrlB' | 'imageUrlC' | 'imageUrlD';
+            nextFrame = {
+              ...nextFrame,
+              [imageUrlKey]: dataUrls[index],
+              imageUrl: (nextFrame.selectedVariant ?? 'A') === upload.variant ? dataUrls[index] : nextFrame.imageUrl,
+              imageData: null,
+            };
+          });
+
+          return nextFrame;
+        })
+      );
+
+      e.target.value = '';
+
+      if (!currentProjectId) {
+        toast({
+          title: 'Images assigned locally',
+          description: `Matched ${uploads.length} file${uploads.length !== 1 ? 's' : ''} by filename.`,
+        });
+        return;
+      }
+
+      await Promise.all(
+        uploads.map(async ({ frame, variant }, index) => {
+          const data = dataUrls[index];
+          const clipId = buildClipId(frame);
+          const imageUrlKey = `imageUrl${variant}` as 'imageUrlA' | 'imageUrlB' | 'imageUrlC' | 'imageUrlD';
+
+          try {
+            const rawBase64 = data.split(',')[1];
+            const base64 = await compressBase64Image(rawBase64, 1500, 0.8);
+            const response = await fetch('/api/mithril/s3/image', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                projectId: currentProjectId,
+                imageType: 'csv-frame',
+                csvFrameIndex: frame.rowIndex,
+                csvVariant: variant,
+                base64,
+                mimeType: 'image/jpeg',
+              }),
+            });
+            const result: { success: boolean; url?: string } = await response.json();
+            if (result.success && result.url) {
+              const displayUrl = `${result.url}?t=${Date.now()}`;
+              setFrames((prev) =>
+                prev.map((f) => {
+                  if (f.id !== frame.id) return f;
+                  return {
+                    ...f,
+                    [imageUrlKey]: displayUrl,
+                    imageUrl: (f.selectedVariant ?? 'A') === variant ? displayUrl : f.imageUrl,
+                  };
+                })
+              );
+              await updateWebnovelTrailerClipStatus(currentProjectId, clipId, { [imageUrlKey]: displayUrl });
+            }
+          } catch (err) {
+            console.error(`WebnovelTrailer: failed to upload variant ${variant} image for clip ${frame.rowIndex}`, err);
+          }
+        })
+      );
+
+      const summaryParts = [`Matched ${uploads.length} file${uploads.length !== 1 ? 's' : ''}`];
+      if (invalidNameCount > 0) summaryParts.push(`${invalidNameCount} invalid name${invalidNameCount !== 1 ? 's' : ''}`);
+      if (unmatchedFrameCount > 0) summaryParts.push(`${unmatchedFrameCount} unmatched frame${unmatchedFrameCount !== 1 ? 's' : ''}`);
+      if (duplicateCount > 0) summaryParts.push(`${duplicateCount} duplicate${duplicateCount !== 1 ? 's were' : ' was'} overwritten`);
+
+      toast({
+        title: 'Images uploaded',
+        description: summaryParts.join(' • '),
+      });
+    },
+    [frames, currentProjectId, toast]
+  );
+
   // ── Frame updaters ───────────────────────────────────────
-  const debounceSaveClip = useCallback((frame: CsvFrame, updates: Parameters<typeof updateWebnovelTrailerClipStatus>[2]) => {
+  const debounceSaveClip = useCallback((frame: WebnovelTrailerFrame, updates: Parameters<typeof updateWebnovelTrailerClipStatus>[2]) => {
     if (!currentProjectId) return;
     const key = frame.id;
     const existing = editDebounceRef.current.get(key);
@@ -1102,18 +1324,51 @@ export default function WebnovelTrailer() {
     editDebounceRef.current.set(key, timer);
   }, [currentProjectId]);
 
-  const updatePrompt = useCallback((id: string, prompt: string) => {
+  const updatePrompt = useCallback((id: string, field: PromptField, value: string) => {
     setFrames((prev) => {
-      const updated = prev.map((f) => (f.id === id ? { ...f, veoPrompt: prompt } : f));
+      const updated = prev.map((f) => (f.id === id ? { ...f, [field]: value } : f));
       const frame = updated.find((f) => f.id === id);
-      if (frame) debounceSaveClip(frame, { videoPrompt: prompt });
+      if (frame) {
+        const firestoreField =
+          field === 'soraPrompt' ? { soraPrompt: value } :
+          field === 'veoPromptOverride' ? { veoPromptOverride: value } :
+          field === 'pixaiPrompt' ? { pixaiPrompt: value } :
+          field === 'videoPromptA' ? { videoPromptA: value } :
+          field === 'videoPromptB' ? { videoPromptB: value } :
+          field === 'videoPromptC' ? { videoPromptC: value } :
+          field === 'videoPromptD' ? { videoPromptD: value } :
+          { videoPrompt: value };
+        debounceSaveClip(frame, firestoreField);
+      }
       return updated;
     });
   }, [debounceSaveClip]);
 
+  const selectVariant = useCallback((id: string, variant: 'A' | 'B' | 'C' | 'D') => {
+    setFrames((prev) => prev.map((f) => {
+      if (f.id !== id) return f;
+      const url = { A: f.imageUrlA, B: f.imageUrlB, C: f.imageUrlC, D: f.imageUrlD }[variant] ?? f.imageUrl;
+      return { ...f, selectedVariant: variant, imageUrl: url };
+    }));
+    const frame = framesRef.current.find((f) => f.id === id);
+    if (frame && currentProjectId) {
+      updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(frame), { selectedVariant: variant }).catch(console.error);
+    }
+  }, [currentProjectId]);
+
+  const groupedFrames = useMemo(() => {
+    const groups: Record<number, WebnovelTrailerFrame[]> = {};
+    filteredFrames.forEach((f) => {
+      const g = f.shotGroup || 0;
+      if (!groups[g]) groups[g] = [];
+      groups[g].push(f);
+    });
+    return Object.entries(groups).sort((a, b) => Number(a[0]) - Number(b[0]));
+  }, [filteredFrames]);
+
   // ── Refine prompts (vision-based) ──────────────────────
   const handleRefinePrompts = useCallback(async () => {
-    const eligible = filteredFrames.filter((f) => f.imageUrl && f.veoPrompt.trim());
+    const eligible = filteredFrames.filter((f) => (f.imageData || getSelectedImageUrl(f)) && f.veoPrompt.trim());
     if (eligible.length === 0) {
       toast({ title: "No clips with both image and prompt to refine", variant: "destructive" });
       return;
@@ -1130,7 +1385,7 @@ export default function WebnovelTrailer() {
         const batch = eligible.slice(i, i + BATCH_SIZE);
         const payload = batch.map((f) => ({
           clipId: f.id,
-          imageUrl: f.imageUrl!,
+          imageUrl: (getSelectedImageUrl(f) || f.imageUrl)!,
           currentPrompt: f.veoPrompt,
         }));
 
@@ -1149,7 +1404,7 @@ export default function WebnovelTrailer() {
 
         for (const result of results) {
           if (result.action === "refined") {
-            updatePrompt(result.clipId, result.refinedPrompt);
+            updatePrompt(result.clipId, 'veoPrompt', result.refinedPrompt);
             refinedCount++;
           }
         }
@@ -1168,15 +1423,16 @@ export default function WebnovelTrailer() {
 
   const handleRefineClip = useCallback(async (id: string) => {
     const frame = frames.find((f) => f.id === id);
-    if (!frame || (!frame.imageUrl && !frame.imageData) || !frame.veoPrompt.trim()) return;
+    if (!frame || (!getSelectedImageUrl(frame) && !frame.imageData) || !frame.veoPrompt.trim()) return;
 
     try {
       const clipPayload: Record<string, string> = {
         clipId: id,
         currentPrompt: frame.veoPrompt,
       };
-      if (frame.imageUrl) {
-        clipPayload.imageUrl = frame.imageUrl;
+      const effectiveImageUrl = getSelectedImageUrl(frame) || frame.imageUrl;
+      if (effectiveImageUrl) {
+        clipPayload.imageUrl = effectiveImageUrl;
       } else {
         clipPayload.imageBase64 = frame.imageData!;
       }
@@ -1195,7 +1451,7 @@ export default function WebnovelTrailer() {
       const { results } = await res.json();
       const result = results?.[0];
       if (result?.action === "refined") {
-        updatePrompt(id, result.refinedPrompt);
+        updatePrompt(id, 'veoPrompt', result.refinedPrompt);
         toast({ title: "Prompt refined" });
       } else {
         toast({ title: "Prompt already matches image — no change needed" });
@@ -1229,8 +1485,8 @@ export default function WebnovelTrailer() {
     if (!currentProjectId) return;
 
     try {
-      const mimeType = data.match(/data:(.*?);/)?.[1] || 'image/webp';
-      const base64 = data.split(',')[1];
+      const rawBase64 = data.split(',')[1];
+      const base64 = await compressBase64Image(rawBase64, 1500, 0.8);
 
       const response = await fetch('/api/mithril/s3/image', {
         method: 'POST',
@@ -1240,7 +1496,7 @@ export default function WebnovelTrailer() {
           imageType:     'csv-frame',
           csvFrameIndex: frame.rowIndex,
           base64,
-          mimeType,
+          mimeType:      'image/jpeg',
         }),
       });
       const result: { success: boolean; url?: string } = await response.json();
@@ -1259,6 +1515,56 @@ export default function WebnovelTrailer() {
       toast({
         title: 'Upload failed',
         description: 'Could not save the start image.',
+        variant: 'destructive',
+      });
+    }
+  }, [frames, currentProjectId, toast]);
+
+  const updateVariantImage = useCallback(async (id: string, variant: 'A' | 'B' | 'C' | 'D', data: string | null) => {
+    const frame = frames.find((f) => f.id === id);
+    if (!frame) return;
+
+    const clipId = buildClipId(frame);
+    const imageUrlKey = `imageUrl${variant}` as 'imageUrlA' | 'imageUrlB' | 'imageUrlC' | 'imageUrlD';
+
+    if (data === null) {
+      setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, [imageUrlKey]: null } : f)));
+      if (currentProjectId) {
+        await updateWebnovelTrailerClipStatus(currentProjectId, clipId, { [imageUrlKey]: null }).catch(console.error);
+      }
+      return;
+    }
+
+    if (!currentProjectId) return;
+
+    try {
+      const rawBase64 = data.split(',')[1];
+      const base64 = await compressBase64Image(rawBase64, 1500, 0.8);
+
+      const response = await fetch('/api/mithril/s3/image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId:     currentProjectId,
+          imageType:     'csv-frame',
+          csvFrameIndex: frame.rowIndex,
+          csvVariant:    variant,
+          base64,
+          mimeType:      'image/jpeg',
+        }),
+      });
+      const result: { success: boolean; url?: string } = await response.json();
+
+      if (result.success && result.url) {
+        const displayUrl = `${result.url}?t=${Date.now()}`;
+        setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, [imageUrlKey]: displayUrl } : f)));
+        await updateWebnovelTrailerClipStatus(currentProjectId, clipId, { [imageUrlKey]: displayUrl });
+      }
+    } catch (err) {
+      console.error(`WebnovelTrailer: failed to upload variant ${variant} image`, err);
+      toast({
+        title: 'Upload failed',
+        description: `Could not save variant ${variant} image.`,
         variant: 'destructive',
       });
     }
@@ -1284,15 +1590,18 @@ export default function WebnovelTrailer() {
 
   // ── Video generation ─────────────────────────────────────
   const generateFrame = useCallback(
-    async (frameId: string) => {
+    async (frameId: string, variant: 'A' | 'B' | 'C' | 'D') => {
       if (!currentProjectId) return;
 
       const frame = frames.find((f) => f.id === frameId);
       if (!frame) return;
 
+      const statusKey = `status${variant}` as keyof WebnovelTrailerFrame;
+      const jobIdKey = `jobId${variant}` as keyof WebnovelTrailerFrame;
+
       setFrames((prev) =>
         prev.map((f) =>
-          f.id === frameId ? { ...f, status: 'generating', error: undefined, jobId: null } : f
+          f.id === frameId ? { ...f, [statusKey]: 'generating', [jobIdKey]: null } : f
         )
       );
 
@@ -1305,9 +1614,12 @@ export default function WebnovelTrailer() {
           Math.abs(curr - parsed) < Math.abs(prev - parsed) ? curr : prev
         );
 
-        // Ensure start image is a CDN URL
-        let resolvedStartImageUrl: string | undefined = frame.imageUrl || undefined;
-        if (!resolvedStartImageUrl && frame.imageData) {
+        // Use the specific variant's image URL
+        const variantImageUrl = frame[`imageUrl${variant}` as keyof WebnovelTrailerFrame] as string | null;
+        let resolvedStartImageUrl: string | undefined = variantImageUrl || undefined;
+
+        // Fallback to imageData (legacy path) if this is variant A and no specific URL
+        if (!resolvedStartImageUrl && variant === 'A' && frame.imageData) {
           const rawBase64 = frame.imageData.split(',')[1];
           const base64 = await compressBase64Image(rawBase64, 1500, 0.8);
           const res = await fetch('/api/mithril/s3/image', {
@@ -1317,6 +1629,7 @@ export default function WebnovelTrailer() {
               projectId:     currentProjectId,
               imageType:     'csv-frame',
               csvFrameIndex: frame.rowIndex,
+              csvVariant:    variant,
               base64,
               mimeType:      'image/jpeg',
             }),
@@ -1324,22 +1637,24 @@ export default function WebnovelTrailer() {
           const result: { success: boolean; url?: string } = await res.json();
           if (result.success && result.url) {
             resolvedStartImageUrl = result.url;
-            setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, imageData: null, imageUrl: result.url! } : f)));
+            setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, imageData: null, imageUrlA: result.url! } : f)));
           } else {
             throw new Error('Failed to upload start image to storage');
           }
         }
 
         if (!resolvedStartImageUrl) {
-          throw new Error('No source image available. Please upload an image before generating.');
+          throw new Error(`No image for variant ${variant}. Please upload an image before generating.`);
         }
+
+        const prompt = getEffectivePromptValue(frame, effectiveProvider, variant);
 
         const response = await submitJob({
           projectId:   currentProjectId,
           sceneIndex:  0,
           clipIndex:   frame.rowIndex,
-          providerId:  effectiveProvider as 'sora' | 'veo3' | 'grok_i2v' | 'grok_imagine_i2v' | 'wan_i2v' | 'wan22_i2v',
-          prompt:      frame.veoPrompt,
+          providerId:  effectiveProvider as 'sora' | 'veo3' | 'seedance' | 'grok_i2v' | 'grok_imagine_i2v' | 'wan_i2v' | 'wan22_i2v',
+          prompt,
           imageUrl:    resolvedStartImageUrl,
           duration,
           aspectRatio,
@@ -1347,41 +1662,30 @@ export default function WebnovelTrailer() {
         });
 
         // If the user cancelled while submitJob was in-flight, cancel immediately and bail out
-        if (pendingCancellationsRef.current.has(frameId)) {
-          pendingCancellationsRef.current.delete(frameId);
+        const cancelKey = `${frameId}_${variant}`;
+        if (pendingCancellationsRef.current.has(cancelKey)) {
+          pendingCancellationsRef.current.delete(cancelKey);
           cancelJob({ jobId: response.jobId }).catch(console.error);
           return;
         }
 
         activeJobsRef.current.add(response.jobId);
-
-        const resolvedImageUrl = response.resolvedImageUrl || frame.imageUrl || null;
+        variantJobMapRef.current.set(response.jobId, { frameId, variant });
 
         setFrames((prev) =>
-          prev.map((f) => (f.id === frameId ? { ...f, jobId: response.jobId, imageUrl: resolvedImageUrl } : f))
+          prev.map((f) => (f.id === frameId ? { ...f, [jobIdKey]: response.jobId } : f))
         );
 
         const clipId = buildClipId(frame);
         await updateWebnovelTrailerClipStatus(currentProjectId, clipId, {
-          clipIndex:   frame.rowIndex,
-          sceneIndex:  0,
-          sceneTitle:  `Clip ${frame.frameNumber}`,
-          videoPrompt: frame.veoPrompt,
-          length:      `${frame.clipLength || '5'}초`,
-          videoApi:    frame.videoApi ?? null,
-          imageUrl:    resolvedImageUrl,
-          videoRef:    null,
-          s3FileName:  null,
-          error:       null,
-          jobId:      response.jobId,
-          status:     'generating',
-          providerId: effectiveProvider,
-        });
+          [`jobId${variant}`]: response.jobId,
+          [`status${variant}`]: 'generating',
+        } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]);
       } catch (err) {
         if (!isMountedRef.current) return;
         const errorMessage = err instanceof Error ? err.message : 'Unknown error';
         setFrames((prev) =>
-          prev.map((f) => (f.id === frameId ? { ...f, status: 'failed', error: errorMessage } : f))
+          prev.map((f) => (f.id === frameId ? { ...f, [statusKey]: 'failed' } : f))
         );
         if (!shouldStopRef.current) {
           toast({
@@ -1396,15 +1700,19 @@ export default function WebnovelTrailer() {
   );
 
   const regenerateFrame = useCallback(
-    async (frameId: string) => {
+    async (frameId: string, variant: 'A' | 'B' | 'C' | 'D') => {
+      const statusKey = `status${variant}` as keyof WebnovelTrailerFrame;
+      const videoUrlKey = `videoUrl${variant}` as keyof WebnovelTrailerFrame;
+      const jobIdKey = `jobId${variant}` as keyof WebnovelTrailerFrame;
+      const s3FileNameKey = `s3FileName${variant}` as keyof WebnovelTrailerFrame;
       setFrames((prev) =>
         prev.map((f) =>
           f.id === frameId
-            ? { ...f, status: 'idle', videoUrl: null, jobId: null, s3FileName: null, error: undefined }
+            ? { ...f, [statusKey]: 'idle', [videoUrlKey]: null, [jobIdKey]: null, [s3FileNameKey]: null }
             : f
         )
       );
-      await generateFrame(frameId);
+      await generateFrame(frameId, variant);
     },
     [generateFrame]
   );
@@ -1415,34 +1723,50 @@ export default function WebnovelTrailer() {
 
     for (const frame of filteredFrames) {
       if (shouldStopRef.current || !isMountedRef.current) break;
-      if (frame.status === 'completed') continue;
-      if (!frame.imageData && !frame.imageUrl) continue;
+      const selectedVariant = frame.selectedVariant ?? 'A';
+      const vStatus = getVariantStatus(frame, selectedVariant);
+      if (vStatus === 'completed') continue;
+      if (!frame[`imageUrl${selectedVariant}` as keyof WebnovelTrailerFrame] && !frame.imageData) continue;
 
-      await generateFrame(frame.id);
+      await generateFrame(frame.id, selectedVariant);
       await new Promise((res) => setTimeout(res, 200));
     }
 
     if (isMountedRef.current) setIsGeneratingAll(false);
   }, [filteredFrames, generateFrame]);
 
-  const handleCancelClip = useCallback(async (id: string) => {
+  const handleCancelClip = useCallback(async (id: string, variant: 'A' | 'B' | 'C' | 'D') => {
     const frame = frames.find((f) => f.id === id);
+    const jobIdKey = `jobId${variant}` as keyof WebnovelTrailerFrame;
+    const statusKey = `status${variant}` as keyof WebnovelTrailerFrame;
+    const existingJobId = frame?.[jobIdKey] as string | null | undefined;
 
-    // Always reset the frame immediately so the UI reflects cancellation
     setFrames((prev) =>
-      prev.map((f) => (f.id === id ? { ...f, status: 'idle', jobId: null } : f))
+      prev.map((f) => (f.id === id ? { ...f, [statusKey]: 'idle', [jobIdKey]: null } : f))
     );
 
-    if (frame?.jobId) {
-      // Job already submitted — cancel it on the backend
-      cancelJob({ jobId: frame.jobId }).catch(console.error);
-      activeJobsRef.current.delete(frame.jobId);
+    if (existingJobId) {
+      cancelJob({ jobId: existingJobId }).catch(console.error);
+      activeJobsRef.current.delete(existingJobId);
+      variantJobMapRef.current.delete(existingJobId);
     } else {
-      // submitJob is still in-flight — mark for deferred cancellation
-      // generateFrame will check this ref and cancel as soon as jobId is known
-      pendingCancellationsRef.current.add(id);
+      pendingCancellationsRef.current.add(`${id}_${variant}`);
     }
   }, [frames, cancelJob]);
+
+  const generateAllVariants = useCallback(async (frameId: string) => {
+    for (const variant of ['A', 'B', 'C', 'D'] as const) {
+      if (shouldStopRef.current || !isMountedRef.current) break;
+      const frame = framesRef.current.find((f) => f.id === frameId);
+      if (!frame) break;
+      const variantImageUrl = frame[`imageUrl${variant}` as keyof WebnovelTrailerFrame] as string | null;
+      if (!variantImageUrl) continue; // skip variants with no image
+      const vStatus = getVariantStatus(frame, variant);
+      if (vStatus === 'completed') continue; // skip already done
+      await generateFrame(frameId, variant);
+      await new Promise((res) => setTimeout(res, 200));
+    }
+  }, [generateFrame]);
 
   const deleteFrame = useCallback((id: string) => {
     setFrames((prev) => {
@@ -1461,7 +1785,7 @@ export default function WebnovelTrailer() {
   const handleAddFrame = useCallback(async () => {
     if (!currentProjectId) return;
     const newRowIndex = frames.length;
-    const newFrame: CsvFrame = {
+    const newFrame: WebnovelTrailerFrame = {
       id: `frame-${newRowIndex}-${Date.now()}`,
       rowIndex: newRowIndex,
       partIndex: selectedPartIndex,
@@ -1479,6 +1803,18 @@ export default function WebnovelTrailer() {
       jobId: null,
       s3FileName: null,
       status: 'idle',
+      shotGroup: newRowIndex + 1,
+      sceneIndex: 0,
+      clipIndex: newRowIndex,
+      selectedVariant: 'A',
+      imageUrlA: null,
+      imageUrlB: null,
+      imageUrlC: null,
+      imageUrlD: null,
+      videoPromptA: '',
+      videoPromptB: '',
+      videoPromptC: '',
+      videoPromptD: '',
     };
     setFrames((prev) => [...prev, newFrame]);
     toast({ title: `Clip #${newFrame.frameNumber} added`, variant: 'success' });
@@ -1625,6 +1961,10 @@ export default function WebnovelTrailer() {
         partIndex:  f.partIndex ?? 0,
         frameNumber: f.frameNumber,
         veoPrompt:   f.veoPrompt,
+        videoPromptA: f.videoPromptA,
+        videoPromptB: f.videoPromptB,
+        videoPromptC: f.videoPromptC,
+        videoPromptD: f.videoPromptD,
         dialogue:    f.dialogue,
         sfx:         f.sfx,
         clipLength:  f.clipLength,
@@ -1674,12 +2014,16 @@ export default function WebnovelTrailer() {
         if (data.providerId)  setSelectedProvider(data.providerId);
 
         const now = Date.now();
-        const importedFrames: CsvFrame[] = data.frames.map((f: Record<string, string | undefined>, i: number) => ({
+        const importedFrames: WebnovelTrailerFrame[] = data.frames.map((f: Record<string, string | undefined>, i: number) => ({
           id:                `frame-${i}-${now}`,
           rowIndex:          i,
           partIndex:         selectedPartIndex,
           frameNumber:       f.frameNumber || String(i + 1),
           veoPrompt:         f.veoPrompt || '',
+          videoPromptA:      f.videoPromptA,
+          videoPromptB:      f.videoPromptB,
+          videoPromptC:      f.videoPromptC,
+          videoPromptD:      f.videoPromptD,
           referenceFilename: '',
           dialogue:          f.dialogue,
           sfx:               f.sfx,
@@ -1691,8 +2035,16 @@ export default function WebnovelTrailer() {
           videoUrl:          f.videoUrl || null,
           jobId:             null,
           s3FileName:        f.s3FileName || null,
-          status:            (f.status as CsvFrame['status']) || 'idle',
+          status:            (f.status as WebnovelTrailerFrame['status']) || 'idle',
           providerId:        f.providerId,
+          shotGroup:         i + 1,
+          sceneIndex:        0,
+          clipIndex:         i,
+          selectedVariant:   'A',
+          imageUrlA:         f.imageUrl || null,
+          imageUrlB:         null,
+          imageUrlC:         null,
+          imageUrlD:         null,
         }));
 
         setFrames(importedFrames);
@@ -1724,55 +2076,70 @@ export default function WebnovelTrailer() {
       // Keep only frames that have an image
       const withImage = imageGenFrames.filter((f) => f.imageRef && (f.partIndex ?? 0) === selectedPartIndex);
 
-      // Group by sceneIndex+clipIndex, keep alphabetically first frameLabel per clip
-      const groupMap = new Map<string, typeof withImage[number]>();
-      for (const frame of withImage) {
-        const key = `${frame.sceneIndex}_${frame.clipIndex}`;
-        const existing = groupMap.get(key);
-        if (!existing || frame.frameLabel < existing.frameLabel) {
-          groupMap.set(key, frame);
-        }
-      }
-
-      // Sort groups by sceneIndex, then clipIndex
-      const sortedGroups = Array.from(groupMap.values()).sort((a, b) => {
-        if (a.sceneIndex !== b.sceneIndex) return a.sceneIndex - b.sceneIndex;
-        return a.clipIndex - b.clipIndex;
-      });
-
-      if (sortedGroups.length === 0) {
+      if (withImage.length === 0) {
         toast({ title: 'No images found', description: 'Stage 7 has no generated images yet.', variant: 'destructive' });
         return;
       }
 
-      const targetFrames = filteredFrames;
+      // Build map: sceneIndex_clipIndex → { A?: url, B?: url, C?: url, D?: url }
+      const variantMap = new Map<string, { A?: string; B?: string; C?: string; D?: string }>();
+      for (const igFrame of withImage) {
+        const key = `${igFrame.sceneIndex}_${igFrame.clipIndex}`;
+        const variant = igFrame.frameLabel?.slice(-1).toUpperCase() as 'A' | 'B' | 'C' | 'D' | undefined;
+        if (!variant || !['A', 'B', 'C', 'D'].includes(variant)) continue;
+        const url = igFrame.editedImageRef || igFrame.imageRef;
+        if (!url) continue;
+        const existing = variantMap.get(key) ?? {};
+        existing[variant] = url;
+        variantMap.set(key, existing);
+      }
 
-      // Match sequentially: nth group → nth clip (selected part only)
-      const updates: Array<{ id: string; rowIndex: number; imageUrl: string }> = [];
-      for (let i = 0; i < Math.min(targetFrames.length, sortedGroups.length); i++) {
-        const imageUrl = sortedGroups[i].editedImageRef || sortedGroups[i].imageRef;
-        if (imageUrl) {
-          updates.push({ id: targetFrames[i].id, rowIndex: targetFrames[i].rowIndex, imageUrl });
+      const updates: Array<{ id: string; rowIndex: number; variants: { A?: string; B?: string; C?: string; D?: string } }> = [];
+      for (const frame of filteredFrames) {
+        const key = `${frame.sceneIndex}_${frame.clipIndex}`;
+        const variants = variantMap.get(key);
+        if (variants && (variants.A || variants.B || variants.C || variants.D)) {
+          updates.push({ id: frame.id, rowIndex: frame.rowIndex, variants });
         }
+      }
+
+      if (updates.length === 0) {
+        toast({ title: 'No matching images', description: 'Stage 7 images did not match any clip by scene/clip index.', variant: 'destructive' });
+        return;
       }
 
       setFrames((prev) =>
         prev.map((f) => {
           const update = updates.find((u) => u.id === f.id);
           if (!update) return f;
-          return { ...f, imageUrl: update.imageUrl, imageData: null };
+          const { A, B, C, D } = update.variants;
+          const selectedUrl = { A, B, C, D }[f.selectedVariant ?? 'A'] ?? A ?? null;
+          return {
+            ...f,
+            imageUrlA: A ?? f.imageUrlA,
+            imageUrlB: B ?? f.imageUrlB,
+            imageUrlC: C ?? f.imageUrlC,
+            imageUrlD: D ?? f.imageUrlD,
+            imageUrl: selectedUrl,
+            imageData: null,
+          };
         })
       );
 
       await Promise.all(
-        updates.map(({ rowIndex, imageUrl }) =>
-          updateWebnovelTrailerClipStatus(currentProjectId, `${selectedPartIndex}_${rowIndex}`, { imageUrl })
+        updates.map(({ rowIndex, variants }) =>
+          updateWebnovelTrailerClipStatus(currentProjectId, `${selectedPartIndex}_${rowIndex}`, {
+            imageUrlA: variants.A ?? undefined,
+            imageUrlB: variants.B ?? undefined,
+            imageUrlC: variants.C ?? undefined,
+            imageUrlD: variants.D ?? undefined,
+          })
         )
       );
 
       toast({
         title: 'Images loaded',
-        description: `Loaded ${updates.length} image${updates.length !== 1 ? 's' : ''} from Stage 7.`,
+        description: `Loaded ${updates.length} clip${updates.length !== 1 ? 's' : ''} with image variants from Stage 7.`,
       });
     } catch (err) {
       console.error('Failed to load from Stage 7:', err);
@@ -1783,7 +2150,7 @@ export default function WebnovelTrailer() {
   }, [currentProjectId, frames, toast, filteredFrames, selectedPartIndex]);
 
   // ── Derived values ───────────────────────────────────────
-  const imagesAssignedCount = filteredFrames.filter((f) => f.imageData || f.imageUrl).length;
+  const imagesAssignedCount = filteredFrames.filter((f) => f.imageData || getSelectedImageUrl(f)).length;
   const completedCount      = filteredFrames.filter((f) => f.status === 'completed').length;
 
   // ── Loading state ────────────────────────────────────────
@@ -1839,7 +2206,7 @@ export default function WebnovelTrailer() {
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                   </svg>
                   <span className="text-gray-300 font-medium">Click to upload CSV Script(s)</span>
-                  <span className="text-gray-500 text-sm mt-1">Multiple files supported — rows are concatenated. Video prompts default to column AF.</span>
+                  <span className="text-gray-500 text-sm mt-1">Multiple files supported — rows are concatenated. Supports Video Prompt and Video Prompt A/B/C/D.</span>
                 </label>
               </div>
 
@@ -1871,7 +2238,7 @@ export default function WebnovelTrailer() {
           {csvStep === 2 && (
             <div className="space-y-4">
               <p className="text-gray-400 text-sm">
-                Map your CSV columns. Video prompt defaults to column AF.
+                Map your CSV columns. Supports both generic and per-variant video prompts.
               </p>
 
               {/* Required fields */}
@@ -1970,19 +2337,67 @@ export default function WebnovelTrailer() {
                   </select>
                 </div>
 
+              </div>
+
+              <div className="h-px bg-gray-700 w-full my-4"></div>
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Image Variants (Optional)</p>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-2">
+                {(['A', 'B', 'C', 'D'] as const).map((v) => (
+                  <div key={v}>
+                    <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Image Prompt {v}</label>
+                    <select
+                      className="w-full bg-gray-950 border border-gray-700 rounded-md px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-0"
+                      value={mapping[`imagePrompt${v}` as keyof WebnovelTrailerColumnMapping]}
+                      onChange={(e) => setMapping({ ...mapping, [`imagePrompt${v}`]: e.target.value })}
+                    >
+                      <option value="">-- None --</option>
+                      {headers.map((h) => <option key={h} value={h}>{h}</option>)}
+                    </select>
+                  </div>
+                ))}
+              </div>
+
+              <div className="h-px bg-gray-700 w-full my-4"></div>
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Video Prompt Variants (Optional)</p>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-2">
+                {(['A', 'B', 'C', 'D'] as const).map((v) => (
+                  <div key={`video-${v}`}>
+                    <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Video Prompt {v}</label>
+                    <select
+                      className="w-full bg-gray-950 border border-gray-700 rounded-md px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-0"
+                      value={mapping[`videoPrompt${v}` as keyof WebnovelTrailerColumnMapping]}
+                      onChange={(e) => setMapping({ ...mapping, [`videoPrompt${v}`]: e.target.value })}
+                    >
+                      <option value="">-- None --</option>
+                      {headers.map((h) => <option key={h} value={h}>{h}</option>)}
+                    </select>
+                  </div>
+                ))}
+              </div>
+
+              <div className="h-px bg-gray-700 w-full my-4"></div>
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Provider-Specific Prompts (Optional)</p>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-2">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
-                    Image Prompt (End) (Optional)
-                  </label>
-                  <select
-                    className="w-full bg-gray-950 border border-gray-700 rounded-md px-3 py-2 text-white focus:outline-none focus:ring-0"
-                    value={mapping.endImagePrompt}
-                    onChange={(e) => setMapping({ ...mapping, endImagePrompt: e.target.value })}
-                  >
+                  <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Sora Prompt</label>
+                  <select className="w-full bg-gray-950 border border-gray-700 rounded-md px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-0" value={mapping.soraPrompt} onChange={(e) => setMapping({ ...mapping, soraPrompt: e.target.value })}>
                     <option value="">-- None --</option>
                     {headers.map((h) => <option key={h} value={h}>{h}</option>)}
                   </select>
-                  <span className="text-[10px] text-gray-500 ml-1">If mapped, clips with an end prompt generate an A and B video</span>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Veo Prompt</label>
+                  <select className="w-full bg-gray-950 border border-gray-700 rounded-md px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-0" value={mapping.veoPromptCol} onChange={(e) => setMapping({ ...mapping, veoPromptCol: e.target.value })}>
+                    <option value="">-- None --</option>
+                    {headers.map((h) => <option key={h} value={h}>{h}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">PixAI Prompt</label>
+                  <select className="w-full bg-gray-950 border border-gray-700 rounded-md px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-0" value={mapping.pixaiPrompt} onChange={(e) => setMapping({ ...mapping, pixaiPrompt: e.target.value })}>
+                    <option value="">-- None --</option>
+                    {headers.map((h) => <option key={h} value={h}>{h}</option>)}
+                  </select>
                 </div>
               </div>
 
@@ -2027,7 +2442,7 @@ export default function WebnovelTrailer() {
               type="file"
               accept="image/*"
               multiple
-              onChange={handleBulkImagesUploaded}
+              onChange={handleBulkImagesUploadedByFilename}
               className="hidden"
               id="wt-bulk-image-upload"
             />
@@ -2037,9 +2452,12 @@ export default function WebnovelTrailer() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
                 </svg>
               </div>
-              <span className="text-gray-300 font-medium">Click to upload images in order</span>
+              <span className="text-gray-300 font-medium">Click to upload named variant images</span>
               <span className="text-gray-500 text-sm mt-1">
                 Images are sorted by filename and assigned sequentially — first image → first clip
+              </span>
+              <span className="text-[#DB2777] text-xs mt-2">
+                Recommended format: frame1_A, frame1_B, frame2_C
               </span>
             </label>
           </div>
@@ -2099,7 +2517,7 @@ export default function WebnovelTrailer() {
 
               <button
                 onClick={handleRefinePrompts}
-                disabled={isRefining || filteredFrames.filter((f) => f.imageUrl && f.veoPrompt.trim()).length === 0}
+                disabled={isRefining || filteredFrames.filter((f) => (getSelectedImageUrl(f) || f.imageData) && f.veoPrompt.trim()).length === 0}
                 className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors disabled:opacity-50"
                 title="Refine prompts to match reference images"
               >
@@ -2223,42 +2641,36 @@ export default function WebnovelTrailer() {
             </label>
           </div>
 
-          {/* Clip cards */}
-          <div className="grid grid-cols-1 gap-6">
-            {groupFrames(filteredFrames).map((group) =>
-              group.type === 'pair' ? (
-                <PairedClipCard
-                  key={`${group.frameA.id}-${group.frameB.id}`}
-                  frameA={group.frameA}
-                  frameB={group.frameB}
-                  globalProvider={selectedProvider}
-                  onGenerate={generateFrame}
-                  onRegenerate={regenerateFrame}
-                  onCancel={handleCancelClip}
-                  onDelete={deleteFrame}
-                  onUpdatePrompt={updatePrompt}
-                  onUpdateStartImage={updateStartImage}
-                  onUpdateDuration={updateDuration}
-                  onUpdateVideoApi={updateVideoApi}
-                  onRefinePrompt={handleRefineClip}
-                />
-              ) : (
-                <TrailerClipCard
-                  key={group.frame.id}
-                  frame={group.frame}
-                  globalProvider={selectedProvider}
-                  onGenerate={generateFrame}
-                  onRegenerate={regenerateFrame}
-                  onCancel={handleCancelClip}
-                  onDelete={deleteFrame}
-                  onUpdatePrompt={updatePrompt}
-                  onUpdateStartImage={updateStartImage}
-                  onUpdateDuration={updateDuration}
-                  onUpdateVideoApi={updateVideoApi}
-                  onRefinePrompt={handleRefineClip}
-                />
-              )
-            )}
+          {/* Clip cards — grouped by shotGroup */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            {groupedFrames.map(([groupId, groupClips], shotIdx) => (
+              <div key={groupId} className={`p-5 rounded-2xl border-l-4 ${getShotColor(shotIdx)} shadow-xl relative`}>
+                <div className="absolute -top-3 left-6 px-3 py-1 bg-gray-900 text-gray-400 text-[10px] font-black rounded-full border border-gray-700 tracking-widest uppercase">
+                  Sequence {groupId}
+                </div>
+                <div className="grid grid-cols-1 gap-4 mt-3">
+                  {groupClips.map((frame) => (
+                    <TrailerClipCard
+                      key={frame.id}
+                      frame={frame}
+                      globalProvider={selectedProvider}
+                      onGenerate={generateFrame}
+                      onRegenerate={regenerateFrame}
+                      onCancel={handleCancelClip}
+                      onGenerateAllVariants={generateAllVariants}
+                      onDelete={deleteFrame}
+                      onUpdatePrompt={updatePrompt}
+                      onUpdateStartImage={updateStartImage}
+                      onUpdateVariantImage={updateVariantImage}
+                      onUpdateDuration={updateDuration}
+                      onUpdateVideoApi={updateVideoApi}
+                      onRefinePrompt={handleRefineClip}
+                      onSelectVariant={selectVariant}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}

@@ -24,6 +24,7 @@ import {
   BookOpen,
   CheckCircle,
   Image,
+  Link2,
 } from "lucide-react";
 import StoryboardTable from "../../StoryboardGenerator/components/StoryboardTable";
 import DriveSettings from "../../StoryboardGenerator/components/DriveSettings";
@@ -191,10 +192,12 @@ export default function NsfwStoryboardGenerator() {
     getStageResult,
     storyboardGenerator,
     startStoryboardGeneration,
+    cancelStoryboardGeneration,
     splitStartEndFrames,
     importStoryboard,
     clearStoryboardGeneration,
     isStageSkipped,
+    storyAdaptation,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre } = storyboardGenerator;
   const { toast } = useToast();
@@ -344,6 +347,7 @@ export default function NsfwStoryboardGenerator() {
       videoInstruction,
       imageInstruction,
       clipCount,
+      adaptedScenes: storyAdaptation.result?.adaptedScenes ?? undefined,
     }, selectedPartIndex);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
@@ -368,6 +372,7 @@ export default function NsfwStoryboardGenerator() {
     videoInstruction,
     imageInstruction,
     clipCount,
+    storyAdaptation,
     startStoryboardGeneration,
     storyboardGenerator,
     toast,
@@ -388,6 +393,10 @@ export default function NsfwStoryboardGenerator() {
       "Story",
       "Image Prompt (Start)",
       "Image Prompt (End)",
+      "Video Prompt A",
+      "Video Prompt B",
+      "Video Prompt C",
+      "Video Prompt D",
       "Video Prompt",
       "Sora Video Prompt",
       "Veo Video Prompt",
@@ -413,6 +422,10 @@ export default function NsfwStoryboardGenerator() {
           `"${clip.story.replace(/"/g, '""')}"`,
           `"${clip.imagePrompt.replace(/"/g, '""')}"`,
           `"${(clip.imagePromptEnd || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptA || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptB || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptC || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptD || "").replace(/"/g, '""')}"`,
           `"${clip.videoPrompt.replace(/"/g, '""')}"`,
           `"${clip.soraVideoPrompt.replace(/"/g, '""')}"`,
           `"${clip.veoVideoPrompt.replace(/"/g, '""')}"`,
@@ -768,9 +781,19 @@ export default function NsfwStoryboardGenerator() {
 
           <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg">
             <div className="flex justify-between items-center mb-2">
-              <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                {phrase(dictionary, "storysplitter_part", language)} {selectedPartIndex + 1} {phrase(dictionary, "storyboard_part_preview", language)}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  {isStageSkipped(2)
+                    ? phrase(dictionary, "storyboard_part_preview", language)
+                    : `${phrase(dictionary, "storysplitter_part", language)} ${selectedPartIndex + 1} ${phrase(dictionary, "storyboard_part_preview", language)}`}
+                </span>
+                {isStageSkipped(2) && (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-blue-400 bg-blue-500/10 border border-blue-500/20 rounded-full px-2 py-0.5">
+                    <Link2 size={10} />
+                    IdConverter
+                  </span>
+                )}
+              </div>
               <span className="text-xs text-gray-500 dark:text-gray-400">
                 {(splitParts[selectedPartIndex]?.length ?? 0).toLocaleString()}{" "}
                 {phrase(dictionary, "chars", language)}
@@ -1097,6 +1120,28 @@ export default function NsfwStoryboardGenerator() {
           <Sparkles className="w-5 h-5" />
           {isGenerating ? phrase(dictionary, "storyboard_generating", language) : phrase(dictionary, "storyboard_generate", language)}
         </button>
+        <button
+          onClick={async () => {
+            try {
+              await cancelStoryboardGeneration();
+              toast({
+                variant: "success",
+                title: "Storyboard generation cancelled",
+              });
+            } catch (err: unknown) {
+              toast({
+                variant: "destructive",
+                title: "Failed to cancel storyboard generation",
+                description: err instanceof Error ? err.message : "An unknown error occurred.",
+              });
+            }
+          }}
+          disabled={!isGenerating}
+          className="flex items-center gap-2 px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Ban className="w-5 h-5" />
+          Cancel Generation
+        </button>
 
         <input
           type="file"
@@ -1172,21 +1217,6 @@ export default function NsfwStoryboardGenerator() {
               >
                 <FileJson className="w-4 h-4" />
                 {phrase(dictionary, "storyboard_json_download", language)}
-              </button>
-              <button
-                onClick={async () => {
-                  await splitStartEndFrames();
-                  toast({
-                    variant: "success",
-                    title: phrase(dictionary, "storyboard_split_complete", language),
-                    description: phrase(dictionary, "storyboard_split_description", language),
-                  });
-                }}
-                disabled={isGenerating}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <SplitSquareHorizontal className="w-4 h-4" />
-                {phrase(dictionary, "storyboard_split_frames", language)}
               </button>
               {scenes.length > 0 && (
                 <button

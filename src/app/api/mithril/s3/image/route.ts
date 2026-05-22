@@ -18,6 +18,7 @@ import {
   getImageGenFrameKey,
   getImageGenRemixKey,
   getImageGenEditedKey,
+  getImageGenInpaintKey,
   getImageGenFolderPrefix,
   getPropDesignSheetKey,
   getPropReferenceImageKey,
@@ -33,6 +34,8 @@ import {
   getI2VStoryboardReferenceKey,
   getI2VStoryboardFolderPrefix,
   getI2VPanelEditorKey,
+  getI2VPanelColorizerKey,
+  getI2VPanelColorizerRefKey,
   getCsvFrameImageKey,
 } from "@/components/Mithril/services/s3/types";
 
@@ -40,6 +43,10 @@ export const dynamic = 'force-dynamic';
 
 const BUCKET_NAME = process.env.NEXT_PUBLIC_AWS_BUCKET_NAME;
 const PICTURES_S3 = process.env.NEXT_PUBLIC_PICTURES_S3;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 /**
  * POST /api/mithril/s3/image
@@ -123,14 +130,14 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
         break;
       }
       case "csv-frame": {
-        const { csvFrameIndex } = body;
+        const { csvFrameIndex, csvVariant } = body;
         if (csvFrameIndex === undefined) {
           return NextResponse.json(
             { success: false, s3Key: "", url: "", error: "csvFrameIndex is required for csv-frame images" },
             { status: 400 }
           );
         }
-        s3Key = getCsvFrameImageKey(projectId, csvFrameIndex);
+        s3Key = getCsvFrameImageKey(projectId, csvFrameIndex, csvVariant);
         break;
       }
       case "style-slot": {
@@ -159,6 +166,9 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
           case "edited":
             s3Key = getImageGenEditedKey(projectId, frameId);
             break;
+          case "inpaint":
+            s3Key = getImageGenInpaintKey(projectId, frameId);
+            break;
           case "frame":
           default:
             s3Key = getImageGenFrameKey(projectId, frameId);
@@ -186,7 +196,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
         break;
       }
       case "i2v": {
-        const { i2vSubtype, pageIndex, panelIndex, i2vSceneIndex, i2vClipIndex, assetId, assetType, panelEditorId } = body;
+        const { i2vSubtype, pageIndex, panelIndex, i2vSceneIndex, i2vClipIndex, assetId, assetType, panelEditorId, panelColorizerId } = body;
         switch (i2vSubtype) {
           case "panel":
             if (pageIndex === undefined || panelIndex === undefined) {
@@ -205,6 +215,24 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
               );
             }
             s3Key = getI2VPanelEditorKey(projectId, panelEditorId);
+            break;
+          case "panel-colorizer":
+            if (!panelColorizerId) {
+              return NextResponse.json(
+                { success: false, s3Key: "", url: "", error: "panelColorizerId is required for panel-colorizer images" },
+                { status: 400 }
+              );
+            }
+            s3Key = getI2VPanelColorizerKey(projectId, panelColorizerId);
+            break;
+          case "panel-colorizer-ref":
+            if (!panelColorizerId) {
+              return NextResponse.json(
+                { success: false, s3Key: "", url: "", error: "panelColorizerId is required for panel-colorizer-ref images" },
+                { status: 400 }
+              );
+            }
+            s3Key = getI2VPanelColorizerRefKey(projectId, panelColorizerId);
             break;
           case "page":
             if (pageIndex === undefined) {
@@ -423,14 +451,14 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<DeleteI
         break;
       }
       case "csv-frame": {
-        const { csvFrameIndex } = body;
+        const { csvFrameIndex, csvVariant } = body;
         if (csvFrameIndex === undefined) {
           return NextResponse.json(
             { success: false, deletedKeys: [], error: "csvFrameIndex is required for csv-frame images" },
             { status: 400 }
           );
         }
-        keysToDelete = [getCsvFrameImageKey(projectId, csvFrameIndex)];
+        keysToDelete = [getCsvFrameImageKey(projectId, csvFrameIndex, csvVariant)];
         break;
       }
       case "style-slot": {
@@ -465,6 +493,9 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<DeleteI
               break;
             case "edited":
               keysToDelete = [getImageGenEditedKey(projectId, frameId)];
+              break;
+            case "inpaint":
+              keysToDelete = [getImageGenInpaintKey(projectId, frameId)];
               break;
             case "frame":
             default:
@@ -508,11 +539,21 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<DeleteI
         break;
       }
       case "i2v": {
-        const { i2vSubtype, pageIndex, panelIndex, i2vSceneIndex, i2vClipIndex, assetId, assetType, panelEditorId } = body;
+        const { i2vSubtype, pageIndex, panelIndex, i2vSceneIndex, i2vClipIndex, assetId, assetType, panelEditorId, panelColorizerId } = body;
         switch (i2vSubtype) {
           case "panel-editor":
             if (panelEditorId) {
               keysToDelete = [getI2VPanelEditorKey(projectId, panelEditorId)];
+            }
+            break;
+          case "panel-colorizer":
+            if (panelColorizerId) {
+              keysToDelete = [getI2VPanelColorizerKey(projectId, panelColorizerId)];
+            }
+            break;
+          case "panel-colorizer-ref":
+            if (panelColorizerId) {
+              keysToDelete = [getI2VPanelColorizerRefKey(projectId, panelColorizerId)];
             }
             break;
           case "panel":
@@ -524,7 +565,9 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<DeleteI
                 new ListObjectsV2Command({ Bucket: BUCKET_NAME, Prefix: panelPrefix })
               );
               if (panelList.Contents) {
-                const panelPattern = new RegExp(`/${pageIndex}_${panelIndex}(\\.webp|_[^/]+\\.webp)$`);
+                const safePageIndex = escapeRegExp(String(pageIndex));
+                const safePanelIndex = escapeRegExp(String(panelIndex));
+                const panelPattern = new RegExp(`/${safePageIndex}_${safePanelIndex}(\\.webp|_[^/]+\\.webp)$`);
                 keysToDelete = panelList.Contents
                   .map(obj => obj.Key!)
                   .filter(key => key && panelPattern.test(key));
@@ -540,7 +583,8 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<DeleteI
                 new ListObjectsV2Command({ Bucket: BUCKET_NAME, Prefix: pagePrefix })
               );
               if (pageList.Contents) {
-                const pagePattern = new RegExp(`/${pageIndex}(\\.webp|_[^/]+\\.webp)$`);
+                const safePageIndex = escapeRegExp(String(pageIndex));
+                const pagePattern = new RegExp(`/${safePageIndex}(\\.webp|_[^/]+\\.webp)$`);
                 keysToDelete = pageList.Contents
                   .map(obj => obj.Key!)
                   .filter(key => key && pagePattern.test(key));

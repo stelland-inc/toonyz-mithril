@@ -9,7 +9,6 @@ import { Dictionary, Language } from "@/components/Types";
 import { useToast } from "@/hooks/use-toast";
 import {
   Download,
-  CloudUpload,
   Settings,
   ChevronDown,
   ChevronUp,
@@ -25,15 +24,18 @@ import {
   Video,
   BookOpen,
   CheckCircle,
+  Link2,
+  X,
 } from "lucide-react";
 import StoryboardTable from "./StoryboardTable";
 import DriveSettings from "./DriveSettings";
 import GenrePresets, { type GenrePreset } from "./GenrePresets";
 import { useGenrePresets } from "../hooks/useGenrePresets";
 import { uploadFileToDrive } from "../services";
-import { getChapter } from "../../services/firestore";
+import { getChapter, getIdConverter } from "../../services/firestore";
 import { useProject } from "@/contexts/ProjectContext";
-import type { SplitResult, Scene, Continuity } from "../types";
+import type { Scene, Continuity } from "../types";
+import type { AdaptedScene } from "../../services/firestore/types";
 
 /**
  * Parse CSV text into a 2D array, handling quoted fields properly
@@ -96,22 +98,63 @@ export default function StoryboardGenerator() {
     setStageResult,
     getStageResult,
     storyboardGenerator,
+    storyAdaptation,
     startStoryboardGeneration,
+    cancelStoryboardGeneration,
     splitStartEndFrames,
     importStoryboard,
     clearStoryboardGeneration,
+    clearStoryboardError,
     setActiveStoryboardPartIndex,
     isStageSkipped,
     getGeneratedPartIndices,
+    saveStoryAdaptationResult,
+    setCurrentStage,
+    pendingDataset,
+    pendingDatasets,
+    approveDataset,
+    rejectDataset,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre } = storyboardGenerator;
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
   const { currentProjectId } = useProject();
 
+  const [datasetPreviewOpen, setDatasetPreviewOpen] = useState(false);
+  const [datasetPreviewTab, setDatasetPreviewTab] = useState<"d1" | "d2">("d1");
+  const [datasetApproving, setDatasetApproving] = useState(false);
+  const [selectedPendingDatasetPartIndex, setSelectedPendingDatasetPartIndex] = useState<number | null>(null);
+
+  const selectedPendingDatasetPartIndexRef = useRef(selectedPendingDatasetPartIndex);
+  selectedPendingDatasetPartIndexRef.current = selectedPendingDatasetPartIndex;
+
+  useEffect(() => {
+    if (pendingDatasets.length === 0) {
+      setSelectedPendingDatasetPartIndex(null);
+      return;
+    }
+
+    const activePartIndex = storyboardGenerator.activePartIndex;
+    const current = selectedPendingDatasetPartIndexRef.current;
+    const hasDatasetForActivePart = pendingDatasets.some(dataset => dataset.partIndex === activePartIndex);
+    const currentSelectionStillValid = pendingDatasets.some(dataset => dataset.partIndex === current);
+
+    if (hasDatasetForActivePart) {
+      setSelectedPendingDatasetPartIndex(activePartIndex ?? null);
+    } else if (!currentSelectionStillValid) {
+      setSelectedPendingDatasetPartIndex(pendingDatasets[0].partIndex);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDatasets, storyboardGenerator.activePartIndex]);
+
+  const activePendingDataset = pendingDatasets.find(
+    dataset => dataset.partIndex === selectedPendingDatasetPartIndex
+  ) ?? pendingDataset;
+
   // File input refs for imports
   const fileInputRef = useRef<HTMLInputElement>(null);
   const csvFileInputRef = useRef<HTMLInputElement>(null);
+  const adaptationFileInputRef = useRef<HTMLInputElement>(null);
 
   // File input refs for configuration file uploads
   const bgInstructionFileRef = useRef<HTMLInputElement>(null);
@@ -164,7 +207,10 @@ export default function StoryboardGenerator() {
 4. 이미지 조건과 다르게 비디오 조건에는 캐릭터 이름 대신 대명사같은걸로 대체되어야 해. 예를들어 Arel(이름)이 애기 캐릭터면 the baby, Chena가 시녀의 이름이라면 비디오 프롬프트에서는 the nanny 이런식으로 이름 아닌 descriptive 단어로 표기바람.
 5. 손을 입으로 가리고 있는 등, 무언가가 인물의 입의 일부를 가리는 장면이 나와도 반드시 어떠한 형식으로든 말하고 있다는 키워드는 꼭 부여해줘.
 6. 캐릭터가 질문을 하는 장면도, 그냥 speaking, yelling, shouting 등 직관적인 용어로 이미지 프롬팅에 키워드 부여해줘. 예를들어 He repeats his question은 말하고있는지 정확하지 않아. He speaks으로 하는게 더 유리해. Convert all keyword 'questions' to 'speaks' for video prompting
-7. When a character is speaking, attach the prompt "(pronoun)'s head angle stays still" at the back to prevent the character from turning the head.`,
+7. When a character is speaking, attach the prompt "(pronoun)'s head angle stays still" at the back to prevent the character from turning the head.
+8. 각 비디오 프롬프트에 조명 묘사를 반드시 1개 포함한다. (예: soft golden hour lighting, dramatic rim light, natural window light, neon-lit, backlit silhouette, overcast diffused light)
+9. 카메라 지시어(camera instruction)는 반드시 하나만 사용한다. 복합 카메라 무빙 금지. 다음 8가지 중 장면에 가장 적합한 하나를 선택: slow push-in (감정/클로즈업 강조), slow pull-out (배경 공개), pan/lateral motion (씬 스캔), tracking shot (이동/액션), orbit (인물·오브젝트 순환), aerial (대규모 장면), handheld (현실감), fixed/locked-off (캐릭터 행동 집중)
+10. 'cinematic' 단독·'epic'·'amazing' 등 모호한 스타일 단어 사용 금지. 스타일 레퍼런스는 반드시 "high-quality anime"로 고정 사용.`,
       sound: `1. 음향은 **대사(Dialogue/Narration)**, **효과음(SFX)**, **배경음악(BGM)**으로 명확히 구분하여 생성됩니다.
 2. '스토리' 열에 포함된 대사/속마음은 '대사' 열에 반드시 동일하게 표기한다.
 3. 인물명 (대사) 형식을 준수한다.
@@ -177,6 +223,7 @@ export default function StoryboardGenerator() {
   // State from Stage 3 (StorySplitter)
   const [splitParts, setSplitParts] = useState<string[]>([]);
   const [selectedPartIndex, setSelectedPartIndex] = useState<number>(storyboardGenerator.activePartIndex);
+  const activeAdaptation = storyAdaptation.parts[selectedPartIndex] ?? null;
 
   // Genre presets hook
   const {
@@ -199,7 +246,7 @@ export default function StoryboardGenerator() {
   const [targetTime, setTargetTime] = useState("03:00");
   const [customInstruction, setCustomInstruction] = useState("");
   const [backgroundInstruction, setBackgroundInstruction] = useState("");
-  const [negativeInstruction, setNegativeInstruction] = useState("");
+  const [negativeInstruction, setNegativeInstruction] = useState("avoid jitter, avoid bent limbs, avoid temporal flicker, avoid identity drift, avoid chaotic composition");
   const [videoInstruction, setVideoInstruction] = useState("");
 
   // Local UI state (not lifted to context)
@@ -245,6 +292,35 @@ export default function StoryboardGenerator() {
     setStageResult(4, { scenes, voicePrompts, characterIdSummary, genre });
   }, [scenes, voicePrompts, characterIdSummary, genre, setStageResult]);
 
+  const handleImportAdaptation = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        const raw = JSON.parse(ev.target?.result as string);
+        const adaptedScenes: AdaptedScene[] = Array.isArray(raw.adaptedScenes) ? raw.adaptedScenes : [];
+        if (adaptedScenes.length === 0) {
+          toast({ variant: "destructive", title: "Invalid file", description: "No adaptedScenes found in the imported JSON." });
+          return;
+        }
+        await saveStoryAdaptationResult({
+          partIndex: selectedPartIndex,
+          adaptedScenes,
+          genre: raw.genre ?? "",
+          adaptationNotes: raw.adaptationNotes ?? "",
+          estimatedTotalDuration: raw.estimatedTotalDuration ?? "",
+          characterSummary: Array.isArray(raw.characterSummary) ? raw.characterSummary : [],
+        });
+        toast({ variant: "success", title: "Story Adaptation imported", description: `${adaptedScenes.length} scenes loaded for Part ${selectedPartIndex + 1}.` });
+      } catch {
+        toast({ variant: "destructive", title: "Import failed", description: "Could not parse the JSON file." });
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  }, [selectedPartIndex, saveStoryAdaptationResult, toast]);
+
   const handleGenerate = useCallback(async () => {
     if (splitParts.length === 0) {
       toast({
@@ -265,6 +341,29 @@ export default function StoryboardGenerator() {
       return;
     }
 
+    // Load location entities from ID Converter stage
+    let detectedLocations: Array<{ id: string; name: string; description: string }> | undefined;
+    if (currentProjectId) {
+      try {
+        const idConverterDoc = await getIdConverter(currentProjectId);
+        if (idConverterDoc?.glossary) {
+          detectedLocations = idConverterDoc.glossary
+            .filter((entity) => entity.type === 'LOCATION')
+            .flatMap((entity) =>
+              entity.variants.map((variant) => ({
+                id: variant.id,
+                name: entity.name,
+                description: variant.description,
+              }))
+            );
+        }
+      } catch {
+        // Non-fatal: continue without location data
+      }
+    }
+
+    const adaptedScenes = storyAdaptation.parts[selectedPartIndex]?.adaptedScenes ?? undefined;
+
     await startStoryboardGeneration({
       sourceText,
       storyCondition,
@@ -279,6 +378,9 @@ export default function StoryboardGenerator() {
       backgroundInstruction,
       negativeInstruction,
       videoInstruction,
+      detectedLocations,
+      // Pass adapted scenes from Stage 4a for the same part index being generated
+      adaptedScenes,
     }, selectedPartIndex);
 
     // Show success toast if generation completed without error
@@ -303,11 +405,13 @@ export default function StoryboardGenerator() {
     backgroundInstruction,
     negativeInstruction,
     videoInstruction,
+    storyAdaptation,
     startStoryboardGeneration,
     storyboardGenerator,
     toast,
     dictionary,
     language,
+    currentProjectId,
   ]);
 
   const handleDownloadCSV = useCallback(() => {
@@ -319,10 +423,26 @@ export default function StoryboardGenerator() {
       "Length",
       "Accumulated Time",
       "Background ID",
+      "Bg ID (A)",
+      "Bg ID (B)",
+      "Bg ID (C)",
+      "Bg ID (D)",
       "Background Prompt",
       "Story",
+      "Attention Device",
+      "Attention Action",
+      "Attention Expression",
+      "Attention Mood",
       "Image Prompt (Start)",
       "Image Prompt (End)",
+      "Image Prompt A",
+      "Image Prompt B",
+      "Image Prompt C",
+      "Image Prompt D",
+      "Video Prompt A",
+      "Video Prompt B",
+      "Video Prompt C",
+      "Video Prompt D",
       "Video Prompt",
       "Sora Video Prompt",
       "Veo Video Prompt",
@@ -344,10 +464,26 @@ export default function StoryboardGenerator() {
           clip.length,
           clip.accumulatedTime,
           clip.backgroundId,
+          clip.backgroundIdA || "",
+          clip.backgroundIdB || "",
+          clip.backgroundIdC || "",
+          clip.backgroundIdD || "",
           `"${clip.backgroundPrompt.replace(/"/g, '""')}"`,
           `"${clip.story.replace(/"/g, '""')}"`,
+          `"${(clip.attentionDevice || "").replace(/"/g, '""')}"`,
+          `"${(clip.attentionAction || "").replace(/"/g, '""')}"`,
+          `"${(clip.attentionExpression || "").replace(/"/g, '""')}"`,
+          `"${(clip.attentionMood || "").replace(/"/g, '""')}"`,
           `"${clip.imagePrompt.replace(/"/g, '""')}"`,
           `"${(clip.imagePromptEnd || "").replace(/"/g, '""')}"`,
+          `"${(clip.imagePromptA || "").replace(/"/g, '""')}"`,
+          `"${(clip.imagePromptB || "").replace(/"/g, '""')}"`,
+          `"${(clip.imagePromptC || "").replace(/"/g, '""')}"`,
+          `"${(clip.imagePromptD || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptA || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptB || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptC || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptD || "").replace(/"/g, '""')}"`,
           `"${clip.videoPrompt.replace(/"/g, '""')}"`,
           `"${clip.soraVideoPrompt.replace(/"/g, '""')}"`,
           `"${clip.veoVideoPrompt.replace(/"/g, '""')}"`,
@@ -398,10 +534,26 @@ export default function StoryboardGenerator() {
       "Length",
       "Accumulated Time",
       "Background ID",
+      "Bg ID (A)",
+      "Bg ID (B)",
+      "Bg ID (C)",
+      "Bg ID (D)",
       "Background Prompt",
       "Story",
+      "Attention Device",
+      "Attention Action",
+      "Attention Expression",
+      "Attention Mood",
       "Image Prompt (Start)",
       "Image Prompt (End)",
+      "Image Prompt A",
+      "Image Prompt B",
+      "Image Prompt C",
+      "Image Prompt D",
+      "Video Prompt A",
+      "Video Prompt B",
+      "Video Prompt C",
+      "Video Prompt D",
       "Video Prompt",
       "Sora Video Prompt",
       "Veo Video Prompt",
@@ -422,10 +574,26 @@ export default function StoryboardGenerator() {
         clip.length,
         clip.accumulatedTime,
         clip.backgroundId,
+        clip.backgroundIdA || "",
+        clip.backgroundIdB || "",
+        clip.backgroundIdC || "",
+        clip.backgroundIdD || "",
         clip.backgroundPrompt,
         clip.story,
+        clip.attentionDevice || "",
+        clip.attentionAction || "",
+        clip.attentionExpression || "",
+        clip.attentionMood || "",
         clip.imagePrompt,
         clip.imagePromptEnd || "",
+        clip.imagePromptA || "",
+        clip.imagePromptB || "",
+        clip.imagePromptC || "",
+        clip.imagePromptD || "",
+        clip.videoPromptA || "",
+        clip.videoPromptB || "",
+        clip.videoPromptC || "",
+        clip.videoPromptD || "",
         clip.videoPrompt,
         clip.soraVideoPrompt,
         clip.veoVideoPrompt,
@@ -561,8 +729,16 @@ export default function StoryboardGenerator() {
         "Background ID",
         "Background Prompt",
         "Story",
+        "Attention Device",
+        "Attention Action",
+        "Attention Expression",
+        "Attention Mood",
         "Image Prompt (Start)",
         "Image Prompt (End)",
+        "Image Prompt A",
+        "Image Prompt B",
+        "Image Prompt C",
+        "Image Prompt D",
         "Video Prompt",
         "Sora Video Prompt",
         "Veo Video Prompt",
@@ -586,8 +762,16 @@ export default function StoryboardGenerator() {
             clip.backgroundId,
             `"${clip.backgroundPrompt.replace(/"/g, '""')}"`,
             `"${clip.story.replace(/"/g, '""')}"`,
+            `"${(clip.attentionDevice || "").replace(/"/g, '""')}"`,
+            `"${(clip.attentionAction || "").replace(/"/g, '""')}"`,
+            `"${(clip.attentionExpression || "").replace(/"/g, '""')}"`,
+            `"${(clip.attentionMood || "").replace(/"/g, '""')}"`,
             `"${clip.imagePrompt.replace(/"/g, '""')}"`,
             `"${(clip.imagePromptEnd || "").replace(/"/g, '""')}"`,
+            `"${(clip.imagePromptA || "").replace(/"/g, '""')}"`,
+            `"${(clip.imagePromptB || "").replace(/"/g, '""')}"`,
+            `"${(clip.imagePromptC || "").replace(/"/g, '""')}"`,
+            `"${(clip.imagePromptD || "").replace(/"/g, '""')}"`,
             `"${clip.videoPrompt.replace(/"/g, '""')}"`,
             `"${clip.soraVideoPrompt.replace(/"/g, '""')}"`,
             `"${clip.veoVideoPrompt.replace(/"/g, '""')}"`,
@@ -736,10 +920,22 @@ export default function StoryboardGenerator() {
           length: findIdx(["Length", "길이", "시간"]),
           accTime: findIdx(["Accumulated", "누적"]),
           bgId: findIdx(["Background ID", "배경 ID"]),
+          bgIdA: findIdx(["Bg ID (A)"]),
+          bgIdB: findIdx(["Bg ID (B)"]),
+          bgIdC: findIdx(["Bg ID (C)"]),
+          bgIdD: findIdx(["Bg ID (D)"]),
           bgPrompt: findIdx(["Background Prompt", "배경 프롬프트"]),
           story: findIdx(["Story", "스토리", "내용"]),
+          attentionDevice: findIdx(["Attention Device"]),
+          attentionAction: findIdx(["Attention Action"]),
+          attentionExpression: findIdx(["Attention Expression"]),
+          attentionMood: findIdx(["Attention Mood"]),
           imgStart: findIdx(["Image Prompt (Start)", "이미지 프롬프트 (Start)", "Image Prompt", "이미지 프롬프트"]),
           imgEnd: findIdx(["Image Prompt (End)", "이미지 프롬프트 (End)"]),
+          imgA: findIdx(["Image Prompt A"]),
+          imgB: findIdx(["Image Prompt B"]),
+          imgC: findIdx(["Image Prompt C"]),
+          imgD: findIdx(["Image Prompt D"]),
           video: findIdx(["Video Prompt", "비디오 프롬프트"]),
           sora: findIdx(["Sora", "소라", "Sora Video Prompt"]),
           veo: findIdx(["Veo", "Veo Video Prompt"]),
@@ -772,10 +968,22 @@ export default function StoryboardGenerator() {
             length: getVal(idx.length),
             accumulatedTime: getVal(idx.accTime),
             backgroundId: getVal(idx.bgId),
+            backgroundIdA: getVal(idx.bgIdA) || undefined,
+            backgroundIdB: getVal(idx.bgIdB) || undefined,
+            backgroundIdC: getVal(idx.bgIdC) || undefined,
+            backgroundIdD: getVal(idx.bgIdD) || undefined,
             backgroundPrompt: getVal(idx.bgPrompt),
             story: getVal(idx.story),
+            attentionDevice: getVal(idx.attentionDevice),
+            attentionAction: getVal(idx.attentionAction),
+            attentionExpression: getVal(idx.attentionExpression),
+            attentionMood: getVal(idx.attentionMood),
             imagePrompt: getVal(idx.imgStart),
             imagePromptEnd: getVal(idx.imgEnd) || undefined,
+            imagePromptA: getVal(idx.imgA),
+            imagePromptB: getVal(idx.imgB),
+            imagePromptC: getVal(idx.imgC),
+            imagePromptD: getVal(idx.imgD),
             videoPrompt: getVal(idx.video),
             soraVideoPrompt: getVal(idx.sora),
             veoVideoPrompt: getVal(idx.veo),
@@ -896,9 +1104,19 @@ export default function StoryboardGenerator() {
           {/* Selected Part Preview */}
           <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg">
             <div className="flex justify-between items-center mb-2">
-              <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                {phrase(dictionary, "storysplitter_part", language)} {selectedPartIndex + 1} {phrase(dictionary, "storyboard_part_preview", language)}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  {isStageSkipped(2)
+                    ? phrase(dictionary, "storyboard_part_preview", language)
+                    : `${phrase(dictionary, "storysplitter_part", language)} ${selectedPartIndex + 1} ${phrase(dictionary, "storyboard_part_preview", language)}`}
+                </span>
+                {isStageSkipped(2) && (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-blue-400 bg-blue-500/10 border border-blue-500/20 rounded-full px-2 py-0.5">
+                    <Link2 size={10} />
+                    IdConverter
+                  </span>
+                )}
+              </div>
               <span className="text-xs text-gray-500 dark:text-gray-400">
                 {(splitParts[selectedPartIndex]?.length ?? 0).toLocaleString()}{" "}
                 {phrase(dictionary, "chars", language)}
@@ -1223,15 +1441,92 @@ export default function StoryboardGenerator() {
         )}
       </div>
 
+      {/* Story Adaptation status */}
+      {activeAdaptation?.adaptedScenes ? (
+        <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 dark:border-green-800 dark:bg-green-950/40">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <CheckCircle className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
+            <span className="font-medium text-green-800 dark:text-green-300">Story Adaptation active</span>
+            {activeAdaptation.genre && (
+              <>
+                <span className="text-green-400 dark:text-green-600">·</span>
+                <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{activeAdaptation.genre}</span>
+              </>
+            )}
+            <span className="text-green-400 dark:text-green-600">·</span>
+            <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{activeAdaptation.adaptedScenes.length} scenes</span>
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {activeAdaptation.adaptedScenes.slice(0, 4).map((scene, i) => (
+              <span key={i} className="rounded border border-green-200 bg-white px-2 py-0.5 text-xs text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{scene.sceneTitle}</span>
+            ))}
+            {activeAdaptation.adaptedScenes.length > 4 && (
+              <span className="text-xs text-green-600 dark:text-green-400">+{activeAdaptation.adaptedScenes.length - 4} more</span>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 dark:border-red-800 dark:bg-red-950/40">
+          <p className="mb-2.5 text-sm font-medium text-red-800 dark:text-red-300">
+            Story Adaptation is required before generating the storyboard.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setCurrentStage(35)}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#DB2777] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#BE185D]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Go to Story Adaptation
+            </button>
+            <button
+              onClick={() => adaptationFileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-50 dark:border-red-700 dark:bg-red-950 dark:text-red-300 dark:hover:bg-red-900/60"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Import JSON
+            </button>
+          </div>
+          <input
+            ref={adaptationFileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={handleImportAdaptation}
+          />
+        </div>
+      )}
+
       {/* Action Buttons */}
       <div className="flex flex-wrap items-center gap-3">
         <button
           onClick={handleGenerate}
-          disabled={isGenerating || splitParts.length === 0}
+          disabled={isGenerating || splitParts.length === 0 || !activeAdaptation?.adaptedScenes?.length}
           className="flex items-center gap-2 px-6 py-3 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Sparkles className="w-5 h-5" />
           {isGenerating ? phrase(dictionary, "storyboard_generating", language) : phrase(dictionary, "storyboard_generate", language)}
+        </button>
+        <button
+          onClick={async () => {
+            try {
+              await cancelStoryboardGeneration();
+              toast({
+                variant: "success",
+                title: "Storyboard generation cancelled",
+              });
+            } catch (err: unknown) {
+              toast({
+                variant: "destructive",
+                title: "Failed to cancel storyboard generation",
+                description: err instanceof Error ? err.message : "An unknown error occurred.",
+              });
+            }
+          }}
+          disabled={!isGenerating}
+          className="flex items-center gap-2 px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Ban className="w-5 h-5" />
+          Cancel Generation
         </button>
 
         {/* Hidden file input for JSON import */}
@@ -1288,8 +1583,20 @@ export default function StoryboardGenerator() {
           className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 px-4 py-3 rounded-lg"
           role="alert"
         >
-          <strong className="font-bold">{phrase(dictionary, "storysplitter_error", language)} </strong>
-          <span>{error}</span>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <strong className="font-bold">{phrase(dictionary, "storysplitter_error", language)} </strong>
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={clearStoryboardError}
+              className="inline-flex rounded-md p-1 text-red-500 transition-colors hover:bg-red-100 hover:text-red-700 dark:hover:bg-red-900/40 dark:hover:text-red-300"
+              aria-label="Dismiss storyboard error"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -1308,10 +1615,24 @@ export default function StoryboardGenerator() {
       {scenes.length > 0 && !isGenerating && (
         <div className="space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-3">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
-              {phrase(dictionary, "storyboard_generated", language)} ({scenes.length} {phrase(dictionary, "storyboard_scenes", language)},{" "}
-              {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
-            </h3>
+            <div>
+              <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
+                {phrase(dictionary, "storyboard_generated", language)} ({scenes.length} {phrase(dictionary, "storyboard_scenes", language)},{" "}
+                {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
+              </h3>
+              {activeAdaptation?.adaptedScenes && (
+                <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
+                  <Link2 className="h-3 w-3 shrink-0" />
+                  <span>Based on Story Adaptation:</span>
+                  {activeAdaptation.adaptedScenes.slice(0, 4).map((scene, i) => (
+                    <span key={i} className="rounded border border-gray-200 bg-gray-100 px-1.5 py-0.5 text-gray-600 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">{scene.sceneTitle}</span>
+                  ))}
+                  {activeAdaptation.adaptedScenes.length > 4 && (
+                    <span>+{activeAdaptation.adaptedScenes.length - 4} more</span>
+                  )}
+                </div>
+              )}
+            </div>
             <div className="flex gap-2">
               <button
                 onClick={handleDownloadCSV}
@@ -1334,21 +1655,6 @@ export default function StoryboardGenerator() {
                 <FileJson className="w-4 h-4" />
                 {phrase(dictionary, "storyboard_json_download", language)}
               </button>
-              <button
-                onClick={async () => {
-                  await splitStartEndFrames();
-                  toast({
-                    variant: "success",
-                    title: phrase(dictionary, "storyboard_split_complete", language),
-                    description: phrase(dictionary, "storyboard_split_description", language),
-                  });
-                }}
-                disabled={isGenerating}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <SplitSquareHorizontal className="w-4 h-4" />
-                {phrase(dictionary, "storyboard_split_frames", language)}
-              </button>
               {/* <button
                 onClick={handleSaveToDrive}
                 disabled={isSavingToDrive}
@@ -1370,12 +1676,99 @@ export default function StoryboardGenerator() {
             </div>
           </div>
 
-          <StoryboardTable 
-            data={scenes} 
-            voicePrompts={voicePrompts} 
+          <StoryboardTable
+            data={scenes}
+            voicePrompts={voicePrompts}
             characterIdSummary={characterIdSummary}
             genre={genre}
           />
+        </div>
+      )}
+
+      {/* Dataset Review Panel */}
+      {activePendingDataset && (
+        <div className="mt-6 border border-indigo-300 dark:border-indigo-700 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-semibold text-indigo-900 dark:text-indigo-200">
+                {pendingDatasets.length > 1 ? `Datasets Ready for Review (${pendingDatasets.length})` : "Dataset Ready for Review"}
+              </h3>
+              <p className="text-sm text-indigo-700 dark:text-indigo-400 mt-0.5">
+                {activePendingDataset.d1.shots.length} shots &middot;{" "}
+                {activePendingDataset.d1.adaptation_log.length} adaptation entries &middot;{" "}
+                {activePendingDataset.d1.characters.length} characters &middot;{" "}
+                Part {activePendingDataset.partIndex + 1}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={async () => {
+                  const reviewPartIndex = activePendingDataset.partIndex;
+                  setDatasetApproving(true);
+                  try {
+                    await approveDataset(reviewPartIndex);
+                    toast({ title: "Dataset saved to S3", description: `D1 + D2 for Part ${reviewPartIndex + 1}` });
+                  } catch {
+                    toast({ title: "Save failed", description: "Could not upload dataset to S3", variant: "destructive" });
+                  } finally {
+                    setDatasetApproving(false);
+                  }
+                }}
+                disabled={datasetApproving}
+                className="px-4 py-2 text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors disabled:opacity-50"
+              >
+                {datasetApproving ? "Saving…" : "Save Dataset"}
+              </button>
+              <button
+                onClick={() => rejectDataset(activePendingDataset.partIndex)}
+                disabled={datasetApproving}
+                className="px-4 py-2 text-sm font-medium bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg transition-colors disabled:opacity-50"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+
+          {pendingDatasets.length > 1 && (
+            <div className="flex flex-wrap gap-2">
+              {pendingDatasets.map(dataset => (
+                <button
+                  key={dataset.partIndex}
+                  onClick={() => setSelectedPendingDatasetPartIndex(dataset.partIndex)}
+                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${dataset.partIndex === activePendingDataset.partIndex ? "bg-indigo-600 text-white" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
+                >
+                  Part {dataset.partIndex + 1}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            onClick={() => setDatasetPreviewOpen(v => !v)}
+            className="flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+          >
+            {datasetPreviewOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            {datasetPreviewOpen ? "Hide" : "Preview"} JSON
+          </button>
+
+          {datasetPreviewOpen && (
+            <div className="space-y-2">
+              <div className="flex gap-1">
+                {(["d1", "d2"] as const).map(tab => (
+                  <button
+                    key={tab}
+                    onClick={() => setDatasetPreviewTab(tab)}
+                    className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${datasetPreviewTab === tab ? "bg-indigo-600 text-white" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
+                  >
+                    {tab.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <pre className="text-xs bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg p-4 overflow-auto max-h-72 text-gray-700 dark:text-gray-300">
+                {JSON.stringify(activePendingDataset[datasetPreviewTab], null, 2)}
+              </pre>
+            </div>
+          )}
         </div>
       )}
     </div>

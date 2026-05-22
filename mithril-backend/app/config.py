@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     aws_secret_access_key: str = ""
     aws_region: str = "ap-northeast-2"
     videos_bucket: str = ""
+    pictures_bucket: str = ""  # Separate bucket for images (characters, backgrounds, props)
     cloudfront_domain: str = ""
 
     # Provider API Keys (fallback)
@@ -37,6 +38,8 @@ class Settings(BaseSettings):
     worldlabs_api_key: str = ""  # WorldLabs API key (3D world generation)
     pixai_api_key: str = ""      # PixAI API key (style converter)
     krea_api_key: str = ""       # Krea AI API key (krea style converter)
+    wavespeed_api_key: str = ""  # WaveSpeed API key (GPT-Image-2-Edit)
+    ark_api_key: str = ""        # ByteDance Ark API key (Seedance video generation)
 
     # Vertex AI (video inpainting)
     vertex_ai_project_id: str = ""

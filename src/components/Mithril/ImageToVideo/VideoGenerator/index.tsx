@@ -21,6 +21,10 @@ import { getProviderConstraints, getDefaultProviderId } from "../../VideoGenerat
 import type { VideoClip, VideoResultMetadata } from "../../VideoGenerator/types";
 import { ASPECT_RATIOS } from "../../VideoGenerator/types";
 import type { AspectRatio } from "../../VideoGenerator/providers/types";
+import {
+  getProviderPrompt,
+  getProviderPromptSource,
+} from "../../VideoGenerator/utils/promptSelection";
 import type { Scene, Continuity } from "../StoryboardEditor/types";
 import {
   getI2VVideoMeta,
@@ -360,7 +364,7 @@ export default function I2VVideoGenerator() {
                   sceneTitle: scene.sceneTitle || `Scene ${sceneIndex + 1}`,
                   videoPrompt: storyboardClip.videoPrompt || "",
                   soraVideoPrompt: storyboardClip.soraVideoPrompt || "",
-                  veoVideoPrompt: "",
+                  veoVideoPrompt: storyboardClip.veoVideoPrompt || "",
                   length: storyboardClip.length || "4초",
                   imageBase64: imageUrl,
                   imageEndBase64: imageEndUrl,
@@ -538,17 +542,22 @@ export default function I2VVideoGenerator() {
           );
         }
 
-        const providerPrompt = selectedProvider === "veo3"
-          ? (clip.veoVideoPrompt || clip.videoPrompt)
-          : (clip.soraVideoPrompt || clip.videoPrompt);
+        // `videoPrompt` is the Seedance/default baseline. Sora and Veo use
+        // provider-specific overrides when present.
+        const providerPrompt = getProviderPrompt(clip, selectedProvider);
         const promptToUse =
           customPrompt ||
           clip.customPrompt ||
           providerPrompt;
+        const promptSource = customPrompt
+          ? "custom(arg)"
+          : clip.customPrompt
+          ? "custom(saved)"
+          : getProviderPromptSource(clip, selectedProvider);
 
         console.log(`[I2VVideoGenerator] Scene ${sceneIndex + 1}, Clip ${clipIndex + 1}`, {
           provider: selectedProvider,
-          promptSource: customPrompt ? 'custom(arg)' : clip.customPrompt ? 'custom(saved)' : selectedProvider === 'veo3' ? 'veoVideoPrompt' : 'soraVideoPrompt',
+          promptSource,
           promptToUse: promptToUse?.substring(0, 120),
           allPrompts: {
             customArg: customPrompt?.substring(0, 60),
@@ -564,7 +573,7 @@ export default function I2VVideoGenerator() {
           projectId: currentProjectId,
           sceneIndex,
           clipIndex,
-          providerId: selectedProvider as "sora" | "veo3" | "grok_i2v" | "wan_i2v" | "wan22_i2v",
+          providerId: selectedProvider as Parameters<typeof submitJob>[0]["providerId"],
           prompt: promptToUse,
           imageUrl: clip.imageBase64 || undefined,
           imageEndUrl: clip.imageEndBase64 || undefined,

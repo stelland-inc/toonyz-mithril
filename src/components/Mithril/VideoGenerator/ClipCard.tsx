@@ -18,6 +18,7 @@ import Image from "next/image";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import type { VideoClip, ClipStatus } from "./types";
+import { getProviderPrompt } from "./utils/promptSelection";
 
 // Helper to check if string is a URL
 function isUrl(str: string): boolean {
@@ -111,10 +112,12 @@ export default function ClipCard({
     customDuration,
   } = clip;
 
-  // Use custom prompt if set, otherwise use provider-specific prompt
-  const providerPrompt = selectedProvider === "veo3"
-    ? (veoVideoPrompt || videoPrompt)
-    : (soraVideoPrompt || videoPrompt);
+  // Use custom prompt if set, otherwise use the selected provider's prompt.
+  // `videoPrompt` is the Seedance/default baseline.
+  const providerPrompt = getProviderPrompt(
+    { videoPrompt, soraVideoPrompt, veoVideoPrompt },
+    selectedProvider
+  );
   const currentPrompt = customPrompt || providerPrompt || "";
 
   const [isDownloading, setIsDownloading] = useState(false);

@@ -24,6 +24,7 @@ import type { Scene, Continuity } from "../StoryboardGenerator/types";
 import type { BgSheetResultMetadata } from "../BgSheetGenerator/types";
 import type {
   ImageGenFrame,
+  ImageGenFrameMetadata,
   ImageGenSettings,
   ImageGenAspectRatio,
   CharacterAssetRef,
@@ -36,6 +37,7 @@ import {
   saveImageGenMeta,
   saveImageGenFrames,
   saveImageGenFrame,
+  updateImageGenFrame,
   clearImageGen,
   deleteImageGenFramesByPart,
 } from "../services/firestore/imageGen";
@@ -56,7 +58,47 @@ import { useImageOrchestrator, FrameUpdate } from "./useImageOrchestrator";
 import {
   getActiveProjectImageJobs,
   mapImageJobToFrameUpdate,
+  subscribeToSessionPanelJobs,
+  type JobQueueDocument,
 } from "../services/firestore/jobQueue";
+import { InpaintModal } from "../ImageToVideo/PanelEditor/InpaintModal";
+import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
+
+const ID_CANDIDATE_REGEX = /(?:^|[^A-Z0-9_-])([A-Z][A-Z0-9_-]{2,})(?=$|[^A-Z0-9_-])/g;
+const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match ? Number(match[1]) : fallbackIndex + 1;
+};
+const getBackgroundLocationKeyFromName = (backgroundName: string): string => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match?.[1] ?? "";
+};
+const getBackgroundLocationKeyFromId = (backgroundId: string): string => {
+  const match = backgroundId.match(/^(\d+)-(\d+)$/);
+  return match?.[1] ?? "";
+};
+const getBackgroundCandidatesForLocation = (
+  backgrounds: BackgroundAssetRef[],
+  locationKey: string,
+  preferredPartIndex: number
+): BackgroundAssetRef[] =>
+  backgrounds
+    .filter((bg) => getBackgroundLocationKeyFromName(bg.name) === locationKey)
+    .sort((a, b) => {
+      const aPriority = (a.partIndex ?? 0) === preferredPartIndex ? 0 : 1;
+      const bPriority = (b.partIndex ?? 0) === preferredPartIndex ? 0 : 1;
+      if (aPriority !== bPriority) return aPriority - bPriority;
+      return (a.partIndex ?? 0) - (b.partIndex ?? 0);
+    });
+function extractIdCandidates(prompt: string): string[] {
+  const upper = prompt.toUpperCase();
+  const matches: string[] = [];
+  for (const m of upper.matchAll(ID_CANDIDATE_REGEX)) {
+    const candidate = m[1];
+    if (candidate) matches.push(candidate);
+  }
+  return matches;
+}
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -100,6 +142,7 @@ export default function ImageGeneratorOrchestrator() {
     getScenesForPart,
     getGeneratedPartIndices,
     getStoryPartIndices,
+    renameProp,
   } = useMithril();
 const { language, dictionary } = useLanguage();
   const { toast } = useToast();
@@ -134,11 +177,16 @@ const { language, dictionary } = useLanguage();
 
   // Local uploaded assets state
   const [localAssets, setLocalAssets] = useState<LocalAssetRef[]>([]);
-  const [charNameOverrides, setCharNameOverrides] = useState<Record<string, string>>({});
 
   // Inline asset name editing state
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
   const [editingAssetName, setEditingAssetName] = useState<string>("");
+
+  // Inpaint state
+  const [inpaintFrameId, setInpaintFrameId] = useState<string | null>(null);
+  const [inpaintIsLoading, setInpaintIsLoading] = useState(false);
+  const [inpaintError, setInpaintError] = useState<string | null>(null);
+  const [inpaintingFrameIds, setInpaintingFrameIds] = useState<Set<string>>(new Set());
 
   // Refs for stable references in async operations
   const framesRef = useRef<ImageGenFrame[]>([]);
@@ -149,6 +197,8 @@ const { language, dictionary } = useLanguage();
   const frameToJobMap = useRef<Map<string, string>>(new Map()); // frameId -> jobId mapping
   const shouldStopRef = useRef(false);
   const currentProjectIdRef = useRef(currentProjectId);
+  const inpaintSessionIdRef = useRef(uuidv4());
+  const activeInpaintJobsRef = useRef<Map<string, string>>(new Map()); // frameId -> jobId
 
 
   // Keep refs in sync
@@ -174,6 +224,7 @@ const { language, dictionary } = useLanguage();
       isBatchRunningRef.current = false;
       activeJobsRef.current.clear();
       frameToJobMap.current.clear();
+      activeInpaintJobsRef.current.clear();
     };
   }, []);
 
@@ -190,6 +241,68 @@ const { language, dictionary } = useLanguage();
     }
   }, [storyPartIndices, generatedPartIndices, selectedPartIndex]);
 
+  const getFrameMetadataKey = useCallback((frame: Pick<ImageGenFrameMetadata, "id" | "sceneIndex" | "clipIndex" | "partIndex" | "frameLabel">) => {
+    return frame.id || `${frame.partIndex ?? 0}:${frame.sceneIndex}:${frame.clipIndex}:${frame.frameLabel}`;
+  }, []);
+
+  const frameToMetadata = useCallback((
+    frame: ImageGenFrame,
+    overrides: Partial<ImageGenFrame> = {}
+  ): ImageGenFrameMetadata => {
+    const merged = { ...frame, ...overrides };
+    return {
+      id: merged.id,
+      sceneIndex: merged.sceneIndex,
+      clipIndex: merged.clipIndex,
+      partIndex: merged.partIndex ?? 0,
+      frameLabel: merged.frameLabel,
+      frameNumber: merged.frameNumber,
+      shotGroup: merged.shotGroup,
+      prompt: merged.prompt,
+      backgroundId: merged.backgroundId,
+      refFrame: merged.refFrame,
+      attentionLabel: merged.attentionLabel,
+      imageRef: merged.imageUrl || "",
+      status: merged.status,
+      remixPrompt: merged.remixPrompt || "",
+      remixImageRef: merged.remixImageUrl || null,
+      editedImageRef: merged.editedImageUrl || null,
+      inpaintImageRef: merged.inpaintedImageUrl || null,
+    };
+  }, []);
+
+  const buildStageResult = useCallback((
+    sourceFrames: ImageGenFrame[],
+    frameOverrides: Record<string, Partial<ImageGenFrame>> = {}
+  ) => {
+    const existingResult = getStageResult(7) as { frames?: ImageGenFrameMetadata[] } | null;
+    const byFrame = new Map<string, ImageGenFrameMetadata>();
+
+    existingResult?.frames?.forEach((frame) => {
+      byFrame.set(getFrameMetadataKey(frame), frame);
+    });
+
+    sourceFrames.forEach((frame) => {
+      byFrame.set(getFrameMetadataKey(frame), frameToMetadata(frame, frameOverrides[frame.id]));
+    });
+
+    const mergedFrames = Array.from(byFrame.values()).sort((a, b) => {
+      const partDiff = (a.partIndex ?? 0) - (b.partIndex ?? 0);
+      if (partDiff !== 0) return partDiff;
+      const sceneDiff = a.sceneIndex - b.sceneIndex;
+      if (sceneDiff !== 0) return sceneDiff;
+      const clipDiff = a.clipIndex - b.clipIndex;
+      if (clipDiff !== 0) return clipDiff;
+      return a.frameLabel.localeCompare(b.frameLabel, undefined, { numeric: true });
+    });
+
+    return {
+      settings,
+      frames: mergedFrames,
+      createdAt: Date.now(),
+    };
+  }, [getFrameMetadataKey, frameToMetadata, getStageResult, settings]);
+
   // Save a single completed frame to Firestore (called from onFrameUpdate)
   const saveCompletedFrame = useCallback(
     async (frame: ImageGenFrame, imageUrl: string) => {
@@ -200,12 +313,14 @@ const { language, dictionary } = useLanguage();
         await saveImageGenFrame(projectId, frame.id, {
           sceneIndex: frame.sceneIndex,
           clipIndex: frame.clipIndex,
+          partIndex: frame.partIndex ?? 0,
           frameLabel: frame.frameLabel,
           frameNumber: frame.frameNumber,
           shotGroup: frame.shotGroup,
           prompt: frame.prompt,
           backgroundId: frame.backgroundId,
           refFrame: frame.refFrame,
+          attentionLabel: frame.attentionLabel,
           imageRef: imageUrl,
           imageUpdatedAt: Date.now(),
           status: "completed",
@@ -216,23 +331,14 @@ const { language, dictionary } = useLanguage();
 
         // Update stage result with latest frames
         const latestFrames = framesRef.current;
-        setStageResult(7, {
-          settings,
-          frames: latestFrames.map((f) => ({
-            id: f.id,
-            sceneIndex: f.sceneIndex,
-            clipIndex: f.clipIndex,
-            frameLabel: f.frameLabel,
-            imageRef: f.id === frame.id ? imageUrl : f.imageUrl,
-            status: f.id === frame.id ? "completed" : f.status,
-          })),
-          createdAt: Date.now(),
-        });
+        setStageResult(7, buildStageResult(latestFrames, {
+          [frame.id]: { imageUrl, status: "completed", isLoading: false },
+        }));
       } catch (err) {
         console.error(`[ImageGenOrchestrator] Error saving frame ${frame.frameLabel}:`, err);
       }
     },
-    [settings, setStageResult]
+    [buildStageResult, setStageResult]
   );
 
   // Orchestrator hook with real-time Firestore updates
@@ -255,14 +361,22 @@ const { language, dictionary } = useLanguage();
         const currentFrames = framesRef.current;
         const frameForSave =
           currentFrames.find((f) => f.id === update.frameId) ||
-          currentFrames.find((f) => f.sceneIndex === update.sceneIndex && f.clipIndex === update.clipIndex) ||
+          currentFrames.find((f) =>
+            f.sceneIndex === update.sceneIndex &&
+            f.clipIndex === update.clipIndex &&
+            f.frameLabel === update.frameLabel
+          ) ||
           null;
 
         setFrames((prev) => {
           const targetIndex =
             prev.findIndex((f) => f.id === update.frameId) !== -1
               ? prev.findIndex((f) => f.id === update.frameId)
-              : prev.findIndex((f) => f.sceneIndex === update.sceneIndex && f.clipIndex === update.clipIndex);
+              : prev.findIndex((f) =>
+                  f.sceneIndex === update.sceneIndex &&
+                  f.clipIndex === update.clipIndex &&
+                  f.frameLabel === update.frameLabel
+                );
 
           if (targetIndex === -1) return prev;
 
@@ -319,24 +433,72 @@ const { language, dictionary } = useLanguage();
     ),
   });
 
+  // Handle inpaint job update from Firestore (panel job)
+  const handleInpaintJobUpdate = useCallback((job: JobQueueDocument) => {
+    if (!isMountedRef.current) return;
+    const frameId = job.panel_id;
+    if (!frameId) return;
+    if (!activeInpaintJobsRef.current.has(frameId)) return;
+
+    const isTerminal = job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled';
+
+    if (job.status === 'completed' && job.image_url) {
+      const imageUrl = job.image_url;
+      setFrames((prev) =>
+        prev.map((f) => f.id === frameId ? { ...f, inpaintedImageUrl: imageUrl } : f)
+      );
+      setInpaintingFrameIds((prev) => {
+        const next = new Set(prev);
+        next.delete(frameId);
+        return next;
+      });
+      activeInpaintJobsRef.current.delete(frameId);
+
+      const projectId = currentProjectIdRef.current;
+      if (projectId) {
+        updateImageGenFrame(projectId, frameId, { inpaintImageRef: imageUrl }).catch((err) => {
+          console.error('[ImageGenOrchestrator] Failed to persist inpaintImageRef:', err);
+        });
+      }
+
+      toast({ title: 'Inpaint Complete', description: 'Inpaint result is ready.' });
+    } else if (isTerminal) {
+      setInpaintingFrameIds((prev) => {
+        const next = new Set(prev);
+        next.delete(frameId);
+        return next;
+      });
+      activeInpaintJobsRef.current.delete(frameId);
+
+      if (job.status === 'failed') {
+        toast({ title: 'Inpaint Failed', description: job.error_message || 'Inpaint job failed.', variant: 'destructive' });
+      }
+    }
+  }, [toast]);
+
+  // Subscribe to inpaint panel jobs scoped to this component's session
+  useEffect(() => {
+    if (currentStage !== 7) return;
+    const unsub = subscribeToSessionPanelJobs(inpaintSessionIdRef.current, (jobs) => {
+      jobs.forEach((job) => handleInpaintJobUpdate(job));
+    });
+    return () => unsub();
+  }, [currentStage, handleInpaintJobUpdate]);
+
   // Load character and background assets from previous stages
   const loadAssets = useCallback(() => {
     // Load characters AND objects from PropDesigner (Stage 5)
     const propResult = propDesignerGenerator.result;
     if (propResult?.props) {
-      const characterAndObjectProps = propResult.props.filter(p => p.category === 'character' || p.category === 'object');
+      const characterAndObjectProps = propResult.props.filter(
+        p => (p.category === 'character' || p.category === 'object') && !!p.designSheetImageRef
+      );
       setCharacterAssets(
-        characterAndObjectProps.map((prop) => {
-          let imageUrl = prop.designSheetImageRef || prop.referenceImageRef || "";
-          if (!imageUrl && prop.referenceImageRefs && prop.referenceImageRefs.length > 0) {
-            imageUrl = prop.referenceImageRefs[0];
-          }
-          return {
-            id: prop.id,
-            name: prop.name,
-            imageUrl,
-          };
-        })
+        characterAndObjectProps.map((prop) => ({
+          id: prop.id,
+          name: prop.name,
+          imageUrl: prop.designSheetImageRef,
+        }))
       );
     } else {
       setCharacterAssets([]);
@@ -349,6 +511,8 @@ const { language, dictionary } = useLanguage();
         bgResult.backgrounds.map((bg) => ({
           id: bg.id,
           name: bg.name,
+          description: bg.description,
+          referenceAnalysis: bg.referenceAnalysis,
           partIndex: bg.partIndex,
           angles: bg.images.map((img) => ({
             angle: img.angle,
@@ -388,44 +552,26 @@ const { language, dictionary } = useLanguage();
       scene.clips.forEach((clip: Continuity, clipIndex) => {
         const frameNumber = `${String(sceneIndex + 1).padStart(2, "0")}${String(clipIndex + 1).padStart(2, "0")}`;
 
-        // Create frame A from imagePrompt
-        if (clip.imagePrompt) {
-          newFrames.push({
-            id: uuidv4(),
-            sceneIndex,
-            clipIndex,
-            partIndex: partIndex ?? 0,
-            frameLabel: clip.imagePromptEnd ? `${shotGroup}A` : `${shotGroup}`,
-            frameNumber: clip.imagePromptEnd ? `${frameNumber}A` : frameNumber,
-            shotGroup,
-            prompt: clip.imagePrompt,
-            backgroundId: clip.backgroundId || "",
-            refFrame: "",
-            imageUrl: clip.imageRef || null,
-            imageBase64: null,
-            status: clip.imageRef ? "completed" : "pending",
-            isLoading: false,
-            remixPrompt: "",
-            remixImageUrl: null,
-            remixImageBase64: null,
-            hasDrawingEdits: false,
-            editedImageUrl: null,
-          });
-        }
+        const variants = [
+          { prompt: clip.imagePromptA, bgId: clip.backgroundIdA, suffix: "A", attention: "Device" },
+          { prompt: clip.imagePromptB, bgId: clip.backgroundIdB, suffix: "B", attention: "Action" },
+          { prompt: clip.imagePromptC, bgId: clip.backgroundIdC, suffix: "C", attention: "Expression" },
+          { prompt: clip.imagePromptD, bgId: clip.backgroundIdD, suffix: "D", attention: "Mood" },
+        ].filter((v) => v.prompt?.trim());
 
-        // Create frame B from imagePromptEnd if exists
-        if (clip.imagePromptEnd) {
+        variants.forEach((v) => {
           newFrames.push({
             id: uuidv4(),
             sceneIndex,
             clipIndex,
             partIndex: partIndex ?? 0,
-            frameLabel: `${shotGroup}B`,
-            frameNumber: `${frameNumber}B`,
+            frameLabel: `${shotGroup}${v.suffix}`,
+            frameNumber: `${frameNumber}${v.suffix}`,
             shotGroup,
-            prompt: clip.imagePromptEnd,
-            backgroundId: clip.backgroundId || "",
+            prompt: v.prompt!,
+            backgroundId: v.bgId || clip.backgroundId || "",
             refFrame: "",
+            attentionLabel: v.attention,
             imageUrl: null,
             imageBase64: null,
             status: "pending",
@@ -435,8 +581,9 @@ const { language, dictionary } = useLanguage();
             remixImageBase64: null,
             hasDrawingEdits: false,
             editedImageUrl: null,
+            inpaintedImageUrl: null,
           });
-        }
+        });
 
         shotGroup++;
       });
@@ -504,9 +651,6 @@ const { language, dictionary } = useLanguage();
             });
             setLocalAssets(Array.from(seen.values()));
           }
-          if (savedMeta.charNameOverrides) {
-            setCharNameOverrides(savedMeta.charNameOverrides as Record<string, string>);
-          }
         }
 
         if (savedFrames.length > 0) {
@@ -521,12 +665,14 @@ const { language, dictionary } = useLanguage();
               id: sf.id,
               sceneIndex: sf.sceneIndex,
               clipIndex: sf.clipIndex,
+              partIndex: sf.partIndex ?? 0,
               frameLabel: sf.frameLabel,
               frameNumber: sf.frameNumber,
               shotGroup: sf.shotGroup,
               prompt: sf.prompt,
               backgroundId: sf.backgroundId,
               refFrame: sf.refFrame,
+              attentionLabel: sf.attentionLabel,
               imageUrl: sf.imageRef || null,
               imageBase64: null,
               imageUpdatedAt: sf.imageUpdatedAt || undefined,
@@ -537,6 +683,7 @@ const { language, dictionary } = useLanguage();
               remixImageBase64: null,
               hasDrawingEdits: !!sf.editedImageRef,
               editedImageUrl: sf.editedImageRef || null,
+              inpaintedImageUrl: sf.inpaintImageRef || null,
             }));
           } else {
             // Load storyboard frames for ALL parts so multi-part projects reload correctly.
@@ -562,6 +709,7 @@ const { language, dictionary } = useLanguage();
                     prompt: savedFrame.prompt || sbFrame.prompt,
                     backgroundId: savedFrame.backgroundId || sbFrame.backgroundId,
                     refFrame: savedFrame.refFrame || sbFrame.refFrame,
+                    attentionLabel: savedFrame.attentionLabel ?? sbFrame.attentionLabel,
                     imageUrl: savedFrame.imageRef || null,
                     imageUpdatedAt: savedFrame.imageUpdatedAt || (savedFrame.imageRef ? Date.now() : undefined),
                     status: savedFrame.status ?? sbFrame.status,
@@ -569,6 +717,7 @@ const { language, dictionary } = useLanguage();
                     remixImageUrl: savedFrame.remixImageRef || null,
                     hasDrawingEdits: !!savedFrame.editedImageRef,
                     editedImageUrl: savedFrame.editedImageRef || null,
+                    inpaintedImageUrl: savedFrame.inpaintImageRef || null,
                   };
                 }
                 return sbFrame;
@@ -584,11 +733,22 @@ const { language, dictionary } = useLanguage();
                     clips: clips.map((clip) => ({
                       story: clip.story,
                       imagePrompt: clip.imagePrompt,
-                      imagePromptEnd: clip.imagePromptEnd,
+                      imagePromptA: clip.imagePromptA,
+                      imagePromptB: clip.imagePromptB,
+                      imagePromptC: clip.imagePromptC,
+                      imagePromptD: clip.imagePromptD,
+                      backgroundId: clip.backgroundId,
+                      backgroundIdA: clip.backgroundIdA,
+                      backgroundIdB: clip.backgroundIdB,
+                      backgroundIdC: clip.backgroundIdC,
+                      backgroundIdD: clip.backgroundIdD,
+                      attentionDevice: clip.attentionDevice,
+                      attentionAction: clip.attentionAction,
+                      attentionExpression: clip.attentionExpression,
+                      attentionMood: clip.attentionMood,
                       videoPrompt: clip.videoPrompt,
                       soraVideoPrompt: clip.soraVideoPrompt,
                       backgroundPrompt: clip.backgroundPrompt,
-                      backgroundId: clip.backgroundId,
                       characterInfo: clip.characterInfo,
                       dialogue: clip.dialogue,
                       dialogueEn: clip.dialogueEn,
@@ -612,44 +772,38 @@ const { language, dictionary } = useLanguage();
                 scenesWithClips.forEach((scene, sceneIndex) => {
                   scene.clips.forEach((clip, clipIndex) => {
                     const frameNumber = `${String(sceneIndex + 1).padStart(2, "0")}${String(clipIndex + 1).padStart(2, "0")}`;
-                    if (clip.imagePrompt) {
+                    const variants = [
+                      { prompt: clip.imagePromptA, bgId: clip.backgroundIdA, suffix: "A", attention: "Device" },
+                      { prompt: clip.imagePromptB, bgId: clip.backgroundIdB, suffix: "B", attention: "Action" },
+                      { prompt: clip.imagePromptC, bgId: clip.backgroundIdC, suffix: "C", attention: "Expression" },
+                      { prompt: clip.imagePromptD, bgId: clip.backgroundIdD, suffix: "D", attention: "Mood" },
+                    ].filter((v) => v.prompt?.trim());
+                    variants.forEach((v) => {
                       fbFrames.push({
                         id: uuidv4(),
                         sceneIndex, clipIndex,
-                        frameLabel: clip.imagePromptEnd ? `${shotGroup}A` : `${shotGroup}`,
-                        frameNumber: clip.imagePromptEnd ? `${frameNumber}A` : frameNumber,
-                        shotGroup, prompt: clip.imagePrompt,
-                        backgroundId: clip.backgroundId || "", refFrame: "",
-                        imageUrl: clip.imageRef || null, imageBase64: null,
-                        status: clip.imageRef ? "completed" : "pending",
-                        isLoading: false, remixPrompt: "",
-                        remixImageUrl: null, remixImageBase64: null,
-                        hasDrawingEdits: false, editedImageUrl: null,
-                      });
-                    }
-                    if (clip.imagePromptEnd) {
-                      fbFrames.push({
-                        id: uuidv4(),
-                        sceneIndex, clipIndex,
-                        frameLabel: `${shotGroup}B`,
-                        frameNumber: `${frameNumber}B`,
-                        shotGroup, prompt: clip.imagePromptEnd,
-                        backgroundId: clip.backgroundId || "", refFrame: "",
+                        partIndex: 0,
+                        frameLabel: `${shotGroup}${v.suffix}`,
+                        frameNumber: `${frameNumber}${v.suffix}`,
+                        shotGroup, prompt: v.prompt!,
+                        backgroundId: v.bgId || clip.backgroundId || "", refFrame: "",
+                        attentionLabel: v.attention,
                         imageUrl: null, imageBase64: null,
                         status: "pending", isLoading: false, remixPrompt: "",
                         remixImageUrl: null, remixImageBase64: null,
                         hasDrawingEdits: false, editedImageUrl: null,
+                        inpaintedImageUrl: null,
                       });
-                    }
+                    });
                     shotGroup++;
                   });
                 });
 
                 const savedFrameMap = new Map<string, typeof savedFrames[0]>();
-                savedFrames.forEach((f) => savedFrameMap.set(f.frameLabel, f));
+                savedFrames.forEach((f) => savedFrameMap.set(`${f.partIndex ?? 0}_${f.frameLabel}`, f));
 
                 mergedFrames = fbFrames.map((fbFrame) => {
-                  const savedFrame = savedFrameMap.get(fbFrame.frameLabel);
+                  const savedFrame = savedFrameMap.get(`${fbFrame.partIndex ?? 0}_${fbFrame.frameLabel}`);
                   if (savedFrame) {
                     return {
                       ...fbFrame,
@@ -657,6 +811,7 @@ const { language, dictionary } = useLanguage();
                       prompt: savedFrame.prompt || fbFrame.prompt,
                       backgroundId: savedFrame.backgroundId || fbFrame.backgroundId,
                       refFrame: savedFrame.refFrame || fbFrame.refFrame,
+                      attentionLabel: savedFrame.attentionLabel ?? fbFrame.attentionLabel,
                       imageUrl: savedFrame.imageRef || null,
                       imageUpdatedAt: savedFrame.imageUpdatedAt || (savedFrame.imageRef ? Date.now() : undefined),
                       status: savedFrame.status ?? fbFrame.status,
@@ -664,6 +819,7 @@ const { language, dictionary } = useLanguage();
                       remixImageUrl: savedFrame.remixImageRef || null,
                       hasDrawingEdits: !!savedFrame.editedImageRef,
                       editedImageUrl: savedFrame.editedImageRef || null,
+                      inpaintedImageUrl: savedFrame.inpaintImageRef || null,
                     };
                   }
                   return fbFrame;
@@ -673,14 +829,17 @@ const { language, dictionary } = useLanguage();
               } else {
                 mergedFrames = savedFrames.map((sf) => ({
                   id: sf.id, sceneIndex: sf.sceneIndex, clipIndex: sf.clipIndex,
+                  partIndex: sf.partIndex ?? 0,
                   frameLabel: sf.frameLabel, frameNumber: sf.frameNumber, shotGroup: sf.shotGroup,
                   prompt: sf.prompt, backgroundId: sf.backgroundId, refFrame: sf.refFrame,
+                  attentionLabel: sf.attentionLabel,
                   imageUrl: sf.imageRef || null, imageBase64: null,
                   imageUpdatedAt: sf.imageUpdatedAt || (sf.imageRef ? Date.now() : undefined),
                   status: sf.status || ("pending" as const), isLoading: false,
                   remixPrompt: sf.remixPrompt || "", remixImageUrl: sf.remixImageRef || null,
                   remixImageBase64: null, hasDrawingEdits: !!sf.editedImageRef,
                   editedImageUrl: sf.editedImageRef || null,
+                  inpaintedImageUrl: sf.inpaintImageRef || null,
                 }));
               }
             }
@@ -692,7 +851,13 @@ const { language, dictionary } = useLanguage();
 
             activeJobs.forEach((job) => {
               const frameIdx = mergedFrames.findIndex(
-                (f) => f.id === job.frame_id || (f.sceneIndex === job.scene_index && f.clipIndex === job.clip_index)
+                (f) =>
+                  f.id === job.frame_id ||
+                  (
+                    f.sceneIndex === job.scene_index &&
+                    f.clipIndex === job.clip_index &&
+                    f.frameLabel === job.frame_label
+                  )
               );
               if (frameIdx !== -1) {
                 const update = mapImageJobToFrameUpdate(job);
@@ -717,18 +882,7 @@ const { language, dictionary } = useLanguage();
 
           setFrames(mergedFrames);
 
-          setStageResult(7, {
-            settings,
-            frames: mergedFrames.map((f) => ({
-              id: f.id,
-              sceneIndex: f.sceneIndex,
-              clipIndex: f.clipIndex,
-              frameLabel: f.frameLabel,
-              imageRef: f.imageUrl,
-              status: f.status,
-            })),
-            createdAt: Date.now(),
-          });
+          setStageResult(7, buildStageResult(mergedFrames));
         } else {
           // No saved frames — show empty state, user can apply from storyboard or import via CSV
           setFrames([]);
@@ -745,7 +899,7 @@ const { language, dictionary } = useLanguage();
     };
 
     loadData();
-  }, [currentStage, currentProjectId, isContextLoading, hasLoaded, loadAssets, loadFramesFromStoryboard, setStageResult]);
+  }, [currentStage, currentProjectId, isContextLoading, hasLoaded, loadAssets, loadFramesFromStoryboard, setStageResult, buildStageResult]);
 
   // All available part indices — prefer StorySplitter result, then storyboard context, then frames
   const allPartIndices = useMemo(() => {
@@ -765,14 +919,89 @@ const { language, dictionary } = useLanguage();
     [frames, allPartIndices.length, selectedPartIndex]
   );
 
-  // Background assets filtered to the selected part (when multi-part)
+  // Background assets relevant to the selected part.
+  // Keep the current part's own backgrounds, plus reusable backgrounds from
+  // earlier parts whose location numbers are referenced by the selected part.
   const filteredBackgroundAssets = useMemo(
-    () =>
-      allPartIndices.length > 1
-        ? backgroundAssets.filter((bg) => (bg.partIndex ?? 0) === selectedPartIndex)
-        : backgroundAssets,
-    [backgroundAssets, allPartIndices.length, selectedPartIndex]
+    () => {
+      if (allPartIndices.length <= 1) return backgroundAssets;
+
+      const referencedLocationKeys = new Set<string>();
+      const scenes = getScenesForPart(selectedPartIndex);
+      for (const scene of scenes) {
+        for (const clip of scene.clips) {
+          [clip.backgroundId, clip.backgroundIdA, clip.backgroundIdB, clip.backgroundIdC, clip.backgroundIdD]
+            .filter((value): value is string => !!value)
+            .forEach((bgId) => {
+              const locationKey = getBackgroundLocationKeyFromId(bgId);
+              if (locationKey) referencedLocationKeys.add(locationKey);
+            });
+        }
+      }
+
+      return backgroundAssets.filter((bg) => {
+        if ((bg.partIndex ?? 0) === selectedPartIndex) return true;
+        const locationKey = getBackgroundLocationKeyFromName(bg.name);
+        return locationKey !== "" && referencedLocationKeys.has(locationKey);
+      });
+    },
+    [backgroundAssets, allPartIndices.length, getScenesForPart, selectedPartIndex]
   );
+
+  const thumbnailClips = useMemo(() => {
+    const scenes = getScenesForPart(selectedPartIndex);
+    if (scenes.length === 0) return [];
+
+    const attentionPriority: Record<string, number> = {
+      Expression: 4,
+      Action: 3,
+      Mood: 2,
+      Device: 1,
+    };
+    const bestFrameByClip = new Map<string, ImageGenFrame>();
+
+    displayedFrames.forEach((frame) => {
+      const key = `${frame.sceneIndex}-${frame.clipIndex}`;
+      if (!frame.imageBase64 && !frame.imageUrl) return;
+
+      const existing = bestFrameByClip.get(key);
+      if (!existing) {
+        bestFrameByClip.set(key, frame);
+        return;
+      }
+
+      const existingPriority = attentionPriority[existing.attentionLabel || ""] ?? 0;
+      const nextPriority = attentionPriority[frame.attentionLabel || ""] ?? 0;
+
+      if (nextPriority > existingPriority) {
+        bestFrameByClip.set(key, frame);
+      }
+    });
+
+    return scenes.flatMap((scene, sceneIndex) =>
+      scene.clips
+        .map((clip, clipIndex) => {
+          const bestFrame = bestFrameByClip.get(`${sceneIndex}-${clipIndex}`);
+          const contextParts = [
+            scene.sceneTitle ? `Scene Title: ${scene.sceneTitle}` : "",
+            clip.story ? `Story Beat: ${clip.story}` : "",
+            clip.videoPrompt ? `Video Prompt: ${clip.videoPrompt}` : "",
+            bestFrame?.prompt ? `Reference Frame Prompt: ${bestFrame.prompt}` : "",
+            bestFrame?.attentionLabel ? `Reference Focus: ${bestFrame.attentionLabel}` : "",
+          ].filter(Boolean);
+
+          return {
+            sceneIndex,
+            clipIndex,
+            sceneTitle: scene.sceneTitle,
+            videoPrompt: contextParts.join("\n"),
+            imageBase64: bestFrame?.imageBase64 ?? null,
+            imageUrl: bestFrame?.imageUrl ?? null,
+          };
+        })
+        .filter((clip) => clip.videoPrompt.trim().length > 0)
+    );
+  }, [displayedFrames, getScenesForPart, selectedPartIndex]);
 
   // Group frames by shotGroup for display
   const groupedFrames = useMemo(() => {
@@ -784,6 +1013,57 @@ const { language, dictionary } = useLanguage();
     });
     return Object.entries(groups).sort((a, b) => Number(a[0]) - Number(b[0]));
   }, [displayedFrames]);
+
+  // Build a text description of the background to inject into the image prompt
+  const buildBackgroundDescription = useCallback(
+    (frame: ImageGenFrame): string => {
+      if (!frame.backgroundId) return "";
+
+      // Local uploaded backgrounds don't have structured metadata
+      const isLocal = localAssets.some(
+        (a) => a.category === "background" && a.id === frame.backgroundId
+      );
+      if (isLocal) return "";
+
+      let matchedBg: (typeof backgroundAssets)[0] | undefined;
+      const slotParts = frame.backgroundId.match(/^(\d+)-(\d+)$/);
+      if (slotParts) {
+        const locationKey = slotParts[1];
+        matchedBg = getBackgroundCandidatesForLocation(
+          backgroundAssets,
+          locationKey,
+          frame.partIndex ?? 0
+        )[0];
+      } else {
+        matchedBg = backgroundAssets.find((bg) =>
+          bg.angles.some((a) => a.angle === frame.backgroundId)
+        );
+      }
+
+      if (!matchedBg) return "";
+
+      const parts: string[] = [];
+      if (matchedBg.description) parts.push(matchedBg.description);
+
+      const ra = matchedBg.referenceAnalysis;
+      if (ra) {
+        const elements = [
+          ra.floorType,
+          ra.rearObject,
+          ra.leftObject,
+          ra.rightObject,
+          ra.ceilingObject,
+          ra.topLeftObject,
+          ra.topRightObject,
+        ].filter(Boolean).join(", ");
+        if (elements) parts.push(`Environment elements (maintain consistency): ${elements}`);
+      }
+
+      if (parts.length === 0) return "";
+      return `BACKGROUND SETTING (use reference image for visual style):\n${parts.join("\n")}`;
+    },
+    [localAssets, backgroundAssets]
+  );
 
   // Collect reference URLs for a frame (backgrounds + characters)
   const collectReferenceUrls = useCallback(
@@ -799,18 +1079,22 @@ const { language, dictionary } = useLanguage();
         if (localBg?.imageUrl) {
           referenceUrls.push(localBg.imageUrl);
         } else {
-          // Check Stage 6 backgrounds
-          // backgroundId is in "N-M" slot format (e.g. "1-3" = 1st bg sorted by name, 3rd angle)
-          // which matches the slot labels shown in the asset panel.
+          // Check Stage 6 backgrounds using the actual location number in N-M.
           let matchedImageRef = "";
           const slotParts = frame.backgroundId.match(/^(\d+)-(\d+)$/);
           if (slotParts) {
-            const bgIndex = parseInt(slotParts[1]) - 1;
+            const locationKey = slotParts[1];
             const angleIndex = parseInt(slotParts[2]) - 1;
-            const sortedBgs = [...backgroundAssets].sort((a, b) =>
-              a.name.localeCompare(b.name, undefined, { numeric: true })
-            );
-            const matchedBg = sortedBgs[bgIndex];
+            const matchedBg = getBackgroundCandidatesForLocation(
+              backgroundAssets,
+              locationKey,
+              frame.partIndex ?? 0
+            ).find((bg) => !!bg.angles[angleIndex]?.imageRef)
+              ?? getBackgroundCandidatesForLocation(
+                backgroundAssets,
+                locationKey,
+                frame.partIndex ?? 0
+              )[0];
             matchedImageRef = matchedBg?.angles[angleIndex]?.imageRef || "";
           } else {
             // Fallback: backgroundId is a raw angle name (e.g. manually typed "Front View")
@@ -863,7 +1147,12 @@ const { language, dictionary } = useLanguage();
 
       // 3. Add reference frame if specified
       if (frame.refFrame) {
-        const refFrame = framesRef.current.find((f) => f.frameLabel === frame.refFrame.trim());
+        const framePartIndex = frame.partIndex ?? 0;
+        const refFrame = framesRef.current.find(
+          (f) =>
+            (f.partIndex ?? 0) === framePartIndex &&
+            f.frameLabel === frame.refFrame.trim()
+        );
         if (refFrame?.imageUrl) {
           referenceUrls.push(refFrame.imageUrl);
         }
@@ -871,7 +1160,7 @@ const { language, dictionary } = useLanguage();
 
       return referenceUrls;
     },
-    [localAssets, backgroundAssets, characterAssets]  // use full backgroundAssets (filtered by frame.partIndex inside)
+    [localAssets, backgroundAssets, characterAssets]
   );
 
   // Generate image for a single frame using orchestrator
@@ -914,6 +1203,12 @@ const { language, dictionary } = useLanguage();
         // Collect reference URLs
         const referenceUrls = await collectReferenceUrls(frame);
 
+        // Prepend background spatial description to anchor the model to the reference image
+        const backgroundDescription = buildBackgroundDescription(frame);
+        const finalPrompt = backgroundDescription
+          ? `${backgroundDescription}\n\n${frame.prompt}`
+          : frame.prompt;
+
         // Submit to orchestrator
         const response = await submitJob({
           projectId: currentProjectId,
@@ -921,7 +1216,7 @@ const { language, dictionary } = useLanguage();
           sceneIndex: frame.sceneIndex,
           clipIndex: frame.clipIndex,
           frameLabel: frame.frameLabel,
-          prompt: frame.prompt,
+          prompt: finalPrompt,
           stylePrompt: settings.stylePrompt,
           referenceUrls,
           aspectRatio: settings.aspectRatio,
@@ -983,7 +1278,7 @@ const { language, dictionary } = useLanguage();
   // Batch generate frames
   const handleBatchGenerate = useCallback(async () => {
     const ranges = parseRangeString(batchRange);
-    const framesToProcess = frames.filter(
+    const framesToProcess = displayedFrames.filter(
       (f) => !f.imageUrl && isFrameInRanges(f.frameNumber, ranges)
     );
 
@@ -1024,7 +1319,7 @@ const { language, dictionary } = useLanguage();
       description: `Submitted ${framesToProcess.length} image generation jobs.`,
       variant: "default",
     });
-  }, [frames, batchRange, generateFrame, toast]);
+  }, [displayedFrames, batchRange, generateFrame, toast]);
 
   // Stop batch generation
   const handleStopBatch = useCallback(async () => {
@@ -1132,6 +1427,7 @@ const { language, dictionary } = useLanguage();
         input: {
           sceneIndex: f.sceneIndex,
           clipIndex: f.clipIndex,
+          partIndex: f.partIndex ?? 0,
           frameLabel: f.frameLabel,
           frameNumber: f.frameNumber,
           shotGroup: f.shotGroup,
@@ -1139,6 +1435,7 @@ const { language, dictionary } = useLanguage();
           backgroundId: f.backgroundId,
           refFrame: f.refFrame,
           status: f.status,
+          ...(f.attentionLabel !== undefined && { attentionLabel: f.attentionLabel }),
           ...(f.imageUrl && { imageRef: f.imageUrl }),
           ...(f.remixPrompt && { remixPrompt: f.remixPrompt }),
           ...(f.remixImageUrl !== null && { remixImageRef: f.remixImageUrl }),
@@ -1147,18 +1444,7 @@ const { language, dictionary } = useLanguage();
       }));
       await saveImageGenFrames(currentProjectId, frameInputs);
 
-      setStageResult(7, {
-        settings,
-        frames: frames.map((f) => ({
-          id: f.id,
-          sceneIndex: f.sceneIndex,
-          clipIndex: f.clipIndex,
-          frameLabel: f.frameLabel,
-          imageRef: f.imageUrl,
-          status: f.status,
-        })),
-        createdAt: Date.now(),
-      });
+      setStageResult(7, buildStageResult(frames));
 
       toast({
         title: "Saved",
@@ -1173,7 +1459,7 @@ const { language, dictionary } = useLanguage();
         variant: "destructive",
       });
     }
-  }, [currentProjectId, settings, frames, localAssets, setStageResult, toast]);
+  }, [currentProjectId, settings, frames, localAssets, setStageResult, toast, buildStageResult]);
 
   // Clear all data
   const handleClear = useCallback(async () => {
@@ -1218,10 +1504,11 @@ const { language, dictionary } = useLanguage();
     }));
 
     // Replace only this part's frames, keeping other parts intact
-    setFrames((prev) => [
-      ...prev.filter((f) => (f.partIndex ?? 0) !== selectedPartIndex),
+    const nextFrames = [
+      ...framesRef.current.filter((f) => (f.partIndex ?? 0) !== selectedPartIndex),
       ...freshFrames,
-    ]);
+    ];
+    setFrames(nextFrames);
     setError(null);
 
     if (currentProjectId) {
@@ -1245,24 +1532,13 @@ const { language, dictionary } = useLanguage();
             remixPrompt: "",
             remixImageRef: null,
             editedImageRef: null,
+            ...(f.attentionLabel !== undefined && { attentionLabel: f.attentionLabel }),
           },
         }));
         await saveImageGenFrames(currentProjectId, frameInputs);
         await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'storyboard');
 
-        setStageResult(7, {
-          settings,
-          frames: freshFrames.map((f) => ({
-            id: f.id,
-            sceneIndex: f.sceneIndex,
-            clipIndex: f.clipIndex,
-            partIndex: selectedPartIndex,
-            frameLabel: f.frameLabel,
-            imageRef: null,
-            status: f.status,
-          })),
-          createdAt: Date.now(),
-        });
+        setStageResult(7, buildStageResult(nextFrames));
       } catch (err) {
         console.error("Failed to save imported frames to Firestore:", err);
       }
@@ -1273,7 +1549,7 @@ const { language, dictionary } = useLanguage();
       description: `Loaded ${freshFrames.length} frames from Part ${selectedPartIndex + 1}.`,
       variant: "default",
     });
-  }, [currentProjectId, loadFramesFromStoryboard, selectedPartIndex, settings, setStageResult, toast]);
+  }, [currentProjectId, loadFramesFromStoryboard, selectedPartIndex, settings, setStageResult, toast, buildStageResult]);
 
   // Frame handlers
   const handlePromptChange = useCallback((id: string, value: string) => {
@@ -1366,6 +1642,7 @@ const { language, dictionary } = useLanguage();
       await saveImageGenFrame(currentProjectId, frame.id, {
         sceneIndex: frame.sceneIndex,
         clipIndex: frame.clipIndex,
+        partIndex: frame.partIndex ?? 0,
         frameLabel: frame.frameLabel,
         frameNumber: frame.frameNumber,
         shotGroup: frame.shotGroup,
@@ -1384,6 +1661,102 @@ const { language, dictionary } = useLanguage();
       toast({ variant: "destructive", title: "Save Failed", description: "Could not persist the change." });
     }
   }, [frames, currentProjectId, toast]);
+
+  const handleOpenInpaint = useCallback((frameId: string) => {
+    setInpaintFrameId(frameId);
+    setInpaintError(null);
+  }, []);
+
+  const handleInpaintSubmit = useCallback(async (
+    maskDataUrl: string,
+    prompt: string,
+    strength: number,
+    width: number,
+    height: number
+  ) => {
+    if (!currentProjectId || !inpaintFrameId) return;
+    const frame = framesRef.current.find((f) => f.id === inpaintFrameId);
+    if (!frame?.imageUrl) return;
+
+    const maskBase64 = maskDataUrl.replace(/^data:image\/[^;]+;base64,/, '');
+
+    setInpaintIsLoading(true);
+    setInpaintError(null);
+
+    try {
+      const response = await fetch('/api/image/inpaint', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId: currentProjectId,
+          inpaintSessionId: inpaintSessionIdRef.current,
+          frameId: frame.id,
+          imageUrl: frame.imageUrl,
+          maskBase64,
+          prompt,
+          strength,
+          width,
+          height,
+          aspectRatio: settings.aspectRatio,
+          apiKey: customApiKey || undefined,
+        }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to submit inpaint job');
+      }
+
+      activeInpaintJobsRef.current.set(frame.id, data.jobId);
+      setInpaintingFrameIds((prev) => new Set([...prev, frame.id]));
+      setInpaintFrameId(null);
+    } catch (err: any) {
+      setInpaintError(err.message || 'Failed to submit inpaint job');
+    } finally {
+      setInpaintIsLoading(false);
+    }
+  }, [currentProjectId, inpaintFrameId, settings.aspectRatio, customApiKey]);
+
+  const handleUseInpaint = useCallback(async (frameId: string) => {
+    if (!currentProjectId) return;
+    const frame = framesRef.current.find((f) => f.id === frameId);
+    if (!frame?.inpaintedImageUrl) return;
+
+    const newImageUrl = frame.inpaintedImageUrl;
+    const now = Date.now();
+
+    setFrames((prev) =>
+      prev.map((f) =>
+        f.id === frameId
+          ? { ...f, imageUrl: newImageUrl, inpaintedImageUrl: null, imageUpdatedAt: now }
+          : f
+      )
+    );
+
+    try {
+      await saveImageGenFrame(currentProjectId, frameId, {
+        sceneIndex: frame.sceneIndex,
+        clipIndex: frame.clipIndex,
+        partIndex: frame.partIndex ?? 0,
+        frameLabel: frame.frameLabel,
+        frameNumber: frame.frameNumber,
+        shotGroup: frame.shotGroup,
+        prompt: frame.prompt,
+        backgroundId: frame.backgroundId,
+        refFrame: frame.refFrame,
+        imageRef: newImageUrl,
+        imageUpdatedAt: now,
+        status: "completed",
+        remixPrompt: frame.remixPrompt || "",
+        remixImageRef: frame.remixImageUrl || null,
+        editedImageRef: frame.editedImageUrl || null,
+        inpaintImageRef: null,
+      });
+    } catch (err) {
+      console.error('[ImageGenOrchestrator] Error saving frame after use inpaint:', err);
+      toast({ variant: "destructive", title: "Save Failed", description: "Could not persist the change." });
+    }
+  }, [currentProjectId, toast]);
 
   const handleBgChange = useCallback((id: string, value: string) => {
     setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, backgroundId: value } : f)));
@@ -1458,14 +1831,18 @@ const { language, dictionary } = useLanguage();
   const handleApplyBulkBg = useCallback(() => {
     if (!bulkBackgroundId.trim()) return;
     setFrames((prev) =>
-      prev.map((f) => ({ ...f, backgroundId: bulkBackgroundId }))
+      prev.map((f) =>
+        (f.partIndex ?? 0) === selectedPartIndex
+          ? { ...f, backgroundId: bulkBackgroundId }
+          : f
+      )
     );
     toast({
       title: "Applied",
-      description: `Background ID "${bulkBackgroundId}" applied to all frames.`,
+      description: `Background ID "${bulkBackgroundId}" applied to Part ${selectedPartIndex + 1}.`,
       variant: "default",
     });
-  }, [bulkBackgroundId, toast]);
+  }, [bulkBackgroundId, selectedPartIndex, toast]);
 
   // Handle CSV file upload
   const handleCsvFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1528,8 +1905,27 @@ const { language, dictionary } = useLanguage();
     const mainHeader = csvHeaders[mainColIdx];
     const endHeader = endColIdx !== -1 && csvHeaders[endColIdx] ? csvHeaders[endColIdx] : null;
     const bgHeader = bgColIdx !== -1 && csvHeaders[bgColIdx] ? csvHeaders[bgColIdx] : null;
+    const findHeader = (names: string[]): string | null => {
+      const exact = csvHeaders.find((header) =>
+        names.some((name) => header.trim().toLowerCase() === name.toLowerCase())
+      );
+      if (exact) return exact;
+      const fuzzy = csvHeaders.find((header) =>
+        names.some((name) => header.toLowerCase().includes(name.toLowerCase()))
+      );
+      return fuzzy || null;
+    };
+    const promptAHeader = findHeader(["Image Prompt A1", "Image Prompt A"]);
+    const promptBHeader = findHeader(["Image Prompt B1", "Image Prompt B"]);
+    const promptCHeader = findHeader(["Image Prompt C1", "Image Prompt C"]);
+    const promptDHeader = findHeader(["Image Prompt D1", "Image Prompt D"]);
+    const bgAHeader = findHeader(["Bg ID (A)", "Background ID A", "BG ID A"]);
+    const bgBHeader = findHeader(["Bg ID (B)", "Background ID B", "BG ID B"]);
+    const bgCHeader = findHeader(["Bg ID (C)", "Background ID C", "BG ID C"]);
+    const bgDHeader = findHeader(["Bg ID (D)", "Background ID D", "BG ID D"]);
+    const hasAbcdFormat = !!(promptAHeader || promptBHeader || promptCHeader || promptDHeader);
 
-    if (!mainHeader) {
+    if (!hasAbcdFormat && !mainHeader) {
       toast({
         title: "Invalid Column",
         description: "Main prompt column not found in CSV headers.",
@@ -1540,6 +1936,10 @@ const { language, dictionary } = useLanguage();
 
     const newFrames: ImageGenFrame[] = [];
     let seq = 1;
+    const extractBackgroundId = (prompt: string): string => {
+      const match = prompt.match(/Background\s*ID\s*:\s*([^\r\n]+)/i);
+      return match?.[1]?.trim() || "";
+    };
 
     rows.forEach((row, index) => {
       const spreadsheetRow = startRowIndex + index + 2;
@@ -1547,12 +1947,23 @@ const { language, dictionary } = useLanguage();
 
       const startPrompt = row[mainHeader]?.trim() || "";
       const endPrompt = endHeader ? row[endHeader]?.trim() || "" : "";
-      const bgId = bgHeader ? row[bgHeader]?.trim() || "" : "";
+      const bgIdFromColumn = bgHeader ? row[bgHeader]?.trim() || "" : "";
+      const startBgId = bgIdFromColumn || extractBackgroundId(startPrompt);
+      const endBgId = bgIdFromColumn || extractBackgroundId(endPrompt);
+      const promptA = promptAHeader ? row[promptAHeader]?.trim() || "" : "";
+      const promptB = promptBHeader ? row[promptBHeader]?.trim() || "" : "";
+      const promptC = promptCHeader ? row[promptCHeader]?.trim() || "" : "";
+      const promptD = promptDHeader ? row[promptDHeader]?.trim() || "" : "";
+      const bgA = bgAHeader ? row[bgAHeader]?.trim() || "" : "";
+      const bgB = bgBHeader ? row[bgBHeader]?.trim() || "" : "";
+      const bgC = bgCHeader ? row[bgCHeader]?.trim() || "" : "";
+      const bgD = bgDHeader ? row[bgDHeader]?.trim() || "" : "";
 
       const baseFrame = {
         sceneIndex: 0,
         clipIndex: index,
-        backgroundId: bgId,
+        partIndex: selectedPartIndex,
+        backgroundId: "",
         refFrame: "",
         imageUrl: null,
         imageBase64: null,
@@ -1563,11 +1974,37 @@ const { language, dictionary } = useLanguage();
         remixImageBase64: null,
         hasDrawingEdits: false,
         editedImageUrl: null,
+        inpaintedImageUrl: null,
       };
 
-      if (startPrompt && endPrompt) {
+      if (hasAbcdFormat) {
+        const variants = [
+          { suffix: "A", prompt: promptA, bg: bgA, attention: "Device" },
+          { suffix: "B", prompt: promptB, bg: bgB, attention: "Action" },
+          { suffix: "C", prompt: promptC, bg: bgC, attention: "Expression" },
+          { suffix: "D", prompt: promptD, bg: bgD, attention: "Mood" },
+        ].filter((variant) => variant.prompt);
+
+        variants.forEach((variant) => {
+          newFrames.push({
+            ...baseFrame,
+            backgroundId: variant.bg || extractBackgroundId(variant.prompt) || bgIdFromColumn,
+            attentionLabel: variant.attention,
+            id: uuidv4(),
+            prompt: variant.prompt,
+            frameLabel: `${seq}${variant.suffix}`,
+            frameNumber: `${frameNumBase}${variant.suffix}`,
+            shotGroup: seq,
+          });
+        });
+
+        if (variants.length > 0) {
+          seq++;
+        }
+      } else if (startPrompt && endPrompt) {
         newFrames.push({
           ...baseFrame,
+          backgroundId: startBgId,
           id: uuidv4(),
           prompt: startPrompt,
           frameLabel: `${seq}A`,
@@ -1576,6 +2013,7 @@ const { language, dictionary } = useLanguage();
         });
         newFrames.push({
           ...baseFrame,
+          backgroundId: endBgId || startBgId,
           id: uuidv4(),
           prompt: endPrompt,
           frameLabel: `${seq}B`,
@@ -1584,10 +2022,13 @@ const { language, dictionary } = useLanguage();
         });
         seq++;
       } else if (startPrompt || endPrompt) {
+        const singlePrompt = startPrompt || endPrompt;
+        const singleBgId = bgIdFromColumn || extractBackgroundId(singlePrompt);
         newFrames.push({
           ...baseFrame,
+          backgroundId: singleBgId,
           id: uuidv4(),
-          prompt: startPrompt || endPrompt,
+          prompt: singlePrompt,
           frameLabel: `${seq}`,
           frameNumber: frameNumBase,
           shotGroup: seq,
@@ -1605,21 +2046,27 @@ const { language, dictionary } = useLanguage();
       return;
     }
 
-    setFrames(newFrames);
+    // Replace only this part's frames, keeping other parts intact
+    const nextFrames = [
+      ...framesRef.current.filter((f) => (f.partIndex ?? 0) !== selectedPartIndex),
+      ...newFrames,
+    ];
+    setFrames(nextFrames);
     setIsCsvPanelOpen(false);
     setError(null);
 
     // Persist CSV-imported frames to Firestore so they survive refresh
     if (currentProjectId) {
       try {
-        // Clear existing frames first (CSV replaces everything)
-        await clearImageGen(currentProjectId);
+        // Clear only this part's frames (CSV replaces this part only)
+        await deleteImageGenFramesByPart(currentProjectId, selectedPartIndex);
 
         const frameInputs = newFrames.map((f) => ({
           id: f.id,
           input: {
             sceneIndex: f.sceneIndex,
             clipIndex: f.clipIndex,
+            partIndex: selectedPartIndex,
             frameLabel: f.frameLabel,
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
@@ -1631,6 +2078,7 @@ const { language, dictionary } = useLanguage();
             remixPrompt: "",
             remixImageRef: null,
             editedImageRef: null,
+            ...(f.attentionLabel !== undefined && { attentionLabel: f.attentionLabel }),
           },
         }));
         await saveImageGenFrames(currentProjectId, frameInputs);
@@ -1638,18 +2086,7 @@ const { language, dictionary } = useLanguage();
         // Also save settings with csv flag so the meta document exists
         await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'csv');
 
-        setStageResult(7, {
-          settings,
-          frames: newFrames.map((f) => ({
-            id: f.id,
-            sceneIndex: f.sceneIndex,
-            clipIndex: f.clipIndex,
-            frameLabel: f.frameLabel,
-            imageRef: null,
-            status: f.status,
-          })),
-          createdAt: Date.now(),
-        });
+        setStageResult(7, buildStageResult(nextFrames));
 
       } catch (err) {
         console.error("[ImageGen] Failed to persist CSV frames to Firestore:", err);
@@ -1661,7 +2098,7 @@ const { language, dictionary } = useLanguage();
       description: `Created ${newFrames.length} frames from CSV.`,
       variant: "default",
     });
-  }, [parsedCsvData, csvHeaders, csvPromptStart, csvPromptEnd, csvEndFrameCol, csvBgIdCol, toast, currentProjectId, settings, setStageResult]);
+  }, [parsedCsvData, csvHeaders, csvPromptStart, csvPromptEnd, csvEndFrameCol, csvBgIdCol, toast, currentProjectId, selectedPartIndex, settings, setStageResult, buildStageResult]);
 
   // Handle asset file upload - immediately upload to S3 so URLs are available for orchestrator
   const handleAssetUpload = useCallback(
@@ -1899,23 +2336,14 @@ const { language, dictionary } = useLanguage();
     [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio]
   );
 
-  // Override the display name for a prop-designer character asset
+  // Rename a prop-designer character/object asset — writes to canonical prop document
   const handleRenameCharAsset = useCallback(
     async (assetId: string, newName: string) => {
       const trimmed = newName.trim();
-      if (!trimmed || !currentProjectId) return;
-      const updated = { ...charNameOverrides, [assetId]: trimmed };
-      setCharNameOverrides(updated);
-      await saveImageGenMeta(
-        currentProjectId,
-        settings.stylePrompt,
-        settings.aspectRatio,
-        undefined,
-        undefined,
-        updated
-      );
+      if (!trimmed) return;
+      await renameProp(assetId, trimmed);
     },
-    [charNameOverrides, currentProjectId, settings.stylePrompt, settings.aspectRatio]
+    [renameProp]
   );
 
   // Check if an asset has been replaced
@@ -1947,6 +2375,44 @@ const { language, dictionary } = useLanguage();
     () => characterAssets.filter((c) => !isAssetRemoved(c.id)),
     [characterAssets, isAssetRemoved]
   );
+
+  const propDesignerIdsSet = useMemo(() => {
+    const ids = new Set<string>();
+    const propResult = propDesignerGenerator.result as { detectedIds?: { id: string }[] } | null;
+    for (const d of propResult?.detectedIds ?? []) {
+      if (d.id?.trim()) ids.add(d.id.trim().toUpperCase());
+    }
+    return ids;
+  }, [propDesignerGenerator.result]);
+
+  const detectedIds = useMemo(() => {
+    if (propDesignerIdsSet.size === 0) {
+      return [];
+    }
+
+    const ids = new Set<string>();
+
+    // Strict: only show IDs that are present in PropDesigner detectedIds.
+    for (const f of frames) {
+      if (!f.prompt?.trim()) continue;
+      const candidates = extractIdCandidates(f.prompt);
+      for (const candidate of candidates) {
+        const matched = propDesignerIdsSet.has(candidate);
+        if (matched) ids.add(candidate);
+      }
+    }
+
+    return [...ids].sort();
+  }, [frames, propDesignerIdsSet]);
+
+  const characterAssetIdSet = useMemo(() => {
+    const set = new Set([
+      ...visibleCharacterAssets.map((c) => c.name.toUpperCase()),
+      ...localCharacterAssets.map((a) => a.name.toUpperCase()),
+    ]);
+
+    return set;
+  }, [visibleCharacterAssets, localCharacterAssets]);
 
   // Loading state
   if (isLoadingData) {
@@ -2228,9 +2694,9 @@ const { language, dictionary } = useLanguage();
                         <span
                           className="text-[8px] text-yellow-200 font-bold truncate block cursor-text"
                           title="Double-click to rename"
-                          onDoubleClick={() => { setEditingAssetId(char.id); setEditingAssetName(charNameOverrides[char.id] ?? char.name); }}
+                          onDoubleClick={() => { setEditingAssetId(char.id); setEditingAssetName(char.name); }}
                         >
-                          {charNameOverrides[char.id] ?? char.name}
+                          {char.name}
                         </span>
                       )}
                     </div>
@@ -2295,7 +2761,7 @@ const { language, dictionary } = useLanguage();
         <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30">
           <div className="flex justify-between items-center mb-3">
             <h3 className="text-[10px] font-black text-cyan-400 uppercase">
-              Backgrounds ({backgroundAssets.reduce((acc, bg) => acc + (bg.angles || []).filter((a) => !isAssetRemoved(a.angle)).length, 0) + localBackgroundAssets.length})
+              Backgrounds ({filteredBackgroundAssets.reduce((acc, bg) => acc + (bg.angles || []).filter((a) => !isAssetRemoved(a.angle)).length, 0) + localBackgroundAssets.length})
             </h3>
             <label className="cursor-pointer bg-cyan-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-cyan-400 transition-colors">
               UPLOAD
@@ -2328,7 +2794,7 @@ const { language, dictionary } = useLanguage();
                 return allEntries.filter(({ angle }) => !isAssetRemoved(angle.angle)).map(({ bg, bgSortedIndex, angle }, angleIndex) => {
                   const standardAngleIndex = BACKGROUND_ANGLES.indexOf(angle.angle);
                   const slotLabel = standardAngleIndex >= 0
-                    ? `${bgSortedIndex + 1}-${standardAngleIndex + 1}`
+                    ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
                     : angle.angle;
                   const angleId = angle.angle;
                   const replaced = isAssetReplaced(angleId);
@@ -2439,6 +2905,42 @@ const { language, dictionary } = useLanguage();
           )}
         </div>
 
+        {/* Detected Characters / IDs */}
+        {detectedIds.length > 0 && (
+          <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-600/30">
+            <div className="flex justify-between items-center mb-3">
+              <h3 className="text-[10px] font-black text-slate-300 uppercase">
+                Detected Characters / IDs
+              </h3>
+              <span className="text-[9px] font-bold text-slate-400 bg-slate-700 px-2 py-0.5 rounded-full">
+                {detectedIds.length} IDs
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {detectedIds.map((id) => {
+                const hasSheet = characterAssetIdSet.has(id.toUpperCase());
+                return (
+                  <span
+                    key={id}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold border ${
+                      hasSheet
+                        ? "bg-emerald-900/40 border-emerald-500/60 text-emerald-300"
+                        : "bg-slate-700/60 border-slate-600/50 text-slate-400"
+                    }`}
+                    title={hasSheet ? "Character sheet found in Asset Manager" : "No character sheet"}
+                  >
+                    {id}
+                    {hasSheet && <span className="text-emerald-400">✓</span>}
+                  </span>
+                );
+              })}
+            </div>
+            <p className="text-[8px] text-slate-600 italic mt-2">
+              * Extracted from frame prompts, but limited to IDs from PropDesigner.
+            </p>
+          </div>
+        )}
+
         {/* Batch Controls */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30 space-y-3">
           <label className="text-[10px] font-bold text-cyan-400 uppercase block">
@@ -2496,8 +2998,11 @@ const { language, dictionary } = useLanguage();
         )}
       </div>
 
-      {/* Right Side - Storyboard */}
-      <div className="flex-1 min-w-0 bg-slate-900/40 rounded-2xl border border-slate-700/50 shadow-inner h-[calc(100vh-6rem)] flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col gap-4">
+        
+
+        {/* Right Side - Storyboard */}
+        <div className="bg-slate-900/40 rounded-2xl border border-slate-700/50 shadow-inner h-[calc(100vh-6rem)] flex flex-col">
         {/* Sticky Header */}
         <div className="flex-shrink-0 bg-slate-900/95 backdrop-blur-md border-b border-slate-700/50 p-4">
           {/* Part selector - visible when at least one storyboard part exists */}
@@ -2611,9 +3116,12 @@ const { language, dictionary } = useLanguage();
                       onRemix={handleRemixFrame}
                       onUseRemix={handleUseRemix}
                       onEdit={() => {}}
+                      onInpaint={handleOpenInpaint}
+                      onUseInpaint={handleUseInpaint}
                       onDownload={handleDownload}
                       onOpenModal={setSelectedImageUrl}
                       isBatchRunning={isBatchRunning}
+                      isInpainting={inpaintingFrameIds.has(frame.id)}
                       globalIdx={frames.indexOf(frame)}
                       characterAssets={characterAssets}
                     />
@@ -2622,7 +3130,20 @@ const { language, dictionary } = useLanguage();
               </div>
             ))
           )}
+
+          </div>
         </div>
+
+        {currentProjectId && thumbnailClips.length > 0 && (
+          <div className="flex-shrink-0">
+            <ThumbnailCreator
+              projectId={currentProjectId}
+              apiKey={customApiKey || undefined}
+              aspectRatio={settings.aspectRatio === "1:1" ? undefined : settings.aspectRatio}
+              clips={thumbnailClips}
+            />
+          </div>
+        )}
       </div>
 
       {/* Image Modal */}
@@ -2633,6 +3154,19 @@ const { language, dictionary } = useLanguage();
           onClose={() => setSelectedImageUrl(null)}
         />
       )}
+
+      {inpaintFrameId && (() => {
+        const f = framesRef.current.find((fr) => fr.id === inpaintFrameId);
+        return f?.imageUrl ? (
+          <InpaintModal
+            imageUrl={f.imageUrl}
+            onClose={() => { setInpaintFrameId(null); setInpaintError(null); }}
+            onSubmit={handleInpaintSubmit}
+            isLoading={inpaintIsLoading}
+            externalError={inpaintError ?? undefined}
+          />
+        ) : null;
+      })()}
     </div>
   );
 }

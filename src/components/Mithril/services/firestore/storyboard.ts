@@ -479,10 +479,13 @@ export async function savePartMeta(
   const partRef = doc(getPartsCollection(projectId), `part_${partIndex}`);
   await setDoc(partRef, { partIndex }, { merge: true });
 
+  const cleanData = Object.fromEntries(
+    Object.entries(data).filter(([, v]) => v !== undefined)
+  );
   await setDoc(getPartMetaRef(projectId, partIndex), {
     partIndex,
     generatedAt: Timestamp.now(),
-    ...data,
+    ...cleanData,
   }, { merge: true });
 }
 
@@ -527,14 +530,29 @@ export async function savePartClip(
     clipIndex,
     partIndex,
     story: input.story,
+    attentionDevice: input.attentionDevice ?? null,
+    attentionAction: input.attentionAction ?? null,
+    attentionExpression: input.attentionExpression ?? null,
+    attentionMood: input.attentionMood ?? null,
+    imagePromptA: input.imagePromptA ?? null,
+    imagePromptB: input.imagePromptB ?? null,
+    imagePromptC: input.imagePromptC ?? null,
+    imagePromptD: input.imagePromptD ?? null,
     imagePrompt: input.imagePrompt,
     imagePromptEnd: input.imagePromptEnd ?? null,
     videoPrompt: input.videoPrompt,
     soraVideoPrompt: input.soraVideoPrompt,
     veoVideoPrompt: input.veoVideoPrompt,
-    pixAiPrompt: input.pixAiPrompt ?? null,
+    videoPromptA: input.videoPromptA ?? null,
+    videoPromptB: input.videoPromptB ?? null,
+    videoPromptC: input.videoPromptC ?? null,
+    videoPromptD: input.videoPromptD ?? null,
     backgroundPrompt: input.backgroundPrompt,
     backgroundId: input.backgroundId,
+    backgroundIdA: input.backgroundIdA ?? null,
+    backgroundIdB: input.backgroundIdB ?? null,
+    backgroundIdC: input.backgroundIdC ?? null,
+    backgroundIdD: input.backgroundIdD ?? null,
     characterInfo: input.characterInfo ?? null,
     dialogue: input.dialogue,
     dialogueEn: input.dialogueEn,
@@ -671,7 +689,10 @@ export async function migrateOldStoryboardToPartZero(projectId: string): Promise
         videoPrompt: clip.videoPrompt,
         soraVideoPrompt: clip.soraVideoPrompt,
         veoVideoPrompt: clip.veoVideoPrompt,
-        pixAiPrompt: clip.pixAiPrompt,
+        videoPromptA: clip.videoPromptA,
+        videoPromptB: clip.videoPromptB,
+        videoPromptC: clip.videoPromptC,
+        videoPromptD: clip.videoPromptD,
         backgroundPrompt: clip.backgroundPrompt,
         backgroundId: clip.backgroundId,
         characterInfo: clip.characterInfo,

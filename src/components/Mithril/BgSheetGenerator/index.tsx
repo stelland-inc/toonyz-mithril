@@ -93,6 +93,11 @@ const getShotSuffix = (angleString: string): string => {
   return idParts.length >= 2 ? idParts[1] : "";
 };
 
+const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match ? Number(match[1]) : fallbackIndex + 1;
+};
+
 const angleToDetailedPrompt: Record<string, string> = {
   "Front View":
     "A slight closeup of the background. Direct frontal composition.",
@@ -233,6 +238,7 @@ const downloadImageFromUrl = async (url: string, filename: string): Promise<void
 interface CsvBackgroundData {
   name: string;
   description: string;
+  csvContext?: string; // Aggregated image prompt context from imagePromptCol
 }
 
 // Parse CSV content into rows, handling multi-line quoted fields
@@ -317,16 +323,17 @@ const parseCsvForImport = (csvContent: string, columnMapping: CsvColumnMapping =
 
   let lastBgPrefix: string | null = null; // Track last valid BG prefix for implicit rows
 
-  const { backgroundIdCol, backgroundPromptCol } = columnMapping;
-  const minCols = Math.max(backgroundIdCol, backgroundPromptCol) + 1;
+  const { backgroundIdCol, backgroundPromptCol, imagePromptCol } = columnMapping;
+  const minRequiredCols = Math.max(backgroundIdCol, backgroundPromptCol) + 1;
 
   // Skip header row, parse data rows
   for (let i = 1; i < rows.length; i++) {
     const fields = rows[i];
-    if (fields.length < minCols) continue;
+    if (fields.length < minRequiredCols) continue;
 
     const bgIdRaw = fields[backgroundIdCol]?.trim() || "";
     const bgPrompt = fields[backgroundPromptCol]?.trim() || "";
+    const imagePrompt = fields.length > imagePromptCol ? (fields[imagePromptCol]?.trim() || "") : "";
 
     let bgPrefix = "";
 
@@ -346,14 +353,19 @@ const parseCsvForImport = (csvContent: string, columnMapping: CsvColumnMapping =
     const bgName = `Background ${bgPrefix}`;
 
     if (!result.has(bgName)) {
-      result.set(bgName, { name: bgName, description: "" });
+      result.set(bgName, { name: bgName, description: "", csvContext: "" });
     }
 
     const existingData = result.get(bgName)!;
 
     // Update description if we have a better one (longer)
-    if (bgPrompt && bgPrompt.length > existingData.description.length) {
+    if (bgPrompt && bgPrompt.length > (existingData.description?.length ?? 0)) {
       existingData.description = bgPrompt;
+    }
+
+    // Aggregate image prompt context (longest wins)
+    if (imagePrompt && imagePrompt.length > (existingData.csvContext?.length ?? 0)) {
+      existingData.csvContext = imagePrompt;
     }
   }
 
@@ -719,6 +731,7 @@ export default function BgSheetGenerator() {
           id: bgMeta.id,
           name: bgMeta.name,
           description: bgMeta.description,
+          partIndex: bgMeta.partIndex ?? 0,
           // Ensure images array is always populated with all angles
           images: bgMeta.images && bgMeta.images.length > 0
             ? bgMeta.images.map((imgMeta) => ({
@@ -907,13 +920,14 @@ export default function BgSheetGenerator() {
 
     if (result.length > 0) {
       const taggedResult = result.map(bg => ({ ...bg, partIndex: selectedPartIndex }));
-      setBackgrounds(prev => [
-        ...prev.filter(bg => (bg.partIndex ?? 0) !== selectedPartIndex),
+      const updatedBackgrounds = [
+        ...backgrounds.filter(bg => (bg.partIndex ?? 0) !== selectedPartIndex),
         ...taggedResult,
-      ]);
+      ];
+      setBackgrounds(updatedBackgrounds);
       // Convert to BgSheetResultMetadata format for stageResult
       const metadata: BgSheetResultMetadata = {
-        backgrounds: taggedResult.map((bg) => ({
+        backgrounds: updatedBackgrounds.map((bg) => ({
           id: bg.id,
           name: bg.name,
           description: bg.description,
@@ -933,7 +947,7 @@ export default function BgSheetGenerator() {
     } else if (analysisError) {
       setError(analysisError);
     }
-  }, [originalText, styleKeyword, backgroundBasePrompt, startBgSheetAnalysis, setStageResult, setBgSheetResult, analysisError]);
+  }, [originalText, styleKeyword, backgroundBasePrompt, startBgSheetAnalysis, setStageResult, setBgSheetResult, analysisError, backgrounds, selectedPartIndex]);
 
   const updateBackground = (
     id: string,
@@ -1496,6 +1510,31 @@ export default function BgSheetGenerator() {
           bg?.description
         );
 
+        // Sync updated referenceAnalysis into stage result so ImageGenerator picks it up
+        setBackgrounds(bgs => {
+          const metadata: BgSheetResultMetadata = {
+            backgrounds: bgs.map((b) => ({
+              id: b.id,
+              name: b.name,
+              description: b.description,
+              partIndex: b.partIndex ?? 0,
+              referenceImageUrl: b.referenceImageUrl,
+              referenceAnalysis: b.referenceAnalysis,
+              plannedPrompts: b.plannedPrompts,
+              images: b.images.map((img) => ({
+                angle: img.angle,
+                prompt: img.prompt,
+                imageId: img.imageUrl || "",
+              })),
+            })),
+            styleKeyword: styleKeywordRef.current,
+            backgroundBasePrompt: backgroundBasePromptRef.current,
+          };
+          setBgSheetResult(metadata);
+          setStageResult(6, metadata);
+          return bgs;
+        });
+
         setIsSaved(true);
       } catch (error) {
         console.error("Failed to persist reference image:", error);
@@ -1592,8 +1631,8 @@ export default function BgSheetGenerator() {
     try {
       const userInstruction = remixPrompts[bgId]?.trim();
       const prompt = userInstruction
-        ? `${userInstruction}. ${backgroundBasePrompt}. Style: ${styleKeyword}. EMPTY SCENE, NO CHARACTERS, NO PEOPLE.`
-        : `Create a stylistic variation of this background scene. Keep the same location, atmosphere, and visual style but explore a different composition, lighting mood, or time of day. ${backgroundBasePrompt}. Style: ${styleKeyword}. EMPTY SCENE, NO CHARACTERS, NO PEOPLE.`;
+        ? `${userInstruction}. ${backgroundBasePrompt}. Style: ${styleKeyword}. Remove characters and their shadow/reflections from the background. EMPTY SCENE, NO PEOPLE.`
+        : `Create a stylistic variation of this background scene. Keep the same location, atmosphere, and visual style but explore a different composition, lighting mood, or time of day. ${backgroundBasePrompt}. Style: ${styleKeyword}. Remove characters and their shadow/reflections from the background. EMPTY SCENE, NO PEOPLE.`;
 
       const response = await fetch("/api/generate_bg_sheet/generate-from-reference", {
         method: "POST",
@@ -2503,17 +2542,27 @@ export default function BgSheetGenerator() {
         return;
       }
 
-      // Build updated backgrounds list
-      const existingBgNames = new Set(backgrounds.map(bg => bg.name));
+      // Build updated backgrounds list. In multi-part projects, background names
+      // repeat across tabs, so match names only inside the selected part.
+      const existingBgNames = new Set(
+        backgrounds
+          .filter(bg => (bg.partIndex ?? 0) === selectedPartIndex)
+          .map(bg => bg.name)
+      );
       const updatedBackgrounds: Background[] = [];
 
-      // Update existing backgrounds - update description from CSV if better
+      // Update existing backgrounds - update description and csvContext from CSV if better
       for (const bg of backgrounds) {
-        const csvBgData = importedData.get(bg.name);
+        const isSelectedPart = (bg.partIndex ?? 0) === selectedPartIndex;
+        const csvBgData = isSelectedPart ? importedData.get(bg.name) : undefined;
         if (csvBgData) {
           updatedBackgrounds.push({
             ...bg,
             description: csvBgData.description || bg.description,
+            images: bg.images.map(img => ({
+              ...img,
+              csvContext: csvBgData.csvContext || img.csvContext || "",
+            })),
           });
         } else {
           updatedBackgrounds.push(bg);
@@ -2527,6 +2576,7 @@ export default function BgSheetGenerator() {
             id: `bg-${Date.now()}-${Math.random().toString(36).slice(2)}`,
             name: csvBgData.name,
             description: csvBgData.description,
+            partIndex: selectedPartIndex,
             images: BACKGROUND_ANGLES.map(angle => ({
               angle,
               prompt: "",
@@ -2536,6 +2586,7 @@ export default function BgSheetGenerator() {
               isActive: true,
               isFinalized: false,
               characterPrompt: "",
+              csvContext: csvBgData.csvContext || "",
             })),
           };
           updatedBackgrounds.push(newBg);
@@ -2548,6 +2599,7 @@ export default function BgSheetGenerator() {
       if (currentProjectId) {
         try {
           for (const bg of updatedBackgrounds) {
+            if ((bg.partIndex ?? 0) !== selectedPartIndex) continue;
             await saveBackgroundWithId(currentProjectId, bg.id, {
               name: bg.name,
               description: bg.description,
@@ -2556,6 +2608,10 @@ export default function BgSheetGenerator() {
                 prompt: img.prompt || "",
                 imageRef: img.imageUrl || "",
               })),
+              partIndex: bg.partIndex ?? 0,
+              referenceImageRef: bg.referenceImageUrl?.split("?")[0],
+              referenceAnalysis: bg.referenceAnalysis,
+              plannedPrompts: bg.plannedPrompts,
             });
           }
 
@@ -2593,7 +2649,7 @@ export default function BgSheetGenerator() {
       });
 
     setCsvPreviewData(null);
-  }, [toast, dictionary, language, backgrounds, currentProjectId, styleKeyword, backgroundBasePrompt, setBgSheetResult, setStageResult, csvPreviewData, csvColumnMapping]);
+  }, [toast, dictionary, language, backgrounds, currentProjectId, styleKeyword, backgroundBasePrompt, setBgSheetResult, setStageResult, csvPreviewData, csvColumnMapping, selectedPartIndex]);
 
   // Storyboard Import handler - imports backgrounds from storyboard data
   const handleImportFromStoryboard = useCallback(async () => {
@@ -2649,8 +2705,18 @@ export default function BgSheetGenerator() {
       return;
     }
 
+    // Skip backgrounds already generated in a previous part (same name = same location)
+    const prevPartBgNames = new Set(
+      backgrounds
+        .filter(bg => (bg.partIndex ?? 0) < selectedPartIndex)
+        .map(bg => bg.name)
+    );
+    const filteredBgOrder = selectedPartIndex > 0
+      ? bgOrder.filter(bgName => !prevPartBgNames.has(bgName))
+      : bgOrder;
+
     // Create backgrounds with the 9 standard perspective angles
-    const newBackgrounds: Background[] = bgOrder.map(bgName => {
+    const newBackgrounds: Background[] = filteredBgOrder.map(bgName => {
       const bgData = bgMap.get(bgName)!;
       return {
         id: `bg-${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -2671,10 +2737,11 @@ export default function BgSheetGenerator() {
     });
 
     // Replace only this part's backgrounds in state, keeping other parts intact
-    setBackgrounds(prev => [
-      ...prev.filter(bg => (bg.partIndex ?? 0) !== selectedPartIndex),
+    const updatedBackgrounds = [
+      ...backgrounds.filter(bg => (bg.partIndex ?? 0) !== selectedPartIndex),
       ...newBackgrounds,
-    ]);
+    ];
+    setBackgrounds(updatedBackgrounds);
 
     // Persist to Firestore immediately so backgrounds survive refresh
     if (currentProjectId) {
@@ -2703,7 +2770,7 @@ export default function BgSheetGenerator() {
 
         // Update context state so it hydrates on refresh
         const metadata: BgSheetResultMetadata = {
-          backgrounds: newBackgrounds.map(bg => ({
+          backgrounds: updatedBackgrounds.map(bg => ({
             id: bg.id,
             name: bg.name,
             description: bg.description,
@@ -2728,12 +2795,14 @@ export default function BgSheetGenerator() {
       setIsSaved(false);
     }
 
+    const skippedCount = bgMap.size - filteredBgOrder.length;
+    const skippedNote = skippedCount > 0 ? ` (${skippedCount} skipped — already in previous part)` : "";
     toast({
       variant: "success",
       title: phrase(dictionary, "bgsheet_import_success", language) || "Import Successful",
-      description: `${newBackgrounds.length} ${phrase(dictionary, "bgsheet_backgrounds_imported", language) || "backgrounds imported from storyboard"}`,
+      description: `${newBackgrounds.length} ${phrase(dictionary, "bgsheet_backgrounds_imported", language) || "backgrounds imported from storyboard"}${skippedNote}`,
     });
-  }, [getScenesForPart, selectedPartIndex, toast, dictionary, language, currentProjectId, styleKeyword, backgroundBasePrompt, setBgSheetResult, setStageResult]);
+  }, [getScenesForPart, selectedPartIndex, toast, dictionary, language, currentProjectId, styleKeyword, backgroundBasePrompt, setBgSheetResult, setStageResult, backgrounds]);
 
   // JSON Project Export handler
   const handleJsonExport = useCallback(() => {
@@ -2841,20 +2910,23 @@ export default function BgSheetGenerator() {
     };
     reader.readAsText(file);
     e.target.value = ""; // Reset input
-  }, [toast, dictionary, language]);
+  }, [toast, dictionary, language, selectedPartIndex]);
 
-  // ZIP Download handler - downloads all images as ZIP
+  // ZIP Download handler - downloads images from the currently selected part
   const handleZipDownload = useCallback(async () => {
     const zip = new JSZip();
     let imageCount = 0;
 
-    const sortedBgs = [...backgrounds].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    // Download only the currently displayed part's backgrounds.
+    const sortedBgs = [...displayedBackgrounds].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { numeric: true })
+    );
 
     for (const [bgIdx, bg] of sortedBgs.entries()) {
       // Create folder for each background
       const folderName = bg.name.replace(/[^a-z0-9-]/gi, "_").toLowerCase();
       const folder = zip.folder(folderName);
-      const bgNum = bgIdx + 1;
+      const bgNum = getBackgroundLocationNumber(bg.name, bgIdx);
 
       for (const img of bg.images) {
         // Skip deactivated frames
@@ -2894,14 +2966,14 @@ export default function BgSheetGenerator() {
 
     // Generate and download ZIP
     const content = await zip.generateAsync({ type: "blob" });
-    saveAs(content, `bgsheet_images_${new Date().toISOString().slice(0, 10)}.zip`);
+    saveAs(content, `bgsheet_part_${selectedPartIndex + 1}_images_${new Date().toISOString().slice(0, 10)}.zip`);
 
     toast({
       variant: "success",
       title: phrase(dictionary, "bgsheet_download_success", language) || "Download Started",
       description: `${imageCount} ${phrase(dictionary, "bgsheet_images_in_zip", language) || "images in ZIP"}`,
     });
-  }, [backgrounds, toast, dictionary, language]);
+  }, [displayedBackgrounds, selectedPartIndex, toast, dictionary, language]);
 
   return (
     <div className="space-y-6">
@@ -3552,7 +3624,7 @@ export default function BgSheetGenerator() {
                     const globalFrameNum = frameNumbers[`${bg.id}-${idx}`];
                     const standardAngleIndex = BACKGROUND_ANGLES.indexOf(img.angle);
                     const slotLabel = standardAngleIndex >= 0
-                      ? `${bgSortedIndex + 1}-${standardAngleIndex + 1}`
+                      ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
                       : img.angle;
 
                     return (

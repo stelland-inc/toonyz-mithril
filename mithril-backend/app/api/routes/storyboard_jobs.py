@@ -25,44 +25,42 @@ from app.models.job import (
     StoryboardVoicePrompt,
 )
 from app.services.firestore import get_job_queue_service
-from app.workers.tasks import process_storyboard_job
+from app.workers.tasks import process_storyboard_job, process_storyboard_reference_job
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
 TRAILER_OPTIONS_MODEL = "gemini-2.5-pro"
 
-TRAILER_OPTIONS_PROMPT_TEMPLATE = """아래 웹소설 원문 전체를 처음부터 끝까지 빠짐없이 정독한 뒤, 트레일러 더빙용 스크립트 옵션 3가지를 생성하세요.
+TRAILER_OPTIONS_PROMPT_TEMPLATE = """다음 웹소설 텍스트를 기반으로 트레일러 더빙 스크립트 옵션 3가지를 생성해주세요.
 
-**[STEP 1: 전체 텍스트 캐릭터 분석 — 스크립트 작성 전 반드시 수행]**
-원문 전체(1화~마지막 화)를 순서대로 읽으며 아래를 파악하세요:
-1. 원문에서 **2회 이상 등장하는 모든 캐릭터**를 빠짐없이 목록화하세요.
-2. 각 캐릭터의 주요 감정선, 핵심 대사, 다른 캐릭터와의 관계를 파악하세요.
-3. **1화 또는 2화에만 집중하지 마세요.** 전체 화에 걸쳐 고르게 장면을 발췌해야 합니다.
+{adapted_scenes_block}옵션 1: Input 텍스트상 chronological 흐름을 따라가되, 긴박함/초조 -> 일상 -> 긴박함/초조 이렇게 alternate 하는식으로 대사, 나레이션 발췌해서 Reel 형식으로 발췌기반 출력해줘. 초반에 일상적인 부분에서, '나중에 비극으로 변할' 현재 행복한 장면, 사망 플래그 혹은 비극 플래그가 되는 대사/나레이션 발췌일수록 좋음.
+옵션 2: 대사 및 나레이션 중 "왜 이런 말을 하지?" "왜 이런 행동을 하지"? 등 상식과 도덕 선에서 수용하거나 이해하기 어려운 대사/나레이션을 Highlight Reel 형식으로 발췌
+옵션 3: 주인공이 독백하는 스크립트 형식, 감정의 변화가 명확하며 끝에가서 더는 가만히 있지 않겠다, 바꾸겠다, 뭐 하겠다는 결의가 마무리부분에서 표출되어야 함. 그리고 주인공이 누군지 정도는 시청자에게 정보적으로 제공되어야함.
 
-**[STEP 2: 스크립트 작성 규칙]**
-- 각 옵션은 약 18~20줄(각 클립 약 4초 기준 총 약 1분 15초)의 스크립트입니다.
-- STEP 1에서 파악한 **2회 이상 등장 캐릭터**는 각 옵션에 최소 1회 이상 등장해야 합니다. 캐릭터를 임의로 생략하지 마세요.
-- 장면 발췌는 전체 화에 걸쳐 고르게 분포되어야 합니다. 앞부분에만 치우치지 마세요.
-- 각 줄은 반드시 다음 형식을 따르세요:
-  - 일반 대사: `캐릭터명: [감정] 대사`
-  - 독백/내면의 소리: `캐릭터명(독백): [감정] 대사`
-  - 예시: `레온: [울먹이며] 어마아마, 왜 저를 나으셨습니까?`
-  - 예시: `엘리사(독백): [슬프게] 왜 이렇게 돼 버린걸까?`
-- 대사는 원문에서 직접 발췌하거나 원문 내용을 바탕으로 자연스럽게 작성하세요.
-- 각 줄이 하나의 스크립트 라인이며, script 배열의 원소 하나입니다.
+**[CRITICAL: 전체 텍스트 분석 및 캐릭터 반영 규칙]**
+- 제공된 원본 텍스트 전체(처음부터 끝까지)를 반드시 모두 읽고 분석하십시오. 초반부(예: 1~2화) 내용에만 편중되지 않도록 주의하며, 중후반부의 핵심 사건과 대사도 트레일러에 골고루 발췌해야 합니다.
+- 텍스트 내에서 2번 이상 등장하거나 서사에 영향을 미치는 조연 및 주요 캐릭터들을 절대 임의로 누락하지 마십시오. 다양한 인물들의 대사와 시점이 트레일러 스크립트에 고르게 반영되도록 구성하십시오.
 
-**[옵션 1: 크로니컬 감성 릴]**
-텍스트의 시간순 흐름을 따라가되 긴박함/초조 ↔ 일상을 교차하며 대사·나레이션을 발췌합니다.
-초반에 '나중에 비극으로 변할' 행복한 장면과 사망·비극 플래그 대사를 우선 발췌합니다.
+**[CRITICAL: 스크립트 분량 및 분할 규칙]**
+- 각 옵션의 전체 길이는 영상으로 제작했을 때 약 1분 15초(75초) 분량이 되어야 합니다.
+- 각 대사/나레이션 라인(배열의 한 요소)은 영상에서 약 4초 길이의 한 클립에 해당한다고 가정하십시오.
+- 따라서 1분 15초 분량을 채우기 위해 각 옵션당 약 18~20개의 라인(배열 요소)이 생성되어야 합니다.
+- 하나의 긴 대사나 나레이션이 있다면, 4초 분량(읽는 속도 기준)에 맞게 여러 개의 라인(배열 요소)으로 쪼개어 분리하십시오.
 
-**[옵션 2: 하이라이트 릴 (의문/충격 장면)]**
-'왜 이런 말을 하지?', '왜 이런 행동을 하지?' 등 상식·도덕 선에서 이해하기 어려운 대사·나레이션을 발췌합니다.
-시청자의 호기심과 충격을 극대화하는 장면 위주로 구성합니다.
+**[CRITICAL: 스크립트 출력 형식 규칙]**
+- 각 대사 및 나레이션은 반드시 개별 문자열(배열의 요소)로 분리되어야 하며, 화면에 출력될 때 줄바꿈으로 구분될 수 있도록 해야 합니다.
+- 각 대사/나레이션은 반드시 누가 말하는지, 어떤 감정/톤으로 말하는지 명시하는 다음 형식을 엄격히 따라야 합니다:
+  캐릭터이름: [감정/톤] 대사 내용
+  캐릭터이름(독백): [감정/톤] 독백 내용
+- 예시:
+  레온: [울먹이며] 어마어마, 왜 저를 나으셨습니까?
+  엘리사(독백): [슬프게] 왜 이렇게 돼 버린걸까?
 
-**[옵션 3: 주인공 독백 스크립트]**
-주인공의 독백 스크립트 형식. 감정 변화가 명확하며, 마무리에서 결의('더는 가만히 있지 않겠다' 등)가 표출됩니다.
-주인공 정보가 시청자에게 전달되도록 구성합니다. 모든 줄을 `캐릭터명(독백): [감정] 대사` 형식으로 작성합니다.
+각 옵션마다, 다음 3개의 무음 화면 스크립트 라인이 반드시 포함되어야 합니다:
+- [무음] Revell 회사로고 기입화면
+- [무음] 원작 작가 크레딧 기입화면
+- [무음] 작품로고 타이틀 화면
 
 원본 텍스트:
 ---
@@ -90,6 +88,38 @@ TRAILER_OPTIONS_RESPONSE_SCHEMA = {
 class GenerateTrailerOptionsRequest(BaseModel):
     source_text: str
     project_id: str = ""
+    adapted_scenes: list[dict] = []  # From StoryAdaptation stage: [{sceneTitle, hookType, narrativeBeat, ...}]
+
+
+def _build_adapted_scenes_seed(adapted_scenes: list[dict]) -> str:
+    """Build an adapted scenes context block to seed trailer option generation."""
+    if not adapted_scenes:
+        return ""
+
+    lines = [
+        "**[스토리 각색 결과 — 트레일러 스크립트 선택의 기준]**",
+        "아래는 이미 각색된 씬 목록입니다. 트레일러 스크립트를 구성할 때 반드시 이 씬들의 hookType과 narrativeBeat를 기준으로 삼아야 합니다.",
+        "각 씬의 hookType이 제시하는 감정적 훅과 narrativeBeat가 묘사하는 서사적 순간에 해당하는 대사/나레이션을 원본 텍스트에서 발췌하십시오.",
+        "씬 순서와 감정 흐름은 반드시 반영되어야 합니다 — 트레일러 스크립트 전체에 걸쳐 아래 씬들의 아크가 느껴져야 합니다.",
+        "",
+    ]
+    for i, scene in enumerate(adapted_scenes, 1):
+        title = scene.get("sceneTitle", "")
+        hook = scene.get("hookType", "")
+        beat = scene.get("narrativeBeat", "")
+        key_dialogue = scene.get("keyDialogue", "")
+        clip_count = scene.get("estimatedClipCount", "")
+        line = f"씬 {i}: {title} [{hook}]"
+        if beat:
+            line += f" — {beat}"
+        if clip_count:
+            line += f" (약 {clip_count}클립)"
+        lines.append(line)
+        if key_dialogue:
+            lines.append(f"  → 핵심 대사/나레이션 힌트: {key_dialogue}")
+
+    lines.append("")
+    return "\n".join(lines) + "\n\n"
 
 
 router = APIRouter(prefix="/storyboard-jobs", tags=["storyboard-jobs"])
@@ -113,7 +143,11 @@ async def generate_trailer_options(
             detail="Gemini API key not configured",
         )
 
-    prompt = TRAILER_OPTIONS_PROMPT_TEMPLATE.format(source_text=request.source_text)
+    adapted_scenes_block = _build_adapted_scenes_seed(request.adapted_scenes)
+    prompt = TRAILER_OPTIONS_PROMPT_TEMPLATE.format(
+        source_text=request.source_text,
+        adapted_scenes_block=adapted_scenes_block,
+    )
     client = genai.Client(api_key=settings.gemini_api_key)
 
     try:
@@ -182,6 +216,37 @@ async def submit_storyboard_job(
     logger.debug(f"[STORYBOARD-API] Queuing job {job.id} for processing...")
     await process_storyboard_job.kiq(job.id, request.api_key)
     logger.info(f"[STORYBOARD-API] Job {job.id} queued successfully")
+
+    return JobSubmitResponse(
+        job_id=job.id,
+        status=job.status,
+        created_at=job.created_at,
+    )
+
+
+@router.post("/submit-reference", response_model=JobSubmitResponse)
+async def submit_storyboard_reference_job(
+    request: StoryboardJobSubmitRequest,
+    user: AuthenticatedUser,
+) -> JobSubmitResponse:
+    """
+    Submit a storyboard generation job using the reference-style prompt variant.
+
+    This is intended for A/B comparison against the default `/submit` pipeline.
+    """
+    logger.info(f"[STORYBOARD-API-REF] ========== Received storyboard reference job ==========")
+    logger.info(f"[STORYBOARD-API-REF] User: {user.uid}, Project: {request.project_id}")
+    logger.info(f"[STORYBOARD-API-REF] Text length: {len(request.source_text)} chars")
+    logger.info(f"[STORYBOARD-API-REF] Target time: {request.target_time}")
+    logger.info(f"[STORYBOARD-API-REF] Part index: {request.part_index}")
+    logger.info(f"[STORYBOARD-API-REF] Has custom API key: {bool(request.api_key)}")
+
+    job_queue_service = get_job_queue_service()
+    job = await job_queue_service.create_storyboard_job(request, user.uid)
+    logger.info(f"[STORYBOARD-API-REF] Job created: {job.id}")
+
+    await process_storyboard_reference_job.kiq(job.id, request.api_key)
+    logger.info(f"[STORYBOARD-API-REF] Job {job.id} queued successfully")
 
     return JobSubmitResponse(
         job_id=job.id,

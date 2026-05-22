@@ -762,6 +762,32 @@ async def process_storyboard_job(job_id: str, api_key: str | None = None) -> dic
 
 
 @broker.task
+async def process_storyboard_reference_job(job_id: str, api_key: str | None = None) -> dict:
+    """
+    Storyboard generation task (reference-style prompt variant).
+
+    Uses a separate handler entrypoint so A/B comparison can be done safely
+    without changing the default storyboard task behavior.
+    """
+    from app.workers.handlers.storyboard_generation import process_storyboard_reference
+
+    logger.info(f"[STORYBOARD-REF-TASK] ========== Starting storyboard job {job_id} ==========")
+    logger.info(f"[STORYBOARD-REF-TASK] Has custom API key: {bool(api_key)}")
+
+    try:
+        result = await process_storyboard_reference(job_id, api_key)
+        logger.info(f"[STORYBOARD-REF-TASK] Job {job_id} completed: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[STORYBOARD-REF-TASK] Job {job_id} failed with exception: {e}")
+        return {
+            "job_id": job_id,
+            "status": "error",
+            "error": str(e),
+        }
+
+
+@broker.task
 async def retry_failed_storyboard_job(
     job_id: str,
     delay_seconds: int = 0,
@@ -924,6 +950,7 @@ async def process_panel_colorizer_job(
     image_base64: str,
     reference_images: list[dict] | None = None,
     api_key: str | None = None,
+    inpaint_mask_base64: str = "",
 ) -> dict:
     """
     Main panel colorizer generation task.
@@ -935,6 +962,7 @@ async def process_panel_colorizer_job(
         image_base64: Base64 encoded image (passed through task queue)
         reference_images: List of {base64, mime_type} dicts for color references
         api_key: Optional custom API key
+        inpaint_mask_base64: Base64 PNG mask for inpaint mode (white=edit, black=keep)
 
     Returns:
         dict with status and result information
@@ -946,7 +974,7 @@ async def process_panel_colorizer_job(
 
     try:
         result = await process_panel_colorizer_generation(
-            job_id, image_base64, reference_images or [], worker_id, api_key
+            job_id, image_base64, reference_images or [], worker_id, api_key, inpaint_mask_base64
         )
         logger.info(f"[{worker_id}] Panel colorizer job {job_id} finished: {result.get('status')}")
         return result
@@ -967,6 +995,7 @@ async def retry_failed_panel_colorizer_job(
     image_base64: str = "",
     reference_images: list[dict] | None = None,
     api_key: str | None = None,
+    inpaint_mask_base64: str = "",
 ) -> dict:
     """Retry a failed panel colorizer job after a delay."""
     import asyncio
@@ -975,7 +1004,7 @@ async def retry_failed_panel_colorizer_job(
         logger.info(f"Waiting {delay_seconds}s before retrying panel colorizer job {job_id}")
         await asyncio.sleep(delay_seconds)
 
-    return await process_panel_colorizer_job(job_id, image_base64, reference_images, api_key)
+    return await process_panel_colorizer_job(job_id, image_base64, reference_images, api_key, inpaint_mask_base64)
 
 
 # ============================================================================
@@ -1040,8 +1069,6 @@ async def retry_failed_storyboard_editor_job(
 
 # ============================================================================
 # Video Inpaint Tasks
-# ============================================================================
-
 
 @broker.task
 async def process_video_inpaint_job(job_id: str) -> dict:
@@ -1072,8 +1099,6 @@ async def process_video_inpaint_job(job_id: str) -> dict:
 
     except Exception as e:
         logger.exception(f"[{worker_id}] Unhandled error in video inpaint job {job_id}")
-        return {"job_id": job_id, "status": "error", "error": str(e)}
-
 
 @broker.task
 async def retry_failed_video_inpaint_job(
@@ -1088,6 +1113,74 @@ async def retry_failed_video_inpaint_job(
         await asyncio.sleep(delay_seconds)
 
     return await process_video_inpaint_job(job_id)
+
+# Story Adaptation Tasks
+# ============================================================================
+
+@broker.task
+async def process_story_adaptation_job(job_id: str, api_key: str | None = None) -> dict:
+    """Story adaptation task: restructures story for short-form animation pacing."""
+    from app.workers.handlers.story_adaptation_generation import process_story_adaptation
+
+    logger.info(f"[STORY-ADAPTATION-TASK] Starting story adaptation job {job_id}")
+
+    try:
+        result = await process_story_adaptation(job_id, api_key)
+        logger.info(f"[STORY-ADAPTATION-TASK] Job {job_id} completed: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[STORY-ADAPTATION-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+@broker.task
+async def retry_failed_story_adaptation_job(
+    job_id: str,
+    delay_seconds: int = 0,
+    api_key: str | None = None,
+) -> dict:
+    """Retry a failed story adaptation job after a delay."""
+    import asyncio
+
+    if delay_seconds > 0:
+        await asyncio.sleep(delay_seconds)
+
+    return await process_story_adaptation_job(job_id, api_key)
+
+
+# ============================================================================
+# Direction Analysis Tasks
+# ============================================================================
+
+
+@broker.task
+async def process_direction_analysis_job(job_id: str, api_key: str | None = None) -> dict:
+    """Direction analysis task: classifies archetypes and generates Seedance-style video prompts."""
+    from app.workers.handlers.direction_analysis_generation import process_direction_analysis
+
+    logger.info(f"[DIRECTION-ANALYSIS-TASK] Starting direction analysis job {job_id}")
+
+    try:
+        result = await process_direction_analysis(job_id, api_key)
+        logger.info(f"[DIRECTION-ANALYSIS-TASK] Job {job_id} completed: {result.get('status', 'unknown')}")
+        return result
+    except Exception as e:
+        logger.exception(f"[DIRECTION-ANALYSIS-TASK] Job {job_id} failed with exception: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+@broker.task
+async def retry_failed_direction_analysis_job(
+    job_id: str,
+    delay_seconds: int = 0,
+    api_key: str | None = None,
+) -> dict:
+    """Retry a failed direction analysis job after a delay."""
+    import asyncio
+
+    if delay_seconds > 0:
+        await asyncio.sleep(delay_seconds)
+
+    return await process_direction_analysis_job(job_id, api_key)
 
 
 # ============================================================================

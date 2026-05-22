@@ -7,6 +7,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus } from "lucide-react";
 import { getProviderConstraints, getDefaultProviderId, getProviderOptions } from "../../VideoGenerator/providers";
+import { detectSeedanceAlert } from "../../VideoGenerator/apiSelector";
 import { compressBase64Image } from "../ImageToScriptWriter/utils/imageCompression";
 import { ASPECT_RATIOS } from "../../VideoGenerator/types";
 import type { AspectRatio } from "../../VideoGenerator/providers/types";
@@ -304,6 +305,21 @@ function StoryboardItemCard({
               onChange={(e) => onUpdatePrompt(frame.id, e.target.value)}
               placeholder="Enter video prompt..."
             />
+            {(() => {
+              const seedance = detectSeedanceAlert(frame.veoPrompt);
+              if (!seedance) return null;
+              const label = seedance === 'ACTION' ? 'ACTION SCENE' : seedance === 'DANCE' ? 'DANCE SCENE' : 'TRANSFORMATION SCENE';
+              return (
+                <a
+                  href="https://higgsfield.ai/ai/video"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1 mt-1 text-[10px] text-yellow-400 hover:text-yellow-300 font-mono transition-colors"
+                >
+                  ⚔ {label} 감지 — 플랫폼에서 생성 ↗
+                </a>
+              );
+            })()}
           </div>
         </div>
 
@@ -904,7 +920,7 @@ export default function CsvVideoGenerator() {
           projectId:   currentProjectId,
           sceneIndex:  0,
           clipIndex:   frame.rowIndex,
-          providerId:  effectiveProvider as 'sora' | 'veo3' | 'grok_i2v' | 'grok_imagine_i2v' | 'wan_i2v' | 'wan22_i2v',
+          providerId:  effectiveProvider as 'sora' | 'veo3' | 'seedance' | 'grok_i2v' | 'grok_imagine_i2v' | 'wan_i2v' | 'wan22_i2v',
           prompt:      frame.veoPrompt,
           imageUrl:    resolvedStartImageUrl,
           imageEndUrl: resolvedEndImageUrl,

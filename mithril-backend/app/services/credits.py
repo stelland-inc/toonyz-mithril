@@ -48,19 +48,23 @@ IMAGE_COST_TABLE: dict[tuple[str, str], float] = {
     ("prop_design_sheet", "gemini"): 0.039,
     ("panel", "gemini"): 0.134,
     ("panel_colorizer", "gemini"): 0.134,
+    ("panel_colorizer", "gemini_flash"): 0.134,
     ("storyboard_editor", "gemini"): 0.039,
     # xAI Grok image
     ("panel", "grok"): 0.02,
     ("panel_colorizer", "grok"): 0.02,
-    # ModelsLab z_image_turbo / flux2_dev
-    ("panel", "z_image_turbo"): 0.0047,
-    ("panel_colorizer", "z_image_turbo"): 0.0047,
-    ("panel", "flux2_dev"): 0.0047,
-    ("panel_colorizer", "flux2_dev"): 0.0047,
+    # ModelsLab z_image_turbo / flux2_dev — subscription plan, no per-call cost
+    ("panel", "z_image_turbo"): 0.0,
+    ("panel_colorizer", "z_image_turbo"): 0.0,
+    ("panel", "flux2_dev"): 0.0,
+    ("panel_colorizer", "flux2_dev"): 0.0,
+    ("panel_colorizer", "flux_klein"): 0.0,
+    # WaveSpeed GPT-Image-2-Edit (medium quality, 2k resolution)
+    ("prop_design_sheet", "wavespeed_gpt_image_2"): 0.06,
     # PixAI style converter
     ("style_converter", "pixai"): 0.09,
-    # ModelsLab flux-klein style converter
-    ("style_converter", "modelslab"): 0.0047,
+    # ModelsLab flux-klein style converter — subscription plan, no per-call cost
+    ("style_converter", "modelslab"): 0.0,
 }
 
 # Token-based pricing for Gemini text/multimodal models: model -> (input $/1M, output $/1M)
@@ -69,6 +73,9 @@ TOKEN_PRICING: dict[str, tuple[float, float]] = {
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-3-pro-preview": (2.00, 12.00),
 }
+
+# Seedance token-based pricing: USD per 1M tokens
+SEEDANCE_PRICE_PER_MILLION_TOKENS = 5.6
 
 # Video pricing: provider_id -> USD per second of generated video
 VIDEO_COST_PER_SECOND: dict[str, float] = {
@@ -101,6 +108,11 @@ def get_video_cost(provider_id: str, duration_seconds: int) -> float:
     """Calculate cost for a video generation job based on duration."""
     rate = VIDEO_COST_PER_SECOND.get(provider_id, DEFAULT_COST_USD)
     return rate * duration_seconds
+
+
+def get_seedance_token_cost(total_tokens: int) -> float:
+    """Calculate Seedance cost from actual token usage returned by the API."""
+    return total_tokens * SEEDANCE_PRICE_PER_MILLION_TOKENS / 1_000_000
 
 
 class CreditsService:

@@ -19,7 +19,7 @@ interface SubmitBatchJobParams {
   glossary: Array<{
     name: string;
     type: string;
-    variants: Array<{ id: string; description: string; tags?: string[] }>;
+    variants: Array<{ id: string; description: string; tags?: string[]; ageCategory?: string }>;
   }>;
   chunks: Array<{ originalIndex: number; originalText: string }>;
 }

@@ -15,11 +15,17 @@ interface PanelColorizerJobSubmitRequest {
   mimeType: string;
   referenceImages: Array<{ base64: string; mimeType: string }>;
   globalPrompt: string;
-  targetAspectRatio: "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
+  targetAspectRatio: "original" | "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
   apiKey?: string;
-  provider?: "gemini" | "gemini_flash" | "grok" | "z_image_turbo" | "flux2_dev";
+  provider?: "gemini" | "gemini_flash" | "grok" | "z_image_turbo" | "flux2_dev" | "flux_klein";
   timeOfDay?: string;
-  mode?: "colorize" | "remix";
+  mode?: "colorize" | "remix" | "inpaint" | "cleanup";
+  inpaintMaskBase64?: string;
+  inpaintPrompt?: string;
+  inpaintStrength?: number;
+  inpaintWidth?: number;
+  inpaintHeight?: number;
+  inpaintSourceUrl?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -36,9 +42,21 @@ export async function POST(request: NextRequest) {
     const body: PanelColorizerJobSubmitRequest = await request.json();
 
     // Validate required fields
-    if (!body.projectId || !body.sessionId || !body.panelId || !body.imageBase64) {
+    if (!body.projectId || !body.sessionId || !body.panelId) {
       return NextResponse.json(
-        { error: "Missing required fields: projectId, sessionId, panelId, imageBase64" },
+        { error: "Missing required fields: projectId, sessionId, panelId" },
+        { status: 400 }
+      );
+    }
+    if (body.mode === "inpaint" && (!body.inpaintSourceUrl || !body.inpaintMaskBase64 || !body.inpaintPrompt)) {
+      return NextResponse.json(
+        { error: "Missing inpaint fields: inpaintSourceUrl, inpaintMaskBase64, inpaintPrompt" },
+        { status: 400 }
+      );
+    }
+    if (body.mode !== "inpaint" && !body.imageBase64) {
+      return NextResponse.json(
+        { error: "Missing required field: imageBase64" },
         { status: 400 }
       );
     }
@@ -69,9 +87,15 @@ export async function POST(request: NextRequest) {
         global_prompt: body.globalPrompt || "",
         target_aspect_ratio: body.targetAspectRatio,
         api_key: body.apiKey,
-        provider: body.provider ?? "gemini",
+        provider: body.provider ?? "flux_klein",
         time_of_day: body.timeOfDay ?? null,
         colorizer_mode: body.mode ?? "colorize",
+        inpaint_mask_base64: body.inpaintMaskBase64,
+        inpaint_prompt: body.inpaintPrompt,
+        inpaint_strength: body.inpaintStrength,
+        inpaint_width: body.inpaintWidth,
+        inpaint_height: body.inpaintHeight,
+        inpaint_source_url: body.inpaintSourceUrl,
       }),
     });
 

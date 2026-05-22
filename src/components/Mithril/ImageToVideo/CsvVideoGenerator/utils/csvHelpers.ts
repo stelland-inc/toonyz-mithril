@@ -1,4 +1,5 @@
 import type { CsvColumnMapping, CsvFrame } from '../types';
+import { detectApiForPrompt } from '../../../VideoGenerator/apiSelector';
 
 /**
  * Parse CSV text into a 2D array of strings.
@@ -66,6 +67,7 @@ export function normalizeVideoApiValue(raw: string): string | undefined {
   if (!s) return undefined;
   if (s === 'sora')                                   return 'sora';
   if (s === 'veo3' || s === 'veo')                    return 'veo3';
+  if (s === 'seedance')                               return 'seedance';
   if (s === 'wan22i2v' || s === 'wan22')              return 'wan22_i2v';
   if (s === 'wani2v' || s === 'wan' || s === 'wan1')  return 'wan_i2v';
   if (s === 'grokimaginei2v' || s === 'grokimagine')  return 'grok_imagine_i2v';
@@ -132,7 +134,7 @@ export function applyMapping(
       dialogue:           dialogueIdx > -1 ? (row[dialogueIdx] ?? '').trim() : undefined,
       sfx:                sfxIdx     > -1 ? (row[sfxIdx]     ?? '').trim() : undefined,
       clipLength:         lengthIdx  > -1 ? (row[lengthIdx]  ?? '').trim() : undefined,
-      videoApi:           videoApiIdx > -1 ? normalizeVideoApiValue((row[videoApiIdx] ?? '').trim()) : undefined,
+      videoApi:           (() => { const raw = videoApiIdx > -1 ? normalizeVideoApiValue((row[videoApiIdx] ?? '').trim()) : undefined; return raw ?? detectApiForPrompt(promptIdx > -1 ? (row[promptIdx] ?? '').trim() : ''); })(),
       imageData:          null,
       endFrameData:       null,
       imageUrl:           filenameIdx > -1 && (row[filenameIdx] ?? '').trim().startsWith('http') ? (row[filenameIdx] ?? '').trim() : null,

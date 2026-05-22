@@ -66,6 +66,11 @@ const getShotSuffix = (angleString: string): string => {
   return idParts.length >= 2 ? idParts[1] : "";
 };
 
+const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match ? Number(match[1]) : fallbackIndex + 1;
+};
+
 const angleToDetailedPrompt: Record<string, string> = {
   "Front View":
     "A slight closeup of the background. Direct frontal composition.",
@@ -702,6 +707,7 @@ export default function BgSheetGenerator() {
             id: bgMeta.id,
             name: bgMeta.name,
             description: bgMeta.description,
+            partIndex: bgMeta.partIndex ?? 0,
             images,
           // Load reference data from context if available
           referenceImageUrl: bgMeta.referenceImageUrl,
@@ -837,10 +843,15 @@ export default function BgSheetGenerator() {
     const result = await startBgSheetAnalysis(originalText, styleKeyword, backgroundBasePrompt);
 
     if (result.length > 0) {
-      setBackgrounds(result);
+      const taggedResult = result.map(bg => ({ ...bg, partIndex: selectedPartIndex }));
+      const updatedBackgrounds = [
+        ...backgrounds.filter(bg => (bg.partIndex ?? 0) !== selectedPartIndex),
+        ...taggedResult,
+      ];
+      setBackgrounds(updatedBackgrounds);
       // Convert to BgSheetResultMetadata format for stageResult
       const metadata: BgSheetResultMetadata = {
-        backgrounds: result.map((bg) => ({
+        backgrounds: updatedBackgrounds.map((bg) => ({
           id: bg.id,
           name: bg.name,
           description: bg.description,
@@ -860,7 +871,7 @@ export default function BgSheetGenerator() {
     } else if (analysisError) {
       setError(analysisError);
     }
-  }, [originalText, styleKeyword, backgroundBasePrompt, startBgSheetAnalysis, setStageResult, setBgSheetResult, analysisError]);
+  }, [originalText, styleKeyword, backgroundBasePrompt, startBgSheetAnalysis, setStageResult, setBgSheetResult, analysisError, backgrounds, selectedPartIndex]);
 
   const updateBackground = (
     id: string,
@@ -2403,13 +2414,18 @@ export default function BgSheetGenerator() {
         return;
       }
 
-      // Build updated backgrounds list
-      const existingBgNames = new Set(backgrounds.map(bg => bg.name));
+      // Build updated backgrounds list. Background names can repeat per part.
+      const existingBgNames = new Set(
+        backgrounds
+          .filter(bg => (bg.partIndex ?? 0) === selectedPartIndex)
+          .map(bg => bg.name)
+      );
       const updatedBackgrounds: Background[] = [];
 
       // Update existing backgrounds - update description from CSV if better
       for (const bg of backgrounds) {
-        const csvBgData = importedData.get(bg.name);
+        const isSelectedPart = (bg.partIndex ?? 0) === selectedPartIndex;
+        const csvBgData = isSelectedPart ? importedData.get(bg.name) : undefined;
         if (csvBgData) {
           updatedBackgrounds.push({
             ...bg,
@@ -2427,6 +2443,7 @@ export default function BgSheetGenerator() {
             id: `bg-${Date.now()}-${Math.random().toString(36).slice(2)}`,
             name: csvBgData.name,
             description: csvBgData.description,
+            partIndex: selectedPartIndex,
             images: BACKGROUND_ANGLES.map(angle => ({
               angle,
               prompt: "",
@@ -2448,6 +2465,7 @@ export default function BgSheetGenerator() {
       if (currentProjectId) {
         try {
           for (const bg of updatedBackgrounds) {
+            if ((bg.partIndex ?? 0) !== selectedPartIndex) continue;
             await saveBackgroundWithId(currentProjectId, bg.id, {
               name: bg.name,
               description: bg.description,
@@ -2456,6 +2474,10 @@ export default function BgSheetGenerator() {
                 prompt: img.prompt || "",
                 imageRef: img.imageUrl || "",
               })),
+              partIndex: bg.partIndex ?? 0,
+              referenceImageRef: bg.referenceImageUrl?.split("?")[0],
+              referenceAnalysis: bg.referenceAnalysis,
+              plannedPrompts: bg.plannedPrompts,
             });
           }
 
@@ -2493,7 +2515,7 @@ export default function BgSheetGenerator() {
       });
 
     setCsvPreviewData(null);
-  }, [toast, dictionary, language, backgrounds, currentProjectId, styleKeyword, backgroundBasePrompt, setBgSheetResult, setStageResult, csvPreviewData, csvColumnMapping]);
+  }, [toast, dictionary, language, backgrounds, currentProjectId, styleKeyword, backgroundBasePrompt, setBgSheetResult, setStageResult, csvPreviewData, csvColumnMapping, selectedPartIndex]);
 
   // Storyboard Import handler - imports backgrounds from storyboard data
   const handleImportFromStoryboard = useCallback(async () => {
@@ -2571,10 +2593,11 @@ export default function BgSheetGenerator() {
     });
 
     // Replace only this part's backgrounds, keeping other parts intact
-    setBackgrounds(prev => [
-      ...prev.filter(bg => (bg.partIndex ?? 0) !== selectedPartIndex),
+    const updatedBackgrounds = [
+      ...backgrounds.filter(bg => (bg.partIndex ?? 0) !== selectedPartIndex),
       ...newBackgrounds,
-    ]);
+    ];
+    setBackgrounds(updatedBackgrounds);
 
     // Persist to Firestore immediately so backgrounds survive refresh
     if (currentProjectId) {
@@ -2603,7 +2626,7 @@ export default function BgSheetGenerator() {
 
         // Update context state so it hydrates on refresh
         const metadata: BgSheetResultMetadata = {
-          backgrounds: newBackgrounds.map(bg => ({
+          backgrounds: updatedBackgrounds.map(bg => ({
             id: bg.id,
             name: bg.name,
             description: bg.description,
@@ -2633,7 +2656,7 @@ export default function BgSheetGenerator() {
       title: phrase(dictionary, "bgsheet_import_success", language) || "Import Successful",
       description: `${newBackgrounds.length} ${phrase(dictionary, "bgsheet_backgrounds_imported", language) || "backgrounds imported from storyboard"}`,
     });
-  }, [selectedPartScenes, toast, dictionary, language, currentProjectId, styleKeyword, backgroundBasePrompt, setBgSheetResult, setStageResult]);
+  }, [selectedPartScenes, toast, dictionary, language, currentProjectId, styleKeyword, backgroundBasePrompt, setBgSheetResult, setStageResult, backgrounds, selectedPartIndex]);
 
   // JSON Project Export handler
   const handleJsonExport = useCallback(() => {
@@ -2750,7 +2773,7 @@ export default function BgSheetGenerator() {
       // Create folder for each background
       const folderName = bg.name.replace(/[^a-z0-9-]/gi, "_").toLowerCase();
       const folder = zip.folder(folderName);
-      const bgNum = bgIdx + 1;
+      const bgNum = getBackgroundLocationNumber(bg.name, bgIdx);
 
       for (const img of bg.images) {
         // Skip deactivated frames
@@ -3420,7 +3443,7 @@ export default function BgSheetGenerator() {
                     const globalFrameNum = frameNumbers[`${bg.id}-${idx}`];
                     const standardAngleIndex = BACKGROUND_ANGLES.indexOf(img.angle);
                     const slotLabel = standardAngleIndex >= 0
-                      ? `${bgSortedIndex + 1}-${standardAngleIndex + 1}`
+                      ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
                       : img.angle;
 
                     return (

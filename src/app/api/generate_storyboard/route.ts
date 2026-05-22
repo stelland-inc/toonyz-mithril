@@ -22,6 +22,8 @@ const MAX_RETRIES = 5;
 const INITIAL_RETRY_DELAY = 5000;
 
 const IMAGE_PROMPT_SUFFIX = "No vfx or visual effects, no dust particles";
+const TEMPORARY_STORYBOARD_PROVIDER_ERROR =
+  "Storyboard generation is temporarily unavailable from the AI provider. Please try again in a moment.";
 
 function appendSuffix(prompt: string): string {
   if (!prompt) return prompt;
@@ -41,6 +43,35 @@ function appendSuffix(prompt: string): string {
 
 async function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isTransientGeminiError(message: string): boolean {
+  const normalized = message.toLowerCase();
+  return (
+    normalized.includes("429") ||
+    normalized.includes("502") ||
+    normalized.includes("503") ||
+    normalized.includes("bad gateway") ||
+    normalized.includes("overloaded") ||
+    normalized.includes("unavailable") ||
+    normalized.includes("resource_exhausted") ||
+    normalized.includes("temporary error") ||
+    normalized.includes("server error")
+  );
+}
+
+function getUserFriendlyStoryboardError(message: string): string {
+  const normalized = message.toLowerCase();
+
+  if (isTransientGeminiError(message) || normalized.includes("<!doctype html")) {
+    return TEMPORARY_STORYBOARD_PROVIDER_ERROR;
+  }
+
+  if (normalized.includes("empty response from gemini api")) {
+    return "Storyboard generation returned an empty response from the AI provider. Please try again.";
+  }
+
+  return message;
 }
 
 async function generateStoryboardWithRetry(
@@ -167,6 +198,8 @@ async function generateStoryboardWithRetry(
          - ❌ ELISA_PRESENT: Protagonist. Sad and weary expression. Default (감정/표정 묘사 금지)
          - ✅ LEON_PRESENT_CHILD: Son of Protagonist. Blonde hair, blue eyes. Default (default는 protagonist 관계 + 외형)
          - ✅ LEON_PAST_ADULT: Adult 25 year old version of LEON_PRESENT_CHILD (variant는 default 언급)
+    - 'adaptation_log' 키의 값은 원본 텍스트를 어떻게 영상 콘티로 각색했는지 기록한 배열입니다. 각 항목은 원본 텍스트의 한 단락/씬 그룹에 해당하며, 다음 키를 가져야 합니다: 'id' (예: "ADAPT_01"), 'original' (원본 텍스트 요약 또는 발췌), 'action' ("keep", "compress", "transform", "remove" 중 하나), 'reason' (왜 이 방식으로 각색했는지 설명), 'output_cuts' (이 원본에서 생성된 클립의 backgroundId 배열).
+
     - 'genre' 키의 값은 원본 텍스트의 장르를 분석하여 한국어와 영어로 모두 표기한 문자열입니다.
       **[genre 생성 규칙]**:
       1. **원본 텍스트의 배경, 설정, 분위기, 캐릭터 관계를 종합적으로 분석하여 가장 적합한 장르를 결정합니다.**
@@ -246,6 +279,8 @@ async function generateStoryboardWithRetry(
         - 반드시 영어로 작성해야 합니다.
         - 규칙: ${videoCondition}
         - 통합할 가이드 프롬프트: ${videoGuide || '없음'}
+        - **Seedance/default baseline**: This is the default editable video prompt and must be optimized for Seedance 2.0. Follow this structure in natural English: specific subject/role, one concrete action, environment with one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints. Keep it concise (40-80 words), avoid "cinematic" by itself, "epic", "amazing", and "lots of movement". Include "avoid jitter, avoid temporal flicker"; include "avoid bent limbs" for character clips and "avoid identity drift" for recurring character clips.
+        - **Camera rule**: Use exactly one primary camera instruction. Prefer "camera slow push-in" for emotional/dialogue clips, "camera tracking shot" for walking/action clips, "camera fixed, locked-off" for still panels/B-roll/dialogue-heavy clips, and "camera slow pull-out" for establishing/reveal clips. Do not combine multiple camera moves.
         - **지침: 'story'에 묘사된 단일 동작을 기반으로 한 비디오 클립을 영어로 묘사합니다. 'imagePrompt'와 달리, 캐릭터의 실제 이름 대신 'the baby', 'the nanny'와 같이 역할이나 상태를 나타내는 설명적인 명사구를 사용해야 합니다. 대사가 포함된 클립의 경우, 'the character speaks'와 같이 말하는 동작을 명확히 포함해야 합니다. 대사가 2초 이상 지속될 경우 'speaks continuously'와 같이 지속성을 표현해야 합니다. (예: "A door bursts open violently.")**
         - **[B-roll 적용]: 상단 '전체 콘티 공통 연출 가이드라인'에 따라 대사가 길어질 경우, 화자가 아닌 관련 B-roll(풍경, 소품 등)을 묘사하세요.**
 
@@ -289,6 +324,29 @@ async function generateStoryboardWithRetry(
     17. **veoVideoPrompt**:
         - 반드시 영어로 작성해야 합니다.
         - **지침**: Google Veo 비디오 AI용 프롬프트입니다. 상단의 **[CRITICAL: Veo 비디오 프롬프트 생성 규칙]** 및 **상황별 템플릿 적용 규칙**을 엄격히 따르십시오.
+
+    **[SEEDANCE 카메라 변형 프롬프트 (A/B/C/D) 공통 규칙]**
+    아래 videoPromptA~D는 모두 **videoPrompt와 동일한 씬**을 묘사하되, 각각 지정된 카메라 지시어 하나만 사용합니다.
+    - 조명 묘사 1개 포함 필수 (예: soft golden hour, dramatic rim light, natural window light, neon-lit, backlit, overcast)
+    - 'cinematic' 단독·'epic'·'amazing' 금지. 스타일 레퍼런스는 반드시 "high-quality anime"로 고정 사용.
+    - 대사가 있는 클립은 "(pronoun) speaks [tone]" 형식으로 말하는 동작 포함
+    - 각 프롬프트는 60단어 이내로 작성
+
+    18. **videoPromptA** (Seedance Variant A — slow push-in):
+        - 반드시 영어로 작성해야 합니다.
+        - **카메라**: 반드시 "camera slow push-in"만 사용. 감정 강조·클로즈업 집중에 적합.
+
+    19. **videoPromptB** (Seedance Variant B — tracking shot):
+        - 반드시 영어로 작성해야 합니다.
+        - **카메라**: 반드시 "camera tracking shot"만 사용. 이동·액션 장면 추적에 적합.
+
+    20. **videoPromptC** (Seedance Variant C — fixed/locked-off):
+        - 반드시 영어로 작성해야 합니다.
+        - **카메라**: 반드시 "camera fixed, locked-off"만 사용. 피사체 행동 자체에 집중하는 데 적합.
+
+    21. **videoPromptD** (Seedance Variant D — slow pull-out):
+        - 반드시 영어로 작성해야 합니다.
+        - **카메라**: 반드시 "camera slow pull-out"만 사용. 배경·공간을 서서히 공개하는 데 적합.
 
     12. **soraVideoPrompt**:
         - 반드시 영어로 작성해야 합니다.
@@ -383,7 +441,11 @@ async function generateStoryboardWithRetry(
                 properties: {
                   story: { type: Type.STRING },
                   imagePrompt: { type: Type.STRING },
-                  videoPrompt: { type: Type.STRING },
+                  videoPrompt: {
+                    type: Type.STRING,
+                    description:
+                      "Seedance/default editable video prompt. 40-80 words, one action, one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints such as avoid jitter/temporal flicker.",
+                  },
                   soraVideoPrompt: {
                     type: Type.STRING,
                     description:
@@ -451,6 +513,22 @@ async function generateStoryboardWithRetry(
                     description:
                       "Brief character relationships in format 'CHARACTER_ID=relationship, CHARACTER_ID2=relationship'. Empty if no characters appear.",
                   },
+                  videoPromptA: {
+                    type: Type.STRING,
+                    description: "Seedance Variant A: same scene as videoPrompt, camera slow push-in only. Lighting required. 60 words max.",
+                  },
+                  videoPromptB: {
+                    type: Type.STRING,
+                    description: "Seedance Variant B: same scene as videoPrompt, camera tracking shot only. Lighting required. 60 words max.",
+                  },
+                  videoPromptC: {
+                    type: Type.STRING,
+                    description: "Seedance Variant C: same scene as videoPrompt, camera fixed/locked-off only. Lighting required. 60 words max.",
+                  },
+                  videoPromptD: {
+                    type: Type.STRING,
+                    description: "Seedance Variant D: same scene as videoPrompt, camera slow pull-out only. Lighting required. 60 words max.",
+                  },
                 },
                 required: [
                   "story",
@@ -458,6 +536,10 @@ async function generateStoryboardWithRetry(
                   "videoPrompt",
                   "soraVideoPrompt",
                   "veoVideoPrompt",
+                  "videoPromptA",
+                  "videoPromptB",
+                  "videoPromptC",
+                  "videoPromptD",
                   "dialogue",
                   "dialogueEn",
                   "narration",
@@ -491,6 +573,10 @@ async function generateStoryboardWithRetry(
                   "videoPrompt",
                   "soraVideoPrompt",
                   "veoVideoPrompt",
+                  "videoPromptA",
+                  "videoPromptB",
+                  "videoPromptC",
+                  "videoPromptD",
                 ],
               },
             },
@@ -534,12 +620,28 @@ async function generateStoryboardWithRetry(
         type: Type.STRING,
         description: "Story genre in both Korean and English (e.g., '서양 판타지 (Western Fantasy)', '무협 (Wuxia)').",
       },
+      adaptation_log: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            id: { type: Type.STRING },
+            original: { type: Type.STRING },
+            action: { type: Type.STRING, description: "keep | compress | transform | remove" },
+            reason: { type: Type.STRING },
+            output_cuts: { type: Type.ARRAY, items: { type: Type.STRING } },
+          },
+          required: ["id", "original", "action", "reason", "output_cuts"],
+          propertyOrdering: ["id", "original", "action", "reason", "output_cuts"],
+        },
+      },
     },
-    required: ["scenes", "voicePrompts", "characterIdSummary", "genre"],
-    propertyOrdering: ["scenes", "voicePrompts", "characterIdSummary", "genre"],
+    required: ["scenes", "voicePrompts", "characterIdSummary", "genre", "adaptation_log"],
+    propertyOrdering: ["scenes", "voicePrompts", "characterIdSummary", "genre", "adaptation_log"],
   };
 
   let attempt = 0;
+  let lastError: unknown;
   while (attempt < MAX_RETRIES) {
     attempt++;
     try {
@@ -576,16 +678,11 @@ async function generateStoryboardWithRetry(
 
       return storyboardData;
     } catch (error: unknown) {
+      lastError = error;
       const errorMessage = String(error);
 
       // Check for transient errors that should be retried
-      if (
-        errorMessage.includes("429") ||
-        errorMessage.includes("503") ||
-        errorMessage.includes("overloaded") ||
-        errorMessage.includes("UNAVAILABLE") ||
-        errorMessage.includes("RESOURCE_EXHAUSTED")
-      ) {
+      if (isTransientGeminiError(errorMessage)) {
         if (attempt < MAX_RETRIES) {
           const delay = INITIAL_RETRY_DELAY * Math.pow(2, attempt - 1);
           console.warn(
@@ -601,7 +698,11 @@ async function generateStoryboardWithRetry(
     }
   }
 
-  throw new Error("API call failed after all retries.");
+  throw new Error(
+    getUserFriendlyStoryboardError(
+      lastError instanceof Error ? lastError.message : "API call failed after all retries."
+    )
+  );
 }
 
 export async function POST(request: NextRequest) {
@@ -653,23 +754,20 @@ export async function POST(request: NextRequest) {
 
     const errorMessage = String(error);
 
-    if (
-      errorMessage.includes("429") ||
-      errorMessage.includes("503") ||
-      errorMessage.includes("overloaded") ||
-      errorMessage.includes("UNAVAILABLE")
-    ) {
+    if (isTransientGeminiError(errorMessage)) {
       return NextResponse.json(
         {
-          error:
-            "The AI model is currently overloaded. Please try again in a few moments.",
+          error: TEMPORARY_STORYBOARD_PROVIDER_ERROR,
         },
         { status: 503 }
       );
     }
 
     if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      return NextResponse.json(
+        { error: getUserFriendlyStoryboardError(error.message) },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json(

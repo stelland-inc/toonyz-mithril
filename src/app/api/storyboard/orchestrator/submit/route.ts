@@ -6,6 +6,15 @@ const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
 export const maxDuration = 30;
 
+interface AdaptedScene {
+  sceneTitle: string;
+  narrativeBeat: string;
+  hookType: string;
+  estimatedClipCount: number;
+  keyDialogue?: string;
+  charactersFeatured: string[];
+}
+
 interface StoryboardSubmitRequest {
   projectId: string;
   sourceText: string;
@@ -31,6 +40,13 @@ interface StoryboardSubmitRequest {
   // Trailer-specific params
   imagePromptQA?: string;
   selectedTrailerScript?: string;
+  isTrailerMode?: boolean;
+  // ID Converter location data
+  detectedLocations?: Array<{ id: string; name: string; description: string }>;
+  // Story adaptation data (Stage 4a output)
+  adaptedScenes?: AdaptedScene[];
+  // Background registry from previous part for cross-part continuity
+  prevPartContext?: Record<string, unknown> | null;
 }
 
 export async function POST(request: NextRequest) {
@@ -46,6 +62,18 @@ export async function POST(request: NextRequest) {
 
     const body: StoryboardSubmitRequest = await request.json();
 
+    console.log("[storyboard/orchestrator/submit] prevPartContext", {
+      partIndex: body.partIndex ?? 0,
+      hasPrevPartContext: !!body.prevPartContext,
+      prevPartContextKeys: body.prevPartContext ? Object.keys(body.prevPartContext) : [],
+      backgroundRegistrySize:
+        body.prevPartContext &&
+        typeof body.prevPartContext.background_registry === "object" &&
+        body.prevPartContext.background_registry
+          ? Object.keys(body.prevPartContext.background_registry as Record<string, unknown>).length
+          : 0,
+    });
+
     if (!body.sourceText) {
       return NextResponse.json(
         { error: "sourceText is required" },
@@ -53,6 +81,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // const endpoint = `${ORCHESTRATOR_URL}/api/v1/storyboard-jobs/submit-reference`;
     const endpoint = `${ORCHESTRATOR_URL}/api/v1/storyboard-jobs/submit`;
     const payload = {
       project_id: body.projectId,
@@ -79,6 +108,10 @@ export async function POST(request: NextRequest) {
       // Trailer-specific params
       image_prompt_qa: body.imagePromptQA || "",
       selected_trailer_script: body.selectedTrailerScript || "",
+      is_trailer_mode: body.isTrailerMode ?? false,
+      detected_locations: body.detectedLocations ?? null,
+      adapted_scenes: body.adaptedScenes ?? null,
+      prev_part_context: body.prevPartContext ?? null,
     };
 
 

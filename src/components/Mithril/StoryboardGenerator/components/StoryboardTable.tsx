@@ -31,13 +31,27 @@ export default function StoryboardTable({
     phrase(dictionary, "table_length", language),
     phrase(dictionary, "table_accumulated_time", language),
     phrase(dictionary, "table_background_id", language),
+    phrase(dictionary, "table_background", language),
+    "Bg ID (A)",
+    "Bg ID (B)",
+    "Bg ID (C)",
+    "Bg ID (D)",
     phrase(dictionary, "table_story", language),
-    phrase(dictionary, "table_image_prompt", language),
-    phrase(dictionary, "table_image_prompt_end", language),
+    "Attention Device",
+    "Attention Action",
+    "Attention Expression",
+    "Attention Mood",
+    "Image Prompt A",
+    "Image Prompt B",
+    "Image Prompt C",
+    "Image Prompt D",
+    "Video Prompt A",
+    "Video Prompt B",
+    "Video Prompt C",
+    "Video Prompt D",
     phrase(dictionary, "table_video_prompt", language),
     phrase(dictionary, "table_sora_video_prompt", language),
     phrase(dictionary, "table_veo_video_prompt", language),
-    phrase(dictionary, "table_pixai_prompt", language),
     phrase(dictionary, "table_dialogue_ko", language),
     phrase(dictionary, "table_dialogue_en", language),
     phrase(dictionary, "table_narration_ko", language),
@@ -150,26 +164,17 @@ export default function StoryboardTable({
                     {phrase(dictionary, "table_scene", language)} {sceneIndex + 1}: {scene.sceneTitle}
                   </td>
                 </tr>
-                {scene.clips.map((row, clipIndex) => {
-                  const isNewBackground =
-                    clipIndex === 0 ||
-                    row.backgroundPrompt !==
-                      scene.clips[clipIndex - 1].backgroundPrompt;
-
-                  return (
-                    <ClipTableRow
-                      key={`scene-${sceneIndex}-clip-${clipIndex}`}
-                      row={row}
-                      sceneIndex={sceneIndex}
-                      clipIndex={clipIndex}
-                      isNewBackground={isNewBackground}
-                      clipHeadersLength={clipHeaders.length}
-                      showTrailerColumns={showTrailerColumns}
-                      onUpdatePrompt={updateClipPrompt}
-                      getOriginalPrompt={getOriginalClipPrompt}
-                    />
-                  );
-                })}
+                {scene.clips.map((row, clipIndex) => (
+                  <ClipTableRow
+                    key={`scene-${sceneIndex}-clip-${clipIndex}`}
+                    row={row}
+                    sceneIndex={sceneIndex}
+                    clipIndex={clipIndex}
+                    showTrailerColumns={showTrailerColumns}
+                    onUpdatePrompt={updateClipPrompt}
+                    getOriginalPrompt={getOriginalClipPrompt}
+                  />
+                ))}
               </React.Fragment>
             ))}
           </tbody>

@@ -45,6 +45,7 @@ import {
 } from "../services/s3/images";
 import FrameCard from "./FrameCard";
 import ImageModal from "./ImageModal";
+import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
 import { parseCsvData, colLetterToIndex } from "@/utils/csvHelper";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
@@ -54,6 +55,17 @@ import {
   getActiveProjectImageJobs,
   mapImageJobToFrameUpdate,
 } from "../services/firestore/jobQueue";
+
+const ID_CANDIDATE_REGEX = /(?:^|[^A-Z0-9_-])([A-Z][A-Z0-9_-]{2,})(?=$|[^A-Z0-9_-])/g;
+function extractIdCandidates(prompt: string): string[] {
+  const upper = prompt.toUpperCase();
+  const matches: string[] = [];
+  for (const m of upper.matchAll(ID_CANDIDATE_REGEX)) {
+    const candidate = m[1];
+    if (candidate) matches.push(candidate);
+  }
+  return matches;
+}
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -82,6 +94,7 @@ export default function NsfwImageGeneratorOrchestrator() {
     customApiKey,
     isLoading: isContextLoading,
     propDesignerGenerator,
+    renameProp,
   } = useMithril();
   const { language, dictionary } = useLanguage();
   const { toast } = useToast();
@@ -116,7 +129,6 @@ export default function NsfwImageGeneratorOrchestrator() {
 
   // Local uploaded assets state
   const [localAssets, setLocalAssets] = useState<LocalAssetRef[]>([]);
-  const [charNameOverrides, setCharNameOverrides] = useState<Record<string, string>>({});
 
   // Inline asset name editing state
   const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
@@ -173,6 +185,7 @@ export default function NsfwImageGeneratorOrchestrator() {
           prompt: frame.prompt,
           backgroundId: frame.backgroundId,
           refFrame: frame.refFrame,
+          attentionLabel: frame.attentionLabel,
           imageRef: imageUrl,
           imageUpdatedAt: Date.now(),
           status: "completed",
@@ -291,19 +304,15 @@ export default function NsfwImageGeneratorOrchestrator() {
     // Load characters AND objects from PropDesigner (Stage 5)
     const propResult = propDesignerGenerator.result;
     if (propResult?.props) {
-      const characterAndObjectProps = propResult.props.filter(p => p.category === 'character' || p.category === 'object');
+      const characterAndObjectProps = propResult.props.filter(
+        p => (p.category === 'character' || p.category === 'object') && !!p.designSheetImageRef
+      );
       setCharacterAssets(
-        characterAndObjectProps.map((prop) => {
-          let imageUrl = prop.designSheetImageRef || prop.referenceImageRef || "";
-          if (!imageUrl && prop.referenceImageRefs && prop.referenceImageRefs.length > 0) {
-            imageUrl = prop.referenceImageRefs[0];
-          }
-          return {
-            id: prop.id,
-            name: prop.name,
-            imageUrl,
-          };
-        })
+        characterAndObjectProps.map((prop) => ({
+          id: prop.id,
+          name: prop.name,
+          imageUrl: prop.designSheetImageRef,
+        }))
       );
     } else {
       setCharacterAssets([]);
@@ -349,42 +358,25 @@ export default function NsfwImageGeneratorOrchestrator() {
       scene.clips.forEach((clip: Continuity, clipIndex) => {
         const frameNumber = `${String(sceneIndex + 1).padStart(2, "0")}${String(clipIndex + 1).padStart(2, "0")}`;
 
-        // Create frame A from imagePrompt
-        if (clip.imagePrompt) {
-          newFrames.push({
-            id: uuidv4(),
-            sceneIndex,
-            clipIndex,
-            frameLabel: clip.imagePromptEnd ? `${shotGroup}A` : `${shotGroup}`,
-            frameNumber: clip.imagePromptEnd ? `${frameNumber}A` : frameNumber,
-            shotGroup,
-            prompt: clip.imagePrompt,
-            backgroundId: clip.backgroundId || "",
-            refFrame: "",
-            imageUrl: clip.imageRef || null,
-            imageBase64: null,
-            status: clip.imageRef ? "completed" : "pending",
-            isLoading: false,
-            remixPrompt: "",
-            remixImageUrl: null,
-            remixImageBase64: null,
-            hasDrawingEdits: false,
-            editedImageUrl: null,
-          });
-        }
+        const variants = [
+          { prompt: clip.imagePromptA, bgId: clip.backgroundIdA, suffix: "A", attention: "Device" },
+          { prompt: clip.imagePromptB, bgId: clip.backgroundIdB, suffix: "B", attention: "Action" },
+          { prompt: clip.imagePromptC, bgId: clip.backgroundIdC, suffix: "C", attention: "Expression" },
+          { prompt: clip.imagePromptD, bgId: clip.backgroundIdD, suffix: "D", attention: "Mood" },
+        ].filter((v) => v.prompt?.trim());
 
-        // Create frame B from imagePromptEnd if exists
-        if (clip.imagePromptEnd) {
+        variants.forEach((v) => {
           newFrames.push({
             id: uuidv4(),
             sceneIndex,
             clipIndex,
-            frameLabel: `${shotGroup}B`,
-            frameNumber: `${frameNumber}B`,
+            frameLabel: `${shotGroup}${v.suffix}`,
+            frameNumber: `${frameNumber}${v.suffix}`,
             shotGroup,
-            prompt: clip.imagePromptEnd,
-            backgroundId: clip.backgroundId || "",
+            prompt: v.prompt!,
+            backgroundId: v.bgId || clip.backgroundId || "",
             refFrame: "",
+            attentionLabel: v.attention,
             imageUrl: null,
             imageBase64: null,
             status: "pending",
@@ -395,7 +387,7 @@ export default function NsfwImageGeneratorOrchestrator() {
             hasDrawingEdits: false,
             editedImageUrl: null,
           });
-        }
+        });
 
         shotGroup++;
       });
@@ -454,9 +446,6 @@ export default function NsfwImageGeneratorOrchestrator() {
             }));
             setLocalAssets(assetMetadata);
           }
-          if (savedMeta.charNameOverrides) {
-            setCharNameOverrides(savedMeta.charNameOverrides as Record<string, string>);
-          }
         }
 
         if (savedFrames.length > 0) {
@@ -477,6 +466,7 @@ export default function NsfwImageGeneratorOrchestrator() {
               prompt: sf.prompt,
               backgroundId: sf.backgroundId,
               refFrame: sf.refFrame,
+              attentionLabel: sf.attentionLabel,
               imageUrl: sf.imageRef || null,
               imageBase64: null,
               imageUpdatedAt: sf.imageUpdatedAt || undefined,
@@ -509,6 +499,7 @@ export default function NsfwImageGeneratorOrchestrator() {
                     prompt: savedFrame.prompt || sbFrame.prompt,
                     backgroundId: savedFrame.backgroundId || sbFrame.backgroundId,
                     refFrame: savedFrame.refFrame || sbFrame.refFrame,
+                    attentionLabel: savedFrame.attentionLabel ?? sbFrame.attentionLabel,
                     imageUrl: savedFrame.imageRef || null,
                     imageUpdatedAt: savedFrame.imageUpdatedAt || (savedFrame.imageRef ? Date.now() : undefined),
                     status: savedFrame.status ?? sbFrame.status,
@@ -531,11 +522,22 @@ export default function NsfwImageGeneratorOrchestrator() {
                     clips: clips.map((clip) => ({
                       story: clip.story,
                       imagePrompt: clip.imagePrompt,
-                      imagePromptEnd: clip.imagePromptEnd,
+                      imagePromptA: clip.imagePromptA,
+                      imagePromptB: clip.imagePromptB,
+                      imagePromptC: clip.imagePromptC,
+                      imagePromptD: clip.imagePromptD,
+                      backgroundId: clip.backgroundId,
+                      backgroundIdA: clip.backgroundIdA,
+                      backgroundIdB: clip.backgroundIdB,
+                      backgroundIdC: clip.backgroundIdC,
+                      backgroundIdD: clip.backgroundIdD,
+                      attentionDevice: clip.attentionDevice,
+                      attentionAction: clip.attentionAction,
+                      attentionExpression: clip.attentionExpression,
+                      attentionMood: clip.attentionMood,
                       videoPrompt: clip.videoPrompt,
                       soraVideoPrompt: clip.soraVideoPrompt,
                       backgroundPrompt: clip.backgroundPrompt,
-                      backgroundId: clip.backgroundId,
                       characterInfo: clip.characterInfo,
                       dialogue: clip.dialogue,
                       dialogueEn: clip.dialogueEn,
@@ -559,35 +561,27 @@ export default function NsfwImageGeneratorOrchestrator() {
                 scenesWithClips.forEach((scene, sceneIndex) => {
                   scene.clips.forEach((clip, clipIndex) => {
                     const frameNumber = `${String(sceneIndex + 1).padStart(2, "0")}${String(clipIndex + 1).padStart(2, "0")}`;
-                    if (clip.imagePrompt) {
+                    const variants = [
+                      { prompt: clip.imagePromptA, bgId: clip.backgroundIdA, suffix: "A", attention: "Device" },
+                      { prompt: clip.imagePromptB, bgId: clip.backgroundIdB, suffix: "B", attention: "Action" },
+                      { prompt: clip.imagePromptC, bgId: clip.backgroundIdC, suffix: "C", attention: "Expression" },
+                      { prompt: clip.imagePromptD, bgId: clip.backgroundIdD, suffix: "D", attention: "Mood" },
+                    ].filter((v) => v.prompt?.trim());
+                    variants.forEach((v) => {
                       fbFrames.push({
                         id: uuidv4(),
                         sceneIndex, clipIndex,
-                        frameLabel: clip.imagePromptEnd ? `${shotGroup}A` : `${shotGroup}`,
-                        frameNumber: clip.imagePromptEnd ? `${frameNumber}A` : frameNumber,
-                        shotGroup, prompt: clip.imagePrompt,
-                        backgroundId: clip.backgroundId || "", refFrame: "",
-                        imageUrl: clip.imageRef || null, imageBase64: null,
-                        status: clip.imageRef ? "completed" : "pending",
-                        isLoading: false, remixPrompt: "",
-                        remixImageUrl: null, remixImageBase64: null,
-                        hasDrawingEdits: false, editedImageUrl: null,
-                      });
-                    }
-                    if (clip.imagePromptEnd) {
-                      fbFrames.push({
-                        id: uuidv4(),
-                        sceneIndex, clipIndex,
-                        frameLabel: `${shotGroup}B`,
-                        frameNumber: `${frameNumber}B`,
-                        shotGroup, prompt: clip.imagePromptEnd,
-                        backgroundId: clip.backgroundId || "", refFrame: "",
+                        frameLabel: `${shotGroup}${v.suffix}`,
+                        frameNumber: `${frameNumber}${v.suffix}`,
+                        shotGroup, prompt: v.prompt!,
+                        backgroundId: v.bgId || clip.backgroundId || "", refFrame: "",
+                        attentionLabel: v.attention,
                         imageUrl: null, imageBase64: null,
                         status: "pending", isLoading: false, remixPrompt: "",
                         remixImageUrl: null, remixImageBase64: null,
                         hasDrawingEdits: false, editedImageUrl: null,
                       });
-                    }
+                    });
                     shotGroup++;
                   });
                 });
@@ -604,6 +598,7 @@ export default function NsfwImageGeneratorOrchestrator() {
                       prompt: savedFrame.prompt || fbFrame.prompt,
                       backgroundId: savedFrame.backgroundId || fbFrame.backgroundId,
                       refFrame: savedFrame.refFrame || fbFrame.refFrame,
+                      attentionLabel: savedFrame.attentionLabel ?? fbFrame.attentionLabel,
                       imageUrl: savedFrame.imageRef || null,
                       imageUpdatedAt: savedFrame.imageUpdatedAt || (savedFrame.imageRef ? Date.now() : undefined),
                       status: savedFrame.status ?? fbFrame.status,
@@ -622,6 +617,7 @@ export default function NsfwImageGeneratorOrchestrator() {
                   id: sf.id, sceneIndex: sf.sceneIndex, clipIndex: sf.clipIndex,
                   frameLabel: sf.frameLabel, frameNumber: sf.frameNumber, shotGroup: sf.shotGroup,
                   prompt: sf.prompt, backgroundId: sf.backgroundId, refFrame: sf.refFrame,
+                  attentionLabel: sf.attentionLabel,
                   imageUrl: sf.imageRef || null, imageBase64: null,
                   imageUpdatedAt: sf.imageUpdatedAt || (sf.imageRef ? Date.now() : undefined),
                   status: sf.status || ("pending" as const), isLoading: false,
@@ -695,6 +691,62 @@ export default function NsfwImageGeneratorOrchestrator() {
 
     loadData();
   }, [currentStage, currentProjectId, isContextLoading, hasLoaded, loadAssets, loadFramesFromStoryboard, setStageResult, settings]);
+
+  const thumbnailClips = useMemo(() => {
+    const storyboardData = getStageResult(4) as { scenes: Scene[] } | null;
+    const scenes = storyboardData?.scenes ?? [];
+    if (scenes.length === 0) return [];
+
+    const attentionPriority: Record<string, number> = {
+      Expression: 4,
+      Action: 3,
+      Mood: 2,
+      Device: 1,
+    };
+    const bestFrameByClip = new Map<string, ImageGenFrame>();
+
+    frames.forEach((frame) => {
+      const key = `${frame.sceneIndex}-${frame.clipIndex}`;
+      if (!frame.imageBase64 && !frame.imageUrl) return;
+
+      const existing = bestFrameByClip.get(key);
+      if (!existing) {
+        bestFrameByClip.set(key, frame);
+        return;
+      }
+
+      const existingPriority = attentionPriority[existing.attentionLabel || ""] ?? 0;
+      const nextPriority = attentionPriority[frame.attentionLabel || ""] ?? 0;
+
+      if (nextPriority > existingPriority) {
+        bestFrameByClip.set(key, frame);
+      }
+    });
+
+    return scenes.flatMap((scene, sceneIndex) =>
+      scene.clips
+        .map((clip, clipIndex) => {
+          const bestFrame = bestFrameByClip.get(`${sceneIndex}-${clipIndex}`);
+          const contextParts = [
+            scene.sceneTitle ? `Scene Title: ${scene.sceneTitle}` : "",
+            clip.story ? `Story Beat: ${clip.story}` : "",
+            clip.videoPrompt ? `Video Prompt: ${clip.videoPrompt}` : "",
+            bestFrame?.prompt ? `Reference Frame Prompt: ${bestFrame.prompt}` : "",
+            bestFrame?.attentionLabel ? `Reference Focus: ${bestFrame.attentionLabel}` : "",
+          ].filter(Boolean);
+
+          return {
+            sceneIndex,
+            clipIndex,
+            sceneTitle: scene.sceneTitle,
+            videoPrompt: contextParts.join("\n"),
+            imageBase64: bestFrame?.imageBase64 ?? null,
+            imageUrl: bestFrame?.imageUrl ?? null,
+          };
+        })
+        .filter((clip) => clip.videoPrompt.trim().length > 0)
+    );
+  }, [frames, getStageResult]);
 
   // Group frames by shotGroup for display
   const groupedFrames = useMemo(() => {
@@ -1061,6 +1113,7 @@ export default function NsfwImageGeneratorOrchestrator() {
           backgroundId: f.backgroundId,
           refFrame: f.refFrame,
           status: f.status,
+          ...(f.attentionLabel !== undefined && { attentionLabel: f.attentionLabel }),
           ...(f.imageUrl && { imageRef: f.imageUrl }),
           ...(f.remixPrompt && { remixPrompt: f.remixPrompt }),
           ...(f.remixImageUrl !== null && { remixImageRef: f.remixImageUrl }),
@@ -1164,6 +1217,7 @@ export default function NsfwImageGeneratorOrchestrator() {
             remixPrompt: "",
             remixImageRef: null,
             editedImageRef: null,
+            ...(f.attentionLabel !== undefined && { attentionLabel: f.attentionLabel }),
           },
         }));
         await saveImageGenFrames(currentProjectId, frameInputs);
@@ -1687,23 +1741,14 @@ export default function NsfwImageGeneratorOrchestrator() {
     [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio]
   );
 
-  // Override the display name for a prop-designer character asset
+  // Rename a prop-designer character/object asset — writes to canonical prop document
   const handleRenameCharAsset = useCallback(
     async (assetId: string, newName: string) => {
       const trimmed = newName.trim();
-      if (!trimmed || !currentProjectId) return;
-      const updated = { ...charNameOverrides, [assetId]: trimmed };
-      setCharNameOverrides(updated);
-      await saveImageGenMeta(
-        currentProjectId,
-        settings.stylePrompt,
-        settings.aspectRatio,
-        undefined,
-        undefined,
-        updated
-      );
+      if (!trimmed) return;
+      await renameProp(assetId, trimmed);
     },
-    [charNameOverrides, currentProjectId, settings.stylePrompt, settings.aspectRatio]
+    [renameProp]
   );
 
   // Check if an asset has been replaced
@@ -1734,6 +1779,36 @@ export default function NsfwImageGeneratorOrchestrator() {
   const visibleCharacterAssets = useMemo(
     () => characterAssets.filter((c) => !isAssetRemoved(c.id)),
     [characterAssets, isAssetRemoved]
+  );
+
+  const propDesignerIdsSet = useMemo(() => {
+    const ids = new Set<string>();
+    const propResult = propDesignerGenerator.result as { detectedIds?: { id: string }[] } | null;
+    for (const d of propResult?.detectedIds ?? []) {
+      if (d.id?.trim()) ids.add(d.id.trim().toUpperCase());
+    }
+    return ids;
+  }, [propDesignerGenerator.result]);
+
+  const detectedIds = useMemo(() => {
+    if (propDesignerIdsSet.size === 0) return [];
+    const ids = new Set<string>();
+    for (const f of frames) {
+      if (!f.prompt?.trim()) continue;
+      for (const candidate of extractIdCandidates(f.prompt)) {
+        if (propDesignerIdsSet.has(candidate)) ids.add(candidate);
+      }
+    }
+    return [...ids].sort();
+  }, [frames, propDesignerIdsSet]);
+
+  const characterAssetIdSet = useMemo(
+    () =>
+      new Set([
+        ...visibleCharacterAssets.map((c) => c.name.toUpperCase()),
+        ...localCharacterAssets.map((a) => a.name.toUpperCase()),
+      ]),
+    [visibleCharacterAssets, localCharacterAssets]
   );
 
   // Loading state
@@ -2029,9 +2104,9 @@ export default function NsfwImageGeneratorOrchestrator() {
                         <span
                           className="text-[8px] text-yellow-200 font-bold truncate block cursor-text"
                           title="Double-click to rename"
-                          onDoubleClick={() => { setEditingAssetId(char.id); setEditingAssetName(charNameOverrides[char.id] ?? char.name); }}
+                          onDoubleClick={() => { setEditingAssetId(char.id); setEditingAssetName(char.name); }}
                         >
-                          {charNameOverrides[char.id] ?? char.name}
+                          {char.name}
                         </span>
                       )}
                     </div>
@@ -2226,6 +2301,42 @@ export default function NsfwImageGeneratorOrchestrator() {
           )}
         </div>
 
+        {/* Detected Characters / IDs */}
+        {detectedIds.length > 0 && (
+          <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-600/30">
+            <div className="flex justify-between items-center mb-3">
+              <h3 className="text-[10px] font-black text-slate-300 uppercase">
+                Detected Characters / IDs
+              </h3>
+              <span className="text-[9px] font-bold text-slate-400 bg-slate-700 px-2 py-0.5 rounded-full">
+                {detectedIds.length} IDs
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {detectedIds.map((id) => {
+                const hasSheet = characterAssetIdSet.has(id.toUpperCase());
+                return (
+                  <span
+                    key={id}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold border ${
+                      hasSheet
+                        ? "bg-emerald-900/40 border-emerald-500/60 text-emerald-300"
+                        : "bg-slate-700/60 border-slate-600/50 text-slate-400"
+                    }`}
+                    title={hasSheet ? "Character sheet found in Asset Manager" : "No character sheet"}
+                  >
+                    {id}
+                    {hasSheet && <span className="text-emerald-400">✓</span>}
+                  </span>
+                );
+              })}
+            </div>
+            <p className="text-[8px] text-slate-600 italic mt-2">
+              * Extracted from ALL CAPS words in frame prompts. Green = matching character asset found.
+            </p>
+          </div>
+        )}
+
         {/* Batch Controls */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30 space-y-3">
           <label className="text-[10px] font-bold text-cyan-400 uppercase block">
@@ -2393,6 +2504,17 @@ export default function NsfwImageGeneratorOrchestrator() {
           )}
         </div>
       </div>
+
+      {currentProjectId && thumbnailClips.length > 0 && (
+        <div className="flex-shrink-0">
+          <ThumbnailCreator
+            projectId={currentProjectId}
+            apiKey={customApiKey || undefined}
+            aspectRatio={settings.aspectRatio === "1:1" ? undefined : settings.aspectRatio}
+            clips={thumbnailClips}
+          />
+        </div>
+      )}
 
       {/* Image Modal */}
       {selectedImageUrl && (

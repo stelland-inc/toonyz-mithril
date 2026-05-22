@@ -22,6 +22,17 @@ export const ALL_TEMPLATES: CharacterTemplate[] = [
   { path: "/images/character-templates/wizard_dummy.jpeg",           label: "WIZARD"             },
   { path: "/images/character-templates/woman_main_rofan_dummy.png",  label: "WOMAN_MAIN_ROFAN"   },
   { path: "/images/character-templates/woman_main_rofan_dummy2.png", label: "WOMAN_MAIN_ROFAN_2" },
+  // Wuxia templates
+  { path: "/images/character-templates/wuxia_male_dummy.png",        label: "WUXIA_MALE"        },
+  { path: "/images/character-templates/wuxia_assassin_dummy.png",    label: "WUXIA_ASSASSIN"    },
+  { path: "/images/character-templates/wuxia_master_dummy.png",      label: "WUXIA_MASTER"      },
+  { path: "/images/character-templates/wuxia_disciple_dummy.png",    label: "WUXIA_DISCIPLE"    },
+  { path: "/images/character-templates/wuxia_young_lord_dummy.png",  label: "WUXIA_YOUNG_LORD"  },
+  { path: "/images/character-templates/wuxia_emperor_dummy.png",     label: "WUXIA_EMPEROR"     },
+  { path: "/images/character-templates/wuxia_empress_dummy.png",     label: "WUXIA_EMPRESS"     },
+  { path: "/images/character-templates/wuxia_princess_dummy.png",    label: "WUXIA_PRINCESS"    },
+  { path: "/images/character-templates/wuxia_inn_waitress_dummy.png",label: "WUXIA_INN_WAITRESS"},
+  { path: "/images/character-templates/wuxia_innkeeper_dummy.png",   label: "WUXIA_INNKEEPER"   },
 ];
 
 const BABY_ROLE_KEYWORDS = ["baby", "infant", "newborn", "toddler"];
@@ -44,6 +55,15 @@ const ROLE_TEMPLATE_MAP: Record<string, string> = {
   mage:       "/images/character-templates/wizard_dummy.jpeg",
   sorcerer:   "/images/character-templates/wizard_dummy.jpeg",
   witch:      "/images/character-templates/wizard_dummy.jpeg",
+  // Wuxia roles
+  assassin:   "/images/character-templates/wuxia_assassin_dummy.png",
+  shifu:      "/images/character-templates/wuxia_master_dummy.png",
+  master:     "/images/character-templates/wuxia_master_dummy.png",
+  sifu:       "/images/character-templates/wuxia_master_dummy.png",
+  disciple:   "/images/character-templates/wuxia_disciple_dummy.png",
+  apprentice: "/images/character-templates/wuxia_disciple_dummy.png",
+  innkeeper:  "/images/character-templates/wuxia_innkeeper_dummy.png",
+  waitress:   "/images/character-templates/wuxia_inn_waitress_dummy.png",
 };
 
 const MALE_DESCRIPTION_KEYWORDS = [
@@ -113,6 +133,28 @@ export function getSuggestedTemplates(prop: {
     if (searchCorpus.includes(keyword)) {
       return [ROLE_TEMPLATE_MAP[keyword]];
     }
+  }
+
+  // Wuxia genre detection — check corpus for martial-arts world keywords
+  const WUXIA_KEYWORDS = ["wuxia", "murim", "martial", "jianghu", "무림", "강호", "무협"];
+  const isWuxia = WUXIA_KEYWORDS.some((k) => searchCorpus.includes(k));
+
+  if (isWuxia) {
+    if (genderMale === null) {
+      return [
+        "/images/character-templates/wuxia_male_dummy.png",
+        "/images/character-templates/wuxia_empress_dummy.png",
+      ];
+    }
+    return isMale
+      ? [
+          "/images/character-templates/wuxia_male_dummy.png",
+          "/images/character-templates/wuxia_master_dummy.png",
+        ]
+      : [
+          "/images/character-templates/wuxia_empress_dummy.png",
+          "/images/character-templates/wuxia_princess_dummy.png",
+        ];
   }
 
   // Default adult suggestions — if gender is truly unknown, return both male and female

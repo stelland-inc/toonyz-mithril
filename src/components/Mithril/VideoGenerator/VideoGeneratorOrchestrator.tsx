@@ -27,6 +27,10 @@ import { ASPECT_RATIOS } from "./types";
 import type { AspectRatio } from "./providers/types";
 import type { Scene } from "../StoryboardGenerator/types";
 import {
+  getProviderPrompt,
+  getProviderPromptSource,
+} from "./utils/promptSelection";
+import {
   getVideoMeta,
   getVideoClips,
   saveVideoMeta,
@@ -537,17 +541,22 @@ export default function VideoGeneratorOrchestrator() {
             : prev
         );
 
-        const providerPrompt = selectedProvider === "veo3"
-          ? (clip.veoVideoPrompt || clip.videoPrompt)
-          : (clip.soraVideoPrompt || clip.videoPrompt);
+        // `videoPrompt` is the Seedance/default baseline. Sora and Veo use
+        // provider-specific overrides when present.
+        const providerPrompt = getProviderPrompt(clip, selectedProvider);
         const promptToUse =
           customPrompt ||
           clip.customPrompt ||
           providerPrompt;
+        const promptSource = customPrompt
+          ? "custom(arg)"
+          : clip.customPrompt
+          ? "custom(saved)"
+          : getProviderPromptSource(clip, selectedProvider);
 
         console.log(`[VideoGeneratorOrchestrator] Scene ${sceneIndex + 1}, Clip ${clipIndex + 1}`, {
           provider: selectedProvider,
-          promptSource: customPrompt ? 'custom(arg)' : clip.customPrompt ? 'custom(saved)' : selectedProvider === 'veo3' ? 'veoVideoPrompt' : 'soraVideoPrompt',
+          promptSource,
           promptToUse: promptToUse?.substring(0, 120),
           allPrompts: {
             customArg: customPrompt?.substring(0, 60),
@@ -563,7 +572,7 @@ export default function VideoGeneratorOrchestrator() {
           projectId: currentProjectId,
           sceneIndex,
           clipIndex,
-          providerId: selectedProvider as "sora" | "veo3",
+          providerId: selectedProvider as Parameters<typeof submitJob>[0]["providerId"],
           prompt: promptToUse,
           imageUrl: clip.imageBase64 || undefined,
           duration: mappedDuration,
