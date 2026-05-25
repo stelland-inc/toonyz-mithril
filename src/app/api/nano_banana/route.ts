@@ -1,5 +1,6 @@
 import { GoogleGenAI, Part } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
+import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
 
 export interface ImageReference {
   base64: string;
@@ -16,28 +17,6 @@ interface RequestBody {
   references?: ImageReferencesPayload;
   aspectRatio: string;
   customApiKey?: string;
-}
-
-function handleCommonErrors(error: any) {
-  let errorMessage = error.message || "Unknown error";
-
-  if (errorMessage.startsWith("{")) {
-    try {
-      const apiError = JSON.parse(errorMessage);
-      errorMessage = apiError.error?.message || errorMessage;
-    } catch (e) {
-      /* ignore */
-    }
-  }
-
-  if (errorMessage.includes("INVALID_ARGUMENT")) {
-    throw new Error("The API rejected the request. Check prompt or image format.");
-  }
-  if (errorMessage.includes("Internal error") || errorMessage.includes("500")) {
-    throw new Error("Google AI Service Internal Error. Please try again later.");
-  }
-
-  throw new Error(`Generation failed: ${errorMessage}`);
 }
 
 /**
@@ -97,16 +76,20 @@ async function generateImage(
   try {
     // Primary attempt: gemini-2.5-flash-image (Nano Banana)
     // This model supports both text-to-image and image-to-image (editing).
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash-image",
-      contents: {
-        parts: parts,
-      },
-      config: {
-        imageConfig: {
-          aspectRatio: aspectRatio,
+    const response = await callGeminiImage({
+      apiKey,
+      params: {
+        model: "gemini-2.5-flash-image",
+        contents: {
+          parts: parts,
+        },
+        config: {
+          imageConfig: {
+            aspectRatio: aspectRatio,
+          },
         },
       },
+      meta: { stage: 'nano-banana-primary', routeKind: 'direct' },
     });
 
     const candidate = response.candidates?.[0];
@@ -183,8 +166,7 @@ async function generateImage(
     }
 
     // Re-throw other errors (e.g., 500, safety blocks)
-    handleCommonErrors(error);
-    throw error;
+    throw new Error(normalizeGeminiError(error));
   }
 }
 

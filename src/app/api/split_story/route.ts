@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
+import { callGeminiText, isRetryableGeminiError } from '@/lib/ai/gemini';
 
 interface StorySpitterRequest {
   text: string;
@@ -27,44 +28,6 @@ interface SplitResponse {
   }[];
 }
 
-async function generateContentWithRetry(
-  ai: GoogleGenAI,
-  params: Parameters<GoogleGenAI["models"]["generateContent"]>[0],
-  maxRetries = 3,
-  initialDelay = 2000
-): Promise<Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>>> {
-  let lastError: unknown;
-  let delay = initialDelay;
-
-  for (let i = 0; i < maxRetries; i++) {
-    try {
-      return await ai.models.generateContent(params);
-    } catch (error: unknown) {
-      lastError = error;
-      const errorMessage = String(error);
-      // Only retry on specific, transient errors like 503.
-      if (
-        errorMessage.includes("503") ||
-        errorMessage.includes("overloaded") ||
-        errorMessage.includes("UNAVAILABLE")
-      ) {
-        if (i < maxRetries - 1) {
-          console.warn(
-            `Attempt ${i + 1} failed due to model overload. Retrying in ${delay}ms...`
-          );
-          await new Promise((resolve) => setTimeout(resolve, delay));
-          delay *= 2; // Exponential backoff
-        }
-      } else {
-        // Don't retry on non-transient errors (e.g., bad request, auth error)
-        throw error;
-      }
-    }
-  }
-  console.error("All retry attempts failed.");
-  throw lastError;
-}
-
 async function splitTextWithCliffhangers(
   text: string,
   guidelines: string,
@@ -74,8 +37,6 @@ async function splitTextWithCliffhangers(
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY is not configured");
   }
-
-  const ai = new GoogleGenAI({ apiKey });
 
   const targetChars = Math.floor(text.length / numParts);
   const minChars = Math.floor(targetChars * 0.4);
@@ -118,54 +79,56 @@ ${maxChars.toLocaleString()}자를 초과하거나 ${minChars.toLocaleString()}�
 `;
 
   try {
-    const response = await generateContentWithRetry(ai, {
-      model: "gemini-2.5-pro",
-      contents: `다음 전체 스크립트를 ${numParts}개의 파트로 나누고, 각 파트의 클리프행어를 분석해주세요:\n\n---\n${text}\n---`,
-      config: {
-        systemInstruction,
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            cliffhangerSentences: {
-              type: Type.ARRAY,
-              description: `An array of exactly ${numParts - 1} strings. Each string is the last sentence of a part and must be an exact quote from the source text.`,
-              items: {
-                type: Type.STRING,
+    const response = await callGeminiText({
+      apiKey,
+      params: {
+        model: "gemini-2.5-pro",
+        contents: `다음 전체 스크립트를 ${numParts}개의 파트로 나누고, 각 파트의 클리프행어를 분석해주세요:\n\n---\n${text}\n---`,
+        config: {
+          systemInstruction,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              cliffhangerSentences: {
+                type: Type.ARRAY,
+                description: `An array of exactly ${numParts - 1} strings. Each string is the last sentence of a part and must be an exact quote from the source text.`,
+                items: { type: Type.STRING },
               },
-            },
-            partAnalysis: {
-              type: Type.ARRAY,
-              description: `An array of exactly ${numParts} part analyses. Each analysis contains 3 cliffhangers (BEGINNING, MIDDLE, ENDING).`,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  cliffhangers: {
-                    type: Type.ARRAY,
-                    description: "Array of exactly 3 cliffhangers: BEGINNING, MIDDLE, ENDING in order.",
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        sentence: {
-                          type: Type.STRING,
-                          description: "The exact sentence from the source text.",
+              partAnalysis: {
+                type: Type.ARRAY,
+                description: `An array of exactly ${numParts} part analyses. Each analysis contains 3 cliffhangers (BEGINNING, MIDDLE, ENDING).`,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    cliffhangers: {
+                      type: Type.ARRAY,
+                      description: "Array of exactly 3 cliffhangers: BEGINNING, MIDDLE, ENDING in order.",
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          sentence: {
+                            type: Type.STRING,
+                            description: "The exact sentence from the source text.",
+                          },
+                          reason: {
+                            type: Type.STRING,
+                            description: "Korean explanation of why this sentence is an effective cliffhanger at this position.",
+                          },
                         },
-                        reason: {
-                          type: Type.STRING,
-                          description: "Korean explanation of why this sentence is an effective cliffhanger at this position.",
-                        },
+                        required: ["sentence", "reason"],
                       },
-                      required: ["sentence", "reason"],
                     },
                   },
+                  required: ["cliffhangers"],
                 },
-                required: ["cliffhangers"],
               },
             },
+            required: ["cliffhangerSentences", "partAnalysis"],
           },
-          required: ["cliffhangerSentences", "partAnalysis"],
         },
       },
+      meta: { stage: 'split-story', routeKind: 'direct' },
     });
 
     const responseText = response.text?.trim();
@@ -243,13 +206,8 @@ ${maxChars.toLocaleString()}자를 초과하거나 ${minChars.toLocaleString()}�
     return partsWithAnalysis;
   } catch (error: unknown) {
     console.error("Error calling Gemini API:", error);
-    const errorMessage = String(error);
 
-    if (
-      errorMessage.includes("503") ||
-      errorMessage.includes("overloaded") ||
-      errorMessage.includes("UNAVAILABLE")
-    ) {
+    if (isRetryableGeminiError(error)) {
       throw new Error(
         "The AI model is currently overloaded. All retries have failed. Please try again in a few moments."
       );
@@ -291,13 +249,7 @@ export async function POST(request: NextRequest) {
   } catch (error: unknown) {
     console.error("Error in story-splitter API:", error);
 
-    const errorMessage = String(error);
-
-    if (
-      errorMessage.includes("503") ||
-      errorMessage.includes("overloaded") ||
-      errorMessage.includes("UNAVAILABLE")
-    ) {
+    if (isRetryableGeminiError(error)) {
       return NextResponse.json(
         {
           error:

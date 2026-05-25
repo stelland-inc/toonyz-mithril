@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { callGeminiText, isRetryableGeminiError } from '@/lib/ai/gemini';
 
 interface Variant {
   id: string;
@@ -22,50 +22,12 @@ interface ConvertChunkRequest {
 
 const MODEL_NAME = 'gemini-2.5-flash';
 
-async function generateContentWithRetry(
-  ai: GoogleGenAI,
-  params: Parameters<GoogleGenAI["models"]["generateContent"]>[0],
-  maxRetries = 3,
-  initialDelay = 2000
-): Promise<Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>>> {
-  let lastError: unknown;
-  let delay = initialDelay;
-
-  for (let i = 0; i < maxRetries; i++) {
-    try {
-      return await ai.models.generateContent(params);
-    } catch (error: unknown) {
-      lastError = error;
-      const errorMessage = String(error);
-      if (
-        errorMessage.includes("503") ||
-        errorMessage.includes("overloaded") ||
-        errorMessage.includes("UNAVAILABLE")
-      ) {
-        if (i < maxRetries - 1) {
-          console.warn(
-            `Attempt ${i + 1} failed due to model overload. Retrying in ${delay}ms...`
-          );
-          await new Promise((resolve) => setTimeout(resolve, delay));
-          delay *= 2;
-        }
-      } else {
-        throw error;
-      }
-    }
-  }
-  console.error("All retry attempts failed.");
-  throw lastError;
-}
-
 async function convertTextChunk(
   textChunk: string,
   glossary: Entity[],
   previousContext: string,
   apiKey: string
 ): Promise<string> {
-  const ai = new GoogleGenAI({ apiKey });
-
   const glossaryString = glossary.map(entity => {
     return `Entity: ${entity.name}\nVariants:\n` + entity.variants.map(v => `- ${v.id}: ${v.description}`).join('\n');
   }).join('\n---\n');
@@ -117,17 +79,21 @@ PREVIOUS CONTEXT (for continuity):
 ${previousContext}
 `;
 
-  const response = await generateContentWithRetry(ai, {
-    model: MODEL_NAME,
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          { text: systemInstruction },
-          { text: `TEXT TO TRANSLATE:\n${textChunk}` }
-        ]
-      }
-    ]
+  const response = await callGeminiText({
+    apiKey,
+    params: {
+      model: MODEL_NAME,
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: systemInstruction },
+            { text: `TEXT TO TRANSLATE:\n${textChunk}` }
+          ]
+        }
+      ],
+    },
+    meta: { stage: 'id-converter-convert-chunk', routeKind: 'direct' },
   });
 
   return response.text || "";
@@ -171,12 +137,7 @@ export async function POST(request: NextRequest) {
   } catch (error: unknown) {
     console.error("Error in convert-chunk API:", error);
 
-    const errorMessage = String(error);
-    if (
-      errorMessage.includes("503") ||
-      errorMessage.includes("overloaded") ||
-      errorMessage.includes("UNAVAILABLE")
-    ) {
+    if (isRetryableGeminiError(error)) {
       return NextResponse.json(
         { error: "The AI model is currently overloaded. Please try again later." },
         { status: 503 }
