@@ -45,14 +45,16 @@ export async function evaluateD1Semantics(
   const consistencyIssues = runConsistencyChecks(d1);
   let perCharacter: CharacterEvaluation[] = [];
 
-  if (d1.characters.length > 0 && sourceText) {
+  const sentientCharacters = d1.characters.filter(c => c.want || c.need);
+
+  if (sentientCharacters.length > 0 && sourceText) {
     const response = await fetch("/api/datasets/evaluate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         sourceText,
         adaptedScenes,
-        characters: d1.characters.map(c => ({
+        characters: sentientCharacters.map(c => ({
           name: c.name,
           description: c.description ?? "",
           want: c.want,

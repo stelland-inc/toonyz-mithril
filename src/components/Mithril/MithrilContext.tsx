@@ -1581,10 +1581,14 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                   const evaluation = await evaluateD1Semantics(d1, sourceText, adaptedScenes);
                   finalD1 = { ...d1, evaluation };
 
-                  if (!evaluation.passed && evaluation.overallScore >= 40) {
-                    finalD1 = await repairD1(finalD1, evaluation, sourceText, adaptedScenes);
-                    const reEvaluation = await evaluateD1Semantics(finalD1, sourceText, adaptedScenes);
-                    finalD1 = { ...finalD1, evaluation: reEvaluation };
+                  const hasRepairableCharacters = evaluation.perCharacter.some(
+                    c => c.wantScore < 2 || c.needScore < 2
+                  );
+                  if (!evaluation.passed && hasRepairableCharacters) {
+                    const repairedD1 = await repairD1(finalD1, evaluation, sourceText, adaptedScenes);
+                    const repairedFields = repairedD1.evaluation?.repairedFields ?? [];
+                    const reEvaluation = await evaluateD1Semantics(repairedD1, sourceText, adaptedScenes);
+                    finalD1 = { ...repairedD1, evaluation: { ...reEvaluation, repairedFields } };
                   }
 
                   if (!finalD1.evaluation?.passed) {

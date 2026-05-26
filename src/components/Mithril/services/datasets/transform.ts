@@ -231,6 +231,18 @@ function deriveClipEmotion(story: string, dialogue: string, narration: string, g
   return match?.value ?? genreEmotion;
 }
 
+const NON_SENTIENT_SIGNALS = [
+  "monster", "undead", "creature", "beast", "minion", "wyvern", "dragon",
+  "orc", "zombie", "puppet", "summon", "demon", "golem", "skeleton",
+  "몬스터", "언데드", "마물", "야수", "소환", "꼭두각시",
+];
+
+function isNonSentient(characterId: string, description: string): boolean {
+  if (characterId.startsWith("I_")) return true;
+  const text = normalizeSearchText(`${characterId} ${description}`);
+  return NON_SENTIENT_SIGNALS.some(signal => text.includes(normalizeSearchText(signal)));
+}
+
 function qaCheck(shots: D1Shot[]): { score: number; fails: string[] } {
   const fails: string[] = [];
   if (shots.length === 0) fails.push("no_shots");
@@ -295,17 +307,14 @@ export function buildD1(
 
   const characters: D1Character[] = (result.characterIdSummary ?? []).map(c => {
     const name = normalizeString(c.characterId);
-    const { want, need } = draftCharacterArc(
-      name,
-      normalizeString(c.description),
-      result,
-      sourceText,
-      adaptedScenes,
-    );
+    const description = normalizeString(c.description);
+    const { want, need } = isNonSentient(name, description)
+      ? { want: "", need: "" }
+      : draftCharacterArc(name, description, result, sourceText, adaptedScenes);
 
     return {
       name,
-      description: normalizeString(c.description),
+      description,
       want,
       need,
       speech: "",

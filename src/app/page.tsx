@@ -202,7 +202,7 @@ export default function HomePage() {
       <header className="fixed top-0 left-0 right-0 z-50" style={{ background: 'linear-gradient(to bottom, rgba(8,8,8,0.96) 0%, transparent 100%)' }}>
         <div className="max-w-7xl mx-auto px-6 md:px-10 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
-            <Image src="/MITHRIL_logo_color.png" alt="Mithril" width={96} height={32} className="h-8 w-auto invert" priority />
+            <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
             <span className="text-[11px] font-medium tracking-[0.18em] text-[#619CD1] border border-[#619CD140] px-1.5 py-0.5 rounded uppercase">Studio</span>
           </Link>
 

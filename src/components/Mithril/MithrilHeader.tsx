@@ -83,11 +83,11 @@ export default function MithrilHeader() {
         <div className="flex items-center gap-1">
           <Link href="/" className="flex items-center hover:opacity-80 transition-opacity">
             <Image
-              src="/MITHRIL_logo_color.png"
+              src="/mithril.png"
               alt="Mithril"
               width={96}
-              height={32}
-              className="h-8 w-auto dark:invert"
+              height={24}
+              className="h-4 w-auto"
               priority
             />
           </Link>
