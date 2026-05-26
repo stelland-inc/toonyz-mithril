@@ -369,7 +369,7 @@ export default function ImageSplitter() {
         <div className="p-4 border-b border-gray-700 bg-gray-800 space-y-3 flex-shrink-0">
           <label
             onClick={() => !pdfParseProgress && fileInputRef.current?.click()}
-            className={`flex items-center justify-center w-full p-3 text-white rounded shadow-md font-bold text-sm transition-colors ${pdfParseProgress ? 'bg-[#BE185D] cursor-not-allowed' : 'bg-[#DB2777] hover:bg-[#BE185D] cursor-pointer'}`}
+            className={`flex items-center justify-center w-full p-3 text-white rounded shadow-md font-bold text-sm transition-colors ${pdfParseProgress ? 'bg-[#4A84BA] cursor-not-allowed' : 'bg-[#619CD1] hover:bg-[#4A84BA] cursor-pointer'}`}
           >
             {pdfParseProgress ? (
               <>
@@ -411,7 +411,7 @@ export default function ImageSplitter() {
               onClick={() => setReadingDirection('rtl')}
               className={`flex-1 px-2 py-1.5 text-xs font-medium rounded transition-colors ${
                 readingDirection === 'rtl'
-                  ? 'bg-[#DB2777] text-white'
+                  ? 'bg-[#619CD1] text-white'
                   : 'text-gray-400 hover:text-gray-200'
               }`}
             >
@@ -421,7 +421,7 @@ export default function ImageSplitter() {
               onClick={() => setReadingDirection('ltr')}
               className={`flex-1 px-2 py-1.5 text-xs font-medium rounded transition-colors ${
                 readingDirection === 'ltr'
-                  ? 'bg-[#DB2777] text-white'
+                  ? 'bg-[#619CD1] text-white'
                   : 'text-gray-400 hover:text-gray-200'
               }`}
             >
@@ -436,7 +436,7 @@ export default function ImageSplitter() {
               key={page.id}
               onClick={() => setActivePage(page.id)}
               className={`relative group flex items-start p-2 rounded cursor-pointer border-2 transition-all ${
-                page.id === state.activePageId ? 'border-[#DB2777] bg-gray-700' : 'border-transparent hover:bg-gray-700/50'
+                page.id === state.activePageId ? 'border-[#619CD1] bg-gray-700' : 'border-transparent hover:bg-gray-700/50'
               }`}
             >
               <div className="w-16 h-20 bg-gray-900 rounded overflow-hidden flex-shrink-0 border border-gray-600 relative">
@@ -553,7 +553,7 @@ export default function ImageSplitter() {
           <div 
             ref={workspaceRef}
             tabIndex={0}
-            className={`flex-1 overflow-auto flex items-start justify-center p-6 relative outline-none transition-shadow ${isWorkspaceFocused ? 'ring-2 ring-inset ring-pink-500/70' : ''}`}
+            className={`flex-1 overflow-auto flex items-start justify-center p-6 relative outline-none transition-shadow ${isWorkspaceFocused ? 'ring-2 ring-inset ring-blue-500/70' : ''}`}
             style={{ cursor: dragMode === 'draw' ? 'crosshair' : 'default' }}
             onFocus={handleWorkspaceFocus}
             onBlur={handleWorkspaceBlur}
@@ -641,9 +641,9 @@ export default function ImageSplitter() {
                 {/* Page Processing Overlay */}
                 {activePage.status === 'processing' && (
                   <div className="absolute inset-0 flex items-center justify-center z-50 pointer-events-none">
-                    <div className="bg-gray-900/80 p-4 rounded-xl flex flex-col items-center shadow-2xl border border-[#DB2777]/50 backdrop-blur-sm">
-                      <SpinnerIcon className="h-8 w-8 text-[#DB2777] mb-2" />
-                      <p className="text-sm font-bold text-pink-200">Detecting Panels...</p>
+                    <div className="bg-gray-900/80 p-4 rounded-xl flex flex-col items-center shadow-2xl border border-[#619CD1]/50 backdrop-blur-sm">
+                      <SpinnerIcon className="h-8 w-8 text-[#619CD1] mb-2" />
+                      <p className="text-sm font-bold text-blue-200">Detecting Panels...</p>
                     </div>
                   </div>
                 )}
@@ -763,7 +763,7 @@ export default function ImageSplitter() {
                             <textarea
                               value={panel.storyboard?.text || ''}
                               onChange={(e) => updatePanelStoryboard(panel.id, e.target.value)}
-                              className="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 h-48 resize-y text-xs font-mono leading-relaxed focus:border-[#DB2777] outline-none"
+                              className="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 h-48 resize-y text-xs font-mono leading-relaxed focus:border-[#619CD1] outline-none"
                               placeholder="VISUAL: ...&#10;DIALOGUE: ...&#10;SFX: ..."
                             />
                           </div>

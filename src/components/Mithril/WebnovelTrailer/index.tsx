@@ -37,7 +37,7 @@ import VideoInpaintEditor from "@/components/Mithril/VideoInpaint/VideoInpaintEd
 function Loader({ message }: { message: string }) {
   return (
     <div className="flex flex-col items-center justify-center space-y-4 py-8">
-      <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#DB2777]"></div>
+      <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
       <p className="text-sm text-gray-400">{message}</p>
     </div>
   );
@@ -222,7 +222,7 @@ function TrailerClipCard({
     <div className="bg-gray-900 rounded-lg border border-gray-700 overflow-hidden flex flex-col shadow-md hover:shadow-xl transition-all duration-300">
       {/* Header */}
       <div className="bg-gray-950 px-4 py-2 border-b border-gray-800 flex justify-between items-center">
-        <span className="font-mono text-sm text-[#DB2777] font-bold">#{frame.frameNumber}</span>
+        <span className="font-mono text-sm text-[#619CD1] font-bold">#{frame.frameNumber}</span>
         <div className="flex items-center gap-2">
           <button onClick={() => onDelete(frame.id)} className="p-1 text-gray-600 hover:text-red-500 transition-colors" title="Delete clip">
             <Trash2 className="h-3.5 w-3.5" />
@@ -270,7 +270,7 @@ function TrailerClipCard({
               <button
                 key={v.key}
                 onClick={() => onSelectVariant(frame.id, v.key)}
-                className={`relative rounded overflow-hidden border-2 transition-all group ${isSelected ? 'border-pink-500' : 'border-gray-700 hover:border-gray-500'}`}
+                className={`relative rounded overflow-hidden border-2 transition-all group ${isSelected ? 'border-blue-500' : 'border-gray-700 hover:border-gray-500'}`}
                 style={{ aspectRatio: '1/1' }}
               >
                 {isUploading ? (
@@ -288,7 +288,7 @@ function TrailerClipCard({
                 {/* Per-variant video status indicator — always visible */}
                 {(vGenerating || vDone || vFailed) && (
                   <div className="absolute top-0.5 left-0.5 z-10 pointer-events-none">
-                    {vGenerating && <div className="w-3 h-3 rounded-full border border-[#DB2777] border-t-transparent animate-spin" />}
+                    {vGenerating && <div className="w-3 h-3 rounded-full border border-[#619CD1] border-t-transparent animate-spin" />}
                     {vDone && <div className="w-3 h-3 rounded-full bg-green-500 flex items-center justify-center"><svg className="w-2 h-2 text-white" viewBox="0 0 12 12" fill="currentColor"><path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth={1.5} fill="none" strokeLinecap="round" strokeLinejoin="round"/></svg></div>}
                     {vFailed && <div className="w-3 h-3 rounded-full bg-red-500 flex items-center justify-center"><span className="text-white text-[8px] font-bold">!</span></div>}
                   </div>
@@ -298,7 +298,7 @@ function TrailerClipCard({
                 <div className="absolute top-0.5 right-0.5 flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity z-10">
                   {/* Upload */}
                   <label
-                    className="cursor-pointer flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-[#DB2777] rounded text-white"
+                    className="cursor-pointer flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-[#619CD1] rounded text-white"
                     onClick={(e) => e.stopPropagation()}
                     title={url ? 'Replace image' : 'Upload image'}
                   >
@@ -320,7 +320,7 @@ function TrailerClipCard({
                     ) : (
                       <button
                         onClick={(e) => { e.stopPropagation(); vDone ? onRegenerate(frame.id, v.key) : onGenerate(frame.id, v.key); }}
-                        className="flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-[#DB2777] rounded text-white"
+                        className="flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-[#619CD1] rounded text-white"
                         title={vDone ? 'Regenerate video' : 'Generate video'}
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
@@ -341,7 +341,7 @@ function TrailerClipCard({
                   )}
                 </div>
 
-                <div className={`absolute bottom-0 left-0 right-0 px-1 py-0.5 text-center text-[9px] font-bold truncate pointer-events-none ${isSelected ? 'bg-pink-500/80 text-white' : 'bg-black/60 text-gray-300'}`}>
+                <div className={`absolute bottom-0 left-0 right-0 px-1 py-0.5 text-center text-[9px] font-bold truncate pointer-events-none ${isSelected ? 'bg-blue-500/80 text-white' : 'bg-black/60 text-gray-300'}`}>
                   {attentionLabel || v.label}
                 </div>
               </button>
@@ -356,7 +356,7 @@ function TrailerClipCard({
               <>
                 <img src={startImageSrc} alt="Start frame" className="w-full h-full object-contain" />
                 <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 z-10">
-                  <label className="cursor-pointer flex items-center gap-1 bg-gray-800/90 hover:bg-[#DB2777] text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors">
+                  <label className="cursor-pointer flex items-center gap-1 bg-gray-800/90 hover:bg-[#619CD1] text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors">
                     <input type="file" accept="image/*" className="hidden" onChange={handleStartImageUpload} />
                     Replace
                   </label>
@@ -386,7 +386,7 @@ function TrailerClipCard({
                 <button
                   onClick={async () => { setIsRefiningClip(true); await onRefinePrompt(frame.id); setIsRefiningClip(false); }}
                   disabled={isRefiningClip}
-                  className="flex items-center gap-1 text-[10px] text-gray-500 hover:text-[#DB2777] transition-colors disabled:opacity-50"
+                  className="flex items-center gap-1 text-[10px] text-gray-500 hover:text-[#619CD1] transition-colors disabled:opacity-50"
                 >
                   <Sparkles className="h-3 w-3" />
                   {isRefiningClip ? 'Refining...' : 'Refine'}
@@ -456,7 +456,7 @@ function TrailerClipCard({
                     ? `/api/video/download?s3FileName=${encodeURIComponent(frame[`s3FileName${selectedVariant}` as keyof WebnovelTrailerFrame] as string)}&downloadFileName=${encodeURIComponent(`clip_${frame.frameNumber}_${selectedVariant}.mp4`)}`
                     : selectedVideoUrl!}
                   download
-                  className="bg-gray-900/80 p-1.5 rounded-full text-white hover:bg-[#DB2777] block"
+                  className="bg-gray-900/80 p-1.5 rounded-full text-white hover:bg-[#619CD1] block"
                 >
                   <Download className="h-3.5 w-3.5" />
                 </a>
@@ -464,8 +464,8 @@ function TrailerClipCard({
             </div>
           ) : isProcessing ? (
             <div className="flex flex-col items-center">
-              <div className="animate-spin rounded-full h-6 w-6 border-t-2 border-b-2 border-[#DB2777] mb-1"></div>
-              <span className="text-xs text-[#DB2777] animate-pulse">{selectedStatus === 'retrying' ? 'Retrying...' : 'Generating...'}</span>
+              <div className="animate-spin rounded-full h-6 w-6 border-t-2 border-b-2 border-[#619CD1] mb-1"></div>
+              <span className="text-xs text-[#619CD1] animate-pulse">{selectedStatus === 'retrying' ? 'Retrying...' : 'Generating...'}</span>
             </div>
           ) : isError ? (
             <div className="text-center px-2">
@@ -491,7 +491,7 @@ function TrailerClipCard({
               <button
                 onClick={() => isDone ? onRegenerate(frame.id, selectedVariant) : onGenerate(frame.id, selectedVariant)}
                 disabled={!canGenerate}
-                className={`flex-1 text-xs font-bold py-1.5 px-4 rounded transition-colors ${canGenerate ? 'bg-[#DB2777] hover:bg-[#BE185D] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'}`}
+                className={`flex-1 text-xs font-bold py-1.5 px-4 rounded transition-colors ${canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'}`}
               >
                 {isDone ? `Regen ${selectedVariant}` : `Generate ${selectedVariant}`}
               </button>
@@ -2240,7 +2240,7 @@ export default function WebnovelTrailer() {
               onClick={() => setSelectedPartIndex(partIdx)}
               className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
                 selectedPartIndex === partIdx
-                  ? "bg-[#DB2777] text-white hover:bg-[#BE185D]"
+                  ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
                   : "text-gray-400 hover:text-[#E8E8E8]"
               }`}
             >
@@ -2254,13 +2254,13 @@ export default function WebnovelTrailer() {
       {frames.length === 0 && (
         <div className="bg-gray-900 p-6 rounded-xl border border-gray-700 shadow-lg">
           <h2 className="text-xl font-bold mb-4 text-white flex items-center gap-2">
-            <span className="bg-[#DB2777] text-xs px-2 py-1 rounded-full">Step 1</span>
+            <span className="bg-[#619CD1] text-xs px-2 py-1 rounded-full">Step 1</span>
             Import Script (CSV)
           </h2>
 
           {csvStep === 1 && (
             <div className="space-y-4">
-              <div className="border-2 border-dashed border-gray-600 rounded-lg p-12 text-center hover:border-[#DB2777] transition-colors bg-gray-950/50">
+              <div className="border-2 border-dashed border-gray-600 rounded-lg p-12 text-center hover:border-[#619CD1] transition-colors bg-gray-950/50">
                 <input
                   type="file"
                   accept=".csv"
@@ -2312,7 +2312,7 @@ export default function WebnovelTrailer() {
               {/* Required fields */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-2">
                 <div>
-                  <label className="block text-xs font-semibold text-[#DB2777] uppercase tracking-wider mb-2">
+                  <label className="block text-xs font-semibold text-[#619CD1] uppercase tracking-wider mb-2">
                     Video Prompt *
                   </label>
                   <select
@@ -2478,7 +2478,7 @@ export default function WebnovelTrailer() {
                 </button>
                 <button
                   onClick={handleConfirmMapping}
-                  className="bg-[#DB2777] hover:bg-[#BE185D] text-white font-bold py-2 px-6 rounded-lg shadow-lg transform transition hover:-translate-y-0.5"
+                  className="bg-[#619CD1] hover:bg-[#4A84BA] text-white font-bold py-2 px-6 rounded-lg shadow-lg transform transition hover:-translate-y-0.5"
                 >
                   Create Storyboard
                 </button>
@@ -2493,7 +2493,7 @@ export default function WebnovelTrailer() {
         <div className="bg-gray-900 p-6 rounded-xl border border-gray-700 shadow-lg">
           <div className="flex justify-between items-center mb-4">
             <h2 className="text-xl font-bold text-white flex items-center gap-2">
-              <span className="bg-[#DB2777] text-xs px-2 py-1 rounded-full">Step 2</span>
+              <span className="bg-[#619CD1] text-xs px-2 py-1 rounded-full">Step 2</span>
               Upload Images
             </h2>
             <span
@@ -2524,7 +2524,7 @@ export default function WebnovelTrailer() {
               <span className="text-gray-500 text-sm mt-1">
                 Images are sorted by filename and assigned sequentially — first image → first clip
               </span>
-              <span className="text-[#DB2777] text-xs mt-2">
+              <span className="text-[#619CD1] text-xs mt-2">
                 Recommended format: frame1_A, frame1_B, frame2_C
               </span>
             </label>
@@ -2547,7 +2547,7 @@ export default function WebnovelTrailer() {
                 </p>
                 <button
                   onClick={() => setShowImageUploader((v) => !v)}
-                  className="text-xs text-[#DB2777] hover:text-[#BE185D] underline ml-2"
+                  className="text-xs text-[#619CD1] hover:text-[#4A84BA] underline ml-2"
                 >
                   {showImageUploader ? 'Hide Upload' : 'Upload More Images'}
                 </button>
@@ -2576,7 +2576,7 @@ export default function WebnovelTrailer() {
               <button
                 onClick={handleLoadFromStage7}
                 disabled={isLoadingFromStage7}
-                className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium border border-[#DB2777]/40 bg-[#DB2777]/10 hover:bg-[#DB2777]/20 text-[#DB2777] transition-colors disabled:opacity-50"
+                className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium border border-[#619CD1]/40 bg-[#619CD1]/10 hover:bg-[#619CD1]/20 text-[#619CD1] transition-colors disabled:opacity-50"
                 title="Load generated images from Stage 7 (ImageGenerator)"
               >
                 <Download className="h-4 w-4" />
@@ -2662,7 +2662,7 @@ export default function WebnovelTrailer() {
                 imagesAssignedCount > 0 && (
                   <button
                     onClick={handleGenerateAll}
-                    className="flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-[#DB2777] hover:bg-[#BE185D] text-white shadow-xl transform transition hover:-translate-y-0.5"
+                    className="flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-[#619CD1] hover:bg-[#4A84BA] text-white shadow-xl transform transition hover:-translate-y-0.5"
                   >
                     <Sparkles className="h-5 w-5" />
                     {phrase(dictionary, 'sora_generate_all', language) || 'Generate All'}
@@ -2676,7 +2676,7 @@ export default function WebnovelTrailer() {
           {isGeneratingAll && filteredFrames.length > 0 && (
             <div className="w-full bg-gray-800 rounded-full h-2 mb-4">
               <div
-                className="bg-[#DB2777] h-2 rounded-full transition-all duration-300"
+                className="bg-[#619CD1] h-2 rounded-full transition-all duration-300"
                 style={{ width: `${(completedCount / filteredFrames.length) * 100}%` }}
               />
             </div>

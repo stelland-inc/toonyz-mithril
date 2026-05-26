@@ -90,7 +90,7 @@ function AdminContent() {
             onClick={() => setActiveTab('users')}
             className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
               activeTab === 'users'
-                ? 'border-[#DB2777] text-[#DB2777]'
+                ? 'border-[#619CD1] text-[#619CD1]'
                 : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
             }`}
           >
@@ -101,7 +101,7 @@ function AdminContent() {
             onClick={() => setActiveTab('credits')}
             className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
               activeTab === 'credits'
-                ? 'border-[#DB2777] text-[#DB2777]'
+                ? 'border-[#619CD1] text-[#619CD1]'
                 : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
             }`}
           >
@@ -112,7 +112,7 @@ function AdminContent() {
             onClick={() => setActiveTab('database')}
             className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
               activeTab === 'database'
-                ? 'border-[#DB2777] text-[#DB2777]'
+                ? 'border-[#619CD1] text-[#619CD1]'
                 : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
             }`}
           >
@@ -356,7 +356,7 @@ function UserManagementContent() {
             <div className="flex justify-between items-center">
               <div>
                 <CardTitle className="text-2xl flex items-center gap-2">
-                  <Shield className="w-6 h-6 text-[#DB2777]" />
+                  <Shield className="w-6 h-6 text-[#619CD1]" />
                   User Management
                 </CardTitle>
                 <CardDescription>
@@ -369,7 +369,7 @@ function UserManagementContent() {
                   setCreateError(null);
                   setIsCreateOpen(true);
                 }}
-                className="bg-[#DB2777] hover:bg-[#BE185D]"
+                className="bg-[#619CD1] hover:bg-[#4A84BA]"
               >
                 <UserPlus className="w-4 h-4 mr-2" />
                 Create User
@@ -385,7 +385,7 @@ function UserManagementContent() {
 
             {loading ? (
               <div className="flex justify-center py-8">
-                <div className="w-8 h-8 border-4 border-[#DB2777] border-t-transparent rounded-full animate-spin" />
+                <div className="w-8 h-8 border-4 border-[#619CD1] border-t-transparent rounded-full animate-spin" />
               </div>
             ) : (
               <Table>
@@ -413,7 +413,7 @@ function UserManagementContent() {
                         <Badge
                           variant={user.role === 'admin' ? 'default' : 'secondary'}
                           className={
-                            user.role === 'admin' ? 'bg-[#DB2777]' : ''
+                            user.role === 'admin' ? 'bg-[#619CD1]' : ''
                           }
                         >
                           {user.role === 'admin' ? (
@@ -576,7 +576,7 @@ function UserManagementContent() {
               <Button
                 type="submit"
                 disabled={createLoading}
-                className="bg-[#DB2777] hover:bg-[#BE185D]"
+                className="bg-[#619CD1] hover:bg-[#4A84BA]"
               >
                 {createLoading ? 'Creating...' : 'Create User'}
               </Button>
@@ -641,7 +641,7 @@ function UserManagementContent() {
               <Button
                 type="submit"
                 disabled={editLoading}
-                className="bg-[#DB2777] hover:bg-[#BE185D]"
+                className="bg-[#619CD1] hover:bg-[#4A84BA]"
               >
                 {editLoading ? 'Saving...' : 'Save Changes'}
               </Button>
@@ -690,7 +690,7 @@ function UserManagementContent() {
               <Button
                 type="submit"
                 disabled={resetLoading}
-                className="bg-[#DB2777] hover:bg-[#BE185D]"
+                className="bg-[#619CD1] hover:bg-[#4A84BA]"
               >
                 {resetLoading ? 'Resetting...' : 'Reset Password'}
               </Button>

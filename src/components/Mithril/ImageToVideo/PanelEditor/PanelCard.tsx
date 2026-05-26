@@ -144,7 +144,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
         {/* Arrow / Status Indicator */}
         <div className="flex justify-center py-2 md:py-0">
           {isProcessing ? (
-            <RefreshIcon className="text-[#DB2777] w-8 h-8" spin />
+            <RefreshIcon className="text-[#619CD1] w-8 h-8" spin />
           ) : isError ? (
             <div className="text-red-500 font-bold text-xl">!</div>
           ) : (
@@ -175,7 +175,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
 
                 <button
                   onClick={handleDownload}
-                  className="absolute top-2 right-10 p-2 bg-white dark:bg-gray-800/90 hover:bg-[#DB2777] text-gray-700 dark:text-white hover:text-white rounded-lg shadow-lg transition-colors backdrop-blur-sm z-20 border border-gray-300 dark:border-gray-600"
+                  className="absolute top-2 right-10 p-2 bg-white dark:bg-gray-800/90 hover:bg-[#619CD1] text-gray-700 dark:text-white hover:text-white rounded-lg shadow-lg transition-colors backdrop-blur-sm z-20 border border-gray-300 dark:border-gray-600"
                   title="Download Current View"
                 >
                   <DownloadIcon />
@@ -184,7 +184,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
                   <div className="w-full mt-3 flex flex-col gap-2">
                     <button
                       onClick={() => setRemixOpen((prev) => !prev)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-pink-600 dark:text-pink-300 border border-pink-400/50 dark:border-pink-600/50 hover:border-pink-500 hover:bg-pink-50 dark:hover:bg-pink-600/10 rounded-full transition-colors self-start"
+                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-500 dark:text-blue-300 border border-blue-400/50 dark:border-blue-500/50 hover:border-blue-500 hover:bg-blue-50 dark:hover:bg-blue-500/10 rounded-full transition-colors self-start"
                     >
                       <svg className={`w-3.5 h-3.5 transition-transform ${remixOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
@@ -198,12 +198,12 @@ export const PanelCard: React.FC<PanelCardProps> = ({
                           onChange={(e) => setRemixPrompt(e.target.value)}
                           placeholder="Describe changes to apply…"
                           rows={3}
-                          className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-lg p-2 text-sm text-gray-800 dark:text-gray-200 placeholder-gray-400 dark:placeholder-gray-600 focus:border-[#DB2777] focus:ring-1 focus:ring-[#DB2777] transition-all resize-none"
+                          className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-lg p-2 text-sm text-gray-800 dark:text-gray-200 placeholder-gray-400 dark:placeholder-gray-600 focus:border-[#619CD1] focus:ring-1 focus:ring-[#619CD1] transition-all resize-none"
                         />
                         <button
                           onClick={handleRunRemix}
                           disabled={remixLoading || !remixPrompt.trim()}
-                          className="flex items-center justify-center gap-2 w-full py-2 text-sm font-medium text-white bg-[#DB2777] hover:bg-[#BE185D] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
+                          className="flex items-center justify-center gap-2 w-full py-2 text-sm font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
                         >
                           {remixLoading ? (
                             <>
@@ -222,7 +222,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
             ) : isProcessing ? (
               <div className="flex flex-col items-center gap-2 p-6 text-center">
                 <div className="w-full max-w-[120px] h-1 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                  <div className="h-full bg-[#DB2777] animate-[loading_1.5s_ease-in-out_infinite] w-1/2"></div>
+                  <div className="h-full bg-[#619CD1] animate-[loading_1.5s_ease-in-out_infinite] w-1/2"></div>
                 </div>
                 <span className="text-xs text-gray-500 dark:text-gray-500 animate-pulse">
                   Generating illustration...
@@ -239,9 +239,9 @@ export const PanelCard: React.FC<PanelCardProps> = ({
               <div className="flex flex-col items-center justify-center h-full text-gray-500 dark:text-gray-600 p-8">
                 <button
                   onClick={() => onRetry(panel.id)}
-                  className="group flex flex-col items-center gap-2 hover:text-[#DB2777] transition-colors"
+                  className="group flex flex-col items-center gap-2 hover:text-[#619CD1] transition-colors"
                 >
-                  <div className="p-3 bg-gray-100 dark:bg-gray-800 rounded-full border border-gray-300 dark:border-gray-700 group-hover:border-[#DB2777] group-hover:bg-[#DB2777]/10 transition-all">
+                  <div className="p-3 bg-gray-100 dark:bg-gray-800 rounded-full border border-gray-300 dark:border-gray-700 group-hover:border-[#619CD1] group-hover:bg-[#619CD1]/10 transition-all">
                     <PlayIcon className="w-6 h-6" />
                   </div>
                   <span className="text-xs uppercase tracking-wider font-medium">
@@ -257,7 +257,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
             <div className="flex gap-2 justify-center flex-wrap">
               <button
                 onClick={() => onRefine(panel.id, 'zoom')}
-                className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-white dark:bg-gray-800 hover:bg-[#DB2777]/10 dark:hover:bg-[#DB2777]/20 text-gray-700 dark:text-gray-300 hover:text-[#DB2777] rounded-lg border border-gray-300 dark:border-gray-700 hover:border-[#DB2777]/50 transition-all text-xs font-medium"
+                className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-white dark:bg-gray-800 hover:bg-[#619CD1]/10 dark:hover:bg-[#619CD1]/20 text-gray-700 dark:text-gray-300 hover:text-[#619CD1] rounded-lg border border-gray-300 dark:border-gray-700 hover:border-[#619CD1]/50 transition-all text-xs font-medium"
                 title="AI: Re-generate with tight crop"
               >
                 <ZoomInIcon className="w-4 h-4" />

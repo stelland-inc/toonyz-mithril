@@ -169,7 +169,7 @@ function ApiKeyInput({ label, value, onChange, show, onToggleShow, placeholder }
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 pr-10 text-gray-700 dark:text-gray-300 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none text-sm"
+          className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 pr-10 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm"
         />
         <button
           type="button"
@@ -214,8 +214,8 @@ function PrevNextButtons({ currentStage, lastStageId, onPrev, onNext, onFinish, 
         onClick={isLastStage ? onFinish : onNext}
         className={`px-6 py-2 rounded-md font-medium transition-all duration-200 ${stacked ? "w-full" : ""} ${
           isLastStage
-            ? "bg-[#DB2777] text-white hover:bg-[#BE185D]"
-            : "bg-[#DB2777] text-white hover:bg-[#BE185D]"
+            ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
+            : "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
         }`}
       >
         {isLastStage ? finishLabel : nextLabel}

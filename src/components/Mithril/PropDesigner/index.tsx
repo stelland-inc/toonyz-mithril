@@ -1643,7 +1643,7 @@ export default function PropDesigner() {
       {/* Header */}
       <div className="flex justify-between items-center">
         <div>
-          <h2 className="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-[#DB2777] via-teal-400 to-cyan-500">
+          <h2 className="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-[#619CD1] via-teal-400 to-cyan-500">
             Character & Prop Designer
           </h2>
           <p className="text-sm text-gray-400 mt-1">
@@ -1783,7 +1783,7 @@ export default function PropDesigner() {
                 }}
                 className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
                   !hasImportedScenes && selectedPartIndex === partIdx
-                    ? "bg-[#DB2777] text-white hover:bg-[#BE185D]"
+                    ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
                     : "text-gray-400 hover:text-[#E8E8E8]"
                 }`}
               >

@@ -86,7 +86,7 @@ interface LoaderProps {
 
 const Loader: React.FC<LoaderProps> = ({ dictionary, language }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
-    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#DB2777]"></div>
+    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
     <p className="text-sm text-gray-500 dark:text-gray-400">
       {phrase(dictionary, "storyboard_ai_generating", language)}
     </p>
@@ -1092,7 +1092,7 @@ export default function StoryboardGenerator() {
                 }}
                 className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
                   selectedPartIndex === index
-                    ? "bg-[#DB2777] text-white"
+                    ? "bg-[#619CD1] text-white"
                     : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
                 }`}
               >
@@ -1146,7 +1146,7 @@ export default function StoryboardGenerator() {
                 }}
                 className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
                   selectedPartIndex === partIdx
-                    ? "bg-[#DB2777] text-white"
+                    ? "bg-[#619CD1] text-white"
                     : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
                 }`}
               >
@@ -1168,7 +1168,7 @@ export default function StoryboardGenerator() {
       {/* Configuration Section (from reference) */}
       <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4 bg-white dark:bg-gray-800 space-y-4">
         <h3 className="font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-          <Settings className="w-5 h-5 text-[#DB2777]" />
+          <Settings className="w-5 h-5 text-[#619CD1]" />
           {phrase(dictionary, "storyboard_config_title", language) || "Generation Configuration"}
         </h3>
 
@@ -1176,7 +1176,7 @@ export default function StoryboardGenerator() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-              <Clock className="w-4 h-4 text-[#DB2777]" />
+              <Clock className="w-4 h-4 text-[#619CD1]" />
               {phrase(dictionary, "storyboard_target_time", language) || "Total Running Time"}
             </label>
             <input
@@ -1184,7 +1184,7 @@ export default function StoryboardGenerator() {
               value={targetTime}
               onChange={(e) => setTargetTime(e.target.value)}
               placeholder="03:00"
-              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
             />
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {phrase(dictionary, "storyboard_target_time_hint", language) || "Format: MM:SS (e.g., 03:00 for 3 minutes)"}
@@ -1195,7 +1195,7 @@ export default function StoryboardGenerator() {
         {/* Row 2: Story Guide (Custom Instruction) */}
         <div>
           <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-            <BookOpen className="w-4 h-4 text-[#DB2777]" />
+            <BookOpen className="w-4 h-4 text-[#619CD1]" />
             {phrase(dictionary, "storyboard_story_guide", language) || "Story Guide"}
           </label>
           <textarea
@@ -1203,7 +1203,7 @@ export default function StoryboardGenerator() {
             value={customInstruction}
             onChange={(e) => setCustomInstruction(e.target.value)}
             placeholder={phrase(dictionary, "storyboard_story_guide_placeholder", language) || "What to emphasize, what to omit, what narrative to extend..."}
-            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
           />
         </div>
 
@@ -1371,7 +1371,7 @@ export default function StoryboardGenerator() {
                 rows={4}
                 value={storyCondition}
                 onChange={(e) => setStoryCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
             <div>
@@ -1382,7 +1382,7 @@ export default function StoryboardGenerator() {
                 rows={4}
                 value={imageCondition}
                 onChange={(e) => setImageCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
             <div>
@@ -1393,7 +1393,7 @@ export default function StoryboardGenerator() {
                 rows={4}
                 value={videoCondition}
                 onChange={(e) => setVideoCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
             <div>
@@ -1404,7 +1404,7 @@ export default function StoryboardGenerator() {
                 rows={4}
                 value={soundCondition}
                 onChange={(e) => setSoundCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
 
@@ -1420,7 +1420,7 @@ export default function StoryboardGenerator() {
                   type="text"
                   value={imageGuide}
                   onChange={(e) => setImageGuide(e.target.value)}
-                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
                   placeholder={phrase(dictionary, "storyboard_image_guide_placeholder", language)}
                 />
               </div>
@@ -1432,7 +1432,7 @@ export default function StoryboardGenerator() {
                   type="text"
                   value={videoGuide}
                   onChange={(e) => setVideoGuide(e.target.value)}
-                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
                   placeholder={phrase(dictionary, "storyboard_video_guide_placeholder", language)}
                 />
               </div>
@@ -1473,7 +1473,7 @@ export default function StoryboardGenerator() {
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => setCurrentStage(35)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#DB2777] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#BE185D]"
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#619CD1] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#4A84BA]"
             >
               <Sparkles className="h-3.5 w-3.5" />
               Go to Story Adaptation
@@ -1501,7 +1501,7 @@ export default function StoryboardGenerator() {
         <button
           onClick={handleGenerate}
           disabled={isGenerating || splitParts.length === 0 || !activeAdaptation?.adaptedScenes?.length}
-          className="flex items-center gap-2 px-6 py-3 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="flex items-center gap-2 px-6 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Sparkles className="w-5 h-5" />
           {isGenerating ? phrase(dictionary, "storyboard_generating", language) : phrase(dictionary, "storyboard_generate", language)}

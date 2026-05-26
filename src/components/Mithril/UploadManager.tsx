@@ -260,7 +260,7 @@ export default function UploadManager() {
   if (isInitialLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-[#DB2777]"></div>
+        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-[#619CD1]"></div>
       </div>
     );
   }
@@ -285,8 +285,8 @@ export default function UploadManager() {
               onClick={() => setUploadType('novel')}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border-2 transition-all duration-200 ${
                 uploadType === 'novel'
-                  ? 'border-[#DB2777] bg-[#DB2777]/10 text-[#DB2777]'
-                  : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-[#DB2777]/50'
+                  ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1]'
+                  : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-[#619CD1]/50'
               }`}
             >
               <BookOpen className="w-5 h-5" />
@@ -299,8 +299,8 @@ export default function UploadManager() {
               onClick={() => setUploadType('chapter')}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border-2 transition-all duration-200 ${
                 uploadType === 'chapter'
-                  ? 'border-[#DB2777] bg-[#DB2777]/10 text-[#DB2777]'
-                  : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-[#DB2777]/50'
+                  ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1]'
+                  : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-[#619CD1]/50'
               }`}
             >
               <FileText className="w-5 h-5" />
@@ -321,17 +321,17 @@ export default function UploadManager() {
           onClick={() => fileInputRef.current?.click()}
           className={`border-2 border-dashed rounded-lg p-8 text-center cursor-pointer transition-all duration-200 ${
             dragActive
-              ? "border-[#DB2777] bg-[#DB2777]/5"
-              : "border-gray-300 dark:border-gray-600 hover:border-[#DB2777] hover:bg-gray-50 dark:hover:bg-gray-800/50"
+              ? "border-[#619CD1] bg-[#619CD1]/5"
+              : "border-gray-300 dark:border-gray-600 hover:border-[#619CD1] hover:bg-gray-50 dark:hover:bg-gray-800/50"
           }`}
         >
           <Upload className={`w-10 h-10 mx-auto mb-3 transition-colors ${
-            dragActive ? "text-[#DB2777]" : "text-gray-400"
+            dragActive ? "text-[#619CD1]" : "text-gray-400"
           }`} />
           <p className="mb-2 text-sm text-gray-500 dark:text-gray-400">
             {phrase(dictionary, "upload_dropzone_title", language)}
             <span className={`font-semibold transition-colors ${
-              dragActive ? "text-[#DB2777]" : "text-gray-700 dark:text-gray-300"
+              dragActive ? "text-[#619CD1]" : "text-gray-700 dark:text-gray-300"
             }`}>
               {phrase(dictionary, "upload_dropzone_subtitle", language)}
             </span>{" "}
@@ -378,8 +378,8 @@ export default function UploadManager() {
                 disabled={isLoading}
                 className={`relative group rounded-lg overflow-hidden border-2 transition-all duration-200 ${
                   selectedFile === file.path
-                    ? "border-[#DB2777] ring-2 ring-[#DB2777] ring-opacity-50"
-                    : "border-gray-200 dark:border-gray-700 hover:border-[#DB2777]"
+                    ? "border-[#619CD1] ring-2 ring-[#619CD1] ring-opacity-50"
+                    : "border-gray-200 dark:border-gray-700 hover:border-[#619CD1]"
                 } disabled:opacity-50 disabled:cursor-not-allowed`}
               >
                 <div className="aspect-[3/4] relative">
@@ -392,8 +392,8 @@ export default function UploadManager() {
                   />
                   {/* Selection overlay */}
                   {selectedFile === file.path && (
-                    <div className="absolute inset-0 bg-[#DB2777] bg-opacity-20 flex items-center justify-center">
-                      <div className="bg-[#DB2777] rounded-full p-2">
+                    <div className="absolute inset-0 bg-[#619CD1] bg-opacity-20 flex items-center justify-center">
+                      <div className="bg-[#619CD1] rounded-full p-2">
                         <svg
                           className="w-6 h-6 text-white"
                           fill="currentColor"
@@ -424,7 +424,7 @@ export default function UploadManager() {
         {isLoading && (
           <div className="flex items-center justify-center py-4">
             <svg
-              className="animate-spin h-5 w-5 text-[#DB2777] mr-2"
+              className="animate-spin h-5 w-5 text-[#619CD1] mr-2"
               xmlns="http://www.w3.org/2000/svg"
               fill="none"
               viewBox="0 0 24 24"
@@ -462,7 +462,7 @@ export default function UploadManager() {
         {fileContent && !isLoading && (
           <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg">
             <div className="flex justify-between items-center mb-2">
-              <span className="text-sm font-medium text-[#DB2777]">
+              <span className="text-sm font-medium text-[#619CD1]">
                 {fileName}
               </span>
               <button

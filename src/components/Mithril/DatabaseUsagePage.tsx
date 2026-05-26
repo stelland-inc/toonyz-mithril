@@ -213,7 +213,7 @@ export default function DatabaseUsagePage() {
               onClick={() => setActiveRange(key)}
               className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
                 activeRange === key
-                  ? "bg-[#DB2777] text-white hover:bg-[#BE185D]"
+                  ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
                   : "text-gray-400 hover:text-[#E8E8E8]"
               }`}
             >
@@ -315,7 +315,7 @@ export default function DatabaseUsagePage() {
         >
           {loading ? (
             <div className="flex justify-center items-center h-[400px]">
-              <div className="w-8 h-8 border-4 border-[#DB2777] border-t-transparent rounded-full animate-spin" />
+              <div className="w-8 h-8 border-4 border-[#619CD1] border-t-transparent rounded-full animate-spin" />
             </div>
           ) : error ? (
             <div className="flex justify-center items-center h-[400px]">

@@ -152,7 +152,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
               onChange={(e) => setEditPrompt(e.target.value)}
               disabled={isProcessing}
               placeholder="e.g., Change hair color to blue, Make eyes green, Add a scar on the cheek, Change outfit to a red dress..."
-              className="w-full h-24 px-3 py-2 bg-gray-800 border border-gray-600 rounded-lg text-sm text-white placeholder-gray-500 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none disabled:opacity-50"
+              className="w-full h-24 px-3 py-2 bg-gray-800 border border-gray-600 rounded-lg text-sm text-white placeholder-gray-500 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none disabled:opacity-50"
             />
             <p className="mt-1 text-xs text-gray-500">
               Be specific about what you want to change. The AI will try to preserve everything else.
@@ -170,7 +170,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
           <button
             onClick={handleSubmit}
             disabled={isProcessing || !editPrompt.trim()}
-            className="w-full flex items-center justify-center gap-2 py-3 bg-[#DB2777] hover:bg-[#BE185D] text-white font-bold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full flex items-center justify-center gap-2 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-bold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isProcessing ? (
               <>

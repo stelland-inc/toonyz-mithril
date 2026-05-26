@@ -100,14 +100,14 @@ interface LoaderProps {
 
 const Loader: React.FC<LoaderProps> = ({ dictionary, language, onCancel }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
-    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#DB2777]"></div>
+    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
     <p className="text-sm text-gray-500 dark:text-gray-400">
       {phrase(dictionary, "bgsheet_ai_analyzing", language)}
     </p>
     {onCancel && (
       <button
         onClick={onCancel}
-        className="mt-2 px-4 py-1.5 text-sm rounded-lg border border-[#272727] bg-[#211F21] text-gray-400 hover:text-[#E8E8E8] hover:border-[#DB2777] transition-colors"
+        className="mt-2 px-4 py-1.5 text-sm rounded-lg border border-[#272727] bg-[#211F21] text-gray-400 hover:text-[#E8E8E8] hover:border-[#619CD1] transition-colors"
       >
         Cancel
       </button>
@@ -131,7 +131,7 @@ const EditableField = ({
     <textarea
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none transition duration-150 text-sm resize-none"
+      className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none transition duration-150 text-sm resize-none"
       rows={value.split("\n").length > 1 ? 3 : 2}
     />
   </div>
@@ -2835,7 +2835,7 @@ export default function BgSheetGenerator() {
       {/* Loading State */}
       {isLoadingData && (
         <div className="flex flex-col items-center justify-center space-y-4 py-12">
-          <div className="animate-spin rounded-full h-10 w-10 border-t-4 border-b-4 border-[#DB2777]"></div>
+          <div className="animate-spin rounded-full h-10 w-10 border-t-4 border-b-4 border-[#619CD1]"></div>
           <p className="text-sm text-gray-500 dark:text-gray-400">
             {phrase(dictionary, "bgsheet_loading", language)}
           </p>
@@ -2846,7 +2846,7 @@ export default function BgSheetGenerator() {
       {!isLoadingData && (
       <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg space-y-4">
         <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 flex items-center gap-2">
-          <span className="w-1 h-4 bg-[#DB2777] rounded-full"></span>
+          <span className="w-1 h-4 bg-[#619CD1] rounded-full"></span>
           {phrase(dictionary, "bgsheet_global_config", language)}
         </h3>
 
@@ -2861,7 +2861,7 @@ export default function BgSheetGenerator() {
               setIsSaved(false);
             }}
             rows={2}
-            className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none text-sm resize-none"
+            className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm resize-none"
             placeholder={phrase(dictionary, "bgsheet_base_prompt_placeholder", language)}
           />
         </div>
@@ -2878,7 +2878,7 @@ export default function BgSheetGenerator() {
               setIsSaved(false);
             }}
             placeholder={phrase(dictionary, "bgsheet_style_placeholder", language)}
-            className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none text-sm"
+            className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm"
           />
         </div>
 
@@ -2939,7 +2939,7 @@ export default function BgSheetGenerator() {
                 onClick={() => setSelectedPartIndex(partIdx)}
                 className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
                   selectedPartIndex === partIdx
-                    ? "bg-[#DB2777] text-white hover:bg-[#BE185D]"
+                    ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
                     : "text-gray-400 hover:text-[#E8E8E8]"
                 }`}
               >
@@ -2957,7 +2957,7 @@ export default function BgSheetGenerator() {
           <button
             onClick={handleImportFromStoryboard}
             disabled={selectedPartScenes.length === 0}
-            className="px-8 py-3 bg-[#DB2777] hover:bg-[#BE185D] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
+            className="px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
           >
             <Sparkles className="w-5 h-5" />
             {phrase(dictionary, "bgsheet_import_storyboard", language) || "Import from Storyboard"}
@@ -3024,7 +3024,7 @@ export default function BgSheetGenerator() {
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
             <div className="flex items-center gap-3">
               <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
-                <span className="w-1 h-5 bg-[#DB2777] rounded-full"></span>
+                <span className="w-1 h-5 bg-[#619CD1] rounded-full"></span>
                 {phrase(dictionary, "bgsheet_backgrounds", language)} ({displayedBackgrounds.length})
               </h3>
               <span className="text-xs text-gray-500 dark:text-gray-400 bg-gray-200 dark:bg-gray-600 px-2 py-1 rounded">
@@ -3039,8 +3039,8 @@ export default function BgSheetGenerator() {
                   isSaved
                     ? "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400"
                     : isSaving
-                    ? "bg-[#DB2777]/70 text-white cursor-wait"
-                    : "bg-[#DB2777] hover:bg-[#BE185D] text-white"
+                    ? "bg-[#619CD1]/70 text-white cursor-wait"
+                    : "bg-[#619CD1] hover:bg-[#4A84BA] text-white"
                 }`}
               >
                 {isSaving ? (
@@ -3053,7 +3053,7 @@ export default function BgSheetGenerator() {
               <button
                 onClick={handleGenerateAll}
                 disabled={isAnalyzing}
-                className="flex items-center gap-2 px-3 py-1.5 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-colors text-sm disabled:opacity-50"
+                className="flex items-center gap-2 px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-colors text-sm disabled:opacity-50"
               >
                 <Sparkles className="w-4 h-4" />
                 <span>{phrase(dictionary, "bgsheet_generate_all", language)}</span>
@@ -3063,14 +3063,14 @@ export default function BgSheetGenerator() {
                   onClick={handleCancelAutoPilot}
                   className="flex items-center gap-2 px-3 py-1.5 bg-[#211F21] border border-[#272727] text-[#E8E8E8] font-medium rounded-lg transition-colors text-sm hover:bg-[#272727]"
                 >
-                  <span className="animate-pulse text-[#DB2777]">●</span>
+                  <span className="animate-pulse text-[#619CD1]">●</span>
                   <span>Auto Pilot</span>
                   <span className="text-gray-500 text-xs">Cancel</span>
                 </button>
               ) : (
                 <button
                   onClick={handleAutoPilot}
-                  className="flex items-center gap-2 px-3 py-1.5 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-colors text-sm"
+                  className="flex items-center gap-2 px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-colors text-sm"
                 >
                   <span>▶</span>
                   <span>Auto Pilot</span>
@@ -3223,10 +3223,10 @@ export default function BgSheetGenerator() {
                           <button
                             onClick={() => handleGenerateMasterRef(bg.id)}
                             disabled={isGeneratingMaster[bg.id] || isRemixingMaster[bg.id]}
-                            className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 bg-[#DB2777]/10 hover:bg-[#DB2777]/20 text-[#DB2777] rounded-lg border border-[#DB2777]/20 transition-colors disabled:opacity-50"
+                            className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 bg-[#619CD1]/10 hover:bg-[#619CD1]/20 text-[#619CD1] rounded-lg border border-[#619CD1]/20 transition-colors disabled:opacity-50"
                           >
                             {isGeneratingMaster[bg.id] ? (
-                              <div className="w-3 h-3 border-2 border-[#DB2777]/30 border-t-[#DB2777] rounded-full animate-spin" />
+                              <div className="w-3 h-3 border-2 border-[#619CD1]/30 border-t-[#619CD1] rounded-full animate-spin" />
                             ) : (
                               <Sparkles className="w-3 h-3" />
                             )}
@@ -3297,13 +3297,13 @@ export default function BgSheetGenerator() {
                                   <textarea
                                     value={prompt}
                                     onChange={(e) => handleUpdatePlannedPrompt(bg.id, idx, e.target.value)}
-                                    className="flex-1 text-[10px] bg-gray-50 dark:bg-gray-600 border border-gray-200 dark:border-gray-500 rounded px-2 py-1 text-gray-600 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-[#DB2777] resize-none"
+                                    className="flex-1 text-[10px] bg-gray-50 dark:bg-gray-600 border border-gray-200 dark:border-gray-500 rounded px-2 py-1 text-gray-600 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-[#619CD1] resize-none"
                                     rows={2}
                                     style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
                                   />
                                   <button
                                     onClick={() => navigator.clipboard.writeText(prompt)}
-                                    className="p-1 text-gray-300 dark:text-gray-600 hover:text-[#DB2777] dark:hover:text-[#DB2777] opacity-0 group-hover/prompt:opacity-100 transition-opacity shrink-0"
+                                    className="p-1 text-gray-300 dark:text-gray-600 hover:text-[#619CD1] dark:hover:text-[#619CD1] opacity-0 group-hover/prompt:opacity-100 transition-opacity shrink-0"
                                     title="Copy prompt"
                                   >
                                     <FileDown className="w-3 h-3" />
@@ -3345,10 +3345,10 @@ export default function BgSheetGenerator() {
                       <button
                         onClick={() => handleGenerateMasterRef(bg.id)}
                         disabled={isGeneratingMaster[bg.id]}
-                        className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-[#DB2777]/10 hover:bg-[#DB2777]/20 text-[#DB2777] rounded-lg border border-[#DB2777]/20 transition-colors disabled:opacity-50"
+                        className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-[#619CD1]/10 hover:bg-[#619CD1]/20 text-[#619CD1] rounded-lg border border-[#619CD1]/20 transition-colors disabled:opacity-50"
                       >
                         {isGeneratingMaster[bg.id] ? (
-                          <div className="w-4 h-4 border-2 border-[#DB2777]/30 border-t-[#DB2777] rounded-full animate-spin" />
+                          <div className="w-4 h-4 border-2 border-[#619CD1]/30 border-t-[#619CD1] rounded-full animate-spin" />
                         ) : (
                           <Sparkles className="w-4 h-4" />
                         )}
@@ -3372,7 +3372,7 @@ export default function BgSheetGenerator() {
                       value={bg.generationRange || "All"}
                       onChange={(e) => handleUpdateGenerationRange(bg.id, e.target.value)}
                       placeholder="All"
-                      className="bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-xs w-16 focus:outline-none focus:ring-1 focus:ring-[#DB2777]"
+                      className="bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-xs w-16 focus:outline-none focus:ring-1 focus:ring-[#619CD1]"
                       title="Range: All, 1-5, 1,3,5"
                     />
                     {/* Plan Text Button - Apply planned prompts to image cards */}
@@ -3413,7 +3413,7 @@ export default function BgSheetGenerator() {
                     {/* Legacy generate all views button */}
                     {/* <button
                       onClick={() => handleGenerateBackgroundSheet(bg.id)}
-                      className="text-xs bg-[#DB2777]/10 text-[#DB2777] px-3 py-1 rounded-full hover:bg-[#DB2777]/20 border border-[#DB2777]/20 transition-colors"
+                      className="text-xs bg-[#619CD1]/10 text-[#619CD1] px-3 py-1 rounded-full hover:bg-[#619CD1]/20 border border-[#619CD1]/20 transition-colors"
                     >
                       {phrase(dictionary, "bgsheet_generate_all_views", language)}
                     </button> */}
@@ -3494,7 +3494,7 @@ export default function BgSheetGenerator() {
                                     onClick={() =>
                                       handleEditImage(bg.id, idx, img.imageBase64 || img.imageUrl || "")
                                     }
-                                    className="p-1.5 bg-[#DB2777] hover:bg-[#BE185D] rounded-full text-white shadow-lg"
+                                    className="p-1.5 bg-[#619CD1] hover:bg-[#4A84BA] rounded-full text-white shadow-lg"
                                     title={phrase(dictionary, "edit", language)}
                                   >
                                     <Pencil className="w-3 h-3" />
@@ -3504,7 +3504,7 @@ export default function BgSheetGenerator() {
                               {/* Loading overlay for regeneration */}
                               {img.isGenerating && (
                                 <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center backdrop-blur-sm">
-                                  <div className="animate-spin rounded-full h-6 w-6 border-t-2 border-b-2 border-[#DB2777]"></div>
+                                  <div className="animate-spin rounded-full h-6 w-6 border-t-2 border-b-2 border-[#619CD1]"></div>
                                   <span className="mt-2 text-xs text-white">{phrase(dictionary, "bgsheet_generating", language)}</span>
                                   <button
                                     onClick={() => handleCancelImageGeneration(bg.id, img.angle)}
@@ -3517,11 +3517,11 @@ export default function BgSheetGenerator() {
                             </>
                           ) : img.isGenerating ? (
                             <div className="absolute inset-0 flex flex-col items-center justify-center">
-                              <div className="animate-spin rounded-full h-6 w-6 border-t-2 border-b-2 border-[#DB2777]"></div>
+                              <div className="animate-spin rounded-full h-6 w-6 border-t-2 border-b-2 border-[#619CD1]"></div>
                               <span className="mt-2 text-xs text-gray-400">{phrase(dictionary, "bgsheet_generating", language)}</span>
                               <button
                                 onClick={() => handleCancelImageGeneration(bg.id, img.angle)}
-                                className="mt-2 px-3 py-1 text-xs rounded border border-[#272727] bg-[#211F21] text-gray-400 hover:text-[#E8E8E8] hover:border-[#DB2777] transition-colors"
+                                className="mt-2 px-3 py-1 text-xs rounded border border-[#272727] bg-[#211F21] text-gray-400 hover:text-[#E8E8E8] hover:border-[#619CD1] transition-colors"
                               >
                                 Cancel
                               </button>
@@ -3531,8 +3531,8 @@ export default function BgSheetGenerator() {
                               onClick={() => handleGenerateSingleView(bg.id, idx)}
                               className="absolute inset-0 flex flex-col items-center justify-center text-gray-400 dark:text-gray-500 text-xs p-2 text-center hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors cursor-pointer group"
                             >
-                              <ImageIcon className="w-6 h-6 mb-1 group-hover:text-[#DB2777] transition-colors" />
-                              <span className="group-hover:text-[#DB2777] transition-colors">
+                              <ImageIcon className="w-6 h-6 mb-1 group-hover:text-[#619CD1] transition-colors" />
+                              <span className="group-hover:text-[#619CD1] transition-colors">
                                 {phrase(dictionary, "bgsheet_click_to_generate", language) || "Click to generate"}
                               </span>
                               <span className="text-[10px] mt-1 opacity-60">{slotLabel}</span>
@@ -3627,13 +3627,13 @@ export default function BgSheetGenerator() {
                             <textarea
                               value={img.prompt}
                               onChange={(e) => handleUpdatePrompt(bg.id, idx, e.target.value)}
-                              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded p-1.5 text-[10px] text-gray-700 dark:text-gray-300 min-h-[40px] focus:outline-none focus:ring-1 focus:ring-[#DB2777] resize-none"
+                              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded p-1.5 text-[10px] text-gray-700 dark:text-gray-300 min-h-[40px] focus:outline-none focus:ring-1 focus:ring-[#619CD1] resize-none"
                               style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
                             />
                             <button
                               onClick={() => handleGenerateSingleView(bg.id, idx, hasImage ? true : false)}
                               disabled={img.isGenerating}
-                              className="w-full mt-1.5 py-1.5 bg-[#DB2777] text-white text-[10px] font-bold rounded hover:bg-[#DB2777]/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                              className="w-full mt-1.5 py-1.5 bg-[#619CD1] text-white text-[10px] font-bold rounded hover:bg-[#619CD1]/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               {img.isGenerating ? "Generating..." : (hasImage ? "Regenerate" : "Generate")}
                             </button>
@@ -3646,14 +3646,14 @@ export default function BgSheetGenerator() {
                             <textarea
                               value=""
                               onChange={(e) => handleUpdatePrompt(bg.id, idx, e.target.value)}
-                              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded p-1.5 text-[10px] text-gray-700 dark:text-gray-300 min-h-[50px] focus:outline-none focus:ring-1 focus:ring-[#DB2777] resize-none"
+                              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded p-1.5 text-[10px] text-gray-700 dark:text-gray-300 min-h-[50px] focus:outline-none focus:ring-1 focus:ring-[#619CD1] resize-none"
                               style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
                               placeholder={phrase(dictionary, "bgsheet_prompt_placeholder", language) || "Enter prompt..."}
                             />
                             <button
                               onClick={() => handleGenerateSingleView(bg.id, idx, hasImage ? true : false)}
                               disabled={img.isGenerating}
-                              className="w-full mt-1.5 py-1.5 bg-[#DB2777] text-white text-[10px] font-bold rounded hover:bg-[#DB2777]/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                              className="w-full mt-1.5 py-1.5 bg-[#619CD1] text-white text-[10px] font-bold rounded hover:bg-[#619CD1]/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               {img.isGenerating ? "Generating..." : (hasImage ? "Regenerate" : "Generate")}
                             </button>
@@ -3695,7 +3695,7 @@ export default function BgSheetGenerator() {
                   <select
                     value={csvColumnMapping[key]}
                     onChange={(e) => setCsvColumnMapping(prev => ({ ...prev, [key]: Number(e.target.value) }))}
-                    className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md px-2 py-1.5 text-sm text-gray-700 dark:text-gray-300 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+                    className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md px-2 py-1.5 text-sm text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
                   >
                     {csvPreviewData.headers.map((header, colIdx) => (
                       <option key={colIdx} value={colIdx}>
@@ -3726,7 +3726,7 @@ export default function BgSheetGenerator() {
                             key={colIdx}
                             className={`px-2 py-1.5 text-left font-bold whitespace-nowrap ${
                               isMapped
-                                ? "text-[#DB2777] bg-pink-50 dark:bg-pink-900/20"
+                                ? "text-[#619CD1] bg-blue-50 dark:bg-blue-900/20"
                                 : "text-gray-600 dark:text-gray-400"
                             }`}
                           >
@@ -3749,7 +3749,7 @@ export default function BgSheetGenerator() {
                               key={colIdx}
                               className={`px-2 py-1 max-w-[200px] truncate ${
                                 isMapped
-                                  ? "text-gray-900 dark:text-white font-medium bg-pink-50/50 dark:bg-pink-900/10"
+                                  ? "text-gray-900 dark:text-white font-medium bg-blue-50/50 dark:bg-blue-900/10"
                                   : "text-gray-500 dark:text-gray-400"
                               }`}
                               title={row[colIdx] || ""}
@@ -3775,7 +3775,7 @@ export default function BgSheetGenerator() {
               </button>
               <button
                 onClick={handleCsvImportConfirm}
-                className="px-4 py-2 text-sm bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-colors"
+                className="px-4 py-2 text-sm bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-colors"
               >
                 Import
               </button>
