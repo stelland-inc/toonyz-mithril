@@ -28,6 +28,7 @@ import type { WebnovelTrailerFrame, WebnovelTrailerColumnMapping } from "./types
 import { DEFAULT_WEBNOVEL_MAPPING } from "./types";
 import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
 import { detectSeedanceAlert, requiresBgmStripping, stripBgmFromPrompt } from "./utils/apiSelector";
+import VideoInpaintEditor from "@/components/Mithril/VideoInpaint/VideoInpaintEditor";
 
 // ============================================================
 // Loader
@@ -76,6 +77,7 @@ interface TrailerClipCardProps {
   onUpdateVideoApi: (id: string, videoApi: string) => void;
   onRefinePrompt: (id: string) => Promise<void>;
   onSelectVariant: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
+  onEdit: (frameId: string, variant: 'A' | 'B' | 'C' | 'D', videoUrl: string) => void;
 }
 
 const VARIANT_DEFS = [
@@ -170,6 +172,7 @@ function TrailerClipCard({
   onUpdateVideoApi,
   onRefinePrompt,
   onSelectVariant,
+  onEdit,
 }: TrailerClipCardProps) {
   const { language, dictionary } = useLanguage();
   const [isRefiningClip, setIsRefiningClip] = useState(false);
@@ -437,7 +440,17 @@ function TrailerClipCard({
           {isDone ? (
             <div className="relative w-full h-full group">
               <video src={selectedVideoUrl!} controls className="w-full h-full object-contain rounded" poster={startImageSrc || undefined} />
-              <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity">
+              <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity flex gap-1">
+                <button
+                  onClick={() => onEdit(frame.id, selectedVariant, selectedVideoUrl!)}
+                  className="bg-gray-900/80 p-1.5 rounded-full text-white hover:bg-indigo-600"
+                  title="Edit with video inpaint"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
+                    <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                  </svg>
+                </button>
                 <a
                   href={frame[`s3FileName${selectedVariant}` as keyof WebnovelTrailerFrame] as string
                     ? `/api/video/download?s3FileName=${encodeURIComponent(frame[`s3FileName${selectedVariant}` as keyof WebnovelTrailerFrame] as string)}&downloadFileName=${encodeURIComponent(`clip_${frame.frameNumber}_${selectedVariant}.mp4`)}`
@@ -537,6 +550,9 @@ export default function WebnovelTrailer() {
   const [csvData, setCsvData] = useState<string[][]>([]);
   const [mapping, setMapping] = useState<WebnovelTrailerColumnMapping>(DEFAULT_WEBNOVEL_MAPPING);
 
+  // ── Inpaint modal ────────────────────────────────────────
+  const [inpaintModal, setInpaintModal] = useState<{ frameId: string; variant: 'A' | 'B' | 'C' | 'D'; videoUrl: string } | null>(null);
+
   // ── Video generation state ───────────────────────────────
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
   const [selectedProvider, setSelectedProvider] = useState(getDefaultProviderId());
@@ -590,10 +606,6 @@ export default function WebnovelTrailer() {
     if (variantEntry) {
       // Per-variant job path
       const { frameId, variant } = variantEntry;
-      if (isTerminal) {
-        activeJobsRef.current.delete(update.jobId);
-        variantJobMapRef.current.delete(update.jobId);
-      }
 
       const statusKey = `status${variant}` as keyof WebnovelTrailerFrame;
       const videoUrlKey = `videoUrl${variant}` as keyof WebnovelTrailerFrame;
@@ -603,18 +615,35 @@ export default function WebnovelTrailer() {
       const currentFrames = framesRef.current;
       const syncTarget = currentFrames.find((f) => f.id === frameId) ?? null;
 
+      // Check activeJobsRef BEFORE deleting (terminal jobs are removed below).
+      // A job is "active" only if the user explicitly triggered it this session.
+      // Historical completed jobs restored from Firestore on load populate
+      // variantJobMapRef but are never added to activeJobsRef — so if the
+      // orchestrator snapshot replays them, wasActiveJob=false and we skip.
+      const wasActiveJob = activeJobsRef.current.has(update.jobId);
+
+      if (isTerminal) {
+        activeJobsRef.current.delete(update.jobId);
+        variantJobMapRef.current.delete(update.jobId);
+      }
+
+      // Guard: if this variant already has a completed video and the job firing
+      // this update was never actively tracked, it's a snapshot replay (e.g. the
+      // orchestrator re-delivering the original video job after an inpaint edit).
+      // Block both the in-memory update and the Firestore write.
+      if (syncTarget) {
+        const persistedVideoUrl = syncTarget[videoUrlKey] as string | null;
+        const isAlreadyCompleted = (syncTarget[statusKey] === 'completed') && !!persistedVideoUrl;
+        if (isAlreadyCompleted && !wasActiveJob) {
+          return;
+        }
+      }
+
       setFrames((prev) => {
         const targetIndex = prev.findIndex((f) => f.id === frameId);
         if (targetIndex === -1) return prev;
         const next = [...prev];
         const target = next[targetIndex];
-
-        // Don't downgrade a variant that's already completed with a persisted video
-        const persistedVideoUrl = target[videoUrlKey] as string | null;
-        const isAlreadyCompleted = target[statusKey] === 'completed' && !!persistedVideoUrl;
-        if (isAlreadyCompleted && !isTerminal) {
-          return prev;
-        }
 
         next[targetIndex] = {
           ...target,
@@ -1343,6 +1372,45 @@ export default function WebnovelTrailer() {
       return updated;
     });
   }, [debounceSaveClip]);
+
+  const handleInpaintComplete = useCallback(async (editedVideoUrl: string, editedS3FileName?: string | null) => {
+    if (!inpaintModal) return;
+    const { frameId, variant } = inpaintModal;
+    const videoUrlKey = `videoUrl${variant}` as keyof WebnovelTrailerFrame;
+    const s3FileNameKey = `s3FileName${variant}` as keyof WebnovelTrailerFrame;
+    const statusKey = `status${variant}` as keyof WebnovelTrailerFrame;
+    const nextS3FileName = editedS3FileName ?? null;
+
+    const frame = framesRef.current.find((f) => f.id === frameId);
+
+    setFrames((prev) => prev.map((f) => f.id === frameId ? {
+      ...f,
+      videoUrl: editedVideoUrl,
+      s3FileName: nextS3FileName,
+      status: 'completed',
+      selectedVariant: variant,
+      [videoUrlKey]: editedVideoUrl,
+      [s3FileNameKey]: nextS3FileName,
+      [statusKey]: 'completed',
+    } as WebnovelTrailerFrame : f));
+
+    if (frame && currentProjectId) {
+      await updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(frame), {
+        videoRef: editedVideoUrl,
+        s3FileName: nextS3FileName,
+        status: 'completed',
+        selectedVariant: variant,
+        [`videoRef${variant}`]: editedVideoUrl,
+        [`s3FileName${variant}`]: nextS3FileName,
+        [`status${variant}`]: 'completed',
+      } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]);
+    }
+    setInpaintModal(null);
+    toast({
+      title: 'Edit applied',
+      description: 'The edited video was saved to this clip.',
+    });
+  }, [currentProjectId, inpaintModal, toast]);
 
   const selectVariant = useCallback((id: string, variant: 'A' | 'B' | 'C' | 'D') => {
     setFrames((prev) => prev.map((f) => {
@@ -2643,6 +2711,36 @@ export default function WebnovelTrailer() {
 
           {/* Clip cards — grouped by shotGroup */}
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            {/* ── Video Inpaint Modal ── */}
+            {inpaintModal && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+                <div className="relative bg-[#0a0a0a] rounded-xl border border-white/10 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+                  <div className="flex items-center justify-between px-6 pt-5 pb-2">
+                    <h2 className="text-sm font-semibold text-white">
+                      Edit Video — Clip #{frames.find(f => f.id === inpaintModal.frameId)?.frameNumber ?? '?'} {inpaintModal.variant}
+                    </h2>
+                    <button
+                      onClick={() => setInpaintModal(null)}
+                      className="text-white/40 hover:text-white text-lg leading-none"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="mx-6 mb-3 flex items-center gap-2 rounded-md border border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-xs text-yellow-400">
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+                    </svg>
+                    Video inpainting currently only supports <strong>8-second clips</strong>. Clips of other lengths may be rejected.
+                  </div>
+                  <VideoInpaintEditor
+                    projectId={currentProjectId ?? ""}
+                    initialVideoUrl={inpaintModal.videoUrl}
+                    onComplete={handleInpaintComplete}
+                  />
+                </div>
+              </div>
+            )}
+
             {groupedFrames.map(([groupId, groupClips], shotIdx) => (
               <div key={groupId} className={`p-5 rounded-2xl border-l-4 ${getShotColor(shotIdx)} shadow-xl relative`}>
                 <div className="absolute -top-3 left-6 px-3 py-1 bg-gray-900 text-gray-400 text-[10px] font-black rounded-full border border-gray-700 tracking-widest uppercase">
@@ -2666,6 +2764,7 @@ export default function WebnovelTrailer() {
                       onUpdateVideoApi={updateVideoApi}
                       onRefinePrompt={handleRefineClip}
                       onSelectVariant={selectVariant}
+                      onEdit={(frameId, variant, videoUrl) => setInpaintModal({ frameId, variant, videoUrl })}
                     />
                   ))}
                 </div>

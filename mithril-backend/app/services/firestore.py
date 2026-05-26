@@ -976,6 +976,52 @@ class JobQueueService:
         )
         return job
 
+    async def create_video_inpaint_job(
+        self,
+        request,  # VideoInpaintSubmitRequest — imported lazily to avoid circular deps
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new video inpainting job in the queue.
+
+        Args:
+            request: VideoInpaintSubmitRequest
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.VIDEO_INPAINT,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="vertex_inpaint",
+            prompt=request.prompt,
+            aspect_ratio=request.aspect_ratio,
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Inpaint-specific fields
+            video_gcs_uri=request.video_gcs_uri,
+            s3_video_url=request.s3_video_url,
+            mask_gcs_uri=request.mask_gcs_uri,
+            negative_prompt=request.negative_prompt,
+            max_retries=1,  # Video inpainting is expensive; limit retries
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created video inpaint job {job_id} for project {request.project_id}"
+        )
+        return job
+
     async def get_job(self, job_id: str) -> JobDocument | None:
         """
         Get a job by ID.
