@@ -278,6 +278,7 @@ export function buildD1(
 
     return {
       name,
+      description: normalizeString(c.description),
       want,
       need,
       speech: "",
