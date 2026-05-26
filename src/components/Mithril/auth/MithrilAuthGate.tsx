@@ -26,7 +26,7 @@ const MithrilAuthGate: React.FC<MithrilAuthGateProps> = ({
   if (isLoading) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-[#DB2777] border-t-transparent rounded-full animate-spin" />
+        <div className="w-8 h-8 border-4 border-[#619CD1] border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
@@ -35,7 +35,7 @@ const MithrilAuthGate: React.FC<MithrilAuthGateProps> = ({
   if (!isAuthenticated) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-[#DB2777] border-t-transparent rounded-full animate-spin" />
+        <div className="w-8 h-8 border-4 border-[#619CD1] border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }

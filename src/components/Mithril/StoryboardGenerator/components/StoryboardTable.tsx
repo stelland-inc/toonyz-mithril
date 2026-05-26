@@ -93,7 +93,7 @@ export default function StoryboardTable({
                   viewBox="0 0 24 24"
                   strokeWidth={2}
                   stroke="currentColor"
-                  className="w-5 h-5 text-[#DB2777] group-open:rotate-180 transition-transform"
+                  className="w-5 h-5 text-[#619CD1] group-open:rotate-180 transition-transform"
                 >
                   <path
                     strokeLinecap="round"
@@ -111,9 +111,9 @@ export default function StoryboardTable({
                 {voicePrompts.map((vp, index) => (
                   <div
                     key={index}
-                    className="text-sm bg-white dark:bg-gray-900 p-3 rounded-md border border-gray-200 dark:border-gray-700 border-l-4 border-l-[#DB2777]"
+                    className="text-sm bg-white dark:bg-gray-900 p-3 rounded-md border border-gray-200 dark:border-gray-700 border-l-4 border-l-[#619CD1]"
                   >
-                    <dt className="font-bold text-[#DB2777] mb-2">
+                    <dt className="font-bold text-[#619CD1] mb-2">
                       {phrase(dictionary, "table_prompt", language)} {index + 1}
                     </dt>
                     <dd className="mb-2">
@@ -185,7 +185,7 @@ export default function StoryboardTable({
       {characterIdSummary && characterIdSummary.length > 0 && (
         <div className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-6">
           <h3 className="text-lg font-bold text-gray-900 dark:text-gray-200 mb-4 flex items-center">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5 mr-2 text-[#DB2777]">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5 mr-2 text-[#619CD1]">
               <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" />
             </svg>
             {phrase(dictionary, "table_character_id_summary", language)}
@@ -205,7 +205,7 @@ export default function StoryboardTable({
               <tbody className="bg-white dark:bg-gray-900 divide-y divide-gray-200 dark:divide-gray-700">
                 {characterIdSummary.map((char, idx) => (
                   <tr key={idx} className="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-[#DB2777] font-mono">
+                    <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-[#619CD1] font-mono">
                       {char.characterId}
                     </td>
                     <td className="px-6 py-4 text-sm text-gray-700 dark:text-gray-300">

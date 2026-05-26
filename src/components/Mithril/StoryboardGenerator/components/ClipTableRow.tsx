@@ -86,7 +86,7 @@ function EditablePromptCell({
           }}
           onKeyDown={handleKeyDown}
           placeholder={placeholderKey ? phrase(dictionary, placeholderKey, language) : ""}
-          className="w-full min-h-[60px] p-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+          className="w-full min-h-[60px] p-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
         />
         <div className="flex items-center gap-2">
           <button
@@ -120,7 +120,7 @@ function EditablePromptCell({
       <div className="absolute top-0 right-0 flex items-center gap-1">
         <button
           onClick={() => setIsEditing(true)}
-          className="p-1 text-gray-400 hover:text-[#DB2777] opacity-0 group-hover:opacity-100 transition-opacity"
+          className="p-1 text-gray-400 hover:text-[#619CD1] opacity-0 group-hover:opacity-100 transition-opacity"
           title={phrase(dictionary, "storyboard_edit_button", language)}
         >
           <Pencil className="w-3.5 h-3.5" />
@@ -160,7 +160,7 @@ const ClipTableRow = React.memo(function ClipTableRow({
         <td className="whitespace-nowrap px-4 py-4 text-sm text-gray-600 dark:text-gray-300 w-24 text-center">
           {row.accumulatedTime}
         </td>
-        <td className="px-4 py-4 text-sm text-[#DB2777] min-w-[120px] text-center font-mono">
+        <td className="px-4 py-4 text-sm text-[#619CD1] min-w-[120px] text-center font-mono">
           <EditablePromptCell
             value={row.backgroundId}
             originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'backgroundId')}
@@ -174,28 +174,28 @@ const ClipTableRow = React.memo(function ClipTableRow({
             onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'backgroundPrompt', newValue)}
           />
         </td>
-        <td className="px-4 py-4 text-sm text-[#DB2777]/70 min-w-[120px] text-center font-mono">
+        <td className="px-4 py-4 text-sm text-[#619CD1]/70 min-w-[120px] text-center font-mono">
           <EditablePromptCell
             value={row.backgroundIdA || ""}
             originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'backgroundIdA')}
             onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'backgroundIdA', newValue)}
           />
         </td>
-        <td className="px-4 py-4 text-sm text-[#DB2777]/70 min-w-[120px] text-center font-mono">
+        <td className="px-4 py-4 text-sm text-[#619CD1]/70 min-w-[120px] text-center font-mono">
           <EditablePromptCell
             value={row.backgroundIdB || ""}
             originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'backgroundIdB')}
             onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'backgroundIdB', newValue)}
           />
         </td>
-        <td className="px-4 py-4 text-sm text-[#DB2777]/70 min-w-[120px] text-center font-mono">
+        <td className="px-4 py-4 text-sm text-[#619CD1]/70 min-w-[120px] text-center font-mono">
           <EditablePromptCell
             value={row.backgroundIdC || ""}
             originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'backgroundIdC')}
             onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, 'backgroundIdC', newValue)}
           />
         </td>
-        <td className="px-4 py-4 text-sm text-[#DB2777]/70 min-w-[120px] text-center font-mono">
+        <td className="px-4 py-4 text-sm text-[#619CD1]/70 min-w-[120px] text-center font-mono">
           <EditablePromptCell
             value={row.backgroundIdD || ""}
             originalValue={getOriginalPrompt(sceneIndex, clipIndex, 'backgroundIdD')}

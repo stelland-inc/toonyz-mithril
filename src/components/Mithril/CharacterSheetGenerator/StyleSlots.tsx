@@ -101,7 +101,7 @@ export const StyleSlots: React.FC<StyleSlotsProps> = ({
                   relative aspect-square rounded-lg overflow-hidden cursor-pointer transition-all
                   ${
                     isActive
-                      ? "ring-2 ring-[#DB2777] ring-offset-2 dark:ring-offset-gray-800"
+                      ? "ring-2 ring-[#619CD1] ring-offset-2 dark:ring-offset-gray-800"
                       : "border-2 border-dashed border-gray-300 dark:border-gray-600 hover:border-gray-400 dark:hover:border-gray-500"
                   }
                   ${disabled ? "opacity-50 cursor-not-allowed" : ""}
@@ -118,7 +118,7 @@ export const StyleSlots: React.FC<StyleSlotsProps> = ({
 
                     {/* Active indicator */}
                     {isActive && (
-                      <div className="absolute top-1 left-1 bg-[#DB2777] rounded-full p-0.5">
+                      <div className="absolute top-1 left-1 bg-[#619CD1] rounded-full p-0.5">
                         <Check className="w-3 h-3 text-white" />
                       </div>
                     )}
@@ -160,7 +160,7 @@ export const StyleSlots: React.FC<StyleSlotsProps> = ({
                 <span
                   className={`text-xs ${
                     isActive
-                      ? "text-[#DB2777] font-medium"
+                      ? "text-[#619CD1] font-medium"
                       : "text-gray-500 dark:text-gray-400"
                   }`}
                 >

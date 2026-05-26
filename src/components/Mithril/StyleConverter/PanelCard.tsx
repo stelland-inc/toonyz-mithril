@@ -86,7 +86,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
             {panel.fileName ?? panel.file?.name}
           </span>
           {panel.category && (
-            <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-pink-600/20 text-pink-300 border border-pink-600/30">
+            <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">
               {panel.category}
             </span>
           )}
@@ -145,7 +145,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
               value={panel.prompt || ''}
               onChange={(e) => onUpdatePrompt(panel.id, e.target.value)}
               placeholder="e.g. 1girl, masterpiece, best quality, anime style..."
-              className="w-full bg-gray-900 border border-gray-700 rounded-lg p-2 text-sm text-gray-200 placeholder-gray-600 focus:border-pink-600 focus:ring-1 focus:ring-pink-600 transition-all resize-none h-20"
+              className="w-full bg-gray-900 border border-gray-700 rounded-lg p-2 text-sm text-gray-200 placeholder-gray-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all resize-none h-20"
             />
           </div>
           <div className="flex flex-col gap-2">
@@ -158,7 +158,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
                 step={0.01}
                 value={panel.imageWeight.toFixed(2)}
                 onChange={(e) => onUpdateImageWeight(panel.id, Number.parseFloat(e.target.value || '0'))}
-                className="w-20 bg-gray-900 border border-gray-700 rounded-lg px-2 py-1 text-sm text-gray-200 focus:border-pink-600 focus:ring-1 focus:ring-pink-600 transition-all"
+                className="w-20 bg-gray-900 border border-gray-700 rounded-lg px-2 py-1 text-sm text-gray-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
               />
             </div>
             <input
@@ -168,7 +168,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
               step={0.01}
               value={panel.imageWeight}
               onChange={(e) => onUpdateImageWeight(panel.id, Number.parseFloat(e.target.value))}
-              className="accent-pink-600"
+              className="accent-blue-600"
             />
           </div>
         </div>
@@ -176,7 +176,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
         {/* Arrow */}
         <div className="flex justify-center py-2 md:py-0 self-center">
           {isProcessing ? (
-            <RefreshIcon className="text-pink-600 w-8 h-8" spin />
+            <RefreshIcon className="text-blue-500 w-8 h-8" spin />
           ) : isError ? (
             <div className="text-red-500 font-bold text-2xl">!</div>
           ) : (
@@ -202,7 +202,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
                 />
                 <button
                   onClick={handleDownload}
-                  className="absolute top-2 right-10 p-2 bg-gray-800/90 hover:bg-pink-600 text-white rounded-lg shadow-lg transition-colors backdrop-blur-sm z-20 border border-gray-600"
+                  className="absolute top-2 right-10 p-2 bg-gray-800/90 hover:bg-blue-500 text-white rounded-lg shadow-lg transition-colors backdrop-blur-sm z-20 border border-gray-600"
                   title="Download"
                 >
                   <DownloadIcon />
@@ -211,7 +211,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
                   <div className="w-full mt-3 flex flex-col gap-2">
                     <button
                       onClick={() => setRemixOpen((prev) => !prev)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-pink-300 border border-pink-600/50 hover:border-pink-500 hover:bg-pink-600/10 rounded-full transition-colors self-start"
+                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-300 border border-blue-500/50 hover:border-blue-500 hover:bg-blue-500/10 rounded-full transition-colors self-start"
                     >
                       <svg className={`w-3.5 h-3.5 transition-transform ${remixOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
@@ -225,12 +225,12 @@ export const PanelCard: React.FC<PanelCardProps> = ({
                           onChange={(e) => setRemixPrompt(e.target.value)}
                           placeholder="Describe changes to apply…"
                           rows={3}
-                          className="w-full bg-gray-900 border border-gray-700 rounded-lg p-2 text-sm text-gray-200 placeholder-gray-600 focus:border-pink-600 focus:ring-1 focus:ring-pink-600 transition-all resize-none"
+                          className="w-full bg-gray-900 border border-gray-700 rounded-lg p-2 text-sm text-gray-200 placeholder-gray-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all resize-none"
                         />
                         <button
                           onClick={handleRunRemix}
                           disabled={remixLoading || !remixPrompt.trim()}
-                          className="flex items-center justify-center gap-2 w-full py-2 text-sm font-medium text-white bg-pink-600 hover:bg-pink-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
+                          className="flex items-center justify-center gap-2 w-full py-2 text-sm font-medium text-white bg-blue-500 hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
                         >
                           {remixLoading ? (
                             <>
@@ -249,7 +249,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
             ) : isProcessing ? (
               <div className="flex flex-col items-center gap-2 p-6 text-center">
                 <div className="w-full max-w-[120px] h-1 bg-gray-700 rounded-full overflow-hidden">
-                  <div className="h-full bg-pink-600 rounded-full animate-[loading_1.5s_ease-in-out_infinite] w-1/2" />
+                  <div className="h-full bg-blue-500 rounded-full animate-[loading_1.5s_ease-in-out_infinite] w-1/2" />
                 </div>
                 <span className="text-xs text-gray-500 animate-pulse">Generating…</span>
               </div>
@@ -262,9 +262,9 @@ export const PanelCard: React.FC<PanelCardProps> = ({
               <div className="flex flex-col items-center justify-center h-full text-gray-600 p-8">
                 <button
                   onClick={() => onRetry(panel.id)}
-                  className="group flex flex-col items-center gap-2 hover:text-pink-400 transition-colors"
+                  className="group flex flex-col items-center gap-2 hover:text-blue-400 transition-colors"
                 >
-                  <div className="p-3 bg-gray-800 rounded-full border border-gray-700 group-hover:border-pink-600 group-hover:bg-pink-600/10 transition-all">
+                  <div className="p-3 bg-gray-800 rounded-full border border-gray-700 group-hover:border-blue-500 group-hover:bg-blue-500/10 transition-all">
                     <PlayIcon className="w-6 h-6" />
                   </div>
                   <span className="text-xs uppercase tracking-wider font-medium">Convert This Panel</span>

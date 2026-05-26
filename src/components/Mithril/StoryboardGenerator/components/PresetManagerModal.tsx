@@ -153,7 +153,7 @@ export default function PresetManagerModal({
                   key={preset.id}
                   className={`flex items-center gap-2 px-3 py-2 rounded-md cursor-pointer text-sm transition-colors ${
                     selectedId === preset.id
-                      ? "bg-[#DB2777]/10 text-[#DB2777] dark:bg-[#DB2777]/20"
+                      ? "bg-[#619CD1]/10 text-[#619CD1] dark:bg-[#619CD1]/20"
                       : "hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-700 dark:text-gray-300"
                   }`}
                   onClick={() => setSelectedId(preset.id)}
@@ -232,7 +232,7 @@ export default function PresetManagerModal({
             {/* Add new preset button */}
             <button
               onClick={handleAddNewPreset}
-              className="mt-3 flex items-center gap-2 px-3 py-2 text-sm text-[#DB2777] hover:bg-[#DB2777]/10 rounded-md transition-colors w-full"
+              className="mt-3 flex items-center gap-2 px-3 py-2 text-sm text-[#619CD1] hover:bg-[#619CD1]/10 rounded-md transition-colors w-full"
             >
               <Plus className="w-4 h-4" />
               {phrase(dictionary, "preset_add_new", language)}
@@ -255,7 +255,7 @@ export default function PresetManagerModal({
                   {!selectedPreset.isSystem && hasChanges && (
                     <button
                       onClick={handleSave}
-                      className="px-4 py-1.5 text-sm bg-[#DB2777] text-white rounded-md hover:bg-[#DB2777]/90 transition-colors"
+                      className="px-4 py-1.5 text-sm bg-[#619CD1] text-white rounded-md hover:bg-[#619CD1]/90 transition-colors"
                     >
                       {phrase(dictionary, "preset_save", language)}
                     </button>
@@ -275,7 +275,7 @@ export default function PresetManagerModal({
                       className={`w-full px-3 py-2 text-sm rounded-md border transition-colors ${
                         selectedPreset.isSystem
                           ? "bg-gray-50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-400 cursor-not-allowed"
-                          : "bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100 focus:ring-[#DB2777] focus:border-[#DB2777]"
+                          : "bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100 focus:ring-[#619CD1] focus:border-[#619CD1]"
                       } focus:outline-none`}
                     />
                   </div>

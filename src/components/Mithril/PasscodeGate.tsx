@@ -53,7 +53,7 @@ const PasscodeGate: React.FC<PasscodeGateProps> = ({ children }) => {
     if (isAuthenticated === null) {
         return (
             <div className="min-h-[60vh] flex items-center justify-center">
-                <div className="w-8 h-8 border-4 border-[#DB2777] border-t-transparent rounded-full animate-spin" />
+                <div className="w-8 h-8 border-4 border-[#619CD1] border-t-transparent rounded-full animate-spin" />
             </div>
         );
     }
@@ -64,8 +64,8 @@ const PasscodeGate: React.FC<PasscodeGateProps> = ({ children }) => {
             <div className="min-h-[60vh] flex items-center justify-center p-4">
                 <div className="w-full max-w-sm bg-white dark:bg-[#211F21] rounded-xl p-8 shadow-2xl">
                     <div className="text-center mb-6">
-                        <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-[#DB2777]/10 flex items-center justify-center">
-                            <Lock className="w-8 h-8 text-[#DB2777]" />
+                        <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-[#619CD1]/10 flex items-center justify-center">
+                            <Lock className="w-8 h-8 text-[#619CD1]" />
                         </div>
                         <h1 className="text-xl font-bold text-gray-900 dark:text-white">
                             {phrase(dictionary, "mithril_passcode_title", language)}
@@ -94,7 +94,7 @@ const PasscodeGate: React.FC<PasscodeGateProps> = ({ children }) => {
 
                         <Button
                             type="submit"
-                            className="w-full h-12 bg-[#DB2777] hover:bg-[#DB2777]/90 text-white font-medium"
+                            className="w-full h-12 bg-[#619CD1] hover:bg-[#619CD1]/90 text-white font-medium"
                         >
                             {phrase(dictionary, "mithril_passcode_unlock", language)}
                         </Button>

@@ -107,7 +107,7 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
           </p>
           <button
             onClick={() => { setRegistrationPending(false); setTab('login'); }}
-            className="w-full text-sm text-[#DB2777] hover:text-[#BE185D] transition-colors"
+            className="w-full text-sm text-[#619CD1] hover:text-[#4A84BA] transition-colors"
           >
             Back to Sign In
           </button>
@@ -120,8 +120,8 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
     <div className="min-h-[60vh] flex items-center justify-center p-4">
       <div className="w-full max-w-sm bg-white dark:bg-[#211F21] rounded-xl p-8 shadow-2xl">
         <div className="text-center mb-6">
-          <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-[#DB2777]/10 flex items-center justify-center">
-            <Lock className="w-8 h-8 text-[#DB2777]" />
+          <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-[#619CD1]/10 flex items-center justify-center">
+            <Lock className="w-8 h-8 text-[#619CD1]" />
           </div>
           <h1 className="text-xl font-bold text-gray-900 dark:text-white">Mithril</h1>
         </div>
@@ -133,7 +133,7 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
             onClick={() => handleTabChange('login')}
             className={`flex-1 py-2 text-sm font-medium transition-colors ${
               tab === 'login'
-                ? 'bg-[#DB2777] text-white'
+                ? 'bg-[#619CD1] text-white'
                 : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
             }`}
           >
@@ -144,7 +144,7 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
             onClick={() => handleTabChange('register')}
             className={`flex-1 py-2 text-sm font-medium transition-colors ${
               tab === 'register'
-                ? 'bg-[#DB2777] text-white'
+                ? 'bg-[#619CD1] text-white'
                 : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
             }`}
           >
@@ -191,7 +191,7 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
             <Button
               type="submit"
               disabled={isSubmitting}
-              className="w-full h-12 bg-[#DB2777] hover:bg-[#DB2777]/90 text-white font-medium disabled:opacity-50"
+              className="w-full h-12 bg-[#619CD1] hover:bg-[#619CD1]/90 text-white font-medium disabled:opacity-50"
             >
               {isSubmitting ? 'Signing in...' : 'Sign In'}
             </Button>
@@ -259,7 +259,7 @@ const MithrilLoginPage: React.FC<MithrilLoginPageProps> = ({ redirectTo = '/proj
             <Button
               type="submit"
               disabled={isSubmitting}
-              className="w-full h-12 bg-[#DB2777] hover:bg-[#DB2777]/90 text-white font-medium disabled:opacity-50"
+              className="w-full h-12 bg-[#619CD1] hover:bg-[#619CD1]/90 text-white font-medium disabled:opacity-50"
             >
               {isSubmitting ? 'Creating account...' : 'Create Account'}
             </Button>

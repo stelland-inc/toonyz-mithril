@@ -82,13 +82,13 @@ export default function DetectionPanel({
       {/* Character IDs */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-black text-[#DB2777] uppercase tracking-widest">
+          <span className="text-[10px] font-black text-[#619CD1] uppercase tracking-widest">
             Characters ({characters.length})
           </span>
           <button
             onClick={handleDetectCharacters}
             disabled={isAnalyzingCharacters || isAnalyzingObjects || characters.length === 0}
-            className="px-3 py-1.5 bg-[#DB2777] hover:bg-[#BE185D] disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center gap-1.5"
+            className="px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center gap-1.5"
           >
             {isAnalyzingCharacters ? (
               <>
@@ -121,8 +121,8 @@ export default function DetectionPanel({
                   key={d.id}
                   className={`flex items-center rounded overflow-hidden border transition-colors ${
                     isSelected
-                      ? "bg-pink-800/50 border-pink-500"
-                      : "bg-pink-900/30 border-pink-800/50"
+                      ? "bg-blue-700/50 border-blue-500"
+                      : "bg-blue-900/30 border-blue-700/50"
                   }`}
                 >
                   <button
@@ -131,7 +131,7 @@ export default function DetectionPanel({
                     title={isSelected ? "Deselect" : "Select for detection"}
                   >
                     <span className={`w-3 h-3 rounded-sm border flex items-center justify-center transition-colors ${
-                      isSelected ? "bg-pink-500 border-pink-400" : "border-pink-600 bg-transparent"
+                      isSelected ? "bg-blue-500 border-blue-400" : "border-blue-500 bg-transparent"
                     }`}>
                       {isSelected && (
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-2.5 h-2.5 text-white">
@@ -142,15 +142,15 @@ export default function DetectionPanel({
                   </button>
                   <button
                     onClick={() => onToggleCategory(d.id)}
-                    className="text-[10px] text-pink-300 font-mono italic px-1.5 py-0.5 hover:bg-pink-800/50 transition-colors"
+                    className="text-[10px] text-blue-300 font-mono italic px-1.5 py-0.5 hover:bg-blue-700/50 transition-colors"
                     title={`Appears in ${d.occurrences} clip(s). Click to move to Objects.`}
                   >
                     {d.id}
-                    <span className="ml-1 text-[8px] text-pink-500">({d.occurrences})</span>
+                    <span className="ml-1 text-[8px] text-blue-500">({d.occurrences})</span>
                   </button>
                   <button
                     onClick={() => handleRemove(d.id)}
-                    className="px-1 border-l border-pink-800/50 hover:bg-red-900/50 text-pink-500 text-[10px] font-black transition-colors"
+                    className="px-1 border-l border-blue-700/50 hover:bg-red-900/50 text-blue-500 text-[10px] font-black transition-colors"
                     title="Remove from detection"
                   >
                     &times;
@@ -259,7 +259,7 @@ export default function DetectionPanel({
           onClick={() => setNewIdCategory((c) => (c === "character" ? "object" : "character"))}
           className={`px-2 py-1 rounded text-[10px] font-bold border transition-colors ${
             newIdCategory === "character"
-              ? "bg-pink-900/40 border-pink-700 text-pink-300"
+              ? "bg-blue-900/40 border-blue-600 text-blue-300"
               : "bg-teal-900/40 border-teal-700 text-teal-300"
           }`}
           title="Toggle category"

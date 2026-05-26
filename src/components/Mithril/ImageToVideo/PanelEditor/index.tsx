@@ -358,7 +358,7 @@ export default function PanelEditor() {
             <div className="sticky bottom-2 flex justify-end">
               <button
                 onClick={() => workspaceRef.current?.scrollIntoView({ behavior: 'smooth' })}
-                className="flex items-center gap-1.5 bg-[#DB2777] hover:bg-[#BE185D] text-white text-sm font-medium px-4 py-2.5 rounded-full shadow-lg transition-colors"
+                className="flex items-center gap-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-sm font-medium px-4 py-2.5 rounded-full shadow-lg transition-colors"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 11l7-7 7 7M5 19l7-7 7 7" />

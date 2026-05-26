@@ -113,7 +113,7 @@ export const ControlBar: React.FC<ControlBarProps> = ({
                   disabled={isProcessing}
                   className={`px-2 py-1.5 md:px-3 rounded-md text-xs md:text-sm font-medium transition-all whitespace-nowrap ${
                     config.targetAspectRatio === ratio
-                      ? 'bg-pink-600 text-white shadow-sm'
+                      ? 'bg-blue-500 text-white shadow-sm'
                       : 'text-gray-400 hover:text-white hover:bg-gray-700'
                   } ${isProcessing ? 'opacity-50 cursor-not-allowed' : ''}`}
                 >
@@ -128,7 +128,7 @@ export const ControlBar: React.FC<ControlBarProps> = ({
             {successCount > 0 && !isProcessing && (
               <button
                 onClick={onDownloadAll}
-                className="flex-1 md:flex-none justify-center flex items-center gap-2 px-4 py-2.5 rounded-full font-bold text-sm transition-all shadow-lg bg-gray-800 hover:bg-gray-700 text-pink-400 border border-pink-500/30"
+                className="flex-1 md:flex-none justify-center flex items-center gap-2 px-4 py-2.5 rounded-full font-bold text-sm transition-all shadow-lg bg-gray-800 hover:bg-gray-700 text-blue-400 border border-blue-500/30"
               >
                 <ArchiveBoxIcon className="w-4 h-4" />
                 ZIP
@@ -150,7 +150,7 @@ export const ControlBar: React.FC<ControlBarProps> = ({
                 className={`flex-1 md:flex-none justify-center flex items-center gap-2 px-6 py-2.5 rounded-full font-bold text-sm transition-all shadow-lg ${
                   panelCount === 0
                     ? 'bg-gray-800 text-gray-500 cursor-not-allowed border border-gray-700'
-                    : 'bg-[#DB2777] hover:bg-[#BE185D] text-white shadow-pink-600/25 active:scale-95'
+                    : 'bg-[#619CD1] hover:bg-[#4A84BA] text-white shadow-blue-600/25 active:scale-95'
                 }`}
               >
                 <SparklesIcon className="w-4 h-4" />

@@ -97,7 +97,7 @@ export default function MithrilHeader() {
                 title={phrase(dictionary, "sidebar_projects", language) || "Projects"}
                 className={`p-2 rounded-md transition-colors ${
                   pathname === '/projects' || pathname === '/'
-                    ? "text-[#DB2777]"
+                    ? "text-[#619CD1]"
                     : "text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
                 }`}
               >
@@ -151,7 +151,7 @@ export default function MithrilHeader() {
               title={phrase(dictionary, "sidebar_admin", language) || "Admin"}
               className={`p-2 rounded-md transition-colors ${
                 pathname.startsWith('/mithril/admin')
-                  ? "text-[#DB2777]"
+                  ? "text-[#619CD1]"
                   : "text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
               }`}
             >

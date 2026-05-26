@@ -144,7 +144,7 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({
           </h2>
           <div className="flex flex-col items-end gap-1">
             <div className="flex items-center gap-2">
-              <label className="cursor-pointer text-xs bg-pink-600 hover:bg-pink-500 text-white px-3 py-1.5 rounded-lg transition-colors">
+              <label className="cursor-pointer text-xs bg-blue-500 hover:bg-blue-500 text-white px-3 py-1.5 rounded-lg transition-colors">
                 + Add Images
                 <input type="file" multiple accept="image/*" className="hidden" onChange={handleImageInput} />
               </label>
@@ -161,7 +161,7 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({
               onDrop={handleImageDrop}
               className={`flex-1 flex flex-col items-center justify-center p-8 border-2 border-dashed m-4 rounded-xl transition-all ${
                 isDraggingImages
-                  ? 'border-pink-600 bg-pink-600/10'
+                  ? 'border-blue-500 bg-blue-500/10'
                   : 'border-gray-700 text-gray-500'
               }`}
             >
@@ -206,7 +206,7 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({
               onDragOver={(e) => { e.preventDefault(); setIsDraggingImages(true); }}
               onDragLeave={() => setIsDraggingImages(false)}
               onDrop={handleImageDrop}
-              className="absolute inset-0 z-10 bg-pink-950/80 backdrop-blur-sm flex items-center justify-center border-4 border-pink-600 rounded-xl m-1"
+              className="absolute inset-0 z-10 bg-blue-950/80 backdrop-blur-sm flex items-center justify-center border-4 border-blue-500 rounded-xl m-1"
             >
               <p className="text-white font-bold text-xl">Drop to Add More Files</p>
             </div>
@@ -225,7 +225,7 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({
           onDragLeave={() => setIsDraggingCsv(false)}
           onDrop={(e) => { e.preventDefault(); setIsDraggingCsv(false); if (e.dataTransfer.files?.[0]) processCSV(e.dataTransfer.files[0]); }}
           className={`flex-1 flex flex-col items-center justify-center p-6 m-4 border-2 border-dashed rounded-xl transition-all relative ${
-            isDraggingCsv ? 'border-pink-500 bg-pink-500/10' : 'border-gray-600 bg-gray-900/30'
+            isDraggingCsv ? 'border-blue-500 bg-blue-500/10' : 'border-gray-600 bg-gray-900/30'
           }`}
         >
           {csvHeaders.length > 0 ? (
@@ -267,7 +267,7 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({
               </div>
               <button
                 onClick={handleApplyCSV}
-                className="mt-2 bg-pink-600 hover:bg-pink-500 text-white py-2 rounded-lg font-medium transition-colors"
+                className="mt-2 bg-blue-500 hover:bg-blue-500 text-white py-2 rounded-lg font-medium transition-colors"
               >
                 Apply Prompts
               </button>

@@ -200,7 +200,7 @@ export default function DirectionAnalysis() {
 
       <div className="flex flex-wrap items-center gap-3">
         <button
-          className="inline-flex items-center gap-2 rounded-md bg-[#DB2777] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#BE185D] disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-md bg-[#619CD1] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#4A84BA] disabled:cursor-not-allowed disabled:opacity-50"
           onClick={handleGenerate}
           disabled={isGenerating || storyboardGenerator.scenes.length === 0}
         >
@@ -235,13 +235,13 @@ export default function DirectionAnalysis() {
 
       {isGenerating && progress && (
         <div className="flex items-center gap-3 text-sm">
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#DB2777]" />
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#619CD1]" />
           <span className="text-gray-700 dark:text-gray-300">
             Analyzing clips... {progress.completed}/{progress.total}
           </span>
           <div className="h-2 w-full max-w-xs overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800">
             <div
-              className="h-full bg-[#DB2777] transition-all"
+              className="h-full bg-[#619CD1] transition-all"
               style={{ width: `${Math.min(100, (progress.completed / Math.max(1, progress.total)) * 100)}%` }}
             />
           </div>
