@@ -96,6 +96,8 @@ import type { UploadType, StoryAdaptationDocument } from "./services/firestore/t
 import { deleteAllBackgroundImages, uploadDataset } from "./services/s3";
 import { buildD1, buildD2 } from "./services/datasets/transform";
 import type { PendingDataset } from "./services/datasets/types";
+import { evaluateD1Semantics } from "./services/datasets/evaluate";
+import { repairD1 } from "./services/datasets/repair";
 
 const TOTAL_STAGES = 8;
 
@@ -1574,9 +1576,30 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
                     adaptedScenes,
                   },
                 );
-                const d2 = buildD2(d1);
+                let finalD1 = d1;
+                try {
+                  const evaluation = await evaluateD1Semantics(d1, sourceText, adaptedScenes);
+                  finalD1 = { ...d1, evaluation };
+
+                  const hasRepairableCharacters = evaluation.perCharacter.some(
+                    c => c.wantScore < 2 || c.needScore < 2
+                  );
+                  if (!evaluation.passed && hasRepairableCharacters) {
+                    const repairedD1 = await repairD1(finalD1, evaluation, sourceText, adaptedScenes);
+                    const repairedFields = repairedD1.evaluation?.repairedFields ?? [];
+                    const reEvaluation = await evaluateD1Semantics(repairedD1, sourceText, adaptedScenes);
+                    finalD1 = { ...repairedD1, evaluation: { ...reEvaluation, repairedFields } };
+                  }
+
+                  if (!finalD1.evaluation?.passed) {
+                    finalD1 = { ...finalD1, review_status: "needs_review" };
+                  }
+                } catch (evalErr) {
+                  console.error("[MithrilContext:Dataset] Evaluation/repair failed, using raw D1:", evalErr);
+                }
+                const d2 = buildD2(finalD1);
                 setPendingDatasets(prev => sortPendingDatasets([
-                  { d1, d2, partIndex: partIdx },
+                  { d1: finalD1, d2, partIndex: partIdx },
                   ...prev.filter(dataset => dataset.partIndex !== partIdx),
                 ]));
               } catch (datasetErr) {

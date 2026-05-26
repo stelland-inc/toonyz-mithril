@@ -41,12 +41,16 @@ class Settings(BaseSettings):
     wavespeed_api_key: str = ""  # WaveSpeed API key (GPT-Image-2-Edit)
     ark_api_key: str = ""        # ByteDance Ark API key (Seedance video generation)
 
+    # Chroma vector DB
+    chroma_persist_path: str = "./chroma_data"
     # Vertex AI (video inpainting)
     vertex_ai_project_id: str = ""
     vertex_ai_location: str = "us-central1"
     gcs_input_bucket: str = ""   # For video + mask uploads
     gcs_output_bucket: str = ""  # For Vertex AI output
     vertex_service_account_json: str = ""  # JSON string (service account credentials)
+    # Chroma vector DB
+    chroma_persist_path: str = "./chroma_data"
 
     # Application
     debug: bool = False

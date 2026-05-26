@@ -15,8 +15,24 @@ export interface D1AdaptationEntry {
   output_cuts: string[];
 }
 
+export interface CharacterEvaluation {
+  name: string;
+  wantScore: 1 | 2 | 3;
+  needScore: 1 | 2 | 3;
+  issues: string[];
+}
+
+export interface EvaluationReport {
+  overallScore: number;
+  perCharacter: CharacterEvaluation[];
+  consistencyIssues: string[];
+  repairedFields: string[];
+  passed: boolean;
+}
+
 export interface D1Character {
   name: string;
+  description?: string;
   want: string;
   need: string;
   speech: string;
@@ -41,12 +57,13 @@ export interface D1Shot {
 
 export interface D1Record {
   dataset_id: string;
-  review_status: "pending";
+  review_status: "pending" | "needs_review";
   meta: D1Meta;
   adaptation_log: D1AdaptationEntry[];
   characters: D1Character[];
   shots: D1Shot[];
   qa: { score: number; fails: string[] };
+  evaluation?: EvaluationReport;
 }
 
 export interface D2Rule {

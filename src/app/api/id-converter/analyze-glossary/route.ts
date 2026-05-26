@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
+import { callGeminiText, isRetryableGeminiError } from '@/lib/ai/gemini';
 
 interface AnalyzeGlossaryRequest {
   text?: string;
@@ -29,48 +30,10 @@ interface AnalysisResponse {
 
 const MODEL_NAME = 'gemini-2.5-flash';
 
-async function generateContentWithRetry(
-  ai: GoogleGenAI,
-  params: Parameters<GoogleGenAI["models"]["generateContent"]>[0],
-  maxRetries = 3,
-  initialDelay = 2000
-): Promise<Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>>> {
-  let lastError: unknown;
-  let delay = initialDelay;
-
-  for (let i = 0; i < maxRetries; i++) {
-    try {
-      return await ai.models.generateContent(params);
-    } catch (error: unknown) {
-      lastError = error;
-      const errorMessage = String(error);
-      if (
-        errorMessage.includes("503") ||
-        errorMessage.includes("overloaded") ||
-        errorMessage.includes("UNAVAILABLE")
-      ) {
-        if (i < maxRetries - 1) {
-          console.warn(
-            `Attempt ${i + 1} failed due to model overload. Retrying in ${delay}ms...`
-          );
-          await new Promise((resolve) => setTimeout(resolve, delay));
-          delay *= 2;
-        }
-      } else {
-        throw error;
-      }
-    }
-  }
-  console.error("All retry attempts failed.");
-  throw lastError;
-}
-
 async function analyzeGlossary(
   input: { fileUri?: string; text?: string },
   apiKey: string
 ): Promise<Entity[]> {
-  const ai = new GoogleGenAI({ apiKey });
-
   const systemInstruction = `
 You are a professional storyboard script analyzer for Webnovels.
 Read the provided webnovel text/file.
@@ -185,47 +148,51 @@ Return a JSON object containing a list of entities.
     throw new Error("No input provided for analysis");
   }
 
-  const response = await generateContentWithRetry(ai, {
-    model: MODEL_NAME,
-    contents: [{ role: 'user', parts }],
-    config: {
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          entities: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                name: { type: Type.STRING },
-                type: { type: Type.STRING, enum: ['CHARACTER', 'ITEM', 'LOCATION'] },
-                role: { type: Type.STRING, enum: ['main', 'supporting', 'extra'] },
-                variants: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      id: { type: Type.STRING, description: "Capitalized Unique ID like ELISA_PRESENT" },
-                      description: { type: Type.STRING, description: "Description in Korean" },
-                      tags: { type: Type.ARRAY, items: { type: Type.STRING } },
-                      ageCategory: {
-                        type: Type.STRING,
-                        enum: ['young_child', 'pre_teen', 'teenager', 'young_adult', 'middle_aged', 'elderly'],
-                        description: "Life stage of the character at this variant. Omit for ITEM/LOCATION."
-                      }
+  const response = await callGeminiText({
+    apiKey,
+    params: {
+      model: MODEL_NAME,
+      contents: [{ role: 'user', parts }],
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            entities: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  name: { type: Type.STRING },
+                  type: { type: Type.STRING, enum: ['CHARACTER', 'ITEM', 'LOCATION'] },
+                  role: { type: Type.STRING, enum: ['main', 'supporting', 'extra'] },
+                  variants: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        id: { type: Type.STRING, description: "Capitalized Unique ID like ELISA_PRESENT" },
+                        description: { type: Type.STRING, description: "Description in Korean" },
+                        tags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                        ageCategory: {
+                          type: Type.STRING,
+                          enum: ['young_child', 'pre_teen', 'teenager', 'young_adult', 'middle_aged', 'elderly'],
+                          description: "Life stage of the character at this variant. Omit for ITEM/LOCATION.",
+                        },
+                      },
+                      required: ['id', 'description'],
                     },
-                    required: ['id', 'description']
-                  }
-                }
+                  },
+                },
+                required: ['name', 'type', 'role', 'variants'],
               },
-              required: ['name', 'type', 'role', 'variants']
-            }
-          }
+            },
+          },
+          required: ['entities'],
         },
-        required: ['entities']
-      }
-    }
+      },
+    },
+    meta: { stage: 'id-converter-analyze-glossary', routeKind: 'direct' },
   });
 
   const responseText = response.text?.trim();
@@ -273,12 +240,7 @@ export async function POST(request: NextRequest) {
   } catch (error: unknown) {
     console.error("Error in analyze-glossary API:", error);
 
-    const errorMessage = String(error);
-    if (
-      errorMessage.includes("503") ||
-      errorMessage.includes("overloaded") ||
-      errorMessage.includes("UNAVAILABLE")
-    ) {
+    if (isRetryableGeminiError(error)) {
       return NextResponse.json(
         { error: "The AI model is currently overloaded. Please try again later." },
         { status: 503 }
