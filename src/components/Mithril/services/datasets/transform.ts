@@ -209,6 +209,28 @@ function deriveEmotion(genre: string): string {
   return "neutral";
 }
 
+const CLIP_EMOTION_SIGNALS: Array<{ keywords: string[]; value: string }> = [
+  { keywords: ["cry", "tears", "sob", "weep", "grief", "mourn", "울", "눈물", "슬픔", "비탄", "흐느"], value: "sorrow" },
+  { keywords: ["scream", "terrified", "horror", "afraid", "dread", "shiver", "공포", "두려", "무서", "겁", "떨"], value: "fear" },
+  { keywords: ["laugh", "smile", "joke", "funny", "playful", "웃", "유머", "재미", "장난"], value: "joy" },
+  { keywords: ["angry", "rage", "furious", "wrath", "shout", "glare", "분노", "화가", "격노", "노려", "소리쳤"], value: "anger" },
+  { keywords: ["love", "kiss", "embrace", "tender", "longing", "사랑", "키스", "포옹", "그리움", "설렘"], value: "love" },
+  { keywords: ["surprised", "shocked", "startled", "gasp", "sudden", "놀라", "충격", "갑자기", "경악"], value: "surprise" },
+  { keywords: ["tense", "nervous", "anxious", "suspense", "hesitate", "긴장", "불안", "조마조마", "망설"], value: "tension" },
+  { keywords: ["fight", "battle", "clash", "combat", "charge", "전투", "싸움", "격돌", "돌격", "충돌"], value: "excitement" },
+  { keywords: ["hope", "dream", "wish", "believe", "determined", "희망", "꿈", "소원", "믿음", "다짐"], value: "hope" },
+  { keywords: ["despair", "hopeless", "give up", "abandon", "collapse", "절망", "포기", "쓰러", "무너"], value: "despair" },
+];
+
+function deriveClipEmotion(story: string, dialogue: string, narration: string, genreEmotion: string): string {
+  const text = normalizeSearchText(`${story} ${dialogue} ${narration}`);
+  if (!text) return genreEmotion;
+  const match = CLIP_EMOTION_SIGNALS.find(({ keywords }) =>
+    keywords.some(keyword => text.includes(normalizeSearchText(keyword)))
+  );
+  return match?.value ?? genreEmotion;
+}
+
 function qaCheck(shots: D1Shot[]): { score: number; fails: string[] } {
   const fails: string[] = [];
   if (shots.length === 0) fails.push("no_shots");
@@ -250,7 +272,12 @@ export function buildD1(
         angle: cutId ? parseAngle(cutId) : "standard",
         movement: videoPrompt.toLowerCase().includes("tracking") ? "tracking" : "static",
         key_pose: normalizeString(clip.story),
-        emotion: "",
+        emotion: deriveClipEmotion(
+          normalizeString(clip.story),
+          normalizeString(clip.dialogue),
+          normalizeString((clip as { narration?: unknown }).narration),
+          deriveEmotion(result.genre ?? ""),
+        ),
         color_hex: "",
         technique: [],
         dialogue: normalizeString(clip.dialogue),
