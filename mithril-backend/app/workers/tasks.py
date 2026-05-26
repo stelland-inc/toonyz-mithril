@@ -1068,9 +1068,54 @@ async def retry_failed_storyboard_editor_job(
 
 
 # ============================================================================
+# Video Inpaint Tasks
+
+@broker.task
+async def process_video_inpaint_job(job_id: str) -> dict:
+    """
+    Video inpainting (object insertion) task using Vertex AI Veo 2.
+
+    Pipeline:
+    1. PENDING → SUBMITTED: Submit to Vertex AI predictLongRunning
+    2. SUBMITTED → POLLING: Poll fetchPredictOperation for completion
+    3. POLLING → UPLOADING: Download output video from GCS
+    4. UPLOADING → COMPLETED: Upload to S3, update Firestore
+
+    Args:
+        job_id: The job ID in Firestore job_queue collection
+
+    Returns:
+        dict with status and result information
+    """
+    from app.workers.handlers.video_inpaint_generation import process_video_inpaint_generation
+
+    worker_id = get_worker_id()
+    logger.info(f"[{worker_id}] Processing video inpaint job: {job_id}")
+
+    try:
+        result = await process_video_inpaint_generation(job_id, worker_id)
+        logger.info(f"[{worker_id}] Video inpaint job {job_id} finished: {result.get('status')}")
+        return result
+
+    except Exception as e:
+        logger.exception(f"[{worker_id}] Unhandled error in video inpaint job {job_id}")
+
+@broker.task
+async def retry_failed_video_inpaint_job(
+    job_id: str,
+    delay_seconds: float = 0,
+) -> dict:
+    """Retry a failed video inpaint job after a delay."""
+    import asyncio
+
+    if delay_seconds > 0:
+        logger.info(f"Waiting {delay_seconds}s before retrying video inpaint job {job_id}")
+        await asyncio.sleep(delay_seconds)
+
+    return await process_video_inpaint_job(job_id)
+
 # Story Adaptation Tasks
 # ============================================================================
-
 
 @broker.task
 async def process_story_adaptation_job(job_id: str, api_key: str | None = None) -> dict:
@@ -1086,7 +1131,6 @@ async def process_story_adaptation_job(job_id: str, api_key: str | None = None) 
     except Exception as e:
         logger.exception(f"[STORY-ADAPTATION-TASK] Job {job_id} failed with exception: {e}")
         return {"job_id": job_id, "status": "error", "error": str(e)}
-
 
 @broker.task
 async def retry_failed_story_adaptation_job(

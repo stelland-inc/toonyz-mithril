@@ -43,6 +43,12 @@ class Settings(BaseSettings):
 
     # Chroma vector DB
     chroma_persist_path: str = "./chroma_data"
+    # Vertex AI (video inpainting)
+    vertex_ai_project_id: str = ""
+    vertex_ai_location: str = "us-central1"
+    gcs_input_bucket: str = ""   # For video + mask uploads
+    gcs_output_bucket: str = ""  # For Vertex AI output
+    vertex_service_account_json: str = ""  # JSON string (service account credentials)
 
     # Application
     debug: bool = False
