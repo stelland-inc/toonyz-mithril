@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, isRetryableGeminiError } from '@/lib/ai/gemini';
+import { validateStorySplitterOutput } from '@/lib/ai/validators/storySplitter';
+import { AIOutputError } from '@/lib/ai/errors';
 
 interface StorySpitterRequest {
   text: string;
@@ -147,6 +149,9 @@ ${maxChars.toLocaleString()}자를 초과하거나 ${minChars.toLocaleString()}�
       );
     }
 
+    // Validate the raw AI JSON shape immediately, before any transformation.
+    validateStorySplitterOutput(result);
+
     const cliffhangerSentences = result.cliffhangerSentences;
     const partAnalysis = result.partAnalysis;
 
@@ -207,6 +212,11 @@ ${maxChars.toLocaleString()}자를 초과하거나 ${minChars.toLocaleString()}�
   } catch (error: unknown) {
     console.error("Error calling Gemini API:", error);
 
+    // Re-throw validation errors so the route can return 422
+    if (error instanceof AIOutputError) {
+      throw error;
+    }
+
     if (isRetryableGeminiError(error)) {
       throw new Error(
         "The AI model is currently overloaded. All retries have failed. Please try again in a few moments."
@@ -248,6 +258,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ parts });
   } catch (error: unknown) {
     console.error("Error in story-splitter API:", error);
+
+    if (error instanceof AIOutputError) {
+      console.error('[split_story] validation failed:', error.rawOutput);
+      return NextResponse.json(
+        { error: 'validation_error', stage: error.stage, reason: error.reason, fieldErrors: error.fieldErrors },
+        { status: 422 }
+      );
+    }
 
     if (isRetryableGeminiError(error)) {
       return NextResponse.json(
