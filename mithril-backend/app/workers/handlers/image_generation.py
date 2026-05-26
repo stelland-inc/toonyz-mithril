@@ -79,6 +79,8 @@ async def process_image_generation(
     logger.info(f"[IMAGE-GEN] Prompt:\n{job.prompt}")
     logger.info(f"[IMAGE-GEN] Reference URLs: {len(job.reference_urls or [])} images")
     logger.info(f"[IMAGE-GEN] Aspect ratio: {job.aspect_ratio}")
+    if job.correlation_id:
+        logger.info(f"[IMAGE-GEN] correlation_id={job.correlation_id} job_id={job_id} project_id={job.project_id}")
 
     # Initialize state machine
     state_machine = JobStateMachine(job_id, job.status)

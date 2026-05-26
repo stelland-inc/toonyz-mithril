@@ -77,6 +77,9 @@ async def process_video_generation(
         logger.error(f"Job {job_id} not found")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    if job.correlation_id:
+        logger.info(f"[VIDEO-GEN] correlation_id={job.correlation_id} job_id={job_id} project_id={job.project_id}")
+
     # Initialize state machine
     state_machine = JobStateMachine(job_id, job.status)
 

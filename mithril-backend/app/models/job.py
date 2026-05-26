@@ -94,6 +94,7 @@ class JobSubmitRequest(BaseModel):
     duration: int = Field(ge=4, le=240)
     aspect_ratio: Literal["16:9", "9:16"]
     api_key: str | None = None  # Custom API key (optional)
+    correlation_id: str | None = None  # End-to-end correlation ID for tracing
 
 
 class JobSubmitResponse(BaseModel):
@@ -296,6 +297,7 @@ class JobDocument(BaseModel):
     user_id: str
     batch_id: str | None = None
     worker_id: str | None = None
+    correlation_id: str | None = None  # End-to-end correlation ID for tracing
 
 
 class BatchSubmitRequest(BaseModel):
@@ -333,6 +335,7 @@ class ImageJobSubmitRequest(BaseModel):
     reference_urls: list[str] = []  # Pre-uploaded S3 URLs for reference images
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     api_key: str | None = None  # Custom API key (optional)
+    correlation_id: str | None = None  # End-to-end correlation ID for tracing
 
 
 class ImageJobStatusResponse(BaseModel):
@@ -881,6 +884,7 @@ class StoryboardJobSubmitRequest(BaseModel):
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
     # API key
     api_key: str | None = None
+    correlation_id: str | None = None  # End-to-end correlation ID for tracing
 
 
 class StoryboardClip(BaseModel):

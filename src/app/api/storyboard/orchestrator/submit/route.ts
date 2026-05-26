@@ -47,6 +47,8 @@ interface StoryboardSubmitRequest {
   adaptedScenes?: AdaptedScene[];
   // Background registry from previous part for cross-part continuity
   prevPartContext?: Record<string, unknown> | null;
+  // Correlation ID for end-to-end tracing (optional)
+  correlationId?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -83,6 +85,7 @@ export async function POST(request: NextRequest) {
 
     // const endpoint = `${ORCHESTRATOR_URL}/api/v1/storyboard-jobs/submit-reference`;
     const endpoint = `${ORCHESTRATOR_URL}/api/v1/storyboard-jobs/submit`;
+    const correlationId = body.correlationId ?? "";
     const payload = {
       project_id: body.projectId,
       source_text: body.sourceText,
@@ -112,8 +115,20 @@ export async function POST(request: NextRequest) {
       detected_locations: body.detectedLocations ?? null,
       adapted_scenes: body.adaptedScenes ?? null,
       prev_part_context: body.prevPartContext ?? null,
+      // Correlation ID forwarded for end-to-end tracing
+      correlation_id: correlationId,
     };
 
+    if (process.env.NODE_ENV === 'development') {
+      console.log(JSON.stringify({
+        type: 'proxy_submission',
+        route: 'storyboard/orchestrator/submit',
+        correlationId,
+        projectId: body.projectId,
+      }));
+    }
+
+    // Backend contract: mithril-backend preserves X-Correlation-ID in worker logs and job metadata
 
     const response = await fetch(endpoint, {
       method: "POST",
@@ -122,6 +137,7 @@ export async function POST(request: NextRequest) {
         "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
         "X-User-Id": session.userId,
         "X-User-Email": session.email || "",
+        "X-Correlation-ID": correlationId,
       },
       body: JSON.stringify(payload),
     });

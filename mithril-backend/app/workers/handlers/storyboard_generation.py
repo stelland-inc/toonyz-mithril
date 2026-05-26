@@ -653,6 +653,8 @@ async def process_storyboard(
     logger.info(f"[STORYBOARD] Job {job_id} loaded: project={job.project_id}, status={job.status}")
     logger.info(f"[STORYBOARD] Text length: {len(job.source_text or '')} chars")
     logger.info(f"[STORYBOARD] Clip count: {job.clip_count}, Target time: {job.target_time}")
+    if job.correlation_id:
+        logger.info(f"[STORYBOARD] correlation_id={job.correlation_id} job_id={job_id} project_id={job.project_id}")
 
     # Initialize state machine
     state_machine = JobStateMachine(job_id, job.status)

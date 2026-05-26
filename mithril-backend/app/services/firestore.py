@@ -151,6 +151,7 @@ class JobQueueService:
             updated_at=now,
             user_id=user_id,
             batch_id=batch_id,
+            correlation_id=request.correlation_id,
         )
 
         # Store in Firestore
@@ -200,6 +201,7 @@ class JobQueueService:
             frame_id=request.frame_id,
             frame_label=request.frame_label,
             max_retries=2,  # Fewer retries for images
+            correlation_id=request.correlation_id,
         )
 
         # Store in Firestore
@@ -859,6 +861,7 @@ class JobQueueService:
             adapted_scenes=request.adapted_scenes,
             prev_part_context=request.prev_part_context,
             max_retries=3,
+            correlation_id=request.correlation_id,
         )
 
         # Store in Firestore

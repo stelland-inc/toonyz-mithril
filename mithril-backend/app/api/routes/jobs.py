@@ -4,7 +4,7 @@ import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Header, HTTPException, Query, Request, status
 
 from app.api.deps import AuthenticatedUser
 from app.models.job import (
@@ -29,6 +29,7 @@ router = APIRouter(prefix="/jobs", tags=["jobs"])
 async def submit_job(
     request: JobSubmitRequest,
     user: AuthenticatedUser,
+    x_correlation_id: str | None = Header(default=None),
 ) -> JobSubmitResponse:
     """
     Submit a single video generation job.
@@ -36,12 +37,16 @@ async def submit_job(
     The job will be queued for processing by background workers.
     Use the returned job_id to check status.
     """
+    # Use header as fallback if correlation_id was not in the request body
+    if not request.correlation_id and x_correlation_id:
+        request.correlation_id = x_correlation_id
+
     job_queue_service = get_job_queue_service()
 
     # Create job in Firestore
     job = await job_queue_service.create_job(request, user.uid)
 
-    logger.info(f"Job {job.id} submitted by user {user.uid} (custom_key: {bool(request.api_key)})")
+    logger.info(f"Job {job.id} submitted by user {user.uid} (custom_key: {bool(request.api_key)}, correlation_id: {request.correlation_id})")
 
     # Queue for processing (pass API key through task queue, not stored in DB)
     await process_video_job.kiq(job.id, request.api_key)
