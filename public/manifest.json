@@ -1,22 +1,22 @@
 {
-    "name": "Toonyz",
+    "name": "Mithril Animation Studio",
     "theme_color": "#000000",
     "background_color": "#000000",
-    "short_name": "Toonyz",
-    "id": "toonyz_app",
-    "description": "Toonyz is the Global Story Platform where you can read the world's best novels and webtoons in any language you want.",
+    "short_name": "Mithril",
+    "id": "mithril_app",
+    "description": "Mithril an internal workflow that converts original source into structured short animation drafts.",
     "icons": [{
-            "url": "/icons/128.png",
+            "url": "/icons/128x128.png",
             "sizes": "128x128",
             "type": "image/png"
         },
         {
-            "url": "/icons/512.png",
+            "url": "/icons/512x512.png",
             "sizes": "512x512",
             "type": "image/png"
         }
     ],
-    "start_url": "https://toonyz.com",
+    "start_url": "https://stella-mithril.vercel.app",
     "display": "standalone",
     "orientation": "portrait"
 }
