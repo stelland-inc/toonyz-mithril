@@ -741,11 +741,11 @@ export default function IdConverter() {
       {/* Upload Section - Always visible */}
       <div>
         <h2 className="text-2xl font-bold text-center mb-4">
-          {phrase(dictionary, "id_converter_title", language) || "Webnovel ID Converter"}
+          {phrase(dictionary, "id_converter_title", language) || "ID Converter"}
         </h2>
         <p className="text-gray-500 dark:text-gray-400 text-center mb-6">
           {phrase(dictionary, "id_converter_subtitle", language) ||
-            "Convert webnovels to storyboard scripts with character IDs"}
+            "Convert original source to storyboard scripts with character IDs"}
         </p>
 
         <div className="space-y-6">

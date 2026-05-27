@@ -17,7 +17,7 @@ interface RootLayoutProps {
 export const metadata: Metadata = {
     title: '미스릴 Mithril',
     description: ' Story IP → Short-form Animation',
-    icons: { icon: '/Mithril_square.png' },
+    icons: { icon: '/favicon.png' },
     manifest: '/manifest.json',
     openGraph: {
         type: 'website',
