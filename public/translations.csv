@@ -773,8 +773,8 @@ nano_toast_saved_desc,결과가 성공적으로 저장되었습니다!,,Result s
 nano_toast_save_failed,결과 저장에 실패했습니다.,,Failed to save result.
 mithril_stage1,스토리 선택기,,Story Selector
 mithril_stage_id_converter,ID 변환기,,ID Converter
-id_converter_title,웹소설 ID 변환기,,Webnovel ID Converter
-id_converter_subtitle,웹소설을 캐릭터 ID가 포함된 스토리보드 스크립트로 변환,,Convert webnovels to storyboard scripts with character IDs
+id_converter_title,웹소설 ID 변환기,,ID Converter
+id_converter_subtitle,웹소설을 캐릭터 ID가 포함된 스토리보드 스크립트로 변환,,Convert original source to storyboard scripts with character IDs
 mithril_stage2,스토리 분할기,,Story Splitter
 mithril_stage3,캐릭터 시트 생성기,,Character Sheet Generator
 mithril_stage_story_adaptation,스토리 각색,,Story Adaptation
