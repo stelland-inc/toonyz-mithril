@@ -1319,7 +1319,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           setStorySplitter(prev => ({
             ...prev,
             isLoading: false,
-            error: update.error || "Story splitting failed",
+            error: update.errorCode === 'validation_error'
+              ? `AI output validation failed (${update.validationStage ?? 'unknown stage'}): ${update.error ?? ''}`
+              : update.error ?? 'Story splitting failed',
           }));
         } else if (update.status === "generating") {
           // Job picked up by worker — clear the pending timeout
@@ -1620,7 +1622,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         setStoryboardGenerator(prev => ({
           ...prev,
           isGenerating: false,
-          error: update.error || "Storyboard generation failed",
+          error: update.errorCode === 'validation_error'
+            ? `AI output validation failed (${update.validationStage ?? 'unknown stage'}): ${update.error ?? ''}`
+            : update.error ?? 'Storyboard generation failed',
         }));
       } else if (update.status === "generating") {
         // Job is processing - only update if this is our tracked job

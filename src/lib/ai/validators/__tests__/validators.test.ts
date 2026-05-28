@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { validateStoryboardOutput } from '../storyboard';
 import { validateStorySplitterOutput } from '../storySplitter';
 import { validateImageOutput } from '../image';
+import { validateConvertChunkOutput, validateAnalyzeGlossaryOutput } from '../idConverter';
 import { AIOutputError } from '@/lib/ai/errors';
 
 // ---------------------------------------------------------------------------
@@ -212,6 +213,86 @@ describe('validateImageOutput', () => {
     } catch (e) {
       expect(e).toBeInstanceOf(AIOutputError);
       expect((e as AIOutputError).stage).toBe('image');
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// validateConvertChunkOutput
+// ---------------------------------------------------------------------------
+
+describe('validateConvertChunkOutput', () => {
+  it('passes for valid chunk', () => {
+    expect(() => validateConvertChunkOutput({ translatedText: 'hello' })).not.toThrow();
+  });
+
+  it('throws for empty string', () => {
+    expect(() => validateConvertChunkOutput({ translatedText: '' })).toThrow(AIOutputError);
+  });
+
+  it('throws for missing field', () => {
+    expect(() => validateConvertChunkOutput({})).toThrow(AIOutputError);
+  });
+
+  it('throws for null input', () => {
+    expect(() => validateConvertChunkOutput(null)).toThrow(AIOutputError);
+  });
+
+  it('sets the correct stage in the thrown error', () => {
+    try {
+      validateConvertChunkOutput({});
+    } catch (e) {
+      expect(e).toBeInstanceOf(AIOutputError);
+      expect((e as AIOutputError).stage).toBe('idConverter.convertChunk');
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// validateAnalyzeGlossaryOutput
+// ---------------------------------------------------------------------------
+
+describe('validateAnalyzeGlossaryOutput', () => {
+  it('passes for empty entities array', () => {
+    expect(() => validateAnalyzeGlossaryOutput({ entities: [] })).not.toThrow();
+  });
+
+  it('passes for valid entity with variants', () => {
+    const valid = {
+      entities: [
+        {
+          name: 'Hero',
+          type: 'CHARACTER',
+          role: 'main',
+          variants: [{ id: 'v1', description: 'Young hero', tags: [] }],
+        },
+      ],
+    };
+    expect(() => validateAnalyzeGlossaryOutput(valid)).not.toThrow();
+  });
+
+  it('throws for entity missing variants', () => {
+    expect(() =>
+      validateAnalyzeGlossaryOutput({
+        entities: [{ name: 'Hero', type: 'CHARACTER', role: 'main', variants: [] }],
+      })
+    ).toThrow(AIOutputError);
+  });
+
+  it('throws for null input', () => {
+    expect(() => validateAnalyzeGlossaryOutput(null)).toThrow(AIOutputError);
+  });
+
+  it('throws for missing entities field', () => {
+    expect(() => validateAnalyzeGlossaryOutput({})).toThrow(AIOutputError);
+  });
+
+  it('sets the correct stage in the thrown error', () => {
+    try {
+      validateAnalyzeGlossaryOutput({ entities: [{ name: 'Hero', type: 'CHARACTER', role: 'main', variants: [] }] });
+    } catch (e) {
+      expect(e).toBeInstanceOf(AIOutputError);
+      expect((e as AIOutputError).stage).toBe('idConverter.analyzeGlossary');
     }
   });
 });

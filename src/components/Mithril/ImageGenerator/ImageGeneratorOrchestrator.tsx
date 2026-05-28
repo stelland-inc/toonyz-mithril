@@ -420,9 +420,12 @@ const { language, dictionary } = useLanguage();
           activeJobsRef.current.delete(update.jobId);
           frameToJobMap.current.delete(update.frameId);
         } else if (update.status === "failed" && wasTracked && !shouldStopRef.current) {
+          const errorMessage = update.errorCode === 'validation_error'
+            ? `AI output validation failed (${update.validationStage ?? 'unknown stage'}): ${update.error ?? ''}`
+            : update.error ?? 'Image generation failed';
           toast({
             title: "Generation Failed",
-            description: update.error || "Image generation failed",
+            description: errorMessage,
             variant: "destructive",
           });
           activeJobsRef.current.delete(update.jobId);

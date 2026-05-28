@@ -208,7 +208,10 @@ export default function IdConverter() {
         // Reload with expectGlossary=true to retry until data is ready
         reloadData(0, true, true);
       } else if (update.status === "failed") {
-        setError(update.error || "Glossary analysis failed");
+        const errorMessage = update.errorCode === 'validation_error'
+          ? `AI output validation failed (${update.validationStage ?? 'unknown stage'}): ${update.error ?? ''}`
+          : update.error ?? 'Glossary analysis failed';
+        setError(errorMessage);
         setIsLoading(false);
         setLoadingStatus("");
         glossaryJobIdRef.current = null;

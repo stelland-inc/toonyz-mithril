@@ -167,7 +167,10 @@ export function ProcessingView({
     } else if (update.status === "failed") {
       setIsProcessing(false);
       setIsCancelling(false);
-      setJobError(update.error || "Batch processing failed");
+      const errorMessage = update.errorCode === 'validation_error'
+        ? `AI output validation failed (${update.validationStage ?? 'unknown stage'}): ${update.error ?? ''}`
+        : update.error ?? 'Batch processing failed';
+      setJobError(errorMessage);
     } else if (update.status === "cancelled") {
       setIsProcessing(false);
       setIsCancelling(false);

@@ -277,6 +277,7 @@ class JobDocument(BaseModel):
     error_code: str | None = None
     error_message: str | None = None
     error_retryable: bool | None = None
+    validation_stage: str | None = None
     retry_count: int = 0
     max_retries: int = 3
 

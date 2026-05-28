@@ -15,6 +15,7 @@ from app.core.errors import (
     classify_exception,
 )
 from app.core.state_machine import JobStateMachine
+from app.core.validators import validate_storyboard_output
 from app.models.job import JobDocument, JobStatus
 from app.services.firestore import get_job_queue_service
 
@@ -727,6 +728,7 @@ async def process_storyboard(
 
             result = _merge_batch_results(batch_results)
             logger.info(f"[STORYBOARD] {job_id} - Merged: {len(result.get('scenes', []))} scenes total")
+            validate_storyboard_output(result)
 
         else:
             # Single-call path
@@ -740,6 +742,7 @@ async def process_storyboard(
                     continuation_context=job.prev_part_context or None,
                     prompt_variant=prompt_variant,
                 )
+            validate_storyboard_output(result)
             logger.info(f"[STORYBOARD] {job_id} - Generated {len(result.get('scenes', []))} scenes")
 
             try:
@@ -817,6 +820,24 @@ async def process_storyboard(
         return {
             "job_id": job_id,
             "status": "cancelled",
+        }
+
+    except VideoJobError as e:
+        logger.error(f"[STORYBOARD] {job_id} - VideoJobError: {e.code.value} - {e.message}")
+        await job_queue_service.update_job_status(
+            job_id,
+            JobStatus.FAILED,
+            error_code=e.code.value,
+            error_message=e.message,
+            error_retryable=False,
+            validation_stage=getattr(e, "_stage", None),
+        )
+        return {
+            "job_id": job_id,
+            "status": "failed",
+            "error_code": e.code.value,
+            "error_message": e.message,
+            "retryable": False,
         }
 
     except Exception as e:
