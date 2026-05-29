@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
+import { characterDetectModesV1 } from "@/lib/ai/prompts/character-sheet";
 
 interface DetectModesRequest {
   text: string;
@@ -80,32 +81,7 @@ export async function POST(request: NextRequest) {
 
     const ai = new GoogleGenAI({ apiKey });
 
-    const prompt = `
-      Analyze the following text for the character "${characterName}".
-      Identify specific "modes", "ages", "outfits", or "occasions" where this character appears differently.
-
-      Look for:
-      1. Costume/outfit changes (e.g., formal wear, battle armor, casual clothes)
-      2. Age variations (e.g., flashback scenes, time skips, childhood memories)
-      3. Transformation scenes (e.g., powered up forms, disguises)
-      4. Different settings that affect appearance (e.g., ball gown for a banquet, swimwear at beach)
-
-      Try to identify the chapter number from the text if available (e.g., "Chapter 5", "Episode 3").
-      If the chapter number is not found, use "?" in the name.
-
-      For each detected mode, provide:
-      - name: Use format "${characterName}-Ch[Number]-[ModeName]" (e.g., "${characterName}-Ch8-Banquet")
-      - description: What makes this mode different from the default
-      - prompt: A visual prompt for generating this mode (describe the outfit, pose, setting)
-
-      Only include modes that are explicitly described in the text. Do not invent modes.
-
-      TEXT SEGMENT:
-      ---
-      ${text.substring(0, 30000)}
-      ---
-      (Text truncated if too long)
-    `;
+    const prompt = characterDetectModesV1.render({ characterName, text });
 
     const response = await ai.models.generateContent({
       model: "gemini-2.5-flash",
