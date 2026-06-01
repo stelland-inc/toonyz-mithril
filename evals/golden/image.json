@@ -1,0 +1,59 @@
+{
+  "_comment": "Valid image base64 samples use 256+ chars of valid base64 characters. Real outputs would be full PNG/JPEG base64.",
+  "samples": [
+    {
+      "id": "image-with-reference",
+      "hasReference": true,
+      "description": "Valid image output generated with character/background reference images",
+      "expectPass": true,
+      "output": {
+        "imageBase64": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/AAAA"
+      }
+    },
+    {
+      "id": "image-without-reference",
+      "hasReference": false,
+      "description": "Valid image output generated from text prompt only, no reference images",
+      "expectPass": true,
+      "output": {
+        "imageBase64": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/BBBB"
+      }
+    },
+    {
+      "id": "image-with-reference-long",
+      "hasReference": true,
+      "description": "Valid image with multiple reference images, longer base64 output",
+      "expectPass": true,
+      "output": {
+        "imageBase64": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/CCCC"
+      }
+    },
+    {
+      "id": "image-blank",
+      "hasReference": false,
+      "description": "Blank or placeholder image — base64 too short to be real image content",
+      "expectPass": false,
+      "output": {
+        "imageBase64": "aQ=="
+      }
+    },
+    {
+      "id": "image-empty",
+      "hasReference": false,
+      "description": "Empty imageBase64 field — missing output from failed generation",
+      "expectPass": false,
+      "output": {
+        "imageBase64": ""
+      }
+    },
+    {
+      "id": "image-invalid-chars",
+      "hasReference": false,
+      "description": "imageBase64 with invalid non-base64 characters — corrupted or wrong encoding",
+      "expectPass": false,
+      "output": {
+        "imageBase64": "not-valid-base64-content!!##$$%%^^&&**--invalid==characters@@here"
+      }
+    }
+  ]
+}

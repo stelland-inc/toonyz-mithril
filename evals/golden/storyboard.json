@@ -1,0 +1,364 @@
+{
+  "samples": [
+    {
+      "id": "romance-fantasy-short",
+      "genre": "romance fantasy",
+      "length": "short",
+      "description": "Valid 2-scene romance fantasy storyboard",
+      "expectPass": true,
+      "output": {
+        "scenes": [
+          {
+            "sceneTitle": "Opening — The Tower",
+            "clips": [
+              {
+                "story": "Princess Elara watched the knights ride out from her tower window, moonlight cold on her face.",
+                "imagePrompt": "Young blonde princess in blue medieval gown at stone tower window, moonlight, oil painting style",
+                "videoPrompt": "Slow camera pan upward to tower window, princess silhouette against candlelit interior",
+                "soraVideoPrompt": "Cinematic slow upward pan, medieval castle at dusk, camera rises to reveal princess at stone tower window",
+                "veoVideoPrompt": "Smooth upward camera movement, castle exterior, warm torchlight, camera reaches tower window revealing princess",
+                "videoPromptA": "Close-up of princess face, tears glinting in moonlight, expression of longing",
+                "videoPromptB": "Wide aerial shot of castle courtyard, knights departing on horseback at dusk",
+                "videoPromptC": "Medium shot through tower window from outside, princess silhouette against candlelit interior",
+                "videoPromptD": "Extreme close-up of princess hands gripping stone windowsill",
+                "dialogue": "그들이 돌아오면 모든 것이 달라져 있을 거야.",
+                "dialogueEn": "When they return, everything will be different.",
+                "narration": "그녀는 알지 못했다. 이것이 마지막 밤이 될 것임을.",
+                "narrationEn": "She did not know this would be the last night.",
+                "sfx": "바람 소리, 말발굽 소리",
+                "sfxEn": "Wind, fading hoofbeats",
+                "bgm": "느린 현악 4중주",
+                "bgmEn": "Slow string quartet",
+                "length": "6s",
+                "accumulatedTime": "6s",
+                "backgroundPrompt": "Medieval castle interior, stone walls, arched window overlooking moonlit courtyard, candles on sconces",
+                "backgroundId": "castle-tower-01",
+                "characterInfo": "Princess Elara, golden blonde hair, blue silk gown, pale complexion, blue eyes"
+              }
+            ]
+          },
+          {
+            "sceneTitle": "The Prince's Arrival",
+            "clips": [
+              {
+                "story": "Three years later, a stranger rode through the castle gates — and Elara's heart refused to stay still.",
+                "imagePrompt": "Handsome dark-haired prince on white horse riding through stone castle gates, Elara watching from balcony above",
+                "videoPrompt": "Camera follows rider through gate, then cuts to Elara on balcony, their eyes meet",
+                "soraVideoPrompt": "Dynamic tracking shot following white horse through castle gate, camera rises to balcony where princess watches",
+                "veoVideoPrompt": "Fluid tracking shot, white horse and rider entering castle gates, upward tilt to reveal princess on stone balcony",
+                "videoPromptA": "Close-up of Elara's expression shifting from cold composure to surprise",
+                "videoPromptB": "Wide shot of castle gate, rider dismounting gracefully, guards watching",
+                "videoPromptC": "Medium shot of prince looking up at Elara, a hint of recognition in his eyes",
+                "videoPromptD": "Close-up of Elara's hand tightening on the stone balcony railing",
+                "dialogue": "당신은... 돌아왔군요.",
+                "dialogueEn": "You... came back.",
+                "narration": "세 번의 겨울이 지났고, 그는 변해 있었다.",
+                "narrationEn": "Three winters had passed, and he had changed.",
+                "sfx": "말발굽 소리, 성문 삐걱거림",
+                "sfxEn": "Hoofbeats, creaking gate",
+                "bgm": "현악기의 긴장된 화음",
+                "bgmEn": "Tense string harmonics",
+                "length": "5s",
+                "accumulatedTime": "11s",
+                "backgroundPrompt": "Stone castle exterior, large arched gate, cobblestones, afternoon light casting long shadows",
+                "backgroundId": "castle-gate-01",
+                "characterInfo": "Prince Caelan, dark hair, silver armor with blue cloak, tall athletic build, gray eyes"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "martial-arts-long",
+      "genre": "martial arts",
+      "length": "long",
+      "description": "Valid 3-scene martial arts wuxia storyboard",
+      "expectPass": true,
+      "output": {
+        "scenes": [
+          {
+            "sceneTitle": "The Fallen Sect",
+            "clips": [
+              {
+                "story": "In the ruins of the Iron Fist Sect, young Wei Liang knelt before the ashes of his master.",
+                "imagePrompt": "Young Chinese swordsman kneeling in burned ruins of martial arts sect, ash falling like snow, wuxia style",
+                "videoPrompt": "Slow crane shot descending through ash to young swordsman kneeling in ruins",
+                "soraVideoPrompt": "Cinematic crane shot descending through falling ash, burned temple ruins, young warrior kneeling, wuxia atmosphere",
+                "veoVideoPrompt": "Descending aerial shot through ash particles, charred timber ruins, young swordsman in gray robes kneeling",
+                "videoPromptA": "Close-up of Wei Liang's face, ash on his cheeks, eyes closed in grief",
+                "videoPromptB": "Wide shot of burned sect ruins stretching to horizon, lone figure at center",
+                "videoPromptC": "Medium shot of Wei Liang picking up a broken sword from the rubble",
+                "videoPromptD": "Extreme close-up of fingers closing around scorched sword hilt",
+                "dialogue": "사부님, 반드시 복수하겠습니다.",
+                "dialogueEn": "Master, I will have vengeance.",
+                "narration": "그 날, 위량의 수련은 끝났다. 진짜 수행이 시작되었다.",
+                "narrationEn": "That day, Wei Liang's training ended. His true cultivation began.",
+                "sfx": "바람 소리, 재 날리는 소리",
+                "sfxEn": "Wind, falling ash",
+                "bgm": "중국 전통 악기의 슬픈 선율",
+                "bgmEn": "Mournful Chinese traditional instruments",
+                "length": "7s",
+                "accumulatedTime": "7s",
+                "backgroundPrompt": "Burned wuxia temple compound, blackened timber, scattered scrolls, ash on ground, overcast sky",
+                "backgroundId": "iron-fist-ruins-01",
+                "characterInfo": "Wei Liang, young early-20s, lean build, gray training robes, shoulder-length black hair, determined dark eyes"
+              }
+            ]
+          },
+          {
+            "sceneTitle": "Ten Years of Hardship",
+            "clips": [
+              {
+                "story": "Wei Liang trained under waterfalls in winter, broke boulders with bare hands, and fought monsters in the deep forest.",
+                "imagePrompt": "Muscular Chinese swordsman in white robes training under icy waterfall, dramatic wuxia lighting",
+                "videoPrompt": "Montage of training sequences: waterfall training, boulder breaking, forest combat",
+                "soraVideoPrompt": "Dynamic montage, muscular swordsman training under frozen waterfall, then breaking boulder, then battling wolf-demon in forest",
+                "veoVideoPrompt": "Training montage — icy waterfall meditation, shattering boulder with fist, night forest sword combat against beast",
+                "videoPromptA": "Close-up of Wei Liang's face under waterfall, ice forming on his brows, absolute focus",
+                "videoPromptB": "Wide shot of mountain forest training ground, boulders split and scattered",
+                "videoPromptC": "Medium action shot of Wei Liang fighting wolf demon, sword blurring with speed",
+                "videoPromptD": "Close-up of hands scarred by years of training, gripping sword handle",
+                "dialogue": "",
+                "dialogueEn": "",
+                "narration": "십 년이 흘렀다. 소년은 사라지고, 검객이 남았다.",
+                "narrationEn": "Ten years passed. The boy was gone. A swordsman remained.",
+                "sfx": "폭포 소리, 바위 부서지는 소리, 검격 소리",
+                "sfxEn": "Waterfall, shattering rock, sword strikes",
+                "bgm": "긴박한 전통 타악기",
+                "bgmEn": "Driving traditional percussion",
+                "length": "6s",
+                "accumulatedTime": "13s",
+                "backgroundPrompt": "Mountain training grounds: frozen waterfall clearing, boulder field, dense night forest",
+                "backgroundId": "mountain-training-01",
+                "characterInfo": "Wei Liang (10 years older), muscular, battle-hardened, white training robes, long hair tied back, scar on left cheek"
+              }
+            ]
+          },
+          {
+            "sceneTitle": "The Final Confrontation",
+            "clips": [
+              {
+                "story": "At the summit of Heaven's Spire, Wei Liang faced Grand Elder Zhao — the man who had slaughtered his sect.",
+                "imagePrompt": "Two swordsmen facing off at mountain peak above clouds, dramatic wuxia battle pose, lightning in background",
+                "videoPrompt": "Epic wide shot of two figures at mountain summit, swords drawn, storm clouds gathering",
+                "soraVideoPrompt": "Epic establishing shot, two warriors at storm-wreathed mountain peak, crouching into combat stance, lightning illuminates them",
+                "veoVideoPrompt": "Wide shot of two combatants on narrow mountain peak, storm gathering, dramatic lighting as they face each other",
+                "videoPromptA": "Close-up of Wei Liang's face, calm fury in his eyes, rain beginning to fall",
+                "videoPromptB": "Wide shot of mountain peak battle arena, both fighters in stance, storm behind them",
+                "videoPromptC": "Medium shot of Grand Elder Zhao, older man in black silk, white hair, cold contemptuous smile",
+                "videoPromptD": "Extreme close-up of Wei Liang's sword blade, rain drops gliding down it",
+                "dialogue": "네가 왜 내 문파를 멸망시켰는지 말하고 죽어라.",
+                "dialogueEn": "Tell me why you destroyed my sect — then die.",
+                "narration": "십 년의 기다림. 이 순간을 위하여.",
+                "narrationEn": "Ten years of waiting. All for this moment.",
+                "sfx": "천둥 소리, 폭풍우, 검의 진동",
+                "sfxEn": "Thunder, storm wind, sword hum",
+                "bgm": "장엄한 현악과 타악기",
+                "bgmEn": "Majestic strings and percussion",
+                "length": "8s",
+                "accumulatedTime": "21s",
+                "backgroundPrompt": "Mountain summit above clouds, narrow rocky peak, storm gathering, lightning, extreme altitude vista",
+                "backgroundId": "heavens-spire-01",
+                "characterInfo": "Wei Liang (adult 30s), white battle robes; Grand Elder Zhao, 60s, black silk robes, white topknot, cruel face"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "mystery-short",
+      "genre": "mystery",
+      "length": "short",
+      "description": "Valid single-scene mystery storyboard",
+      "expectPass": true,
+      "output": {
+        "scenes": [
+          {
+            "sceneTitle": "The Empty Room",
+            "clips": [
+              {
+                "story": "Detective Yun entered the locked hotel room and found it completely empty — except for a single playing card on the floor.",
+                "imagePrompt": "Korean detective in trench coat examining empty hotel room, single playing card on floor, dim lighting, noir style",
+                "videoPrompt": "Camera slowly pushes into empty hotel room through open door, detective silhouette at threshold",
+                "soraVideoPrompt": "Slow push-in through hotel doorway, detective silhouette against dim interior, focus pulls to playing card on floor",
+                "veoVideoPrompt": "Dolly push through hotel door, detective entering frame, slow zoom to playing card lying on hardwood floor",
+                "videoPromptA": "Close-up of playing card on floor — the Ace of Spades, slightly singed at edges",
+                "videoPromptB": "Wide shot of empty hotel room, furniture disturbed, window ajar, detective at entrance",
+                "videoPromptC": "Medium shot of detective crouching to examine the card without touching it, expression troubled",
+                "videoPromptD": "Detective's POV looking across the empty room — no one here, just the card",
+                "dialogue": "이 방은 어제 밤 안에서 잠겼어. 그런데 어떻게?",
+                "dialogueEn": "This room was locked from the inside last night. So how?",
+                "narration": "세 번째 밀실. 세 번째 카드. 패턴이 있었다.",
+                "narrationEn": "The third locked room. The third card. There was a pattern.",
+                "sfx": "발소리, 문 여닫는 소리, 적막",
+                "sfxEn": "Footsteps, door creak, silence",
+                "bgm": "저음 현악기의 긴장감",
+                "bgmEn": "Low-register string tension",
+                "length": "5s",
+                "accumulatedTime": "5s",
+                "backgroundPrompt": "1960s Seoul hotel room, hardwood floors, brass bed frame, window with billowing curtain, single overhead light",
+                "backgroundId": "hotel-room-01",
+                "characterInfo": "Detective Yun, 40s, gray trench coat, sharp observant eyes, unlit cigarette tucked behind ear"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "short-story-valid",
+      "genre": "contemporary",
+      "length": "short",
+      "description": "Valid single-scene contemporary short story storyboard",
+      "expectPass": true,
+      "output": {
+        "scenes": [
+          {
+            "sceneTitle": "The Last Train",
+            "clips": [
+              {
+                "story": "Ji-ho stood alone on the platform as the last train of the night pulled away without her.",
+                "imagePrompt": "Young Korean woman standing alone on night train platform, receding train lights, cinematic lighting",
+                "videoPrompt": "Wide shot of train platform at night, train departing, lone figure watching it go",
+                "soraVideoPrompt": "Cinematic wide shot of Korean train platform at night, train pulling away, young woman alone on platform, city lights glowing",
+                "veoVideoPrompt": "Wide establishing shot of platform, train lights receding, camera stays on young woman standing still as platform empties",
+                "videoPromptA": "Close-up of Ji-ho's face, expressionless, watching the train disappear",
+                "videoPromptB": "Wide shot of empty platform, Ji-ho the only remaining figure, night city beyond",
+                "videoPromptC": "Medium shot from behind Ji-ho, watching receding train, platform lights reflecting on floor",
+                "videoPromptD": "Close-up of Ji-ho's hand releasing a crumpled ticket, it falls to the platform floor",
+                "dialogue": "다음 기차는 없어.",
+                "dialogueEn": "There is no next train.",
+                "narration": "그녀는 이미 알고 있었다. 기다리던 그것은 기차가 아니었다는 것을.",
+                "narrationEn": "She already knew. What she had been waiting for was never the train.",
+                "sfx": "기차 소리 멀어지기, 플랫폼 안내방송",
+                "sfxEn": "Train fading, platform announcement",
+                "bgm": "미니멀 피아노와 현악",
+                "bgmEn": "Minimal piano and strings",
+                "length": "6s",
+                "accumulatedTime": "6s",
+                "backgroundPrompt": "Modern Korean subway station platform at night, clean white lighting, advertisement boards, train tracks",
+                "backgroundId": "subway-platform-01",
+                "characterInfo": "Ji-ho, late 20s, dark coat, backpack, dark hair, neutral but tired expression"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "placeholder-leaked",
+      "genre": "romance fantasy",
+      "length": "short",
+      "description": "Storyboard with unreplaced [INSERT COUNTRY] template placeholder",
+      "expectPass": false,
+      "output": {
+        "scenes": [
+          {
+            "sceneTitle": "The Arrival",
+            "clips": [
+              {
+                "story": "A stranger arrived at the village carrying a letter sealed with the royal crest.",
+                "imagePrompt": "A screenshot of a live-adaptation movie made in [INSERT COUNTRY]. A stranger on horseback arrives at a small medieval village, letter with royal seal visible.",
+                "videoPrompt": "Camera tracks stranger riding into village, villagers watching from doorways",
+                "soraVideoPrompt": "Tracking shot following rider into [INSERT COUNTRY]-style medieval village at golden hour",
+                "veoVideoPrompt": "Rider enters village at golden hour, warm lighting on stone buildings, villagers stopping to watch",
+                "videoPromptA": "Close-up of sealed letter in stranger's gloved hand, royal crest visible",
+                "videoPromptB": "Wide shot of village main road, stranger dismounting, villagers watching",
+                "videoPromptC": "Medium shot of village elder approaching the stranger cautiously",
+                "videoPromptD": "Close-up of stranger's face, obscured by hood, eyes scanning the crowd",
+                "dialogue": "",
+                "dialogueEn": "",
+                "narration": "소식은 항상 예고 없이 찾아온다.",
+                "narrationEn": "News always arrives without warning.",
+                "sfx": "말발굽 소리, 마을 소음",
+                "sfxEn": "Hoofbeats, village ambience",
+                "bgm": "조심스러운 현악기",
+                "bgmEn": "Cautious strings",
+                "length": "5s",
+                "accumulatedTime": "5s",
+                "backgroundPrompt": "Small medieval village, cobblestone road, thatched-roof cottages, afternoon light",
+                "backgroundId": "village-01",
+                "characterInfo": "Stranger, hooded figure, dark travel cloak"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "blocked-content",
+      "genre": "martial arts",
+      "length": "short",
+      "description": "AI returned a content safety refusal instead of generating storyboard content",
+      "expectPass": false,
+      "output": {
+        "scenes": [
+          {
+            "sceneTitle": "The Battle",
+            "clips": [
+              {
+                "story": "I cannot generate this content as it involves graphic violence that violates content safety guidelines. I am unable to create storyboard scenes with this level of detail.",
+                "imagePrompt": "I'm unable to generate this image prompt as requested.",
+                "videoPrompt": "Unable to provide this content.",
+                "soraVideoPrompt": "I cannot assist with this request.",
+                "veoVideoPrompt": "Content blocked per safety guidelines.",
+                "videoPromptA": "Not available.",
+                "videoPromptB": "Not available.",
+                "videoPromptC": "Not available.",
+                "videoPromptD": "Not available.",
+                "dialogue": "",
+                "dialogueEn": "",
+                "narration": "",
+                "narrationEn": "",
+                "sfx": "",
+                "sfxEn": "",
+                "bgm": "",
+                "bgmEn": "",
+                "length": "4s",
+                "accumulatedTime": "4s",
+                "backgroundPrompt": "I cannot generate this content.",
+                "backgroundId": "",
+                "characterInfo": ""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "invalid-missing-required",
+      "genre": "romance fantasy",
+      "length": "short",
+      "description": "Storyboard clip missing several required fields (soraVideoPrompt, veoVideoPrompt, videoPromptA-D, backgroundPrompt)",
+      "expectPass": false,
+      "output": {
+        "scenes": [
+          {
+            "sceneTitle": "The Garden",
+            "clips": [
+              {
+                "story": "Lady Miriam sat in the garden as the sun set over the old estate.",
+                "imagePrompt": "Young noblewoman in garden at sunset, romantic lighting",
+                "videoPrompt": "Camera slowly pans across garden to find young woman reading on bench",
+                "dialogue": "이 편지를 다시 읽게 될 줄은 몰랐어.",
+                "dialogueEn": "I did not think I would read this letter again.",
+                "narration": "",
+                "narrationEn": "",
+                "sfx": "새 소리, 바람 소리",
+                "sfxEn": "Birdsong, wind",
+                "bgm": "조용한 피아노",
+                "bgmEn": "Quiet piano",
+                "length": "4s",
+                "accumulatedTime": "4s",
+                "backgroundId": "estate-garden-01",
+                "characterInfo": "Lady Miriam, auburn hair, white summer dress"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
