@@ -228,7 +228,7 @@ interface LoaderProps {
 
 const Loader: React.FC<LoaderProps> = ({ dictionary, language }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
-    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#DB2777]"></div>
+    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
     <p className="text-sm text-gray-500 dark:text-gray-400">
       {phrase(dictionary, "storyboard_ai_generating", language)}
     </p>
@@ -1042,8 +1042,8 @@ export default function WebnovelTrailerStoryboardGenerator() {
           onClick={() => setCurrentView('survey')}
           className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
             currentView === 'survey'
-              ? 'bg-[#DB2777] text-white'
-              : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 hover:text-[#DB2777]'
+              ? 'bg-[#619CD1] text-white'
+              : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 hover:text-[#619CD1]'
           }`}
         >
           <Sparkles className="w-4 h-4" />
@@ -1053,15 +1053,15 @@ export default function WebnovelTrailerStoryboardGenerator() {
           onClick={() => setCurrentView('editor')}
           className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
             currentView === 'editor'
-              ? 'bg-[#DB2777] text-white'
-              : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 hover:text-[#DB2777]'
+              ? 'bg-[#619CD1] text-white'
+              : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 hover:text-[#619CD1]'
           }`}
         >
           <Settings className="w-4 h-4" />
           스토리보드 편집기
         </button>
         {currentView === 'editor' && selectedTrailerScript && (
-          <span className="text-xs text-[#DB2777] font-medium">
+          <span className="text-xs text-[#619CD1] font-medium">
             ✓ Option {selectedTrailerScript.id}: {selectedTrailerScript.title}
           </span>
         )}
@@ -1087,7 +1087,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
         {/* Back to survey button */}
         <button
           onClick={() => setCurrentView('survey')}
-          className="flex items-center gap-1 text-sm text-gray-500 hover:text-[#DB2777] transition-colors"
+          className="flex items-center gap-1 text-sm text-gray-500 hover:text-[#619CD1] transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
           트레일러 서베이로 돌아가기
@@ -1148,7 +1148,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
                 rows={4}
                 value={storyCondition}
                 onChange={(e) => setStoryCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
             <div>
@@ -1159,7 +1159,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
                 rows={4}
                 value={imageCondition}
                 onChange={(e) => setImageCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
             <div>
@@ -1170,7 +1170,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
                 rows={4}
                 value={videoCondition}
                 onChange={(e) => setVideoCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
             <div>
@@ -1181,7 +1181,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
                 rows={4}
                 value={soundCondition}
                 onChange={(e) => setSoundCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
 
@@ -1197,7 +1197,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
                   type="text"
                   value={imageGuide}
                   onChange={(e) => setImageGuide(e.target.value)}
-                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
                   placeholder={phrase(dictionary, "storyboard_image_guide_placeholder", language)}
                 />
               </div>
@@ -1209,7 +1209,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
                   type="text"
                   value={videoGuide}
                   onChange={(e) => setVideoGuide(e.target.value)}
-                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
                   placeholder={phrase(dictionary, "storyboard_video_guide_placeholder", language)}
                 />
               </div>
@@ -1221,7 +1221,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
       {/* Configuration Section — now second */}
       <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4 bg-white dark:bg-gray-800 space-y-4">
         <h3 className="font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-          <Settings className="w-5 h-5 text-[#DB2777]" />
+          <Settings className="w-5 h-5 text-[#619CD1]" />
           {phrase(dictionary, "storyboard_config_title", language) || "Generation Configuration"}
         </h3>
 
@@ -1229,7 +1229,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-              <Hash className="w-4 h-4 text-[#DB2777]" />
+              <Hash className="w-4 h-4 text-[#619CD1]" />
               총 컷 갯수
             </label>
             <input
@@ -1238,7 +1238,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
               value={clipCount}
               onChange={(e) => setClipCount(e.target.value)}
               placeholder="95"
-              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
             />
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
               누적 시간에 관계없이 정확히 이 수만큼 클립을 생성합니다
@@ -1249,7 +1249,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
         {/* Story Guide */}
         <div>
           <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-            <BookOpen className="w-4 h-4 text-[#DB2777]" />
+            <BookOpen className="w-4 h-4 text-[#619CD1]" />
             {phrase(dictionary, "storyboard_story_guide", language) || "Story Guide"}
           </label>
           <textarea
@@ -1257,7 +1257,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
             value={customInstruction}
             onChange={(e) => setCustomInstruction(e.target.value)}
             placeholder={phrase(dictionary, "storyboard_story_guide_placeholder", language) || "What to emphasize, what to omit, what narrative to extend..."}
-            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
           />
         </div>
 
@@ -1467,7 +1467,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => setCurrentStage(35)}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#DB2777] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#BE185D]"
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#619CD1] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#4A84BA]"
             >
               <Sparkles className="h-3.5 w-3.5" />
               Go to Story Adaptation
@@ -1495,7 +1495,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
         <button
           onClick={handleGenerate}
           disabled={isGenerating || !trailerAdaptation?.adaptedScenes?.length}
-          className="flex items-center gap-2 px-6 py-3 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="flex items-center gap-2 px-6 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Sparkles className="w-5 h-5" />
           {isGenerating ? phrase(dictionary, "storyboard_generating", language) : phrase(dictionary, "storyboard_generate", language)}
@@ -1635,7 +1635,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
               value={findText}
               onChange={(e) => setFindText(e.target.value)}
               placeholder="찾기..."
-              className="flex-1 px-3 py-1.5 text-sm bg-[#0F0F0F] border border-[#272727] rounded-lg text-[#E8E8E8] focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+              className="flex-1 px-3 py-1.5 text-sm bg-[#0F0F0F] border border-[#272727] rounded-lg text-[#E8E8E8] focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
             />
             <span className="text-gray-500 text-sm shrink-0">→</span>
             <input
@@ -1643,12 +1643,12 @@ export default function WebnovelTrailerStoryboardGenerator() {
               value={replaceText}
               onChange={(e) => setReplaceText(e.target.value)}
               placeholder="바꾸기..."
-              className="flex-1 px-3 py-1.5 text-sm bg-[#0F0F0F] border border-[#272727] rounded-lg text-[#E8E8E8] focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+              className="flex-1 px-3 py-1.5 text-sm bg-[#0F0F0F] border border-[#272727] rounded-lg text-[#E8E8E8] focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
             />
             <button
               onClick={handleFindAndReplace}
               disabled={!findText}
-              className="px-3 py-1.5 text-sm bg-[#DB2777] hover:bg-[#BE185D] text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+              className="px-3 py-1.5 text-sm bg-[#619CD1] hover:bg-[#4A84BA] text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
             >
               모두 바꾸기
             </button>

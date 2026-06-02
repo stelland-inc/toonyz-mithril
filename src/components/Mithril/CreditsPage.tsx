@@ -51,7 +51,7 @@ const SUBSCRIPTION_PROVIDERS: Record<string, { monthlyUsd: number; groupLabel: s
 
 // Provider display config: colors + short labels for known providers
 const PROVIDER_META: Record<string, { label: string; abbr: string; color: string }> = {
-  veo3:              { label: "Veo 3",    abbr: "V3", color: "#DB2777" },
+  veo3:              { label: "Veo 3",    abbr: "V3", color: "#619CD1" },
   sora:              { label: "Sora",     abbr: "So", color: "#3B82F6" },
   gemini:            { label: "Gemini", abbr: "Gi", color: "#8B5CF6" },
   gemini_flash:      { label: "Gemini Flash", abbr: "GF", color: "#7C3AED" },
@@ -356,7 +356,7 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
                 onClick={() => { setActiveDays(p.days); clearCustomRange(); }}
                 className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
                   !customRange && activeDays === p.days
-                    ? "bg-[#DB2777] text-white"
+                    ? "bg-[#619CD1] text-white"
                     : "text-gray-400 hover:text-[#E8E8E8]"
                 }`}
               >
@@ -367,7 +367,7 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
               onClick={() => { setShowCustom((v) => !v); setTimeout(() => fromRef.current?.focus(), 50); }}
               className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
                 customRange
-                  ? "bg-[#DB2777] text-white"
+                  ? "bg-[#619CD1] text-white"
                   : "text-gray-400 hover:text-[#E8E8E8]"
               }`}
             >
@@ -398,7 +398,7 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
               <button
                 onClick={applyCustomRange}
                 disabled={!customFrom || !customTo}
-                className="px-3 py-1 bg-[#DB2777] disabled:opacity-40 text-white text-xs font-medium rounded-md transition-opacity"
+                className="px-3 py-1 bg-[#619CD1] disabled:opacity-40 text-white text-xs font-medium rounded-md transition-opacity"
               >
                 Apply
               </button>
@@ -580,7 +580,7 @@ export default function CreditsPage({ hideHeader, adminMode }: { hideHeader?: bo
                           {label}
                         </span>
                         <div className="h-1 bg-[#1A1A1C] rounded-full w-full">
-                          <div className="h-1 rounded-full transition-all bg-[#DB2777]" style={{ width: `${barPct}%` }} />
+                          <div className="h-1 rounded-full transition-all bg-[#619CD1]" style={{ width: `${barPct}%` }} />
                         </div>
                       </div>
                       <div className="flex flex-col items-end gap-0.5 flex-shrink-0 w-20">
@@ -617,7 +617,7 @@ function StatCard({
     <div className="flex flex-col gap-3 p-6 bg-[#211F21] border border-[#272727] rounded-xl">
       <span className="text-xs font-medium text-gray-500 uppercase tracking-widest">{label}</span>
       <div className="flex items-baseline gap-2">
-        <span className={`text-4xl font-bold tracking-tight ${accent ? "text-[#DB2777]" : "text-[#E8E8E8]"}`}>
+        <span className={`text-4xl font-bold tracking-tight ${accent ? "text-[#619CD1]" : "text-[#E8E8E8]"}`}>
           {value}
         </span>
         {addon && (

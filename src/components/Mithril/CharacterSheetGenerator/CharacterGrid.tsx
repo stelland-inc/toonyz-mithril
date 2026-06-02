@@ -100,14 +100,14 @@ export const CharacterGrid: React.FC<CharacterGridProps> = ({
         return (
           <div
             key={char.id}
-            className="bg-gray-100 dark:bg-gray-800 rounded-lg overflow-hidden hover:ring-2 hover:ring-[#DB2777] transition-all cursor-pointer"
+            className="bg-gray-100 dark:bg-gray-800 rounded-lg overflow-hidden hover:ring-2 hover:ring-[#619CD1] transition-all cursor-pointer"
             onClick={() => !disabled && onSelectCharacter(char.id)}
           >
             {/* Image */}
             <div className="relative aspect-square bg-gray-200 dark:bg-gray-700">
               {isGenerating ? (
                 <div className="absolute inset-0 flex items-center justify-center">
-                  <Loader2 className="w-8 h-8 text-[#DB2777] animate-spin" />
+                  <Loader2 className="w-8 h-8 text-[#619CD1] animate-spin" />
                 </div>
               ) : profileSrc ? (
                 <img
@@ -134,7 +134,7 @@ export const CharacterGrid: React.FC<CharacterGridProps> = ({
                       onGenerateProfile(char.id);
                     }}
                     disabled={disabled}
-                    className="flex items-center gap-1 px-3 py-1.5 bg-[#DB2777] text-white text-xs rounded-lg hover:bg-[#BE185D]"
+                    className="flex items-center gap-1 px-3 py-1.5 bg-[#619CD1] text-white text-xs rounded-lg hover:bg-[#4A84BA]"
                   >
                     <Image className="w-3 h-3" />
                     Generate

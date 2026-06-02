@@ -132,7 +132,7 @@ export default function StoryboardEditor() {
   if (isLoadingData) {
     return (
       <div className="flex flex-col items-center justify-center space-y-4 py-16">
-        <Loader2 className="w-12 h-12 text-[#DB2777] animate-spin" />
+        <Loader2 className="w-12 h-12 text-[#619CD1] animate-spin" />
         <p className="text-sm text-gray-500 dark:text-gray-400">Loading storyboard data...</p>
       </div>
     );
@@ -157,7 +157,7 @@ export default function StoryboardEditor() {
           <div className="flex items-center gap-6">
             <div>
               <p className="text-sm text-gray-600 dark:text-gray-400">Total Clips</p>
-              <p className="text-2xl font-bold text-[#DB2777]">{totalClips}</p>
+              <p className="text-2xl font-bold text-[#619CD1]">{totalClips}</p>
             </div>
             {isSaving && (
               <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
@@ -181,7 +181,7 @@ export default function StoryboardEditor() {
             ) : hasData ? (
               <button
                 onClick={() => setView('generator')}
-                className="px-4 py-2 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg flex items-center gap-2"
+                className="px-4 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg flex items-center gap-2"
               >
                 Generator View
                 <ArrowRight className="w-4 h-4" />

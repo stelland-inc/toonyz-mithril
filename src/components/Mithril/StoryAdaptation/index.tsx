@@ -283,7 +283,7 @@ export default function StoryAdaptation() {
                   key={index}
                   className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
                     selectedPartIndex === index
-                      ? "bg-[#DB2777] text-white"
+                      ? "bg-[#619CD1] text-white"
                       : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
                   }`}
                   onClick={() => {
@@ -335,7 +335,7 @@ export default function StoryAdaptation() {
             <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Target Duration</label>
             <input
               type="text"
-              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
               placeholder="e.g. 3 min, 5 min, 90 sec"
               value={targetDuration}
               onChange={(e) => setTargetDuration(e.target.value)}
@@ -347,7 +347,7 @@ export default function StoryAdaptation() {
             <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Genre Hint (optional)</label>
             <input
               type="text"
-              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
               placeholder="e.g. fantasy, romance, action"
               value={genreHint}
               onChange={(e) => setGenreHint(e.target.value)}
@@ -360,7 +360,7 @@ export default function StoryAdaptation() {
           <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Custom Instructions (optional)</label>
           <textarea
             rows={3}
-            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
             placeholder="Add extra guidance for the adaptation model..."
             value={customInstruction}
             onChange={(e) => setCustomInstruction(e.target.value)}
@@ -372,7 +372,7 @@ export default function StoryAdaptation() {
       {/* Actions */}
       <div className="flex items-center gap-3">
         <button
-          className="inline-flex items-center gap-2 rounded-md bg-[#DB2777] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#BE185D] disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-md bg-[#619CD1] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#4A84BA] disabled:cursor-not-allowed disabled:opacity-50"
           onClick={handleGenerate}
           disabled={isGenerating || splitParts.length === 0}
         >

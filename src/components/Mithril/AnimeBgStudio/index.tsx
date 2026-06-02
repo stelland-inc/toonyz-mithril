@@ -44,14 +44,14 @@ export default function AnimeBgStudioStage() {
             onClick={() => setActiveTab(tab.key)}
             className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-colors ${
               activeTab === tab.key
-                ? "text-[#DB2777] border-b-2 border-[#DB2777]"
+                ? "text-[#619CD1] border-b-2 border-[#619CD1]"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
           >
             {tab.icon}
             {tab.label}
             {tab.key === "workspace" && workspaceImages.length > 0 && (
-              <span className="ml-1 px-1.5 py-0.5 text-[10px] font-bold bg-[#DB2777]/20 text-[#DB2777] rounded-full">
+              <span className="ml-1 px-1.5 py-0.5 text-[10px] font-bold bg-[#619CD1]/20 text-[#619CD1] rounded-full">
                 {workspaceImages.length}
               </span>
             )}

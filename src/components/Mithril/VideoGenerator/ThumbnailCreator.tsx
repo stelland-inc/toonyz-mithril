@@ -178,7 +178,7 @@ export default function ThumbnailCreator({
   return (
     <div className="mt-8 border border-gray-200 dark:border-gray-700 rounded-xl p-6 bg-white dark:bg-gray-900">
       <div className="flex items-center gap-2 mb-4 flex-wrap">
-        <ImageIcon className="w-5 h-5 text-pink-500" />
+        <ImageIcon className="w-5 h-5 text-blue-500" />
         <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Thumbnail</h3>
         {savedUrl && (
           <span className="flex items-center gap-1 text-xs text-green-500 ml-2">
@@ -193,7 +193,7 @@ export default function ThumbnailCreator({
                 onClick={() => setInternalAspectRatio(r)}
                 className={`px-3 py-1.5 transition-colors ${
                   internalAspectRatio === r
-                    ? "bg-pink-600 text-white"
+                    ? "bg-blue-500 text-white"
                     : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700"
                 }`}
               >
@@ -211,7 +211,7 @@ export default function ThumbnailCreator({
           <img
             src={savedUrl}
             alt="Saved thumbnail"
-            className="h-32 rounded-lg object-cover border border-pink-300"
+            className="h-32 rounded-lg object-cover border border-blue-300"
           />
         </div>
       )}
@@ -220,7 +220,7 @@ export default function ThumbnailCreator({
       <button
         onClick={handleGenerateAuto}
         disabled={autoLoading.some(Boolean)}
-        className="flex items-center gap-2 px-4 py-2 rounded-lg bg-pink-600 hover:bg-pink-700 disabled:opacity-50 text-white text-sm font-medium transition-colors mb-5"
+        className="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-500 hover:bg-blue-600 disabled:opacity-50 text-white text-sm font-medium transition-colors mb-5"
       >
         {autoLoading.some(Boolean) ? (
           <RefreshCw className="w-4 h-4 animate-spin" />
@@ -242,13 +242,13 @@ export default function ThumbnailCreator({
                 disabled={isLoading || !option}
                 className={`relative rounded-lg overflow-hidden border-2 transition-all aspect-video ${
                   isSelected
-                    ? "border-pink-500 ring-2 ring-pink-400"
-                    : "border-gray-200 dark:border-gray-700 hover:border-pink-300"
+                    ? "border-blue-500 ring-2 ring-blue-400"
+                    : "border-gray-200 dark:border-gray-700 hover:border-blue-300"
                 } ${isLoading || !option ? "cursor-not-allowed" : "cursor-pointer"}`}
               >
                 {isLoading && (
                   <div className="absolute inset-0 flex items-center justify-center bg-gray-100 dark:bg-gray-800">
-                    <RefreshCw className="w-5 h-5 animate-spin text-pink-400" />
+                    <RefreshCw className="w-5 h-5 animate-spin text-blue-400" />
                   </div>
                 )}
                 {!isLoading && option && (
@@ -263,7 +263,7 @@ export default function ThumbnailCreator({
                     </div>
                     {isSelected && (
                       <div className="absolute top-1.5 right-1.5">
-                        <CheckCircle2 className="w-4 h-4 text-pink-400 drop-shadow" />
+                        <CheckCircle2 className="w-4 h-4 text-blue-400 drop-shadow" />
                       </div>
                     )}
                   </>
@@ -293,7 +293,7 @@ export default function ThumbnailCreator({
             }}
             placeholder='e.g. "Close-up of the main character looking shocked, dramatic lighting"'
             rows={2}
-            className="flex-1 resize-none rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-gray-100 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-pink-500"
+            className="flex-1 resize-none rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-gray-100 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           <button
             onClick={handleGenerateCustom}
@@ -317,7 +317,7 @@ export default function ThumbnailCreator({
           <button
             onClick={handleSave}
             disabled={isSaving}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-pink-600 hover:bg-pink-700 disabled:opacity-50 text-white text-sm font-medium transition-colors"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-500 hover:bg-blue-600 disabled:opacity-50 text-white text-sm font-medium transition-colors"
           >
             {isSaving ? (
               <RefreshCw className="w-4 h-4 animate-spin" />

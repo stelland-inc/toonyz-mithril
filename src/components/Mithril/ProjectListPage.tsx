@@ -7,7 +7,6 @@ import { Plus, Folder, Trash2, Pencil, Palette, Copy, BookText, ArrowLeft, Layou
 import MithrilHeader from './MithrilHeader';
 import { listProjects, deleteProject, copyProject, ProjectMetadata } from './services/firestore';
 import { clearAllProjectFiles, copyAllProjectFiles } from './services/s3';
-import CreateProjectModal from './CreateProjectModal';
 import RenameProjectModal from './RenameProjectModal';
 import CopyProjectModal from './CopyProjectModal';
 import { useProject } from '@/contexts/ProjectContext';
@@ -110,7 +109,6 @@ export default function ProjectListPage() {
     setSelectedCategory(cat);
     router.replace(cat ? `/projects?category=${cat}` : '/projects');
   }
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
   const [isCopyModalOpen, setIsCopyModalOpen] = useState(false);
   const [projectToRename, setProjectToRename] = useState<ProjectMetadata | null>(null);
@@ -198,7 +196,6 @@ export default function ProjectListPage() {
 
   function handleProjectCreated(newProject: ProjectMetadata) {
     setProjects((prev) => [newProject, ...prev]);
-    setIsCreateModalOpen(false);
     const cat = TYPE_CATEGORY_MAP[newProject.projectType];
     if (cat) handleCategorySelect(cat);
   }
@@ -310,7 +307,7 @@ export default function ProjectListPage() {
             <button
               key={cat}
               onClick={() => handleCategorySelect(cat)}
-              className="flex flex-col items-start gap-4 p-6 bg-[#211F21] border border-[#272727] rounded-xl hover:border-[#DB2777] transition-colors text-left group"
+              className="flex flex-col items-start gap-4 p-6 bg-[#211F21] border border-[#272727] rounded-xl hover:border-[#619CD1] transition-colors text-left group"
             >
               <div className={`p-3 rounded-lg ${config.iconBg} ${config.accent}`}>
                 {config.icon}
@@ -352,7 +349,7 @@ export default function ProjectListPage() {
         <div className="flex flex-col items-center gap-4 py-20 bg-[#211F21] border border-[#272727] rounded-xl">
           <Folder className="w-12 h-12 text-gray-600" />
           <p className="text-gray-500 text-sm">No projects in this category</p>
-          <Button onClick={() => setIsCreateModalOpen(true)} className="gap-2 bg-[#DB2777] hover:bg-[#BE185D] text-white mt-2">
+          <Button onClick={() => router.push('/mithril/new-project')} className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white mt-2">
             <Plus className="w-6 h-6" />
             New Project
           </Button>
@@ -435,7 +432,7 @@ export default function ProjectListPage() {
         <div className="flex flex-col items-center gap-4 py-20 bg-[#211F21] border border-[#272727] rounded-xl">
           <Folder className="w-12 h-12 text-gray-600" />
           <p className="text-gray-500 text-sm">No projects in this category</p>
-          <Button onClick={() => setIsCreateModalOpen(true)} className="gap-2 bg-[#DB2777] hover:bg-[#BE185D] text-white mt-2">
+          <Button onClick={() => router.push('/mithril/new-project')} className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white mt-2">
             <Plus className="w-6 h-6" />
             New Project
           </Button>
@@ -452,7 +449,7 @@ export default function ProjectListPage() {
             <div
               key={project.id}
               onClick={() => handleProjectClick(project)}
-              className="relative flex flex-col gap-3 p-5 bg-[#211F21] border border-[#272727] rounded-xl cursor-pointer hover:border-[#DB2777] transition-colors group"
+              className="relative flex flex-col gap-3 p-5 bg-[#211F21] border border-[#272727] rounded-xl cursor-pointer hover:border-[#619CD1] transition-colors group"
             >
               <div className={`p-2 rounded-lg w-fit ${config?.iconBg ?? 'bg-gray-500/10'} ${config?.accent ?? 'text-gray-400'}`}>
                 {getStageIcon(project.projectType, project.currentStage)}
@@ -541,8 +538,8 @@ export default function ProjectListPage() {
               </div>
             )}
             <Button
-              onClick={() => setIsCreateModalOpen(true)}
-              className="gap-2 bg-[#DB2777] hover:bg-[#BE185D] text-white"
+              onClick={() => router.push('/mithril/new-project')}
+              className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white"
             >
               <Plus className="w-4 h-4" />
               New Project
@@ -557,11 +554,6 @@ export default function ProjectListPage() {
 
       </div>
 
-      <CreateProjectModal
-        open={isCreateModalOpen}
-        onOpenChange={setIsCreateModalOpen}
-        onProjectCreated={handleProjectCreated}
-      />
       <RenameProjectModal
         open={isRenameModalOpen}
         onOpenChange={setIsRenameModalOpen}

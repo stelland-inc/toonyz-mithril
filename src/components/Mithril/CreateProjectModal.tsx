@@ -218,18 +218,18 @@ export default function CreateProjectModal({
                           className={`
                             flex items-center gap-3 p-3 rounded-lg border-2 transition-all text-left
                             ${isSelected
-                              ? 'border-[#DB2777] bg-[#DB2777]/10'
+                              ? 'border-[#619CD1] bg-[#619CD1]/10'
                               : 'border-gray-200 dark:border-gray-700 hover:border-gray-300 dark:hover:border-gray-600'
                             }
                             ${loading ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
                           `}
                         >
-                          <div className={isSelected ? 'text-[#DB2777]' : 'text-gray-500 dark:text-gray-400'}>
+                          <div className={isSelected ? 'text-[#619CD1]' : 'text-gray-500 dark:text-gray-400'}>
                             {option.icon}
                           </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
-                              <span className={`font-medium text-sm ${isSelected ? 'text-[#DB2777]' : ''}`}>
+                              <span className={`font-medium text-sm ${isSelected ? 'text-[#619CD1]' : ''}`}>
                                 {option.label}
                               </span>
                               {option.isNsfw && (

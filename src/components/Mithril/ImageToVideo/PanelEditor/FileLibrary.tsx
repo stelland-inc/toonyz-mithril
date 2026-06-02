@@ -167,13 +167,13 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({
             {fileList.length > 0 && (
               <button
                 onClick={onImportAll}
-                className="text-xs bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-[#DB2777] px-3 py-1.5 rounded-lg transition-colors border border-[#DB2777]/30 flex items-center gap-1.5"
+                className="text-xs bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-[#619CD1] px-3 py-1.5 rounded-lg transition-colors border border-[#619CD1]/30 flex items-center gap-1.5"
               >
                 <PlayIcon className="w-3 h-3" />
                 Push All to Workspace
               </button>
             )}
-            <label className="cursor-pointer text-xs bg-[#DB2777] hover:bg-[#BE185D] text-white px-3 py-1.5 rounded-lg transition-colors">
+            <label className="cursor-pointer text-xs bg-[#619CD1] hover:bg-[#4A84BA] text-white px-3 py-1.5 rounded-lg transition-colors">
               + Add Images
               <input
                 type="file"
@@ -195,7 +195,7 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({
               onDrop={handleImageDrop}
               className={`flex-1 flex flex-col items-center justify-center p-8 border-2 border-dashed m-4 rounded-xl transition-all ${
                 isDraggingImages
-                  ? 'border-[#DB2777] bg-[#DB2777]/10'
+                  ? 'border-[#619CD1] bg-[#619CD1]/10'
                   : 'border-gray-300 dark:border-gray-700 text-gray-500 dark:text-gray-400'
               }`}
             >
@@ -224,7 +224,7 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({
                       </span>
                       <button
                         onClick={() => onImportFile(filename)}
-                        className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-[#DB2777] dark:hover:text-[#DB2777] transition-all p-0.5 rounded"
+                        className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-[#619CD1] dark:hover:text-[#619CD1] transition-all p-0.5 rounded"
                         title="Push to workspace"
                       >
                         <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -253,7 +253,7 @@ export const FileLibrary: React.FC<FileLibraryProps> = ({
               onDragOver={handleImageDragOver}
               onDragLeave={handleImageDragLeave}
               onDrop={handleImageDrop}
-              className="absolute inset-0 z-10 bg-[#DB2777]/80 backdrop-blur-sm flex items-center justify-center border-4 border-[#DB2777] rounded-xl m-1"
+              className="absolute inset-0 z-10 bg-[#619CD1]/80 backdrop-blur-sm flex items-center justify-center border-4 border-[#619CD1] rounded-xl m-1"
             >
               <p className="text-white font-bold text-xl">
                 Drop to Add More Files

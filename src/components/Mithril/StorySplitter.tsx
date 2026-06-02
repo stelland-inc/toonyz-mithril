@@ -119,7 +119,7 @@ interface LoaderProps {
 
 const Loader: React.FC<LoaderProps> = ({ dictionary, language }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
-    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#DB2777]"></div>
+    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
     <p className="text-sm text-gray-500 dark:text-gray-400">
       {phrase(dictionary, "storysplitter_ai_analyzing", language)}
     </p>
@@ -276,7 +276,7 @@ export default function StorySplitter() {
   if (isInitialLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-[#DB2777]"></div>
+        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-[#619CD1]"></div>
       </div>
     );
   }
@@ -297,7 +297,7 @@ export default function StorySplitter() {
           </p>
           <button
             onClick={goToNextStage}
-            className="px-6 py-2 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-all duration-200"
+            className="px-6 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200"
           >
             {phrase(dictionary, "storysplitter_go_to_next_stage", language)}
           </button>
@@ -408,13 +408,13 @@ export default function StorySplitter() {
           <div
             onDrop={handleDrop}
             onDragOver={handleDragOver}
-            className="border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg p-8 hover:border-[#DB2777] transition-colors cursor-pointer"
+            className="border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg p-8 hover:border-[#619CD1] transition-colors cursor-pointer"
             onClick={() => fileInputRef.current?.click()}
           >
             <p className="text-sm text-gray-600 dark:text-gray-400">
               {isUploading ? (
                 <span className="flex items-center justify-center gap-2">
-                  <div className="animate-spin rounded-full h-4 w-4 border-t-2 border-b-2 border-[#DB2777]"></div>
+                  <div className="animate-spin rounded-full h-4 w-4 border-t-2 border-b-2 border-[#619CD1]"></div>
                   {phrase(dictionary, "upload_loading", language) || "파일 불러오는 중..."}
                 </span>
               ) : (
@@ -452,7 +452,7 @@ export default function StorySplitter() {
             max={50}
             value={numParts}
             onChange={(e) => setNumParts(Math.max(1, Math.min(50, parseInt(e.target.value) || 1)))}
-            className="w-24 p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+            className="w-24 p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
           />
         </div>
         <div>
@@ -472,7 +472,7 @@ export default function StorySplitter() {
                 onClick={() => handleGenreChange(genre)}
                 className={`px-3 py-1.5 text-sm font-medium rounded-full transition-all duration-200 ${
                   selectedGenre === genre
-                    ? "bg-[#DB2777] text-white shadow-lg"
+                    ? "bg-[#619CD1] text-white shadow-lg"
                     : "bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-500"
                 }`}
               >
@@ -491,7 +491,7 @@ export default function StorySplitter() {
                 setSelectedGenre("custom");
               }
             }}
-            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none scrollbar-hide"
+            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none scrollbar-hide"
             placeholder={phrase(dictionary, "storysplitter_guidelines_placeholder", language)}
           />
         </div>
@@ -502,7 +502,7 @@ export default function StorySplitter() {
         <button
           onClick={handleGenerate}
           disabled={isLoading || !originalText}
-          className="px-8 py-3 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isLoading ? phrase(dictionary, "storysplitter_analyzing", language) : phrase(dictionary, "storysplitter_split_story", language)}
         </button>
@@ -555,7 +555,7 @@ export default function StorySplitter() {
               >
                 {/* Part Header */}
                 <div className="p-4 bg-gray-200 dark:bg-gray-900 border-b border-gray-300 dark:border-gray-700 flex justify-between items-center">
-                  <h4 className="font-bold text-xl text-[#DB2777]">
+                  <h4 className="font-bold text-xl text-[#619CD1]">
                     {phrase(dictionary, "storysplitter_part", language)} {index + 1}
                   </h4>
                   <div className="text-xs text-gray-500 dark:text-gray-400 bg-gray-300 dark:bg-gray-700 px-3 py-1 rounded-full">

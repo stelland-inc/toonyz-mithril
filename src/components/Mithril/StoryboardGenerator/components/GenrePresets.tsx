@@ -74,7 +74,7 @@ export default function GenrePresets({
         <select
           onChange={handleSelectPreset}
           value={selectedId}
-          className="px-3 py-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none cursor-pointer"
+          className="px-3 py-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none cursor-pointer"
         >
           <option value="" disabled>
             {phrase(dictionary, "genre_select_preset", language)}
@@ -91,7 +91,7 @@ export default function GenrePresets({
         <button
           onClick={handleApply}
           disabled={!selectedPreset}
-          className="px-3 py-2 text-sm font-medium text-white bg-[#DB2777] rounded-lg hover:bg-[#DB2777]/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          className="px-3 py-2 text-sm font-medium text-white bg-[#619CD1] rounded-lg hover:bg-[#619CD1]/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
         >
           {phrase(dictionary, "preset_apply", language)}
         </button>

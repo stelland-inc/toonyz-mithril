@@ -50,7 +50,7 @@ interface LoaderProps {
 
 const Loader: React.FC<LoaderProps> = ({ dictionary, language }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
-    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#DB2777]"></div>
+    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
     <p className="text-sm text-gray-500 dark:text-gray-400">
       {phrase(dictionary, "charsheet_ai_analyzing", language)}
     </p>
@@ -1370,7 +1370,7 @@ Style: ${styleKeyword}`;
       {/* Loading State */}
       {isLoadingData && (
         <div className="flex flex-col items-center justify-center space-y-4 py-12">
-          <div className="animate-spin rounded-full h-10 w-10 border-t-4 border-b-4 border-[#DB2777]"></div>
+          <div className="animate-spin rounded-full h-10 w-10 border-t-4 border-b-4 border-[#619CD1]"></div>
           <p className="text-sm text-gray-500 dark:text-gray-400">
             {phrase(dictionary, "charsheet_loading", language)}
           </p>
@@ -1381,7 +1381,7 @@ Style: ${styleKeyword}`;
       {!isLoadingData && (
         <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg space-y-4">
           <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 flex items-center gap-2">
-            <span className="w-1 h-4 bg-[#DB2777] rounded-full"></span>
+            <span className="w-1 h-4 bg-[#619CD1] rounded-full"></span>
             {phrase(dictionary, "charsheet_global_config", language)}
           </h3>
 
@@ -1396,7 +1396,7 @@ Style: ${styleKeyword}`;
                 setGenre(e.target.value);
                 setIsSaved(false);
               }}
-              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none text-sm"
+              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm"
             >
               {GENRE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -1417,7 +1417,7 @@ Style: ${styleKeyword}`;
                 setIsSaved(false);
               }}
               rows={2}
-              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none text-sm resize-none"
+              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm resize-none"
               placeholder={phrase(dictionary, "charsheet_base_prompt_placeholder", language)}
             />
           </div>
@@ -1434,7 +1434,7 @@ Style: ${styleKeyword}`;
                 setIsSaved(false);
               }}
               placeholder={phrase(dictionary, "charsheet_style_placeholder", language)}
-              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none text-sm"
+              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm"
             />
           </div>
 
@@ -1481,7 +1481,7 @@ Style: ${styleKeyword}`;
         <div className="flex justify-center gap-3 flex-wrap">
           <button
             onClick={handleAnalyze}
-            className="px-8 py-3 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
+            className="px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
           >
             <Sparkles className="w-5 h-5" />
             {phrase(dictionary, "charsheet_analyze_text", language)}
@@ -1534,7 +1534,7 @@ Style: ${styleKeyword}`;
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
             <div className="flex items-center gap-4">
               <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
-                <span className="w-1 h-5 bg-[#DB2777] rounded-full"></span>
+                <span className="w-1 h-5 bg-[#619CD1] rounded-full"></span>
                 {phrase(dictionary, "charsheet_characters", language)} ({characters.length})
               </h3>
 
@@ -1585,8 +1585,8 @@ Style: ${styleKeyword}`;
                   isSaved
                     ? "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400"
                     : isSaving
-                    ? "bg-[#DB2777]/70 text-white cursor-wait"
-                    : "bg-[#DB2777] hover:bg-[#BE185D] text-white"
+                    ? "bg-[#619CD1]/70 text-white cursor-wait"
+                    : "bg-[#619CD1] hover:bg-[#4A84BA] text-white"
                 }`}
               >
                 {isSaving ? (
@@ -1599,7 +1599,7 @@ Style: ${styleKeyword}`;
               <button
                 onClick={handleGenerateAll}
                 disabled={isAnalyzing}
-                className="flex items-center gap-2 px-3 py-1.5 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-colors text-sm disabled:opacity-50"
+                className="flex items-center gap-2 px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-colors text-sm disabled:opacity-50"
               >
                 <Sparkles className="w-4 h-4" />
                 <span>{phrase(dictionary, "charsheet_generate_all", language)}</span>

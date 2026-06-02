@@ -49,7 +49,7 @@ const EditableField: React.FC<{
       onChange={(e) => onChange(e.target.value)}
       rows={rows}
       disabled={disabled}
-      className="w-full px-2 py-1 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded focus:ring-[#DB2777] focus:border-[#DB2777] disabled:opacity-50"
+      className="w-full px-2 py-1 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded focus:ring-[#619CD1] focus:border-[#619CD1] disabled:opacity-50"
     />
   </div>
 );
@@ -130,13 +130,13 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
             onChange={(e) => onUpdateField("name", e.target.value)}
             disabled={disabled}
             placeholder="Character name"
-            className="text-xl font-bold text-gray-800 dark:text-gray-200 bg-transparent border-b-2 border-transparent hover:border-gray-300 focus:border-[#DB2777] focus:outline-none transition-colors px-1 py-0.5 min-w-0 flex-1 max-w-xs"
+            className="text-xl font-bold text-gray-800 dark:text-gray-200 bg-transparent border-b-2 border-transparent hover:border-gray-300 focus:border-[#619CD1] focus:outline-none transition-colors px-1 py-0.5 min-w-0 flex-1 max-w-xs"
           />
           <select
             value={character.role}
             onChange={(e) => onUpdateField("role", e.target.value)}
             disabled={disabled}
-            className="px-2 py-1 text-xs bg-gray-200 dark:bg-gray-700 border-0 rounded capitalize focus:ring-[#DB2777] focus:outline-none cursor-pointer"
+            className="px-2 py-1 text-xs bg-gray-200 dark:bg-gray-700 border-0 rounded capitalize focus:ring-[#619CD1] focus:outline-none cursor-pointer"
           >
             <option value="unknown">Unknown</option>
             <option value="protagonist">Protagonist</option>
@@ -158,7 +158,7 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
             <div className="relative aspect-square bg-gray-200 dark:bg-gray-700 rounded-lg overflow-hidden max-w-xs">
               {character.profileIsGenerating ? (
                 <div className="absolute inset-0 flex items-center justify-center">
-                  <Loader2 className="w-8 h-8 text-[#DB2777] animate-spin" />
+                  <Loader2 className="w-8 h-8 text-[#619CD1] animate-spin" />
                 </div>
               ) : profileSrc ? (
                 <>
@@ -189,7 +189,7 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
               <button
                 onClick={onGenerateProfile}
                 disabled={disabled || character.profileIsGenerating}
-                className="flex items-center gap-2 px-4 py-2 bg-[#DB2777] text-white rounded-lg hover:bg-[#BE185D] disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex items-center gap-2 px-4 py-2 bg-[#619CD1] text-white rounded-lg hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Image className="w-4 h-4" />
                 {character.profileIsGenerating ? "Generating..." : profileSrc ? "Regenerate" : "Generate Profile"}
@@ -220,7 +220,7 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
                   value={character.age}
                   onChange={(e) => onUpdateField("age", e.target.value)}
                   disabled={disabled}
-                  className="w-full px-2 py-1 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded focus:ring-[#DB2777] focus:border-[#DB2777] disabled:opacity-50"
+                  className="w-full px-2 py-1 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded focus:ring-[#619CD1] focus:border-[#619CD1] disabled:opacity-50"
                 />
               </div>
               <div>
@@ -232,7 +232,7 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
                   value={character.gender}
                   onChange={(e) => onUpdateField("gender", e.target.value)}
                   disabled={disabled}
-                  className="w-full px-2 py-1 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded focus:ring-[#DB2777] focus:border-[#DB2777] disabled:opacity-50"
+                  className="w-full px-2 py-1 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded focus:ring-[#619CD1] focus:border-[#619CD1] disabled:opacity-50"
                 />
               </div>
               <div>
@@ -245,7 +245,7 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
                     checked={character.isProtagonist}
                     onChange={(e) => onUpdateField("isProtagonist", e.target.checked)}
                     disabled={disabled}
-                    className="w-4 h-4 text-[#DB2777] rounded focus:ring-[#DB2777]"
+                    className="w-4 h-4 text-[#619CD1] rounded focus:ring-[#619CD1]"
                   />
                   <span className="text-sm text-gray-600 dark:text-gray-400">Yes</span>
                 </label>
@@ -300,7 +300,7 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
             <div className="relative aspect-video bg-gray-200 dark:bg-gray-700 rounded-lg overflow-hidden">
               {character.masterSheetIsGenerating || character.isGenerating ? (
                 <div className="absolute inset-0 flex items-center justify-center">
-                  <Loader2 className="w-8 h-8 text-[#DB2777] animate-spin" />
+                  <Loader2 className="w-8 h-8 text-[#619CD1] animate-spin" />
                 </div>
               ) : masterSheetSrc ? (
                 <>
@@ -340,7 +340,7 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
                 character.isGenerating ||
                 !profileSrc
               }
-              className="mt-3 flex items-center gap-2 px-4 py-2 bg-[#DB2777] text-white rounded-lg hover:bg-[#BE185D] disabled:opacity-50 disabled:cursor-not-allowed"
+              className="mt-3 flex items-center gap-2 px-4 py-2 bg-[#619CD1] text-white rounded-lg hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed"
               title={!profileSrc ? "Generate profile first" : ""}
             >
               <Image className="w-4 h-4" />

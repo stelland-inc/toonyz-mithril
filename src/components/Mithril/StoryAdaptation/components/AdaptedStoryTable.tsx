@@ -36,7 +36,7 @@ export function AdaptedStoryTable({ scenes, onUpdateScene }: AdaptedStoryTablePr
               </td>
               <td className="border-b border-gray-200 px-3 py-2 dark:border-gray-800">
                 <textarea
-                  className="min-h-[72px] w-full resize-none rounded-md border border-gray-300 bg-white px-3 py-2 text-sm leading-snug text-gray-800 outline-none transition focus:border-[#DB2777] focus:ring-2 focus:ring-[#DB2777]/20 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                  className="min-h-[72px] w-full resize-none rounded-md border border-gray-300 bg-white px-3 py-2 text-sm leading-snug text-gray-800 outline-none transition focus:border-[#619CD1] focus:ring-2 focus:ring-[#619CD1]/20 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
                   value={scene.narrativeBeat}
                   onChange={(e) => onUpdateScene(index, "narrativeBeat", e.target.value)}
                 />
@@ -59,7 +59,7 @@ export function AdaptedStoryTable({ scenes, onUpdateScene }: AdaptedStoryTablePr
               <td className="border-b border-gray-200 px-3 py-2 dark:border-gray-800">
                 <input
                   type="text"
-                  className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none transition focus:border-[#DB2777] focus:ring-2 focus:ring-[#DB2777]/20 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                  className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none transition focus:border-[#619CD1] focus:ring-2 focus:ring-[#619CD1]/20 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
                   value={scene.keyDialogue ?? ""}
                   placeholder="-"
                   onChange={(e) => onUpdateScene(index, "keyDialogue", e.target.value)}

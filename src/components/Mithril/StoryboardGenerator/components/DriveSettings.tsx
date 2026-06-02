@@ -58,7 +58,7 @@ export default function DriveSettings({ onClose }: DriveSettingsProps) {
   };
 
   const inputClass =
-    "w-full p-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md focus:ring-2 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none transition duration-200 text-gray-900 dark:text-gray-200 placeholder-gray-500";
+    "w-full p-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md focus:ring-2 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none transition duration-200 text-gray-900 dark:text-gray-200 placeholder-gray-500";
 
   return (
     <div className="space-y-4 p-4 border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-800/80">
@@ -151,7 +151,7 @@ export default function DriveSettings({ onClose }: DriveSettingsProps) {
       <div className="flex items-center justify-between pt-2">
         <button
           onClick={handleSave}
-          className="px-4 py-2 text-sm font-medium rounded-md shadow-sm text-white bg-[#DB2777] hover:bg-[#BE185D] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#DB2777] transition-colors"
+          className="px-4 py-2 text-sm font-medium rounded-md shadow-sm text-white bg-[#619CD1] hover:bg-[#4A84BA] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#619CD1] transition-colors"
         >
           {phrase(dictionary, "drive_save_settings", language)}
         </button>

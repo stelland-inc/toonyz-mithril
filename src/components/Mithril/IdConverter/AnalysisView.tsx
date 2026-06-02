@@ -33,7 +33,7 @@ const ENTITY_TYPE_STYLES = {
 };
 
 const ENTITY_ROLE_STYLES: Record<IdConverterEntityRole, string> = {
-  main: "bg-[#DB2777]/20 text-[#DB2777] border-[#DB2777]/30",
+  main: "bg-[#619CD1]/20 text-[#619CD1] border-[#619CD1]/30",
   supporting: "bg-green-500/20 text-green-300 border-green-500/30",
   extra: "bg-gray-500/20 text-gray-400 border-gray-500/30",
 };
@@ -94,7 +94,7 @@ function EntityCard({
         <input
           value={entity.name}
           onChange={(e) => onNameChange(entIdx, e.target.value)}
-          className="bg-transparent text-xl font-bold text-white border-b border-transparent focus:border-[#DB2777] outline-none flex-1 min-w-0"
+          className="bg-transparent text-xl font-bold text-white border-b border-transparent focus:border-[#619CD1] outline-none flex-1 min-w-0"
         />
         <button
           onClick={() => onRemove(entIdx)}
@@ -119,7 +119,7 @@ function EntityCard({
                 <input
                   value={variant.id}
                   onChange={(e) => onVariantChange(entIdx, varIdx, "id", e.target.value)}
-                  className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-1 text-[#DB2777] font-mono focus:border-[#DB2777] outline-none"
+                  className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-1 text-[#619CD1] font-mono focus:border-[#619CD1] outline-none"
                 />
               </div>
               <div className="flex-[2] w-full md:w-auto">
@@ -129,7 +129,7 @@ function EntityCard({
                 <input
                   value={variant.description}
                   onChange={(e) => onVariantChange(entIdx, varIdx, "description", e.target.value)}
-                  className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-1 text-gray-300 focus:border-[#DB2777] outline-none"
+                  className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-1 text-gray-300 focus:border-[#619CD1] outline-none"
                 />
               </div>
               <button
@@ -149,7 +149,7 @@ function EntityCard({
                   onChange={(e) =>
                     onVariantChange(entIdx, varIdx, "ageCategory", e.target.value)
                   }
-                  className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-1 text-gray-300 focus:border-[#DB2777] outline-none text-sm"
+                  className="w-full bg-gray-900 border border-gray-700 rounded px-3 py-1 text-gray-300 focus:border-[#619CD1] outline-none text-sm"
                 >
                   <option value="">— unknown —</option>
                   {(Object.keys(AGE_CATEGORY_LABELS) as AgeCategory[]).map((cat) => (
@@ -164,7 +164,7 @@ function EntityCard({
         ))}
         <button
           onClick={() => onAddVariant(entIdx)}
-          className="flex items-center gap-2 text-sm text-[#DB2777] hover:text-[#DB2777]/80 mt-2"
+          className="flex items-center gap-2 text-sm text-[#619CD1] hover:text-[#619CD1]/80 mt-2"
         >
           <Plus size={14} /> Add Variant
         </button>
@@ -302,7 +302,7 @@ export function AnalysisView({
   return (
     <div className="w-full max-w-5xl mx-auto">
       <div className="mb-8 border-b border-gray-700 pb-4">
-        <h2 className="text-2xl font-bold text-[#DB2777] mb-2">
+        <h2 className="text-2xl font-bold text-[#619CD1] mb-2">
           Entity Analysis
         </h2>
         <p className="text-gray-400">
@@ -371,13 +371,13 @@ export function AnalysisView({
         {!isAddingEntity ? (
           <button
             onClick={() => setIsAddingEntity(true)}
-            className="w-full py-4 border-2 border-dashed border-gray-700 rounded-lg text-gray-500 hover:text-[#DB2777] hover:border-[#DB2777]/50 hover:bg-gray-800/50 transition-all flex items-center justify-center gap-2"
+            className="w-full py-4 border-2 border-dashed border-gray-700 rounded-lg text-gray-500 hover:text-[#619CD1] hover:border-[#619CD1]/50 hover:bg-gray-800/50 transition-all flex items-center justify-center gap-2"
           >
             <Plus size={20} />
             <span>Add Missing Entity (Analyze with AI)</span>
           </button>
         ) : (
-          <div className="bg-gray-800 rounded-lg p-6 border border-[#DB2777]/50 shadow-lg">
+          <div className="bg-gray-800 rounded-lg p-6 border border-[#619CD1]/50 shadow-lg">
             <h3 className="text-lg font-bold text-white mb-4">
               Add New Entity
             </h3>
@@ -390,7 +390,7 @@ export function AnalysisView({
                   value={newEntityName}
                   onChange={(e) => setNewEntityName(e.target.value)}
                   placeholder="e.g. The Black Dragon or 흑룡"
-                  className="w-full bg-gray-900 border border-gray-700 rounded px-4 py-3 text-white focus:border-[#DB2777] outline-none"
+                  className="w-full bg-gray-900 border border-gray-700 rounded px-4 py-3 text-white focus:border-[#619CD1] outline-none"
                   onKeyDown={(e) => e.key === "Enter" && handleAddNewEntity()}
                 />
               </div>
@@ -398,7 +398,7 @@ export function AnalysisView({
                 <button
                   onClick={handleAddNewEntity}
                   disabled={isAnalyzingNew || !newEntityName.trim()}
-                  className="bg-[#DB2777] hover:bg-[#DB2777]/80 disabled:bg-gray-700 disabled:text-gray-500 text-white px-6 py-3 rounded font-bold flex items-center gap-2 transition-colors min-w-[140px] justify-center"
+                  className="bg-[#619CD1] hover:bg-[#619CD1]/80 disabled:bg-gray-700 disabled:text-gray-500 text-white px-6 py-3 rounded font-bold flex items-center gap-2 transition-colors min-w-[140px] justify-center"
                 >
                   {isAnalyzingNew ? (
                     <Loader2 className="animate-spin" />
@@ -435,7 +435,7 @@ export function AnalysisView({
         </button>
         <button
           onClick={() => onConfirm(entities)}
-          className="flex items-center gap-2 px-8 py-3 rounded-lg bg-[#DB2777] hover:bg-[#DB2777]/80 text-white font-bold shadow-lg transition-all transform hover:scale-105"
+          className="flex items-center gap-2 px-8 py-3 rounded-lg bg-[#619CD1] hover:bg-[#619CD1]/80 text-white font-bold shadow-lg transition-all transform hover:scale-105"
         >
           <Save size={18} /> Confirm Glossary & Start Processing
         </button>

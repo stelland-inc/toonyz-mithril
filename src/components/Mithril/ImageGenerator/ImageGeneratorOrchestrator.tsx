@@ -3018,7 +3018,7 @@ const { language, dictionary } = useLanguage();
                   onClick={() => setSelectedPartIndex(partIdx)}
                   className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
                     selectedPartIndex === partIdx
-                      ? "bg-[#DB2777] text-white hover:bg-[#BE185D]"
+                      ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
                       : "text-gray-400 hover:text-[#E8E8E8]"
                   }`}
                 >
@@ -3083,7 +3083,7 @@ const { language, dictionary } = useLanguage();
               <button
                 onClick={handleApplyFromStoryboard}
                 disabled={getScenesForPart(selectedPartIndex).length === 0}
-                className="mt-6 px-8 py-3 bg-[#DB2777] hover:bg-[#BE185D] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
+                className="mt-6 px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
               >
                 <Sparkles className="w-5 h-5" />
                 Apply From Storyboard

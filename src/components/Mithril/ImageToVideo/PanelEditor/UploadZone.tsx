@@ -41,8 +41,8 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onFilesSelected }) => {
       onDrop={handleDrop}
       className={`relative group cursor-pointer transition-all duration-300 ease-in-out border-2 border-dashed rounded-xl p-8 flex flex-col items-center justify-center text-center h-48 ${
         isDragging
-          ? 'border-pink-500 bg-pink-500/10 scale-[1.02]'
-          : 'border-gray-700 bg-gray-800/50 hover:bg-gray-800 hover:border-pink-400'
+          ? 'border-blue-500 bg-blue-500/10 scale-[1.02]'
+          : 'border-gray-700 bg-gray-800/50 hover:bg-gray-800 hover:border-blue-400'
       }`}
     >
       <input
@@ -52,12 +52,12 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onFilesSelected }) => {
         onChange={handleInputChange}
         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
       />
-      <div className="p-3 bg-gray-700 rounded-full mb-3 group-hover:bg-pink-600 transition-colors">
+      <div className="p-3 bg-gray-700 rounded-full mb-3 group-hover:bg-blue-500 transition-colors">
         <UploadIcon />
       </div>
       <p className="text-lg font-medium text-gray-300">
         Drop panels here or{' '}
-        <span className="text-pink-400">click to browse</span>
+        <span className="text-blue-400">click to browse</span>
       </p>
       <p className="text-sm text-gray-500 mt-1">Supports PNG, JPG, WEBP</p>
     </div>
