@@ -11,6 +11,7 @@ from app.config import get_settings
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
+from app.services.examples import query_examples
 from app.services.firestore import get_job_queue_service
 
 logger = logging.getLogger(__name__)
@@ -54,18 +55,34 @@ STORY_ADAPTATION_SCHEMA = {
 }
 
 
+def _format_rag_context(examples: list[dict]) -> str:
+    if not examples:
+        return ""
+    lines = ["PD가 승인한 유사 각색 사례 (참고용):"]
+    for i, ex in enumerate(examples, 1):
+        lines.append(
+            f"\n[사례 {i}] 슬롯: {ex['structure_slot']} | 각색: {ex['adaptation_action']} | 강도: {ex['hook_strength']}/5"
+            f"\n핵심 대사: {ex['key_line']}"
+            f"\n연출 메모: {ex['transition_note']}"
+        )
+    lines.append("\n위 사례의 각색 방식과 연출 톤을 참고하여 아래 소설을 각색하세요.")
+    return "\n".join(lines)
+
+
 def _build_animation_prompt(
     source_text: str,
     genre_hint: str,
     target_duration: str,
     custom_instruction: str,
+    rag_context: str = "",
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
+    rag_section = f"\n{rag_context}\n" if rag_context else ""
     custom_line = f"\n추가 지시사항: {custom_instruction}" if custom_instruction else ""
     return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
 
 소설/스토리를 숏폼 애니메이션에 최적화된 구조로 재구성하세요.
-{genre_line}
+{genre_line}{rag_section}
 목표 영상 길이: {target_duration}
 {custom_line}
 
@@ -99,13 +116,15 @@ def _build_trailer_prompt(
     genre_hint: str,
     target_duration: str,
     custom_instruction: str,
+    rag_context: str = "",
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
+    rag_section = f"\n{rag_context}\n" if rag_context else ""
     custom_line = f"\n추가 지시사항: {custom_instruction}" if custom_instruction else ""
     return f"""당신은 숏폼 트레일러 각색 전문가입니다.
 
 소설/스토리에서 가장 자극적이고 매력적인 장면들을 선별해 트레일러 구조로 재구성하세요.
-{genre_line}
+{genre_line}{rag_section}
 목표 영상 길이: {target_duration}
 {custom_line}
 
@@ -136,10 +155,11 @@ def _build_prompt(
     target_duration: str,
     custom_instruction: str,
     adaptation_mode: str = "animation",
+    rag_context: str = "",
 ) -> str:
     if adaptation_mode == "trailer":
-        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction)
-    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction)
+        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context)
+    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context)
 
 
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
@@ -223,12 +243,27 @@ async def process_story_adaptation(
     await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
 
     api_key = _get_api_key(job, custom_api_key)
+
+    try:
+        examples = query_examples(
+            genre=job.genre_hint or "general",
+            source_text=source_text[:600],
+            api_key=api_key,
+            n_results=5,
+        )
+        rag_context = _format_rag_context(examples)
+        logger.info(f"[STORY-ADAPTATION] Retrieved {len(examples)} RAG examples for genre={job.genre_hint}")
+    except Exception as exc:
+        logger.warning(f"[STORY-ADAPTATION] RAG query failed, proceeding without context: {exc}")
+        rag_context = ""
+
     prompt = _build_prompt(
         source_text=source_text,
         genre_hint=job.genre_hint or "",
         target_duration=job.target_duration or "5분",
         custom_instruction=job.custom_instruction or "",
         adaptation_mode=job.story_adaptation_mode or "animation",
+        rag_context=rag_context,
     )
 
     max_retries = 3
