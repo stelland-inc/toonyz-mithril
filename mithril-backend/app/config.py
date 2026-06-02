@@ -49,9 +49,6 @@ class Settings(BaseSettings):
     gcs_input_bucket: str = ""   # For video + mask uploads
     gcs_output_bucket: str = ""  # For Vertex AI output
     vertex_service_account_json: str = ""  # JSON string (service account credentials)
-    # Chroma vector DB
-    chroma_persist_path: str = "./chroma_data"
-
     # Application
     debug: bool = False
     log_level: str = "INFO"
