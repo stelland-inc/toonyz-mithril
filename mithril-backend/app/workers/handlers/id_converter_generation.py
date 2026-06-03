@@ -15,6 +15,7 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.core.validators import validate_id_converter_glossary_output, validate_id_converter_batch_chunk_output
 from app.models.job import JobDocument, JobStatus
 from app.services.firestore import get_job_queue_service, get_id_converter_service
 
@@ -125,6 +126,7 @@ async def process_glossary_analysis(
             api_key
         )
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ Extracted {len(entities)} entities")
+        validate_id_converter_glossary_output(entities)
 
         try:
             from app.services.credits import get_credits_service, get_text_cost
@@ -435,6 +437,7 @@ async def _handle_glossary_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
+            validation_stage=getattr(error, "_stage", None),
         )
 
         await job_queue_service.move_to_dlq(
@@ -575,6 +578,11 @@ async def process_batch_conversion(
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
+
+            # Validate translated output before writing to project Firestore
+            validate_id_converter_batch_chunk_output(
+                {"translatedText": translated_text}, i
+            )
 
             # Update chunk data
             chunks_data[i]["translatedText"] = translated_text
@@ -771,6 +779,7 @@ async def _handle_batch_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
+            validation_stage=getattr(error, "_stage", None),
         )
 
         await job_queue_service.move_to_dlq(

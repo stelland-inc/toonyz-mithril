@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { generateCorrelationId } from '@/lib/ai/logger';
 import {
   subscribeToProjectImageJobs,
   mapImageJobToFrameUpdate,
@@ -96,7 +97,7 @@ export function useImageOrchestrator({
     const response = await fetch('/api/image/orchestrator/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      body: JSON.stringify({ ...params, correlationId: generateCorrelationId() }),
     });
 
     const data = await response.json();

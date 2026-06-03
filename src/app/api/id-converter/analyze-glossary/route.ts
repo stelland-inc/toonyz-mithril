@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, isRetryableGeminiError } from '@/lib/ai/gemini';
+import { validateAnalyzeGlossaryOutput } from '@/lib/ai/validators/idConverter';
+import { AIOutputError } from '@/lib/ai/errors';
 
 interface AnalyzeGlossaryRequest {
   text?: string;
@@ -235,6 +237,19 @@ export async function POST(request: NextRequest) {
     }
 
     const entities = await analyzeGlossary({ text, fileUri }, effectiveApiKey);
+
+    try {
+      validateAnalyzeGlossaryOutput({ entities });
+    } catch (err) {
+      if (err instanceof AIOutputError) {
+        console.error('[analyze-glossary] validation failed:', err.rawOutput);
+        return NextResponse.json(
+          { error: 'validation_error', stage: err.stage, reason: err.reason, fieldErrors: err.fieldErrors },
+          { status: 422 }
+        );
+      }
+      throw err;
+    }
 
     return NextResponse.json({ entities });
   } catch (error: unknown) {

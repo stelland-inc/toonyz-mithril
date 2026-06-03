@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from 'react';
+import { generateCorrelationId } from '@/lib/ai/logger';
 import {
   subscribeToProjectStoryboardJobs,
   mapStoryboardJobToUpdate,
@@ -147,6 +148,7 @@ export function useStoryboardOrchestrator({
           videoInstruction: params.videoInstruction,
           // API key
           apiKey: customApiKey,
+          correlationId: generateCorrelationId(),
         }),
       });
 

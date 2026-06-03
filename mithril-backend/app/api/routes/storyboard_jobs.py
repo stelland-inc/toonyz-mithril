@@ -4,7 +4,7 @@ import json
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Header, HTTPException, Query, status
 from google import genai
 from google.genai import types
 from pydantic import BaseModel
@@ -191,6 +191,7 @@ async def generate_trailer_options(
 async def submit_storyboard_job(
     request: StoryboardJobSubmitRequest,
     user: AuthenticatedUser,
+    x_correlation_id: str | None = Header(default=None),
 ) -> JobSubmitResponse:
     """
     Submit a storyboard generation job.
@@ -198,12 +199,17 @@ async def submit_storyboard_job(
     Generates a storyboard with scenes, clips, and voice prompts from source text.
     The job will be queued for processing by background workers.
     """
+    # Use header as fallback if correlation_id was not in the request body
+    if not request.correlation_id and x_correlation_id:
+        request.correlation_id = x_correlation_id
+
     logger.info(f"[STORYBOARD-API] ========== Received storyboard job ==========")
     logger.info(f"[STORYBOARD-API] User: {user.uid}, Project: {request.project_id}")
     logger.info(f"[STORYBOARD-API] Text length: {len(request.source_text)} chars")
     logger.info(f"[STORYBOARD-API] Target time: {request.target_time}")
     logger.info(f"[STORYBOARD-API] Part index: {request.part_index}")
     logger.info(f"[STORYBOARD-API] Has custom API key: {bool(request.api_key)}")
+    logger.info(f"[STORYBOARD-API] Correlation ID: {request.correlation_id}")
 
     job_queue_service = get_job_queue_service()
 

@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import { logAICall, generateCorrelationId } from "@/lib/ai/logger";
 
 export interface GeminiCallMeta {
   stage?: string;
@@ -58,20 +59,38 @@ export interface CallGeminiTextOptions {
   maxRetries?: number;
   initialDelayMs?: number;
   meta?: GeminiCallMeta;
+  correlationId?: string;
 }
 
 export async function callGeminiText(
   options: CallGeminiTextOptions
 ): Promise<Awaited<ReturnType<InstanceType<typeof GoogleGenAI>['models']['generateContent']>>> {
-  const { apiKey, params, maxRetries = 3, initialDelayMs = 2000, meta } = options;
+  const { apiKey, params, maxRetries = 3, initialDelayMs = 2000, meta, correlationId } = options;
   const ai = new GoogleGenAI({ apiKey });
+  const callId = generateCorrelationId();
+  const resolvedCorrelationId = correlationId ?? '';
+  const startMs = Date.now();
 
   let lastError: unknown;
   let delay = initialDelayMs;
 
   for (let i = 0; i < maxRetries; i++) {
     try {
-      return await ai.models.generateContent(params);
+      const response = await ai.models.generateContent(params);
+      logAICall({
+        callId,
+        correlationId: resolvedCorrelationId,
+        projectId: meta?.projectId,
+        sessionId: meta?.sessionId,
+        stage: meta?.stage,
+        promptVersion: meta?.promptVersion,
+        model: typeof params.model === 'string' ? params.model : undefined,
+        latencyMs: Date.now() - startMs,
+        inputTokens: response.usageMetadata?.promptTokenCount ?? undefined,
+        outputTokens: response.usageMetadata?.candidatesTokenCount ?? undefined,
+        status: 'success',
+      });
+      return response;
     } catch (error: unknown) {
       lastError = error;
 
@@ -85,11 +104,35 @@ export async function callGeminiText(
           delay *= 2;
         }
       } else {
+        logAICall({
+          callId,
+          correlationId: resolvedCorrelationId,
+          projectId: meta?.projectId,
+          sessionId: meta?.sessionId,
+          stage: meta?.stage,
+          promptVersion: meta?.promptVersion,
+          model: typeof params.model === 'string' ? params.model : undefined,
+          latencyMs: Date.now() - startMs,
+          status: 'error',
+          error: normalizeGeminiError(error),
+        });
         throw error;
       }
     }
   }
 
+  logAICall({
+    callId,
+    correlationId: resolvedCorrelationId,
+    projectId: meta?.projectId,
+    sessionId: meta?.sessionId,
+    stage: meta?.stage,
+    promptVersion: meta?.promptVersion,
+    model: typeof params.model === 'string' ? params.model : undefined,
+    latencyMs: Date.now() - startMs,
+    status: 'error',
+    error: normalizeGeminiError(lastError),
+  });
   const stageLabel = meta?.stage ? ` [${meta.stage}]` : "";
   console.error(`Gemini${stageLabel}: all ${maxRetries} retry attempts failed.`);
   throw lastError;
@@ -99,13 +142,48 @@ export interface CallGeminiImageOptions {
   apiKey: string;
   params: Parameters<InstanceType<typeof GoogleGenAI>['models']['generateContent']>[0];
   meta?: GeminiCallMeta;
+  correlationId?: string;
 }
 
 export async function callGeminiImage(
   options: CallGeminiImageOptions
 ): Promise<Awaited<ReturnType<InstanceType<typeof GoogleGenAI>['models']['generateContent']>>> {
-  const { apiKey, params } = options;
+  const { apiKey, params, meta, correlationId } = options;
   const ai = new GoogleGenAI({ apiKey });
+  const callId = generateCorrelationId();
+  const resolvedCorrelationId = correlationId ?? '';
+  const startMs = Date.now();
+
   // No retry, no error normalization — caller (nano_banana) handles fallback and error shaping.
-  return ai.models.generateContent(params);
+  try {
+    const response = await ai.models.generateContent(params);
+    logAICall({
+      callId,
+      correlationId: resolvedCorrelationId,
+      projectId: meta?.projectId,
+      sessionId: meta?.sessionId,
+      stage: meta?.stage,
+      promptVersion: meta?.promptVersion,
+      model: typeof params.model === 'string' ? params.model : undefined,
+      latencyMs: Date.now() - startMs,
+      inputTokens: response.usageMetadata?.promptTokenCount ?? undefined,
+      outputTokens: response.usageMetadata?.candidatesTokenCount ?? undefined,
+      status: 'success',
+    });
+    return response;
+  } catch (error: unknown) {
+    logAICall({
+      callId,
+      correlationId: resolvedCorrelationId,
+      projectId: meta?.projectId,
+      sessionId: meta?.sessionId,
+      stage: meta?.stage,
+      promptVersion: meta?.promptVersion,
+      model: typeof params.model === 'string' ? params.model : undefined,
+      latencyMs: Date.now() - startMs,
+      status: 'error',
+      error: normalizeGeminiError(error),
+    });
+    throw error;
+  }
 }

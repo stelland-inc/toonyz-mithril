@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
+import { validateCharacterSheetOutput } from '@/lib/ai/validators/characterSheet';
+import { AIOutputError } from '@/lib/ai/errors';
 
 interface GenerateProfileRequest {
   prompt: string;
@@ -107,7 +109,20 @@ export async function POST(request: NextRequest) {
       if (!candidate.content?.parts) continue;
       for (const part of candidate.content.parts) {
         if (part.inlineData && part.inlineData.data) {
-          return NextResponse.json({ imageBase64: part.inlineData.data });
+          const imageBase64 = part.inlineData.data;
+          try {
+            validateCharacterSheetOutput({ imageBase64 });
+          } catch (err) {
+            if (err instanceof AIOutputError) {
+              console.error('[generate-profile] validation failed:', err.rawOutput);
+              return NextResponse.json(
+                { error: 'validation_error', stage: err.stage, reason: err.reason, fieldErrors: err.fieldErrors },
+                { status: 422 }
+              );
+            }
+            throw err;
+          }
+          return NextResponse.json({ imageBase64 });
         }
       }
     }

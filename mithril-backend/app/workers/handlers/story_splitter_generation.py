@@ -15,6 +15,7 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.core.validators import validate_story_splitter_output
 from app.models.job import JobDocument, JobStatus
 from app.services.firestore import get_job_queue_service
 from app.services import s3 as s3_service
@@ -154,6 +155,7 @@ async def process_story_splitter(
             api_key
         )
         logger.info(f"[STORY-SPLITTER] {job_id} - Split into {len(parts)} parts")
+        validate_story_splitter_output(parts)
 
         try:
             from app.services.credits import get_credits_service, get_text_cost
@@ -213,6 +215,24 @@ async def process_story_splitter(
         return {
             "job_id": job_id,
             "status": "cancelled",
+        }
+
+    except VideoJobError as e:
+        logger.error(f"[STORY-SPLITTER] {job_id} - VideoJobError: {e.code.value} - {e.message}")
+        await job_queue_service.update_job_status(
+            job_id,
+            JobStatus.FAILED,
+            error_code=e.code.value,
+            error_message=e.message,
+            error_retryable=False,
+            validation_stage=getattr(e, "_stage", None),
+        )
+        return {
+            "job_id": job_id,
+            "status": "failed",
+            "error_code": e.code.value,
+            "error_message": e.message,
+            "retryable": False,
         }
 
     except Exception as e:

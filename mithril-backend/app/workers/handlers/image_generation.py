@@ -11,6 +11,7 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.core.validators import validate_image_output
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
@@ -79,6 +80,8 @@ async def process_image_generation(
     logger.info(f"[IMAGE-GEN] Prompt:\n{job.prompt}")
     logger.info(f"[IMAGE-GEN] Reference URLs: {len(job.reference_urls or [])} images")
     logger.info(f"[IMAGE-GEN] Aspect ratio: {job.aspect_ratio}")
+    if job.correlation_id:
+        logger.info(f"[IMAGE-GEN] correlation_id={job.correlation_id} job_id={job_id} project_id={job.project_id}")
 
     # Initialize state machine
     state_machine = JobStateMachine(job_id, job.status)
@@ -224,6 +227,8 @@ async def _stage_generate(
     except Exception as e:
         logger.error(f"[IMAGE-GEN] {job.id} - ✗ Gemini API error: {type(e).__name__}: {str(e)}")
         raise classify_exception(e)
+
+    validate_image_output(image_bytes)
 
     try:
         from app.services.credits import get_credit_cost, get_credits_service
@@ -405,6 +410,7 @@ async def _handle_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
+            validation_stage=getattr(error, "_stage", None),
         )
 
         # Move to dead letter queue

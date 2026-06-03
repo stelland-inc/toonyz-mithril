@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
+import { characterMasterSheetV1 } from "@/lib/ai/prompts/character-sheet";
 
 interface GenerateMasterSheetRequest {
   prompt: string;
@@ -90,25 +91,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Build the master sheet prompt
-    const masterSheetPrompt = `
-Create a white background character sheet for the character shown in the reference image.
-
-The character sheet MUST contain these 4 views arranged in a 16:9 layout:
-1. Full body front view (showing complete outfit and pose)
-2. Face closeup front view (detailed facial features)
-3. Face closeup side view (profile view of face)
-4. Face closeup 3/4 view (extreme low angle or back of head)
-
-CRITICAL REQUIREMENTS:
-- Maintain EXACT consistency with the reference image for: hair style, hair color, eye color, facial features
-- White or clean neutral background
-- Clear separation between views
-- High detail on facial features in closeup views
-
-Additional character details: ${prompt}
-    `.trim();
-
-    parts.push({ text: masterSheetPrompt });
+    parts.push({ text: characterMasterSheetV1.render({ prompt }) });
 
 
     const response = await ai.models.generateContent({

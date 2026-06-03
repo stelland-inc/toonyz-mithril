@@ -20,6 +20,7 @@ class ErrorCode(str, Enum):
     INVALID_REQUEST = "invalid_request" # Bad request parameters (400)
     CANCELLED = "cancelled"             # User cancelled the job
     NOT_FOUND = "not_found"             # Job not found (404)
+    VALIDATION_ERROR = "validation_error"  # AI output failed structural validation
 
 
 # Error classification
@@ -35,6 +36,7 @@ NON_RETRYABLE_ERRORS = {
     ErrorCode.INVALID_REQUEST,
     ErrorCode.CANCELLED,
     ErrorCode.NOT_FOUND,
+    ErrorCode.VALIDATION_ERROR,
 }
 
 # Default retry configuration per error type
@@ -141,6 +143,12 @@ class VideoJobError(Exception):
     @classmethod
     def internal(cls, message: str) -> "VideoJobError":
         return cls(ErrorCode.INTERNAL_ERROR, message)
+
+    @classmethod
+    def validation_error(cls, stage: str, message: str) -> "VideoJobError":
+        err = cls(ErrorCode.VALIDATION_ERROR, message)
+        err._stage = stage
+        return err
 
 
 def classify_exception(exc: Exception) -> VideoJobError:

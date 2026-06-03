@@ -196,6 +196,8 @@ export interface JobQueueDocument {
   // Direction Analysis-specific fields
   direction_analysis_clips_count?: number;
   direction_analysis_completed_count?: number;
+  // Validation error fields (written by backend worker on AI output validation failure)
+  validation_stage?: string;
 }
 
 /**
@@ -405,6 +407,8 @@ export interface FrameUpdate {
   imageUrl: string | null;
   s3FileName: string | null;
   error?: string;
+  errorCode?: string;
+  validationStage?: string;
   progress: number;
 }
 
@@ -487,6 +491,8 @@ export function mapImageJobToFrameUpdate(job: JobQueueDocument): FrameUpdate {
     imageUrl: job.image_url || null,  // Backend uses image_url for generated image result
     s3FileName: job.s3_file_name || null,
     error: job.error_message,
+    errorCode: job.error_code,
+    validationStage: job.validation_stage,
     progress: job.progress,
   };
 }
@@ -1111,6 +1117,8 @@ export interface IdConverterJobUpdate {
   chunksData?: Array<{ originalIndex: number; originalText: string; translatedText?: string }>;
   // Error info
   error?: string;
+  errorCode?: string;
+  validationStage?: string;
 }
 
 /**
@@ -1202,6 +1210,8 @@ export function mapIdConverterJobToUpdate(job: JobQueueDocument): IdConverterJob
       translatedText: chunk.translatedText,
     })),
     error: job.error_message,
+    errorCode: job.error_code,
+    validationStage: job.validation_stage,
   };
 }
 
@@ -1274,6 +1284,8 @@ export interface StorySplitterJobUpdate {
   partsCount?: number;
   // Error info
   error?: string;
+  errorCode?: string;
+  validationStage?: string;
 }
 
 /**
@@ -1343,6 +1355,8 @@ export function mapStorySplitterJobToUpdate(job: JobQueueDocument): StorySplitte
     status: mapJobStatusToStorySplitterStatus(job.status, job.retry_count),
     progress: job.progress,
     error: job.error_message,
+    errorCode: job.error_code,
+    validationStage: job.validation_stage,
   };
 }
 
@@ -1647,6 +1661,8 @@ export interface StoryboardJobUpdate {
   clipCount?: number;
   // Error info
   error?: string;
+  errorCode?: string;
+  validationStage?: string;
 }
 
 /**
@@ -1755,6 +1771,8 @@ export function mapStoryboardJobToUpdate(job: JobQueueDocument): StoryboardJobUp
     sceneCount: result?.scenes?.length,
     clipCount,
     error: job.error_message,
+    errorCode: job.error_code,
+    validationStage: job.validation_stage,
   };
 
 

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiText, isRetryableGeminiError } from '@/lib/ai/gemini';
+import { validateConvertChunkOutput } from '@/lib/ai/validators/idConverter';
+import { AIOutputError } from '@/lib/ai/errors';
 
 interface Variant {
   id: string;
@@ -132,6 +134,19 @@ export async function POST(request: NextRequest) {
       previousContext,
       effectiveApiKey
     );
+
+    try {
+      validateConvertChunkOutput({ translatedText });
+    } catch (err) {
+      if (err instanceof AIOutputError) {
+        console.error('[convert-chunk] validation failed:', err.rawOutput);
+        return NextResponse.json(
+          { error: 'validation_error', stage: err.stage, reason: err.reason, fieldErrors: err.fieldErrors },
+          { status: 422 }
+        );
+      }
+      throw err;
+    }
 
     return NextResponse.json({ translatedText });
   } catch (error: unknown) {

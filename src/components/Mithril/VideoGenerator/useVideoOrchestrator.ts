@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { generateCorrelationId } from '@/lib/ai/logger';
 import {
   subscribeToProjectJobs,
   mapJobToClipUpdate,
@@ -176,7 +177,7 @@ export function useVideoOrchestrator({
     const response = await fetch('/api/video/orchestrator/submit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      body: JSON.stringify({ ...params, correlationId: generateCorrelationId() }),
     });
 
     const data = await response.json();

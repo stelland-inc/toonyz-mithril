@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
+import { characterEditProfileV1 } from "@/lib/ai/prompts/character-sheet";
 
 interface EditProfileRequest {
   originalImageBase64: string;
@@ -84,26 +85,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Construct the edit prompt
-    const systemPrompt = `[IMAGE EDITING TASK]
-
-You are an expert digital artist performing precise image editing.
-
-INPUT: A character portrait that needs a specific edit.
-${styleReferenceBase64 ? "STYLE REFERENCE: Match the art style of the second image." : ""}
-
-EDITING INSTRUCTIONS:
-${editPrompt}
-
-CRITICAL RULES:
-1. Make ONLY the requested change - preserve everything else exactly as it appears
-2. Keep the same character identity, pose, and composition
-3. Maintain the same art style, lighting, and quality throughout
-4. The result should look natural and cohesive
-5. Do NOT add any extra elements, watermarks, or borders
-
-Generate the edited image now.`;
-
-    parts.push({ text: systemPrompt });
+    parts.push({ text: characterEditProfileV1.render({ editPrompt, hasStyleReference: !!styleReferenceBase64 }) });
 
 
     const response = await ai.models.generateContent({

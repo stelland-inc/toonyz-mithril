@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
+import { characterFromSketchV1 } from "@/lib/ai/prompts/character-sheet";
 
 interface GenerateFromSketchRequest {
   sketchBase64: string;
@@ -62,24 +63,7 @@ export async function POST(request: NextRequest) {
       });
 
       // Strict prompt engineering for style transfer
-      finalPrompt = `
-        [SYSTEM INSTRUCTION]
-        You are an expert digital artist.
-
-        INPUTS:
-        - Image 1 (First image provided): Content/Structure Reference. Maintain the pose, composition, and objects from this image exactly.
-        - Image 2 (Second image provided): Style Reference. Use the color palette, art style, lighting, and texture from this image.
-
-        TASK:
-        Redraw Image 1 using the art style of Image 2.
-
-        RULES:
-        1. **IGNORE Image 2's Content**: Do NOT copy the background, characters, or scene details from Image 2. Only copy the *aesthetic*.
-        2. **PRESERVE Image 1's Layout**: The output must look like Image 1 in terms of composition.
-        3. **Sketch Cleanup**: If Image 1 contains rough sketch lines, refine them into finished art.
-
-        User Description: ${prompt}
-      `;
+      finalPrompt = characterFromSketchV1.render({ prompt });
     }
 
     parts.push({ text: finalPrompt });
