@@ -16,6 +16,7 @@ interface StoryAdaptationSubmitRequest {
   adaptationMode?: "animation" | "trailer";
   locationEntities?: Array<{ id: string; name: string; description: string }>;
   apiKey?: string;
+  skipRag?: boolean;
 }
 
 export async function POST(request: NextRequest) {
@@ -41,6 +42,7 @@ export async function POST(request: NextRequest) {
       adaptation_mode: body.adaptationMode || "animation",
       location_entities: body.locationEntities || [],
       api_key: body.apiKey,
+      skip_rag: body.skipRag ?? false,
     };
 
     const response = await fetch(endpoint, {

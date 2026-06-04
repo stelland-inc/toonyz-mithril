@@ -248,6 +248,7 @@ export default function StoryboardGenerator() {
   const [backgroundInstruction, setBackgroundInstruction] = useState("");
   const [negativeInstruction, setNegativeInstruction] = useState("avoid jitter, avoid bent limbs, avoid temporal flicker, avoid identity drift, avoid chaotic composition");
   const [videoInstruction, setVideoInstruction] = useState("");
+  const [skipRag, setSkipRag] = useState(false);
 
   // Local UI state (not lifted to context)
   const [isSavingToDrive, setIsSavingToDrive] = useState(false);
@@ -381,6 +382,7 @@ export default function StoryboardGenerator() {
       detectedLocations,
       // Pass adapted scenes from Stage 4a for the same part index being generated
       adaptedScenes,
+      skipRag,
     }, selectedPartIndex);
 
     // Show success toast if generation completed without error
@@ -405,6 +407,7 @@ export default function StoryboardGenerator() {
     backgroundInstruction,
     negativeInstruction,
     videoInstruction,
+    skipRag,
     storyAdaptation,
     startStoryboardGeneration,
     storyboardGenerator,
@@ -1205,6 +1208,21 @@ export default function StoryboardGenerator() {
             placeholder={phrase(dictionary, "storyboard_story_guide_placeholder", language) || "What to emphasize, what to omit, what narrative to extend..."}
             className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
           />
+        </div>
+
+        {/* Evaluation */}
+        <div className="border-t border-dashed border-gray-200 dark:border-gray-700 pt-3">
+          <label className="flex items-center gap-2.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={skipRag}
+              onChange={(e) => setSkipRag(e.target.checked)}
+              className="h-4 w-4 rounded border-gray-300 text-[#619CD1] focus:ring-[#619CD1]"
+            />
+            <span className="text-sm text-gray-600 dark:text-gray-400">
+              No dataset context <span className="text-xs text-gray-400 dark:text-gray-500">(A/B evaluation — disables example injection)</span>
+            </span>
+          </label>
         </div>
 
         {/* Row 3: File Uploads */}

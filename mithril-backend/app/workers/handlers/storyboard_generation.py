@@ -1,9 +1,12 @@
 """Storyboard generation task handler."""
 
+import functools
 import json
 import logging
 import re
 from datetime import datetime, timezone
+
+import anyio
 
 from google import genai
 from google.genai import types
@@ -17,6 +20,7 @@ from app.core.errors import (
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_storyboard_output
 from app.models.job import JobDocument, JobStatus
+from app.services.examples import query_storyboard_examples
 from app.services.firestore import get_job_queue_service
 
 logger = logging.getLogger(__name__)
@@ -795,6 +799,7 @@ async def process_storyboard(
             da_request = DirectionAnalysisJobSubmitRequest(
                 project_id=job.project_id,
                 part_index=job.part_index,
+                skip_rag=job.skip_rag or False,
                 api_key=custom_api_key,
             )
             da_job = await job_queue_service.create_direction_analysis_job(da_request, job.user_id)
@@ -997,6 +1002,20 @@ async def _generate_storyboard_with_gemini(
     """
 
     adapted_mode = bool(adapted_scenes_list)
+
+    if job.skip_rag:
+        rag_storyboard_block = ""
+        logger.info(f"[STORYBOARD] RAG skipped (skip_rag=True) for job {job.id}")
+    else:
+        _rag_raw = await anyio.to_thread.run_sync(
+            functools.partial(
+                query_storyboard_examples,
+                source_text[:300],
+                api_key,
+                genre=job.genre_hint or None,
+            )
+        )
+        rag_storyboard_block = f"{_rag_raw}\n\n" if _rag_raw else ""
 
     prompt = f"""
     다음 원본 텍스트를 기반으로 애니메이션 콘티를 제작해 주세요.
@@ -1212,7 +1231,7 @@ async def _generate_storyboard_with_gemini(
 
     {continuation_block}
 
-    {_build_adapted_scenes_block(job)}원본 텍스트:
+    {rag_storyboard_block}{_build_adapted_scenes_block(job)}원본 텍스트:
     ---
     {source_text}
     ---
@@ -1406,11 +1425,23 @@ async def _generate_trailer_storyboard_with_gemini(
     cinematic_palette_block = _build_cinematic_palette_block(job)
     adapted_scenes_block = _build_adapted_scenes_block(job)
 
+    import functools
+    import anyio
+    _rag_raw_trailer = await anyio.to_thread.run_sync(
+        functools.partial(
+            query_storyboard_examples,
+            source_text[:300],
+            api_key,
+            genre=job.genre_hint or None,
+        )
+    )
+    rag_storyboard_block_trailer = f"{_rag_raw_trailer}\n\n" if _rag_raw_trailer else ""
+
     prompt = f"""
     다음 원본 텍스트를 기반으로 **트레일러 콘티**를 제작해 주세요.
     이 콘티는 원본 스토리의 시간 순서를 따르지 않습니다. 아래 트레일러 스크립트의 극적 구조를 따릅니다.
 
-    {cinematic_palette_block}{adapted_scenes_block}**[CRITICAL: 떡밥 식별 및 활용 원칙]**
+    {rag_storyboard_block_trailer}{cinematic_palette_block}{adapted_scenes_block}**[CRITICAL: 떡밥 식별 및 활용 원칙]**
     원본 텍스트를 분석하여 작품 내 '의도적으로 해소되지 않은 떡밥(미스터리, 숨겨진 정보, 불완전한 단서)'을 우선적으로 식별하십시오.
     다음 유형을 반드시 탐지하고 활용하십시오:
     - 정체가 다른 인물 / 동일 인물처럼 보이나 결정적 차이가 있는 존재 (예: 도플갱어 구조)

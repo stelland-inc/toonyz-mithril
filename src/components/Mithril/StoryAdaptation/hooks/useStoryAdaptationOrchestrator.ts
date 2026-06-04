@@ -19,6 +19,7 @@ interface SubmitJobParams {
   customInstruction?: string;
   adaptationMode?: "animation" | "trailer";
   locationEntities?: Array<{ id: string; name: string; description: string }>;
+  skipRag?: boolean;
 }
 
 interface SubmitJobResponse {
@@ -141,6 +142,7 @@ export function useStoryAdaptationOrchestrator({
           customInstruction: params.customInstruction,
           adaptationMode: params.adaptationMode,
           locationEntities: params.locationEntities,
+          skipRag: params.skipRag ?? false,
           apiKey: customApiKey,
         }),
       });

@@ -367,6 +367,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
   const [negativeInstruction, setNegativeInstruction] = useState(DEFAULT_NEGATIVE_INSTRUCTION);
   const [videoInstruction, setVideoInstruction] = useState(DEFAULT_VIDEO_INSTRUCTION);
   const [imageInstruction, setImageInstruction] = useState(DEFAULT_IMAGE_INSTRUCTION);
+  const [skipRag, setSkipRag] = useState(false);
 
   // UI state
   const [showDriveSettings, setShowDriveSettings] = useState(false);
@@ -450,6 +451,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
         : "",
       isTrailerMode: true,
       adaptedScenes: trailerAdaptation?.adaptedScenes ?? undefined,
+      skipRag,
     }, 0);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
@@ -482,6 +484,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
     toast,
     dictionary,
     language,
+    skipRag,
   ]);
 
   const handleDownloadCSV = useCallback(() => {
@@ -1259,6 +1262,21 @@ export default function WebnovelTrailerStoryboardGenerator() {
             placeholder={phrase(dictionary, "storyboard_story_guide_placeholder", language) || "What to emphasize, what to omit, what narrative to extend..."}
             className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
           />
+        </div>
+
+        {/* Evaluation */}
+        <div className="border-t border-dashed border-gray-200 dark:border-gray-700 pt-3">
+          <label className="flex items-center gap-2.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={skipRag}
+              onChange={(e) => setSkipRag(e.target.checked)}
+              className="h-4 w-4 rounded border-gray-300 text-[#619CD1] focus:ring-[#619CD1]"
+            />
+            <span className="text-sm text-gray-600 dark:text-gray-400">
+              No Dataset context <span className="text-xs text-gray-400 dark:text-gray-500">(A/B evaluation — disables example injection)</span>
+            </span>
+          </label>
         </div>
 
         {/* File Uploads — 5 slots */}
