@@ -1,6 +1,76 @@
+import json
+import logging
+
+from google import genai
+
 from app.services.chroma import get_collection, upsert, query
+from app.services.datasets.taxonomy import MG_TAXONOMY, HOOK_TAXONOMY
+
+logger = logging.getLogger(__name__)
 
 COLLECTION = "mithril_examples"
+
+
+def classify_shot(
+    *,
+    scene_summary: str,
+    key_line: str,
+    transition_note: str,
+    structure_slot: str,
+    api_key: str,
+) -> dict:
+    """Use Gemini to pick the best-fit MG type and hook type for a shot.
+
+    Returns a dict with mg_scene_type, mg_direction, hook_type_en, hook_definition.
+    Falls back to empty strings on any error so the caller is never blocked.
+    """
+    mg_candidates = "\n".join(
+        f'  "{k}": {v["mg_scene_type"]} — {v["mg_direction"]}'
+        for k, v in MG_TAXONOMY.items()
+    )
+    hook_candidates = "\n".join(
+        f'  "{k}": {v["hook_type_en"]} — {v["hook_definition"]}'
+        for k, v in HOOK_TAXONOMY.items()
+    )
+
+    prompt = f"""You are classifying a single animation storyboard shot into two taxonomies.
+
+SHOT DATA:
+- structure_slot: {structure_slot}
+- scene_summary (emotion): {scene_summary}
+- key_line (dialogue): {key_line}
+- transition_note: {transition_note}
+
+TASK 1 — Pick the best MG (Media Grammar) type from this list:
+{mg_candidates}
+
+TASK 2 — Pick the best Hook type from this list:
+{hook_candidates}
+
+Reply with ONLY a JSON object, no markdown, no explanation:
+{{"mg_id": "<key>", "hook_id": "<key>"}}"""
+
+    try:
+        client = genai.Client(api_key=api_key)
+        response = client.models.generate_content(
+            model="gemini-2.0-flash",
+            contents=prompt,
+        )
+        raw = response.text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        result = json.loads(raw)
+        mg_id = result.get("mg_id", "")
+        hook_id = result.get("hook_id", "")
+        mg = MG_TAXONOMY.get(mg_id, {})
+        hook = HOOK_TAXONOMY.get(hook_id, {})
+        return {
+            "mg_scene_type": mg.get("mg_scene_type", ""),
+            "mg_direction": mg.get("mg_direction", ""),
+            "hook_type_en": hook.get("hook_type_en", ""),
+            "hook_definition": hook.get("hook_definition", ""),
+        }
+    except Exception as exc:
+        logger.warning("[EXAMPLES] classify_shot failed: %s", exc)
+        return {"mg_scene_type": "", "mg_direction": "", "hook_type_en": "", "hook_definition": ""}
 
 def add_example(
     *,

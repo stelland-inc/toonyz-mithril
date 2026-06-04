@@ -1,7 +1,9 @@
 """Application configuration using Pydantic Settings."""
 
 from functools import lru_cache
+from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -43,6 +45,15 @@ class Settings(BaseSettings):
 
     # Chroma vector DB
     chroma_persist_path: str = "./chroma_data"
+
+    @field_validator("chroma_persist_path", mode="after")
+    @classmethod
+    def resolve_chroma_path(cls, v: str) -> str:
+        p = Path(v)
+        if not p.is_absolute():
+            # Anchor relative paths to mithril-backend/ regardless of cwd
+            return str(Path(__file__).resolve().parent.parent / p)
+        return str(p)
     # Vertex AI (video inpainting)
     vertex_ai_project_id: str = ""
     vertex_ai_location: str = "us-central1"

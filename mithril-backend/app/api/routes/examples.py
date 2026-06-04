@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import require_internal_secret
 from app.config import get_settings
-from app.services.examples import add_example
+from app.services.examples import add_example, classify_shot
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,16 @@ async def store_example(req: ExampleRequest, _: None = Depends(require_internal_
     if not api_key:
         raise HTTPException(status_code=400, detail="No Gemini API key configured")
     try:
+        labels = await anyio.to_thread.run_sync(
+            functools.partial(
+                classify_shot,
+                scene_summary=req.scene_summary,
+                key_line=req.key_line,
+                transition_note=req.transition_note,
+                structure_slot=req.structure_slot,
+                api_key=api_key,
+            )
+        )
         await anyio.to_thread.run_sync(
             functools.partial(
                 add_example,
@@ -48,6 +58,7 @@ async def store_example(req: ExampleRequest, _: None = Depends(require_internal_
                 hook_strength=req.hook_strength,
                 approved_by="pd",
                 api_key=api_key,
+                **labels,
             )
         )
     except Exception as exc:
