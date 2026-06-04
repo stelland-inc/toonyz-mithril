@@ -27,6 +27,14 @@ class ExampleRequest(BaseModel):
     transition_note: str
     hook_strength: int = Field(default=5, ge=1, le=5)
     custom_api_key: str | None = None
+    # D1Shot camera/visual fields
+    shot_type: str = ""
+    angle: str = ""
+    movement: str = ""
+    technique: str = ""   # comma-separated list
+    key_pose: str = ""
+    sound: str = ""
+    color_hex: str = ""
 
 
 @router.post("")
@@ -58,6 +66,13 @@ async def store_example(req: ExampleRequest, _: None = Depends(require_internal_
                 hook_strength=req.hook_strength,
                 approved_by="pd",
                 api_key=api_key,
+                shot_type=req.shot_type,
+                angle=req.angle,
+                movement=req.movement,
+                technique=req.technique,
+                key_pose=req.key_pose,
+                sound=req.sound,
+                color_hex=req.color_hex,
                 **labels,
             )
         )

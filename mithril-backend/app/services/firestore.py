@@ -860,6 +860,7 @@ class JobQueueService:
             detected_locations=request.detected_locations,
             adapted_scenes=request.adapted_scenes,
             prev_part_context=request.prev_part_context,
+            skip_rag=request.skip_rag,
             max_retries=3,
             correlation_id=request.correlation_id,
         )
@@ -1226,6 +1227,7 @@ class JobQueueService:
             target_duration=request.target_duration,
             custom_instruction=request.custom_instruction,
             story_adaptation_mode=request.adaptation_mode,
+            skip_rag=request.skip_rag,
             max_retries=3,
         )
 
@@ -1268,6 +1270,7 @@ class JobQueueService:
             updated_at=now,
             user_id=user_id,
             part_index=request.part_index,
+            skip_rag=request.skip_rag,
             max_retries=3,
         )
 

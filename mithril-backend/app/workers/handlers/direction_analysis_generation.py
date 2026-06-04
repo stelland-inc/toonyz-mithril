@@ -1,8 +1,10 @@
 """Direction Analysis generation task handler."""
 
+import functools
 import json
 import logging
 
+import anyio
 from google import genai
 from google.genai import types
 
@@ -10,6 +12,7 @@ from app.config import get_settings
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
+from app.services.examples import query_direction_examples
 from app.services.firestore import get_db, get_job_queue_service, get_storyboard_service
 
 logger = logging.getLogger(__name__)
@@ -131,7 +134,11 @@ DIRECTION_ANALYSIS_SYSTEM_PROMPT = """당신은 시네마틱 연출 전문가입
 각 클립에 대해 direction_analysis를 작성하세요."""
 
 
-def _build_prompt(clips: list[dict], adapted_scenes_by_index: dict[int, dict] | None = None) -> str:
+def _build_prompt(
+    clips: list[dict],
+    adapted_scenes_by_index: dict[int, dict] | None = None,
+    rag_context: str = "",
+) -> str:
     entries = []
     for c in clips:
         scene_idx = c["__scene_index"]
@@ -158,7 +165,8 @@ def _build_prompt(clips: list[dict], adapted_scenes_by_index: dict[int, dict] | 
         entries.append(entry)
 
     clips_json = json.dumps(entries, ensure_ascii=False, indent=2)
-    return f"""{DIRECTION_ANALYSIS_SYSTEM_PROMPT}
+    rag_section = f"\n{rag_context}\n" if rag_context else ""
+    return f"""{DIRECTION_ANALYSIS_SYSTEM_PROMPT}{rag_section}
 
 분석할 클립 목록 (JSON):
 {clips_json}
@@ -246,7 +254,20 @@ async def process_direction_analysis(
     await job_queue_service.update_direction_analysis_progress(job_id, len(clips), 0)
 
     api_key = _get_api_key(job, custom_api_key)
-    prompt = _build_prompt(clips, adapted_scenes_by_index or None)
+
+    if job.skip_rag:
+        rag_context = ""
+        logger.info(f"[DIRECTION-ANALYSIS] RAG skipped (skip_rag=True) for job {job_id}")
+    else:
+        clip_query_text = " ".join(
+            c.get("story", "") or c.get("imagePromptA", "") or c.get("imagePrompt", "")
+            for c in clips[:5]
+        )
+        rag_context = await anyio.to_thread.run_sync(
+            functools.partial(query_direction_examples, clip_query_text[:400], api_key)
+        )
+
+    prompt = _build_prompt(clips, adapted_scenes_by_index or None, rag_context=rag_context)
 
     max_retries = 3
     for attempt in range(max_retries):

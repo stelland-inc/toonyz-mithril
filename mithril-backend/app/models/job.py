@@ -258,6 +258,7 @@ class JobDocument(BaseModel):
     image_prompt_qa: str | None = None  # Image guide package for A/B/C/D prompt generation
     selected_trailer_script: str | None = None  # JSON-stringified trailer script lines
     is_trailer_mode: bool = False  # True when submitted from WebnovelTrailerStoryboardGenerator
+    skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
     detected_locations: list[dict] | None = None  # Location entities from ID Converter [{id, name, description}]
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from story adaptation job
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
@@ -861,6 +862,7 @@ class StoryboardJobSubmitRequest(BaseModel):
     project_id: str
     source_text: str  # Source text for storyboard generation
     part_index: int = 0  # Part index from story splitter
+    skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
     target_time: str = "03:00"  # Legacy — prefer clip_count
     clip_count: int | None = None  # Exact number of clips to generate
     # Conditions
@@ -1084,6 +1086,7 @@ class StoryAdaptationJobSubmitRequest(BaseModel):
     custom_instruction: str = ""
     adaptation_mode: str = "animation"  # "animation" or "trailer"
     location_entities: list[dict] = []  # [{id, name, description}] from ID Converter
+    skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
     api_key: str | None = None
 
 
@@ -1148,6 +1151,7 @@ class DirectionAnalysisJobSubmitRequest(BaseModel):
 
     project_id: str
     part_index: int | None = None  # Which storyboard part to analyze
+    skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
     api_key: str | None = None
 
 

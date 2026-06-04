@@ -251,18 +251,22 @@ async def process_story_adaptation(
 
     api_key = _get_api_key(job, custom_api_key)
 
-    try:
-        examples = query_examples(
-            genre=job.genre_hint or "general",
-            source_text=source_text[:600],
-            api_key=api_key,
-            n_results=5,
-        )
-        rag_context = _format_rag_context(examples)
-        logger.info(f"[STORY-ADAPTATION] Retrieved {len(examples)} RAG examples for genre={job.genre_hint}")
-    except Exception as exc:
-        logger.warning(f"[STORY-ADAPTATION] RAG query failed, proceeding without context: {exc}")
+    if job.skip_rag:
         rag_context = ""
+        logger.info(f"[STORY-ADAPTATION] RAG skipped (skip_rag=True) for job {job_id}")
+    else:
+        try:
+            examples = query_examples(
+                genre=job.genre_hint or "general",
+                source_text=source_text[:600],
+                api_key=api_key,
+                n_results=5,
+            )
+            rag_context = _format_rag_context(examples)
+            logger.info(f"[STORY-ADAPTATION] Retrieved {len(examples)} RAG examples for genre={job.genre_hint}")
+        except Exception as exc:
+            logger.warning(f"[STORY-ADAPTATION] RAG query failed, proceeding without context: {exc}")
+            rag_context = ""
 
     prompt = _build_prompt(
         source_text=source_text,
