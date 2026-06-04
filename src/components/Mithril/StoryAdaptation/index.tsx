@@ -382,7 +382,7 @@ export default function StoryAdaptation() {
               className="h-4 w-4 rounded border-gray-300 text-[#619CD1] focus:ring-[#619CD1]"
             />
             <span className="text-sm text-gray-600 dark:text-gray-400">
-              Skip RAG context <span className="text-xs text-gray-400 dark:text-gray-500">(A/B evaluation — disables example injection)</span>
+              No dataset context <span className="text-xs text-gray-400 dark:text-gray-500">(A/B evaluation — disables example injection)</span>
             </span>
           </label>
         </div>
