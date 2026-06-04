@@ -9,6 +9,14 @@ export interface ExamplePayload {
   transition_note: string;
   hook_strength: number; // 1–5
   custom_api_key?: string;
+  // D1Shot camera/visual fields
+  shot_type?: string;
+  angle?: string;
+  movement?: string;
+  technique?: string; // comma-separated
+  key_pose?: string;
+  sound?: string;
+  color_hex?: string;
 }
 
 /**
@@ -54,6 +62,13 @@ export function extractExamplesFromD1(
         key_line: shot.dialogue ?? "",
         transition_note: shot.transition ?? "",
         hook_strength: deriveHookStrength(shot),
+        shot_type: shot.shot_type ?? "",
+        angle: shot.angle ?? "",
+        movement: shot.movement ?? "",
+        technique: (shot.technique ?? []).join(", "),
+        key_pose: shot.key_pose ?? "",
+        sound: shot.sound ?? "",
+        color_hex: shot.color_hex ?? "",
         ...(apiKey ? { custom_api_key: apiKey } : {}),
       };
     });

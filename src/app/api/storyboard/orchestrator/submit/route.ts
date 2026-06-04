@@ -49,6 +49,7 @@ interface StoryboardSubmitRequest {
   prevPartContext?: Record<string, unknown> | null;
   // Correlation ID for end-to-end tracing (optional)
   correlationId?: string;
+  skipRag?: boolean;
 }
 
 export async function POST(request: NextRequest) {
@@ -117,6 +118,7 @@ export async function POST(request: NextRequest) {
       prev_part_context: body.prevPartContext ?? null,
       // Correlation ID forwarded for end-to-end tracing
       correlation_id: correlationId,
+      skip_rag: body.skipRag ?? false,
     };
 
     if (process.env.NODE_ENV === 'development') {

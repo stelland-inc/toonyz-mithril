@@ -228,6 +228,7 @@ interface GenerateStoryboardParams {
   detectedLocations?: Array<{ id: string; name: string; description: string }>;
   // Story Adaptation (Stage 4a) output
   adaptedScenes?: AdaptedScene[];
+  skipRag?: boolean;
 }
 
 // Types for shared state
@@ -2125,6 +2126,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           detectedLocations: params.detectedLocations ?? null,
           adaptedScenes: params.adaptedScenes ?? null,
           prevPartContext,
+          skipRag: params.skipRag ?? false,
           // API key
           apiKey: customApiKey,
         }),

@@ -40,6 +40,7 @@ export default function StoryAdaptation() {
   const [targetDuration, setTargetDuration] = useState("5 min");
   const [genreHint, setGenreHint] = useState("");
   const [customInstruction, setCustomInstruction] = useState("");
+  const [skipRag, setSkipRag] = useState(false);
 
   const activeJobIdRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -134,6 +135,7 @@ export default function StoryAdaptation() {
       genreHint: genreHint.trim() || undefined,
       customInstruction: customInstruction.trim() || undefined,
       adaptationMode,
+      skipRag,
     });
 
     if (!response.success) {
@@ -151,6 +153,7 @@ export default function StoryAdaptation() {
     genreHint,
     customInstruction,
     adaptationMode,
+    skipRag,
     setStoryAdaptationGenerating,
     submitJob,
     toast,
@@ -366,6 +369,22 @@ export default function StoryAdaptation() {
             onChange={(e) => setCustomInstruction(e.target.value)}
             disabled={isGenerating}
           />
+        </div>
+
+        {/* Evaluation */}
+        <div className="border-t border-dashed border-gray-200 dark:border-gray-700 pt-3">
+          <label className="flex items-center gap-2.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={skipRag}
+              onChange={(e) => setSkipRag(e.target.checked)}
+              disabled={isGenerating}
+              className="h-4 w-4 rounded border-gray-300 text-[#619CD1] focus:ring-[#619CD1]"
+            />
+            <span className="text-sm text-gray-600 dark:text-gray-400">
+              Skip RAG context <span className="text-xs text-gray-400 dark:text-gray-500">(A/B evaluation — disables example injection)</span>
+            </span>
+          </label>
         </div>
       </div>
 
