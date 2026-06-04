@@ -1293,6 +1293,47 @@ class JobQueueService:
             "updated_at": datetime.now(timezone.utc).isoformat(),
         })
 
+    async def get_production_template(self, genre: str) -> "ProductionTemplate | None":
+        """
+        Load and validate the production template for a genre from Firestore.
+
+        Returns the parsed ProductionTemplate or None if the document is absent.
+        Unknown mg_id/hook_id values are logged as warnings but are not fatal.
+        """
+        from app.models.job import ProductionTemplate
+        from app.services.datasets.taxonomy import HOOK_TAXONOMY, MG_TAXONOMY
+
+        try:
+            doc = await self.db.collection("production_templates").document(genre).get()
+        except Exception:
+            logger.exception(f"Failed to read production_templates/{genre}")
+            return None
+
+        if not doc.exists:
+            logger.debug(f"No production template found for genre '{genre}'")
+            return None
+
+        data = doc.to_dict()
+        try:
+            template = ProductionTemplate.model_validate(data)
+        except Exception:
+            logger.exception(f"Invalid production template schema for genre '{genre}'")
+            return None
+
+        for slot in template.slots:
+            if slot.mg_id not in MG_TAXONOMY:
+                logger.warning(
+                    f"production_templates/{genre} slot {slot.order}: "
+                    f"unknown mg_id '{slot.mg_id}'"
+                )
+            if slot.hook_id not in HOOK_TAXONOMY:
+                logger.warning(
+                    f"production_templates/{genre} slot {slot.order}: "
+                    f"unknown hook_id '{slot.hook_id}'"
+                )
+
+        return template
+
 
 class VideoClipService:
     """Service for updating video clips in project Firestore."""
