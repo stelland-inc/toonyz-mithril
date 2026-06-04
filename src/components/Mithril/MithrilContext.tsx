@@ -98,6 +98,7 @@ import { buildD1, buildD2 } from "./services/datasets/transform";
 import type { PendingDataset } from "./services/datasets/types";
 import { evaluateD1Semantics } from "./services/datasets/evaluate";
 import { repairD1 } from "./services/datasets/repair";
+import { extractExamplesFromD1, approveExample } from "./services/examples";
 
 const TOTAL_STAGES = 8;
 
@@ -2220,7 +2221,16 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     await uploadDataset(currentProjectId, "d1", targetPartIndex, d1);
     await uploadDataset(currentProjectId, "d2", targetPartIndex, d2);
     setPendingDatasets(prev => prev.filter(dataset => dataset.partIndex !== targetPartIndex));
-  }, [pendingDatasets, currentProjectId]);
+
+    // Fire-and-forget RAG example upsert — must never block or surface errors
+    const examples = extractExamplesFromD1(d1, customApiKey || undefined);
+    Promise.allSettled(examples.map(approveExample)).then((results) => {
+      const failed = results.filter((r) => r.status === "rejected").length;
+      if (failed > 0) {
+        console.warn(`[RAG] ${failed}/${examples.length} example upserts failed`);
+      }
+    });
+  }, [pendingDatasets, currentProjectId, customApiKey]);
 
   const rejectDataset = useCallback((partIndex?: number) => {
     if (typeof partIndex === "number") {

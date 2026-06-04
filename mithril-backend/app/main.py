@@ -7,7 +7,7 @@ from typing import AsyncGenerator
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import admin, anime_bg, bg_jobs, credits, direction_analysis_jobs, health, i2v_storyboard_jobs, id_converter_jobs, image_jobs, jobs, krea_style_converter_jobs, modelslab_style_converter_jobs, monitoring, panel_colorizer_jobs, panel_jobs, panel_splitter_jobs, panorama, prop_design_jobs, render_3d, story_adaptation_jobs, story_splitter_jobs, storyboard_editor_jobs, storyboard_jobs, style_converter_jobs, video_inpaint_jobs
+from app.api.routes import admin, anime_bg, bg_jobs, credits, direction_analysis_jobs, examples, health, i2v_storyboard_jobs, id_converter_jobs, image_jobs, jobs, krea_style_converter_jobs, modelslab_style_converter_jobs, monitoring, panel_colorizer_jobs, panel_jobs, panel_splitter_jobs, panorama, prop_design_jobs, render_3d, story_adaptation_jobs, story_splitter_jobs, storyboard_editor_jobs, storyboard_jobs, style_converter_jobs, video_inpaint_jobs
 from app.config import get_settings
 
 settings = get_settings()
@@ -83,3 +83,4 @@ app.include_router(admin.router, prefix="/api/v1")
 app.include_router(credits.router, prefix="/api/v1")
 app.include_router(monitoring.router, prefix="/api/v1")
 app.include_router(video_inpaint_jobs.router, prefix="/api/v1")
+app.include_router(examples.router, prefix="/api/v1")

@@ -18,14 +18,14 @@ _client: chromadb.ClientAPI | None = None
 
 
 class GeminiEmbeddingFunction(EmbeddingFunction):
-    """Chroma-compatible embedding function backed by Gemini text-embedding-004."""
+    """Chroma-compatible embedding function backed by Gemini gemini-embedding-2."""
 
     def __init__(self, api_key: str) -> None:
         self._client = genai.Client(api_key=api_key)
 
     def __call__(self, input: Documents) -> Embeddings:
         result = self._client.models.embed_content(
-            model="text-embedding-004",
+            model="gemini-embedding-2",
             contents=input,
         )
         return [e.values for e in result.embeddings]

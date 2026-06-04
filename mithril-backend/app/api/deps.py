@@ -169,3 +169,21 @@ async def get_current_user(
 
 # Type alias for dependency injection
 AuthenticatedUser = Annotated[CurrentUser, Depends(get_current_user)]
+
+
+def require_internal_secret(
+    x_internal_secret: Annotated[str | None, Header()] = None,
+) -> None:
+    """
+    Enforce internal-only access via X-Internal-Secret header.
+
+    Use this dependency on routes that must only be called by the Next.js
+    backend (server-to-server), never by Firebase-authenticated clients.
+
+    Raises:
+        HTTPException 401 if the header is missing or does not match the
+        configured INTERNAL_SERVICE_SECRET.
+    """
+    s = get_settings()
+    if not s.internal_service_secret or x_internal_secret != s.internal_service_secret:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")

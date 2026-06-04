@@ -60,11 +60,18 @@ def _format_rag_context(examples: list[dict]) -> str:
         return ""
     lines = ["PD가 승인한 유사 각색 사례 (참고용):"]
     for i, ex in enumerate(examples, 1):
-        lines.append(
+        entry = (
             f"\n[사례 {i}] 슬롯: {ex['structure_slot']} | 각색: {ex['adaptation_action']} | 강도: {ex['hook_strength']}/5"
             f"\n핵심 대사: {ex['key_line']}"
             f"\n연출 메모: {ex['transition_note']}"
         )
+        if ex.get("mg_scene_type"):
+            entry += f"\n장면 유형: {ex['mg_scene_type']}"
+        if ex.get("mg_direction"):
+            entry += f"\n카메라 연출: {ex['mg_direction']}"
+        if ex.get("hook_type_en") and ex.get("hook_definition"):
+            entry += f"\n훅 유형: {ex['hook_type_en']} — {ex['hook_definition']}"
+        lines.append(entry)
     lines.append("\n위 사례의 각색 방식과 연출 톤을 참고하여 아래 소설을 각색하세요.")
     return "\n".join(lines)
 

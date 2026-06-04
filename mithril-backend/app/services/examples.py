@@ -14,10 +14,14 @@ def add_example(
     hook_strength: int,        # 1–5
     approved_by: str,          # "seed_import" | "pd"
     api_key: str,
+    mg_scene_type: str = "",   # decoded from visual_focus MG code (e.g. "감정 서술 절정")
+    mg_direction: str = "",    # decoded camera/direction instruction (e.g. "슬로우모션 클로즈업")
+    hook_type_en: str = "",    # decoded hook type in English (e.g. "Tension Build Hook")
+    hook_definition: str = "", # decoded hook definition (e.g. "위기감·공포·긴박감을 즉시 조성")
 ) -> None:
     col = get_collection(COLLECTION, api_key)
     doc = f"{genre} {structure_slot} {scene_summary}"
-    upsert(col, ids=[example_id], documents=[doc], metadatas=[{
+    metadata: dict = {
         "genre": genre,
         "structure_slot": structure_slot,
         "adaptation_action": adaptation_action,
@@ -25,7 +29,16 @@ def add_example(
         "transition_note": transition_note,
         "hook_strength": str(hook_strength),
         "approved_by": approved_by,
-    }])
+    }
+    if mg_scene_type:
+        metadata["mg_scene_type"] = mg_scene_type
+    if mg_direction:
+        metadata["mg_direction"] = mg_direction
+    if hook_type_en:
+        metadata["hook_type_en"] = hook_type_en
+    if hook_definition:
+        metadata["hook_definition"] = hook_definition
+    upsert(col, ids=[example_id], documents=[doc], metadatas=[metadata])
 
 
 def query_examples(
@@ -44,5 +57,9 @@ def query_examples(
             "key_line": meta.get("key_line"),
             "transition_note": meta.get("transition_note"),
             "hook_strength": int(meta.get("hook_strength", 3)),
+            "mg_scene_type": meta.get("mg_scene_type", ""),
+            "mg_direction": meta.get("mg_direction", ""),
+            "hook_type_en": meta.get("hook_type_en", ""),
+            "hook_definition": meta.get("hook_definition", ""),
         })
     return examples
