@@ -5,6 +5,7 @@ import { scorePlaceholderLeakage } from './placeholderLeakage';
 import { scoreClipSanity } from './clipSanity';
 import { scoreBlockedContent } from './blockedContent';
 import { scoreImageOutput } from './imageOutput';
+import { scoreTemplateAdherence } from './templateAdherence';
 
 export * from './types';
 export { scoreStructural } from './structural';
@@ -13,6 +14,7 @@ export { scorePlaceholderLeakage } from './placeholderLeakage';
 export { scoreClipSanity } from './clipSanity';
 export { scoreBlockedContent } from './blockedContent';
 export { scoreImageOutput } from './imageOutput';
+export { scoreTemplateAdherence } from './templateAdherence';
 
 export function runEval(
   sampleId: string,
@@ -29,6 +31,7 @@ export function runEval(
 
   if (kind === 'storyboard') {
     scorers.clipSanity = scoreClipSanity(output);
+    scorers.templateAdherence = scoreTemplateAdherence(output);
   } else {
     scorers.imageOutput = scoreImageOutput(output);
   }

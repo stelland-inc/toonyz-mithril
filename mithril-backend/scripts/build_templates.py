@@ -14,7 +14,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from app.services.datasets.taxonomy import HOOK_TAXONOMY, MG_TAXONOMY
-from app.services.firestore import get_db
+from app.services.firestore import get_db, normalize_genre
 
 
 # ---------------------------------------------------------------------------
@@ -242,6 +242,7 @@ async def _write_template(genre: str, slots: list[dict], version: int) -> None:
 
 async def seed_genre(genre: str, slots: list[dict]) -> int:
     """Write the template to Firestore (idempotent). Returns new version."""
+    genre = normalize_genre(genre)  # canonical doc id; matches lookup-time normalization
     current = await _get_current_version(genre)
     new_version = current + 1
     await _write_template(genre, slots, new_version)

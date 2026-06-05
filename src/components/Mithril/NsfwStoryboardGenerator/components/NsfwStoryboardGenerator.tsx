@@ -348,6 +348,8 @@ export default function NsfwStoryboardGenerator() {
       imageInstruction,
       clipCount,
       adaptedScenes: storyAdaptation.result?.adaptedScenes ?? undefined,
+      // Genre from Stage 4a adaptation — selects the production template on the backend
+      genre: storyAdaptation.result?.genre ?? undefined,
     }, selectedPartIndex);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {

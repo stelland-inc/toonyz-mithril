@@ -712,6 +712,7 @@ def _build_slot_prompt(
     slot_index: int,
     total_slots: int,
     source_text: str,
+    feedback_block: str = "",
 ) -> str:
     """Build the per-slot Gemini prompt for template-driven storyboard generation."""
     story_condition = job.story_condition or ""
@@ -730,6 +731,8 @@ def _build_slot_prompt(
     {rag_block}
 
     {prior_context_block}
+
+    {feedback_block}
 
     **[클립 생성 지침]**
     - 구조 슬롯 "{slot.structure_slot}"의 역할에 가장 적합한 원본 텍스트의 순간을 선택하여 클립을 작성하세요.
@@ -817,6 +820,7 @@ async def _generate_template_storyboard_with_gemini(
     """
     from app.models.job import ProductionTemplate, TemplateSlot
     from app.services.examples import format_template_context, query_slot_examples
+    from app.services.slot_validation import evaluate_slot
 
     client = genai.Client(api_key=api_key)
     source_text = job.source_text or ""
@@ -825,6 +829,7 @@ async def _generate_template_storyboard_with_gemini(
 
     collected_scenes: list[dict] = []
     prior_clip_summaries: list[str] = []
+    adherence_records: list[dict] = []
     accumulated_time_sec = 0
     last_bg_id = ""
     all_character_ids: dict[str, str] = {}
@@ -865,27 +870,88 @@ async def _generate_template_storyboard_with_gemini(
         else:
             prior_context_block = ""
 
-        prompt = _build_slot_prompt(
-            job=job,
-            slot=slot,
-            template_block=template_block,
-            rag_block=rag_block,
-            prior_context_block=prior_context_block,
-            slot_index=slot_idx,
-            total_slots=total_slots,
-            source_text=source_text,
-        )
-
         logger.info(
             "[STORYBOARD-TEMPLATE] Generating slot %d/%d: %s",
             slot_idx + 1, total_slots, slot.structure_slot,
         )
-        clip_response, usage = await _call_gemini_and_parse(client, prompt, SLOT_CLIP_SCHEMA)
 
-        total_usage_input += usage.prompt_token_count or 0
-        total_usage_output += usage.candidates_token_count or 0
+        # Per-slot validation gate: generate, validate against the slot contract, and
+        # regenerate ONLY this slot on failure (up to the configured retry cap). Keep the
+        # best-scoring attempt so a slot that never passes still completes the job.
+        max_attempts = (
+            settings.slot_validation_max_retries + 1
+            if settings.slot_validation_enabled else 1
+        )
+        best_clip: dict | None = None
+        best_adherence = None
+        feedback_block = ""
 
-        clip = dict(clip_response)
+        for attempt in range(max_attempts):
+            prompt = _build_slot_prompt(
+                job=job,
+                slot=slot,
+                template_block=template_block,
+                rag_block=rag_block,
+                prior_context_block=prior_context_block,
+                slot_index=slot_idx,
+                total_slots=total_slots,
+                source_text=source_text,
+                feedback_block=feedback_block,
+            )
+
+            clip_response, usage = await _call_gemini_and_parse(client, prompt, SLOT_CLIP_SCHEMA)
+            total_usage_input += usage.prompt_token_count or 0
+            total_usage_output += usage.candidates_token_count or 0
+            candidate_clip = dict(clip_response)
+
+            if not settings.slot_validation_enabled:
+                best_clip = candidate_clip
+                break
+
+            adherence = await anyio.to_thread.run_sync(
+                functools.partial(evaluate_slot, candidate_clip, slot, api_key)
+            )
+
+            if best_adherence is None or adherence.score > best_adherence.score:
+                best_clip = candidate_clip
+                best_adherence = adherence
+
+            if adherence.passed:
+                break
+
+            if attempt < max_attempts - 1:
+                feedback_block = (
+                    "**[직전 시도 검증 실패 — 아래를 반드시 교정하세요]**\n"
+                    f"- MG 유형 일치: {'OK' if adherence.mg_match else f'실패 (요구: {slot.mg_id})'}\n"
+                    f"- 훅 유형 일치: {'OK' if adherence.hook_match else f'실패 (요구: {slot.hook_id})'}\n"
+                    f"- 훅 강도: {adherence.observed_hook_strength}/5 "
+                    f"(목표 {slot.target_hook_strength}/5 이상 필요)\n"
+                    "위 템플릿 하드 제약을 더 강하게 반영하여 이 슬롯을 다시 작성하세요."
+                )
+                logger.info(
+                    "[STORYBOARD-TEMPLATE] Slot %d/%d attempt %d failed validation "
+                    "(mg_match=%s hook_match=%s strength=%d/%d), regenerating",
+                    slot_idx + 1, total_slots, attempt + 1,
+                    adherence.mg_match, adherence.hook_match,
+                    adherence.observed_hook_strength, slot.target_hook_strength,
+                )
+
+        clip = best_clip if best_clip is not None else {}
+
+        if best_adherence is not None:
+            best_adherence.attempts = attempt + 1  # total attempts made for this slot
+            adherence_records.append(best_adherence.to_dict())
+            if not best_adherence.passed:
+                logger.warning(
+                    "[STORYBOARD-TEMPLATE] Slot %d/%d accepted WITHOUT passing validation "
+                    "after %d attempt(s) — correlation_id=%s job_id=%s slot=%s "
+                    "mg_match=%s hook_match=%s strength=%d/%d score=%.2f",
+                    slot_idx + 1, total_slots, best_adherence.attempts,
+                    job.correlation_id, job.id, slot.structure_slot,
+                    best_adherence.mg_match, best_adherence.hook_match,
+                    best_adherence.observed_hook_strength, slot.target_hook_strength,
+                    best_adherence.score,
+                )
 
         # Compute accumulated time externally; override whatever Gemini put
         clip_secs = _parse_clip_seconds(clip.get("length", "2초"))
@@ -918,7 +984,15 @@ async def _generate_template_storyboard_with_gemini(
         ],
         "genre": genre or "",
         "adaptation_log": [],
+        "templateAdherence": adherence_records,
     }
+
+    if adherence_records:
+        passed_count = sum(1 for r in adherence_records if r.get("passed"))
+        logger.info(
+            "[STORYBOARD-TEMPLATE] Slot adherence: %d/%d slots passed validation (job_id=%s)",
+            passed_count, len(adherence_records), job.id,
+        )
 
     _postprocess_storyboard_result(result)
 
@@ -993,9 +1067,11 @@ async def process_storyboard(
         panel_count = len(re.findall(r'\[PANEL \d+\]', source_text))
         logger.info(f"[STORYBOARD] {job_id} - Detected {panel_count} panels in source text")
 
-        # Template-driven path: load production template when RAG is enabled and genre is known
+        # Template-driven path: load production template when RAG is enabled and genre is
+        # known. Skipped in trailer mode, which uses its own non-sequential generation path.
         template = None
-        if not job.skip_rag and job.genre_hint:
+        is_trailer = job.is_trailer_mode and bool(job.selected_trailer_script)
+        if not job.skip_rag and job.genre_hint and not is_trailer:
             template = await job_queue_service.get_production_template(job.genre_hint)
             if template:
                 logger.info(

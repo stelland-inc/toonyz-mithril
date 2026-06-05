@@ -27,8 +27,9 @@ def classify_shot(
 ) -> dict:
     """Use Gemini to pick the best-fit MG type and hook type for a shot.
 
-    Returns a dict with mg_scene_type, mg_direction, hook_type_en, hook_definition.
-    Falls back to empty strings on any error so the caller is never blocked.
+    Returns a dict with mg_scene_type, mg_direction, hook_type_en, hook_definition,
+    plus the raw mg_id / hook_id keys and an estimated hook_strength (1-5).
+    Falls back to empty strings / 0 on any error so the caller is never blocked.
     """
     mg_candidates = "\n".join(
         f'  "{k}": {v["mg_scene_type"]} — {v["mg_direction"]}'
@@ -53,8 +54,10 @@ TASK 1 — Pick the best MG (Media Grammar) type from this list:
 TASK 2 — Pick the best Hook type from this list:
 {hook_candidates}
 
+TASK 3 — Estimate this shot's hook strength on a 1-5 scale (5 = strongest hook / most compelling, 1 = weak/filler).
+
 Reply with ONLY a JSON object, no markdown, no explanation:
-{{"mg_id": "<key>", "hook_id": "<key>"}}"""
+{{"mg_id": "<key>", "hook_id": "<key>", "hook_strength": <1-5>}}"""
 
     try:
         client = genai.Client(api_key=api_key)
@@ -66,9 +69,16 @@ Reply with ONLY a JSON object, no markdown, no explanation:
         result = json.loads(raw)
         mg_id = result.get("mg_id", "")
         hook_id = result.get("hook_id", "")
+        try:
+            hook_strength = int(result.get("hook_strength", 0))
+        except (TypeError, ValueError):
+            hook_strength = 0
         mg = MG_TAXONOMY.get(mg_id, {})
         hook = HOOK_TAXONOMY.get(hook_id, {})
         return {
+            "mg_id": mg_id,
+            "hook_id": hook_id,
+            "hook_strength": hook_strength,
             "mg_scene_type": mg.get("mg_scene_type", ""),
             "mg_direction": mg.get("mg_direction", ""),
             "hook_type_en": hook.get("hook_type_en", ""),
@@ -76,7 +86,10 @@ Reply with ONLY a JSON object, no markdown, no explanation:
         }
     except Exception as exc:
         logger.warning("[EXAMPLES] classify_shot failed: %s", exc)
-        return {"mg_scene_type": "", "mg_direction": "", "hook_type_en": "", "hook_definition": ""}
+        return {
+            "mg_id": "", "hook_id": "", "hook_strength": 0,
+            "mg_scene_type": "", "mg_direction": "", "hook_type_en": "", "hook_definition": "",
+        }
 
 def add_example(
     *,

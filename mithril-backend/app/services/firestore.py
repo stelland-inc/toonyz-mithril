@@ -101,6 +101,16 @@ def hash_api_key(api_key: str | None) -> str | None:
     return hashlib.sha256(api_key.encode()).hexdigest()[:16]
 
 
+def normalize_genre(genre: str | None) -> str:
+    """Canonicalize a genre string for use as a production_templates document id.
+
+    Lower-cases, trims, and collapses internal whitespace so model-produced variants
+    ("Epic Fantasy", "epic  fantasy", " epic fantasy ") resolve to one template.
+    Must be applied identically on both write (seeding/building) and read (lookup).
+    """
+    return " ".join((genre or "").split()).lower()
+
+
 class JobQueueService:
     """Service for managing jobs in Firestore."""
 
@@ -860,6 +870,7 @@ class JobQueueService:
             detected_locations=request.detected_locations,
             adapted_scenes=request.adapted_scenes,
             prev_part_context=request.prev_part_context,
+            genre_hint=request.genre_hint,
             skip_rag=request.skip_rag,
             max_retries=3,
             correlation_id=request.correlation_id,
@@ -1302,6 +1313,8 @@ class JobQueueService:
         """
         from app.models.job import ProductionTemplate
         from app.services.datasets.taxonomy import HOOK_TAXONOMY, MG_TAXONOMY
+
+        genre = normalize_genre(genre)
 
         try:
             doc = await self.db.collection("production_templates").document(genre).get()

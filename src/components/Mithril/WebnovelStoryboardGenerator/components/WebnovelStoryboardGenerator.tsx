@@ -503,6 +503,8 @@ export default function WebnovelStoryboardGenerator() {
       isTrailerMode: false,
       detectedLocations,
       adaptedScenes: selectedStoryAdaptation?.adaptedScenes ?? undefined,
+      // Genre from Stage 4a adaptation — selects the production template on the backend
+      genre: selectedStoryAdaptation?.genre ?? undefined,
       targetTime: selectedStoryAdaptation?.estimatedTotalDuration
         ? parseDurationToMMSS(selectedStoryAdaptation.estimatedTotalDuration)
         : undefined,

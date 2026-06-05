@@ -364,6 +364,7 @@ export default function StoryboardGenerator() {
     }
 
     const adaptedScenes = storyAdaptation.parts[selectedPartIndex]?.adaptedScenes ?? undefined;
+    const genre = storyAdaptation.parts[selectedPartIndex]?.genre ?? undefined;
 
     await startStoryboardGeneration({
       sourceText,
@@ -382,6 +383,8 @@ export default function StoryboardGenerator() {
       detectedLocations,
       // Pass adapted scenes from Stage 4a for the same part index being generated
       adaptedScenes,
+      // Genre from Stage 4a adaptation — selects the production template on the backend
+      genre,
       skipRag,
     }, selectedPartIndex);
 
