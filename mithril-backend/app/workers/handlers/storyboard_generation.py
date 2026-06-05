@@ -5,6 +5,10 @@ import json
 import logging
 import re
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.models.job import ProductionTemplate, TemplateSlot
 
 import anyio
 
@@ -152,6 +156,72 @@ STORYBOARD_RESPONSE_SCHEMA = {
     },
     "required": ["scenes", "voicePrompts", "characterIdSummary", "genre", "adaptation_log"],
     "propertyOrdering": ["scenes", "voicePrompts", "characterIdSummary", "genre", "adaptation_log"],
+}
+
+# Schema for a single slot/clip in template-driven generation
+SLOT_CLIP_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "sceneTitle": {"type": "STRING"},
+        "story": {"type": "STRING"},
+        "attentionDevice": {"type": "STRING"},
+        "attentionAction": {"type": "STRING"},
+        "attentionExpression": {"type": "STRING"},
+        "attentionMood": {"type": "STRING"},
+        "imagePromptA": {"type": "STRING"},
+        "imagePromptB": {"type": "STRING"},
+        "imagePromptC": {"type": "STRING"},
+        "imagePromptD": {"type": "STRING"},
+        "imagePrompt": {"type": "STRING"},
+        "videoPrompt": {"type": "STRING"},
+        "soraVideoPrompt": {"type": "STRING"},
+        "veoVideoPrompt": {"type": "STRING"},
+        "videoPromptA": {"type": "STRING"},
+        "videoPromptB": {"type": "STRING"},
+        "videoPromptC": {"type": "STRING"},
+        "videoPromptD": {"type": "STRING"},
+        "dialogue": {"type": "STRING"},
+        "dialogueEn": {"type": "STRING"},
+        "narration": {"type": "STRING"},
+        "narrationEn": {"type": "STRING"},
+        "sfx": {"type": "STRING"},
+        "sfxEn": {"type": "STRING"},
+        "bgm": {"type": "STRING"},
+        "bgmEn": {"type": "STRING"},
+        "length": {"type": "STRING"},
+        "accumulatedTime": {"type": "STRING"},
+        "backgroundPrompt": {"type": "STRING"},
+        "backgroundId": {"type": "STRING"},
+        "backgroundIdA": {"type": "STRING"},
+        "backgroundIdB": {"type": "STRING"},
+        "backgroundIdC": {"type": "STRING"},
+        "backgroundIdD": {"type": "STRING"},
+        "trailerScriptKo": {"type": "STRING"},
+        "trailerScriptEn": {"type": "STRING"},
+        "characterIdSummary": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "characterId": {"type": "STRING"},
+                    "description": {"type": "STRING"},
+                },
+                "required": ["characterId", "description"],
+            },
+        },
+    },
+    "required": [
+        "sceneTitle", "story",
+        "attentionDevice", "attentionAction", "attentionExpression", "attentionMood",
+        "imagePromptA", "imagePromptB", "imagePromptC", "imagePromptD",
+        "imagePrompt", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
+        "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD",
+        "dialogue", "dialogueEn", "narration", "narrationEn",
+        "sfx", "sfxEn", "bgm", "bgmEn",
+        "length", "accumulatedTime", "backgroundPrompt", "backgroundId",
+        "backgroundIdA", "backgroundIdB", "backgroundIdC", "backgroundIdD",
+        "trailerScriptKo", "trailerScriptEn", "characterIdSummary",
+    ],
 }
 
 
@@ -564,6 +634,19 @@ def _split_source_into_batches(source_text: str, batch_size: int) -> list[str]:
     return batches
 
 
+def _parse_clip_seconds(length_str: str) -> int:
+    """Parse a Korean length string like '2초', '4초', '1초' to integer seconds."""
+    m = re.match(r'(\d+)', (length_str or "2").strip())
+    return int(m.group(1)) if m else 2
+
+
+def _format_accumulated_time(total_seconds: int) -> str:
+    """Format total seconds to MM:SS string."""
+    mins = total_seconds // 60
+    secs = total_seconds % 60
+    return f"{mins:02d}:{secs:02d}"
+
+
 def _extract_continuation_context(result: dict, prev_context: dict | None = None) -> dict:
     """Extract state from a completed batch result needed by the next batch."""
     scenes = result.get("scenes", [])
@@ -618,6 +701,232 @@ def _merge_batch_results(batch_results: list[dict]) -> dict:
         "characterIdSummary": batch_results[-1].get("characterIdSummary", []),
         "genre": batch_results[0].get("genre", ""),
     }
+
+
+def _build_slot_prompt(
+    job: "JobDocument",
+    slot: "TemplateSlot",
+    template_block: str,
+    rag_block: str,
+    prior_context_block: str,
+    slot_index: int,
+    total_slots: int,
+    source_text: str,
+) -> str:
+    """Build the per-slot Gemini prompt for template-driven storyboard generation."""
+    story_condition = job.story_condition or ""
+    image_condition = job.image_condition or ""
+    video_condition = job.video_condition or ""
+    sound_condition = job.sound_condition or ""
+    image_guide = job.image_guide or ""
+    video_guide = job.video_guide or ""
+    image_prompt_qa = job.image_prompt_qa or ""
+
+    return f"""
+    원본 텍스트에서 템플릿 슬롯 {slot_index + 1}/{total_slots}에 해당하는 **단 1개의 클립(shot)**을 생성하세요.
+
+    {template_block}
+
+    {rag_block}
+
+    {prior_context_block}
+
+    **[클립 생성 지침]**
+    - 구조 슬롯 "{slot.structure_slot}"의 역할에 가장 적합한 원본 텍스트의 순간을 선택하여 클립을 작성하세요.
+    - 위 템플릿 하드 제약(MG 유형, 훅 유형, 샷 타입, 앵글, 카메라 무빙)을 MUST로 반영하세요.
+    - 단 하나의 클립만 생성하십시오.
+
+    각 필드 지침:
+
+    1. **sceneTitle**: 이 슬롯의 역할을 반영한 씬 제목 (한국어, 장소명 대신 서사적 맥락)
+
+    2. **story**: 규칙: {story_condition}
+
+    3. **backgroundId**: "{{장소번호}}-{{앵글번호}}" 형식. 앵글번호 1~9 (1=Front, 2=Worm/Low, 3=Char A, 4=Char B, 5=Rear, 6=Bird's Eye, 7=OTS-A, 8=OTS-B, 9=Floor).
+    3-a/b/c/d. backgroundIdA/B/C/D도 동일 형식, 각 이미지 프롬프트 구도에 맞는 앵글 선택.
+
+    4. **imagePrompt**: 영어로 작성. 규칙: {image_condition}. 가이드: {image_guide or '없음'}
+
+    4-1. story를 분석하여 시각적으로 주목할 요소 4가지를 각각 아래 필드에 한국어로 출력하십시오:
+    - **attentionDevice**: 오브젝트/인서트컷 유형 — 장면 속 핵심 소품·사물
+    - **attentionAction**: 행동 유형 — 인물이 취하는 구체적인 동작
+    - **attentionExpression**: 감정 유형 — 인물의 감정 상태·신체 반응
+    - **attentionMood**: 분위기 유형 — 장면 전체의 감정적 톤·분위기를 한 단어나 짧은 구로
+
+    4-2. **imagePromptA**: 오브젝트/인서트컷(attentionDevice) 타입 — 극단적 클로즈업, 인물 얼굴/표정 제외.
+    4-3. **imagePromptB**: 행동(attentionAction) 타입 — 첫 단어는 카메라 거리+각도.
+    4-4. **imagePromptC**: 감정(attentionExpression) 타입 — 얼굴/눈/동공 극단적 클로즈업, 배경 단색 처리.
+    4-5. **imagePromptD**: 감정 증폭 타입 — 장면의 감정 강도를 시각적으로 극대화, 방법론 자유.
+
+    {f'이미지 가이드 패키지 패턴을 따르십시오. {image_prompt_qa}' if image_prompt_qa else ''}
+
+    **[CRITICAL: 캐릭터 묘사 규칙]**
+    - 'two people', 'a man' 등 모호한 표현 금지 — 반드시 고유 캐릭터 ID 사용.
+    - 두 명 이상 등장 시 각 캐릭터의 상대적 위치(왼쪽/오른쪽) 명시.
+
+    5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
+    Seedance 6-step 구조 (40-80단어): 피사체, 동작, 환경+조명, 카메라 지시어 1개, 스타일 앵커, 제약 조건.
+    Include avoid jitter, avoid temporal flicker; avoid bent limbs for character clips; avoid identity drift for recurring characters.
+
+    6. **soraVideoPrompt**: Sora 비디오 AI용 영어 프롬프트
+
+    7. **veoVideoPrompt**: Google Veo용 영어 프롬프트:
+      - 대사 있음: `Static shot of [imagePrompt 시각적 묘사], saying "[dialogueEn]"`
+      - 배경만: `Fixed lo-fi static background wallpaper, slow dolly-in`
+      - 나레이션 있음: `Static storybook lofi wallpaper, narration says "[narrationEn]"`
+
+    8. **videoPromptA/B/C/D** (Seedance 카메라 변형, 각 60단어 이내):
+      - A: "camera slow push-in" 고정
+      - B: "camera tracking shot" 고정
+      - C: "camera fixed, locked-off" 고정
+      - D: "camera slow pull-out" 고정
+      공통: 조명 묘사 1개 필수, 스타일은 "high-quality anime" 고정.
+
+    9. **dialogue**: 한국어 대사. 반드시 원본 텍스트에서 발췌. 규칙: {sound_condition}
+    10. **dialogueEn**: dialogue의 영어 번역
+    11. **narration/narrationEn**: 대사 없는 클립의 나레이션 (원본 발췌)
+    12. **sfx/sfxEn**: 효과음
+    13. **bgm/bgmEn**: 배경음악
+    14. **length**: "2초" 또는 "4초" (dialogueEn 단어 수 기준: 0~5=2초, 6+=4초)
+    15. **accumulatedTime**: "MM:SS" 형식 (이전 슬롯 누적에서 이어짐)
+
+    16. **backgroundPrompt**: "2d anime background no characters. Wide shot. [setting]"로 시작.
+    장소 유형, 조명 조건, 분위기, 색감, 핵심 소품을 2문장 이상 구체적으로 작성. 고유명사·캐릭터 ID 금지.
+
+    17. **characterIdSummary**: 이 클립에 등장하는 모든 대문자 캐릭터 ID 목록.
+
+    18. **trailerScriptKo/trailerScriptEn**: 빈 문자열로 작성.
+
+    원본 텍스트:
+    ---
+    {source_text}
+    ---
+    """
+
+
+async def _generate_template_storyboard_with_gemini(
+    job: "JobDocument",
+    api_key: str,
+    template: "ProductionTemplate",
+) -> tuple[dict, object]:
+    """
+    Template-driven generation: one shot per slot, sequentially.
+
+    Each slot gets its own format_template_context block + slot-scoped RAG.
+    Prior clips' stories are carried forward for transition coherence.
+    """
+    from app.models.job import ProductionTemplate, TemplateSlot
+    from app.services.examples import format_template_context, query_slot_examples
+
+    client = genai.Client(api_key=api_key)
+    source_text = job.source_text or ""
+    genre = job.genre_hint or None
+    total_slots = len(template.slots)
+
+    collected_scenes: list[dict] = []
+    prior_clip_summaries: list[str] = []
+    accumulated_time_sec = 0
+    last_bg_id = ""
+    all_character_ids: dict[str, str] = {}
+    total_usage_input = 0
+    total_usage_output = 0
+
+    logger.info(
+        "[STORYBOARD-TEMPLATE] Starting template-driven generation: %d slots for genre=%s",
+        total_slots, genre,
+    )
+
+    ordered_slots = sorted(template.slots, key=lambda s: s.order)
+    for slot_idx, slot in enumerate(ordered_slots):
+        await check_cancellation(job.id)
+
+        template_block = format_template_context(slot)
+
+        rag_block = await anyio.to_thread.run_sync(
+            functools.partial(
+                query_slot_examples,
+                slot,
+                source_text[:300],
+                api_key,
+                genre=genre,
+            )
+        )
+
+        if prior_clip_summaries:
+            prior_lines = "\n".join(
+                f"- 슬롯 {i + 1}: {s}" for i, s in enumerate(prior_clip_summaries)
+            )
+            prior_context_block = (
+                f"\n**[이전 슬롯 요약 — 전환 일관성 유지]**\n"
+                f"{prior_lines}\n"
+                f"마지막 backgroundId: {last_bg_id or '없음'}\n"
+                f"현재 누적 시간: {_format_accumulated_time(accumulated_time_sec)}\n"
+            )
+        else:
+            prior_context_block = ""
+
+        prompt = _build_slot_prompt(
+            job=job,
+            slot=slot,
+            template_block=template_block,
+            rag_block=rag_block,
+            prior_context_block=prior_context_block,
+            slot_index=slot_idx,
+            total_slots=total_slots,
+            source_text=source_text,
+        )
+
+        logger.info(
+            "[STORYBOARD-TEMPLATE] Generating slot %d/%d: %s",
+            slot_idx + 1, total_slots, slot.structure_slot,
+        )
+        clip_response, usage = await _call_gemini_and_parse(client, prompt, SLOT_CLIP_SCHEMA)
+
+        total_usage_input += usage.prompt_token_count or 0
+        total_usage_output += usage.candidates_token_count or 0
+
+        clip = dict(clip_response)
+
+        # Compute accumulated time externally; override whatever Gemini put
+        clip_secs = _parse_clip_seconds(clip.get("length", "2초"))
+        accumulated_time_sec += clip_secs
+        clip["accumulatedTime"] = _format_accumulated_time(accumulated_time_sec)
+
+        if clip.get("backgroundId"):
+            last_bg_id = clip["backgroundId"]
+
+        for char in clip.pop("characterIdSummary", []) or []:
+            cid = char.get("characterId", "")
+            if cid and cid not in all_character_ids:
+                all_character_ids[cid] = char.get("description", "")
+
+        prior_clip_summaries.append((clip.get("story") or "")[:100])
+
+        scene_title = clip.pop("sceneTitle", slot.structure_slot)
+        collected_scenes.append({"sceneTitle": scene_title, "clips": [clip]})
+
+        logger.info(
+            "[STORYBOARD-TEMPLATE] Slot %d/%d done — scene=%r",
+            slot_idx + 1, total_slots, scene_title,
+        )
+
+    result = {
+        "scenes": collected_scenes,
+        "voicePrompts": [],
+        "characterIdSummary": [
+            {"characterId": k, "description": v} for k, v in all_character_ids.items()
+        ],
+        "genre": genre or "",
+        "adaptation_log": [],
+    }
+
+    _postprocess_storyboard_result(result)
+
+    class _AggUsage:
+        prompt_token_count = total_usage_input
+        candidates_token_count = total_usage_output
+
+    return result, _AggUsage()
 
 
 async def process_storyboard(
@@ -684,8 +993,44 @@ async def process_storyboard(
         panel_count = len(re.findall(r'\[PANEL \d+\]', source_text))
         logger.info(f"[STORYBOARD] {job_id} - Detected {panel_count} panels in source text")
 
-        trailer_active = job.is_trailer_mode and bool(job.selected_trailer_script)
-        if panel_count > BATCH_SIZE and not trailer_active:
+        # Template-driven path: load production template when RAG is enabled and genre is known
+        template = None
+        if not job.skip_rag and job.genre_hint:
+            template = await job_queue_service.get_production_template(job.genre_hint)
+            if template:
+                logger.info(
+                    f"[STORYBOARD] {job_id} - Production template loaded for genre={job.genre_hint} "
+                    f"({len(template.slots)} slots)"
+                )
+            else:
+                logger.info(
+                    f"[STORYBOARD] {job_id} - No production template for genre={job.genre_hint}, "
+                    "falling back to free-form path"
+                )
+
+        if template:
+            # Template-driven: one shot per slot, in order
+            logger.info(f"[STORYBOARD] {job_id} - Starting template-driven storyboard generation...")
+            result, _usage = await _generate_template_storyboard_with_gemini(job, api_key, template)
+            validate_storyboard_output(result)
+            logger.info(
+                f"[STORYBOARD] {job_id} - Template generation complete: "
+                f"{len(result.get('scenes', []))} scenes / "
+                f"{sum(len(s.get('clips', [])) for s in result.get('scenes', []))} clips"
+            )
+
+            try:
+                from app.services.credits import get_credits_service, get_text_cost
+                _cost = get_text_cost(MODEL_NAME, _usage.prompt_token_count or 0, _usage.candidates_token_count or 0)
+                await get_credits_service().record_credit(
+                    user_id=job.user_id, project_id=job.project_id,
+                    job_id=job.id, job_type=job.type.value,
+                    provider_id="gemini_text", cost_usd=_cost,
+                )
+            except Exception:
+                logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
+
+        elif panel_count > BATCH_SIZE and not (job.is_trailer_mode and bool(job.selected_trailer_script)):
             # Batched path: split into chunks, run sequential Gemini calls
             batches = _split_source_into_batches(source_text, BATCH_SIZE)
             total_batches = len(batches)
