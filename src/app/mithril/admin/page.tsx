@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import CreditsPage from '@/components/Mithril/CreditsPage';
 import DatabaseUsagePage from '@/components/Mithril/DatabaseUsagePage';
+import ProductionTemplateEditor from '@/components/Mithril/ProductionTemplateEditor';
 import {
   Card,
   CardContent,
@@ -46,6 +47,7 @@ import {
   User as UserIcon,
   CreditCard,
   Database,
+  LayoutTemplate,
 } from 'lucide-react';
 import { AdminAuthGate } from '@/components/Mithril/auth';
 import { useMithrilAuth } from '@/components/Mithril/auth';
@@ -68,7 +70,7 @@ function formatDate(isoString: string | null): string {
   return new Date(isoString).toLocaleDateString();
 }
 
-type AdminTab = 'users' | 'credits' | 'database';
+type AdminTab = 'users' | 'credits' | 'database' | 'templates';
 
 export default function AdminPage() {
   return (
@@ -119,6 +121,17 @@ function AdminContent() {
             <Database className="w-4 h-4" />
             Usage
           </button>
+          <button
+            onClick={() => setActiveTab('templates')}
+            className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
+              activeTab === 'templates'
+                ? 'border-[#619CD1] text-[#619CD1]'
+                : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+            }`}
+          >
+            <LayoutTemplate className="w-4 h-4" />
+            Templates
+          </button>
         </div>
       </div>
       {activeTab === 'users' ? (
@@ -129,6 +142,8 @@ function AdminContent() {
         <Suspense fallback={<div className="p-8 text-gray-400">Loading...</div>}>
           <CreditsPage hideHeader adminMode />
         </Suspense>
+      ) : activeTab === 'templates' ? (
+        <ProductionTemplateEditor />
       ) : (
         <Suspense fallback={<div className="p-8 text-gray-400">Loading...</div>}>
           <DatabaseUsagePage />
