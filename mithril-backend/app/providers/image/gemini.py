@@ -3,16 +3,19 @@
 import asyncio
 import base64
 import logging
+import time
 from typing import Any
 
 from google import genai
 from google.genai import types
 
+from app.prompts.image import ACTIVE_IMAGE_PROMPT
 from app.providers.image.base import (
     ImageGenerateRequest,
     ImageProvider,
     ImageProviderConstraints,
 )
+from app.services.gemini import log_ai_call
 
 logger = logging.getLogger(__name__)
 
@@ -92,10 +95,10 @@ class GeminiImageProvider(ImageProvider):
             raise ValueError(validation_error)
 
         # Build the full prompt
-        full_prompt = ""
-        if request.style_prompt:
-            full_prompt += f"STYLE: {request.style_prompt.strip()}\n"
-        full_prompt += request.prompt.strip()
+        full_prompt = ACTIVE_IMAGE_PROMPT.render(
+            prompt=request.prompt,
+            style_prompt=request.style_prompt,
+        )
 
         logger.info(f"[GEMINI-IMAGE] ========== Generating image ==========")
         logger.info(f"[GEMINI-IMAGE] Full prompt ({len(full_prompt)} chars): {full_prompt[:200]}...")
@@ -162,8 +165,10 @@ class GeminiImageProvider(ImageProvider):
                 )
 
             logger.debug(f"[GEMINI-IMAGE] Executing API call...")
+            _t_start = time.monotonic()
             async with _GEMINI_SEMAPHORE:
                 response = await asyncio.to_thread(_generate)
+            _latency_ms = (time.monotonic() - _t_start) * 1000
             logger.info(f"[GEMINI-IMAGE] ✓ API call completed")
 
             # Extract image from response
@@ -179,6 +184,13 @@ class GeminiImageProvider(ImageProvider):
                             image_bytes = part.inline_data.data
                             if image_bytes:
                                 logger.info(f"[GEMINI-IMAGE] ✓✓✓ Image extracted successfully: {len(image_bytes)} bytes")
+                                log_ai_call(
+                                    stage=getattr(request, "stage", "image_generation"),
+                                    prompt_version=ACTIVE_IMAGE_PROMPT.version,
+                                    model=self.model_name,
+                                    latency_ms=_latency_ms,
+                                    status="success",
+                                )
                                 return image_bytes
 
             # Check for blocking reasons

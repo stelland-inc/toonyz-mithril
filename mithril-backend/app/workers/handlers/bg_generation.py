@@ -214,6 +214,7 @@ async def _stage_generate(
         style_prompt=None,  # No style prompt for backgrounds
         reference_images=reference_images,  # Master reference for style consistency
         aspect_ratio=job.aspect_ratio,
+        stage="bg_generation",
     )
     logger.info(f"[BG-GEN] {job.id} - Request built: prompt_len={len(job.prompt)}, refs={len(reference_images)}, ratio={job.aspect_ratio}")
 
