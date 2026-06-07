@@ -578,6 +578,54 @@ def _split_source_into_batches(source_text: str, batch_size: int) -> list[str]:
     return batches
 
 
+def _slot_source_window(
+    source_text: str,
+    slot_idx: int,
+    total_slots: int,
+    window_panels: int = BATCH_SIZE,
+) -> str:
+    """Return a contiguous [PANEL n] window of source_text for this slot.
+
+    The window is positioned proportionally to the slot's position so that each
+    slot sees the portion of the source most relevant to it. The original header
+    and [PANEL n] markers are preserved verbatim; always non-empty when the input
+    is non-empty.
+    """
+    parts = re.split(r'(?=\[PANEL \d+\])', source_text)
+    if parts and not re.match(r'\[PANEL \d+\]', parts[0].strip()):
+        header = parts[0]
+        panel_parts = parts[1:]
+    else:
+        header = ""
+        panel_parts = parts
+
+    n = len(panel_parts)
+    if n == 0:
+        return source_text
+    if total_slots <= 1 or n <= window_panels:
+        return source_text
+
+    center = round((slot_idx + 0.5) / total_slots * n)
+    half = window_panels // 2
+    start = center - half
+    end = center + (window_panels - half)
+
+    if start < 0:
+        end += -start
+        start = 0
+    if end > n:
+        start = max(0, start - (end - n))
+        end = n
+
+    group = panel_parts[start:end]
+    batch_header = re.sub(
+        r'총 분석된 패널 수:\s*\d+개',
+        f'총 분석된 패널 수: {len(group)}개',
+        header,
+    )
+    return batch_header + "".join(group)
+
+
 def _parse_clip_seconds(length_str: str) -> int:
     """Parse a Korean length string like '2초', '4초', '1초' to integer seconds."""
     m = re.match(r'(\d+)', (length_str or "2").strip())
@@ -667,6 +715,13 @@ async def _generate_template_storyboard_with_gemini(
     genre = job.genre_hint or None
     total_slots = len(template.slots)
 
+    panel_count = len(re.findall(r'\[PANEL \d+\]', source_text))
+    use_windowing = panel_count > BATCH_SIZE and total_slots > 1
+    logger.info(
+        "[STORYBOARD-TEMPLATE] windowing=%s panel_count=%d slots=%d",
+        use_windowing, panel_count, total_slots,
+    )
+
     collected_scenes: list[dict] = []
     prior_clip_summaries: list[str] = []
     adherence_records: list[dict] = []
@@ -715,6 +770,11 @@ async def _generate_template_storyboard_with_gemini(
             slot_idx + 1, total_slots, slot.structure_slot,
         )
 
+        slot_source_text = (
+            _slot_source_window(source_text, slot_idx, total_slots, BATCH_SIZE)
+            if use_windowing else source_text
+        )
+
         # Per-slot validation gate: generate, validate against the slot contract, and
         # regenerate ONLY this slot on failure (up to the configured retry cap). Keep the
         # best-scoring attempt so a slot that never passes still completes the job.
@@ -735,7 +795,7 @@ async def _generate_template_storyboard_with_gemini(
                 prior_context_block=prior_context_block,
                 slot_index=slot_idx,
                 total_slots=total_slots,
-                source_text=source_text,
+                source_text=slot_source_text,
                 feedback_block=feedback_block,
             )
 
