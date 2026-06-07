@@ -1399,33 +1399,105 @@ async def _generate_trailer_storyboard_with_gemini(
     )
     rag_storyboard_block_trailer = f"{_rag_raw_trailer}\n\n" if _rag_raw_trailer else ""
 
-    prompt = ACTIVE_STORYBOARD_TRAILER_PROMPT.render(
-        job=job,
-        source_text=source_text,
-        exact_clip_count=exact_clip_count,
-        num_trailer_lines=num_trailer_lines,
-        clips_per_scene=clips_per_scene,
-        trailer_script_text=trailer_script_text,
-        cinematic_palette_block=cinematic_palette_block,
-        adapted_scenes_block=adapted_scenes_block,
-        rag_storyboard_block_trailer=rag_storyboard_block_trailer,
+    panel_count = len(re.findall(r'\[PANEL \d+\]', source_text))
+
+    # Single-call path: small source or a degenerate trailer (0/1 lines).
+    if panel_count <= BATCH_SIZE or num_trailer_lines <= 1:
+        prompt = ACTIVE_STORYBOARD_TRAILER_PROMPT.render(
+            job=job,
+            source_text=source_text,
+            exact_clip_count=exact_clip_count,
+            num_trailer_lines=num_trailer_lines,
+            clips_per_scene=clips_per_scene,
+            trailer_script_text=trailer_script_text,
+            cinematic_palette_block=cinematic_palette_block,
+            adapted_scenes_block=adapted_scenes_block,
+            rag_storyboard_block_trailer=rag_storyboard_block_trailer,
+        )
+
+        result, usage_metadata = await call_gemini(
+            client,
+            prompt,
+            STORYBOARD_RESPONSE_SCHEMA,
+            max_output_tokens=65536,
+            meta={
+                "stage": "storyboard_trailer",
+                "prompt_version": ACTIVE_STORYBOARD_TRAILER_PROMPT.version,
+            },
+        )
+        _postprocess_storyboard_result(result)
+        logger.info(
+            "[STORYBOARD-TRAILER] Generated %d scenes (expected %d trailer lines)",
+            len(result.get("scenes", [])),
+            num_trailer_lines,
+        )
+        return result, usage_metadata
+
+    # Batch path: large source + >=2 trailer lines. Partition the trailer lines
+    # into contiguous groups and give each group its chronological source slice.
+    import types
+
+    source_batches = _split_source_into_batches(source_text, BATCH_SIZE)
+    num_batches = len(source_batches)
+
+    logger.info(
+        "[STORYBOARD-TRAILER] Batching %d panels / %d trailer lines into %d source batches",
+        panel_count, num_trailer_lines, num_batches,
     )
 
-    result, usage_metadata = await call_gemini(
-        client,
-        prompt,
-        STORYBOARD_RESPONSE_SCHEMA,
-        max_output_tokens=65536,
-        meta={
-            "stage": "storyboard_trailer",
-            "prompt_version": ACTIVE_STORYBOARD_TRAILER_PROMPT.version,
-        },
-    )
+    total_usage_input = 0
+    total_usage_output = 0
+    group_results: list[dict] = []
+
+    for g in range(num_batches):
+        start = round(g * num_trailer_lines / num_batches)
+        end = round((g + 1) * num_trailer_lines / num_batches)
+        group_lines = trailer_lines_raw[start:end]
+        if not group_lines:
+            continue
+
+        group_num_lines = len(group_lines)
+        group_trailer_script_text = "\n".join(
+            f"{i + 1}. {line}" for i, line in enumerate(group_lines)
+        )
+
+        prompt = ACTIVE_STORYBOARD_TRAILER_PROMPT.render(
+            job=job,
+            source_text=source_batches[g],
+            exact_clip_count=exact_clip_count,
+            num_trailer_lines=group_num_lines,
+            clips_per_scene=clips_per_scene,
+            trailer_script_text=group_trailer_script_text,
+            cinematic_palette_block=cinematic_palette_block,
+            adapted_scenes_block=adapted_scenes_block,
+            rag_storyboard_block_trailer=rag_storyboard_block_trailer,
+        )
+
+        group_result, usage = await call_gemini(
+            client,
+            prompt,
+            STORYBOARD_RESPONSE_SCHEMA,
+            max_output_tokens=65536,
+            meta={
+                "stage": "storyboard_trailer",
+                "prompt_version": ACTIVE_STORYBOARD_TRAILER_PROMPT.version,
+            },
+        )
+        total_usage_input += usage.prompt_token_count or 0
+        total_usage_output += usage.candidates_token_count or 0
+        group_results.append(group_result)
+
+    result = _merge_batch_results(group_results)
     _postprocess_storyboard_result(result)
     logger.info(
-        "[STORYBOARD-TRAILER] Generated %d scenes (expected %d trailer lines)",
+        "[STORYBOARD-TRAILER] Generated %d scenes across %d batches (expected %d trailer lines)",
         len(result.get("scenes", [])),
+        num_batches,
         num_trailer_lines,
+    )
+    usage_metadata = types.SimpleNamespace(
+        prompt_token_count=total_usage_input,
+        candidates_token_count=total_usage_output,
     )
     return result, usage_metadata
 
