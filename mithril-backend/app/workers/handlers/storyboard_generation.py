@@ -784,6 +784,7 @@ async def _generate_template_storyboard_with_gemini(
         )
         best_clip: dict | None = None
         best_adherence = None
+        best_attempt_index = 0
         feedback_block = ""
 
         for attempt in range(max_attempts):
@@ -824,6 +825,7 @@ async def _generate_template_storyboard_with_gemini(
             if best_adherence is None or adherence.score > best_adherence.score:
                 best_clip = candidate_clip
                 best_adherence = adherence
+                best_attempt_index = attempt
 
             if adherence.passed:
                 break
@@ -847,15 +849,18 @@ async def _generate_template_storyboard_with_gemini(
 
         clip = best_clip if best_clip is not None else {}
 
+        total_attempts = attempt + 1  # total generation attempts actually made for this slot
+
         if best_adherence is not None:
-            best_adherence.attempts = attempt + 1  # total attempts made for this slot
+            # 1-based index of the attempt that produced the kept (best-scoring) result
+            best_adherence.attempts = best_attempt_index + 1
             adherence_records.append(best_adherence.to_dict())
             if not best_adherence.passed:
                 logger.warning(
                     "[STORYBOARD-TEMPLATE] Slot %d/%d accepted WITHOUT passing validation "
                     "after %d attempt(s) — correlation_id=%s job_id=%s slot=%s "
                     "mg_match=%s hook_match=%s strength=%d/%d score=%.2f",
-                    slot_idx + 1, total_slots, best_adherence.attempts,
+                    slot_idx + 1, total_slots, total_attempts,
                     job.correlation_id, job.id, slot.structure_slot,
                     best_adherence.mg_match, best_adherence.hook_match,
                     best_adherence.observed_hook_strength, slot.target_hook_strength,
