@@ -61,8 +61,13 @@ def extract_rows(json_path: Path) -> list[dict]:
 
     Each returned dict contains:
         genre, structure_slot, hook_strength,
+        clip_index, arc_position,
         mg_id, hook_id,
         shot_type, angle, movement, technique, color_hex
+
+    clip_index is the row's raw position within the source file's video
+    structure map; arc_position is that index normalized to 0.0-1.0 so the
+    narrative position is comparable across files of different lengths.
     """
     data = json.loads(json_path.read_text(encoding="utf-8"))
     genre = data.get("genre", "general")
@@ -73,9 +78,10 @@ def extract_rows(json_path: Path) -> list[dict]:
         return []
 
     rows = tabs[vmap_key].get("data", [])
+    denom = max(1, len(rows) - 1)
 
     results = []
-    for row in rows:
+    for clip_index, row in enumerate(rows):
         reason = row.get("reason_for_selection", "")
         if "adaptation_priority=high" not in reason:
             continue
@@ -90,10 +96,14 @@ def extract_rows(json_path: Path) -> list[dict]:
         vf = row.get("visual_focus", "")
         mg_id, hook_id = _extract_ids(vf)
 
+        arc_position = clip_index / denom
+
         results.append({
             "genre": genre,
             "structure_slot": structure_slot,
             "hook_strength": strength,
+            "clip_index": clip_index,
+            "arc_position": arc_position,
             "mg_id": mg_id,
             "hook_id": hook_id,
             "shot_type": row.get("shot_type", ""),
@@ -137,26 +147,25 @@ def _weighted_modal_id(entries: list[tuple[str, int]], valid_keys: set) -> str:
 def _slot_order(genre_rows: list[dict]) -> list[str]:
     """Return the ordered list of unique structure_slots for a genre.
 
-    Approximation: slots are ordered by descending frequency of appearance
-    across all qualifying rows; ties preserve first-seen order. This is a
-    deliberate simplification — extracted rows don't carry file-of-origin, so
-    true per-file sequence tracking isn't possible without restructuring the
-    pipeline. Frequency-based ordering is stable and sufficient for seeding.
+    Slots are ordered by ascending median normalized arc position
+    (``arc_position``, the fraction of the way through each source file at
+    which the slot appears). Early narrative beats therefore sort first.
+    Ties (equal median positions) preserve first-seen order via Python's
+    stable sort, giving a deterministic result.
     """
 
     seen_order: list[str] = []
     seen_set: set[str] = set()
-    slot_counts: Counter = Counter()
+    slot_positions: dict[str, list[float]] = defaultdict(list)
 
     for row in genre_rows:
         slot = row["structure_slot"]
-        slot_counts[slot] += 1
+        slot_positions[slot].append(row["arc_position"])
         if slot not in seen_set:
             seen_set.add(slot)
             seen_order.append(slot)
 
-    # Sort: most-frequent first; tie → preserve first-seen order.
-    seen_order.sort(key=lambda s: -slot_counts[s])
+    seen_order.sort(key=lambda s: statistics.median(slot_positions[s]))
     return seen_order
 
 
