@@ -376,8 +376,10 @@ def query_slot_examples(
         if examples:
             return format_storyboard_rag_context(examples)
         # Filtered query returned nothing — fall back to unfiltered
-        logger.debug(
-            "[EXAMPLES] query_slot_examples: filtered query empty for mg=%s hook=%s, falling back",
+        logger.warning(
+            "[EXAMPLES] query_slot_examples: filtered query empty for genre=%s mg=%s hook=%s "
+            "— collection may need re-indexing with mg_scene_type/hook_type_en metadata",
+            genre,
             slot_mg_scene_type,
             slot_hook_type_en,
         )
