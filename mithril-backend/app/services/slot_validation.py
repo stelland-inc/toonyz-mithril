@@ -14,11 +14,14 @@ values on any provider error, so it never blocks job completion.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from app.models.job import TemplateSlot
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -39,6 +42,7 @@ class SlotAdherenceResult:
     passed: bool
     score: float
     attempts: int = 1
+    inconclusive: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -56,6 +60,7 @@ class SlotAdherenceResult:
             "passed": self.passed,
             "score": round(self.score, 3),
             "attempts": self.attempts,
+            "inconclusive": self.inconclusive,
         }
 
 
@@ -96,19 +101,36 @@ def evaluate_slot(clip: dict, slot: "TemplateSlot", api_key: str) -> SlotAdheren
     observed_hook_id = labels.get("hook_id", "")
     observed_hook_strength = int(labels.get("hook_strength", 0) or 0)
 
+    # A successful classify_shot always picks taxonomy keys, so both ids empty
+    # reliably signals a classifier failure (e.g. transient provider error) rather
+    # than a genuine classification. See issue #197.
+    classifier_failed = not observed_mg_id and not observed_hook_id
+
     hook_bearing = slot.target_hook_strength > 0
     mg_match = bool(observed_mg_id) and observed_mg_id == slot.mg_id
     hook_match = (not hook_bearing) or (bool(observed_hook_id) and observed_hook_id == slot.hook_id)
     strength_ok = observed_hook_strength >= slot.target_hook_strength
-
-    passed = mg_match and hook_match and strength_ok
 
     # Soft score for best-attempt selection: MG and hook are binary; strength is graded
     # by how close it gets to the floor (capped at 1.0).
     strength_component = 1.0 if slot.target_hook_strength <= 0 else min(
         1.0, observed_hook_strength / slot.target_hook_strength
     )
-    score = (float(mg_match) + float(hook_match) + strength_component) / 3.0
+
+    if classifier_failed:
+        # Validation is inconclusive: the clip may be fine and only the classifier
+        # crashed. Accept it without penalty so the handler does not regenerate.
+        logger.warning(
+            "[SLOT-VALIDATION] Classifier returned empty result for slot %s (order=%d) "
+            "— treating validation as inconclusive and accepting clip without regeneration",
+            slot.structure_slot,
+            slot.order,
+        )
+        passed = True
+        score = 1.0
+    else:
+        passed = mg_match and hook_match and strength_ok
+        score = (float(mg_match) + float(hook_match) + strength_component) / 3.0
 
     return SlotAdherenceResult(
         order=slot.order,
@@ -124,4 +146,5 @@ def evaluate_slot(clip: dict, slot: "TemplateSlot", api_key: str) -> SlotAdheren
         strength_ok=strength_ok,
         passed=passed,
         score=score,
+        inconclusive=classifier_failed,
     )
