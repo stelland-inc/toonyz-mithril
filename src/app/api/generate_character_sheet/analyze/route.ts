@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
+import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import { ACTIVE_CHARACTER_SHEET_PROMPT } from "@/lib/ai/prompts/character-sheet";
 
 interface AnalyzeRequest {
@@ -100,17 +101,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const ai = new GoogleGenAI({ apiKey });
-
     const prompt = ACTIVE_CHARACTER_SHEET_PROMPT.render({ text });
 
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: prompt,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: analysisSchema,
+    const response = await callGeminiText({
+      apiKey,
+      params: {
+        model: "gemini-2.5-flash",
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: analysisSchema,
+        },
       },
+      meta: { stage: 'character-analyze', routeKind: 'direct' },
     });
 
     const responseText = response.text?.trim();
@@ -125,13 +128,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(result);
   } catch (error: unknown) {
     console.error("Error in generate_character_sheet/analyze API:", error);
-
-    if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
     return NextResponse.json(
-      { error: "An unexpected error occurred" },
+      { error: normalizeGeminiError(error) },
       { status: 500 }
     );
   }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
+import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 
 interface AnalyzeStoryboardRequest {
   image: string; // base64 encoded annotated image with panel boxes
@@ -71,8 +72,6 @@ export async function POST(request: NextRequest) {
         { status: 500 }
       );
     }
-
-    const ai = new GoogleGenAI({ apiKey });
 
     const nsfwSection = isNsfw ? `
 4. **NSFW & Video Prompt**:
@@ -158,16 +157,20 @@ Analyze all ${panels.length} panels shown in the image.`;
 
     parts.push({ text: prompt });
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3-pro-preview",
-      contents: {
-        parts,
+    const response = await callGeminiText({
+      apiKey,
+      params: {
+        model: "gemini-3-pro-preview",
+        contents: {
+          parts,
+        },
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: storyboardSchema,
+          temperature: 0.2,
+        },
       },
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: storyboardSchema,
-        temperature: 0.2,
-      },
+      meta: { stage: 'manga-analyze-storyboard', routeKind: 'direct' },
     });
 
     const responseText = response.text?.trim();
@@ -193,12 +196,12 @@ Analyze all ${panels.length} panels shown in the image.`;
       success: true,
       panels: normalizedPanels,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Error analyzing storyboard:", error);
     return NextResponse.json(
       {
         error: "Failed to analyze storyboard",
-        details: error?.message || String(error),
+        details: normalizeGeminiError(error),
       },
       { status: 500 }
     );

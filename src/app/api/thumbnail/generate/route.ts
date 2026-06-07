@@ -1,5 +1,8 @@
-import { GoogleGenAI, Part } from "@google/genai";
+import { Part } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
+import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
+import { validateImageOutput } from '@/lib/ai/validators/image';
+import { AIOutputError } from '@/lib/ai/errors';
 
 interface RequestBody {
   sceneContext: string;
@@ -76,7 +79,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const ai = new GoogleGenAI({ apiKey });
     const parts: Part[] = [];
 
     // Resolve reference image: prefer inline base64, fall back to fetching the URL
@@ -108,21 +110,37 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash-image",
-      contents: { parts },
-      config: {
-        imageConfig: {
-          aspectRatio: aspectRatio || "16:9",
+    const response = await callGeminiImage({
+      apiKey,
+      params: {
+        model: "gemini-2.5-flash-image",
+        contents: { parts },
+        config: {
+          imageConfig: {
+            aspectRatio: aspectRatio || "16:9",
+          },
         },
       },
+      meta: { stage: 'thumbnail-generate', routeKind: 'direct' },
     });
 
     const candidate = response.candidates?.[0];
     if (candidate?.content?.parts) {
       for (const part of candidate.content.parts) {
         if (part.inlineData?.data) {
-          return NextResponse.json({ imageBase64: part.inlineData.data });
+          const imageBase64 = part.inlineData.data;
+          try {
+            validateImageOutput({ imageBase64 });
+          } catch (err) {
+            if (err instanceof AIOutputError) {
+              return NextResponse.json(
+                { error: err.reason, stage: err.stage },
+                { status: 422 }
+              );
+            }
+            throw err;
+          }
+          return NextResponse.json({ imageBase64 });
         }
       }
     }
@@ -146,8 +164,7 @@ export async function POST(request: NextRequest) {
       { status: 500 }
     );
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to generate thumbnail";
     console.error("Thumbnail generate error:", error);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ error: normalizeGeminiError(error) }, { status: 500 });
   }
 }

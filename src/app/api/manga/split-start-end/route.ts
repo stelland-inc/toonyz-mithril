@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
+import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 
 interface Clip {
   story: string;
@@ -81,8 +82,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const ai = new GoogleGenAI({ apiKey });
-
     // Collect all image prompts
     const allClips = scenes.flatMap((s) => s.clips);
     const promptList = allClips.map((c) => c.imagePrompt);
@@ -122,13 +121,17 @@ export async function POST(request: NextRequest) {
     while (attempt < MAX_RETRIES) {
       attempt++;
       try {
-        const response = await ai.models.generateContent({
-          model: "gemini-3-flash-preview",
-          contents: `${masterPrompt}\n\n**콘티 데이터:**\n${JSON.stringify(promptList)}`,
-          config: {
-            responseMimeType: "application/json",
-            responseSchema: responseSchema,
+        const response = await callGeminiText({
+          apiKey,
+          params: {
+            model: "gemini-3-flash-preview",
+            contents: `${masterPrompt}\n\n**콘티 데이터:**\n${JSON.stringify(promptList)}`,
+            config: {
+              responseMimeType: "application/json",
+              responseSchema: responseSchema,
+            },
           },
+          meta: { stage: 'manga-split-start-end', routeKind: 'direct' },
         });
 
         const responseText = response.text?.trim();
@@ -192,29 +195,8 @@ export async function POST(request: NextRequest) {
     throw new Error("API call failed after all retries.");
   } catch (error: unknown) {
     console.error("Error in manga/split-start-end API:", error);
-
-    const errorMessage = String(error);
-
-    if (
-      errorMessage.includes("503") ||
-      errorMessage.includes("overloaded") ||
-      errorMessage.includes("UNAVAILABLE")
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "The AI model is currently overloaded. Please try again in a few moments.",
-        },
-        { status: 503 }
-      );
-    }
-
-    if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
     return NextResponse.json(
-      { error: "An unexpected error occurred" },
+      { error: normalizeGeminiError(error) },
       { status: 500 }
     );
   }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
+import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 
 interface AnalyzeReferenceRequest {
   imageBase64: string;
@@ -62,8 +63,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const ai = new GoogleGenAI({ apiKey });
-
     const prompt = `
       Analyze this background image to identify specific spatial elements for 3D reconstruction and multi-view generation.
 
@@ -79,21 +78,25 @@ export async function POST(request: NextRequest) {
       Be specific about materials, colors, and positions. This will be used to maintain consistency across different camera angles.
     `;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: [
-        {
-          inlineData: {
-            mimeType: "image/jpeg",
-            data: imageBase64,
+    const response = await callGeminiText({
+      apiKey,
+      params: {
+        model: "gemini-2.5-flash",
+        contents: [
+          {
+            inlineData: {
+              mimeType: "image/jpeg",
+              data: imageBase64,
+            },
           },
+          { text: prompt },
+        ],
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: referenceAnalysisSchema,
         },
-        { text: prompt },
-      ],
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: referenceAnalysisSchema,
       },
+      meta: { stage: 'bg-analyze-reference', routeKind: 'direct' },
     });
 
     const text = response.text;
@@ -106,13 +109,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ analysis });
   } catch (error: unknown) {
     console.error("Error in generate_bg_sheet/analyze-reference API:", error);
-
-    if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
     return NextResponse.json(
-      { error: "An unexpected error occurred" },
+      { error: normalizeGeminiError(error) },
       { status: 500 }
     );
   }

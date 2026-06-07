@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
+import { validateImageOutput } from '@/lib/ai/validators/image';
+import { AIOutputError } from '@/lib/ai/errors';
 
 interface RemixImageRequest {
   originalImage: string; // Base64 of the original generated image
@@ -56,8 +58,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const ai = new GoogleGenAI({ apiKey });
-
     const systemMsg = `
 Modify the provided anime screenshot.
 Instruction: ${remixPrompt}
@@ -66,7 +66,7 @@ STRICTLY maintain character colors from Asset References and overall style.
 REMOVE all text, bubbles, and borders.
 `;
 
-    const parts: any[] = [];
+    const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [];
 
     // Add asset context images
     assetImages.forEach(data => {
@@ -80,14 +80,18 @@ REMOVE all text, bubbles, and borders.
     parts.push({ text: systemMsg });
 
 
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash-image",
-      contents: { parts },
-      config: {
-        imageConfig: {
-          aspectRatio: aspectRatio,
+    const response = await callGeminiImage({
+      apiKey,
+      params: {
+        model: "gemini-2.5-flash-image",
+        contents: { parts },
+        config: {
+          imageConfig: {
+            aspectRatio: aspectRatio,
+          },
         },
       },
+      meta: { stage: 'storyboard-editor-remix-image', routeKind: 'direct' },
     });
 
     // Extract image from response
@@ -95,7 +99,19 @@ REMOVE all text, bubbles, and borders.
       if (!candidate.content?.parts) continue;
       for (const part of candidate.content.parts) {
         if (part.inlineData && part.inlineData.data) {
-          return NextResponse.json({ imageBase64: part.inlineData.data });
+          const imageBase64 = part.inlineData.data;
+          try {
+            validateImageOutput({ imageBase64 });
+          } catch (err) {
+            if (err instanceof AIOutputError) {
+              return NextResponse.json(
+                { error: err.reason, stage: err.stage },
+                { status: 422 }
+              );
+            }
+            throw err;
+          }
+          return NextResponse.json({ imageBase64 });
         }
       }
     }
@@ -104,28 +120,8 @@ REMOVE all text, bubbles, and borders.
     throw new Error("Remix failed.");
   } catch (error: unknown) {
     console.error("Error in storyboard-editor/remix-image API:", error);
-
-    const errorMessage = String(error);
-    if (
-      errorMessage.includes("503") ||
-      errorMessage.includes("overloaded") ||
-      errorMessage.includes("UNAVAILABLE")
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "The AI model is currently overloaded. Please try again in a few moments.",
-        },
-        { status: 503 }
-      );
-    }
-
-    if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
     return NextResponse.json(
-      { error: "An unexpected error occurred" },
+      { error: normalizeGeminiError(error) },
       { status: 500 }
     );
   }
