@@ -29,6 +29,8 @@ interface SubmitStoryboardParams {
   backgroundInstruction?: string;
   negativeInstruction?: string;
   videoInstruction?: string;
+  // Genre (from Stage 4a adaptation) — drives production-template selection on the backend
+  genre?: string;
 }
 
 interface SubmitJobResponse {
@@ -146,6 +148,8 @@ export function useStoryboardOrchestrator({
           backgroundInstruction: params.backgroundInstruction,
           negativeInstruction: params.negativeInstruction,
           videoInstruction: params.videoInstruction,
+          // Genre — drives production-template selection on the backend
+          genre: params.genre ?? null,
           // API key
           apiKey: customApiKey,
           correlationId: generateCorrelationId(),
