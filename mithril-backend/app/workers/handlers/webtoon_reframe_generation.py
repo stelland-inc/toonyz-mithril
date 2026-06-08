@@ -165,38 +165,22 @@ async def _call_gemini_generate(
     client = genai.Client(api_key=api_key)
 
     contents = []
-    for i, (img_bytes, mime_type) in enumerate(input_images):
-        logger.info(
-            f"[GEMINI-GENERATE] input image {i}: mime={mime_type}, size={len(img_bytes)} bytes, "
-            f"header={img_bytes[:16].hex()}"
-        )
+    for img_bytes, mime_type in input_images:
         contents.append(
             types.Part.from_bytes(data=img_bytes, mime_type=mime_type)
         )
     contents.append(types.Part.from_text(text=prompt))
-
-    logger.info(
-        f"[GEMINI-GENERATE] model={_GEMINI_MODEL}, images={len(input_images)}, "
-        f"prompt_len={len(prompt)}, modalities=['IMAGE','TEXT']"
-    )
-    logger.info(f"[GEMINI-GENERATE] prompt text: {prompt!r}")
 
     config = types.GenerateContentConfig(
         response_modalities=["IMAGE", "TEXT"],
         **({"image_config": types.ImageConfig(aspect_ratio=aspect_ratio)} if aspect_ratio else {}),
     )
 
-    try:
-        response = await client.aio.models.generate_content(
-            model=_GEMINI_MODEL,
-            contents=contents,
-            config=config,
-        )
-    except Exception as exc:
-        logger.error(
-            f"[GEMINI-GENERATE] API call raised {type(exc).__name__}: {exc!r}"
-        )
-        raise
+    response = await client.aio.models.generate_content(
+        model=_GEMINI_MODEL,
+        contents=contents,
+        config=config,
+    )
 
     if (
         response.candidates
@@ -301,7 +285,7 @@ async def process_webtoon_reframe_generation(
             logger.error(f"[WEBTOON-REFRAME] {job_id} - Gemini cleanup step failed: {e}")
             raise classify_exception(e)
 
-        logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1 done: cleaned image = {len(cleaned_bytes)} bytes (mime={cleaned_mime})")
+        logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1 done: cleaned image = {len(cleaned_bytes)} bytes")
         await job_queue_service.update_job(job_id, progress=0.5)
 
         # === CHECKPOINT 3 ===
