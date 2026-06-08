@@ -1243,6 +1243,68 @@ async def retry_webtoon_bubble_detect_job(
 
 
 # ============================================================================
+# Webtoon Reframe Tasks
+# ============================================================================
+
+
+@broker.task
+async def process_webtoon_reframe_job(
+    job_id: str,
+    api_key: str | None = None,
+) -> dict:
+    """
+    Main webtoon panel reframe task.
+
+    Two-step pipeline:
+    1. PENDING -> PREPARING: Download source colorized panel from S3
+    2. PREPARING -> GENERATING: Step 1 clean (remove text/bubbles) via Gemini,
+                                Step 2 reframe (outpaint to webtoon dimensions) via Gemini
+    3. GENERATING -> UPLOADING: Upload result to S3
+    4. UPLOADING -> COMPLETED: Write result S3 key to Firestore + project subcollection
+
+    Args:
+        job_id: The job ID in Firestore job_queue collection
+        api_key: Optional custom Gemini API key (passed through task queue, not stored)
+
+    Returns:
+        dict with status and result information
+    """
+    from app.workers.handlers.webtoon_reframe_generation import process_webtoon_reframe_generation
+
+    worker_id = get_worker_id()
+    logger.info(f"[{worker_id}] Processing webtoon reframe job: {job_id} (custom_key: {bool(api_key)})")
+
+    try:
+        result = await process_webtoon_reframe_generation(job_id, worker_id, api_key)
+        logger.info(f"[{worker_id}] Webtoon reframe job {job_id} finished: {result.get('status')}")
+        return result
+
+    except Exception as e:
+        logger.exception(f"[{worker_id}] Unhandled error in webtoon reframe job {job_id}")
+        return {
+            "job_id": job_id,
+            "status": "error",
+            "error": str(e),
+        }
+
+
+@broker.task
+async def retry_webtoon_reframe_job(
+    job_id: str,
+    delay_seconds: float = 0,
+    api_key: str | None = None,
+) -> dict:
+    """Retry a failed webtoon reframe job after a delay."""
+    import asyncio
+
+    if delay_seconds > 0:
+        logger.info(f"Waiting {delay_seconds}s before retrying webtoon reframe job {job_id}")
+        await asyncio.sleep(delay_seconds)
+
+    return await process_webtoon_reframe_job(job_id, api_key)
+
+
+# ============================================================================
 # Maintenance Tasks
 # ============================================================================
 

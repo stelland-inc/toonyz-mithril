@@ -550,6 +550,22 @@ def generate_panel_colorizer_filename(
     return f"mithril/{safe_project_id}/i2v/colorized-panels/{safe_panel_id}_{timestamp}.png"
 
 
+def get_webtoon_reframe_key(project_id: str, page_index: int, panel_index: int) -> str:
+    """
+    Generate an S3 key for a completed webtoon reframe output PNG.
+
+    Args:
+        project_id: Project ID
+        page_index: Zero-based page index
+        panel_index: Zero-based panel index within the page
+
+    Returns:
+        S3 key like ``projects/{project_id}/webtoon/reframe/page_{page_index}/panel_{panel_index}.png``
+    """
+    safe_project = _normalize_key_segment(project_id)
+    return f"projects/{safe_project}/webtoon/reframe/page_{page_index}/panel_{panel_index}.png"
+
+
 def get_bubble_crop_key(project_id: str, page_index: int, bubble_id: str) -> str:
     """
     Generate an S3 key for a single bubble crop PNG.
