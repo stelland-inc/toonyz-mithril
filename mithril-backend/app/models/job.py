@@ -38,6 +38,7 @@ class JobType(str, Enum):
     I2V_STORYBOARD = "i2v_storyboard"
     STORYBOARD_EDITOR = "storyboard_editor"
     PANEL_COLORIZER = "panel_colorizer"
+    WEBTOON_BUBBLE_DETECT = "webtoon_bubble_detect"
     STYLE_CONVERTER = "style_converter"
     KREA_STYLE_CONVERTER = "krea_style_converter"
     MODELSLAB_STYLE_CONVERTER = "modelslab_style_converter"
@@ -175,6 +176,11 @@ class JobDocument(BaseModel):
     reference_image_count: int | None = None  # Number of reference images provided
     time_of_day: str | None = None  # Lighting: "Morning", "Daylight", "Evening", "Night"
     colorizer_mode: str | None = None  # "colorize" (default) or "remix" (no master prompt)
+
+    # Webtoon bubble detect-specific fields (for type=WEBTOON_BUBBLE_DETECT)
+    bubble_page_image_ref: str | None = None  # S3 key/URL of the full manga page
+    bubble_panel_bboxes: list[dict] | None = None  # [{x, y, w, h}] per panel
+    bubble_detect_result: list[dict] | None = None  # Serialized BubbleItem list
 
     # Style converter-specific fields (for type=STYLE_CONVERTER)
     pixai_prompts: str | None = None  # PixAI prompt text
@@ -1178,6 +1184,60 @@ class DirectionAnalysisJobStatusResponse(BaseModel):
     progress: float = 0.0
     clips_count: int | None = None
     completed_count: int | None = None
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+# ============================================================================
+# Webtoon Bubble Detect Job Models
+# ============================================================================
+
+
+class WebtoonBubbleDetectRequest(BaseModel):
+    """Request model for submitting a webtoon bubble detection job."""
+
+    project_id: str
+    page_index: int
+    page_image_ref: str  # S3 key/URL of the full manga page
+    panel_bboxes: list[dict]  # [{x, y, w, h}] in page pixels, one per panel
+    session_id: str | None = None
+    api_key: str | None = None
+
+
+class WebtoonBubbleDetectResponse(BaseModel):
+    """Response model after submitting a webtoon bubble detect job."""
+
+    job_id: str
+    status: JobStatus
+
+
+class BubbleItem(BaseModel):
+    """A single detected speech/thought bubble on a manga page."""
+
+    id: str
+    owner_panel_index: int  # Index into panel_bboxes
+    bbox_on_page: dict      # {x, y, w, h} in page pixels
+    bbox_on_panel: dict     # {x, y, w, h} relative to panel origin
+    text: str               # OCR text inside bubble
+    image_ref: str          # S3 key of the cropped bubble PNG
+
+
+class WebtoonBubbleDetectResult(BaseModel):
+    """Result of a webtoon bubble detection job."""
+
+    bubbles: list[BubbleItem]
+
+
+class WebtoonBubbleDetectStatusResponse(BaseModel):
+    """Response model for webtoon bubble detect job status queries."""
+
+    job_id: str
+    page_index: int
+    status: JobStatus
+    progress: float = 0.0
+    result: WebtoonBubbleDetectResult | None = None
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime

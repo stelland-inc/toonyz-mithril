@@ -550,6 +550,23 @@ def generate_panel_colorizer_filename(
     return f"mithril/{safe_project_id}/i2v/colorized-panels/{safe_panel_id}_{timestamp}.png"
 
 
+def get_bubble_crop_key(project_id: str, page_index: int, bubble_id: str) -> str:
+    """
+    Generate an S3 key for a single bubble crop PNG.
+
+    Args:
+        project_id: Project ID
+        page_index: Zero-based page index within the project
+        bubble_id: UUID string identifying the bubble
+
+    Returns:
+        S3 key like ``projects/{project_id}/webtoon/bubbles/page_{page_index}/{bubble_id}.png``
+    """
+    safe_project = _normalize_key_segment(project_id)
+    safe_bubble = _normalize_key_segment(bubble_id)
+    return f"projects/{safe_project}/webtoon/bubbles/page_{page_index}/{safe_bubble}.png"
+
+
 async def upload_reference_images(
     project_id: str,
     frame_id: str,

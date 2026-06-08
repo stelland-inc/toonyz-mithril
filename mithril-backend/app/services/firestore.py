@@ -36,6 +36,7 @@ from app.models.job import (
     ModelsLabStyleConverterJobSubmitRequest,
     StoryAdaptationJobSubmitRequest,
     DirectionAnalysisJobSubmitRequest,
+    WebtoonBubbleDetectRequest,
 )
 from app.services.s3 import get_story_splitter_input_key, upload_text_object
 
@@ -1036,6 +1037,123 @@ class JobQueueService:
             f"Created video inpaint job {job_id} for project {request.project_id}"
         )
         return job
+
+    async def create_webtoon_bubble_detect_job(
+        self,
+        request: WebtoonBubbleDetectRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new webtoon bubble detect job in the queue.
+
+        Args:
+            request: Webtoon bubble detect job submission request
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.WEBTOON_BUBBLE_DETECT,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="gemini",
+            prompt="",  # Prompt is built in the handler
+            aspect_ratio="",  # Not applicable
+            api_key_hash=hash_api_key(request.api_key),
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Bubble detect-specific fields
+            session_id=request.session_id,
+            page_index=request.page_index,
+            bubble_page_image_ref=request.page_image_ref,
+            bubble_panel_bboxes=request.panel_bboxes,
+            max_retries=3,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created webtoon bubble detect job {job_id} "
+            f"for project {request.project_id}, page {request.page_index}"
+        )
+        return job
+
+    async def update_webtoon_bubble_detect_job(
+        self,
+        job_id: str,
+        project_id: str,
+        page_index: int,
+        status: JobStatus,
+        bubble_items: list[dict] | None = None,
+        error: str | None = None,
+    ) -> None:
+        """
+        Update a webtoon bubble detect job with its result.
+
+        Also writes bubble metadata to the project's webtoon/bubbles subcollection
+        at ``projects/{project_id}/webtoon/bubbles/pages/page_{page_index}``.
+
+        Args:
+            job_id: The job ID
+            project_id: The project ID (for subcollection write)
+            page_index: The page index (for subcollection document name)
+            status: New job status
+            bubble_items: Serialized list of BubbleItem dicts (written on completion)
+            error: Error message (written on failure)
+        """
+        job_updates: dict = {"status": status.value}
+
+        if bubble_items is not None:
+            job_updates["bubble_detect_result"] = bubble_items
+
+        if error is not None:
+            job_updates["error_message"] = error
+
+        if status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
+            job_updates["completed_at"] = datetime.now(timezone.utc).isoformat()
+
+        if status == JobStatus.COMPLETED:
+            job_updates["progress"] = 1.0
+
+        await self.update_job(job_id, **job_updates)
+
+        # Write bubble metadata to project subcollection on completion
+        if status == JobStatus.COMPLETED and bubble_items is not None:
+            try:
+                doc_id = f"page_{page_index}"
+                ref = (
+                    self.db.collection("projects")
+                    .document(project_id)
+                    .collection("webtoon")
+                    .document("bubbles")
+                    .collection("pages")
+                    .document(doc_id)
+                )
+                await ref.set(
+                    {
+                        "job_id": job_id,
+                        "page_index": page_index,
+                        "bubbles": bubble_items,
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                    merge=True,
+                )
+                logger.info(
+                    f"Wrote {len(bubble_items)} bubbles to projects/{project_id}/webtoon/bubbles/pages/{doc_id}"
+                )
+            except Exception:
+                logger.warning(
+                    f"Failed to write bubble metadata to project subcollection for job {job_id}",
+                    exc_info=True,
+                )
 
     async def get_job(self, job_id: str) -> JobDocument | None:
         """

@@ -1184,6 +1184,65 @@ async def retry_failed_direction_analysis_job(
 
 
 # ============================================================================
+# Webtoon Bubble Detect Tasks
+# ============================================================================
+
+
+@broker.task
+async def process_webtoon_bubble_detect_job(
+    job_id: str,
+    api_key: str | None = None,
+) -> dict:
+    """
+    Main webtoon bubble detect task.
+
+    Detects speech/thought bubbles on a full manga page, assigns each bubble to an
+    owner panel by max-overlap, crops and uploads each bubble to S3, and writes the
+    result metadata to Firestore.
+
+    Args:
+        job_id: The job ID in Firestore job_queue collection
+        api_key: Optional custom Gemini API key (passed through task queue, not stored)
+
+    Returns:
+        dict with status and result information
+    """
+    from app.workers.handlers.webtoon_bubble_detect_generation import process_webtoon_bubble_detect
+
+    worker_id = get_worker_id()
+    logger.info(f"[{worker_id}] Processing bubble detect job: {job_id} (custom_key: {bool(api_key)})")
+
+    try:
+        result = await process_webtoon_bubble_detect(job_id, api_key, worker_id)
+        logger.info(f"[{worker_id}] Bubble detect job {job_id} finished: {result.get('status')}")
+        return result
+
+    except Exception as e:
+        logger.exception(f"[{worker_id}] Unhandled error in bubble detect job {job_id}")
+        return {
+            "job_id": job_id,
+            "status": "error",
+            "error": str(e),
+        }
+
+
+@broker.task
+async def retry_webtoon_bubble_detect_job(
+    job_id: str,
+    delay_seconds: float = 0,
+    api_key: str | None = None,
+) -> dict:
+    """Retry a failed webtoon bubble detect job after a delay."""
+    import asyncio
+
+    if delay_seconds > 0:
+        logger.info(f"Waiting {delay_seconds}s before retrying bubble detect job {job_id}")
+        await asyncio.sleep(delay_seconds)
+
+    return await process_webtoon_bubble_detect_job(job_id, api_key)
+
+
+# ============================================================================
 # Maintenance Tasks
 # ============================================================================
 
