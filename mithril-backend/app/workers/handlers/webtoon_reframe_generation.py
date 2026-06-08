@@ -113,11 +113,11 @@ def _build_reframe_prompt(
 
     return f"""You are a webtoon art compositor. Your task is to REFRAME and OUTPAINT this cleaned manga panel into a full webtoon strip panel.
 
-TARGET DIMENSIONS: {target_width} × {target_height} pixels (width × height, aspect ratio {target_aspect_ratio:.3f}).
+TARGET DIMENSIONS: {target_width}x{target_height} pixels (aspect ratio {target_aspect_ratio:.3f}).
 
 INSTRUCTIONS:
 1. CENTER the existing panel art within the new canvas.
-2. OUTPAINT the background to fill any newly revealed areas — extend the environment, colors, and atmosphere naturally.
+2. OUTPAINT the background to fill any newly revealed areas - extend the environment, colors, and atmosphere naturally.
 3. MAINTAIN the original art style, color palette, and lighting exactly.
 4. DO NOT add new characters, objects, or story elements not already present.
 5. DO NOT distort or rescale the existing characters.
@@ -126,11 +126,27 @@ INSTRUCTIONS:
 Produce a single clean image at the target dimensions with the panel art naturally extended to fill the frame."""
 
 
+_SUPPORTED_ASPECT_RATIOS: dict[str, float] = {
+    "1:1": 1.0,
+    "3:4": 0.75,
+    "4:3": 4 / 3,
+    "9:16": 9 / 16,
+    "16:9": 16 / 9,
+}
+
+
+def _closest_aspect_ratio(width: int, height: int) -> str:
+    """Return the Gemini-supported aspect ratio string closest to width/height."""
+    actual = width / max(height, 1)
+    return min(_SUPPORTED_ASPECT_RATIOS, key=lambda k: abs(_SUPPORTED_ASPECT_RATIOS[k] - actual))
+
+
 async def _call_gemini_generate(
     input_images: list[tuple[bytes, str]],
     prompt: str,
     api_key: str,
-) -> bytes:
+    aspect_ratio: str | None = None,
+) -> tuple[bytes, str]:
     """
     Call Gemini Pro vision+generation with one or more input images and a text prompt.
 
@@ -141,7 +157,7 @@ async def _call_gemini_generate(
         api_key: Gemini API key.
 
     Returns:
-        Generated image as raw bytes.
+        Tuple of (generated image bytes, actual mime_type from response).
     """
     from google import genai
     from google.genai import types
@@ -149,21 +165,38 @@ async def _call_gemini_generate(
     client = genai.Client(api_key=api_key)
 
     contents = []
-    for img_bytes, mime_type in input_images:
+    for i, (img_bytes, mime_type) in enumerate(input_images):
+        logger.info(
+            f"[GEMINI-GENERATE] input image {i}: mime={mime_type}, size={len(img_bytes)} bytes, "
+            f"header={img_bytes[:16].hex()}"
+        )
         contents.append(
             types.Part.from_bytes(data=img_bytes, mime_type=mime_type)
         )
     contents.append(types.Part.from_text(text=prompt))
 
+    logger.info(
+        f"[GEMINI-GENERATE] model={_GEMINI_MODEL}, images={len(input_images)}, "
+        f"prompt_len={len(prompt)}, modalities=['IMAGE','TEXT']"
+    )
+    logger.info(f"[GEMINI-GENERATE] prompt text: {prompt!r}")
+
     config = types.GenerateContentConfig(
         response_modalities=["IMAGE", "TEXT"],
+        **({"image_config": types.ImageConfig(aspect_ratio=aspect_ratio)} if aspect_ratio else {}),
     )
 
-    response = await client.aio.models.generate_content(
-        model=_GEMINI_MODEL,
-        contents=contents,
-        config=config,
-    )
+    try:
+        response = await client.aio.models.generate_content(
+            model=_GEMINI_MODEL,
+            contents=contents,
+            config=config,
+        )
+    except Exception as exc:
+        logger.error(
+            f"[GEMINI-GENERATE] API call raised {type(exc).__name__}: {exc!r}"
+        )
+        raise
 
     if (
         response.candidates
@@ -172,7 +205,8 @@ async def _call_gemini_generate(
     ):
         for part in response.candidates[0].content.parts:
             if part.inline_data and part.inline_data.data:
-                return part.inline_data.data
+                actual_mime = part.inline_data.mime_type or "image/png"
+                return part.inline_data.data, actual_mime
 
     raise VideoJobError.provider_error("No image data returned by Gemini for webtoon reframe")
 
@@ -233,7 +267,7 @@ async def process_webtoon_reframe_generation(
             raise VideoJobError.invalid_request("webtoon_panel_image_ref is missing from job document")
 
         from app.services.s3 import get_image_url
-        panel_url = get_image_url(panel_image_ref)
+        panel_url = panel_image_ref if panel_image_ref.startswith("https://") else get_image_url(panel_image_ref)
 
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Downloading source panel from S3: {panel_image_ref}")
         source_bytes = await download_image(panel_url)
@@ -258,7 +292,7 @@ async def process_webtoon_reframe_generation(
         cleanup_prompt = _build_cleanup_prompt(reserved_regions)
 
         try:
-            cleaned_bytes = await _call_gemini_generate(
+            cleaned_bytes, cleaned_mime = await _call_gemini_generate(
                 input_images=[(source_bytes, "image/png")],
                 prompt=cleanup_prompt,
                 api_key=api_key,
@@ -267,7 +301,7 @@ async def process_webtoon_reframe_generation(
             logger.error(f"[WEBTOON-REFRAME] {job_id} - Gemini cleanup step failed: {e}")
             raise classify_exception(e)
 
-        logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1 done: cleaned image = {len(cleaned_bytes)} bytes")
+        logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1 done: cleaned image = {len(cleaned_bytes)} bytes (mime={cleaned_mime})")
         await job_queue_service.update_job(job_id, progress=0.5)
 
         # === CHECKPOINT 3 ===
@@ -283,10 +317,11 @@ async def process_webtoon_reframe_generation(
         )
 
         # Build image inputs: cleaned panel first, optional style reference second
-        reframe_inputs: list[tuple[bytes, str]] = [(cleaned_bytes, "image/png")]
+        reframe_inputs: list[tuple[bytes, str]] = [(cleaned_bytes, cleaned_mime)]
 
         if job.webtoon_previous_reframed_ref:
-            prev_url = get_image_url(job.webtoon_previous_reframed_ref)
+            prev_ref = job.webtoon_previous_reframed_ref
+            prev_url = prev_ref if prev_ref.startswith("https://") else get_image_url(prev_ref)
             try:
                 logger.info(
                     f"[WEBTOON-REFRAME] {job_id} - Downloading previous reframe for style reference: "
@@ -301,11 +336,16 @@ async def process_webtoon_reframe_generation(
                     f"[WEBTOON-REFRAME] {job_id} - Could not load style reference, skipping: {ref_err}"
                 )
 
+        target_height = int(target_width * target_aspect_ratio)
+        gemini_aspect_ratio = _closest_aspect_ratio(target_width, target_height)
+        logger.info(f"[WEBTOON-REFRAME] {job_id} - Reframe output: {target_width}x{target_height}, gemini aspect_ratio={gemini_aspect_ratio}")
+
         try:
-            reframed_bytes = await _call_gemini_generate(
+            reframed_bytes, _ = await _call_gemini_generate(
                 input_images=reframe_inputs,
                 prompt=reframe_prompt,
                 api_key=api_key,
+                aspect_ratio=gemini_aspect_ratio,
             )
         except Exception as e:
             logger.error(f"[WEBTOON-REFRAME] {job_id} - Gemini reframe step failed: {e}")

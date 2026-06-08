@@ -93,7 +93,7 @@ def build_colorizer_prompt(
 COLOR EXTRACTION:
 - Extract Hair Color, Eye Color, Skin Tone, and Clothing Colors from the REFERENCE IMAGES.
 - Apply those exact colors to the matching elements in the TARGET MANGA PANEL.
-- Do NOT copy the pose, framing, or composition from the reference images."""
+- The reference images are COLOR GUIDES ONLY. They must NEVER appear in the output in any form — do not embed, render, inset, or copy any visual element from them into the output image."""
     else:
         reference_section = """INPUT:
 - IMAGE 1: TARGET MANGA PANEL (black-and-white line art)."""
@@ -118,7 +118,7 @@ STRICT RULES — FOLLOW EXACTLY:
 2. PRESERVE ALL CONTENT: Keep all text, speech bubbles, sound effects, panel borders, and gutters exactly as they appear.
 3. PRESERVE COMPOSITION: Do not crop, expand, outpaint, or change the aspect ratio or framing.
 4. COLORIZE ONLY: Fill the white/grey areas between the existing lines with color. The line art itself stays black.
-5. NO NEW ELEMENTS OR TEXTURES: Do not add characters, objects, or any detail not already drawn in the line art. Never add clouds, sky gradients, foliage, water, or environmental textures to plain/white areas — color them with a flat color only. Ignore all dialogue and text when deciding what to draw; scene context comes from the drawn lines only, not from words.
+5. NO NEW ELEMENTS OR TEXTURES: Do not add characters, objects, or any detail not already drawn in the line art. Never add clouds, sky gradients, foliage, water, or environmental textures to plain/white areas — color them with a flat color only. Ignore all dialogue and text when deciding what to draw; scene context comes from the drawn lines only, not from words. CRITICAL: Do NOT embed or inset the reference images (or any part of them) anywhere in the output — they are invisible to the viewer and exist only as internal color guides.
 6. COLOR FIDELITY: Use the reference images as the authoritative color source for each character.{extra}"""
 
     return prompt
@@ -241,6 +241,16 @@ async def generate_colorized_image_for_provider(
         return await _generate_colorized_image_flux_klein(
             image_base64, mime_type, prompt, reference_images, api_key,
         )
+    if provider_id == "flux2_dev":
+        from app.providers.image.flux2_dev import generate_flux2_dev_panel
+        import time, base64 as _b64
+        from app.services.s3 import upload_image as _upload
+        source_bytes = _b64.b64decode(image_base64)
+        ext_map = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+        ext = ext_map.get(mime_type, "png")
+        source_url = await _upload(source_bytes, f"mithril/temp/flux2-dev-source/{int(time.time()*1000)}.{ext}", mime_type)
+        diffusion_prompt = "flat color manga colorization, preserve all line art and composition exactly, no new objects"
+        return await generate_flux2_dev_panel(source_url=source_url, prompt=diffusion_prompt, aspect_ratio=aspect_ratio, api_key=api_key)
     # Fallback: route through generic panel generation dispatch
     from app.workers.handlers.panel_generation import generate_panel_image_for_provider
     return await generate_panel_image_for_provider(

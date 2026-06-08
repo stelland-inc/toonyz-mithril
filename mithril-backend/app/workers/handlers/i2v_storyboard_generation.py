@@ -23,7 +23,7 @@ from app.services.firestore import get_job_queue_service
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-MODEL_NAME = "gemini-3-pro-preview"
+MODEL_NAME = "gemini-3.1-pro-preview"
 
 IMAGE_PROMPT_SUFFIX = "No vfx or visual effects, no dust particles"
 

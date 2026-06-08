@@ -1,0 +1,66 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getCurrentSession } from "@/lib/mithrilAuth";
+import { assertSafePathSegment, buildInternalServiceUrl } from "@/utils/urlSafety";
+
+const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
+const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
+
+export async function POST(request: NextRequest) {
+  try {
+    const session = await getCurrentSession();
+    if (!session) {
+      return NextResponse.json(
+        { error: "Authentication required" },
+        { status: 401 }
+      );
+    }
+
+    const { jobId } = await request.json();
+    if (!jobId) {
+      return NextResponse.json(
+        { error: "jobId is required" },
+        { status: 400 }
+      );
+    }
+
+    const safeJobId = assertSafePathSegment(jobId);
+    const cancelUrl = buildInternalServiceUrl(
+      ORCHESTRATOR_URL,
+      `/api/v1/webtoon-bubble-detect-jobs/${encodeURIComponent(safeJobId)}/cancel`
+    );
+
+    const response = await fetch(cancelUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
+        "X-User-Id": session.userId,
+        "X-User-Email": session.email || "",
+      },
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      return NextResponse.json(
+        { error: data.detail || "Failed to cancel job" },
+        { status: response.status }
+      );
+    }
+
+    return NextResponse.json({
+      jobId: data.job_id,
+      message: data.message,
+      previousStatus: data.previous_status,
+    });
+  } catch (error) {
+    console.error("Error cancelling webtoon bubble detect job:", error);
+    if (error instanceof Error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json(
+      { error: "An unexpected error occurred" },
+      { status: 500 }
+    );
+  }
+}

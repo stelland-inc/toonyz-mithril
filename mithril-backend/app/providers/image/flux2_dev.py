@@ -43,7 +43,7 @@ async def generate_flux2_dev_panel(
         "samples": "1",
         "num_inference_steps": "31",
         "guidance_scale": 7.5,
-        "strength": 0.7,
+        "strength": 0.35,
         "safety_checker": False,
         "base64": False,
     }

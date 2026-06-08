@@ -155,7 +155,7 @@ async def _detect_bubbles_gemini(
     client = genai.Client(api_key=api_key)
 
     response = await client.aio.models.generate_content(
-        model="gemini-2.0-flash",
+        model="gemini-3.5-flash",
         contents=[
             types.Part.from_bytes(data=image_bytes, mime_type="image/png"),
             types.Part.from_text(text=_DETECT_PROMPT),
