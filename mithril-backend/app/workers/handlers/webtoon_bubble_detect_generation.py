@@ -25,6 +25,7 @@ from app.services.firestore import get_job_queue_service
 from app.services.s3 import (
     download_image,
     get_bubble_crop_key,
+    get_image_url,
     upload_image,
 )
 
@@ -405,15 +406,20 @@ async def _stage_upload(
             owner_idx = 0
             local_bbox = dict(bubble_bbox)
 
-        # Crop and upload
+        # Crop and upload. Store the CloudFront URL (not the raw S3 key) so the
+        # frontend loads bubble crops through the same allowlisted CDN/proxy path
+        # as reframed panels — a raw bucket URL hits the proxy's private-S3 SDK
+        # branch and fails.
         s3_key = get_bubble_crop_key(job.project_id, job.page_index or 0, bubble_id)
+        image_ref = ""
         try:
             crop_bytes = _crop_png(image_bytes, bubble_bbox)
             await upload_image(crop_bytes, s3_key, "image/png")
+            image_ref = get_image_url(s3_key)
             logger.debug(f"[BUBBLE-DETECT] {job.id} - Uploaded bubble {bubble_id} to {s3_key}")
         except Exception as e:
             logger.warning(f"[BUBBLE-DETECT] {job.id} - Failed to upload bubble {bubble_id}: {e}")
-            s3_key = ""
+            image_ref = ""
 
         bubble_items.append({
             "id": bubble_id,
@@ -421,7 +427,7 @@ async def _stage_upload(
             "bbox_on_page": bubble_bbox,
             "bbox_on_panel": local_bbox,
             "text": text,
-            "image_ref": s3_key,
+            "image_ref": image_ref,
         })
 
     logger.info(f"[BUBBLE-DETECT] {job.id} - Uploaded {len(bubble_items)} bubble crops")

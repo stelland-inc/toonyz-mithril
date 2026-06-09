@@ -1263,20 +1263,25 @@ class JobQueueService:
                     .collection("webtoonReframe")
                     .document(doc_id)
                 )
+                # Field names are camelCase to match the frontend reader
+                # (getWebtoonReframe / WebtoonReframeDocument). merge=True keeps
+                # the sourceImageRef/reframeJobId the frontend wrote at submit
+                # time while flipping the status to completed.
                 await ref.set(
                     {
-                        "job_id": job_id,
-                        "page_index": page_index,
-                        "panel_index": panel_index,
-                        "reframed_image_ref": reframed_image_ref,
-                        "image_url": image_url,
-                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                        "reframeJobId": job_id,
+                        "pageIndex": page_index,
+                        "panelIndex": panel_index,
+                        "reframeStatus": "completed",
+                        "reframedImageRef": reframed_image_ref,
+                        "imageUrl": image_url,
+                        "updatedAt": datetime.now(timezone.utc).isoformat(),
                     },
                     merge=True,
                 )
                 logger.info(
                     f"Wrote webtoon reframe result to "
-                    f"projects/{project_id}/webtoonReframe/panels/panels/{doc_id}"
+                    f"projects/{project_id}/webtoonReframe/{doc_id}"
                 )
             except Exception:
                 logger.warning(

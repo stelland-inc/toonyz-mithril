@@ -11,6 +11,7 @@ import {
 import {
   getWebtoonBubbles,
   saveWebtoonBubbles,
+  normalizeBubble,
 } from '../../services/firestore/webtoonBubbles';
 import {
   getWebtoonReframe,
@@ -83,7 +84,17 @@ export function useWebtoonReframe({ projectId }: UseWebtoonReframeOptions) {
         );
         if (!response.ok) return;
         const data = await response.json();
-        const bubbles = (data.bubbles ?? []) as BubbleItem[];
+        // Backend returns snake_case bubble fields; normalize to the camelCase
+        // BubbleItem contract before storing/using them.
+        const bubbles = ((data.bubbles ?? []) as BubbleItem[]).map(normalizeBubble);
+        // The backend persists bubbles durably to the same page doc. Only
+        // overwrite state/Firestore when we actually got bubbles back, so a
+        // late status refetch with a cleared result can't clobber good data
+        // with an empty array.
+        if (bubbles.length === 0) {
+          dispatch({ type: 'UPDATE_PAGE', pageIndex, updates: { bubbleStatus: 'completed' } });
+          return;
+        }
         dispatch({ type: 'UPDATE_PAGE', pageIndex, updates: { bubbles, bubbleStatus: 'completed' } });
         await saveWebtoonBubbles(projectId, pageIndex, bubbles);
       } catch (err) {
@@ -235,20 +246,25 @@ export function useWebtoonReframe({ projectId }: UseWebtoonReframeOptions) {
     return () => { cancelled = true; };
   }, [projectId]);
 
-  // ── Run bubble detection (one job per page that hasn't completed) ─────
-  const runDetection = useCallback(async () => {
+  // ── Run bubble detection ──────────────────────────────────────────────
+  // By default skips pages already detected/in-flight (used by the combined
+  // "Reframe All" flow). Pass { force: true } to re-detect every page — e.g.
+  // the explicit "Detect Bubbles" button, so a user can re-run after a bad/
+  // empty result.
+  const runDetection = useCallback(async (options?: { force?: boolean }) => {
+    const force = options?.force ?? false;
     const pages = stateRef.current.pages;
     if (pages.length === 0) return;
 
     dispatch({ type: 'SET_DETECTING', isDetecting: true });
     try {
       for (const page of pages) {
-        if (
-          page.bubbleStatus === 'completed' ||
+        const inFlight =
           page.bubbleStatus === 'generating' ||
           page.bubbleStatus === 'pending' ||
-          page.bubbleStatus === 'preparing'
-        ) {
+          page.bubbleStatus === 'preparing';
+        // Always skip in-flight jobs; skip completed ones only when not forced.
+        if (inFlight || (!force && page.bubbleStatus === 'completed')) {
           continue;
         }
         try {

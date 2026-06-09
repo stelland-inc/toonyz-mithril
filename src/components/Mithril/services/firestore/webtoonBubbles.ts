@@ -25,6 +25,30 @@ export interface WebtoonBubblePageDocument {
 }
 
 /**
+ * The backend emits bubbles in snake_case (`owner_panel_index`, `bbox_on_panel`,
+ * `image_ref`, ...) while the frontend `BubbleItem` contract is camelCase. Older
+ * saved docs may hold either shape, so normalize on read (and before write) so
+ * consumers — notably the WebtoonComposer — always get camelCase fields.
+ */
+type RawBubble = Partial<BubbleItem> & {
+  owner_panel_index?: number;
+  bbox_on_page?: BubbleItem['bboxOnPage'];
+  bbox_on_panel?: BubbleItem['bboxOnPanel'];
+  image_ref?: string;
+};
+
+export function normalizeBubble(raw: RawBubble): BubbleItem {
+  return {
+    id: raw.id ?? '',
+    ownerPanelIndex: raw.ownerPanelIndex ?? raw.owner_panel_index ?? 0,
+    bboxOnPage: raw.bboxOnPage ?? raw.bbox_on_page ?? { x: 0, y: 0, w: 0, h: 0 },
+    bboxOnPanel: raw.bboxOnPanel ?? raw.bbox_on_panel ?? { x: 0, y: 0, w: 0, h: 0 },
+    text: raw.text ?? '',
+    imageRef: raw.imageRef ?? raw.image_ref ?? '',
+  };
+}
+
+/**
  * Get all page bubble documents for a project.
  * Returns a record keyed by page index.
  */
@@ -34,9 +58,16 @@ export async function getWebtoonBubbles(
   const snap = await getDocs(getBubblePagesCollection(projectId));
   const result: Record<number, BubbleItem[]> = {};
   snap.docs.forEach((d) => {
-    const data = d.data() as WebtoonBubblePageDocument;
-    if (typeof data.pageIndex === 'number' && Array.isArray(data.bubbles)) {
-      result[data.pageIndex] = data.bubbles;
+    const data = d.data() as WebtoonBubblePageDocument & { page_index?: number };
+    // The backend writes `page_index` (snake_case); the frontend writes
+    // `pageIndex`. Fall back to the doc id (`page_{n}`) so either shape is read.
+    let pageIndex = data.pageIndex ?? data.page_index;
+    if (typeof pageIndex !== 'number') {
+      const m = /^page_(\d+)$/.exec(d.id);
+      if (m) pageIndex = Number(m[1]);
+    }
+    if (typeof pageIndex === 'number' && Array.isArray(data.bubbles)) {
+      result[pageIndex] = data.bubbles.map(normalizeBubble);
     }
   });
   return result;
@@ -50,11 +81,16 @@ export async function saveWebtoonBubbles(
   pageIndex: number,
   bubbles: BubbleItem[]
 ): Promise<void> {
-  await setDoc(getBubblePageRef(projectId, pageIndex), {
-    pageIndex,
-    bubbles,
-    updatedAt: Timestamp.now(),
-  });
+  await setDoc(
+    getBubblePageRef(projectId, pageIndex),
+    {
+      pageIndex,
+      bubbles,
+      updatedAt: Timestamp.now(),
+    },
+    // Merge so we don't strip backend-written fields (job_id, page_index).
+    { merge: true }
+  );
 }
 
 /**
@@ -67,5 +103,5 @@ export async function getWebtoonBubblesForPage(
   const snap = await getDoc(getBubblePageRef(projectId, pageIndex));
   if (!snap.exists()) return [];
   const data = snap.data() as WebtoonBubblePageDocument;
-  return data.bubbles ?? [];
+  return (data.bubbles ?? []).map(normalizeBubble);
 }

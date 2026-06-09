@@ -39,6 +39,22 @@ export interface WebtoonReframeDocument {
 }
 
 /**
+ * Raw shape of a reframe doc as it can exist in Firestore. The frontend writes
+ * camelCase at submit time, while the backend's completion write has used
+ * snake_case (`reframed_image_ref`, `image_url`, `panel_index`, ...). Read both
+ * so completed panels resolve regardless of which writer last touched the doc.
+ */
+type WebtoonReframeRawDocument = Partial<WebtoonReframeDocument> & {
+  panel_index?: number;
+  page_index?: number;
+  source_image_ref?: string;
+  reframe_job_id?: string;
+  reframe_status?: string;
+  reframed_image_ref?: string;
+  image_url?: string;
+};
+
+/**
  * Fetch all panel reframe documents for a project.
  * Returns an array of WebtoonPanelState.
  */
@@ -47,15 +63,25 @@ export async function getWebtoonReframe(
 ): Promise<WebtoonPanelState[]> {
   const snap = await getDocs(getWebtoonReframeCollection(projectId));
   return snap.docs.map((d) => {
-    const data = d.data() as WebtoonReframeDocument;
+    const data = d.data() as WebtoonReframeRawDocument;
+    const panelIndex = data.panelIndex ?? data.panel_index ?? 0;
+    const pageIndex = data.pageIndex ?? data.page_index ?? 0;
+    const reframedImageRef = data.reframedImageRef ?? data.reframed_image_ref;
+    const imageUrl = data.imageUrl ?? data.image_url;
+    // The backend only writes this doc once the reframe completes (and may omit
+    // a status field), so treat the presence of a reframed result as completed
+    // unless an explicit non-pending status says otherwise.
+    const rawStatus = data.reframeStatus ?? data.reframe_status;
+    const reframeStatus =
+      reframedImageRef || imageUrl ? 'completed' : rawStatus;
     return {
-      panelIndex: data.panelIndex,
-      pageIndex: data.pageIndex,
-      sourceImageRef: data.sourceImageRef,
-      reframeJobId: data.reframeJobId,
-      reframeStatus: data.reframeStatus,
-      reframedImageRef: data.reframedImageRef,
-      imageUrl: data.imageUrl,
+      panelIndex,
+      pageIndex,
+      sourceImageRef: data.sourceImageRef ?? data.source_image_ref ?? '',
+      reframeJobId: data.reframeJobId ?? data.reframe_job_id,
+      reframeStatus,
+      reframedImageRef,
+      imageUrl,
     } satisfies WebtoonPanelState;
   });
 }

@@ -1,0 +1,839 @@
+import { useReducer, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import JSZip from 'jszip';
+import { webtoonComposerReducer, initialState } from './reducer';
+import type {
+  BubbleOverlay,
+  BubblePositionOverride,
+  BubbleRect,
+  ComposerPanel,
+  SliceBoundary,
+  WebtoonSliceManifestItem,
+} from './types';
+import type { BubbleItem, WebtoonPanelState } from '../WebtoonReframe/types';
+import { getWebtoonReframe } from '../../services/firestore/webtoonReframe';
+import { getWebtoonBubbles } from '../../services/firestore/webtoonBubbles';
+import {
+  getWebtoonComposer,
+  saveWebtoonComposer,
+} from '../../services/firestore/webtoonComposer';
+import { uploadWebtoonSliceImage, resolveS3Url } from '../../services/s3/images';
+
+interface UseWebtoonComposerOptions {
+  projectId: string;
+}
+
+/** Browser canvas dimension cap; keep a safety margin below 32k. */
+const MAX_CANVAS_DIMENSION = 16000;
+
+/**
+ * Resolve a stored image reference (raw S3 key OR absolute URL) to a CORS-safe
+ * proxy URL suitable for loading into a canvas without tainting it.
+ * Raw keys are first promoted to an absolute CDN URL via resolveS3Url, then
+ * routed through the S3 proxy (which sets permissive CORS headers).
+ */
+function toProxyUrl(ref: string): string {
+  const absolute = resolveS3Url(ref);
+  return absolute.startsWith('http')
+    ? `/api/mithril/s3/proxy?url=${encodeURIComponent(absolute)}`
+    : absolute;
+}
+
+/** Trigger a browser download of a blob, always revoking the object URL. */
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+/** Load an image with crossOrigin set so the canvas does not become tainted. */
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Failed to load image: ${src}`));
+    img.src = src;
+  });
+}
+
+/**
+ * The drawn rectangle of one panel inside the composed strip.
+ * x/contentWidth describe the art region inside the padding.
+ */
+interface PanelLayout {
+  panel: ComposerPanel;
+  /** Top Y of the panel block (including top padding) in strip px. */
+  top: number;
+  /** Total height of the panel block (padding + drawn art) in strip px. */
+  blockHeight: number;
+  /** Drawn art rect within the strip. */
+  artX: number;
+  artY: number;
+  artWidth: number;
+  artHeight: number;
+}
+
+/**
+ * Auto-computed bubble draw rect (absolute composed-strip px) derived from
+ * bboxOnPanel scaled into the panel's drawn art rect. This is the default
+ * position used when no manual override exists.
+ */
+function getBubbleAutoRect(
+  layout: PanelLayout,
+  bubble: BubbleItem,
+  naturalW: number,
+  naturalH: number
+): BubbleRect {
+  const sx = layout.artWidth / naturalW;
+  const sy = layout.artHeight / naturalH;
+  return {
+    x: layout.artX + bubble.bboxOnPanel.x * sx,
+    y: layout.artY + bubble.bboxOnPanel.y * sy,
+    w: bubble.bboxOnPanel.w * sx,
+    h: bubble.bboxOnPanel.h * sy,
+  };
+}
+
+/**
+ * Resolve a bubble's final draw rect (absolute composed-strip px), preferring a
+ * manual override for the top-left position. Size always comes from the auto
+ * rect (only position is user-controlled). The position is clamped to keep the
+ * bubble inside the strip width but is allowed to extend beyond the owner panel
+ * vertically (bubbles legitimately sit near edges/gutters).
+ */
+function getBubbleRect(
+  layout: PanelLayout,
+  bubble: BubbleItem,
+  naturalW: number,
+  naturalH: number,
+  override: BubblePositionOverride | undefined,
+  webtoonWidth: number
+): BubbleRect {
+  const auto = getBubbleAutoRect(layout, bubble, naturalW, naturalH);
+  if (!override) return auto;
+  const maxX = Math.max(0, webtoonWidth - auto.w);
+  const x = Math.min(Math.max(0, override.x), maxX);
+  return { x, y: override.y, w: auto.w, h: auto.h };
+}
+
+export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
+  const [state, dispatch] = useReducer(webtoonComposerReducer, initialState);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  // Cache decoded panel images so layout + render reuse them.
+  const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+
+  const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
+  const [sliceBoundaries, setSliceBoundaries] = useState<SliceBoundary[]>([]);
+  // Display scale of the last-rendered preview (strip px → preview px).
+  const [previewScale, setPreviewScale] = useState(1);
+  // Layout of the last successful stitch, kept so bubble overlays can be
+  // recomputed reactively as overrides change (without re-running stitch).
+  const previewLayoutsRef = useRef<PanelLayout[]>([]);
+  // Bump to force overlay recomputation after a stitch.
+  const [previewVersion, setPreviewVersion] = useState(0);
+  // True once a preview/slice plan reflects the current settings + order.
+  // Reset whenever layout-affecting inputs change, so the UI can prompt a
+  // re-stitch and the Export button stays disabled until it is fresh.
+  const [previewFresh, setPreviewFresh] = useState(false);
+  // Guards the initial-load effect from being flagged as a user edit.
+  const previewInvalidationSeed = useRef(true);
+  // Debounce timer for persisting bubble overrides on drag-end.
+  const overrideSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Latest projectId, so the unmount flush targets the correct project.
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
+
+  // ── Load reframed panels + bubbles + saved settings on mount/projectId ──
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+    imageCacheRef.current.clear();
+    previewLayoutsRef.current = [];
+    setPreviewDataUrl(null);
+    setSliceBoundaries([]);
+    setPreviewFresh(false);
+    dispatch({ type: 'SET_LOADING', isLoading: true });
+
+    const load = async () => {
+      try {
+        const [reframed, bubblesByPage, saved] = await Promise.all([
+          getWebtoonReframe(projectId),
+          getWebtoonBubbles(projectId),
+          getWebtoonComposer(projectId),
+        ]);
+        if (cancelled) return;
+
+        // Only panels with a reframed result are composable.
+        const usable = reframed.filter(
+          (p: WebtoonPanelState) =>
+            p.reframeStatus === 'completed' &&
+            !!(p.imageUrl || p.reframedImageRef)
+        );
+
+        // Flatten bubbles and group by ownerPanelIndex.
+        const bubblesByOwner = new Map<number, BubbleItem[]>();
+        Object.values(bubblesByPage).forEach((list) => {
+          list.forEach((b) => {
+            const arr = bubblesByOwner.get(b.ownerPanelIndex) ?? [];
+            arr.push(b);
+            bubblesByOwner.set(b.ownerPanelIndex, arr);
+          });
+        });
+
+        const panels: ComposerPanel[] = usable.map((p) => ({
+          panelIndex: p.panelIndex,
+          pageIndex: p.pageIndex,
+          imageRef: (p.imageUrl || p.reframedImageRef) as string,
+          bubbles: bubblesByOwner.get(p.panelIndex) ?? [],
+        }));
+
+        // ── Debug: trace bubble flow load → group → per-panel match ──────
+        const totalBubbles = Object.values(bubblesByPage).reduce(
+          (n, list) => n + list.length,
+          0
+        );
+        const matchedBubbles = panels.reduce((n, p) => n + p.bubbles.length, 0);
+        console.debug('[WebtoonComposer] bubble load', {
+          projectId,
+          reframedDocs: reframed.length,
+          usablePanels: usable.length,
+          panelIndices: panels.map((p) => p.panelIndex),
+          bubblePages: Object.keys(bubblesByPage).length,
+          totalBubbles,
+          ownerPanelIndices: Array.from(bubblesByOwner.keys()).sort(
+            (a, b) => a - b
+          ),
+          matchedBubbles,
+          perPanelBubbleCounts: panels.map((p) => ({
+            panelIndex: p.panelIndex,
+            pageIndex: p.pageIndex,
+            bubbles: p.bubbles.length,
+            hasImageRef: !!p.imageRef,
+          })),
+        });
+        if (totalBubbles > 0 && matchedBubbles === 0) {
+          console.warn(
+            '[WebtoonComposer] bubbles detected but none matched a panel — ' +
+              'likely an ownerPanelIndex (page-local) vs panelIndex (global) ' +
+              'mismatch or empty bubble fields.',
+            {
+              ownerPanelIndices: Array.from(bubblesByOwner.keys()),
+              panelIndices: panels.map((p) => p.panelIndex),
+              sampleBubble: Object.values(bubblesByPage)[0]?.[0],
+            }
+          );
+        }
+
+        // Default reading order = panelIndex ascending.
+        const defaultOrder = [...panels]
+          .sort((a, b) => a.panelIndex - b.panelIndex)
+          .map((p) => p.panelIndex);
+
+        dispatch({
+          type: 'SET_DATA',
+          panels,
+          panelOrder: defaultOrder,
+          bubblesByPage,
+        });
+
+        if (saved) {
+          // Keep only saved order entries that still exist; append any new panels.
+          const valid = new Set(defaultOrder);
+          const restoredOrder = saved.panelOrder.filter((i) => valid.has(i));
+          for (const i of defaultOrder) {
+            if (!restoredOrder.includes(i)) restoredOrder.push(i);
+          }
+          dispatch({
+            type: 'RESTORE_SETTINGS',
+            gutterPx: saved.gutterPx,
+            backgroundColor: saved.backgroundColor,
+            perPanelPadding: saved.perPanelPadding,
+            webtoonWidth: saved.webtoonWidth,
+            maxSliceHeight: saved.maxSliceHeight,
+            panelOrder: restoredOrder,
+            bubbleOverrides: saved.bubbleOverrides,
+            slices: saved.slices,
+          });
+        }
+      } catch (err) {
+        console.error('Failed to load WebtoonComposer data:', err);
+      } finally {
+        if (!cancelled) dispatch({ type: 'SET_LOADING', isLoading: false });
+      }
+    };
+
+    // Reset freshness seed on project change so the first settings snapshot
+    // applied during load is not treated as a user edit.
+    previewInvalidationSeed.current = true;
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
+
+  // ── Invalidate preview/slices when layout-affecting inputs change ────────
+  useEffect(() => {
+    // Skip the first run (initial load / RESTORE_SETTINGS), only react to edits.
+    if (previewInvalidationSeed.current) {
+      previewInvalidationSeed.current = false;
+      return;
+    }
+    setPreviewFresh(false);
+    setPreviewDataUrl(null);
+    setSliceBoundaries([]);
+    // Drop stale overlays until the next stitch recomputes layout.
+    previewLayoutsRef.current = [];
+    setPreviewVersion((v) => v + 1);
+  }, [
+    state.panelOrder,
+    state.gutterPx,
+    state.backgroundColor,
+    state.perPanelPadding,
+    state.webtoonWidth,
+    state.maxSliceHeight,
+  ]);
+
+  // ── Ensure all ordered panel images are decoded and cached ──────────────
+  const ensureImages = useCallback(async (): Promise<void> => {
+    const { panels, panelOrder } = stateRef.current;
+    const ordered = panelOrder
+      .map((idx) => panels.find((p) => p.panelIndex === idx))
+      .filter((p): p is ComposerPanel => p !== undefined);
+
+    for (const panel of ordered) {
+      if (!imageCacheRef.current.has(panel.imageRef)) {
+        const img = await loadImage(toProxyUrl(panel.imageRef));
+        imageCacheRef.current.set(panel.imageRef, img);
+      }
+      for (const bubble of panel.bubbles) {
+        if (bubble.imageRef && !imageCacheRef.current.has(bubble.imageRef)) {
+          try {
+            const bImg = await loadImage(toProxyUrl(bubble.imageRef));
+            imageCacheRef.current.set(bubble.imageRef, bImg);
+          } catch (err) {
+            console.warn(`Skipping bubble image ${bubble.imageRef}:`, err);
+          }
+        }
+      }
+    }
+  }, []);
+
+  /**
+   * Compute the full vertical layout of the composed strip.
+   * Each panel is scaled to fit (webtoonWidth - 2*padding), preserving aspect.
+   * A gutter is inserted between panels (and acts as the cut boundary).
+   */
+  const computeLayout = useCallback((): {
+    layouts: PanelLayout[];
+    totalHeight: number;
+  } => {
+    const { panels, panelOrder, webtoonWidth, perPanelPadding, gutterPx } =
+      stateRef.current;
+
+    const ordered = panelOrder
+      .map((idx) => panels.find((p) => p.panelIndex === idx))
+      .filter((p): p is ComposerPanel => p !== undefined);
+
+    const layouts: PanelLayout[] = [];
+    let cursorY = 0;
+    const contentWidth = Math.max(1, webtoonWidth - perPanelPadding * 2);
+
+    ordered.forEach((panel, i) => {
+      const img = imageCacheRef.current.get(panel.imageRef);
+      const naturalW = img?.naturalWidth || webtoonWidth;
+      const naturalH = img?.naturalHeight || Math.round(webtoonWidth * 0.75);
+      const scale = contentWidth / naturalW;
+      const artHeight = Math.max(1, Math.round(naturalH * scale));
+      const blockHeight = artHeight + perPanelPadding * 2;
+
+      layouts.push({
+        panel,
+        top: cursorY,
+        blockHeight,
+        artX: perPanelPadding,
+        artY: cursorY + perPanelPadding,
+        artWidth: contentWidth,
+        artHeight,
+      });
+
+      cursorY += blockHeight;
+      // Gutter after every panel except the last.
+      if (i < ordered.length - 1) cursorY += gutterPx;
+    });
+
+    return { layouts, totalHeight: cursorY };
+  }, []);
+
+  /**
+   * Group panels into slices so each slice height <= maxSliceHeight.
+   * Cuts fall only on gutter boundaries (i.e. between whole panel blocks).
+   * A single panel taller than maxSliceHeight becomes its own (oversized) slice.
+   */
+  const computeSlices = useCallback(
+    (layouts: PanelLayout[]): SliceBoundary[] => {
+      const { maxSliceHeight } = stateRef.current;
+      const slices: SliceBoundary[] = [];
+      if (layouts.length === 0) return slices;
+
+      let sliceStartY = layouts[0].top;
+      let sliceStartPanelArrIdx = 0;
+      let lastBlockBottom = layouts[0].top + layouts[0].blockHeight;
+
+      for (let i = 0; i < layouts.length; i++) {
+        const layout = layouts[i];
+        const blockBottom = layout.top + layout.blockHeight;
+        const projectedHeight = blockBottom - sliceStartY;
+
+        if (projectedHeight > maxSliceHeight && i > sliceStartPanelArrIdx) {
+          // Close the slice before this panel (cut on the preceding gutter).
+          slices.push({
+            index: slices.length,
+            startY: sliceStartY,
+            height: lastBlockBottom - sliceStartY,
+            startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
+            endPanel: layouts[i - 1].panel.panelIndex,
+          });
+          // New slice begins at this panel's top.
+          sliceStartY = layout.top;
+          sliceStartPanelArrIdx = i;
+        }
+        lastBlockBottom = blockBottom;
+      }
+
+      // Final slice.
+      slices.push({
+        index: slices.length,
+        startY: sliceStartY,
+        height: lastBlockBottom - sliceStartY,
+        startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
+        endPanel: layouts[layouts.length - 1].panel.panelIndex,
+      });
+
+      return slices;
+    },
+    []
+  );
+
+  /** Draw a single panel's ART ONLY onto ctx, offset by -originY. */
+  const drawPanelArt = useCallback(
+    (ctx: CanvasRenderingContext2D, layout: PanelLayout, originY: number) => {
+      const img = imageCacheRef.current.get(layout.panel.imageRef);
+      if (!img) return;
+      ctx.drawImage(
+        img,
+        layout.artX,
+        layout.artY - originY,
+        layout.artWidth,
+        layout.artHeight
+      );
+    },
+    []
+  );
+
+  /**
+   * Composite bubbles for a slice in a SEPARATE pass, decoupled from panel
+   * membership. Iterates ALL bubbles across ALL panels and draws any whose
+   * resolved (override-aware) strip-space rect intersects [sliceTop, sliceBottom]
+   * — at rect.y - sliceTop — regardless of which slice its owner panel sits in.
+   *
+   * This fixes cross-slice clipping: a bubble dragged onto/over a seam (gutter)
+   * is drawn into BOTH neighboring slice canvases, with the out-of-bounds parts
+   * naturally clipped by each canvas. Uses the same getBubbleRect as the live
+   * preview overlay, so preview and export stay pixel-consistent.
+   */
+  const drawBubblesForSlice = useCallback(
+    (
+      ctx: CanvasRenderingContext2D,
+      layouts: PanelLayout[],
+      sliceTop: number,
+      sliceBottom: number
+    ) => {
+      const { bubbleOverrides, webtoonWidth } = stateRef.current;
+      for (const layout of layouts) {
+        const img = imageCacheRef.current.get(layout.panel.imageRef);
+        const naturalW = img?.naturalWidth || layout.artWidth;
+        const naturalH = img?.naturalHeight || layout.artHeight;
+        for (const bubble of layout.panel.bubbles) {
+          const bImg = bubble.imageRef
+            ? imageCacheRef.current.get(bubble.imageRef)
+            : undefined;
+          if (!bImg) continue;
+          const rect = getBubbleRect(
+            layout,
+            bubble,
+            naturalW,
+            naturalH,
+            bubbleOverrides[bubble.id],
+            webtoonWidth
+          );
+          // Skip bubbles entirely outside this slice's vertical band.
+          if (rect.y + rect.h <= sliceTop || rect.y >= sliceBottom) continue;
+          ctx.drawImage(bImg, rect.x, rect.y - sliceTop, rect.w, rect.h);
+        }
+      }
+    },
+    []
+  );
+
+  /** Render one slice to its own canvas: panel-art pass, then bubble pass. */
+  const renderSliceCanvas = useCallback(
+    (layouts: PanelLayout[], boundary: SliceBoundary): HTMLCanvasElement => {
+      const { webtoonWidth, backgroundColor } = stateRef.current;
+
+      // A single panel may be taller than MAX_CANVAS_DIMENSION. Rather than
+      // crop it, downscale the entire segment so the full art is preserved.
+      const sliceScale =
+        boundary.height > MAX_CANVAS_DIMENSION
+          ? MAX_CANVAS_DIMENSION / boundary.height
+          : 1;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(webtoonWidth * sliceScale));
+      canvas.height = Math.max(1, Math.round(boundary.height * sliceScale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Failed to acquire 2D canvas context');
+
+      if (sliceScale !== 1) ctx.scale(sliceScale, sliceScale);
+      ctx.fillStyle = backgroundColor;
+      ctx.fillRect(0, 0, webtoonWidth, boundary.height);
+
+      const sliceTop = boundary.startY;
+      const sliceBottom = boundary.startY + boundary.height;
+
+      // Pass 1: panel art for blocks overlapping this slice.
+      for (const layout of layouts) {
+        const blockBottom = layout.top + layout.blockHeight;
+        if (blockBottom <= sliceTop || layout.top >= sliceBottom) continue;
+        drawPanelArt(ctx, layout, sliceTop);
+      }
+
+      // Pass 2: all bubbles intersecting this slice (cross-slice safe).
+      drawBubblesForSlice(ctx, layouts, sliceTop, sliceBottom);
+
+      return canvas;
+    },
+    [drawPanelArt, drawBubblesForSlice]
+  );
+
+  // ── Stitch / Preview: build a scaled-down composite for on-screen preview ─
+  const stitchPreview = useCallback(async () => {
+    if (stateRef.current.panels.length === 0) return;
+    dispatch({ type: 'SET_STITCHING', isStitching: true });
+    dispatch({ type: 'SET_STATUS', statusMessage: 'Loading panels…' });
+    try {
+      await ensureImages();
+      const { layouts, totalHeight } = computeLayout();
+      const boundaries = computeSlices(layouts);
+      setSliceBoundaries(boundaries);
+
+      const { webtoonWidth, backgroundColor } = stateRef.current;
+      // Scale preview so it never exceeds the canvas cap.
+      const scale = Math.min(1, MAX_CANVAS_DIMENSION / Math.max(1, totalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(webtoonWidth * scale);
+      canvas.height = Math.max(1, Math.round(totalHeight * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Failed to acquire 2D canvas context');
+      ctx.scale(scale, scale);
+      ctx.fillStyle = backgroundColor;
+      ctx.fillRect(0, 0, canvas.width / scale, canvas.height / scale);
+      // Background = panel ART ONLY. Bubbles are rendered as draggable DOM
+      // overlays on top (see bubbleOverlays), so they stay interactive and the
+      // preview reflects live override positions without re-stitching.
+      for (const layout of layouts) {
+        const img = imageCacheRef.current.get(layout.panel.imageRef);
+        if (img) {
+          ctx.drawImage(
+            img,
+            layout.artX,
+            layout.artY,
+            layout.artWidth,
+            layout.artHeight
+          );
+        }
+      }
+      setPreviewDataUrl(canvas.toDataURL('image/png'));
+      setPreviewScale(scale);
+      previewLayoutsRef.current = layouts;
+      setPreviewVersion((v) => v + 1);
+      setPreviewFresh(true);
+      dispatch({
+        type: 'SET_STATUS',
+        statusMessage: `Composed ${layouts.length} panels into ${boundaries.length} slice(s).`,
+      });
+    } catch (err) {
+      console.error('Stitch preview failed:', err);
+      dispatch({ type: 'SET_STATUS', statusMessage: 'Stitch failed. See console.' });
+    } finally {
+      dispatch({ type: 'SET_STITCHING', isStitching: false });
+    }
+  }, [ensureImages, computeLayout, computeSlices]);
+
+  // ── Slice & Export: render each slice, upload to S3, ZIP + persist ───────
+  const sliceAndExport = useCallback(async () => {
+    if (stateRef.current.panels.length === 0) return;
+    dispatch({ type: 'SET_EXPORTING', isExporting: true });
+    dispatch({ type: 'SET_STATUS', statusMessage: 'Preparing slices…' });
+    try {
+      await ensureImages();
+      const { layouts } = computeLayout();
+      const boundaries = computeSlices(layouts);
+      setSliceBoundaries(boundaries);
+
+      const zip = new JSZip();
+      const manifest: WebtoonSliceManifestItem[] = [];
+
+      for (const boundary of boundaries) {
+        dispatch({
+          type: 'SET_STATUS',
+          statusMessage: `Rendering slice ${boundary.index + 1}/${boundaries.length}…`,
+        });
+        const canvas = renderSliceCanvas(layouts, boundary);
+        const blob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob((b) => resolve(b), 'image/png')
+        );
+        if (!blob) {
+          console.warn(`Slice ${boundary.index} produced no blob; skipping.`);
+          continue;
+        }
+
+        zip.file(`slice_${boundary.index + 1}.png`, blob);
+
+        dispatch({
+          type: 'SET_STATUS',
+          statusMessage: `Uploading slice ${boundary.index + 1}/${boundaries.length}…`,
+        });
+        const { url, key } = await uploadWebtoonSliceImage(
+          projectId,
+          boundary.index,
+          blob,
+          'image/png'
+        );
+
+        manifest.push({
+          index: boundary.index,
+          url,
+          key,
+          width: canvas.width,
+          height: canvas.height,
+          startPanel: boundary.startPanel,
+          endPanel: boundary.endPanel,
+        });
+      }
+
+      dispatch({ type: 'SET_SLICES', slices: manifest });
+
+      // Persist settings + manifest.
+      const s = stateRef.current;
+      await saveWebtoonComposer(projectId, {
+        panelOrder: s.panelOrder,
+        gutterPx: s.gutterPx,
+        backgroundColor: s.backgroundColor,
+        perPanelPadding: s.perPanelPadding,
+        webtoonWidth: s.webtoonWidth,
+        maxSliceHeight: s.maxSliceHeight,
+        bubbleOverrides: s.bubbleOverrides,
+        slices: manifest,
+      }).catch(console.error);
+
+      // Trigger browser ZIP download.
+      dispatch({ type: 'SET_STATUS', statusMessage: 'Building ZIP…' });
+      const content = await zip.generateAsync({ type: 'blob' });
+      triggerBlobDownload(
+        content,
+        `webtoon-slices-${new Date().toISOString().slice(0, 10)}.zip`
+      );
+
+      dispatch({
+        type: 'SET_STATUS',
+        statusMessage: `Exported ${manifest.length} slice(s) to S3 and ZIP.`,
+      });
+    } catch (err) {
+      console.error('Slice & export failed:', err);
+      dispatch({ type: 'SET_STATUS', statusMessage: 'Export failed. See console.' });
+    } finally {
+      dispatch({ type: 'SET_EXPORTING', isExporting: false });
+    }
+  }, [projectId, ensureImages, computeLayout, computeSlices, renderSliceCanvas]);
+
+  // ── Re-download the most recent ZIP straight from S3 slice manifest ──────
+  const downloadZip = useCallback(async () => {
+    const slices = stateRef.current.slices;
+    if (slices.length === 0) return;
+    dispatch({ type: 'SET_STATUS', statusMessage: 'Fetching slices…' });
+    try {
+      const zip = new JSZip();
+      for (const slice of slices) {
+        const fetchUrl = toProxyUrl(slice.url);
+        const res = await fetch(fetchUrl);
+        if (!res.ok) continue;
+        zip.file(`slice_${slice.index + 1}.png`, await res.blob());
+      }
+      const content = await zip.generateAsync({ type: 'blob' });
+      triggerBlobDownload(
+        content,
+        `webtoon-slices-${new Date().toISOString().slice(0, 10)}.zip`
+      );
+      dispatch({ type: 'SET_STATUS', statusMessage: '' });
+    } catch (err) {
+      console.error('Download ZIP failed:', err);
+    }
+  }, []);
+
+  // ── Drag-to-reorder: move panelIndex `from` to before/at `to` position ───
+  const reorderPanels = useCallback((fromIndex: number, toIndex: number) => {
+    const order = [...stateRef.current.panelOrder];
+    if (fromIndex < 0 || fromIndex >= order.length) return;
+    if (toIndex < 0 || toIndex >= order.length) return;
+    const [moved] = order.splice(fromIndex, 1);
+    order.splice(toIndex, 0, moved);
+    dispatch({ type: 'SET_PANEL_ORDER', panelOrder: order });
+  }, []);
+
+  // ── Derive draggable bubble overlays for the interactive preview ─────────
+  // Recomputes when a stitch happens (previewVersion) or overrides/scale
+  // change, so the overlay reflects live positions without re-stitching.
+  const bubbleOverlays = useMemo<BubbleOverlay[]>(() => {
+    const layouts = previewLayoutsRef.current;
+    if (layouts.length === 0) return [];
+    const overlays: BubbleOverlay[] = [];
+    for (const layout of layouts) {
+      const img = imageCacheRef.current.get(layout.panel.imageRef);
+      const naturalW = img?.naturalWidth || layout.artWidth;
+      const naturalH = img?.naturalHeight || layout.artHeight;
+      for (const bubble of layout.panel.bubbles) {
+        if (!bubble.imageRef) continue;
+        const rect = getBubbleRect(
+          layout,
+          bubble,
+          naturalW,
+          naturalH,
+          state.bubbleOverrides[bubble.id],
+          state.webtoonWidth
+        );
+        overlays.push({
+          bubbleId: bubble.id,
+          src: toProxyUrl(bubble.imageRef),
+          left: rect.x * previewScale,
+          top: rect.y * previewScale,
+          width: rect.w * previewScale,
+          height: rect.h * previewScale,
+          hasOverride: !!state.bubbleOverrides[bubble.id],
+        });
+      }
+    }
+    return overlays;
+    // previewVersion intentionally included to refresh after a stitch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewVersion, previewScale, state.bubbleOverrides, state.webtoonWidth]);
+
+  /** Persist current overrides to Firestore (debounced; called on drag-end). */
+  const scheduleOverrideSave = useCallback(() => {
+    if (overrideSaveTimerRef.current) clearTimeout(overrideSaveTimerRef.current);
+    overrideSaveTimerRef.current = setTimeout(() => {
+      saveWebtoonComposer(projectId, {
+        bubbleOverrides: stateRef.current.bubbleOverrides,
+      }).catch(console.error);
+    }, 600);
+  }, [projectId]);
+
+  /**
+   * Update a bubble's override from a PREVIEW-space delta drag. dxPreview/
+   * dyPreview are pixel deltas in preview space; they are converted back to
+   * absolute strip space via previewScale. The starting strip position is the
+   * bubble's current resolved rect (override or auto).
+   */
+  const moveBubble = useCallback(
+    (bubbleId: string, stripX: number, stripY: number) => {
+      const { webtoonWidth } = stateRef.current;
+      // Find the bubble's size to clamp x inside the strip width.
+      let width = 0;
+      for (const layout of previewLayoutsRef.current) {
+        const img = imageCacheRef.current.get(layout.panel.imageRef);
+        const naturalW = img?.naturalWidth || layout.artWidth;
+        const naturalH = img?.naturalHeight || layout.artHeight;
+        const found = layout.panel.bubbles.find((b) => b.id === bubbleId);
+        if (found) {
+          width = getBubbleAutoRect(layout, found, naturalW, naturalH).w;
+          break;
+        }
+      }
+      const maxX = Math.max(0, webtoonWidth - width);
+      const x = Math.min(Math.max(0, stripX), maxX);
+      dispatch({
+        type: 'SET_BUBBLE_OVERRIDE',
+        bubbleId,
+        override: { x, y: stripY },
+      });
+    },
+    []
+  );
+
+  /** Convenience: convert a preview-space top-left to strip space and apply. */
+  const moveBubbleFromPreview = useCallback(
+    (bubbleId: string, previewLeft: number, previewTop: number) => {
+      const safeScale = previewScale || 1;
+      moveBubble(bubbleId, previewLeft / safeScale, previewTop / safeScale);
+    },
+    [moveBubble, previewScale]
+  );
+
+  /** Clear all bubble overrides and persist the reset. */
+  const resetBubbleOverrides = useCallback(() => {
+    dispatch({ type: 'RESET_BUBBLE_OVERRIDES' });
+    if (overrideSaveTimerRef.current) clearTimeout(overrideSaveTimerRef.current);
+    saveWebtoonComposer(projectId, { bubbleOverrides: {} }).catch(console.error);
+  }, [projectId]);
+
+  // Flush any pending debounced save on unmount so an override changed just
+  // before unmount (without a later export) is not lost.
+  useEffect(() => {
+    return () => {
+      if (overrideSaveTimerRef.current) {
+        clearTimeout(overrideSaveTimerRef.current);
+        overrideSaveTimerRef.current = null;
+        if (projectIdRef.current) {
+          saveWebtoonComposer(projectIdRef.current, {
+            bubbleOverrides: stateRef.current.bubbleOverrides,
+          }).catch(console.error);
+        }
+      }
+    };
+  }, []);
+
+  const orderedPanels = state.panelOrder
+    .map((idx) => state.panels.find((p) => p.panelIndex === idx))
+    .filter((p): p is ComposerPanel => p !== undefined);
+
+  const hasOverrides = Object.keys(state.bubbleOverrides).length > 0;
+
+  return {
+    state,
+    dispatch,
+    orderedPanels,
+    previewDataUrl,
+    previewScale,
+    sliceBoundaries,
+    previewFresh,
+    bubbleOverlays,
+    stitchPreview,
+    sliceAndExport,
+    downloadZip,
+    reorderPanels,
+    moveBubbleFromPreview,
+    scheduleOverrideSave,
+    resetBubbleOverrides,
+    hasOverrides,
+    hasResults: state.slices.length > 0,
+  };
+}

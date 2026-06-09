@@ -7,7 +7,9 @@ Two-step pipeline:
 """
 
 import logging
+import math
 from datetime import datetime, timezone
+from io import BytesIO
 
 from app.config import get_settings
 from app.core.errors import (
@@ -94,7 +96,8 @@ def _build_reframe_prompt(
     must remain completely empty (solid white or transparent-like) so the caller
     can composite speech bubbles back in later.
     """
-    target_height = int(target_width * target_aspect_ratio)
+    safe_ratio, _ = _resolve_aspect_ratio(target_aspect_ratio)
+    target_height = _compute_target_height(target_width, safe_ratio)
 
     regions_hint = ""
     if reserved_regions:
@@ -113,7 +116,7 @@ def _build_reframe_prompt(
 
     return f"""You are a webtoon art compositor. Your task is to REFRAME and OUTPAINT this cleaned manga panel into a full webtoon strip panel.
 
-TARGET DIMENSIONS: {target_width}x{target_height} pixels (aspect ratio {target_aspect_ratio:.3f}).
+TARGET DIMENSIONS: {target_width}x{target_height} pixels (aspect ratio {safe_ratio:.3f}).
 
 INSTRUCTIONS:
 1. CENTER the existing panel art within the new canvas.
@@ -124,6 +127,103 @@ INSTRUCTIONS:
 6. BLEND the extended areas seamlessly with the existing artwork.{regions_hint}{style_hint}
 
 Produce a single clean image at the target dimensions with the panel art naturally extended to fill the frame."""
+
+
+# Default aspect ratio (W/H) used when the job's value is missing or invalid.
+# 0.75 == 3:4 portrait, the standard webtoon panel orientation.
+_DEFAULT_ASPECT_RATIO = 0.75
+# Upper bound for a generated panel height, in pixels.
+_MAX_TARGET_HEIGHT = 4096
+# Longest edge (px) allowed on an image sent to Gemini; larger inputs are downscaled.
+_MAX_GEMINI_EDGE = 1536
+
+
+def _resolve_aspect_ratio(target_aspect_ratio: float | None) -> tuple[float, bool]:
+    """
+    Validate the W/H aspect ratio.
+
+    Returns (safe_ratio, was_fallback). Falls back to the default when the value
+    is missing, non-finite, or <= 0.
+    """
+    try:
+        ratio = float(target_aspect_ratio) if target_aspect_ratio is not None else None
+    except (TypeError, ValueError):
+        ratio = None
+
+    if ratio is None or not math.isfinite(ratio) or ratio <= 0:
+        return _DEFAULT_ASPECT_RATIO, True
+    return ratio, False
+
+
+def _compute_target_height(target_width: int, safe_ratio: float) -> int:
+    """
+    Compute target height from width and a W/H aspect ratio.
+
+    Frontend supplies aspect ratio as W/H (e.g. 0.75 == 3:4 portrait), so
+    height = width / ratio. Result is clamped to a sane maximum.
+    """
+    height = int(round(target_width / safe_ratio))
+    height = max(1, min(height, _MAX_TARGET_HEIGHT))
+    return height
+
+
+def _downscale_for_gemini(
+    image_bytes: bytes,
+    original_mime: str = "image/png",
+    max_edge: int = _MAX_GEMINI_EDGE,
+) -> tuple[str, bytes]:
+    """
+    Downscale an image so its longest edge is <= max_edge, re-encoding to PNG.
+
+    Returns (mime, bytes). When the image is re-encoded (resized), the mime is
+    "image/png" to match the new bytes. When the longest edge is already within
+    bounds — or decoding fails — the original mime and bytes are returned
+    unchanged (the pass-through / fall-back contract).
+    """
+    from PIL import Image
+
+    try:
+        with Image.open(BytesIO(image_bytes)) as img:
+            img.load()
+            width, height = img.size
+            longest = max(width, height)
+            if longest <= max_edge:
+                return original_mime, image_bytes
+
+            scale = max_edge / float(longest)
+            new_size = (max(1, int(width * scale)), max(1, int(height * scale)))
+            resized = img.resize(new_size, Image.Resampling.LANCZOS)
+            buf = BytesIO()
+            resized.save(buf, format="PNG")
+            return "image/png", buf.getvalue()
+    except Exception as exc:
+        logger.warning(f"[WEBTOON-REFRAME] _downscale_for_gemini failed, using original bytes: {exc!r}")
+        return original_mime, image_bytes
+
+
+def _image_dimensions(image_bytes: bytes) -> tuple[int, int] | None:
+    """Return (width, height) of an image, or None if it cannot be decoded."""
+    from PIL import Image
+
+    try:
+        with Image.open(BytesIO(image_bytes)) as img:
+            return img.size
+    except Exception:
+        return None
+
+
+def _is_valid_image(image_bytes: bytes) -> bool:
+    """Return True if the bytes decode as a valid, non-empty image."""
+    from PIL import Image
+
+    if not image_bytes:
+        return False
+    try:
+        with Image.open(BytesIO(image_bytes)) as img:
+            img.verify()
+        return True
+    except Exception:
+        return False
 
 
 _SUPPORTED_ASPECT_RATIOS: dict[str, float] = {
@@ -193,6 +293,38 @@ async def _call_gemini_generate(
                 return part.inline_data.data, actual_mime
 
     raise VideoJobError.provider_error("No image data returned by Gemini for webtoon reframe")
+
+
+def _log_gemini_error_details(job_id: str, exc: Exception) -> None:
+    """
+    Best-effort extraction of extra diagnostic payload from a Gemini SDK error.
+
+    Logs the full repr plus any prompt_feedback / details / response attributes
+    the SDK exposes, to help pin the exact 400 trigger. Never raises.
+    """
+    try:
+        logger.error(f"[WEBTOON-REFRAME] {job_id} - Gemini error repr: {exc!r}")
+        for attr in ("details", "code", "status", "message"):
+            val = getattr(exc, attr, None)
+            if val is not None:
+                logger.error(f"[WEBTOON-REFRAME] {job_id} - Gemini error .{attr}: {val!r}")
+
+        response = getattr(exc, "response", None)
+        if response is not None:
+            logger.error(f"[WEBTOON-REFRAME] {job_id} - Gemini error .response: {response!r}")
+            prompt_feedback = getattr(response, "prompt_feedback", None)
+            if prompt_feedback is not None:
+                logger.error(
+                    f"[WEBTOON-REFRAME] {job_id} - Gemini response.prompt_feedback: {prompt_feedback!r}"
+                )
+
+        prompt_feedback = getattr(exc, "prompt_feedback", None)
+        if prompt_feedback is not None:
+            logger.error(
+                f"[WEBTOON-REFRAME] {job_id} - Gemini error.prompt_feedback: {prompt_feedback!r}"
+            )
+    except Exception as log_err:
+        logger.warning(f"[WEBTOON-REFRAME] {job_id} - Failed to extract Gemini error details: {log_err!r}")
 
 
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
@@ -265,7 +397,13 @@ async def process_webtoon_reframe_generation(
         await job_queue_service.update_job_status(job_id, JobStatus.GENERATING, progress=0.2)
 
         reserved_regions: list[dict] = job.webtoon_reserved_regions or []
-        target_width: int = job.webtoon_target_width or 800
+        raw_target_width: int = job.webtoon_target_width or 800
+        target_width: int = max(64, min(raw_target_width, 4096))
+        if target_width != raw_target_width:
+            logger.warning(
+                f"[WEBTOON-REFRAME] {job_id} - Clamped target_width "
+                f"{raw_target_width!r} -> {target_width}"
+            )
         target_aspect_ratio: float = job.webtoon_target_aspect_ratio or 0.75
 
         # === CHECKPOINT 2 ===
@@ -274,6 +412,12 @@ async def process_webtoon_reframe_generation(
         # ── Step 1: Clean (remove bubbles/text/borders) ──────────────────────
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1: cleaning panel (removing text/bubbles)")
         cleanup_prompt = _build_cleanup_prompt(reserved_regions)
+
+        cleanup_dims = _image_dimensions(source_bytes)
+        logger.info(
+            f"[WEBTOON-REFRAME] {job_id} - Cleanup input: 1 image, "
+            f"dims={cleanup_dims}, bytes={len(source_bytes)}, mime=image/png"
+        )
 
         try:
             cleaned_bytes, cleaned_mime = await _call_gemini_generate(
@@ -300,8 +444,12 @@ async def process_webtoon_reframe_generation(
             style_prompt=job.style_prompt,
         )
 
-        # Build image inputs: cleaned panel first, optional style reference second
-        reframe_inputs: list[tuple[bytes, str]] = [(cleaned_bytes, cleaned_mime)]
+        # Build image inputs: cleaned panel first (downscaled), optional style ref second
+        cleaned_dl_mime, cleaned_dl_bytes = _downscale_for_gemini(cleaned_bytes, cleaned_mime)
+        reframe_inputs: list[tuple[bytes, str]] = [
+            (cleaned_dl_bytes, cleaned_dl_mime)
+        ]
+        has_style_ref = False
 
         if job.webtoon_previous_reframed_ref:
             prev_ref = job.webtoon_previous_reframed_ref
@@ -312,27 +460,69 @@ async def process_webtoon_reframe_generation(
                     f"{job.webtoon_previous_reframed_ref}"
                 )
                 prev_bytes = await download_image(prev_url)
-                reframe_inputs.append((prev_bytes, "image/png"))
-                logger.info(f"[WEBTOON-REFRAME] {job_id} - Style reference loaded: {len(prev_bytes)} bytes")
+                # Validate before attaching — a corrupt/empty ref is a likely 400 trigger.
+                if _is_valid_image(prev_bytes):
+                    prev_dl_mime, prev_dl_bytes = _downscale_for_gemini(prev_bytes, "image/png")
+                    reframe_inputs.append((prev_dl_bytes, prev_dl_mime))
+                    has_style_ref = True
+                    logger.info(
+                        f"[WEBTOON-REFRAME] {job_id} - Style reference loaded: {len(prev_bytes)} bytes"
+                    )
+                else:
+                    logger.warning(
+                        f"[WEBTOON-REFRAME] {job_id} - Style reference did not decode as a valid "
+                        f"image ({len(prev_bytes)} bytes), skipping"
+                    )
             except Exception as ref_err:
                 # Non-fatal: log and continue without style reference
                 logger.warning(
                     f"[WEBTOON-REFRAME] {job_id} - Could not load style reference, skipping: {ref_err}"
                 )
 
-        target_height = int(target_width * target_aspect_ratio)
+        # Resolve target dimensions safely. Frontend aspect ratio is W/H, so
+        # height = width / ratio (NOT width * ratio).
+        safe_ratio, was_fallback = _resolve_aspect_ratio(target_aspect_ratio)
+        if was_fallback:
+            logger.warning(
+                f"[WEBTOON-REFRAME] {job_id} - Invalid target_aspect_ratio "
+                f"({target_aspect_ratio!r}), falling back to {safe_ratio}"
+            )
+        target_height = _compute_target_height(target_width, safe_ratio)
         gemini_aspect_ratio = _closest_aspect_ratio(target_width, target_height)
-        logger.info(f"[WEBTOON-REFRAME] {job_id} - Reframe output: {target_width}x{target_height}, gemini aspect_ratio={gemini_aspect_ratio}")
+
+        # Two-inputs + forced aspect_ratio is a likely 400 trigger; drop the forced
+        # aspect_ratio when a style reference is attached and rely on the prompt.
+        applied_aspect_ratio = None if has_style_ref else gemini_aspect_ratio
+
+        logger.info(
+            f"[WEBTOON-REFRAME] {job_id} - Reframe output: {target_width}x{target_height} "
+            f"(ratio={safe_ratio:.3f}), gemini aspect_ratio candidate={gemini_aspect_ratio}, "
+            f"applied={applied_aspect_ratio} (style_ref={has_style_ref})"
+        )
+
+        # Diagnostic: dump each input image's decoded dims + size + mime.
+        logger.info(
+            f"[WEBTOON-REFRAME] {job_id} - Reframe inputs: {len(reframe_inputs)} image(s); "
+            f"target_width={target_width}, target_height={target_height}, "
+            f"gemini_aspect_ratio={applied_aspect_ratio}"
+        )
+        for idx, (img_bytes, mime) in enumerate(reframe_inputs):
+            dims = _image_dimensions(img_bytes)
+            logger.info(
+                f"[WEBTOON-REFRAME] {job_id} - Reframe input[{idx}]: "
+                f"dims={dims}, bytes={len(img_bytes)}, mime={mime}"
+            )
 
         try:
             reframed_bytes, _ = await _call_gemini_generate(
                 input_images=reframe_inputs,
                 prompt=reframe_prompt,
                 api_key=api_key,
-                aspect_ratio=gemini_aspect_ratio,
+                aspect_ratio=applied_aspect_ratio,
             )
         except Exception as e:
-            logger.error(f"[WEBTOON-REFRAME] {job_id} - Gemini reframe step failed: {e}")
+            logger.error(f"[WEBTOON-REFRAME] {job_id} - Gemini reframe step failed: {e!r}")
+            _log_gemini_error_details(job_id, e)
             raise classify_exception(e)
 
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 2 done: reframed image = {len(reframed_bytes)} bytes")

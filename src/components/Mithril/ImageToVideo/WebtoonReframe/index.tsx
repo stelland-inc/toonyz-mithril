@@ -277,7 +277,7 @@ export default function WebtoonReframe() {
             </button>
           )}
           <button
-            onClick={runDetection}
+            onClick={() => runDetection({ force: true })}
             disabled={isDetecting || pages.length === 0}
             className="px-3 py-1.5 text-xs font-medium text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-700 rounded-md hover:bg-purple-100 dark:hover:bg-purple-900/40 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
           >
