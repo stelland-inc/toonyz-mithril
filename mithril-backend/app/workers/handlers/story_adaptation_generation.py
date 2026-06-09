@@ -33,8 +33,6 @@ STORY_ADAPTATION_SCHEMA = {
                         "type": "STRING",
                         "enum": ["opening_hook", "escalation", "cliffhanger", "reveal", "climax", "resolution"],
                     },
-                    "estimated_clip_count": {"type": "INTEGER"},
-                    "key_dialogue": {"type": "STRING"},
                     "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
                     "direction_archetype": {
                         "type": "STRING",
@@ -42,8 +40,47 @@ STORY_ADAPTATION_SCHEMA = {
                     },
                     "direction_style_mood": {"type": "STRING"},
                     "cinematic_approach": {"type": "STRING"},
+                    "clips": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "clip_index": {"type": "INTEGER"},
+                                "action": {"type": "STRING"},
+                                "dialogue": {"type": "STRING"},
+                                "internal_thought": {"type": "STRING"},
+                                "emotional_beat": {"type": "STRING"},
+                                "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
+                                "character_emotions": {
+                                    "type": "OBJECT",
+                                    "additionalProperties": {"type": "STRING"},
+                                },
+                                "focus_character": {"type": "STRING"},
+                                "shot_type": {
+                                    "type": "STRING",
+                                    "enum": ["extreme_close_up", "close_up", "medium_close_up", "medium", "medium_wide", "wide", "extreme_wide", "over_shoulder", "pov"],
+                                },
+                                "camera_movement": {
+                                    "type": "STRING",
+                                    "enum": ["static", "pan", "tilt", "zoom_in", "zoom_out", "dolly", "tracking", "handheld"],
+                                },
+                                "transition_out": {
+                                    "type": "STRING",
+                                    "enum": ["cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve"],
+                                },
+                                "color_palette": {"type": "ARRAY", "items": {"type": "STRING"}},
+                                "lighting_mood": {"type": "STRING"},
+                                "atmosphere": {"type": "STRING"},
+                                "estimated_duration_seconds": {"type": "NUMBER"},
+                                "background_context": {"type": "STRING"},
+                                "prop_notes": {"type": "STRING"},
+                                "sound_design_hint": {"type": "STRING"},
+                            },
+                            "required": ["clip_index", "action", "emotional_beat", "characters_featured", "shot_type", "camera_movement", "transition_out", "color_palette", "lighting_mood", "atmosphere", "estimated_duration_seconds"],
+                        },
+                    },
                 },
-                "required": ["scene_title", "narrative_beat", "hook_type", "estimated_clip_count", "characters_featured"],
+                "required": ["scene_title", "narrative_beat", "hook_type", "characters_featured", "clips"],
             },
         },
         "genre": {"type": "STRING"},
@@ -98,7 +135,7 @@ def _build_animation_prompt(
 - 스토리 흐름 유지: 사건의 시간적 순서를 존중하되, 숏폼에 맞게 불필요한 장면을 압축하세요
 - 감정 페이싱: 씬 내부에서 감정의 고조와 해소를 조율하여 각 씬이 독립적으로 몰입감을 가지도록 하세요
 - 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
-- 씬당 예상 클립 수 명시 (총 목표 길이 기준)
+- 각 씬에는 2~8개의 클립을 포함하세요 (총 목표 길이 기준)
 - hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
 
 액션 밀도 원칙 (각 클립에 적용):
@@ -111,6 +148,26 @@ def _build_animation_prompt(
 - directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
 - directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Handheld urgency' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, handheld urgency, anamorphic lens flares")
 - cinematicApproach: 씬 연출 방식을 영어로 작성하되, 반드시 3단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)와 샷 사이즈·카메라 모드 전환을 명시하세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
+
+클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
+- 각 씬은 반드시 2~8개의 클립을 가져야 합니다
+- action: 해당 클립에서 일어나는 물리적 동작을 구체적으로 묘사하세요 (예: "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다")
+- shotType: extreme_close_up / close_up / medium_close_up / medium / medium_wide / wide / extreme_wide / over_shoulder / pov 중 하나
+- cameraMovement: static / pan / tilt / zoom_in / zoom_out / dolly / tracking / handheld 중 하나
+- transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
+- emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
+- charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
+- characterEmotions: 캐릭터명을 키로, 해당 캐릭터의 감정 상태를 값으로 하는 객체 (예: {{"민준": "분노와 절망이 교차하는 표정"}})
+- colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
+- lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
+- atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
+- estimatedDurationSeconds: 이 클립의 예상 재생 시간 (초, 통상 2~8초)
+- dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
+- internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
+- backgroundContext (선택): 배경 장소 및 설정 설명
+- propNotes (선택): 중요한 소품이나 오브젝트 메모
+- soundDesignHint (선택): 음향 효과 또는 BGM 힌트
+- 원작 텍스트에 등장하지 않는 캐릭터를 임의로 생성하지 마세요
 
 소설 텍스트:
 {source_text}
@@ -142,13 +199,33 @@ def _build_trailer_prompt(
 - 하이라이트 선별: 스토리 전체에서 가장 긴장감 높은 순간들만 발췌하세요
 - 여운 남기기: 결말을 직접 보여주지 말고 호기심과 궁금증을 남기며 마무리하세요
 - 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
-- 씬당 예상 클립 수 명시 (총 목표 길이 기준)
+- 각 씬에는 2~8개의 클립을 포함하세요 (총 목표 길이 기준)
 - hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
 
 연출 계획 (direction plan) — 각 씬에 대해:
 - directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
 - directionStyleMood: 시각적 톤과 분위기를 영어로 (예: "dark suspense, kinetic close-up energy")
 - cinematicApproach: 씬 연출 방식 1-2문장 영어 (예: "Open with an insert cut, escalate through tight cross-cuts, resolve with a wide pull-back")
+
+클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
+- 각 씬은 반드시 2~8개의 클립을 가져야 합니다
+- action: 해당 클립에서 일어나는 물리적 동작을 구체적으로 묘사하세요 (예: "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다")
+- shotType: extreme_close_up / close_up / medium_close_up / medium / medium_wide / wide / extreme_wide / over_shoulder / pov 중 하나
+- cameraMovement: static / pan / tilt / zoom_in / zoom_out / dolly / tracking / handheld 중 하나
+- transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
+- emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
+- charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
+- characterEmotions: 캐릭터명을 키로, 해당 캐릭터의 감정 상태를 값으로 하는 객체 (예: {{"민준": "분노와 절망이 교차하는 표정"}})
+- colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
+- lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
+- atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
+- estimatedDurationSeconds: 이 클립의 예상 재생 시간 (초, 통상 2~8초)
+- dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
+- internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
+- backgroundContext (선택): 배경 장소 및 설정 설명
+- propNotes (선택): 중요한 소품이나 오브젝트 메모
+- soundDesignHint (선택): 음향 효과 또는 BGM 힌트
+- 원작 텍스트에 등장하지 않는 캐릭터를 임의로 생성하지 마세요
 
 소설 텍스트:
 {source_text}
@@ -178,26 +255,48 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
 
 
 def _to_camel_case_result(raw: dict) -> dict:
-    """Convert snake_case Gemini response to camelCase for Firestore/frontend."""
     scenes = []
     for s in raw.get("adapted_scenes", []):
+        clips = []
+        for c in s.get("clips", []):
+            clips.append({
+                "clipIndex": c.get("clip_index", 0),
+                "action": c.get("action", ""),
+                "dialogue": c.get("dialogue"),
+                "internalThought": c.get("internal_thought"),
+                "emotionalBeat": c.get("emotional_beat", ""),
+                "charactersFeatured": c.get("characters_featured", []),
+                "characterEmotions": c.get("character_emotions", {}),
+                "focusCharacter": c.get("focus_character"),
+                "shotType": c.get("shot_type", "medium"),
+                "cameraMovement": c.get("camera_movement", "static"),
+                "transitionOut": c.get("transition_out", "cut"),
+                "colorPalette": c.get("color_palette", []),
+                "lightingMood": c.get("lighting_mood", ""),
+                "atmosphere": c.get("atmosphere", ""),
+                "estimatedDurationSeconds": c.get("estimated_duration_seconds", 5),
+                "backgroundContext": c.get("background_context"),
+                "propNotes": c.get("prop_notes"),
+                "soundDesignHint": c.get("sound_design_hint"),
+            })
         scenes.append({
             "sceneTitle": s.get("scene_title", ""),
             "narrativeBeat": s.get("narrative_beat", ""),
             "hookType": s.get("hook_type", ""),
-            "estimatedClipCount": s.get("estimated_clip_count", 0),
-            "keyDialogue": s.get("key_dialogue"),
             "charactersFeatured": s.get("characters_featured", []),
             "directionArchetype": s.get("direction_archetype"),
             "directionStyleMood": s.get("direction_style_mood"),
             "cinematicApproach": s.get("cinematic_approach"),
+            "clips": clips,
         })
+    total_clip_count = sum(len(s["clips"]) for s in scenes)
     return {
         "adaptedScenes": scenes,
         "genre": raw.get("genre", ""),
         "adaptationNotes": raw.get("adaptation_notes", ""),
         "estimatedTotalDuration": raw.get("estimated_total_duration", ""),
         "characterSummary": raw.get("character_summary", []),
+        "totalClipCount": total_clip_count,
     }
 
 
@@ -322,6 +421,7 @@ async def process_story_adaptation(
                 "adaptationNotes": result["adaptationNotes"],
                 "estimatedTotalDuration": result["estimatedTotalDuration"],
                 "characterSummary": result["characterSummary"],
+                "totalClipCount": result["totalClipCount"],
                 "jobId": job_id,
                 "updatedAt": SERVER_TIMESTAMP,
                 "createdAt": SERVER_TIMESTAMP,
@@ -329,7 +429,7 @@ async def process_story_adaptation(
 
             state_machine.transition_to(JobStatus.COMPLETED)
             await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
-            logger.info(f"[STORY-ADAPTATION] Job {job_id} completed with {len(result['adaptedScenes'])} scenes")
+            logger.info(f"[STORY-ADAPTATION] Job {job_id} completed with {len(result['adaptedScenes'])} scenes, {result['totalClipCount']} clips")
             return {"job_id": job_id, "status": "completed", "result": result}
 
         except Exception as exc:

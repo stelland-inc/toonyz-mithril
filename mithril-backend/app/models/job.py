@@ -1091,7 +1091,7 @@ class StoryAdaptationJobSubmitRequest(BaseModel):
     api_key: str | None = None
 
 
-class AdaptedClip(BaseModel):
+class AdaptedClip(CamelCompatModel):
     clip_index: int
     # Narrative
     action: str
@@ -1117,7 +1117,7 @@ class AdaptedClip(BaseModel):
     sound_design_hint: str | None = None
 
 
-class AdaptedScene(BaseModel):
+class AdaptedScene(CamelCompatModel):
     """A single scene from story adaptation."""
 
     scene_title: str
@@ -1130,7 +1130,7 @@ class AdaptedScene(BaseModel):
     clips: list[AdaptedClip] = []
 
 
-class StoryAdaptationResult(BaseModel):
+class StoryAdaptationResult(CamelCompatModel):
     """Result of story adaptation."""
 
     adapted_scenes: list[AdaptedScene]
