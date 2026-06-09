@@ -698,7 +698,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
           .map((c) => ({
             name: c.name,
             description: c.description ?? '',
-            referenceBase64: c.referenceBase64 ?? null,
+            referenceBase64: c.referenceBase64,
             referenceMimeType: c.referenceMimeType ?? 'image/jpeg',
             colors: c.colors.map((e) => ({ role: e.role, hex: e.hex })),
           }));
