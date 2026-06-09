@@ -53,6 +53,8 @@ interface StoryboardSubmitRequest {
   // Correlation ID for end-to-end tracing (optional)
   correlationId?: string;
   skipRag?: boolean;
+  // Adaptation version — 'v2' when clip-level specs are present (Story Adaptation V2)
+  adaptationVersion?: 'v2';
 }
 
 export async function POST(request: NextRequest) {
@@ -123,6 +125,8 @@ export async function POST(request: NextRequest) {
       // Correlation ID forwarded for end-to-end tracing
       correlation_id: correlationId,
       skip_rag: body.skipRag ?? false,
+      // Adaptation version — forwarded so the backend handler can activate clip-level processing
+      adaptation_version: body.adaptationVersion ?? null,
     };
 
     if (process.env.NODE_ENV === 'development') {

@@ -431,6 +431,9 @@ export default function WebnovelTrailerStoryboardGenerator() {
       return;
     }
 
+    // Detect V2: any scene has a non-empty clips array
+    const isV2 = trailerAdaptation?.adaptedScenes?.some((scene) => scene.clips && scene.clips.length > 0) ?? false;
+
     await startStoryboardGeneration({
       sourceText,
       storyCondition,
@@ -454,6 +457,8 @@ export default function WebnovelTrailerStoryboardGenerator() {
       // Genre from Stage 4a adaptation — feeds trailer-path RAG (template path is skipped in trailer mode)
       genre: trailerAdaptation?.genre ?? undefined,
       skipRag,
+      // Signal V2 clip-level processing when clip specs are present
+      adaptationVersion: isV2 ? 'v2' : undefined,
     }, 0);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
@@ -1457,28 +1462,53 @@ export default function WebnovelTrailerStoryboardGenerator() {
 
       {/* Story Adaptation status */}
       {trailerAdaptation?.adaptedScenes ? (
-        <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 dark:border-green-800 dark:bg-green-950/40">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <CheckCircle className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
-            <span className="font-medium text-green-800 dark:text-green-300">Story Adaptation active</span>
-            {trailerAdaptation.genre && (
-              <>
-                <span className="text-green-400 dark:text-green-600">·</span>
-                <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{trailerAdaptation.genre}</span>
-              </>
-            )}
-            <span className="text-green-400 dark:text-green-600">·</span>
-            <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{trailerAdaptation.adaptedScenes.length} scenes</span>
-          </div>
-          <div className="mt-1.5 flex flex-wrap gap-1">
-            {trailerAdaptation.adaptedScenes.slice(0, 4).map((scene, i) => (
-              <span key={i} className="rounded border border-green-200 bg-white px-2 py-0.5 text-xs text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{scene.sceneTitle}</span>
-            ))}
-            {trailerAdaptation.adaptedScenes.length > 4 && (
-              <span className="text-xs text-green-600 dark:text-green-400">+{trailerAdaptation.adaptedScenes.length - 4} more</span>
-            )}
-          </div>
-        </div>
+        (() => {
+          const adaptedScenesArr = trailerAdaptation.adaptedScenes;
+          const isV2Active = adaptedScenesArr.some((scene) => scene.clips && scene.clips.length > 0);
+          const allClipsEmpty = !isV2Active;
+          const totalClipCount = adaptedScenesArr.reduce((acc, scene) => acc + (scene.clips?.length ?? 0), 0);
+          return (
+            <>
+              <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 dark:border-green-800 dark:bg-green-950/40">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <CheckCircle className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
+                  {isV2Active ? (
+                    <span className="font-medium text-green-800 dark:text-green-300">Translation mode</span>
+                  ) : (
+                    <span className="font-medium text-green-800 dark:text-green-300">Story Adaptation active</span>
+                  )}
+                  {trailerAdaptation.genre && (
+                    <>
+                      <span className="text-green-400 dark:text-green-600">·</span>
+                      <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{trailerAdaptation.genre}</span>
+                    </>
+                  )}
+                  <span className="text-green-400 dark:text-green-600">·</span>
+                  {isV2Active ? (
+                    <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{adaptedScenesArr.length} scenes · {totalClipCount} clips</span>
+                  ) : (
+                    <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{adaptedScenesArr.length} scenes</span>
+                  )}
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {adaptedScenesArr.slice(0, 4).map((scene, i) => (
+                    <span key={i} className="rounded border border-green-200 bg-white px-2 py-0.5 text-xs text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{scene.sceneTitle}</span>
+                  ))}
+                  {adaptedScenesArr.length > 4 && (
+                    <span className="text-xs text-green-600 dark:text-green-400">+{adaptedScenesArr.length - 4} more</span>
+                  )}
+                </div>
+              </div>
+              {allClipsEmpty && (
+                <div className="rounded-lg border border-yellow-200 bg-yellow-50 px-3 py-2 dark:border-yellow-800 dark:bg-yellow-950/40">
+                  <p className="text-xs text-yellow-700 dark:text-yellow-400">
+                    Clip specs missing — storyboard AI will generate clip content freely.
+                  </p>
+                </div>
+              )}
+            </>
+          );
+        })()
       ) : (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 dark:border-red-800 dark:bg-red-950/40">
           <p className="mb-2.5 text-sm font-medium text-red-800 dark:text-red-300">

@@ -203,6 +203,8 @@ interface GenerateStoryboardParams {
   // Genre (from Stage 4a adaptation) — drives production-template selection on the backend
   genre?: string;
   skipRag?: boolean;
+  // Adaptation version — 'v2' when clip-level specs are present (Story Adaptation V2)
+  adaptationVersion?: 'v2';
 }
 
 // Types for shared state
@@ -1213,6 +1215,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           genre: params.genre,
           prevPartContext,
           skipRag: params.skipRag ?? false,
+          adaptationVersion: params.adaptationVersion,
           // API key
           apiKey: customApiKey,
         }),
