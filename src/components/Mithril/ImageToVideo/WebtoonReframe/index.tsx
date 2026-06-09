@@ -42,9 +42,13 @@ function StatusBadge({ status }: { status: string | undefined }) {
 function PanelCard({
   panel,
   onRetry,
+  onReframe,
+  onClear,
 }: {
   panel: WebtoonPanelState;
   onRetry: (panelIndex: number) => void;
+  onReframe: (panelIndex: number) => void;
+  onClear: (panelIndex: number) => void;
 }) {
   const sourceSrc = panel.sourceImageRef?.startsWith('http')
     ? `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.sourceImageRef)}`
@@ -79,6 +83,22 @@ function PanelCard({
               className="text-xs px-2 py-0.5 text-white bg-blue-500 hover:bg-blue-600 rounded"
             >
               Retry
+            </button>
+          )}
+          {!isGenerating && panel.sourceImageRef && (
+            <button
+              onClick={() => onReframe(panel.panelIndex)}
+              className="text-xs px-2 py-0.5 text-white bg-indigo-500 hover:bg-indigo-600 rounded"
+            >
+              Reframe
+            </button>
+          )}
+          {!isGenerating && (panel.reframeStatus || panel.reframedImageRef || panel.imageUrl) && (
+            <button
+              onClick={() => onClear(panel.panelIndex)}
+              className="text-xs px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded"
+            >
+              Clear
             </button>
           )}
         </div>
@@ -144,6 +164,7 @@ export default function WebtoonReframe() {
     runDetection,
     runReframe,
     retryPanel,
+    clearPanel,
     downloadAll,
     refreshSources,
     isRefreshing,
@@ -328,6 +349,8 @@ export default function WebtoonReframe() {
               key={panel.panelIndex}
               panel={panel}
               onRetry={retryPanel}
+              onReframe={runReframe}
+              onClear={clearPanel}
             />
           ))}
         </div>

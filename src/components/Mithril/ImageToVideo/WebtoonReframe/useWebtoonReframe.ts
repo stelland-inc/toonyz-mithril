@@ -17,6 +17,7 @@ import {
   getWebtoonReframe,
   saveWebtoonReframe,
   deleteAllWebtoonReframes,
+  deleteWebtoonReframe,
 } from '../../services/firestore/webtoonReframe';
 import { useMithril } from '../../MithrilContext';
 
@@ -389,6 +390,26 @@ export function useWebtoonReframe({ projectId, isNsfw = false }: UseWebtoonRefra
     [runReframe]
   );
 
+  // ── Clear a single panel's reframe result ────────────────────────────
+  const clearPanel = useCallback(
+    async (panelIndex: number) => {
+      const panel = stateRef.current.panels.find((p) => p.panelIndex === panelIndex);
+      if (!panel) return;
+      dispatch({
+        type: 'UPDATE_PANEL',
+        panelIndex,
+        updates: {
+          reframeJobId: undefined,
+          reframeStatus: undefined,
+          reframedImageRef: undefined,
+          imageUrl: undefined,
+        },
+      });
+      await deleteWebtoonReframe(projectId, panel.pageIndex, panelIndex).catch(console.error);
+    },
+    [projectId]
+  );
+
   // ── Cancel all active jobs ────────────────────────────────────────────
   const cancelAll = useCallback(async () => {
     const cancelPromises: Promise<void>[] = [];
@@ -461,6 +482,7 @@ export function useWebtoonReframe({ projectId, isNsfw = false }: UseWebtoonRefra
     runDetection,
     runReframe,
     retryPanel,
+    clearPanel,
     cancelAll,
     downloadAll,
     refreshSources,

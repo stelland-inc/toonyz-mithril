@@ -96,6 +96,18 @@ export async function deleteAllWebtoonReframes(projectId: string): Promise<void>
 }
 
 /**
+ * Delete a single panel's reframe doc.
+ */
+export async function deleteWebtoonReframe(
+  projectId: string,
+  pageIndex: number,
+  panelIndex: number
+): Promise<void> {
+  const ref = getWebtoonReframeDocRef(projectId, pageIndex, panelIndex);
+  await deleteDoc(ref);
+}
+
+/**
  * Write a panel reframe result to Firestore.
  */
 export async function saveWebtoonReframe(
