@@ -3,6 +3,7 @@ import {
   setDoc,
   collection,
   getDocs,
+  deleteDoc,
   Timestamp,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
@@ -84,6 +85,14 @@ export async function getWebtoonReframe(
       imageUrl,
     } satisfies WebtoonPanelState;
   });
+}
+
+/**
+ * Delete all reframe docs for a project (used when refreshing sources).
+ */
+export async function deleteAllWebtoonReframes(projectId: string): Promise<void> {
+  const snap = await getDocs(getWebtoonReframeCollection(projectId));
+  await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
 }
 
 /**

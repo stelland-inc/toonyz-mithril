@@ -16,6 +16,7 @@ import {
 import {
   getWebtoonReframe,
   saveWebtoonReframe,
+  deleteAllWebtoonReframes,
 } from '../../services/firestore/webtoonReframe';
 import { useMithril } from '../../MithrilContext';
 
@@ -73,6 +74,8 @@ export function useWebtoonReframe({ projectId, isNsfw = false }: UseWebtoonRefra
   >(new Map());
 
   const [dataReady, setDataReady] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const loadCancelledRef = useRef(false);
 
   const { customApiKey } = useMithril();
 
@@ -143,109 +146,115 @@ export function useWebtoonReframe({ projectId, isNsfw = false }: UseWebtoonRefra
     clearPendingUpdates();
   }, [dataReady, pendingUpdates, applyUpdate, clearPendingUpdates]);
 
-  // ── Load source data + restore persisted state on mount / projectId change ──
-  useEffect(() => {
+  // ── Load source data + restore persisted state ───────────────────────────
+  const loadData = useCallback(async () => {
     if (!projectId) return;
     setDataReady(false);
     activeJobsRef.current.clear();
     dispatch({ type: 'SET_PAGES', pages: [] });
     dispatch({ type: 'SET_PANELS', panels: [] });
 
-    let cancelled = false;
+    try {
+      const savedBubbles = await getWebtoonBubbles(projectId);
+      if (loadCancelledRef.current) return;
 
-    const load = async () => {
-      try {
-        // 1. Load saved bubble metadata
-        const savedBubbles = await getWebtoonBubbles(projectId);
-        if (cancelled) return;
+      const savedReframes = await getWebtoonReframe(projectId);
+      if (loadCancelledRef.current) return;
 
-        // 2. Load saved reframe results
-        const savedReframes = await getWebtoonReframe(projectId);
-        if (cancelled) return;
+      let panels: WebtoonPanelState[] = [];
+      const colorizerPanels = await getPanelColorizerPanels(projectId);
+      if (loadCancelledRef.current) return;
 
-        // 3. Load colorized panels; fall back to ImageSplitter panels
-        let panels: WebtoonPanelState[] = [];
-        const colorizerPanels = await getPanelColorizerPanels(projectId);
-        if (cancelled) return;
+      const allMangaPages = await getMangaPages(projectId);
+      if (loadCancelledRef.current) return;
 
-        // 4. Load manga pages (needed for both panel fallback and bubble detection)
-        const allMangaPages = await getMangaPages(projectId);
-        if (cancelled) return;
+      const panelsByPage = new Map<number, MangaPanelDocument[]>();
+      for (const page of allMangaPages) {
+        const pagePanels = await getMangaPanels(projectId, page.pageIndex);
+        if (loadCancelledRef.current) return;
+        panelsByPage.set(page.pageIndex, pagePanels);
+      }
 
-        const panelsByPage = new Map<number, MangaPanelDocument[]>();
+      if (colorizerPanels.length > 0) {
+        panels = colorizerPanels
+          .filter((cp) => !!cp.originalImageRef)
+          .map((cp, idx) => {
+            const savedReframe = savedReframes.find((r) => r.panelIndex === idx);
+            return {
+              panelIndex: idx,
+              pageIndex: 0,
+              sourceImageRef: cp.resultImageRef || cp.originalImageRef,
+              reframeJobId: savedReframe?.reframeJobId,
+              reframeStatus: savedReframe?.reframeStatus,
+              reframedImageRef: savedReframe?.reframedImageRef,
+              imageUrl: savedReframe?.imageUrl,
+            } satisfies WebtoonPanelState;
+          });
+      } else {
+        let panelIdx = 0;
         for (const page of allMangaPages) {
-          const pagePanels = await getMangaPanels(projectId, page.pageIndex);
-          if (cancelled) return;
-          panelsByPage.set(page.pageIndex, pagePanels);
-        }
-
-        if (colorizerPanels.length > 0) {
-          panels = colorizerPanels
-            .filter((cp) => !!cp.originalImageRef)
-            .map((cp, idx) => {
-              const savedReframe = savedReframes.find((r) => r.panelIndex === idx);
-              return {
-                panelIndex: idx,
-                pageIndex: 0,
-                sourceImageRef: cp.resultImageRef || cp.originalImageRef,
-                reframeJobId: savedReframe?.reframeJobId,
-                reframeStatus: savedReframe?.reframeStatus,
-                reframedImageRef: savedReframe?.reframedImageRef,
-                imageUrl: savedReframe?.imageUrl,
-              } satisfies WebtoonPanelState;
+          const pagePanels = panelsByPage.get(page.pageIndex) ?? [];
+          for (const mp of pagePanels) {
+            if (!mp.imageRef) continue;
+            const savedReframe = savedReframes.find(
+              (r) => r.panelIndex === panelIdx
+            );
+            panels.push({
+              panelIndex: panelIdx,
+              pageIndex: page.pageIndex,
+              sourceImageRef: mp.imageRef,
+              reframeJobId: savedReframe?.reframeJobId,
+              reframeStatus: savedReframe?.reframeStatus,
+              reframedImageRef: savedReframe?.reframedImageRef,
+              imageUrl: savedReframe?.imageUrl,
             });
-        } else {
-          // Fall back to ImageSplitter panels
-          let panelIdx = 0;
-          for (const page of allMangaPages) {
-            const pagePanels = panelsByPage.get(page.pageIndex) ?? [];
-            for (const mp of pagePanels) {
-              if (!mp.imageRef) continue;
-              const savedReframe = savedReframes.find(
-                (r) => r.panelIndex === panelIdx
-              );
-              panels.push({
-                panelIndex: panelIdx,
-                pageIndex: page.pageIndex,
-                sourceImageRef: mp.imageRef,
-                reframeJobId: savedReframe?.reframeJobId,
-                reframeStatus: savedReframe?.reframeStatus,
-                reframedImageRef: savedReframe?.reframedImageRef,
-                imageUrl: savedReframe?.imageUrl,
-              });
-              panelIdx++;
-            }
+            panelIdx++;
           }
         }
-
-        if (cancelled) return;
-        dispatch({ type: 'SET_PANELS', panels });
-
-        // Build pages list for bubble detection
-        const pages: WebtoonPageState[] = allMangaPages
-          .filter((mp) => !!mp.imageRef)
-          .map((mp) => ({
-            pageIndex: mp.pageIndex,
-            pageImageRef: mp.imageRef as string,
-            panelBboxes: getPagePanelBboxes(mp, panelsByPage),
-            bubbles: savedBubbles[mp.pageIndex],
-            bubbleStatus: savedBubbles[mp.pageIndex]?.length ? 'completed' : undefined,
-          }));
-        if (!cancelled) {
-          dispatch({ type: 'SET_PAGES', pages });
-        }
-      } catch (err) {
-        console.error('Failed to load WebtoonReframe data:', err);
-      } finally {
-        if (!cancelled) {
-          setDataReady(true);
-        }
       }
-    };
 
-    load();
-    return () => { cancelled = true; };
+      if (loadCancelledRef.current) return;
+      dispatch({ type: 'SET_PANELS', panels });
+
+      const pages: WebtoonPageState[] = allMangaPages
+        .filter((mp) => !!mp.imageRef)
+        .map((mp) => ({
+          pageIndex: mp.pageIndex,
+          pageImageRef: mp.imageRef as string,
+          panelBboxes: getPagePanelBboxes(mp, panelsByPage),
+          bubbles: savedBubbles[mp.pageIndex],
+          bubbleStatus: savedBubbles[mp.pageIndex]?.length ? 'completed' : undefined,
+        }));
+      if (!loadCancelledRef.current) {
+        dispatch({ type: 'SET_PAGES', pages });
+      }
+    } catch (err) {
+      console.error('Failed to load WebtoonReframe data:', err);
+    } finally {
+      if (!loadCancelledRef.current) {
+        setDataReady(true);
+      }
+    }
   }, [projectId]);
+
+  useEffect(() => {
+    loadCancelledRef.current = false;
+    loadData();
+    return () => { loadCancelledRef.current = true; };
+  }, [loadData]);
+
+  // ── Refresh sources: delete all reframe results and reload ────────────
+  const refreshSources = useCallback(async () => {
+    if (!projectId) return;
+    setIsRefreshing(true);
+    try {
+      await deleteAllWebtoonReframes(projectId);
+      loadCancelledRef.current = false;
+      await loadData();
+    } finally {
+      setIsRefreshing(false);
+    }
+  }, [projectId, loadData]);
 
   // ── Run bubble detection ──────────────────────────────────────────────
   // By default skips pages already detected/in-flight (used by the combined
@@ -454,6 +463,8 @@ export function useWebtoonReframe({ projectId, isNsfw = false }: UseWebtoonRefra
     retryPanel,
     cancelAll,
     downloadAll,
+    refreshSources,
+    isRefreshing,
     completedCount,
     hasResults,
   };

@@ -145,6 +145,8 @@ export default function WebtoonReframe() {
     runReframe,
     retryPanel,
     downloadAll,
+    refreshSources,
+    isRefreshing,
     completedCount,
     hasResults,
   } = useWebtoonReframe({ projectId, isNsfw });
@@ -270,6 +272,16 @@ export default function WebtoonReframe() {
 
         {/* Actions */}
         <div className="flex items-center gap-2">
+          <button
+            onClick={refreshSources}
+            disabled={isRefreshing || isDetecting || isReframing}
+            className="px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+          >
+            {isRefreshing && (
+              <span className="w-3 h-3 border border-gray-500 border-t-transparent rounded-full animate-spin inline-block" />
+            )}
+            Refresh Sources
+          </button>
           {hasResults && (
             <button
               onClick={downloadAll}

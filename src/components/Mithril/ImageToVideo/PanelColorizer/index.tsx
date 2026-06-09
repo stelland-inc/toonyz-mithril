@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import JSZip from 'jszip';
 import { usePanelColorizer } from './usePanelColorizer';
 import { useMithril } from '../../MithrilContext';
-import { ProcessingStatus, PanelData, AspectRatio } from './types';
+import { ProcessingStatus, PanelData, AspectRatio, CharacterPalette, CharacterColorEntry } from './types';
 import { InpaintModal } from '../PanelEditor/InpaintModal';
 import {
   Select,
@@ -40,6 +40,14 @@ export default function PanelColorizer() {
     addPanels,
     addReferenceImages,
     removeReferenceImage,
+    addCharacter,
+    removeCharacter,
+    updateCharacter,
+    setCharacterReference,
+    removeCharacterReference,
+    addCharacterColor,
+    updateCharacterColor,
+    removeCharacterColor,
     setGlobalPrompt,
     removePanel,
     updateConfig,
@@ -57,7 +65,7 @@ export default function PanelColorizer() {
     successCount,
   } = usePanelColorizer({ projectId: currentProjectId || '' });
 
-  const { fileLibrary, panels, referenceImages, globalPrompt, config, isProcessing } = state;
+  const { fileLibrary, panels, referenceImages, characters, globalPrompt, config, isProcessing } = state;
 
   // Handle file drop/select for panels
   const handlePanelDrop = useCallback(
@@ -299,6 +307,20 @@ export default function PanelColorizer() {
           />
         </div>
 
+        {/* Character Palette Builder */}
+        <CharacterPaletteBuilder
+          characters={characters}
+          isProcessing={isProcessing}
+          onAddCharacter={addCharacter}
+          onRemoveCharacter={removeCharacter}
+          onUpdateCharacter={updateCharacter}
+          onSetCharacterReference={setCharacterReference}
+          onRemoveCharacterReference={removeCharacterReference}
+          onAddCharacterColor={addCharacterColor}
+          onUpdateCharacterColor={updateCharacterColor}
+          onRemoveCharacterColor={removeCharacterColor}
+        />
+
         {/* Global Prompt */}
         <div>
           <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
@@ -458,6 +480,192 @@ export default function PanelColorizer() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// ─── Character Palette Builder ────────────────────────────────────────────────
+
+function CharacterPaletteBuilder({
+  characters,
+  isProcessing,
+  onAddCharacter,
+  onRemoveCharacter,
+  onUpdateCharacter,
+  onSetCharacterReference,
+  onRemoveCharacterReference,
+  onAddCharacterColor,
+  onUpdateCharacterColor,
+  onRemoveCharacterColor,
+}: {
+  characters: CharacterPalette[];
+  isProcessing: boolean;
+  onAddCharacter: (name: string, description?: string) => void;
+  onRemoveCharacter: (id: string) => void;
+  onUpdateCharacter: (id: string, patch: Partial<Pick<CharacterPalette, 'name' | 'description'>>) => void;
+  onSetCharacterReference: (id: string, file: File) => Promise<void>;
+  onRemoveCharacterReference: (id: string) => Promise<void>;
+  onAddCharacterColor: (characterId: string, role: string, hex: string) => void;
+  onUpdateCharacterColor: (characterId: string, colorId: string, patch: Partial<Pick<CharacterColorEntry, 'role' | 'hex'>>) => void;
+  onRemoveCharacterColor: (characterId: string, colorId: string) => void;
+}) {
+  const charRefInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1.5">
+        <div>
+          <label className="block text-xs font-medium text-gray-600 dark:text-gray-400">
+            Character Palettes
+          </label>
+          <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
+            Define character colors to guide the AI colorization for each character
+          </p>
+        </div>
+        <button
+          onClick={() => onAddCharacter('Character')}
+          disabled={isProcessing}
+          className="px-2.5 py-1 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded hover:bg-blue-100 dark:hover:bg-blue-900/40 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+        >
+          + Add Character
+        </button>
+      </div>
+
+      {characters.length > 0 && (
+        <div className="space-y-3 mt-2">
+          {characters.map((character) => (
+            <div
+              key={character.id}
+              className="border border-gray-200 dark:border-gray-600 rounded-lg p-3 bg-white dark:bg-gray-700/50"
+            >
+              {/* Character header */}
+              <div className="flex items-start gap-3">
+                {/* Reference thumbnail */}
+                <div className="relative flex-shrink-0">
+                  <div
+                    className="w-12 h-12 rounded border border-gray-300 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 flex items-center justify-center overflow-hidden cursor-pointer group"
+                    onClick={() => {
+                      if (!isProcessing) charRefInputRefs.current[character.id]?.click();
+                    }}
+                    title="Click to upload reference image"
+                  >
+                    {character.referenceBase64 ? (
+                      <>
+                        <img
+                          src={`data:${character.referenceMimeType || 'image/jpeg'};base64,${character.referenceBase64}`}
+                          alt={character.name}
+                          className="w-full h-full object-cover"
+                        />
+                        {!isProcessing && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRemoveCharacterReference(character.id);
+                            }}
+                            className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs rounded"
+                            title="Remove reference image"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <svg className="w-6 h-6 text-gray-400 dark:text-gray-500 group-hover:text-[#619CD1] transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                      </svg>
+                    )}
+                  </div>
+                  <input
+                    ref={(el) => { charRefInputRefs.current[character.id] = el; }}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) onSetCharacterReference(character.id, file);
+                      e.target.value = '';
+                    }}
+                    disabled={isProcessing}
+                  />
+                </div>
+
+                {/* Name + description */}
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <input
+                    type="text"
+                    value={character.name}
+                    onChange={(e) => onUpdateCharacter(character.id, { name: e.target.value })}
+                    disabled={isProcessing}
+                    placeholder="Character name"
+                    className="w-full px-2 py-1 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded text-gray-800 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#619CD1] disabled:opacity-60"
+                  />
+                  <input
+                    type="text"
+                    value={character.description ?? ''}
+                    onChange={(e) => onUpdateCharacter(character.id, { description: e.target.value })}
+                    disabled={isProcessing}
+                    placeholder="Physical traits to help AI identify in panel"
+                    className="w-full px-2 py-1 text-xs bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded text-gray-800 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#619CD1] disabled:opacity-60"
+                  />
+                </div>
+
+                {/* Remove character */}
+                <button
+                  onClick={() => onRemoveCharacter(character.id)}
+                  disabled={isProcessing}
+                  className="flex-shrink-0 w-5 h-5 flex items-center justify-center text-gray-400 hover:text-red-500 dark:hover:text-red-400 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  title="Remove character"
+                >
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              {/* Color swatches */}
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {character.colors.map((colorEntry) => (
+                  <div key={colorEntry.id} className="flex items-center gap-1 bg-gray-100 dark:bg-gray-800 rounded px-1.5 py-1">
+                    <input
+                      type="color"
+                      value={colorEntry.hex}
+                      onChange={(e) => onUpdateCharacterColor(character.id, colorEntry.id, { hex: e.target.value })}
+                      disabled={isProcessing}
+                      className="w-5 h-5 rounded cursor-pointer border-0 p-0 bg-transparent disabled:cursor-not-allowed"
+                      title={colorEntry.hex}
+                    />
+                    <input
+                      type="text"
+                      value={colorEntry.role}
+                      onChange={(e) => onUpdateCharacterColor(character.id, colorEntry.id, { role: e.target.value })}
+                      disabled={isProcessing}
+                      className="w-16 text-xs bg-transparent border-0 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-0 disabled:opacity-60"
+                      placeholder="Role"
+                    />
+                    <button
+                      onClick={() => onRemoveCharacterColor(character.id, colorEntry.id)}
+                      disabled={isProcessing}
+                      className="text-gray-400 hover:text-red-500 dark:hover:text-red-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      title="Remove color"
+                    >
+                      <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </div>
+                ))}
+                <button
+                  onClick={() => onAddCharacterColor(character.id, 'Hair', '#000000')}
+                  disabled={isProcessing}
+                  className="text-xs text-[#619CD1] dark:text-blue-400 hover:text-[#4A84BA] dark:hover:text-blue-300 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  + Add Color
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -9,6 +9,7 @@ export const initialState: PanelColorizerState = {
   fileLibrary: {},
   panels: [],
   referenceImages: [],
+  characters: [],
   globalPrompt: '',
   config: {
     targetAspectRatio: AspectRatio.Original,
@@ -69,6 +70,68 @@ export function panelColorizerReducer(
       return {
         ...state,
         referenceImages: state.referenceImages.filter((i) => i.id !== action.id),
+      };
+    }
+
+    case 'SET_CHARACTERS': {
+      return { ...state, characters: action.characters };
+    }
+
+    case 'ADD_CHARACTER': {
+      return { ...state, characters: [...state.characters, action.character] };
+    }
+
+    case 'UPDATE_CHARACTER': {
+      return {
+        ...state,
+        characters: state.characters.map((c) =>
+          c.id === action.id ? { ...c, ...action.patch } : c
+        ),
+      };
+    }
+
+    case 'REMOVE_CHARACTER': {
+      return {
+        ...state,
+        characters: state.characters.filter((c) => c.id !== action.id),
+      };
+    }
+
+    case 'ADD_CHARACTER_COLOR': {
+      return {
+        ...state,
+        characters: state.characters.map((c) =>
+          c.id === action.characterId
+            ? { ...c, colors: [...c.colors, action.color] }
+            : c
+        ),
+      };
+    }
+
+    case 'UPDATE_CHARACTER_COLOR': {
+      return {
+        ...state,
+        characters: state.characters.map((c) =>
+          c.id === action.characterId
+            ? {
+                ...c,
+                colors: c.colors.map((e) =>
+                  e.id === action.colorId ? { ...e, ...action.patch } : e
+                ),
+              }
+            : c
+        ),
+      };
+    }
+
+    case 'REMOVE_CHARACTER_COLOR': {
+      return {
+        ...state,
+        characters: state.characters.map((c) =>
+          c.id === action.characterId
+            ? { ...c, colors: c.colors.filter((e) => e.id !== action.colorId) }
+            : c
+        ),
       };
     }
 
