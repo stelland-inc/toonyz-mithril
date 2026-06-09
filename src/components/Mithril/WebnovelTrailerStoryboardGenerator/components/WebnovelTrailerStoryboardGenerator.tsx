@@ -451,6 +451,8 @@ export default function WebnovelTrailerStoryboardGenerator() {
         : "",
       isTrailerMode: true,
       adaptedScenes: trailerAdaptation?.adaptedScenes ?? undefined,
+      // Genre from Stage 4a adaptation — feeds trailer-path RAG (template path is skipped in trailer mode)
+      genre: trailerAdaptation?.genre ?? undefined,
       skipRag,
     }, 0);
 

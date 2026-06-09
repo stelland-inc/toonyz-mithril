@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
+import { validateImageOutput } from '@/lib/ai/validators/image';
+import { AIOutputError } from '@/lib/ai/errors';
 
 interface GenerateFromReferenceRequest {
   referenceImageBase64?: string;
@@ -35,8 +37,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const ai = new GoogleGenAI({ apiKey });
-
     const parts = referenceImageBase64
       ? [
           { inlineData: { data: referenceImageBase64, mimeType: "image/jpeg" } },
@@ -44,15 +44,19 @@ export async function POST(request: NextRequest) {
         ]
       : [{ text: prompt }];
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3-pro-image-preview",
-      contents: { parts },
-      config: {
-        imageConfig: {
-          aspectRatio: "16:9",
-          imageSize: "1K",
+    const response = await callGeminiImage({
+      apiKey,
+      params: {
+        model: "gemini-3-pro-image-preview",
+        contents: { parts },
+        config: {
+          imageConfig: {
+            aspectRatio: "16:9",
+            imageSize: "1K",
+          },
         },
       },
+      meta: { stage: 'bg-generate-from-reference', routeKind: 'direct' },
     });
 
     // Extract image from response
@@ -60,7 +64,19 @@ export async function POST(request: NextRequest) {
       if (!candidate.content?.parts) continue;
       for (const part of candidate.content.parts) {
         if (part.inlineData && part.inlineData.data) {
-          return NextResponse.json({ imageBase64: part.inlineData.data });
+          const imageBase64 = part.inlineData.data;
+          try {
+            validateImageOutput({ imageBase64 });
+          } catch (err) {
+            if (err instanceof AIOutputError) {
+              return NextResponse.json(
+                { error: err.reason, stage: err.stage },
+                { status: 422 }
+              );
+            }
+            throw err;
+          }
+          return NextResponse.json({ imageBase64 });
         }
       }
     }
@@ -71,28 +87,8 @@ export async function POST(request: NextRequest) {
       "Error in generate_bg_sheet/generate-from-reference API:",
       error
     );
-
-    const errorMessage = String(error);
-    if (
-      errorMessage.includes("503") ||
-      errorMessage.includes("overloaded") ||
-      errorMessage.includes("UNAVAILABLE")
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "The AI model is currently overloaded. Please try again in a few moments.",
-        },
-        { status: 503 }
-      );
-    }
-
-    if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
     return NextResponse.json(
-      { error: "An unexpected error occurred" },
+      { error: normalizeGeminiError(error) },
       { status: 500 }
     );
   }

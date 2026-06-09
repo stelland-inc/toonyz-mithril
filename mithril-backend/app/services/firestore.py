@@ -101,6 +101,16 @@ def hash_api_key(api_key: str | None) -> str | None:
     return hashlib.sha256(api_key.encode()).hexdigest()[:16]
 
 
+def normalize_genre(genre: str | None) -> str:
+    """Canonicalize a genre string for use as a production_templates document id.
+
+    Lower-cases, trims, and collapses internal whitespace so model-produced variants
+    ("Epic Fantasy", "epic  fantasy", " epic fantasy ") resolve to one template.
+    Must be applied identically on both write (seeding/building) and read (lookup).
+    """
+    return " ".join((genre or "").split()).lower()
+
+
 class JobQueueService:
     """Service for managing jobs in Firestore."""
 
@@ -860,6 +870,7 @@ class JobQueueService:
             detected_locations=request.detected_locations,
             adapted_scenes=request.adapted_scenes,
             prev_part_context=request.prev_part_context,
+            genre_hint=request.genre_hint,
             skip_rag=request.skip_rag,
             max_retries=3,
             correlation_id=request.correlation_id,
@@ -1292,6 +1303,49 @@ class JobQueueService:
             "progress": progress,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         })
+
+    async def get_production_template(self, genre: str) -> "ProductionTemplate | None":
+        """
+        Load and validate the production template for a genre from Firestore.
+
+        Returns the parsed ProductionTemplate or None if the document is absent.
+        Unknown mg_id/hook_id values are logged as warnings but are not fatal.
+        """
+        from app.models.job import ProductionTemplate
+        from app.services.datasets.taxonomy import HOOK_TAXONOMY, MG_TAXONOMY
+
+        genre = normalize_genre(genre)
+
+        try:
+            doc = await self.db.collection("production_templates").document(genre).get()
+        except Exception:
+            logger.exception(f"Failed to read production_templates/{genre}")
+            return None
+
+        if not doc.exists:
+            logger.debug(f"No production template found for genre '{genre}'")
+            return None
+
+        data = doc.to_dict()
+        try:
+            template = ProductionTemplate.model_validate(data)
+        except Exception:
+            logger.exception(f"Invalid production template schema for genre '{genre}'")
+            return None
+
+        for slot in template.slots:
+            if slot.mg_id not in MG_TAXONOMY:
+                logger.warning(
+                    f"production_templates/{genre} slot {slot.order}: "
+                    f"unknown mg_id '{slot.mg_id}'"
+                )
+            if slot.hook_id not in HOOK_TAXONOMY:
+                logger.warning(
+                    f"production_templates/{genre} slot {slot.order}: "
+                    f"unknown hook_id '{slot.hook_id}'"
+                )
+
+        return template
 
 
 class VideoClipService:

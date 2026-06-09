@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     max_concurrent_jobs_per_project: int = 10
 
+    # Per-slot template validation (template-driven storyboard generation)
+    slot_validation_enabled: bool = True       # Gate generated shots against their slot contract
+    slot_validation_max_retries: int = 2       # Extra slot regenerations after the first attempt
+
     # Internal service auth (for Next.js proxy calls)
     internal_service_secret: str = ""
 

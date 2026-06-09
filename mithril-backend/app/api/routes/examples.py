@@ -53,6 +53,11 @@ async def store_example(req: ExampleRequest, _: None = Depends(require_internal_
                 api_key=api_key,
             )
         )
+        labels_for_add = {
+            k: v
+            for k, v in labels.items()
+            if k not in ("mg_id", "hook_id", "hook_strength")
+        }
         await anyio.to_thread.run_sync(
             functools.partial(
                 add_example,
@@ -73,7 +78,7 @@ async def store_example(req: ExampleRequest, _: None = Depends(require_internal_
                 key_pose=req.key_pose,
                 sound=req.sound,
                 color_hex=req.color_hex,
-                **labels,
+                **labels_for_add,
             )
         )
     except Exception as exc:

@@ -359,6 +359,115 @@
           }
         ]
       }
+    },
+    {
+      "id": "template-driven-partial-adherence",
+      "genre": "romance fantasy",
+      "length": "short",
+      "description": "Template-driven storyboard where one slot clears its contract and one misses the hook-strength floor",
+      "expectPass": true,
+      "output": {
+        "scenes": [
+          {
+            "sceneTitle": "Cold Open — The Vow Breaks",
+            "clips": [
+              {
+                "story": "Elara shatters the sealed letter against the marble floor, her oath undone in a single breath.",
+                "imagePrompt": "Young woman in torn ceremonial gown, broken wax seal scattered on marble, dramatic side lighting, cinematic",
+                "videoPrompt": "Medium shot of Elara dropping the letter, fragments scattering, camera slow push-in, soft window light, high-quality anime, avoid jitter, avoid temporal flicker",
+                "soraVideoPrompt": "Cinematic medium shot, young woman lets a sealed letter fall and shatter on marble, candlelight flicker",
+                "veoVideoPrompt": "Static shot of woman releasing a letter onto marble floor, saying \"It is finished.\"",
+                "videoPromptA": "camera slow push-in on Elara's trembling hand releasing the letter, warm candlelight, high-quality anime",
+                "videoPromptB": "camera tracking shot following the falling letter to the marble floor, rim light, high-quality anime",
+                "videoPromptC": "camera fixed, locked-off on Elara's face as the seal breaks, soft window light, high-quality anime",
+                "videoPromptD": "camera slow pull-out revealing the empty hall around Elara, cool moonlight, high-quality anime",
+                "dialogue": "이제 끝이야.",
+                "dialogueEn": "It is finished.",
+                "narration": "",
+                "narrationEn": "",
+                "sfx": "밀랍 깨지는 소리",
+                "sfxEn": "Wax cracking",
+                "bgm": "긴장감 있는 현악",
+                "bgmEn": "Tense strings",
+                "length": "4s",
+                "accumulatedTime": "4s",
+                "backgroundPrompt": "2d anime background no characters. Wide shot. Grand marble hall at night, tall arched windows, cold moonlight, ornate columns",
+                "backgroundId": "1-1",
+                "characterInfo": "ELARA, young woman, torn ceremonial gown, auburn hair"
+              }
+            ]
+          },
+          {
+            "sceneTitle": "Transition — The Empty Corridor",
+            "clips": [
+              {
+                "story": "She walks the long corridor, footsteps echoing, the weight of the choice settling in.",
+                "imagePrompt": "Woman walking down long palace corridor, soft diffuse light, calm composition, cinematic",
+                "videoPrompt": "Wide shot of Elara walking away down a corridor, camera fixed, locked-off, soft diffuse light, high-quality anime, avoid jitter, avoid temporal flicker",
+                "soraVideoPrompt": "Wide shot, woman walking down an empty palace corridor, soft daylight",
+                "veoVideoPrompt": "Fixed lo-fi static background wallpaper, slow dolly-in",
+                "videoPromptA": "camera slow push-in down the empty corridor, soft diffuse light, high-quality anime",
+                "videoPromptB": "camera tracking shot alongside Elara walking, soft diffuse light, high-quality anime",
+                "videoPromptC": "camera fixed, locked-off on the corridor vanishing point, soft diffuse light, high-quality anime",
+                "videoPromptD": "camera slow pull-out as Elara recedes down the hall, soft diffuse light, high-quality anime",
+                "dialogue": "",
+                "dialogueEn": "",
+                "narration": "그녀는 멈추지 않았다.",
+                "narrationEn": "She did not stop.",
+                "sfx": "발소리 메아리",
+                "sfxEn": "Echoing footsteps",
+                "bgm": "잔잔한 피아노",
+                "bgmEn": "Quiet piano",
+                "length": "4s",
+                "accumulatedTime": "8s",
+                "backgroundPrompt": "2d anime background no characters. Wide shot. Long palace corridor, tall windows, soft daylight, marble floor reflections",
+                "backgroundId": "2-1",
+                "characterInfo": "ELARA, young woman, torn ceremonial gown, auburn hair"
+              }
+            ]
+          }
+        ],
+        "voicePrompts": [],
+        "characterIdSummary": [
+          { "characterId": "ELARA", "description": "Young woman, torn ceremonial gown, auburn hair" }
+        ],
+        "genre": "romance fantasy",
+        "adaptation_log": [],
+        "templateAdherence": [
+          {
+            "order": 0,
+            "structureSlot": "cold_open",
+            "expectedMgId": "mg_confrontation",
+            "expectedHookId": "hook_shock",
+            "targetHookStrength": 4,
+            "observedMgId": "mg_confrontation",
+            "observedHookId": "hook_shock",
+            "observedHookStrength": 5,
+            "mgMatch": true,
+            "hookMatch": true,
+            "strengthOk": true,
+            "passed": true,
+            "score": 1.0,
+            "attempts": 1
+          },
+          {
+            "order": 1,
+            "structureSlot": "transition",
+            "expectedMgId": "mg_transition",
+            "expectedHookId": "hook_anticipation",
+            "targetHookStrength": 3,
+            "observedMgId": "mg_transition",
+            "observedHookId": "hook_curiosity",
+            "observedHookStrength": 2,
+            "mgMatch": true,
+            "hookMatch": false,
+            "strengthOk": false,
+            "passed": false,
+            "score": 0.555,
+            "attempts": 3
+          }
+        ]
+      }
     }
   ]
 }

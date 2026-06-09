@@ -45,6 +45,8 @@ interface StoryboardSubmitRequest {
   detectedLocations?: Array<{ id: string; name: string; description: string }>;
   // Story adaptation data (Stage 4a output)
   adaptedScenes?: AdaptedScene[];
+  // Genre (from Stage 4a adaptation) — drives production-template selection on the backend
+  genre?: string;
   // Background registry from previous part for cross-part continuity
   prevPartContext?: Record<string, unknown> | null;
   // Correlation ID for end-to-end tracing (optional)
@@ -116,6 +118,7 @@ export async function POST(request: NextRequest) {
       detected_locations: body.detectedLocations ?? null,
       adapted_scenes: body.adaptedScenes ?? null,
       prev_part_context: body.prevPartContext ?? null,
+      genre_hint: body.genre ?? null,
       // Correlation ID forwarded for end-to-end tracing
       correlation_id: correlationId,
       skip_rag: body.skipRag ?? false,

@@ -200,6 +200,8 @@ interface GenerateStoryboardParams {
   detectedLocations?: Array<{ id: string; name: string; description: string }>;
   // Story Adaptation (Stage 4a) output
   adaptedScenes?: AdaptedScene[];
+  // Genre (from Stage 4a adaptation) — drives production-template selection on the backend
+  genre?: string;
   skipRag?: boolean;
 }
 
@@ -1208,6 +1210,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           isTrailerMode: params.isTrailerMode ?? false,
           detectedLocations: params.detectedLocations ?? null,
           adaptedScenes: params.adaptedScenes ?? null,
+          genre: params.genre,
           prevPartContext,
           skipRag: params.skipRag ?? false,
           // API key

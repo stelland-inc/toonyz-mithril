@@ -1,11 +1,9 @@
 """Story Splitter generation task handler."""
 
-import json
 import logging
 from datetime import datetime, timezone
 
 from google import genai
-from google.genai import types
 
 from app.config import get_settings
 from app.core.errors import (
@@ -17,7 +15,14 @@ from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_story_splitter_output
 from app.models.job import JobDocument, JobStatus
+from app.prompts.story_splitter import (
+    ACTIVE_STORY_SPLITTER_PASS1_PROMPT,
+    ACTIVE_STORY_SPLITTER_PASS2_PROMPT,
+    _BALANCE_MIN_RATIO,
+    _BALANCE_MAX_RATIO,
+)
 from app.services.firestore import get_job_queue_service
+from app.services.gemini import call_gemini
 from app.services import s3 as s3_service
 
 logger = logging.getLogger(__name__)
@@ -40,10 +45,8 @@ def _get_analysis_semaphore() -> "asyncio.Semaphore":
     return _analysis_semaphore
 
 
-# Balance thresholds (Suggestion 2).
+# Balance thresholds — imported from app.prompts.story_splitter above.
 # Parts outside [avg * MIN, avg * MAX] trigger a corrective retry.
-_BALANCE_MAX_RATIO = 1.8
-_BALANCE_MIN_RATIO = 0.4
 _BALANCE_MAX_RETRIES = 2
 
 
@@ -328,33 +331,14 @@ async def _get_split_sentences(
     min_chars = int(target_chars * _BALANCE_MIN_RATIO)
     max_chars = int(target_chars * _BALANCE_MAX_RATIO)
 
-    balance_section = (
-        f"\n\n**[이전 분할 결과 피드백 — 반드시 반영하세요]**\n{balance_feedback}"
-        if balance_feedback else ""
-    )
-
-    system_instruction = (
-        f"당신은 텍스트 분할 전문가입니다. 주어진 텍스트를 {num_parts}개의 파트로 나누기 위해,\n"
-        f"각 파트(마지막 파트 제외)를 마무리할 **마지막 문장**을 정확히 {num_parts - 1}개 찾아내세요.\n\n"
-        f"**[크기 목표 — 최우선 순위]**\n"
-        f"파트당 목표 글자 수: 약 {target_chars:,}자\n"
-        f"허용 범위: 최소 {min_chars:,}자 ~ 최대 {max_chars:,}자\n"
-        f"글자 수 목표를 클리프행어 품질보다 우선시하세요.\n"
-        f"{max_chars:,}자를 초과하거나 {min_chars:,}자 미만인 파트가 생기면 안 됩니다.\n\n"
-        f"**[내러티브 분할 규칙]**\n"
-        f"1. 각 파트는 반드시 최소 1개의 독립적인 내러티브 이벤트(전투, 만남, 갈등, 발견, 반전 등)를 포함해야 합니다.\n"
-        f"2. 분할 지점은 이벤트 중간이 아닌, 이벤트와 이벤트 사이의 자연스러운 전환점이어야 합니다.\n"
-        f"3. 하나의 이벤트(예: 하나의 전투 장면)가 여러 파트에 분산되는 것을 최대한 피하세요.\n"
-        f"4. 페이싱, 사건 밀도, 이야기 리듬을 고려하여 분할하세요.\n"
-        f"5. 주요 이벤트를 특정 파트에 집중시키지 마세요. 흥미로운 사건과 갈등은 모든 파트에 고르게 분포되어야 합니다.\n"
-        f"6. 각 파트는 스토리보드 제작에 적합하도록 독립적으로 이해 가능한 완결된 내러티브 흐름을 가져야 합니다.\n"
-        f"7. 각 파트의 내러티브는 명확해야 합니다. 앞 파트의 맥락 없이는 이해 불가능하게 시작하거나 서사가 중간에 흐지부지 끊기는 분할은 피하세요.\n\n"
-        f"**[절대적인 규칙]**\n"
-        f"1. \"cliffhangerSentences\" 배열에는 **정확히 {num_parts - 1}개**의 문장이 포함되어야 합니다.\n"
-        f"2. 모든 문장은 원본 텍스트에 있는 문장과 **정확히 일치**해야 합니다. 단어, 구두점, 띄어쓰기 등을 절대 변경하지 마십시오.\n"
-        f"3. 선택된 각 문장은 그 자체로 독자의 궁금증을 유발하는 클리프행어여야 합니다.\n\n"
-        f"사용자 가이드라인: {guidelines or '추가 가이드라인 없음.'}"
-        f"{balance_section}"
+    system_instruction = ACTIVE_STORY_SPLITTER_PASS1_PROMPT.render(
+        text=text,
+        guidelines=guidelines,
+        num_parts=num_parts,
+        target_chars=target_chars,
+        min_chars=min_chars,
+        max_chars=max_chars,
+        balance_feedback=balance_feedback,
     )
 
     response_schema = {
@@ -376,13 +360,17 @@ async def _get_split_sentences(
 
     max_sentence_retries = 2
     for sentence_attempt in range(max_sentence_retries + 1):
-        response = await _call_gemini_with_retry(client, prompt, system_instruction, response_schema)
+        result, response_usage = await call_gemini(
+            client,
+            prompt,
+            response_schema,
+            system_instruction=system_instruction,
+            meta={
+                "stage": "story_splitter_pass1",
+                "prompt_version": ACTIVE_STORY_SPLITTER_PASS1_PROMPT.version,
+            },
+        )
 
-        response_text = response.text.strip() if response.text else ""
-        if not response_text:
-            raise ValueError("Empty response from Gemini API (Pass 1)")
-
-        result = json.loads(response_text)
         cliffhanger_sentences = result.get("cliffhangerSentences", [])
 
         if not isinstance(cliffhanger_sentences, list) or len(cliffhanger_sentences) != num_parts - 1:
@@ -494,7 +482,7 @@ async def _get_split_sentences(
                     _balance_attempt=_balance_attempt + 1,
                 )
 
-        return text_parts, response.usage_metadata
+        return text_parts, response_usage
 
     raise ValueError("Pass 1 failed to produce locatable split sentences after all retries.")
 
@@ -507,17 +495,10 @@ async def _analyze_part(
     total_parts: int,
 ) -> list[dict]:
     """Pass 2: analyze 3 cliffhangers (BEGINNING, MIDDLE, ENDING) for a single part."""
-    system_instruction = (
-        f"당신은 클리프행어 분석 전문가입니다. 주어진 파트({part_index + 1}/{total_parts})에서\n"
-        f"3개의 핵심 클리프행어 포인트를 분석하세요:\n\n"
-        f"1. BEGINNING (도입부 훅) - 파트 초반에서 독자를 끌어들이는 문장\n"
-        f"2. MIDDLE (중반부) - 파트 중간에서 긴장감을 유지하는 문장\n"
-        f"3. ENDING (절단면) - 파트 끝에서 다음 파트로 이어지는 클리프행어 문장\n\n"
-        f"**절대적인 규칙:**\n"
-        f"1. \"cliffhangers\" 배열에는 **정확히 3개**의 항목이 포함되어야 합니다 (BEGINNING, MIDDLE, ENDING 순서).\n"
-        f"2. 모든 \"sentence\"는 원본 텍스트에 있는 문장과 **정확히 일치**해야 합니다.\n"
-        f"3. 각 \"reason\"은 왜 이 문장이 해당 위치에서 효과적인 클리프행어인지 한국어로 간결하게 설명해야 합니다.\n\n"
-        f"사용자 가이드라인: {guidelines or '추가 가이드라인 없음.'}"
+    system_instruction = ACTIVE_STORY_SPLITTER_PASS2_PROMPT.render(
+        guidelines=guidelines,
+        part_index=part_index,
+        total_parts=total_parts,
     )
 
     response_schema = {
@@ -546,45 +527,18 @@ async def _analyze_part(
     }
 
     prompt = f"다음 파트({part_index + 1}/{total_parts})의 클리프행어를 분석해주세요:\n\n---\n{part_text}\n---"
-    response = await _call_gemini_with_retry(client, prompt, system_instruction, response_schema)
-    response_text = response.text.strip() if response.text else ""
-    if not response_text:
-        logger.warning(f"[STORY-SPLITTER] Empty analysis response for part {part_index + 1}")
-        return []
-    return json.loads(response_text).get("cliffhangers", [])
+    result, _usage = await call_gemini(
+        client,
+        prompt,
+        response_schema,
+        system_instruction=system_instruction,
+        meta={
+            "stage": "story_splitter_pass2",
+            "prompt_version": ACTIVE_STORY_SPLITTER_PASS2_PROMPT.version,
+        },
+    )
+    return result.get("cliffhangers", [])
 
-
-async def _call_gemini_with_retry(
-    client: genai.Client,
-    prompt: str,
-    system_instruction: str,
-    response_schema: dict,
-    max_retries: int = 3,
-) -> object:
-    """Gemini call with exponential backoff on 503/overload errors."""
-    import asyncio
-
-    delay = 2.0
-    for attempt in range(max_retries):
-        try:
-            return await client.aio.models.generate_content(
-                model=MODEL_NAME,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_instruction,
-                    response_mime_type="application/json",
-                    response_schema=response_schema,
-                ),
-            )
-        except Exception as e:
-            error_msg = str(e)
-            is_overload = "503" in error_msg or "overloaded" in error_msg or "UNAVAILABLE" in error_msg
-            if is_overload and attempt < max_retries - 1:
-                logger.warning(f"Gemini attempt {attempt + 1} overloaded, retrying in {delay:.1f}s...")
-                await asyncio.sleep(delay)
-                delay *= 2
-            else:
-                raise
 
 
 async def _save_story_splits(

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
+import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import type { Scene } from "@/components/Mithril/StoryboardGenerator/types";
 
 interface SplitRequest {
@@ -34,6 +35,7 @@ async function splitStartEndFramesWithRetry(
     throw new Error("GEMINI_API_KEY is not configured. Please provide an API key.");
   }
 
+
   const masterPrompt = `
     [마스터 프롬프트]
     다음 애니메이션 콘티의 이미지 프롬프트를 Vidu 영상 AI용 Start Frame과 End Frame으로 분리 및 재구성해줘.
@@ -63,8 +65,6 @@ async function splitStartEndFramesWithRetry(
 
     출력 형식은 반드시 유효한 JSON 배열이어야 하며, 각 객체는 "originalPrompt"와 "startPrompt", "endPrompt"를 가져야 합니다.
   `;
-
-  const ai = new GoogleGenAI({ apiKey });
 
   // Flatten all clips' image prompts with indices for reliable matching
   const indexedPrompts: { index: number; prompt: string }[] = [];
@@ -108,13 +108,17 @@ async function splitStartEndFramesWithRetry(
     attempt++;
     try {
       const promptData = indexedPrompts.map((p) => ({ index: p.index, prompt: p.prompt }));
-      const response = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
-        contents: `${masterPrompt}\n\n**콘티 데이터 (index와 prompt 쌍):**\n${JSON.stringify(promptData)}\n\n각 항목의 index를 결과에 그대로 포함시켜 주세요.`,
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: responseSchema,
+      const response = await callGeminiText({
+        apiKey,
+        params: {
+          model: "gemini-2.5-flash",
+          contents: `${masterPrompt}\n\n**콘티 데이터 (index와 prompt 쌍):**\n${JSON.stringify(promptData)}\n\n각 항목의 index를 결과에 그대로 포함시켜 주세요.`,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: responseSchema,
+          },
         },
+        meta: { stage: 'split-start-end-frames', routeKind: 'direct' },
       });
 
       const jsonText = response.text?.trim();
@@ -195,29 +199,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ scenes: result });
   } catch (error: unknown) {
     console.error("Error in split_start_end_frames API:", error);
-
-    const errorMessage = String(error);
-
-    if (
-      errorMessage.includes("503") ||
-      errorMessage.includes("overloaded") ||
-      errorMessage.includes("UNAVAILABLE")
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "The AI model is currently overloaded. Please try again in a few moments.",
-        },
-        { status: 503 }
-      );
-    }
-
-    if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
     return NextResponse.json(
-      { error: "An unexpected error occurred" },
+      { error: normalizeGeminiError(error) },
       { status: 500 }
     );
   }

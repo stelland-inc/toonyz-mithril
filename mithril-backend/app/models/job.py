@@ -885,6 +885,7 @@ class StoryboardJobSubmitRequest(BaseModel):
     detected_locations: list[dict] | None = None  # Location entities from ID Converter [{id, name, description}]
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from Stage 4a; fallback to raw source_text if absent
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
+    genre_hint: str | None = None  # Genre (from Stage 4a adaptation); drives production-template selection
     # API key
     api_key: str | None = None
     correlation_id: str | None = None  # End-to-end correlation ID for tracing
@@ -1181,3 +1182,35 @@ class DirectionAnalysisJobStatusResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None = None
+
+
+# ============================================================================
+# Production Template Models
+# ============================================================================
+
+
+class TemplateSlot(BaseModel):
+    """A single beat/slot in a production template."""
+
+    order: int
+    structure_slot: str
+    mg_id: str
+    hook_id: str
+    target_hook_strength: int
+    shot_type: str
+    angle: str
+    movement: str
+    technique: str
+    color_hex: str
+    notes: str = ""
+
+
+class ProductionTemplate(BaseModel):
+    """Genre-specific episode skeleton stored in production_templates/{genre}."""
+
+    genre: str
+    version: int
+    updated_by: str = Field(alias="updatedBy", default="seed_import")
+    slots: list[TemplateSlot]
+
+    model_config = ConfigDict(populate_by_name=True)

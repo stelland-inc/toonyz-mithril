@@ -1,10 +1,16 @@
+from __future__ import annotations
+
 import json
 import logging
+from typing import TYPE_CHECKING
 
 from google import genai
 
 from app.services.chroma import get_collection, upsert, query
 from app.services.datasets.taxonomy import MG_TAXONOMY, HOOK_TAXONOMY
+
+if TYPE_CHECKING:
+    from app.models.job import TemplateSlot, ProductionTemplate
 
 logger = logging.getLogger(__name__)
 
@@ -21,8 +27,9 @@ def classify_shot(
 ) -> dict:
     """Use Gemini to pick the best-fit MG type and hook type for a shot.
 
-    Returns a dict with mg_scene_type, mg_direction, hook_type_en, hook_definition.
-    Falls back to empty strings on any error so the caller is never blocked.
+    Returns a dict with mg_scene_type, mg_direction, hook_type_en, hook_definition,
+    plus the raw mg_id / hook_id keys and an estimated hook_strength (1-5).
+    Falls back to empty strings / 0 on any error so the caller is never blocked.
     """
     mg_candidates = "\n".join(
         f'  "{k}": {v["mg_scene_type"]} — {v["mg_direction"]}'
@@ -47,8 +54,10 @@ TASK 1 — Pick the best MG (Media Grammar) type from this list:
 TASK 2 — Pick the best Hook type from this list:
 {hook_candidates}
 
+TASK 3 — Estimate this shot's hook strength on a 1-5 scale (5 = strongest hook / most compelling, 1 = weak/filler).
+
 Reply with ONLY a JSON object, no markdown, no explanation:
-{{"mg_id": "<key>", "hook_id": "<key>"}}"""
+{{"mg_id": "<key>", "hook_id": "<key>", "hook_strength": <1-5>}}"""
 
     try:
         client = genai.Client(api_key=api_key)
@@ -60,9 +69,16 @@ Reply with ONLY a JSON object, no markdown, no explanation:
         result = json.loads(raw)
         mg_id = result.get("mg_id", "")
         hook_id = result.get("hook_id", "")
+        try:
+            hook_strength = int(result.get("hook_strength", 0))
+        except (TypeError, ValueError):
+            hook_strength = 0
         mg = MG_TAXONOMY.get(mg_id, {})
         hook = HOOK_TAXONOMY.get(hook_id, {})
         return {
+            "mg_id": mg_id,
+            "hook_id": hook_id,
+            "hook_strength": hook_strength,
             "mg_scene_type": mg.get("mg_scene_type", ""),
             "mg_direction": mg.get("mg_direction", ""),
             "hook_type_en": hook.get("hook_type_en", ""),
@@ -70,7 +86,10 @@ Reply with ONLY a JSON object, no markdown, no explanation:
         }
     except Exception as exc:
         logger.warning("[EXAMPLES] classify_shot failed: %s", exc)
-        return {"mg_scene_type": "", "mg_direction": "", "hook_type_en": "", "hook_definition": ""}
+        return {
+            "mg_id": "", "hook_id": "", "hook_strength": 0,
+            "mg_scene_type": "", "mg_direction": "", "hook_type_en": "", "hook_definition": "",
+        }
 
 def add_example(
     *,
@@ -126,10 +145,35 @@ def add_example(
     upsert(col, ids=[example_id], documents=[doc], metadatas=[metadata])
 
 
-def _base_query(genre: str | None, source_text: str, api_key: str, n_results: int) -> list[dict]:
+def _base_query(
+    genre: str | None,
+    source_text: str,
+    api_key: str,
+    n_results: int,
+    mg_scene_type: str | None = None,
+    hook_type_en: str | None = None,
+) -> list[dict]:
     col = get_collection(COLLECTION, api_key)
     query_text = f"{genre} {source_text[:600]}" if genre else source_text[:600]
-    where = {"genre": genre} if genre else None
+
+    # Build where filter dynamically
+    extra_filters: list[dict] = []
+    if mg_scene_type:
+        extra_filters.append({"mg_scene_type": mg_scene_type})
+    if hook_type_en:
+        extra_filters.append({"hook_type_en": hook_type_en})
+
+    if genre and not extra_filters:
+        where: dict | None = {"genre": genre}
+    elif genre and extra_filters:
+        where = {"$and": [{"genre": genre}] + extra_filters}
+    elif not genre and len(extra_filters) == 1:
+        where = extra_filters[0]
+    elif not genre and len(extra_filters) > 1:
+        where = {"$and": extra_filters}
+    else:
+        where = None
+
     results = query(col, query_text, n_results=n_results, where=where)
     examples = []
     for doc, meta in zip(results.get("documents", [[]])[0], results.get("metadatas", [[]])[0]):
@@ -248,3 +292,99 @@ def query_examples(
     n_results: int = 5,
 ) -> list[dict]:
     return _base_query(genre, source_text, api_key, n_results)
+
+
+def format_template_context(
+    template_slot: TemplateSlot | None,
+    template: ProductionTemplate | None = None,  # accepted for future use; unused today
+) -> str:
+    """Return a hard constraint block (MUST-style) for injection into the storyboard prompt.
+
+    Expands mg_id and hook_id via the taxonomy tables into human-readable Korean direction
+    text.  Returns an empty string when template_slot is None.
+    """
+    if template_slot is None:
+        return ""
+
+    mg = MG_TAXONOMY.get(template_slot.mg_id, {})
+    hook = HOOK_TAXONOMY.get(template_slot.hook_id, {})
+
+    mg_scene_type = mg.get("mg_scene_type", template_slot.mg_id)
+    mg_direction = mg.get("mg_direction", "")
+    hook_type_en = hook.get("hook_type_en", template_slot.hook_id)
+    hook_definition = hook.get("hook_definition", "")
+
+    lines = [
+        "**[템플릿 하드 제약 — 아래 조건을 반드시 준수하세요 (MUST)]**",
+        f"- 구조 슬롯: {template_slot.structure_slot}",
+        f"- 장면 유형(MG): {mg_scene_type}" + (f" — {mg_direction}" if mg_direction else ""),
+        f"- 훅 유형: {hook_type_en}" + (f" — {hook_definition}" if hook_definition else ""),
+        f"- 목표 훅 강도: {template_slot.target_hook_strength}/5",
+    ]
+
+    if template_slot.shot_type:
+        lines.append(f"- 샷 타입: {template_slot.shot_type}")
+    if template_slot.angle:
+        lines.append(f"- 앵글: {template_slot.angle}")
+    if template_slot.movement:
+        lines.append(f"- 카메라 무빙: {template_slot.movement}")
+    if template_slot.technique:
+        lines.append(f"- 기법: {template_slot.technique}")
+    if template_slot.color_hex:
+        lines.append(f"- 컬러 톤: {template_slot.color_hex}")
+    if template_slot.notes:
+        lines.append(f"- PD 메모: {template_slot.notes}")
+
+    lines.append(
+        "\n위 제약은 PD가 승인한 템플릿 조건입니다. "
+        "imagePrompt·videoPrompt·연출 방향 모두 이 조건을 MUST로 반영하세요."
+    )
+    return "\n".join(lines)
+
+
+def query_slot_examples(
+    template_slot: TemplateSlot | None,
+    source_text: str,
+    api_key: str,
+    genre: str | None = None,
+    n_results: int = 5,
+) -> str:
+    """Return slot-scoped RAG exemplars formatted for storyboard prompt injection.
+
+    Looks up mg_scene_type and hook_type_en from the slot's mg_id/hook_id via the
+    taxonomy dicts and passes them to _base_query for filtered retrieval.  Falls back
+    to an unfiltered storyboard query when the slot is None, the filtered query raises,
+    or the filtered query returns no results.
+    """
+    if template_slot is None:
+        return query_storyboard_examples(source_text, api_key, genre=genre, n_results=n_results)
+
+    mg = MG_TAXONOMY.get(template_slot.mg_id, {})
+    hook = HOOK_TAXONOMY.get(template_slot.hook_id, {})
+    slot_mg_scene_type: str | None = mg.get("mg_scene_type") or None
+    slot_hook_type_en: str | None = hook.get("hook_type_en") or None
+
+    try:
+        examples = _base_query(
+            genre,
+            source_text,
+            api_key,
+            n_results,
+            mg_scene_type=slot_mg_scene_type,
+            hook_type_en=slot_hook_type_en,
+        )
+        if examples:
+            return format_storyboard_rag_context(examples)
+        # Filtered query returned nothing — fall back to unfiltered
+        logger.warning(
+            "[EXAMPLES] query_slot_examples: filtered query empty for genre=%s mg=%s hook=%s "
+            "— collection may need re-indexing with mg_scene_type/hook_type_en metadata",
+            genre,
+            slot_mg_scene_type,
+            slot_hook_type_en,
+        )
+    except Exception as exc:
+        logger.warning("[EXAMPLES] query_slot_examples filtered query failed: %s", exc)
+
+    # Fallback: unfiltered storyboard query
+    return query_storyboard_examples(source_text, api_key, genre=genre, n_results=n_results)

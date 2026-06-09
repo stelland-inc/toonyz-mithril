@@ -21,6 +21,7 @@ class ImageGenerateRequest(BaseModel):
     style_prompt: str | None = None
     reference_images: list[bytes] = []  # Raw image bytes
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
+    stage: str = "image_generation"  # Used for structured AI call logging
 
 
 class ImageProvider(ABC):

@@ -74,3 +74,6 @@ export * from './nsfwVideo';
 
 // Webnovel Trailer
 export * from './webnovelTrailer';
+
+// Production Templates (PD-facing per-genre editor)
+export * from './productionTemplates';

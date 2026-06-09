@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import { fetchImageAsBase64 } from "@/utils/fetchImage";
 
 interface RequestBody {
@@ -25,8 +25,6 @@ export async function POST(req: NextRequest) {
 
     const { base64, mimeType } = await fetchImageAsBase64(imageUrl);
 
-    const ai = new GoogleGenAI({ apiKey });
-
     const systemInstruction = `You are a video prompt revision specialist working on an animated story.
 
 The story has multiple clips. Each clip has been illustrated from different perspectives:
@@ -42,20 +40,24 @@ Rules:
 4. Keep it concise: one to two sentences, suitable for direct use as a video generation prompt
 5. Return ONLY the revised prompt text — no explanation, no quotes, no labels`;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-2.0-flash",
-      config: { systemInstruction },
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { inlineData: { mimeType, data: base64 } },
-            {
-              text: `Original video prompt (written for Variant A):\n"${currentPrompt}"\n\nThe image above is Variant ${variant} — it depicts the same story moment but from a different perspective or with a different attention focus. Revise the video prompt to match this image while preserving the story action.`,
-            },
-          ],
-        },
-      ],
+    const response = await callGeminiText({
+      apiKey,
+      params: {
+        model: "gemini-2.0-flash",
+        config: { systemInstruction },
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { inlineData: { mimeType, data: base64 } },
+              {
+                text: `Original video prompt (written for Variant A):\n"${currentPrompt}"\n\nThe image above is Variant ${variant} — it depicts the same story moment but from a different perspective or with a different attention focus. Revise the video prompt to match this image while preserving the story action.`,
+              },
+            ],
+          },
+        ],
+      },
+      meta: { stage: 'nsfw-revise-prompt', routeKind: 'direct' },
     });
 
     const revised = response.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
@@ -64,8 +66,8 @@ Rules:
     }
 
     return NextResponse.json({ revisedPrompt: revised });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("[revise-prompt]", err);
-    return NextResponse.json({ error: err.message || "Internal error" }, { status: 500 });
+    return NextResponse.json({ error: normalizeGeminiError(err) }, { status: 500 });
   }
 }
