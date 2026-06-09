@@ -44,6 +44,7 @@ interface UseWebtoonReframeOrchestratorOptions {
   dispatch: Dispatch<WebtoonReframeAction>;
   onBubbleDetectComplete?: (pageIndex: number, jobId: string) => Promise<void>;
   enabled?: boolean;
+  isNsfw?: boolean;
 }
 
 /**
@@ -59,6 +60,7 @@ export function useWebtoonReframeOrchestrator({
   dispatch,
   onBubbleDetectComplete,
   enabled = true,
+  isNsfw = false,
 }: UseWebtoonReframeOrchestratorOptions) {
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const initialSnapshotRef = useRef(true);
@@ -228,13 +230,17 @@ export function useWebtoonReframeOrchestrator({
       stylePrompt: string;
       bubbles?: BubbleItem[];
       apiKey?: string;
+      isNsfw?: boolean;
     }): Promise<{ jobId: string; status: string; createdAt: string }> => {
       const response = await fetch(
         '/api/webtoon-reframe/orchestrator/submit',
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(params),
+          body: JSON.stringify({
+            ...params,
+            isNsfw: params.isNsfw ?? false,
+          }),
         }
       );
       const data = await response.json();

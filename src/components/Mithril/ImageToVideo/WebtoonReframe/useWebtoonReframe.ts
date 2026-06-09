@@ -21,6 +21,7 @@ import { useMithril } from '../../MithrilContext';
 
 interface UseWebtoonReframeOptions {
   projectId: string;
+  isNsfw?: boolean;
 }
 
 function box2dToPanelBBox(page: MangaPageDocument, panel: MangaPanelDocument): PanelBBox | null {
@@ -62,7 +63,7 @@ function getPagePanelBboxes(
     .filter((bbox): bbox is PanelBBox => bbox !== null);
 }
 
-export function useWebtoonReframe({ projectId }: UseWebtoonReframeOptions) {
+export function useWebtoonReframe({ projectId, isNsfw = false }: UseWebtoonReframeOptions) {
   const [state, dispatch] = useReducer(webtoonReframeReducer, initialState);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -116,6 +117,7 @@ export function useWebtoonReframe({ projectId }: UseWebtoonReframeOptions) {
     dispatch,
     onBubbleDetectComplete: handleBubbleDetectComplete,
     enabled: !!projectId,
+    isNsfw,
   });
 
   // Apply pending updates from initial Firestore snapshot once data is loaded
@@ -330,6 +332,7 @@ export function useWebtoonReframe({ projectId }: UseWebtoonReframeOptions) {
               stylePrompt: stateRef.current.stylePrompt,
               bubbles,
               apiKey: customApiKey || undefined,
+              isNsfw,
             });
             const key = `panel_${panel.panelIndex}`;
             activeJobsRef.current.set(key, { jobId: result.jobId, type: 'reframe' });
@@ -362,7 +365,7 @@ export function useWebtoonReframe({ projectId }: UseWebtoonReframeOptions) {
         }
       }
     },
-    [projectId, submitReframeJob, customApiKey]
+    [projectId, submitReframeJob, customApiKey, isNsfw]
   );
 
   // ── Retry a single panel ─────────────────────────────────────────────

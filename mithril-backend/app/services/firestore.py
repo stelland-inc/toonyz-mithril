@@ -1200,6 +1200,7 @@ class JobQueueService:
             webtoon_reserved_regions=request.reserved_regions or [],
             style_prompt=request.style_prompt,
             webtoon_previous_reframed_ref=request.previous_reframed_ref,
+            webtoon_is_nsfw=request.is_nsfw,
             max_retries=2,
         )
 

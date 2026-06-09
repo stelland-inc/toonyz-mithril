@@ -43,7 +43,7 @@ async def _check_cancellation(job_id: str) -> None:
         raise CancellationRequested(f"Job {job_id} was cancelled by user")
 
 
-def _build_cleanup_prompt(reserved_regions: list[dict]) -> str:
+def _build_cleanup_prompt(reserved_regions: list[dict], is_nsfw: bool = False) -> str:
     """
     Build the Gemini prompt for step 1: remove all text/bubbles/borders.
 
@@ -64,6 +64,11 @@ def _build_cleanup_prompt(reserved_regions: list[dict]) -> str:
             "filling them with the background art that logically exists behind them."
         )
 
+    nsfw_note = (
+        "\n\nIMPORTANT: This panel may contain adult/mature content. "
+        "Do NOT modify, blur, or censor any artwork. Only remove text elements as instructed above."
+    ) if is_nsfw else ""
+
     return f"""You are a manga/comic art processor. Your task is to REMOVE ALL TEXT ELEMENTS from this colorized manga panel while PRESERVING everything else perfectly.
 
 REMOVE COMPLETELY:
@@ -80,7 +85,7 @@ PRESERVE PERFECTLY:
 - All background artwork and environments
 - All background effects (lighting, shadows, atmosphere, color grading)
 
-Fill every removed bubble, text box, and border area by seamlessly continuing the background artwork that logically exists behind them. The result must look like a clean, text-free illustration."""
+Fill every removed bubble, text box, and border area by seamlessly continuing the background artwork that logically exists behind them. The result must look like a clean, text-free illustration.{nsfw_note}"""
 
 
 def _build_reframe_prompt(
@@ -88,6 +93,7 @@ def _build_reframe_prompt(
     target_aspect_ratio: float,
     reserved_regions: list[dict],
     style_prompt: str | None,
+    is_nsfw: bool = False,
 ) -> str:
     """
     Build the Gemini prompt for step 2: outpaint to target webtoon dimensions.
@@ -114,6 +120,11 @@ def _build_reframe_prompt(
 
     style_hint = f"\n\nSTYLE GUIDANCE: {style_prompt}" if style_prompt else ""
 
+    nsfw_note = (
+        "\n\nIMPORTANT: This may contain adult/mature content. When outpainting, naturally extend all "
+        "artwork including any mature elements already present. Do NOT self-censor or blur the art."
+    ) if is_nsfw else ""
+
     return f"""You are a webtoon art compositor. Your task is to REFRAME and OUTPAINT this cleaned manga panel into a full webtoon strip panel.
 
 TARGET DIMENSIONS: {target_width}x{target_height} pixels (aspect ratio {safe_ratio:.3f}).
@@ -126,7 +137,7 @@ INSTRUCTIONS:
 5. DO NOT distort or rescale the existing characters.
 6. BLEND the extended areas seamlessly with the existing artwork.{regions_hint}{style_hint}
 
-Produce a single clean image at the target dimensions with the panel art naturally extended to fill the frame."""
+Produce a single clean image at the target dimensions with the panel art naturally extended to fill the frame.{nsfw_note}"""
 
 
 # Default aspect ratio (W/H) used when the job's value is missing or invalid.
@@ -397,6 +408,7 @@ async def process_webtoon_reframe_generation(
         await job_queue_service.update_job_status(job_id, JobStatus.GENERATING, progress=0.2)
 
         reserved_regions: list[dict] = job.webtoon_reserved_regions or []
+        is_nsfw: bool = bool(job.webtoon_is_nsfw)
         raw_target_width: int = job.webtoon_target_width or 800
         target_width: int = max(64, min(raw_target_width, 4096))
         if target_width != raw_target_width:
@@ -411,7 +423,7 @@ async def process_webtoon_reframe_generation(
 
         # ── Step 1: Clean (remove bubbles/text/borders) ──────────────────────
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1: cleaning panel (removing text/bubbles)")
-        cleanup_prompt = _build_cleanup_prompt(reserved_regions)
+        cleanup_prompt = _build_cleanup_prompt(reserved_regions, is_nsfw=is_nsfw)
 
         cleanup_dims = _image_dimensions(source_bytes)
         logger.info(
@@ -442,6 +454,7 @@ async def process_webtoon_reframe_generation(
             target_aspect_ratio=target_aspect_ratio,
             reserved_regions=reserved_regions,
             style_prompt=job.style_prompt,
+            is_nsfw=is_nsfw,
         )
 
         # Build image inputs: cleaned panel first (downscaled), optional style ref second

@@ -190,6 +190,7 @@ class JobDocument(BaseModel):
     webtoon_reserved_regions: list[dict] | None = None  # Bubble bboxes [{x,y,w,h}] to protect
     webtoon_previous_reframed_ref: str | None = None  # S3 key of a prior reframe for style consistency
     webtoon_reframed_image_ref: str | None = None  # S3 key of the completed reframed output
+    webtoon_is_nsfw: bool | None = None  # True when project is NSFW; adjusts generation prompts
 
     # Style converter-specific fields (for type=STYLE_CONVERTER)
     pixai_prompts: str | None = None  # PixAI prompt text
@@ -1272,6 +1273,7 @@ class WebtoonPanelRequest(BaseModel):
     previous_reframed_ref: str | None = None  # S3 key of a prior reframe for style consistency
     session_id: str | None = None
     api_key: str | None = None
+    is_nsfw: bool = False
 
 
 class WebtoonPanelResponse(BaseModel):

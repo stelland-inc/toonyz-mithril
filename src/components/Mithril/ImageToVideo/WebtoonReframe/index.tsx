@@ -3,6 +3,7 @@
 import React, { useCallback } from 'react';
 import { useWebtoonReframe } from './useWebtoonReframe';
 import { useMithril } from '../../MithrilContext';
+import { getProjectTypeConfig } from '../../config/projectTypes';
 import type { WebtoonPanelState } from './types';
 
 function StatusBadge({ status }: { status: string | undefined }) {
@@ -133,8 +134,9 @@ function PanelCard({
 }
 
 export default function WebtoonReframe() {
-  const { currentProjectId } = useMithril();
+  const { currentProjectId, projectType } = useMithril();
   const projectId = currentProjectId || '';
+  const isNsfw = getProjectTypeConfig(projectType).isNsfw;
 
   const {
     state,
@@ -145,7 +147,7 @@ export default function WebtoonReframe() {
     downloadAll,
     completedCount,
     hasResults,
-  } = useWebtoonReframe({ projectId });
+  } = useWebtoonReframe({ projectId, isNsfw });
 
   const {
     pages,

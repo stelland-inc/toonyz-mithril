@@ -73,6 +73,7 @@ export async function POST(request: NextRequest) {
           style_prompt: body.stylePrompt,
           reserved_regions: reservedRegions,
           api_key: body.apiKey,
+          is_nsfw: body.isNsfw ?? false,
         }),
       }
     );
