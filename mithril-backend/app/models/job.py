@@ -572,6 +572,8 @@ class PanelColorizerJobSubmitRequest(CamelCompatModel):
     inpaint_strength: float | None = None  # Inpaint strength (0.0–1.0)
     inpaint_width: int | None = None  # Source image width in pixels
     inpaint_height: int | None = None  # Source image height in pixels
+    cascade_image_base64: str = ""  # Base64 of nearest preceding colorized panel for cascade color continuity
+    user_characters: list[dict] = Field(default_factory=list)  # Per-character color assignments [{name, description, reference_base64, reference_mime_type, colors: [{role, hex}]}]
 
 
 class PanelColorizerJobStatusResponse(BaseModel):
