@@ -117,7 +117,6 @@ export function useWebtoonReframe({ projectId, isNsfw = false }: UseWebtoonRefra
     dispatch,
     onBubbleDetectComplete: handleBubbleDetectComplete,
     enabled: !!projectId,
-    isNsfw,
   });
 
   // Apply pending updates from initial Firestore snapshot once data is loaded

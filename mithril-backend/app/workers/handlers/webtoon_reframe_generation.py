@@ -252,11 +252,32 @@ def _closest_aspect_ratio(width: int, height: int) -> str:
     return min(_SUPPORTED_ASPECT_RATIOS, key=lambda k: abs(_SUPPORTED_ASPECT_RATIOS[k] - actual))
 
 
+def _build_nsfw_safety_settings() -> list:
+    """Return a list of SafetySetting objects that disable all content filters."""
+    from google.genai import types
+
+    categories = [
+        types.HarmCategory.HARM_CATEGORY_HARASSMENT,
+        types.HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+        types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+        types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+        types.HarmCategory.HARM_CATEGORY_CIVIC_INTEGRITY,
+    ]
+    return [
+        types.SafetySetting(
+            category=cat,
+            threshold=types.HarmBlockThreshold.BLOCK_NONE,
+        )
+        for cat in categories
+    ]
+
+
 async def _call_gemini_generate(
     input_images: list[tuple[bytes, str]],
     prompt: str,
     api_key: str,
     aspect_ratio: str | None = None,
+    is_nsfw: bool = False,
 ) -> tuple[bytes, str]:
     """
     Call Gemini Pro vision+generation with one or more input images and a text prompt.
@@ -266,6 +287,8 @@ async def _call_gemini_generate(
                       the primary source; additional entries are style references.
         prompt: Text instruction for Gemini.
         api_key: Gemini API key.
+        aspect_ratio: Optional Gemini aspect ratio hint.
+        is_nsfw: When True, all safety categories are set to BLOCK_NONE.
 
     Returns:
         Tuple of (generated image bytes, actual mime_type from response).
@@ -282,10 +305,13 @@ async def _call_gemini_generate(
         )
     contents.append(types.Part.from_text(text=prompt))
 
-    config = types.GenerateContentConfig(
-        response_modalities=["IMAGE", "TEXT"],
-        **({"image_config": types.ImageConfig(aspect_ratio=aspect_ratio)} if aspect_ratio else {}),
-    )
+    config_kwargs: dict = {"response_modalities": ["IMAGE", "TEXT"]}
+    if aspect_ratio:
+        config_kwargs["image_config"] = types.ImageConfig(aspect_ratio=aspect_ratio)
+    if is_nsfw:
+        config_kwargs["safety_settings"] = _build_nsfw_safety_settings()
+
+    config = types.GenerateContentConfig(**config_kwargs)
 
     response = await client.aio.models.generate_content(
         model=_GEMINI_MODEL,
@@ -436,6 +462,7 @@ async def process_webtoon_reframe_generation(
                 input_images=[(source_bytes, "image/png")],
                 prompt=cleanup_prompt,
                 api_key=api_key,
+                is_nsfw=is_nsfw,
             )
         except Exception as e:
             logger.error(f"[WEBTOON-REFRAME] {job_id} - Gemini cleanup step failed: {e}")
@@ -532,6 +559,7 @@ async def process_webtoon_reframe_generation(
                 prompt=reframe_prompt,
                 api_key=api_key,
                 aspect_ratio=applied_aspect_ratio,
+                is_nsfw=is_nsfw,
             )
         except Exception as e:
             logger.error(f"[WEBTOON-REFRAME] {job_id} - Gemini reframe step failed: {e!r}")

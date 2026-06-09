@@ -44,7 +44,6 @@ interface UseWebtoonReframeOrchestratorOptions {
   dispatch: Dispatch<WebtoonReframeAction>;
   onBubbleDetectComplete?: (pageIndex: number, jobId: string) => Promise<void>;
   enabled?: boolean;
-  isNsfw?: boolean;
 }
 
 /**
@@ -60,7 +59,6 @@ export function useWebtoonReframeOrchestrator({
   dispatch,
   onBubbleDetectComplete,
   enabled = true,
-  isNsfw = false,
 }: UseWebtoonReframeOrchestratorOptions) {
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const initialSnapshotRef = useRef(true);
