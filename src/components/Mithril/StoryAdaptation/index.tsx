@@ -8,7 +8,7 @@ import { getChapter } from "../services/firestore";
 import { useToast } from "@/hooks/use-toast";
 import { useStoryAdaptationOrchestrator } from "./hooks/useStoryAdaptationOrchestrator";
 import { AdaptedStoryTable } from "./components/AdaptedStoryTable";
-import type { AdaptedScene } from "../services/firestore/types";
+import type { AdaptedScene, AdaptedClip } from "../services/firestore/types";
 import type { StoryAdaptationJobUpdate } from "./hooks/useStoryAdaptationOrchestrator";
 
 export default function StoryAdaptation() {
@@ -36,6 +36,7 @@ export default function StoryAdaptation() {
 
   const [splitParts, setSplitParts] = useState<string[]>([]);
   const [selectedPartIndex, setSelectedPartIndex] = useState(storyAdaptation.activePartIndex);
+  const [expandedScenes, setExpandedScenes] = useState<Set<number>>(new Set());
 
   const [targetDuration, setTargetDuration] = useState("5 min");
   const [genreHint, setGenreHint] = useState("");
@@ -208,13 +209,29 @@ export default function StoryAdaptation() {
     e.target.value = "";
   }, [selectedPartIndex]);
 
-  const handleUpdateScene = useCallback(async (index: number, field: keyof AdaptedScene, value: string) => {
+  const handleToggleScene = useCallback((index: number) => {
+    setExpandedScenes((prev) => {
+      const next = new Set(prev);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  }, []);
+
+  const handleSetAllScenes = useCallback((next: Set<number>) => {
+    setExpandedScenes(next);
+  }, []);
+
+  const handleUpdateClip = useCallback(async (sceneIndex: number, clipIndex: number, patch: Partial<AdaptedClip>) => {
     if (!result) return;
-
-    const updatedScenes = result.adaptedScenes.map((scene, sceneIndex) =>
-      sceneIndex === index ? { ...scene, [field]: value } : scene
+    const updatedScenes = result.adaptedScenes.map((scene, si) =>
+      si !== sceneIndex ? scene : {
+        ...scene,
+        clips: scene.clips.map((clip, ci) =>
+          ci !== clipIndex ? clip : { ...clip, ...patch }
+        ),
+      }
     );
-
     await saveStoryAdaptationResult({
       partIndex: result.partIndex ?? selectedPartIndex,
       adaptedScenes: updatedScenes,
@@ -227,6 +244,15 @@ export default function StoryAdaptation() {
   }, [result, selectedPartIndex, saveStoryAdaptationResult]);
 
   const totalClips = result?.adaptedScenes.reduce((sum, scene) => sum + scene.clips.length, 0) ?? 0;
+  const estimatedTotalDurationSeconds = result?.adaptedScenes.reduce(
+    (sum, scene) => sum + scene.clips.reduce((s, clip) => s + (clip.estimatedDurationSeconds ?? 0), 0), 0
+  ) ?? 0;
+  const formatDuration = (seconds: number): string => {
+    if (seconds < 60) return `~${seconds}s`;
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return s > 0 ? `~${m}m ${s}s` : `~${m}m`;
+  };
   const savedPartIndices = Object.keys(storyAdaptation.parts)
     .map(Number)
     .sort((a, b) => a - b);
@@ -458,7 +484,9 @@ export default function StoryAdaptation() {
               <span>·</span>
               <span>Scenes: <strong className="text-gray-900 dark:text-gray-100">{result.adaptedScenes.length}</strong></span>
               <span>·</span>
-              <span>Estimated Clips: <strong className="text-gray-900 dark:text-gray-100">{totalClips}</strong></span>
+              <span>Clips: <strong className="text-gray-900 dark:text-gray-100">{totalClips}</strong></span>
+              <span>·</span>
+              <span>Est. Clip Duration: <strong className="text-gray-900 dark:text-gray-100">{formatDuration(estimatedTotalDurationSeconds)}</strong></span>
             </div>
           </div>
 
@@ -470,7 +498,10 @@ export default function StoryAdaptation() {
 
           <AdaptedStoryTable
             scenes={result.adaptedScenes}
-            onUpdateScene={handleUpdateScene}
+            expandedScenes={expandedScenes}
+            onToggleScene={handleToggleScene}
+            onSetAllScenes={handleSetAllScenes}
+            onUpdateClip={handleUpdateClip}
           />
           
         </div>
