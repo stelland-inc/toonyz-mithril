@@ -68,12 +68,47 @@ export interface StorySplitsDocument {
 // Story Adaptation (Stage 4a)
 // ============================================
 
+export type ShotType =
+  | 'extreme_close_up' | 'close_up' | 'medium_close_up' | 'medium'
+  | 'medium_wide' | 'wide' | 'extreme_wide' | 'over_shoulder' | 'pov';
+
+export type CameraMovement =
+  | 'static' | 'pan' | 'tilt' | 'zoom_in' | 'zoom_out' | 'dolly' | 'tracking' | 'handheld';
+
+export type TransitionType =
+  | 'cut' | 'smash_cut' | 'fade' | 'match_cut' | 'whip_pan' | 'dissolve';
+
+export interface AdaptedClip {
+  clipIndex: number;
+  // Narrative
+  action: string;
+  dialogue?: string;
+  internalThought?: string;
+  emotionalBeat: string;
+  // Characters
+  charactersFeatured: string[];
+  characterEmotions: Record<string, string>;
+  focusCharacter?: string;
+  // Cinematics
+  shotType: ShotType;
+  cameraMovement: CameraMovement;
+  transitionOut: TransitionType;
+  // Visual direction
+  colorPalette: string[];
+  lightingMood: string;
+  atmosphere: string;
+  // Production hints
+  estimatedDurationSeconds: number;
+  backgroundContext?: string;
+  propNotes?: string;
+  soundDesignHint?: string;
+}
+
 export interface AdaptedScene {
   sceneTitle: string;
   narrativeBeat: string;
   hookType: 'opening_hook' | 'escalation' | 'cliffhanger' | 'reveal' | 'climax' | 'resolution';
-  estimatedClipCount: number;
-  keyDialogue?: string;
+  clips: AdaptedClip[];
   charactersFeatured: string[];
   directionArchetype?: 'pursuit' | 'duel' | 'impact' | 'journey' | 'atmosphere' | 'reveal' | 'confrontation' | 'interrogation' | 'negotiation';
   directionStyleMood?: string;
@@ -88,6 +123,7 @@ export interface StoryAdaptationDocument {
   adaptationNotes: string;
   estimatedTotalDuration: string;
   characterSummary: string[];
+  totalClipCount?: number;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   jobId?: string;

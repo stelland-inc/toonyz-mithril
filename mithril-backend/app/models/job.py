@@ -1091,18 +1091,43 @@ class StoryAdaptationJobSubmitRequest(BaseModel):
     api_key: str | None = None
 
 
+class AdaptedClip(BaseModel):
+    clip_index: int
+    # Narrative
+    action: str
+    dialogue: str | None = None
+    internal_thought: str | None = None
+    emotional_beat: str
+    # Characters
+    characters_featured: list[str] = []
+    character_emotions: dict[str, str] = {}
+    focus_character: str | None = None
+    # Cinematics
+    shot_type: str
+    camera_movement: str
+    transition_out: str
+    # Visual direction
+    color_palette: list[str] = []
+    lighting_mood: str
+    atmosphere: str
+    # Production hints
+    estimated_duration_seconds: float
+    background_context: str | None = None
+    prop_notes: str | None = None
+    sound_design_hint: str | None = None
+
+
 class AdaptedScene(BaseModel):
     """A single scene from story adaptation."""
 
     scene_title: str
     narrative_beat: str
     hook_type: str
-    estimated_clip_count: int
-    key_dialogue: str | None = None
     characters_featured: list[str] = []
     direction_archetype: str | None = None
     direction_style_mood: str | None = None
     cinematic_approach: str | None = None
+    clips: list[AdaptedClip] = []
 
 
 class StoryAdaptationResult(BaseModel):
@@ -1113,6 +1138,7 @@ class StoryAdaptationResult(BaseModel):
     adaptation_notes: str
     estimated_total_duration: str
     character_summary: list[str]
+    total_clip_count: int | None = None
 
 
 class StoryAdaptationJobStatusResponse(BaseModel):

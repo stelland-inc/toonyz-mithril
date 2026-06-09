@@ -6,12 +6,13 @@ const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
 export const maxDuration = 30;
 
+import type { AdaptedClip } from '@/components/Mithril/services/firestore/types';
+
 interface AdaptedScene {
   sceneTitle: string;
   narrativeBeat: string;
   hookType: string;
-  estimatedClipCount: number;
-  keyDialogue?: string;
+  clips: AdaptedClip[];
   charactersFeatured: string[];
 }
 

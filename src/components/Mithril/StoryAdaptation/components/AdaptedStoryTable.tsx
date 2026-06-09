@@ -21,7 +21,6 @@ export function AdaptedStoryTable({ scenes, onUpdateScene }: AdaptedStoryTablePr
             <th className="min-w-[280px] border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Narrative Beat</th>
             <th className="w-24 border-b border-gray-200 px-3 py-2 text-center text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Clips</th>
             <th className="min-w-[160px] border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Characters</th>
-            <th className="min-w-[200px] border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Key Dialogue</th>
             <th className="min-w-[160px] border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Direction</th>
             <th className="min-w-[220px] border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Cinematic Approach</th>
           </tr>
@@ -42,7 +41,7 @@ export function AdaptedStoryTable({ scenes, onUpdateScene }: AdaptedStoryTablePr
                 />
               </td>
               <td className="border-b border-gray-200 px-3 py-2 text-center font-mono text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300">
-                {scene.estimatedClipCount}
+                {scene.clips.length}
               </td>
               <td className="border-b border-gray-200 px-3 py-2 dark:border-gray-800">
                 <div className="flex flex-wrap gap-1">
@@ -55,15 +54,6 @@ export function AdaptedStoryTable({ scenes, onUpdateScene }: AdaptedStoryTablePr
                     </span>
                   ))}
                 </div>
-              </td>
-              <td className="border-b border-gray-200 px-3 py-2 dark:border-gray-800">
-                <input
-                  type="text"
-                  className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none transition focus:border-[#619CD1] focus:ring-2 focus:ring-[#619CD1]/20 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
-                  value={scene.keyDialogue ?? ""}
-                  placeholder="-"
-                  onChange={(e) => onUpdateScene(index, "keyDialogue", e.target.value)}
-                />
               </td>
               <td className="border-b border-gray-200 px-3 py-2 dark:border-gray-800">
                 {scene.directionArchetype && (

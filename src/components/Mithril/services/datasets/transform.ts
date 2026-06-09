@@ -111,7 +111,6 @@ function collectAdaptationEvidence(adaptedScenes: AdaptedScene[], characterName:
     .flatMap(scene => [
       normalizeString(scene.sceneTitle),
       normalizeString(scene.narrativeBeat),
-      normalizeString(scene.keyDialogue),
       normalizeString(scene.cinematicApproach),
     ])
     .filter(Boolean)

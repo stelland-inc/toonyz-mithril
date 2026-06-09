@@ -226,7 +226,7 @@ export default function StoryAdaptation() {
     });
   }, [result, selectedPartIndex, saveStoryAdaptationResult]);
 
-  const totalClips = result?.adaptedScenes.reduce((sum, scene) => sum + scene.estimatedClipCount, 0) ?? 0;
+  const totalClips = result?.adaptedScenes.reduce((sum, scene) => sum + scene.clips.length, 0) ?? 0;
   const savedPartIndices = Object.keys(storyAdaptation.parts)
     .map(Number)
     .sort((a, b) => a - b);
