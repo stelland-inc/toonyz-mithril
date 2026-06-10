@@ -33,6 +33,8 @@ function DraggableBubble({
   onHide,
   onStartEdit,
   onCommitText,
+  onTransform,
+  onTransformEnd,
 }: {
   overlay: BubbleOverlay;
   sfxItem?: SfxItem;
@@ -48,12 +50,22 @@ function DraggableBubble({
   onStartEdit: (sfxId: string) => void;
   /** Commit the edited SFX text and leave edit mode (blur / Enter / Escape). */
   onCommitText: (sfxId: string, text: string) => void;
+  /** Live-update an SFX transform field (rotation / fontSize) during a handle drag. */
+  onTransform: (sfxId: string, patch: Partial<Pick<SfxItem, 'rotation' | 'fontSize'>>) => void;
+  /** Persist after a rotate / resize handle drag ends. */
+  onTransformEnd: () => void;
 }) {
   // Offset between pointer and bubble top-left, captured on drag start.
   const grabRef = useRef<{ dx: number; dy: number } | null>(null);
   const [active, setActive] = useState(false);
+  // Reveal rotate/resize handles on hover (SFX only).
+  const [hovered, setHovered] = useState(false);
   // The contentEditable span used for inline SFX text editing.
   const editRef = useRef<HTMLSpanElement>(null);
+  // The overlay box, used to read its center for rotate/resize math.
+  const boxRef = useRef<HTMLDivElement>(null);
+  // Resize drag state: pointer distance from center + font size at drag start.
+  const resizeRef = useRef<{ startDist: number; startFont: number } | null>(null);
 
   // Focus the editable span and select all its text when entering edit mode.
   useEffect(() => {
@@ -117,10 +129,83 @@ function DraggableBubble({
     [onMoveEnd]
   );
 
+  // Center of the overlay box in client (viewport) coordinates.
+  const boxCenter = useCallback((): { cx: number; cy: number } => {
+    const r = boxRef.current?.getBoundingClientRect();
+    if (!r) return { cx: 0, cy: 0 };
+    return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+  }, []);
+
+  // ── Rotation handle: angle of the pointer around the box center ──────────
+  const rotateMove = useCallback(
+    (e: React.PointerEvent<Element>) => {
+      if (!sfxItem) return;
+      const { cx, cy } = boxCenter();
+      // 0° when pointer is straight above center; clockwise positive.
+      const deg = (Math.atan2(e.clientX - cx, -(e.clientY - cy)) * 180) / Math.PI;
+      onTransform(sfxItem.id, { rotation: Math.round(deg) });
+    },
+    [sfxItem, boxCenter, onTransform]
+  );
+
+  const startRotate = useCallback(
+    (e: React.PointerEvent<Element>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      (e.target as Element).setPointerCapture(e.pointerId);
+      rotateMove(e);
+    },
+    [rotateMove]
+  );
+
+  // ── Resize handle: font size scales with pointer distance from center ────
+  const startResize = useCallback(
+    (e: React.PointerEvent<Element>) => {
+      if (!sfxItem) return;
+      e.preventDefault();
+      e.stopPropagation();
+      (e.target as Element).setPointerCapture(e.pointerId);
+      const { cx, cy } = boxCenter();
+      const startDist = Math.hypot(e.clientX - cx, e.clientY - cy) || 1;
+      resizeRef.current = { startDist, startFont: sfxItem.fontSize };
+    },
+    [sfxItem, boxCenter]
+  );
+
+  const resizeMove = useCallback(
+    (e: React.PointerEvent<Element>) => {
+      if (!sfxItem || !resizeRef.current) return;
+      const { cx, cy } = boxCenter();
+      const dist = Math.hypot(e.clientX - cx, e.clientY - cy);
+      const { startDist, startFont } = resizeRef.current;
+      const next = Math.round((startFont * dist) / startDist);
+      onTransform(sfxItem.id, { fontSize: Math.min(120, Math.max(16, next)) });
+    },
+    [sfxItem, boxCenter, onTransform]
+  );
+
+  const endTransform = useCallback(
+    (e: React.PointerEvent<Element>) => {
+      resizeRef.current = null;
+      try {
+        (e.target as Element).releasePointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      onTransformEnd();
+    },
+    [onTransformEnd]
+  );
+
   const outlineColor = KIND_OUTLINE[overlay.kind];
+  // Show transform handles for SFX overlays when hovered and not text-editing.
+  const showHandles = overlay.kind === 'sfx' && hovered && !editing;
 
   return (
     <div
+      ref={boxRef}
+      onPointerEnter={overlay.kind === 'sfx' ? () => setHovered(true) : undefined}
+      onPointerLeave={overlay.kind === 'sfx' ? () => setHovered(false) : undefined}
       style={{
         position: 'absolute',
         left: overlay.left,
@@ -223,6 +308,33 @@ function DraggableBubble({
       >
         ×
       </button>
+
+      {showHandles && (
+        <>
+          {/* Rotation handle — drag around the box center to rotate. */}
+          <div
+            title="Drag to rotate"
+            onPointerDown={startRotate}
+            onPointerMove={rotateMove}
+            onPointerUp={endTransform}
+            className="absolute left-1/2 -top-5 w-3 h-3 -translate-x-1/2 rounded-full bg-pink-500 border border-white shadow cursor-grab"
+            style={{ touchAction: 'none' }}
+          />
+          {/* Stalk connecting the rotation handle to the box. */}
+          <div
+            className="absolute left-1/2 -top-2 w-px h-2 -translate-x-1/2 bg-pink-400/70 pointer-events-none"
+          />
+          {/* Resize handle — drag away from center to grow the font. */}
+          <div
+            title="Drag to resize"
+            onPointerDown={startResize}
+            onPointerMove={resizeMove}
+            onPointerUp={endTransform}
+            className="absolute -bottom-1.5 -right-1.5 w-3 h-3 rounded-sm bg-pink-500 border border-white shadow cursor-nwse-resize"
+            style={{ touchAction: 'none' }}
+          />
+        </>
+      )}
     </div>
   );
 }
@@ -843,7 +955,8 @@ export default function WebtoonComposer() {
                 <p className="text-[11px] text-gray-400 mb-2">
                   Drag a bubble or SFX to reposition it, or click × to hide it.
                   Double-click an SFX to edit its text inline (Enter to save, Esc to
-                  cancel). Positions are saved and used on export.
+                  cancel); hover an SFX to reveal handles for rotating (top) and
+                  resizing (corner). Positions are saved and used on export.
                 </p>
                 <div className="flex items-center gap-3 mb-2 text-[11px] text-gray-400">
                   <span className="flex items-center gap-1">
@@ -912,6 +1025,8 @@ export default function WebtoonComposer() {
                         scheduleSfxSave();
                         setEditingSfxId(null);
                       }}
+                      onTransform={updateSfx}
+                      onTransformEnd={scheduleSfxSave}
                     />
                   ))}
                 </div>
