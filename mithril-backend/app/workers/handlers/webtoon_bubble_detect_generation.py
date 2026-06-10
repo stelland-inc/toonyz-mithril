@@ -121,9 +121,26 @@ def bbox_to_panel_local(bubble_bbox: dict, panel_bbox: dict) -> dict:
 # Detection returns box_2d + OCR text + kind only. Inline base64 segmentation masks
 # were dropped: a single mask is tens of KB, so on a real page the masks overflow the
 # model's max output tokens and truncate the JSON mid-string (parse fails -> 0 bubbles).
-# Bubble crops are now rectangular. If soft mattes are needed later, generate them
-# locally (threshold/flood-fill on the bubble interior), not inline from the model.
-_DETECT_MODEL = "gemini-2.5-flash"
+# Soft mattes are now generated LOCALLY at crop time (flood-fill on the bubble interior;
+# see _build_bubble_matte), not inline from the model.
+#
+# Model: Pro, not flash. Flash routinely under-boxes to the text glyphs despite the
+# prompt's "enclose the ENTIRE bubble" instruction, which clips the outline/tail off the
+# crop. This mirrors the working panel_splitter detector (gemini-3.1-pro-preview).
+_DETECT_MODEL = "gemini-3.1-pro-preview"
+
+# Crop padding: expand each detected box by this fraction of its own size before cropping,
+# so a slightly-tight detection still keeps the full bubble outline + tail. The padded box
+# becomes the geometry of record (crop and stored bbox stay consistent for compositing).
+_CROP_PAD_PCT = 0.08
+
+# Local alpha-matte tuning (speech/thought bubbles only). Seed the flood-fill only on
+# bright fill pixels, fill connected near-fill pixels, then dilate to swallow the dark
+# outline + tail. Heuristic; falls back to an opaque rectangular crop on any failure.
+_MATTE_FILL_MIN = 180      # min grayscale value for a valid flood-fill seed
+_MATTE_FLOOD_THRESH = 50   # flood-fill connectivity threshold
+_MATTE_DILATE = 5          # MaxFilter kernel (odd) to grow the mask over the outline
+_MATTE_MIN_COVERAGE = 0.05 # discard a matte covering less than this fraction (failed fill)
 
 _DETECT_PROMPT = """Detect EVERY speech bubble, thought bubble, and narration/caption box in this manga/comic page.
 
@@ -278,9 +295,73 @@ def _page_dimensions(image_bytes: bytes) -> tuple[int, int]:
         return (1000, 1000)
 
 
-def _crop_png(image_bytes: bytes, bbox: dict) -> bytes:
+def _pad_bbox(bbox: dict, width: int, height: int, pct: float = _CROP_PAD_PCT) -> dict:
     """
-    Crop a region from image bytes.
+    Expand a {x,y,w,h} box by `pct` of its own size on every side, clamped to the
+    page bounds. Guards against tight detections shaving the bubble outline/tail.
+    """
+    pad_x = int(round(bbox["w"] * pct))
+    pad_y = int(round(bbox["h"] * pct))
+    x = max(0, bbox["x"] - pad_x)
+    y = max(0, bbox["y"] - pad_y)
+    right = min(width, bbox["x"] + bbox["w"] + pad_x)
+    bottom = min(height, bbox["y"] + bbox["h"] + pad_y)
+    return {"x": x, "y": y, "w": max(1, right - x), "h": max(1, bottom - y)}
+
+
+def _build_bubble_matte(cropped):  # type: ignore[no-untyped-def]
+    """
+    Build an alpha matte for a speech/thought bubble crop so it composites cleanly
+    over reframed art instead of pasting a rectangle of original background.
+
+    Heuristic, PIL-only: flood-fill the bright bubble fill from several inner seed
+    points, dilate to swallow the dark outline + tail, and keep that region opaque.
+    Returns an 'L' mask (255 = keep), or None if the fill failed / covered too little
+    (caller then keeps the opaque rectangular crop — the previous behaviour).
+    """
+    try:
+        from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+        gray = cropped.convert("L")
+        w, h = gray.size
+        if w < 8 or h < 8:
+            return None
+
+        # Grayscale-as-RGB canvas so we can flood-fill with a sentinel colour
+        # (magenta) that can't occur in a grayscale image (where R==G==B).
+        rgb = Image.merge("RGB", (gray, gray, gray))
+        seeded = False
+        for fx in (0.5, 0.35, 0.65):
+            for fy in (0.5, 0.35, 0.65):
+                sx, sy = int(w * fx), int(h * fy)
+                if gray.getpixel((sx, sy)) >= _MATTE_FILL_MIN:
+                    ImageDraw.floodfill(rgb, (sx, sy), (255, 0, 255), thresh=_MATTE_FLOOD_THRESH)
+                    seeded = True
+        if not seeded:
+            return None  # no bright fill found (dark/screentoned bubble) — opaque fallback
+
+        # Sentinel pixels (exactly magenta) become the matte; everything else transparent.
+        diff = ImageChops.difference(rgb, Image.new("RGB", rgb.size, (255, 0, 255))).convert("L")
+        mask = diff.point(lambda p: 255 if p < 8 else 0)
+        # Dilate to cover the dark outline + pointing tail that the bright-fill fill missed.
+        mask = mask.filter(ImageFilter.MaxFilter(_MATTE_DILATE))
+
+        if mask.getbbox() is None:
+            return None
+        coverage = mask.histogram()[255] / float(w * h)
+        if coverage < _MATTE_MIN_COVERAGE:
+            return None  # fill leaked nothing useful — opaque fallback
+
+        return mask
+    except Exception as exc:
+        logger.warning(f"[BUBBLE-DETECT] matte build failed: {exc}; using opaque crop")
+        return None
+
+
+def _crop_png(image_bytes: bytes, bbox: dict, kind: str = "speech") -> bytes:
+    """
+    Crop a region from image bytes; for speech/thought bubbles, apply a local alpha
+    matte so the crop composites cleanly. Narration boxes stay opaque rectangles.
 
     Tries Pillow first; falls back to returning the full image if unavailable.
     """
@@ -297,6 +378,12 @@ def _crop_png(image_bytes: bytes, bbox: dict) -> bytes:
         if x2 <= x or y2 <= y:
             return image_bytes  # degenerate crop — return full image
         cropped = img.crop((x, y, x2, y2))
+
+        if kind in ("speech", "thought"):
+            matte = _build_bubble_matte(cropped)
+            if matte is not None:
+                cropped.putalpha(matte)
+
         buf = io.BytesIO()
         cropped.save(buf, format="PNG")
         return buf.getvalue()
@@ -485,6 +572,7 @@ async def _stage_upload(
     await job_queue_service.update_job_status(job.id, JobStatus.UPLOADING, progress=0.6)
 
     panel_bboxes = job.bubble_panel_bboxes or []
+    page_w, page_h = _page_dimensions(image_bytes)
     bubble_items: list[dict] = []
 
     for raw in raw_bubbles:
@@ -499,13 +587,18 @@ async def _stage_upload(
 
         bubble_id = str(uuid.uuid4())
 
+        # Pad the detected box so a slightly-tight detection still keeps the full
+        # bubble outline + tail. The padded box is the geometry of record — crop and
+        # stored bbox stay consistent so the frontend can re-composite accurately.
+        padded_bbox = _pad_bbox(bubble_bbox, page_w, page_h)
+
         if panel_bboxes:
-            owner_idx = assign_owner_panel(bubble_bbox, panel_bboxes)
+            owner_idx = assign_owner_panel(padded_bbox, panel_bboxes)
             owner_panel_bbox = panel_bboxes[owner_idx]
-            local_bbox = bbox_to_panel_local(bubble_bbox, owner_panel_bbox)
+            local_bbox = bbox_to_panel_local(padded_bbox, owner_panel_bbox)
         else:
             owner_idx = 0
-            local_bbox = dict(bubble_bbox)
+            local_bbox = dict(padded_bbox)
 
         # Crop and upload. Store the CloudFront URL (not the raw S3 key) so the
         # frontend loads bubble crops through the same allowlisted CDN/proxy path
@@ -514,7 +607,7 @@ async def _stage_upload(
         s3_key = get_bubble_crop_key(job.project_id, job.page_index or 0, bubble_id)
         image_ref = ""
         try:
-            crop_bytes = _crop_png(image_bytes, bubble_bbox)
+            crop_bytes = _crop_png(image_bytes, padded_bbox, kind)
             await upload_image(crop_bytes, s3_key, "image/png")
             image_ref = get_image_url(s3_key)
             logger.debug(f"[BUBBLE-DETECT] {job.id} - Uploaded bubble {bubble_id} to {s3_key}")
@@ -525,7 +618,7 @@ async def _stage_upload(
         bubble_items.append({
             "id": bubble_id,
             "owner_panel_index": owner_idx,
-            "bbox_on_page": bubble_bbox,
+            "bbox_on_page": padded_bbox,
             "bbox_on_panel": local_bbox,
             "text": text,
             "kind": kind,
