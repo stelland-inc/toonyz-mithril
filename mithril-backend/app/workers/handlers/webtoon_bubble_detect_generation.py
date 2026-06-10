@@ -119,26 +119,70 @@ def bbox_to_panel_local(bubble_bbox: dict, panel_bbox: dict) -> dict:
 # Gemini vision detection
 # ---------------------------------------------------------------------------
 
-_DETECT_PROMPT = """You are a manga/comic OCR and layout analysis assistant.
+_DETECT_MODEL = "gemini-3.5-flash"
 
-Analyze the provided manga page image and detect ALL speech bubbles and thought bubbles.
+_DETECT_PROMPT = """Detect ALL speech bubbles and thought bubbles in this manga/comic page.
 
-For each bubble return a JSON object with:
-- "bbox": {"x": <int>, "y": <int>, "w": <int>, "h": <int>}  (pixel coordinates, top-left origin)
-- "text": "<string>"  (verbatim OCR text inside the bubble; empty string if no text)
+For each bubble, return its bounding box in [ymin, xmin, ymax, xmax] format on a 0-1000
+normalized scale, plus the verbatim OCR text inside it.
 
 Rules:
 - Include every visible speech bubble and thought bubble.
-- Do NOT include narration boxes or caption boxes (rectangular, no tail).
+- Do NOT include narration/caption boxes (rectangular, no tail).
 - Do NOT include sound effects (SFX / onomatopoeia) unless inside a bubble.
-- Coordinates must be in the pixel space of the original image (NOT normalized to 0-1000).
-- Return ONLY a valid JSON array. No markdown fences, no explanation text.
+- "text" is the exact text inside the bubble; use an empty string if there is none."""
 
-Example output:
-[
-  {"bbox": {"x": 50, "y": 120, "w": 180, "h": 60}, "text": "Hello!"},
-  {"bbox": {"x": 300, "y": 400, "w": 200, "h": 80}, "text": "Where are you going?"}
-]"""
+_DETECT_RESPONSE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "bubbles": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "box_2d": {
+                        "type": "ARRAY",
+                        "items": {"type": "INTEGER"},
+                        "description": "[ymin, xmin, ymax, xmax] in 0-1000 scale",
+                    },
+                    "text": {
+                        "type": "STRING",
+                        "description": "Verbatim OCR text inside the bubble; empty if none",
+                    },
+                },
+                "required": ["box_2d"],
+            },
+        }
+    },
+    "required": ["bubbles"],
+}
+
+
+def _box2d_to_pixel_bbox(box_2d: list, width: int, height: int) -> dict | None:
+    """
+    Convert a Gemini [ymin, xmin, ymax, xmax] 0-1000 box to a pixel {x,y,w,h}.
+
+    Returns None if the box is malformed or degenerate. Coordinates are clamped
+    to the image bounds.
+    """
+    if not (isinstance(box_2d, list) and len(box_2d) == 4):
+        return None
+    try:
+        ymin, xmin, ymax, xmax = (float(v) for v in box_2d)
+    except (TypeError, ValueError):
+        return None
+
+    left = int(round(min(xmin, xmax) * width / 1000))
+    top = int(round(min(ymin, ymax) * height / 1000))
+    right = int(round(max(xmin, xmax) * width / 1000))
+    bottom = int(round(max(ymin, ymax) * height / 1000))
+
+    left = max(0, min(left, width - 1))
+    top = max(0, min(top, height - 1))
+    right = max(left + 1, min(right, width))
+    bottom = max(top + 1, min(bottom, height))
+
+    return {"x": left, "y": top, "w": right - left, "h": bottom - top}
 
 
 async def _detect_bubbles_gemini(
@@ -146,9 +190,10 @@ async def _detect_bubbles_gemini(
     api_key: str,
 ) -> list[dict]:
     """
-    Call Gemini Pro vision to detect bubbles on the page.
+    Call Gemini vision to detect bubbles on the page.
 
-    Returns a list of {"bbox": {x,y,w,h}, "text": str} dicts.
+    Returns the raw list of {"box_2d": [ymin,xmin,ymax,xmax], "text": str} dicts
+    (normalized 0-1000 coords — caller converts to pixels using the page size).
     """
     from google import genai
     from google.genai import types
@@ -156,50 +201,51 @@ async def _detect_bubbles_gemini(
     client = genai.Client(api_key=api_key)
 
     response = await client.aio.models.generate_content(
-        model="gemini-3.5-flash",
+        model=_DETECT_MODEL,
         contents=[
             types.Part.from_bytes(data=image_bytes, mime_type="image/png"),
-            types.Part.from_text(text=_DETECT_PROMPT),
+            types.Part.from_text(text="Detect all speech and thought bubbles in this page."),
         ],
         config=types.GenerateContentConfig(
-            response_modalities=["TEXT"],
+            system_instruction=_DETECT_PROMPT,
+            response_mime_type="application/json",
+            response_schema=_DETECT_RESPONSE_SCHEMA,
         ),
     )
 
-    if not (
-        response.candidates
-        and response.candidates[0].content
-        and response.candidates[0].content.parts
-    ):
-        logger.warning("[BUBBLE-DETECT] Gemini returned no parts")
+    raw_text = response.text.strip() if response.text else ""
+    if not raw_text:
+        logger.warning("[BUBBLE-DETECT] Gemini returned empty response")
         return []
 
-    raw_text = "".join(
-        p.text for p in response.candidates[0].content.parts if p.text
-    ).strip()
-
-    # Strip markdown fences if present
-    if raw_text.startswith("```"):
-        raw_text = raw_text.split("```", 2)[-1].strip()
-        if raw_text.startswith("json"):
-            raw_text = raw_text[4:].strip()
-        if raw_text.endswith("```"):
-            raw_text = raw_text[:-3].strip()
-
     try:
-        bubbles = json.loads(raw_text)
-        if not isinstance(bubbles, list):
-            logger.warning("[BUBBLE-DETECT] Gemini response is not a JSON array")
-            return []
-        return bubbles
+        result = json.loads(raw_text)
     except json.JSONDecodeError as exc:
         logger.error(f"[BUBBLE-DETECT] Failed to parse Gemini response: {exc}\n{raw_text[:500]}")
         return []
+
+    bubbles = result.get("bubbles", []) if isinstance(result, dict) else []
+    if not isinstance(bubbles, list):
+        logger.warning("[BUBBLE-DETECT] Gemini 'bubbles' is not an array")
+        return []
+    return bubbles
 
 
 # ---------------------------------------------------------------------------
 # Image cropping (PIL-free fallback using stdlib struct/bytes)
 # ---------------------------------------------------------------------------
+
+def _page_dimensions(image_bytes: bytes) -> tuple[int, int]:
+    """Return (width, height) of the page image; falls back to (1000, 1000)."""
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            return img.size
+    except Exception as exc:
+        logger.warning(f"[BUBBLE-DETECT] Could not read page dimensions ({exc!r}); assuming 1000x1000")
+        return (1000, 1000)
+
 
 def _crop_png(image_bytes: bytes, bbox: dict) -> bytes:
     """
@@ -360,8 +406,28 @@ async def _stage_generate(
         logger.error(f"[BUBBLE-DETECT] {job.id} - Gemini detection failed: {type(e).__name__}: {e}")
         raise classify_exception(e)
 
+    # Convert normalized 0-1000 box_2d coords -> page pixel {x,y,w,h}, matching the
+    # panel bboxes (which are in page pixel space). The page size is read from the
+    # actual image bytes.
+    width, height = _page_dimensions(image_bytes)
+    logger.info(f"[BUBBLE-DETECT] {job.id} - Page dimensions: {width}x{height} px")
+
+    bubbles: list[dict] = []
+    for raw in raw_bubbles:
+        box_2d = raw.get("box_2d", [])
+        bbox = _box2d_to_pixel_bbox(box_2d, width, height)
+        if bbox is None:
+            logger.warning(f"[BUBBLE-DETECT] {job.id} - Dropping bubble with bad box_2d={box_2d!r}")
+            continue
+        text = raw.get("text", "") or ""
+        logger.info(
+            f"[BUBBLE-DETECT] {job.id} - bubble box_2d={box_2d} -> px={bbox}, "
+            f"text={text[:40]!r}"
+        )
+        bubbles.append({"bbox": bbox, "text": text})
+
     await job_queue_service.update_job(job.id, progress=0.55)
-    return raw_bubbles
+    return bubbles
 
 
 async def _stage_upload(

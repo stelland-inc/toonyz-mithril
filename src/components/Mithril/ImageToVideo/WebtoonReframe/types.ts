@@ -1,3 +1,22 @@
+/**
+ * The placement transform the backend persists on each completed reframe doc.
+ * Describes how the original panel art was placed onto the reframed output canvas.
+ *
+ * - The reframed output image is `targetWidth × targetHeight`.
+ * - The original panel art is placed at `(offsetX, offsetY)` sized `scaledWidth × scaledHeight`.
+ * - `origWidth / origHeight` is the colorized source panel's native pixel size.
+ */
+export interface WebtoonPlacement {
+  targetWidth: number;
+  targetHeight: number;
+  offsetX: number;
+  offsetY: number;
+  scaledWidth: number;
+  scaledHeight: number;
+  origWidth: number;
+  origHeight: number;
+}
+
 export interface BubbleItem {
   id: string;
   ownerPanelIndex: number;
@@ -39,6 +58,8 @@ export interface WebtoonPanelState {
   reframeStatus?: string;
   reframedImageRef?: string;
   imageUrl?: string;
+  /** Placement transform written by the backend on reframe completion. */
+  placement?: WebtoonPlacement;
 }
 
 export interface WebtoonReframeState {

@@ -1,4 +1,4 @@
-import type { BubbleItem } from '../WebtoonReframe/types';
+import type { BubbleItem, WebtoonPlacement } from '../WebtoonReframe/types';
 import type { WebtoonSliceManifestItem } from '../../services/firestore/webtoonComposer';
 
 /** A reframed panel ready to be composed into the webtoon strip. */
@@ -9,6 +9,13 @@ export interface ComposerPanel {
   imageRef: string;
   /** Bubbles whose ownerPanelIndex points at this panel. */
   bubbles: BubbleItem[];
+  /**
+   * Placement transform from the backend reframe job. Present on panels
+   * completed after the placement-aware backend is deployed; absent on older data.
+   * Used to map `bboxOnPanel` (original-panel-local pixels) into reframed-image
+   * output coordinates for accurate initial bubble seeding.
+   */
+  placement?: WebtoonPlacement;
 }
 
 /** A computed slice boundary over the composed strip. */

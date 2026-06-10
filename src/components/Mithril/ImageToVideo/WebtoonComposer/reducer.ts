@@ -46,6 +46,15 @@ export type WebtoonComposerAction =
     }
   | { type: 'RESET_BUBBLE_OVERRIDES' }
   | {
+      /**
+       * Seed initial positions for bubbles that do NOT yet have an override.
+       * Entries in `seeds` are skipped when the bubble id is already present in
+       * `bubbleOverrides`, making this idempotent and safe to call after load.
+       */
+      type: 'SEED_BUBBLE_OVERRIDES';
+      seeds: Record<string, BubblePositionOverride>;
+    }
+  | {
       type: 'RESTORE_SETTINGS';
       gutterPx: number;
       backgroundColor: string;
@@ -109,6 +118,19 @@ export function webtoonComposerReducer(
 
     case 'RESET_BUBBLE_OVERRIDES':
       return { ...state, bubbleOverrides: {} };
+
+    case 'SEED_BUBBLE_OVERRIDES': {
+      // Only add entries for bubbles that don't already have a saved override.
+      const incoming = action.seeds;
+      const existing = state.bubbleOverrides;
+      const merged: Record<string, BubblePositionOverride> = { ...existing };
+      for (const [id, pos] of Object.entries(incoming)) {
+        if (!(id in merged)) {
+          merged[id] = pos;
+        }
+      }
+      return { ...state, bubbleOverrides: merged };
+    }
 
     case 'RESTORE_SETTINGS':
       return {

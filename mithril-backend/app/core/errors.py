@@ -194,5 +194,34 @@ def classify_exception(exc: Exception) -> VideoJobError:
     if "not found" in lower_message or "404" in message:
         return VideoJobError(ErrorCode.NOT_FOUND, message)
 
+    # 400 / invalid-argument handling. A 400 that names a specific problem (field
+    # violation, unsupported value, oversized input, etc.) is a real bad request —
+    # fail fast as non-retryable. A bare "Request contains an invalid argument" with
+    # no specifics matches the known intermittent server-side issue on the Gemini
+    # image models, so treat it as a retryable provider error and let it retry.
+    is_bad_request = (
+        "invalid_argument" in lower_message
+        or "invalid argument" in lower_message
+        or "bad request" in lower_message
+        or message.lstrip().startswith("400")
+    )
+    if is_bad_request:
+        specific_400 = any(indicator in lower_message for indicator in [
+            "fieldviolation",      # google.rpc BadRequest.FieldViolation
+            "field violation",
+            "unsupported",
+            "not supported",
+            "unknown name",
+            "unknown field",
+            "invalid value",
+            "must be",
+            "exceeds",
+            "too large",
+            "too long",
+        ])
+        if specific_400:
+            return VideoJobError.invalid_request(message)
+        return VideoJobError.provider_error(message)
+
     # Default to provider error (retryable)
     return VideoJobError.provider_error(message)

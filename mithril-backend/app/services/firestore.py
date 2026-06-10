@@ -1222,6 +1222,7 @@ class JobQueueService:
         reframed_image_ref: str | None = None,
         image_url: str | None = None,
         error: str | None = None,
+        placement: dict | None = None,
     ) -> None:
         """
         Update a webtoon panel reframe job with its result.
@@ -1238,6 +1239,9 @@ class JobQueueService:
             reframed_image_ref: S3 key of the completed reframed image
             image_url: CloudFront URL of the completed reframed image
             error: Error message (written on failure)
+            placement: Canvas placement dict (camelCase keys: targetWidth, targetHeight,
+                       offsetX, offsetY, scaledWidth, scaledHeight, origWidth, origHeight).
+                       Written verbatim to the subcollection doc when status is COMPLETED.
         """
         job_updates: dict = {"status": status.value}
 
@@ -1268,18 +1272,18 @@ class JobQueueService:
                 # (getWebtoonReframe / WebtoonReframeDocument). merge=True keeps
                 # the sourceImageRef/reframeJobId the frontend wrote at submit
                 # time while flipping the status to completed.
-                await ref.set(
-                    {
-                        "reframeJobId": job_id,
-                        "pageIndex": page_index,
-                        "panelIndex": panel_index,
-                        "reframeStatus": "completed",
-                        "reframedImageRef": reframed_image_ref,
-                        "imageUrl": image_url,
-                        "updatedAt": datetime.now(timezone.utc).isoformat(),
-                    },
-                    merge=True,
-                )
+                subcol_doc: dict = {
+                    "reframeJobId": job_id,
+                    "pageIndex": page_index,
+                    "panelIndex": panel_index,
+                    "reframeStatus": "completed",
+                    "reframedImageRef": reframed_image_ref,
+                    "imageUrl": image_url,
+                    "updatedAt": datetime.now(timezone.utc).isoformat(),
+                }
+                if placement is not None:
+                    subcol_doc["placement"] = placement
+                await ref.set(subcol_doc, merge=True)
                 logger.info(
                     f"Wrote webtoon reframe result to "
                     f"projects/{project_id}/webtoonReframe/{doc_id}"

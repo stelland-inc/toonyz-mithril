@@ -9,7 +9,7 @@ import type {
   SliceBoundary,
   WebtoonSliceManifestItem,
 } from './types';
-import type { BubbleItem, WebtoonPanelState } from '../WebtoonReframe/types';
+import type { BubbleItem, WebtoonPanelState, WebtoonPlacement } from '../WebtoonReframe/types';
 import { getWebtoonReframe } from '../../services/firestore/webtoonReframe';
 import { getWebtoonBubbles } from '../../services/firestore/webtoonBubbles';
 import {
@@ -65,6 +65,31 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /**
+ * Map a bubble's `bboxOnPanel` (original-panel-local pixels) into the
+ * reframed output image coordinate space using the backend-provided placement.
+ *
+ * The reframed image is `targetWidth × targetHeight`. The original panel art
+ * was placed at `(offsetX, offsetY)` scaled to `scaledWidth × scaledHeight`.
+ * `origWidth/origHeight` is the source panel's native pixel size.
+ *
+ * Returns the bubble rect in reframed-output pixels (not strip pixels).
+ */
+export function mapBboxToOutput(
+  bbox: { x: number; y: number; w: number; h: number },
+  placement: WebtoonPlacement
+): { x: number; y: number; w: number; h: number } {
+  const { offsetX, offsetY, scaledWidth, scaledHeight, origWidth, origHeight } = placement;
+  const scaleX = scaledWidth / Math.max(1, origWidth);
+  const scaleY = scaledHeight / Math.max(1, origHeight);
+  return {
+    x: offsetX + bbox.x * scaleX,
+    y: offsetY + bbox.y * scaleY,
+    w: bbox.w * scaleX,
+    h: bbox.h * scaleY,
+  };
+}
+
+/**
  * The drawn rectangle of one panel inside the composed strip.
  * x/contentWidth describe the art region inside the padding.
  */
@@ -85,6 +110,15 @@ interface PanelLayout {
  * Auto-computed bubble draw rect (absolute composed-strip px) derived from
  * bboxOnPanel scaled into the panel's drawn art rect. This is the default
  * position used when no manual override exists.
+ *
+ * When the panel carries a `placement` (backend reframe metadata), `bboxOnPanel`
+ * is first mapped to the reframed-output image coordinate space via
+ * `mapBboxToOutput`, and THEN scaled from that output size into the drawn art
+ * rect. This correctly handles panels where the original art does not fill the
+ * full reframed canvas (e.g. letterboxed/padded output).
+ *
+ * For panels without `placement` (older data), the legacy behaviour is kept:
+ * `bboxOnPanel` is scaled directly against the image's natural pixel size.
  */
 function getBubbleAutoRect(
   layout: PanelLayout,
@@ -92,6 +126,21 @@ function getBubbleAutoRect(
   naturalW: number,
   naturalH: number
 ): BubbleRect {
+  const { placement } = layout.panel;
+  if (placement) {
+    // Map bbox from original-panel-local pixels → reframed-output pixels.
+    const outRect = mapBboxToOutput(bubble.bboxOnPanel, placement);
+    // Scale from reframed-output pixels → composed-strip drawn-art pixels.
+    const sx = layout.artWidth / Math.max(1, placement.targetWidth);
+    const sy = layout.artHeight / Math.max(1, placement.targetHeight);
+    return {
+      x: layout.artX + outRect.x * sx,
+      y: layout.artY + outRect.y * sy,
+      w: outRect.w * sx,
+      h: outRect.h * sy,
+    };
+  }
+  // Legacy path: scale bboxOnPanel directly against the image's natural size.
   const sx = layout.artWidth / naturalW;
   const sy = layout.artHeight / naturalH;
   return {
@@ -195,6 +244,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           pageIndex: p.pageIndex,
           imageRef: (p.imageUrl || p.reframedImageRef) as string,
           bubbles: bubblesByOwner.get(p.panelIndex) ?? [],
+          placement: p.placement,
         }));
 
         // ── Debug: trace bubble flow load → group → per-panel match ──────
@@ -535,6 +585,26 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const { layouts, totalHeight } = computeLayout();
       const boundaries = computeSlices(layouts);
       setSliceBoundaries(boundaries);
+
+      // ── Placement-based bubble position seeding ──────────────────────────
+      // After the layout is known, compute initial strip-space positions for
+      // bubbles that belong to placement-aware panels and have no user override.
+      // SEED_BUBBLE_OVERRIDES is a no-op for ids already in bubbleOverrides.
+      const seeds: Record<string, { x: number; y: number }> = {};
+      for (const layout of layouts) {
+        const { placement } = layout.panel;
+        if (!placement) continue;
+        const img = imageCacheRef.current.get(layout.panel.imageRef);
+        const naturalW = img?.naturalWidth || layout.artWidth;
+        const naturalH = img?.naturalHeight || layout.artHeight;
+        for (const bubble of layout.panel.bubbles) {
+          const rect = getBubbleAutoRect(layout, bubble, naturalW, naturalH);
+          seeds[bubble.id] = { x: rect.x, y: rect.y };
+        }
+      }
+      if (Object.keys(seeds).length > 0) {
+        dispatch({ type: 'SEED_BUBBLE_OVERRIDES', seeds });
+      }
 
       const { webtoonWidth, backgroundColor } = stateRef.current;
       // Scale preview so it never exceeds the canvas cap.

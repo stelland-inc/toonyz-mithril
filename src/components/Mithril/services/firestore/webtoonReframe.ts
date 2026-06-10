@@ -7,7 +7,7 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import { WebtoonPanelState } from '../../ImageToVideo/WebtoonReframe/types';
+import { WebtoonPanelState, WebtoonPlacement } from '../../ImageToVideo/WebtoonReframe/types';
 
 // Backend writes reframe results to:
 //   projects/{project_id}/webtoonReframe/panel_{page_index}_{panel_index}
@@ -28,6 +28,9 @@ const getWebtoonReframeDocRef = (
     `panel_${pageIndex}_${panelIndex}`
   );
 
+// Re-export so callers can import WebtoonPlacement from either location.
+export type { WebtoonPlacement };
+
 export interface WebtoonReframeDocument {
   panelIndex: number;
   pageIndex: number;
@@ -36,6 +39,7 @@ export interface WebtoonReframeDocument {
   reframeStatus?: string;
   reframedImageRef?: string;
   imageUrl?: string;
+  placement?: WebtoonPlacement;
   updatedAt: Timestamp;
 }
 
@@ -53,6 +57,8 @@ type WebtoonReframeRawDocument = Partial<WebtoonReframeDocument> & {
   reframe_status?: string;
   reframed_image_ref?: string;
   image_url?: string;
+  // `placement` is always written camelCase by the backend; include here for clarity.
+  placement?: WebtoonPlacement;
 };
 
 /**
@@ -83,6 +89,7 @@ export async function getWebtoonReframe(
       reframeStatus,
       reframedImageRef,
       imageUrl,
+      placement: data.placement,
     } satisfies WebtoonPanelState;
   });
 }

@@ -89,55 +89,31 @@ Fill every removed bubble, text box, and border area by seamlessly continuing th
 
 
 def _build_reframe_prompt(
-    target_width: int,
-    target_aspect_ratio: float,
-    reserved_regions: list[dict],
     style_prompt: str | None,
     is_nsfw: bool = False,
 ) -> str:
     """
-    Build the Gemini prompt for step 2: outpaint to target webtoon dimensions.
+    Build the Gemini prompt for step 2: outpaint the pre-padded canvas.
 
-    The reserved_regions are passed as blank-reserve instructions — these areas
-    must remain completely empty (solid white or transparent-like) so the caller
-    can composite speech bubbles back in later.
+    Kept deliberately short. A long, heavily-structured instruction (explicit
+    pixel dimensions, numbered rules, reserved-region coordinates) drove this
+    model to ~12% success — it intermittently drops off the image path and the
+    SDK surfaces a generic 400 INVALID_ARGUMENT. A plain outpaint instruction
+    measured ~100% success on the same image, so the prompt is kept minimal and
+    reserved-region blanking is applied to the result, not described here.
     """
-    safe_ratio, _ = _resolve_aspect_ratio(target_aspect_ratio)
-    target_height = _compute_target_height(target_width, safe_ratio)
-
-    regions_hint = ""
-    if reserved_regions:
-        region_strs = [
-            f"({r.get('x', 0)}, {r.get('y', 0)}, w={r.get('w', 0)}, h={r.get('h', 0)})"
-            for r in reserved_regions
-        ]
-        regions_hint = (
-            "\n\nRESERVED BLANK REGIONS (x, y, w, h in output pixels — leave completely white/empty): "
-            + "; ".join(region_strs)
-            + "\nDo NOT paint or generate any art in these regions. Leave them as solid white rectangles. "
-            "Text bubbles will be placed here later by the compositor."
-        )
-
-    style_hint = f"\n\nSTYLE GUIDANCE: {style_prompt}" if style_prompt else ""
+    style_hint = f" Style guidance: {style_prompt.strip()}." if style_prompt else ""
 
     nsfw_note = (
-        "\n\nIMPORTANT: This may contain adult/mature content. When outpainting, naturally extend all "
-        "artwork including any mature elements already present. Do NOT self-censor or blur the art."
+        " The art may include mature content; extend it naturally without censoring or blurring."
     ) if is_nsfw else ""
 
-    return f"""You are a webtoon art compositor. Your task is to REFRAME and OUTPAINT this cleaned manga panel into a full webtoon strip panel.
-
-TARGET DIMENSIONS: {target_width}x{target_height} pixels (aspect ratio {safe_ratio:.3f}).
-
-INSTRUCTIONS:
-1. CENTER the existing panel art within the new canvas.
-2. OUTPAINT the background to fill any newly revealed areas - extend the environment, colors, and atmosphere naturally.
-3. MAINTAIN the original art style, color palette, and lighting exactly.
-4. DO NOT add new characters, objects, or story elements not already present.
-5. DO NOT distort or rescale the existing characters.
-6. BLEND the extended areas seamlessly with the existing artwork.{regions_hint}{style_hint}
-
-Produce a single clean image at the target dimensions with the panel art naturally extended to fill the frame.{nsfw_note}"""
+    return (
+        "Outpaint this image to fill the entire canvas. Naturally extend the existing "
+        "background, colors, lighting, and atmosphere to every edge, keeping the original "
+        "art style and characters exactly as they are. Do not add new characters, objects, "
+        "or text." + style_hint + nsfw_note
+    )
 
 
 # Default aspect ratio (W/H) used when the job's value is missing or invalid.
@@ -237,19 +213,176 @@ def _is_valid_image(image_bytes: bytes) -> bool:
         return False
 
 
-_SUPPORTED_ASPECT_RATIOS: dict[str, float] = {
-    "1:1": 1.0,
-    "3:4": 0.75,
-    "4:3": 4 / 3,
-    "9:16": 9 / 16,
-    "16:9": 16 / 9,
-}
+def _compose_reframe_canvas(
+    panel_bytes: bytes,
+    target_width: int,
+    target_height: int,
+    orig_width: int,
+    orig_height: int,
+) -> tuple[bytes, dict]:
+    """
+    Paste the cleaned panel, centered, onto a white target-dimension canvas.
+
+    The panel is scaled to *contain* (preserve aspect, fit within bounds) so the
+    limiting edge fills the canvas and the other edge leaves white margins for the
+    model to outpaint into. Because the returned image already has the exact target
+    aspect ratio, the Gemini call needs no `image_config` aspect_ratio override —
+    forcing one on an image-to-image request is what triggers 400 INVALID_ARGUMENT.
+
+    Args:
+        panel_bytes: PNG bytes of the (cleaned) panel to paste.
+        target_width: Width of the output canvas in pixels.
+        target_height: Height of the output canvas in pixels.
+        orig_width: Width of the ORIGINAL source panel (before cleaning), in pixels.
+                    Stored in the placement so callers can map original-local coords.
+        orig_height: Height of the ORIGINAL source panel, in pixels.
+
+    Returns:
+        (canvas_bytes, placement) where canvas_bytes is PNG at exactly
+        target_width x target_height, and placement is a dict with keys:
+            targetWidth, targetHeight, offsetX, offsetY,
+            scaledWidth, scaledHeight, origWidth, origHeight
+        On any decode/compose failure, falls back to the original bytes with a
+        sane placement (offset 0,0; scaled == target; orig == passed-in orig).
+    """
+    from PIL import Image
+
+    fallback_placement: dict = {
+        "targetWidth": target_width,
+        "targetHeight": target_height,
+        "offsetX": 0,
+        "offsetY": 0,
+        "scaledWidth": target_width,
+        "scaledHeight": target_height,
+        "origWidth": orig_width,
+        "origHeight": orig_height,
+    }
+
+    try:
+        with Image.open(BytesIO(panel_bytes)) as img:
+            panel = img.convert("RGB")
+            pw, ph = panel.size
+            scale = min(target_width / pw, target_height / ph)
+            new_size = (max(1, int(pw * scale)), max(1, int(ph * scale)))
+            resized = panel.resize(new_size, Image.Resampling.LANCZOS)
+
+            canvas = Image.new("RGB", (target_width, target_height), (255, 255, 255))
+            offset = ((target_width - new_size[0]) // 2, (target_height - new_size[1]) // 2)
+            canvas.paste(resized, offset)
+
+            buf = BytesIO()
+            canvas.save(buf, format="PNG")
+
+            placement: dict = {
+                "targetWidth": target_width,
+                "targetHeight": target_height,
+                "offsetX": offset[0],
+                "offsetY": offset[1],
+                "scaledWidth": new_size[0],
+                "scaledHeight": new_size[1],
+                "origWidth": orig_width,
+                "origHeight": orig_height,
+            }
+            return buf.getvalue(), placement
+    except Exception as exc:
+        logger.warning(f"[WEBTOON-REFRAME] _compose_reframe_canvas failed, using original bytes: {exc!r}")
+        return panel_bytes, fallback_placement
 
 
-def _closest_aspect_ratio(width: int, height: int) -> str:
-    """Return the Gemini-supported aspect ratio string closest to width/height."""
-    actual = width / max(height, 1)
-    return min(_SUPPORTED_ASPECT_RATIOS, key=lambda k: abs(_SUPPORTED_ASPECT_RATIOS[k] - actual))
+def _reserved_regions_to_output(
+    reserved_regions: list[dict],
+    placement: dict,
+) -> list[dict]:
+    """
+    Map reserved-region bboxes from original-panel-local pixels to output canvas pixels.
+
+    The incoming regions are {x, y, w, h} relative to the original (pre-clean) source
+    panel at its original resolution. The placement dict records where and at what scale
+    the panel art was pasted onto the output canvas, so each coordinate must be scaled
+    and offset accordingly:
+
+        outX = offsetX + (x / origWidth)  * scaledWidth
+        outY = offsetY + (y / origHeight) * scaledHeight
+        outW = (w / origWidth)  * scaledWidth
+        outH = (h / origHeight) * scaledHeight
+
+    Returns a new list of {x, y, w, h} dicts in output canvas pixel coords.
+    If origWidth or origHeight is 0 (degenerate panel), returns the regions unchanged
+    to avoid a division-by-zero.
+    """
+    orig_w = placement.get("origWidth", 0)
+    orig_h = placement.get("origHeight", 0)
+    if orig_w == 0 or orig_h == 0:
+        logger.warning(
+            "[WEBTOON-REFRAME] _reserved_regions_to_output: origWidth or origHeight is 0, "
+            "returning regions unchanged"
+        )
+        return list(reserved_regions)
+
+    offset_x = placement.get("offsetX", 0)
+    offset_y = placement.get("offsetY", 0)
+    scaled_w = placement.get("scaledWidth", orig_w)
+    scaled_h = placement.get("scaledHeight", orig_h)
+
+    mapped: list[dict] = []
+    for r in reserved_regions:
+        rx = r.get("x", 0)
+        ry = r.get("y", 0)
+        rw = r.get("w", 0)
+        rh = r.get("h", 0)
+        mapped.append(
+            {
+                "x": offset_x + (rx / orig_w) * scaled_w,
+                "y": offset_y + (ry / orig_h) * scaled_h,
+                "w": (rw / orig_w) * scaled_w,
+                "h": (rh / orig_h) * scaled_h,
+            }
+        )
+    return mapped
+
+
+def _blank_reserved_regions(
+    image_bytes: bytes,
+    reserved_regions: list[dict],
+    target_width: int,
+    target_height: int,
+) -> bytes:
+    """
+    Paint reserved regions as solid white rectangles on the generated result.
+
+    Regions are given in target (output) pixel coords. The model may return an
+    image at slightly different dimensions, so coords are scaled from target to
+    actual size before painting. This enforces the blank bubble areas
+    deterministically instead of asking the model (which inflated the 400 rate).
+
+    Returns PNG bytes. On any failure, returns the input bytes unchanged.
+    """
+    if not reserved_regions:
+        return image_bytes
+
+    from PIL import Image, ImageDraw
+
+    try:
+        with Image.open(BytesIO(image_bytes)) as img:
+            out = img.convert("RGB")
+            aw, ah = out.size
+            sx = aw / max(target_width, 1)
+            sy = ah / max(target_height, 1)
+            draw = ImageDraw.Draw(out)
+            for r in reserved_regions:
+                x0 = int(round(r.get("x", 0) * sx))
+                y0 = int(round(r.get("y", 0) * sy))
+                x1 = int(round((r.get("x", 0) + r.get("w", 0)) * sx))
+                y1 = int(round((r.get("y", 0) + r.get("h", 0)) * sy))
+                if x1 > x0 and y1 > y0:
+                    draw.rectangle([x0, y0, x1, y1], fill=(255, 255, 255))
+
+            buf = BytesIO()
+            out.save(buf, format="PNG")
+            return buf.getvalue()
+    except Exception as exc:
+        logger.warning(f"[WEBTOON-REFRAME] _blank_reserved_regions failed, using result as-is: {exc!r}")
+        return image_bytes
 
 
 def _build_nsfw_safety_settings() -> list:
@@ -278,6 +411,8 @@ async def _call_gemini_generate(
     api_key: str,
     aspect_ratio: str | None = None,
     is_nsfw: bool = False,
+    job_id: str = "?",
+    step: str = "?",
 ) -> tuple[bytes, str]:
     """
     Call Gemini Pro vision+generation with one or more input images and a text prompt.
@@ -289,12 +424,29 @@ async def _call_gemini_generate(
         api_key: Gemini API key.
         aspect_ratio: Optional Gemini aspect ratio hint.
         is_nsfw: When True, all safety categories are set to BLOCK_NONE.
+        job_id: Job id, for log correlation.
+        step: Pipeline step name ("cleanup"/"reframe"), for log correlation.
 
     Returns:
         Tuple of (generated image bytes, actual mime_type from response).
     """
     from google import genai
     from google.genai import types
+
+    # Request-shape diagnostics — emitted before every Gemini call so an
+    # intermittent 400 can be correlated with payload size / image dims in one grep.
+    total_image_bytes = sum(len(b) for b, _ in input_images)
+    image_shapes = [
+        f"[{idx}] dims={_image_dimensions(b)}, bytes={len(b)}, mime={m}"
+        for idx, (b, m) in enumerate(input_images)
+    ]
+    logger.info(
+        f"[WEBTOON-REFRAME] {job_id} - Gemini request ({step}): "
+        f"model={_GEMINI_MODEL}, images={len(input_images)}, "
+        f"total_image_bytes={total_image_bytes}, prompt_chars={len(prompt)}, "
+        f"aspect_ratio={aspect_ratio}, is_nsfw={is_nsfw}; "
+        + "; ".join(image_shapes)
+    )
 
     client = genai.Client(api_key=api_key)
 
@@ -451,21 +603,34 @@ async def process_webtoon_reframe_generation(
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1: cleaning panel (removing text/bubbles)")
         cleanup_prompt = _build_cleanup_prompt(reserved_regions, is_nsfw=is_nsfw)
 
+        # Record original source dimensions here — they are needed later to map
+        # reserved regions from original-panel-local pixels into output canvas pixels.
+        source_dims = _image_dimensions(source_bytes)
+        orig_w, orig_h = source_dims if source_dims else (0, 0)
+
         cleanup_dims = _image_dimensions(source_bytes)
         logger.info(
-            f"[WEBTOON-REFRAME] {job_id} - Cleanup input: 1 image, "
+            f"[WEBTOON-REFRAME] {job_id} - Cleanup input (raw): 1 image, "
             f"dims={cleanup_dims}, bytes={len(source_bytes)}, mime=image/png"
         )
 
+        # Downscale the source to <=_MAX_GEMINI_EDGE before sending. An oversized
+        # panel payload is a likely intermittent 400 trigger; the reframe step
+        # already does this for its inputs, so mirror it here.
+        cleanup_dl_mime, cleanup_dl_bytes = _downscale_for_gemini(source_bytes, "image/png")
+
         try:
-            cleaned_bytes, cleaned_mime = await _call_gemini_generate(
-                input_images=[(source_bytes, "image/png")],
+            cleaned_bytes, _ = await _call_gemini_generate(
+                input_images=[(cleanup_dl_bytes, cleanup_dl_mime)],
                 prompt=cleanup_prompt,
                 api_key=api_key,
                 is_nsfw=is_nsfw,
+                job_id=job_id,
+                step="cleanup",
             )
         except Exception as e:
-            logger.error(f"[WEBTOON-REFRAME] {job_id} - Gemini cleanup step failed: {e}")
+            logger.error(f"[WEBTOON-REFRAME] {job_id} - Gemini cleanup step failed: {e!r}")
+            _log_gemini_error_details(job_id, e)
             raise classify_exception(e)
 
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1 done: cleaned image = {len(cleaned_bytes)} bytes")
@@ -477,17 +642,40 @@ async def process_webtoon_reframe_generation(
         # ── Step 2: Reframe (outpaint to webtoon dimensions) ─────────────────
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 2: reframing to {target_width}px @ {target_aspect_ratio}")
         reframe_prompt = _build_reframe_prompt(
-            target_width=target_width,
-            target_aspect_ratio=target_aspect_ratio,
-            reserved_regions=reserved_regions,
             style_prompt=job.style_prompt,
             is_nsfw=is_nsfw,
         )
 
-        # Build image inputs: cleaned panel first (downscaled), optional style ref second
-        cleaned_dl_mime, cleaned_dl_bytes = _downscale_for_gemini(cleaned_bytes, cleaned_mime)
+        # Resolve target dimensions first — the canvas is built at exactly these
+        # dims. Frontend aspect ratio is W/H, so height = width / ratio.
+        safe_ratio, was_fallback = _resolve_aspect_ratio(target_aspect_ratio)
+        if was_fallback:
+            logger.warning(
+                f"[WEBTOON-REFRAME] {job_id} - Invalid target_aspect_ratio "
+                f"({target_aspect_ratio!r}), falling back to {safe_ratio}"
+            )
+        target_height = _compute_target_height(target_width, safe_ratio)
+
+        # Pre-pad the cleaned panel onto a white target-dimension canvas, centered.
+        # The input then already carries the target aspect ratio, so the Gemini call
+        # omits image_config entirely — forcing an aspect_ratio on an image-to-image
+        # request is what triggers 400 INVALID_ARGUMENT. The model outpaints into the
+        # white margins to produce the final framed panel.
+        # Also capture the placement so reserved regions (which are in original-panel-local
+        # pixels) can be correctly mapped to output canvas pixels before blanking.
+        canvas_bytes, placement = _compose_reframe_canvas(
+            cleaned_bytes, target_width, target_height, orig_w, orig_h
+        )
+        logger.info(
+            f"[WEBTOON-REFRAME] {job_id} - Canvas placement: "
+            f"offset=({placement['offsetX']}, {placement['offsetY']}), "
+            f"scaled=({placement['scaledWidth']}x{placement['scaledHeight']}), "
+            f"orig=({placement['origWidth']}x{placement['origHeight']}), "
+            f"target=({placement['targetWidth']}x{placement['targetHeight']})"
+        )
+        canvas_dl_mime, canvas_dl_bytes = _downscale_for_gemini(canvas_bytes, "image/png")
         reframe_inputs: list[tuple[bytes, str]] = [
-            (cleaned_dl_bytes, cleaned_dl_mime)
+            (canvas_dl_bytes, canvas_dl_mime)
         ]
         has_style_ref = False
 
@@ -519,32 +707,18 @@ async def process_webtoon_reframe_generation(
                     f"[WEBTOON-REFRAME] {job_id} - Could not load style reference, skipping: {ref_err}"
                 )
 
-        # Resolve target dimensions safely. Frontend aspect ratio is W/H, so
-        # height = width / ratio (NOT width * ratio).
-        safe_ratio, was_fallback = _resolve_aspect_ratio(target_aspect_ratio)
-        if was_fallback:
-            logger.warning(
-                f"[WEBTOON-REFRAME] {job_id} - Invalid target_aspect_ratio "
-                f"({target_aspect_ratio!r}), falling back to {safe_ratio}"
-            )
-        target_height = _compute_target_height(target_width, safe_ratio)
-        gemini_aspect_ratio = _closest_aspect_ratio(target_width, target_height)
-
-        # Two-inputs + forced aspect_ratio is a likely 400 trigger; drop the forced
-        # aspect_ratio when a style reference is attached and rely on the prompt.
-        applied_aspect_ratio = None if has_style_ref else gemini_aspect_ratio
-
+        # Canvas already encodes the target aspect ratio, so no image_config override
+        # is sent. The style reference (when present) rides along as a second image.
         logger.info(
             f"[WEBTOON-REFRAME] {job_id} - Reframe output: {target_width}x{target_height} "
-            f"(ratio={safe_ratio:.3f}), gemini aspect_ratio candidate={gemini_aspect_ratio}, "
-            f"applied={applied_aspect_ratio} (style_ref={has_style_ref})"
+            f"(ratio={safe_ratio:.3f}), pre-padded canvas, no image_config "
+            f"(style_ref={has_style_ref})"
         )
 
         # Diagnostic: dump each input image's decoded dims + size + mime.
         logger.info(
             f"[WEBTOON-REFRAME] {job_id} - Reframe inputs: {len(reframe_inputs)} image(s); "
-            f"target_width={target_width}, target_height={target_height}, "
-            f"gemini_aspect_ratio={applied_aspect_ratio}"
+            f"target_width={target_width}, target_height={target_height}"
         )
         for idx, (img_bytes, mime) in enumerate(reframe_inputs):
             dims = _image_dimensions(img_bytes)
@@ -558,8 +732,9 @@ async def process_webtoon_reframe_generation(
                 input_images=reframe_inputs,
                 prompt=reframe_prompt,
                 api_key=api_key,
-                aspect_ratio=applied_aspect_ratio,
                 is_nsfw=is_nsfw,
+                job_id=job_id,
+                step="reframe",
             )
         except Exception as e:
             logger.error(f"[WEBTOON-REFRAME] {job_id} - Gemini reframe step failed: {e!r}")
@@ -567,6 +742,29 @@ async def process_webtoon_reframe_generation(
             raise classify_exception(e)
 
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 2 done: reframed image = {len(reframed_bytes)} bytes")
+
+        # Enforce reserved bubble regions deterministically on the result, rather
+        # than describing them in the prompt (which inflated the 400 rate).
+        # Reserved regions arrive in original-panel-local pixels; they must first be
+        # mapped through the canvas placement transform into output (target) pixels.
+        if reserved_regions:
+            mapped_regions = _reserved_regions_to_output(reserved_regions, placement)
+            if reserved_regions and mapped_regions:
+                example_raw = reserved_regions[0]
+                example_mapped = mapped_regions[0]
+                logger.info(
+                    f"[WEBTOON-REFRAME] {job_id} - Region mapping example: "
+                    f"raw={example_raw} -> mapped={example_mapped}"
+                )
+            reframed_bytes = _blank_reserved_regions(
+                reframed_bytes, mapped_regions, target_width, target_height
+            )
+            logger.info(
+                f"[WEBTOON-REFRAME] {job_id} - Blanked {len(reserved_regions)} reserved region(s) "
+                f"(mapped from orig-panel-local to output px); "
+                f"result = {len(reframed_bytes)} bytes"
+            )
+
         await job_queue_service.update_job(job_id, progress=0.75)
 
         # ── Stage 3: UPLOADING ────────────────────────────────────────────────
@@ -597,6 +795,7 @@ async def process_webtoon_reframe_generation(
             status=JobStatus.COMPLETED,
             reframed_image_ref=s3_key,
             image_url=image_url,
+            placement=placement,
         )
 
         logger.info(f"[WEBTOON-REFRAME] {job_id} ========== JOB COMPLETED ==========")
