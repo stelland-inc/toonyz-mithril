@@ -120,6 +120,21 @@ def _format_rag_context(examples: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _example_to_ref(ex: dict) -> dict:
+    """Map a retrieved RAG example (snake_case) to a camelCase RagReference dict."""
+    return {
+        "structureSlot": ex.get("structure_slot"),
+        "adaptationAction": ex.get("adaptation_action"),
+        "hookStrength": ex.get("hook_strength"),
+        "keyLine": ex.get("key_line"),
+        "transitionNote": ex.get("transition_note"),
+        "mgSceneType": ex.get("mg_scene_type"),
+        "mgDirection": ex.get("mg_direction"),
+        "hookTypeEn": ex.get("hook_type_en"),
+        "hookDefinition": ex.get("hook_definition"),
+    }
+
+
 def _build_animation_prompt(
     source_text: str,
     genre_hint: str,
@@ -373,8 +388,13 @@ async def process_story_adaptation(
 
     api_key = _get_api_key(job, custom_api_key)
 
+    examples: list[dict] = []
+    rag_skipped: bool = job.skip_rag
+
     if job.skip_rag:
         rag_context = ""
+        examples = []
+        rag_skipped = True
         logger.info(f"[STORY-ADAPTATION] RAG skipped (skip_rag=True) for job {job_id}")
     else:
         try:
@@ -385,10 +405,13 @@ async def process_story_adaptation(
                 n_results=5,
             )
             rag_context = _format_rag_context(examples)
+            rag_skipped = False
             logger.info(f"[STORY-ADAPTATION] Retrieved {len(examples)} RAG examples for genre={job.genre_hint}")
         except Exception as exc:
             logger.warning(f"[STORY-ADAPTATION] RAG query failed, proceeding without context: {exc}")
             rag_context = ""
+            examples = []
+            rag_skipped = True
 
     prompt = _build_prompt(
         source_text=source_text,
@@ -422,6 +445,8 @@ async def process_story_adaptation(
             raw_text = response.text or ""
             raw_data = json.loads(raw_text)
             result = _to_camel_case_result(raw_data)
+            result["ragReferences"] = [_example_to_ref(ex) for ex in examples]
+            result["ragSkipped"] = rag_skipped
 
             # Save result to job document
             await job_queue_service.update_story_adaptation_result(job_id, result)
@@ -436,7 +461,7 @@ async def process_story_adaptation(
                 .collection("storyAdaptation")
                 .document("data")
             )
-            await adaptation_ref.set({
+            adaptation_doc = {
                 "projectId": job.project_id,
                 "partIndex": job.part_index,
                 "adaptedScenes": result["adaptedScenes"],
@@ -445,10 +470,17 @@ async def process_story_adaptation(
                 "estimatedTotalDuration": result["estimatedTotalDuration"],
                 "characterSummary": result["characterSummary"],
                 "totalClipCount": result["totalClipCount"],
+                "ragReferences": result["ragReferences"],
+                "ragSkipped": result["ragSkipped"],
                 "jobId": job_id,
                 "updatedAt": SERVER_TIMESTAMP,
-                "createdAt": SERVER_TIMESTAMP,
-            }, merge=True)
+            }
+            # createdAt is write-once: only stamp it when the doc doesn't exist yet,
+            # so re-adaptation doesn't clobber the original creation time.
+            existing = await adaptation_ref.get()
+            if not existing.exists:
+                adaptation_doc["createdAt"] = SERVER_TIMESTAMP
+            await adaptation_ref.set(adaptation_doc, merge=True)
 
             state_machine.transition_to(JobStatus.COMPLETED)
             await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
