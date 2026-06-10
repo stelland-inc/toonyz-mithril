@@ -78,6 +78,18 @@ export type CameraMovement =
 export type TransitionType =
   | 'cut' | 'smash_cut' | 'fade' | 'match_cut' | 'whip_pan' | 'dissolve';
 
+export interface RagReference {
+  structureSlot?: string;
+  adaptationAction?: string;
+  hookStrength?: number;
+  keyLine?: string;
+  transitionNote?: string;
+  mgSceneType?: string;
+  mgDirection?: string;
+  hookTypeEn?: string;
+  hookDefinition?: string;
+}
+
 export interface AdaptedClip {
   clipIndex: number;
   // Narrative
@@ -113,6 +125,7 @@ export interface AdaptedScene {
   directionArchetype?: 'pursuit' | 'duel' | 'impact' | 'journey' | 'atmosphere' | 'reveal' | 'confrontation' | 'interrogation' | 'negotiation';
   directionStyleMood?: string;
   cinematicApproach?: string;
+  followsReferenceIndex?: number;
 }
 
 export interface StoryAdaptationDocument {
@@ -124,6 +137,8 @@ export interface StoryAdaptationDocument {
   estimatedTotalDuration: string;
   characterSummary: string[];
   totalClipCount?: number;
+  ragReferences?: RagReference[];
+  ragSkipped?: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   jobId?: string;

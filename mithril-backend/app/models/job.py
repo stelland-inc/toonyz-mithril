@@ -1127,7 +1127,22 @@ class AdaptedScene(CamelCompatModel):
     direction_archetype: str | None = None
     direction_style_mood: str | None = None
     cinematic_approach: str | None = None
+    follows_reference_index: int | None = None
     clips: list[AdaptedClip] = []
+
+
+class RagReference(CamelCompatModel):
+    """RAG reference metadata for scene attribution. All fields optional since RAG metadata can be partial."""
+
+    structure_slot: str | None = None
+    adaptation_action: str | None = None
+    hook_strength: int | None = None
+    key_line: str | None = None
+    transition_note: str | None = None
+    mg_scene_type: str | None = None
+    mg_direction: str | None = None
+    hook_type_en: str | None = None
+    hook_definition: str | None = None
 
 
 class StoryAdaptationResult(CamelCompatModel):
@@ -1139,6 +1154,8 @@ class StoryAdaptationResult(CamelCompatModel):
     estimated_total_duration: str
     character_summary: list[str]
     total_clip_count: int | None = None
+    rag_references: list[RagReference] = []
+    rag_skipped: bool = False
 
 
 class StoryAdaptationJobStatusResponse(BaseModel):
