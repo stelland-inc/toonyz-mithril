@@ -134,9 +134,10 @@ _DETECT_MODEL = "gemini-3.1-pro-preview"
 # becomes the geometry of record (crop and stored bbox stay consistent for compositing).
 _CROP_PAD_PCT = 0.08
 
-# Local alpha-matte tuning (speech/thought bubbles only). Seed the flood-fill only on
-# bright fill pixels, fill connected near-fill pixels, then dilate to swallow the dark
-# outline + tail. Heuristic; falls back to an opaque rectangular crop on any failure.
+# Local alpha-matte tuning (speech/thought bubbles AND narration boxes). Seed the
+# flood-fill only on bright fill pixels, fill connected near-fill pixels, fill enclosed
+# text holes, then dilate to swallow the dark outline / tail / box border. Heuristic;
+# falls back to an opaque rectangular crop on any failure.
 _MATTE_FILL_MIN = 180      # min grayscale value for a valid flood-fill seed
 _MATTE_FLOOD_THRESH = 50   # flood-fill connectivity threshold
 _MATTE_DILATE = 5          # MaxFilter kernel (odd) to grow the mask over the outline
@@ -311,11 +312,13 @@ def _pad_bbox(bbox: dict, width: int, height: int, pct: float = _CROP_PAD_PCT) -
 
 def _build_bubble_matte(cropped):  # type: ignore[no-untyped-def]
     """
-    Build an alpha matte for a speech/thought bubble crop so it composites cleanly
+    Build an alpha matte for a bubble / narration-box crop so it composites cleanly
     over reframed art instead of pasting a rectangle of original background.
 
-    Heuristic, PIL-only: flood-fill the bright bubble fill from several inner seed
-    points, dilate to swallow the dark outline + tail, and keep that region opaque.
+    Heuristic, PIL-only:
+      1. flood-fill the bright interior fill from several inner seed points,
+      2. fill enclosed dark holes (text glyphs) so multi-line text stays opaque,
+      3. dilate to swallow the dark outline / tail / box border.
     Returns an 'L' mask (255 = keep), or None if the fill failed / covered too little
     (caller then keeps the opaque rectangular crop — the previous behaviour).
     """
@@ -343,7 +346,24 @@ def _build_bubble_matte(cropped):  # type: ignore[no-untyped-def]
         # Sentinel pixels (exactly magenta) become the matte; everything else transparent.
         diff = ImageChops.difference(rgb, Image.new("RGB", rgb.size, (255, 0, 255))).convert("L")
         mask = diff.point(lambda p: 255 if p < 8 else 0)
-        # Dilate to cover the dark outline + pointing tail that the bright-fill fill missed.
+
+        # Fill enclosed holes (dark text glyphs inside the fill) so dense multi-line
+        # captions/dialogue stay fully opaque instead of showing the reframed art
+        # through the letters. Flood the EXTERIOR (surrounding art) inward from the
+        # crop border on the inverse mask; any 0-region the flood can't reach is an
+        # interior hole, so we OR it back into the matte. Strictly additive — this can
+        # only grow the matte, never shrink it, so it can't regress clean bubbles.
+        outside = mask.point(lambda p: 0 if p == 255 else 255)  # 255 = holes + exterior
+        for seed in (
+            (0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1),
+            (w // 2, 0), (w // 2, h - 1), (0, h // 2), (w - 1, h // 2),
+        ):
+            if outside.getpixel(seed) == 255:
+                ImageDraw.floodfill(outside, seed, 128)
+        enclosed = outside.point(lambda p: 255 if p == 255 else 0)
+        mask = ImageChops.lighter(mask, enclosed)
+
+        # Dilate to cover the dark outline / tail / box border just outside the fill.
         mask = mask.filter(ImageFilter.MaxFilter(_MATTE_DILATE))
 
         if mask.getbbox() is None:
@@ -360,8 +380,10 @@ def _build_bubble_matte(cropped):  # type: ignore[no-untyped-def]
 
 def _crop_png(image_bytes: bytes, bbox: dict, kind: str = "speech") -> bytes:
     """
-    Crop a region from image bytes; for speech/thought bubbles, apply a local alpha
-    matte so the crop composites cleanly. Narration boxes stay opaque rectangles.
+    Crop a region from image bytes and apply a local alpha matte so the crop
+    composites cleanly over reframed art. Applies to speech/thought bubbles AND
+    narration/caption boxes — all three sit on artwork and need their surrounding
+    art masked off. The matte degrades to an opaque rectangle on any failure.
 
     Tries Pillow first; falls back to returning the full image if unavailable.
     """
@@ -379,7 +401,7 @@ def _crop_png(image_bytes: bytes, bbox: dict, kind: str = "speech") -> bytes:
             return image_bytes  # degenerate crop — return full image
         cropped = img.crop((x, y, x2, y2))
 
-        if kind in ("speech", "thought"):
+        if kind in ("speech", "thought", "narration"):
             matte = _build_bubble_matte(cropped)
             if matte is not None:
                 cropped.putalpha(matte)
