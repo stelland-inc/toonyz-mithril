@@ -2,6 +2,7 @@ import type { BubbleItem } from '../WebtoonReframe/types';
 import type {
   BubblePositionOverride,
   ComposerPanel,
+  SfxItem,
   WebtoonComposerState,
   WebtoonSliceManifestItem,
 } from './types';
@@ -17,6 +18,7 @@ export const initialState: WebtoonComposerState = {
   maxSliceHeight: 1280,
   bubbleOverrides: {},
   hiddenBubbleIds: [],
+  sfxItems: [],
   slices: [],
   isLoading: false,
   isStitching: false,
@@ -66,8 +68,12 @@ export type WebtoonComposerAction =
       panelOrder: number[];
       bubbleOverrides: Record<string, BubblePositionOverride>;
       hiddenBubbleIds: string[];
+      sfxItems?: SfxItem[];
       slices: WebtoonSliceManifestItem[];
     }
+  | { type: 'ADD_SFX'; item: SfxItem }
+  | { type: 'UPDATE_SFX'; id: string; patch: Partial<Omit<SfxItem, 'id'>> }
+  | { type: 'DELETE_SFX'; id: string }
   | { type: 'SET_SLICES'; slices: WebtoonSliceManifestItem[] }
   | { type: 'SET_LOADING'; isLoading: boolean }
   | { type: 'SET_STITCHING'; isStitching: boolean }
@@ -95,6 +101,7 @@ export function webtoonComposerReducer(
         maxSliceHeight: initialState.maxSliceHeight,
         bubbleOverrides: {},
         hiddenBubbleIds: [],
+        sfxItems: [],
         slices: initialState.slices,
       };
 
@@ -157,7 +164,25 @@ export function webtoonComposerReducer(
         panelOrder: action.panelOrder,
         bubbleOverrides: action.bubbleOverrides,
         hiddenBubbleIds: action.hiddenBubbleIds,
+        sfxItems: action.sfxItems ?? [],
         slices: action.slices,
+      };
+
+    case 'ADD_SFX':
+      return { ...state, sfxItems: [...state.sfxItems, action.item] };
+
+    case 'UPDATE_SFX':
+      return {
+        ...state,
+        sfxItems: state.sfxItems.map((s) =>
+          s.id === action.id ? { ...s, ...action.patch } : s
+        ),
+      };
+
+    case 'DELETE_SFX':
+      return {
+        ...state,
+        sfxItems: state.sfxItems.filter((s) => s.id !== action.id),
       };
 
     case 'SET_SLICES':

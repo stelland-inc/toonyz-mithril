@@ -4,7 +4,8 @@ import React, { useState, useCallback, useRef } from 'react';
 import { useWebtoonComposer } from './useWebtoonComposer';
 import { useMithril } from '../../MithrilContext';
 import { resolveS3Url } from '../../services/s3/images';
-import type { BubbleOverlay, ComposerPanel } from './types';
+import type { BubbleOverlay, ComposerPanel, SfxItem } from './types';
+import { SFX_FONTS } from './types';
 
 function panelThumbSrc(ref: string): string {
   const absolute = resolveS3Url(ref);
@@ -15,19 +16,24 @@ function panelThumbSrc(ref: string): string {
 
 /** Outline colour per overlay kind, so layers are distinguishable while dragging. */
 const KIND_OUTLINE: Record<BubbleOverlay['kind'], string> = {
-  speech: 'rgba(59,130,246,0.7)', // blue
-  thought: 'rgba(139,92,246,0.75)', // violet
+  speech: 'rgba(59,130,246,0.7)',      // blue
+  thought: 'rgba(139,92,246,0.75)',    // violet
   narration: 'rgba(245,158,11,0.85)', // amber
+  sfx: 'rgba(236,72,153,0.85)',        // pink
 };
 
-/** A single draggable bubble rendered over the preview background. */
+/** A single draggable bubble/SFX overlay rendered over the preview background. */
 function DraggableBubble({
   overlay,
+  sfxItem,
+  previewScale,
   onMove,
   onMoveEnd,
   onHide,
 }: {
   overlay: BubbleOverlay;
+  sfxItem?: SfxItem;
+  previewScale: number;
   /** Report a new top-left in PREVIEW pixels during drag. */
   onMove: (bubbleId: string, previewLeft: number, previewTop: number) => void;
   onMoveEnd: () => void;
@@ -38,14 +44,12 @@ function DraggableBubble({
   const grabRef = useRef<{ dx: number; dy: number } | null>(null);
   const [active, setActive] = useState(false);
 
-  const handlePointerDown = useCallback(
-    (e: React.PointerEvent<HTMLImageElement>) => {
+  const startDrag = useCallback(
+    (e: React.PointerEvent<Element>) => {
       e.preventDefault();
       e.stopPropagation();
-      (e.target as HTMLImageElement).setPointerCapture(e.pointerId);
-      // currentTarget is the img; its parent is the wrapper div, whose parent
-      // is the positioning preview container that overlay.left/top are relative to.
-      const container = e.currentTarget.parentElement?.parentElement as HTMLElement;
+      (e.target as Element).setPointerCapture(e.pointerId);
+      const container = (e.currentTarget as Element).parentElement?.parentElement as HTMLElement;
       const parent = container.getBoundingClientRect();
       grabRef.current = {
         dx: e.clientX - parent.left - overlay.left,
@@ -56,10 +60,10 @@ function DraggableBubble({
     [overlay.left, overlay.top]
   );
 
-  const handlePointerMove = useCallback(
-    (e: React.PointerEvent<HTMLImageElement>) => {
+  const moveDrag = useCallback(
+    (e: React.PointerEvent<Element>) => {
       if (!grabRef.current) return;
-      const container = e.currentTarget.parentElement?.parentElement as HTMLElement;
+      const container = (e.currentTarget as Element).parentElement?.parentElement as HTMLElement;
       const parent = container.getBoundingClientRect();
       const left = e.clientX - parent.left - grabRef.current.dx;
       const top = e.clientY - parent.top - grabRef.current.dy;
@@ -68,13 +72,13 @@ function DraggableBubble({
     [onMove, overlay.bubbleId]
   );
 
-  const handlePointerUp = useCallback(
-    (e: React.PointerEvent<HTMLImageElement>) => {
+  const endDrag = useCallback(
+    (e: React.PointerEvent<Element>) => {
       if (!grabRef.current) return;
       grabRef.current = null;
       setActive(false);
       try {
-        (e.target as HTMLImageElement).releasePointerCapture(e.pointerId);
+        (e.target as Element).releasePointerCapture(e.pointerId);
       } catch {
         /* ignore */
       }
@@ -94,31 +98,58 @@ function DraggableBubble({
         width: overlay.width,
         height: overlay.height,
         touchAction: 'none',
-        // Kind drives the hue; override vs auto drives solid vs dashed.
         outline: `${overlay.hasOverride ? '1px solid' : '1px dashed'} ${outlineColor}`,
       }}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={overlay.src}
-        alt="bubble"
-        draggable={false}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        style={{
-          display: 'block',
-          width: '100%',
-          height: '100%',
-          cursor: active ? 'grabbing' : 'grab',
-          touchAction: 'none',
-        }}
-      />
+      {overlay.kind === 'sfx' && sfxItem ? (
+        <span
+          style={{
+            display: 'flex',
+            width: '100%',
+            height: '100%',
+            fontFamily: `"${sfxItem.fontFamily}", sans-serif`,
+            fontSize: sfxItem.fontSize * previewScale,
+            fontWeight: 'bold',
+            color: sfxItem.color,
+            WebkitTextStroke: `${sfxItem.strokeWidth}px ${sfxItem.strokeColor}`,
+            transform: `rotate(${sfxItem.rotation}deg) skewX(${sfxItem.skewX}deg)`,
+            whiteSpace: 'pre',
+            lineHeight: 1.2,
+            cursor: active ? 'grabbing' : 'grab',
+            touchAction: 'none',
+            userSelect: 'none',
+            textAlign: 'center',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+          onPointerDown={startDrag}
+          onPointerMove={moveDrag}
+          onPointerUp={endDrag}
+        >
+          {sfxItem.text}
+        </span>
+      ) : (
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img
+          src={overlay.src}
+          alt="bubble"
+          draggable={false}
+          onPointerDown={startDrag}
+          onPointerMove={moveDrag}
+          onPointerUp={endDrag}
+          style={{
+            display: 'block',
+            width: '100%',
+            height: '100%',
+            cursor: active ? 'grabbing' : 'grab',
+            touchAction: 'none',
+          }}
+        />
+      )}
       <button
         type="button"
-        title="Hide this bubble"
+        title="Hide this overlay"
         onPointerDown={(e) => {
-          // Stop propagation so clicking × never starts a drag.
           e.preventDefault();
           e.stopPropagation();
         }}
@@ -153,7 +184,6 @@ function PanelRow({
   onDrop: () => void;
   onDragEnd: () => void;
 }) {
-  // Speech + thought count as "bubbles"; narration boxes are counted separately.
   const narrationCount = panel.bubbles.filter((b) => b.kind === 'narration').length;
   const bubbleCount = panel.bubbles.length - narrationCount;
   return (
@@ -194,6 +224,160 @@ function PanelRow({
   );
 }
 
+/** Inline editor panel for a single SFX item. */
+function SfxEditor({
+  sfx,
+  panels,
+  onUpdate,
+  onScheduleSave,
+}: {
+  sfx: SfxItem;
+  panels: ComposerPanel[];
+  onUpdate: (patch: Partial<Omit<SfxItem, 'id'>>) => void;
+  onScheduleSave: () => void;
+}) {
+  const update = useCallback(
+    (patch: Partial<Omit<SfxItem, 'id'>>) => {
+      onUpdate(patch);
+      onScheduleSave();
+    },
+    [onUpdate, onScheduleSave]
+  );
+
+  return (
+    <div className="mt-2 p-3 bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-600 rounded-lg space-y-2 text-xs">
+      {/* Text */}
+      <div>
+        <label className="block text-gray-500 dark:text-gray-400 mb-0.5">Text</label>
+        <textarea
+          value={sfx.text}
+          rows={2}
+          onChange={(e) => update({ text: e.target.value })}
+          className="w-full px-2 py-1 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-sm text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-pink-400 resize-none"
+        />
+      </div>
+
+      {/* Font */}
+      <div>
+        <label className="block text-gray-500 dark:text-gray-400 mb-0.5">Font</label>
+        <select
+          value={sfx.fontFamily}
+          onChange={(e) => update({ fontFamily: e.target.value })}
+          className="w-full px-2 py-1 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-sm text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-pink-400"
+        >
+          {SFX_FONTS.map((f) => (
+            <option key={f.value} value={f.value}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Size */}
+      <div>
+        <label className="block text-gray-500 dark:text-gray-400 mb-0.5">
+          Size: {sfx.fontSize}px
+        </label>
+        <input
+          type="range"
+          min={16}
+          max={120}
+          step={2}
+          value={sfx.fontSize}
+          onChange={(e) => update({ fontSize: Number(e.target.value) })}
+          className="w-full accent-pink-500"
+        />
+      </div>
+
+      {/* Colors */}
+      <div className="flex gap-3">
+        <div className="flex-1">
+          <label className="block text-gray-500 dark:text-gray-400 mb-0.5">Fill</label>
+          <input
+            type="color"
+            value={sfx.color}
+            onChange={(e) => update({ color: e.target.value })}
+            className="w-full h-7 rounded cursor-pointer border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700"
+          />
+        </div>
+        <div className="flex-1">
+          <label className="block text-gray-500 dark:text-gray-400 mb-0.5">Stroke</label>
+          <input
+            type="color"
+            value={sfx.strokeColor}
+            onChange={(e) => update({ strokeColor: e.target.value })}
+            className="w-full h-7 rounded cursor-pointer border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700"
+          />
+        </div>
+      </div>
+
+      {/* Stroke width */}
+      <div>
+        <label className="block text-gray-500 dark:text-gray-400 mb-0.5">
+          Stroke width: {sfx.strokeWidth}px
+        </label>
+        <input
+          type="range"
+          min={0}
+          max={12}
+          step={1}
+          value={sfx.strokeWidth}
+          onChange={(e) => update({ strokeWidth: Number(e.target.value) })}
+          className="w-full accent-pink-500"
+        />
+      </div>
+
+      {/* Rotation */}
+      <div>
+        <label className="block text-gray-500 dark:text-gray-400 mb-0.5">
+          Rotation: {sfx.rotation}°
+        </label>
+        <input
+          type="range"
+          min={-45}
+          max={45}
+          step={1}
+          value={sfx.rotation}
+          onChange={(e) => update({ rotation: Number(e.target.value) })}
+          className="w-full accent-pink-500"
+        />
+      </div>
+
+      {/* SkewX */}
+      <div>
+        <label className="block text-gray-500 dark:text-gray-400 mb-0.5">
+          Skew X: {sfx.skewX}°
+        </label>
+        <input
+          type="range"
+          min={-45}
+          max={45}
+          step={1}
+          value={sfx.skewX}
+          onChange={(e) => update({ skewX: Number(e.target.value) })}
+          className="w-full accent-pink-500"
+        />
+      </div>
+
+      {/* Owner panel */}
+      <div>
+        <label className="block text-gray-500 dark:text-gray-400 mb-0.5">Anchored to panel</label>
+        <select
+          value={sfx.ownerPanelIndex}
+          onChange={(e) => update({ ownerPanelIndex: Number(e.target.value) })}
+          className="w-full px-2 py-1 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-sm text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-pink-400"
+        >
+          {panels.map((p) => (
+            <option key={p.panelIndex} value={p.panelIndex}>
+              Panel {p.panelIndex + 1} (page {p.pageIndex + 1})
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
+
 export default function WebtoonComposer() {
   const { currentProjectId } = useMithril();
   const projectId = currentProjectId || '';
@@ -217,6 +401,11 @@ export default function WebtoonComposer() {
     toggleBubbleHidden,
     hasOverrides,
     hasResults,
+    sfxItems,
+    addSfx,
+    updateSfx,
+    deleteSfx,
+    scheduleSfxSave,
   } = useWebtoonComposer({ projectId });
 
   const {
@@ -230,9 +419,14 @@ export default function WebtoonComposer() {
     isExporting,
     statusMessage,
     slices,
+    hiddenBubbleIds,
   } = state;
 
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  // Track which SFX id is currently selected for editing.
+  const [selectedSfxId, setSelectedSfxId] = useState<string | null>(null);
+  // Collapsible SFX section.
+  const [sfxOpen, setSfxOpen] = useState(false);
 
   const handleDrop = useCallback(
     (toIndex: number) => {
@@ -244,7 +438,28 @@ export default function WebtoonComposer() {
     [dragIndex, reorderPanels]
   );
 
+  const handleAddSfx = useCallback(() => {
+    const id = crypto.randomUUID();
+    addSfx({
+      id,
+      ownerPanelIndex: orderedPanels[0]?.panelIndex ?? 0,
+      text: '쾅',
+      fontFamily: 'Black Han Sans',
+      fontSize: 48,
+      color: '#ffffff',
+      strokeColor: '#000000',
+      strokeWidth: 4,
+      rotation: -15,
+      skewX: 0,
+    });
+    setSelectedSfxId(id);
+    setSfxOpen(true);
+  }, [addSfx, orderedPanels]);
+
   const busy = isStitching || isExporting;
+
+  // Build a lookup from sfx.id → SfxItem for the DraggableBubble render.
+  const sfxById = new Map<string, SfxItem>(sfxItems.map((s) => [s.id, s]));
 
   return (
     <div className="space-y-6">
@@ -452,6 +667,93 @@ export default function WebtoonComposer() {
                 />
               ))}
             </div>
+
+            {/* SFX authoring section */}
+            <div className="mt-4 border border-pink-200 dark:border-pink-800/50 rounded-lg overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setSfxOpen((v) => !v)}
+                className="w-full flex items-center justify-between px-3 py-2 bg-pink-50 dark:bg-pink-900/20 text-pink-700 dark:text-pink-300 text-xs font-semibold hover:bg-pink-100 dark:hover:bg-pink-900/30"
+              >
+                <span>SFX / Onomatopoeia ({sfxItems.length})</span>
+                <span>{sfxOpen ? '▲' : '▼'}</span>
+              </button>
+
+              {sfxOpen && (
+                <div className="p-3 space-y-2">
+                  <button
+                    type="button"
+                    onClick={handleAddSfx}
+                    className="w-full px-3 py-1.5 text-xs font-medium text-pink-700 dark:text-pink-300 bg-pink-50 dark:bg-pink-900/20 border border-pink-200 dark:border-pink-700 rounded-md hover:bg-pink-100 dark:hover:bg-pink-900/40"
+                  >
+                    + Add SFX
+                  </button>
+
+                  {sfxItems.length === 0 && (
+                    <p className="text-[11px] text-gray-400 text-center py-2">
+                      No SFX yet. Click &quot;+ Add SFX&quot; to add onomatopoeia text.
+                    </p>
+                  )}
+
+                  {sfxItems.map((sfx) => {
+                    const isHidden = hiddenBubbleIds.includes(sfx.id);
+                    const isSelected = selectedSfxId === sfx.id;
+                    return (
+                      <div key={sfx.id} className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
+                        <div className="flex items-center gap-2 px-2 py-1.5 bg-white dark:bg-gray-800">
+                          <span
+                            className="flex-1 truncate text-xs font-medium text-gray-700 dark:text-gray-300 cursor-pointer"
+                            onClick={() => setSelectedSfxId(isSelected ? null : sfx.id)}
+                          >
+                            {sfx.text}
+                          </span>
+                          <button
+                            type="button"
+                            title={isHidden ? 'Show' : 'Hide'}
+                            onClick={() => toggleBubbleHidden(sfx.id)}
+                            className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                              isHidden
+                                ? 'border-gray-300 dark:border-gray-600 text-gray-400 dark:text-gray-500'
+                                : 'border-pink-300 dark:border-pink-700 text-pink-600 dark:text-pink-400'
+                            } hover:opacity-80`}
+                          >
+                            {isHidden ? 'show' : 'hide'}
+                          </button>
+                          <button
+                            type="button"
+                            title="Edit"
+                            onClick={() => setSelectedSfxId(isSelected ? null : sfx.id)}
+                            className="text-[10px] px-1.5 py-0.5 rounded border border-gray-300 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:opacity-80"
+                          >
+                            {isSelected ? 'close' : 'edit'}
+                          </button>
+                          <button
+                            type="button"
+                            title="Delete SFX"
+                            onClick={() => {
+                              deleteSfx(sfx.id);
+                              scheduleSfxSave();
+                              if (selectedSfxId === sfx.id) setSelectedSfxId(null);
+                            }}
+                            className="text-[10px] px-1.5 py-0.5 rounded border border-red-300 dark:border-red-700 text-red-500 dark:text-red-400 hover:opacity-80"
+                          >
+                            ×
+                          </button>
+                        </div>
+                        {isSelected && (
+                          <SfxEditor
+                            sfx={sfx}
+                            panels={orderedPanels}
+                            onUpdate={(patch) => updateSfx(sfx.id, patch)}
+                            onScheduleSave={scheduleSfxSave}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Live preview + draggable bubble overlay + slice boundaries */}
@@ -477,7 +779,7 @@ export default function WebtoonComposer() {
             {bubbleOverlays.length > 0 && (
               <>
                 <p className="text-[11px] text-gray-400 mb-2">
-                  Drag a bubble to reposition it, or click × to hide it.
+                  Drag a bubble or SFX to reposition it, or click × to hide it.
                   Positions are saved and used on export.
                 </p>
                 <div className="flex items-center gap-3 mb-2 text-[11px] text-gray-400">
@@ -502,6 +804,13 @@ export default function WebtoonComposer() {
                     />
                     narration
                   </span>
+                  <span className="flex items-center gap-1">
+                    <span
+                      className="inline-block w-3 h-2 rounded-sm"
+                      style={{ outline: '1px solid rgba(236,72,153,0.85)' }}
+                    />
+                    sfx
+                  </span>
                 </div>
               </>
             )}
@@ -524,8 +833,14 @@ export default function WebtoonComposer() {
                     <DraggableBubble
                       key={overlay.bubbleId}
                       overlay={overlay}
+                      sfxItem={sfxById.get(overlay.bubbleId)}
+                      previewScale={previewScale}
                       onMove={moveBubbleFromPreview}
-                      onMoveEnd={scheduleOverrideSave}
+                      onMoveEnd={
+                        overlay.kind === 'sfx'
+                          ? () => { scheduleOverrideSave(); scheduleSfxSave(); }
+                          : scheduleOverrideSave
+                      }
                       onHide={toggleBubbleHidden}
                     />
                   ))}

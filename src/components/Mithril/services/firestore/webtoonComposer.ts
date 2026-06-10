@@ -5,6 +5,7 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
+import type { SfxItem } from '../../ImageToVideo/WebtoonComposer/types';
 
 // Composer settings + slice manifest are persisted to:
 //   projects/{projectId}/webtoonComposer/composer
@@ -41,6 +42,8 @@ export interface WebtoonComposerData {
   bubbleOverrides: Record<string, WebtoonBubbleOverride>;
   /** Ids of bubbles the user hid (excluded from compose/export). */
   hiddenBubbleIds: string[];
+  /** User-authored SFX text overlays. */
+  sfxItems: SfxItem[];
   slices: WebtoonSliceManifestItem[];
 }
 
@@ -72,6 +75,7 @@ export async function getWebtoonComposer(
     hiddenBubbleIds: Array.isArray(data.hiddenBubbleIds)
       ? data.hiddenBubbleIds.filter((id): id is string => typeof id === 'string')
       : [],
+    sfxItems: Array.isArray(data.sfxItems) ? sanitizeSfxItems(data.sfxItems) : [],
     slices: Array.isArray(data.slices) ? data.slices : [],
   };
 }
@@ -95,6 +99,44 @@ function sanitizeBubbleOverrides(
       Number.isFinite(v.y)
     ) {
       result[id] = { x: v.x, y: v.y };
+    }
+  }
+  return result;
+}
+
+/**
+ * Coerce a raw Firestore array into a valid SfxItem array, dropping entries
+ * that are missing required fields or have wrong types.
+ */
+function sanitizeSfxItems(raw: unknown[]): SfxItem[] {
+  const result: SfxItem[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const e = entry as Record<string, unknown>;
+    if (
+      typeof e.id === 'string' &&
+      typeof e.text === 'string' &&
+      typeof e.fontFamily === 'string' &&
+      typeof e.ownerPanelIndex === 'number' &&
+      typeof e.fontSize === 'number' &&
+      typeof e.strokeWidth === 'number' &&
+      typeof e.color === 'string' &&
+      typeof e.strokeColor === 'string' &&
+      typeof e.rotation === 'number' &&
+      typeof e.skewX === 'number'
+    ) {
+      result.push({
+        id: e.id,
+        text: e.text,
+        fontFamily: e.fontFamily,
+        ownerPanelIndex: e.ownerPanelIndex,
+        fontSize: e.fontSize,
+        strokeWidth: e.strokeWidth,
+        color: e.color,
+        strokeColor: e.strokeColor,
+        rotation: e.rotation,
+        skewX: e.skewX,
+      });
     }
   }
   return result;

@@ -1,6 +1,29 @@
 import type { BubbleItem, WebtoonPlacement } from '../WebtoonReframe/types';
 import type { WebtoonSliceManifestItem } from '../../services/firestore/webtoonComposer';
 
+/** A user-authored SFX / onomatopoeia text overlay anchored to a panel. */
+export interface SfxItem {
+  id: string;
+  ownerPanelIndex: number;
+  text: string;
+  fontFamily: string;
+  fontSize: number;
+  color: string;
+  strokeColor: string;
+  strokeWidth: number;
+  rotation: number;
+  skewX: number;
+}
+
+/** Available SFX fonts (Korean + Latin impact fonts). */
+export const SFX_FONTS: { label: string; value: string }[] = [
+  { label: 'Black Han Sans', value: 'Black Han Sans' },
+  { label: 'Do Hyeon', value: 'Do Hyeon' },
+  { label: 'Jua', value: 'Jua' },
+  { label: 'Bangers', value: 'Bangers' },
+  { label: 'Luckiest Guy', value: 'Luckiest Guy' },
+];
+
 /** A reframed panel ready to be composed into the webtoon strip. */
 export interface ComposerPanel {
   panelIndex: number;
@@ -69,7 +92,7 @@ export interface BubbleOverlay {
   /** Whether this bubble has a manual override applied. */
   hasOverride: boolean;
   /** Overlay kind, drives outline colour. Defaults to 'speech'. */
-  kind: 'speech' | 'thought' | 'narration';
+  kind: 'speech' | 'thought' | 'narration' | 'sfx';
 }
 
 export type { WebtoonSliceManifestItem };
@@ -100,6 +123,9 @@ export interface WebtoonComposerState {
    * strip). Useful for pruning noisy auto-detected narration boxes.
    */
   hiddenBubbleIds: string[];
+
+  /** User-authored SFX / onomatopoeia text overlays. */
+  sfxItems: SfxItem[];
 
   // ── Results ───────────────────────────────────────────────────────────
   slices: WebtoonSliceManifestItem[];

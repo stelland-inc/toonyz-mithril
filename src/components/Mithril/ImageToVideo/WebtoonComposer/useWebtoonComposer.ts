@@ -6,6 +6,7 @@ import type {
   BubblePositionOverride,
   BubbleRect,
   ComposerPanel,
+  SfxItem,
   SliceBoundary,
   WebtoonSliceManifestItem,
 } from './types';
@@ -62,6 +63,12 @@ function loadImage(src: string): Promise<HTMLImageElement> {
     img.onerror = () => reject(new Error(`Failed to load image: ${src}`));
     img.src = src;
   });
+}
+
+/** Preload SFX fonts so canvas text renders correctly. */
+async function preloadSfxFonts(sfxItems: SfxItem[]): Promise<void> {
+  const needed = [...new Set(sfxItems.map((s) => `${s.fontSize}px ${s.fontFamily}`))];
+  await Promise.all(needed.map((spec) => document.fonts.load(spec).catch(() => {})));
 }
 
 /**
@@ -200,6 +207,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const overrideSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Debounce timer for persisting hidden-bubble toggles.
   const hiddenSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Debounce timer for persisting SFX items.
+  const sfxSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Latest projectId, so the unmount flush targets the correct project.
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
@@ -315,6 +324,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             panelOrder: restoredOrder,
             bubbleOverrides: saved.bubbleOverrides,
             hiddenBubbleIds: saved.hiddenBubbleIds,
+            sfxItems: saved.sfxItems ?? [],
             slices: saved.slices,
           });
         }
@@ -542,6 +552,65 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     []
   );
 
+  /**
+   * Draw all SFX text overlays that intersect [sliceTop, sliceBottom] onto ctx.
+   * Uses the same bubbleOverrides / hiddenBubbleIds maps as bubbles.
+   */
+  const drawSfxForSlice = useCallback(
+    (
+      ctx: CanvasRenderingContext2D,
+      layouts: PanelLayout[],
+      sliceTop: number,
+      sliceBottom: number
+    ) => {
+      const { sfxItems, bubbleOverrides, hiddenBubbleIds, webtoonWidth } = stateRef.current;
+      const hidden = new Set(hiddenBubbleIds);
+      for (const sfx of sfxItems) {
+        if (hidden.has(sfx.id)) continue;
+        const layout = layouts.find((l) => l.panel.panelIndex === sfx.ownerPanelIndex);
+        const defaultX = layout ? layout.artX + layout.artWidth / 2 : webtoonWidth / 2;
+        const defaultY = layout
+          ? layout.artY + layout.artHeight / 2
+          : sliceTop + (sliceBottom - sliceTop) / 2;
+        const override = bubbleOverrides[sfx.id];
+        const x = override ? override.x : defaultX;
+        const y = override ? override.y : defaultY;
+        const approxHalfH = sfx.fontSize * 1.5;
+        if (y + approxHalfH <= sliceTop || y - approxHalfH >= sliceBottom) continue;
+
+        ctx.save();
+        ctx.translate(x, y - sliceTop);
+        const rotRad = (sfx.rotation * Math.PI) / 180;
+        ctx.rotate(rotRad);
+        const skewRad = (sfx.skewX * Math.PI) / 180;
+        ctx.transform(1, 0, Math.tan(skewRad), 1, 0, 0);
+
+        ctx.font = `bold ${sfx.fontSize}px "${sfx.fontFamily}", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+
+        const lines = sfx.text.split('\n');
+        const lineH = sfx.fontSize * 1.2;
+        const totalH = lines.length * lineH;
+        const startOffY = -(totalH / 2) + lineH / 2;
+
+        for (let i = 0; i < lines.length; i++) {
+          const ly = startOffY + i * lineH;
+          if (sfx.strokeWidth > 0) {
+            ctx.strokeStyle = sfx.strokeColor;
+            ctx.lineWidth = sfx.strokeWidth * 2;
+            ctx.strokeText(lines[i], 0, ly);
+          }
+          ctx.fillStyle = sfx.color;
+          ctx.fillText(lines[i], 0, ly);
+        }
+        ctx.restore();
+      }
+    },
+    []
+  );
+
   /** Render one slice to its own canvas: panel-art pass, then bubble pass. */
   const renderSliceCanvas = useCallback(
     (layouts: PanelLayout[], boundary: SliceBoundary): HTMLCanvasElement => {
@@ -577,9 +646,12 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       // Pass 2: all bubbles intersecting this slice (cross-slice safe).
       drawBubblesForSlice(ctx, layouts, sliceTop, sliceBottom);
 
+      // Pass 3: SFX text overlays intersecting this slice.
+      drawSfxForSlice(ctx, layouts, sliceTop, sliceBottom);
+
       return canvas;
     },
-    [drawPanelArt, drawBubblesForSlice]
+    [drawPanelArt, drawBubblesForSlice, drawSfxForSlice]
   );
 
   // ── Stitch / Preview: build a scaled-down composite for on-screen preview ─
@@ -589,6 +661,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     dispatch({ type: 'SET_STATUS', statusMessage: 'Loading panels…' });
     try {
       await ensureImages();
+      await preloadSfxFonts(stateRef.current.sfxItems);
       const { layouts, totalHeight } = computeLayout();
       const boundaries = computeSlices(layouts);
       setSliceBoundaries(boundaries);
@@ -663,6 +736,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     dispatch({ type: 'SET_STATUS', statusMessage: 'Preparing slices…' });
     try {
       await ensureImages();
+      await preloadSfxFonts(stateRef.current.sfxItems);
       const { layouts } = computeLayout();
       const boundaries = computeSlices(layouts);
       setSliceBoundaries(boundaries);
@@ -721,6 +795,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         maxSliceHeight: s.maxSliceHeight,
         bubbleOverrides: s.bubbleOverrides,
         hiddenBubbleIds: s.hiddenBubbleIds,
+        sfxItems: s.sfxItems,
         slices: manifest,
       }).catch(console.error);
 
@@ -813,6 +888,31 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         });
       }
     }
+    // Append SFX overlays.
+    for (const sfx of state.sfxItems) {
+      if (hidden.has(sfx.id)) continue;
+      const layout = previewLayoutsRef.current.find(
+        (l) => l.panel.panelIndex === sfx.ownerPanelIndex
+      );
+      const defaultX = layout ? layout.artX + layout.artWidth / 2 : 0;
+      const defaultY = layout ? layout.artY + layout.artHeight / 2 : 0;
+      const override = state.bubbleOverrides[sfx.id];
+      const stripX = override ? override.x : defaultX;
+      const stripY = override ? override.y : defaultY;
+      const approxW = sfx.text.length * sfx.fontSize * 0.8;
+      const approxH = sfx.fontSize * 1.4;
+      overlays.push({
+        bubbleId: sfx.id,
+        src: '',
+        left: (stripX - approxW / 2) * previewScale,
+        top: (stripY - approxH / 2) * previewScale,
+        width: approxW * previewScale,
+        height: approxH * previewScale,
+        hasOverride: !!override,
+        kind: 'sfx',
+      });
+    }
+
     return overlays;
     // previewVersion intentionally included to refresh after a stitch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -822,6 +922,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     state.bubbleOverrides,
     state.webtoonWidth,
     state.hiddenBubbleIds,
+    state.sfxItems,
   ]);
 
   /** Persist current overrides to Firestore (debounced; called on drag-end). */
@@ -830,6 +931,16 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     overrideSaveTimerRef.current = setTimeout(() => {
       saveWebtoonComposer(projectId, {
         bubbleOverrides: stateRef.current.bubbleOverrides,
+      }).catch(console.error);
+    }, 600);
+  }, [projectId]);
+
+  /** Persist current SFX items to Firestore (debounced; called after any SFX edit). */
+  const scheduleSfxSave = useCallback(() => {
+    if (sfxSaveTimerRef.current) clearTimeout(sfxSaveTimerRef.current);
+    sfxSaveTimerRef.current = setTimeout(() => {
+      saveWebtoonComposer(projectId, {
+        sfxItems: stateRef.current.sfxItems,
       }).catch(console.error);
     }, 600);
   }, [projectId]);
@@ -923,6 +1034,15 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           }).catch(console.error);
         }
       }
+      if (sfxSaveTimerRef.current) {
+        clearTimeout(sfxSaveTimerRef.current);
+        sfxSaveTimerRef.current = null;
+        if (projectIdRef.current) {
+          saveWebtoonComposer(projectIdRef.current, {
+            sfxItems: stateRef.current.sfxItems,
+          }).catch(console.error);
+        }
+      }
     };
   }, []);
 
@@ -952,5 +1072,11 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     hiddenBubbleIds: state.hiddenBubbleIds,
     hasOverrides,
     hasResults: state.slices.length > 0,
+    sfxItems: state.sfxItems,
+    addSfx: (item: SfxItem) => dispatch({ type: 'ADD_SFX', item }),
+    updateSfx: (id: string, patch: Partial<Omit<SfxItem, 'id'>>) =>
+      dispatch({ type: 'UPDATE_SFX', id, patch }),
+    deleteSfx: (id: string) => dispatch({ type: 'DELETE_SFX', id }),
+    scheduleSfxSave,
   };
 }
