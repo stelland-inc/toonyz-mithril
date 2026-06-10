@@ -41,11 +41,13 @@ function StatusBadge({ status }: { status: string | undefined }) {
 
 function PanelCard({
   panel,
+  bubbleStatus,
   onRetry,
   onReframe,
   onClear,
 }: {
   panel: WebtoonPanelState;
+  bubbleStatus?: string;
   onRetry: (panelIndex: number) => void;
   onReframe: (panelIndex: number) => void;
   onClear: (panelIndex: number) => void;
@@ -108,8 +110,17 @@ function PanelCard({
       <div className="grid grid-cols-2 gap-0 flex-1">
         {/* Source */}
         <div className="border-r border-gray-200 dark:border-gray-700">
-          <div className="px-2 py-1 bg-gray-100 dark:bg-gray-900/40 text-center">
+          <div className="px-2 py-1 bg-gray-100 dark:bg-gray-900/40 flex items-center justify-center gap-1.5">
             <span className="text-[10px] text-gray-400">Source</span>
+            {bubbleStatus && bubbleStatus !== 'completed' && bubbleStatus !== 'failed' && bubbleStatus !== 'cancelled' && (
+              <span className="flex items-center gap-1 text-[10px] text-purple-600 dark:text-purple-400">
+                <span className="w-2 h-2 border border-purple-500 border-t-transparent rounded-full animate-spin inline-block" />
+                bubbles
+              </span>
+            )}
+            {bubbleStatus === 'completed' && (
+              <span className="text-[10px] text-green-600 dark:text-green-400">✓ bubbles</span>
+            )}
           </div>
           <div className="aspect-video bg-gray-100 dark:bg-gray-900 flex items-center justify-center overflow-hidden">
             {sourceSrc ? (
@@ -192,6 +203,12 @@ export default function WebtoonReframe() {
     0
   );
   const pagesDetected = pages.filter((p) => p.bubbleStatus === 'completed').length;
+  const pagesDetecting = pages.filter((p) =>
+    p.bubbleStatus === 'pending' ||
+    p.bubbleStatus === 'preparing' ||
+    p.bubbleStatus === 'generating' ||
+    p.bubbleStatus === 'uploading'
+  ).length;
 
   return (
     <div className="space-y-6">
@@ -284,6 +301,12 @@ export default function WebtoonReframe() {
               {detectedBubbleCount > 0 && ` · ${detectedBubbleCount} bubbles`}
             </span>
           )}
+          {pagesDetecting > 0 && (
+            <span className="flex items-center gap-1.5 text-xs text-purple-600 dark:text-purple-400">
+              <span className="w-3 h-3 border border-purple-500 border-t-transparent rounded-full animate-spin inline-block" />
+              Detecting bubbles on {pagesDetecting} page{pagesDetecting > 1 ? 's' : ''}…
+            </span>
+          )}
           {completedCount > 0 && (
             <span className="text-xs bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 px-2 py-0.5 rounded-full">
               {completedCount} reframed
@@ -348,6 +371,7 @@ export default function WebtoonReframe() {
             <PanelCard
               key={panel.panelIndex}
               panel={panel}
+              bubbleStatus={pages.find((p) => p.pageIndex === panel.pageIndex)?.bubbleStatus}
               onRetry={retryPanel}
               onReframe={runReframe}
               onClear={clearPanel}
