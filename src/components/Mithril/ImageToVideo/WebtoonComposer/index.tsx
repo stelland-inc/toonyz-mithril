@@ -179,7 +179,7 @@ function DraggableBubble({
       const dist = Math.hypot(e.clientX - cx, e.clientY - cy);
       const { startDist, startFont } = resizeRef.current;
       const next = Math.round((startFont * dist) / startDist);
-      onTransform(sfxItem.id, { fontSize: Math.min(120, Math.max(16, next)) });
+      onTransform(sfxItem.id, { fontSize: Math.min(400, Math.max(16, next)) });
     },
     [sfxItem, boxCenter, onTransform]
   );
@@ -311,19 +311,21 @@ function DraggableBubble({
 
       {showHandles && (
         <>
-          {/* Rotation handle — drag around the box center to rotate. */}
+          {/* Rotation handle — a tall invisible hit-area bridges the gap down to
+              the box top edge, so moving onto it never fires the box's
+              pointerleave (which would hide the handle before it can be grabbed). */}
           <div
             title="Drag to rotate"
             onPointerDown={startRotate}
             onPointerMove={rotateMove}
             onPointerUp={endTransform}
-            className="absolute left-1/2 -top-5 w-3 h-3 -translate-x-1/2 rounded-full bg-pink-500 border border-white shadow cursor-grab"
+            className="absolute left-1/2 -top-6 -translate-x-1/2 w-4 h-6 flex justify-center cursor-grab"
             style={{ touchAction: 'none' }}
-          />
-          {/* Stalk connecting the rotation handle to the box. */}
-          <div
-            className="absolute left-1/2 -top-2 w-px h-2 -translate-x-1/2 bg-pink-400/70 pointer-events-none"
-          />
+          >
+            {/* Visible stalk + knob (non-interactive; the wrapper handles input). */}
+            <div className="w-px h-full bg-pink-400/70 pointer-events-none" />
+            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-pink-500 border border-white shadow pointer-events-none" />
+          </div>
           {/* Resize handle — drag away from center to grow the font. */}
           <div
             title="Drag to resize"
@@ -453,7 +455,7 @@ function SfxEditor({
         <input
           type="range"
           min={16}
-          max={120}
+          max={400}
           step={2}
           value={sfx.fontSize}
           onChange={(e) => update({ fontSize: Number(e.target.value) })}
