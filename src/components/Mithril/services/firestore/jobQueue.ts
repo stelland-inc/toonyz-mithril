@@ -8,7 +8,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { AdaptedClip, DirectionAnalysis } from './types';
+import type { AdaptedClip, DirectionAnalysis, RagReference } from './types';
 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
@@ -192,6 +192,8 @@ export interface JobQueueDocument {
     estimatedTotalDuration: string;
     characterSummary: string[];
     totalClipCount?: number;
+    ragReferences?: RagReference[];
+    ragSkipped?: boolean;
   };
   // Direction Analysis-specific fields
   direction_analysis_clips_count?: number;
@@ -2269,6 +2271,8 @@ export interface StoryAdaptationJobUpdate {
     estimatedTotalDuration: string;
     characterSummary: string[];
     totalClipCount?: number;
+    ragReferences?: RagReference[];
+    ragSkipped?: boolean;
   };
   error?: string;
 }

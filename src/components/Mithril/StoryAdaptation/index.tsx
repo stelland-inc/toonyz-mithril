@@ -8,6 +8,7 @@ import { getChapter } from "../services/firestore";
 import { useToast } from "@/hooks/use-toast";
 import { useStoryAdaptationOrchestrator } from "./hooks/useStoryAdaptationOrchestrator";
 import { AdaptedStoryTable } from "./components/AdaptedStoryTable";
+import { RagProvenancePanel } from "./components/RagProvenancePanel";
 import type { AdaptedScene, AdaptedClip } from "../services/firestore/types";
 import type { StoryAdaptationJobUpdate } from "./hooks/useStoryAdaptationOrchestrator";
 
@@ -90,6 +91,8 @@ export default function StoryAdaptation() {
         adaptationNotes: update.result.adaptationNotes,
         estimatedTotalDuration: update.result.estimatedTotalDuration,
         characterSummary: update.result.characterSummary,
+        ragReferences: update.result.ragReferences,
+        ragSkipped: update.result.ragSkipped,
         jobId: update.jobId,
       });
     } else if (update.status === "failed") {
@@ -495,6 +498,8 @@ export default function StoryAdaptation() {
               {result.adaptationNotes}
             </p>
           )}
+
+          <RagProvenancePanel references={result.ragReferences} skipped={result.ragSkipped} />
 
           <AdaptedStoryTable
             scenes={result.adaptedScenes}
