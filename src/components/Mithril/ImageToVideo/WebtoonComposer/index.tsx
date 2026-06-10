@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { useWebtoonComposer } from './useWebtoonComposer';
 import { useMithril } from '../../MithrilContext';
 import { resolveS3Url } from '../../services/s3/images';
@@ -27,25 +27,55 @@ function DraggableBubble({
   overlay,
   sfxItem,
   previewScale,
+  editing,
   onMove,
   onMoveEnd,
   onHide,
+  onStartEdit,
+  onCommitText,
 }: {
   overlay: BubbleOverlay;
   sfxItem?: SfxItem;
   previewScale: number;
+  /** Whether this SFX overlay is in inline text-edit mode. */
+  editing: boolean;
   /** Report a new top-left in PREVIEW pixels during drag. */
   onMove: (bubbleId: string, previewLeft: number, previewTop: number) => void;
   onMoveEnd: () => void;
   /** Drop this bubble from the composed/exported strip. */
   onHide: (bubbleId: string) => void;
+  /** Enter inline text-edit mode for an SFX overlay (double-click). */
+  onStartEdit: (sfxId: string) => void;
+  /** Commit the edited SFX text and leave edit mode (blur / Enter / Escape). */
+  onCommitText: (sfxId: string, text: string) => void;
 }) {
   // Offset between pointer and bubble top-left, captured on drag start.
   const grabRef = useRef<{ dx: number; dy: number } | null>(null);
   const [active, setActive] = useState(false);
+  // The contentEditable span used for inline SFX text editing.
+  const editRef = useRef<HTMLSpanElement>(null);
+
+  // Focus the editable span and select all its text when entering edit mode.
+  useEffect(() => {
+    if (!editing || !editRef.current) return;
+    const el = editRef.current;
+    el.focus();
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  }, [editing]);
+
+  // Read the current DOM text and commit it (no-op if sfxItem is missing).
+  const commitEdit = useCallback(() => {
+    if (!sfxItem) return;
+    onCommitText(sfxItem.id, editRef.current?.textContent ?? '');
+  }, [onCommitText, sfxItem]);
 
   const startDrag = useCallback(
     (e: React.PointerEvent<Element>) => {
+      if (editing) return; // editing takes over pointer events for text selection
       e.preventDefault();
       e.stopPropagation();
       (e.target as Element).setPointerCapture(e.pointerId);
@@ -103,6 +133,10 @@ function DraggableBubble({
     >
       {overlay.kind === 'sfx' && sfxItem ? (
         <span
+          ref={editRef}
+          contentEditable={editing}
+          suppressContentEditableWarning
+          title={editing ? undefined : 'Double-click to edit text'}
           style={{
             display: 'flex',
             width: '100%',
@@ -115,16 +149,42 @@ function DraggableBubble({
             transform: `rotate(${sfxItem.rotation}deg) skewX(${sfxItem.skewX}deg)`,
             whiteSpace: 'pre',
             lineHeight: 1.2,
-            cursor: active ? 'grabbing' : 'grab',
+            cursor: editing ? 'text' : active ? 'grabbing' : 'grab',
             touchAction: 'none',
-            userSelect: 'none',
+            userSelect: editing ? 'text' : 'none',
+            outline: 'none',
             textAlign: 'center',
             alignItems: 'center',
             justifyContent: 'center',
           }}
-          onPointerDown={startDrag}
-          onPointerMove={moveDrag}
-          onPointerUp={endDrag}
+          onPointerDown={editing ? undefined : startDrag}
+          onPointerMove={editing ? undefined : moveDrag}
+          onPointerUp={editing ? undefined : endDrag}
+          onDoubleClick={
+            editing
+              ? undefined
+              : (e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onStartEdit(sfxItem.id);
+                }
+          }
+          onKeyDown={
+            editing
+              ? (e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    editRef.current?.blur();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    // Restore original text, then blur → commit is a no-op (cancel).
+                    if (editRef.current) editRef.current.textContent = sfxItem.text;
+                    editRef.current?.blur();
+                  }
+                }
+              : undefined
+          }
+          onBlur={editing ? commitEdit : undefined}
         >
           {sfxItem.text}
         </span>
@@ -425,6 +485,8 @@ export default function WebtoonComposer() {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   // Track which SFX id is currently selected for editing.
   const [selectedSfxId, setSelectedSfxId] = useState<string | null>(null);
+  // Track which SFX overlay is in inline (on-canvas) text-edit mode.
+  const [editingSfxId, setEditingSfxId] = useState<string | null>(null);
   // Collapsible SFX section.
   const [sfxOpen, setSfxOpen] = useState(false);
 
@@ -780,7 +842,8 @@ export default function WebtoonComposer() {
               <>
                 <p className="text-[11px] text-gray-400 mb-2">
                   Drag a bubble or SFX to reposition it, or click × to hide it.
-                  Positions are saved and used on export.
+                  Double-click an SFX to edit its text inline (Enter to save, Esc to
+                  cancel). Positions are saved and used on export.
                 </p>
                 <div className="flex items-center gap-3 mb-2 text-[11px] text-gray-400">
                   <span className="flex items-center gap-1">
@@ -835,6 +898,7 @@ export default function WebtoonComposer() {
                       overlay={overlay}
                       sfxItem={sfxById.get(overlay.bubbleId)}
                       previewScale={previewScale}
+                      editing={editingSfxId === overlay.bubbleId}
                       onMove={moveBubbleFromPreview}
                       onMoveEnd={
                         overlay.kind === 'sfx'
@@ -842,6 +906,12 @@ export default function WebtoonComposer() {
                           : scheduleOverrideSave
                       }
                       onHide={toggleBubbleHidden}
+                      onStartEdit={setEditingSfxId}
+                      onCommitText={(id, text) => {
+                        updateSfx(id, { text });
+                        scheduleSfxSave();
+                        setEditingSfxId(null);
+                      }}
                     />
                   ))}
                 </div>
