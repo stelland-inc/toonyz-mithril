@@ -68,6 +68,8 @@ export interface BubbleOverlay {
   height: number;
   /** Whether this bubble has a manual override applied. */
   hasOverride: boolean;
+  /** Overlay kind, drives outline colour. Defaults to 'speech'. */
+  kind: 'speech' | 'thought' | 'narration';
 }
 
 export type { WebtoonSliceManifestItem };
@@ -92,6 +94,12 @@ export interface WebtoonComposerState {
    * fall back to the auto-computed bboxOnPanel-scaled position.
    */
   bubbleOverrides: Record<string, BubblePositionOverride>;
+
+  /**
+   * Ids of bubbles the user has hidden (dropped from the composed/exported
+   * strip). Useful for pruning noisy auto-detected narration boxes.
+   */
+  hiddenBubbleIds: string[];
 
   // ── Results ───────────────────────────────────────────────────────────
   slices: WebtoonSliceManifestItem[];

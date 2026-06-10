@@ -39,6 +39,8 @@ export interface WebtoonComposerData {
   maxSliceHeight: number;
   /** Manual bubble position overrides keyed by bubble id. */
   bubbleOverrides: Record<string, WebtoonBubbleOverride>;
+  /** Ids of bubbles the user hid (excluded from compose/export). */
+  hiddenBubbleIds: string[];
   slices: WebtoonSliceManifestItem[];
 }
 
@@ -67,6 +69,9 @@ export async function getWebtoonComposer(
     maxSliceHeight:
       typeof data.maxSliceHeight === 'number' ? data.maxSliceHeight : 1280,
     bubbleOverrides: sanitizeBubbleOverrides(data.bubbleOverrides),
+    hiddenBubbleIds: Array.isArray(data.hiddenBubbleIds)
+      ? data.hiddenBubbleIds.filter((id): id is string => typeof id === 'string')
+      : [],
     slices: Array.isArray(data.slices) ? data.slices : [],
   };
 }

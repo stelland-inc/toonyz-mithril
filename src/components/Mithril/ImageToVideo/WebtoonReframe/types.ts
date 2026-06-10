@@ -24,6 +24,12 @@ export interface BubbleItem {
   bboxOnPanel: { x: number; y: number; w: number; h: number };
   text: string;
   imageRef: string;
+  /**
+   * What kind of overlay this box is. Backend-tagged. Narration/caption boxes
+   * flow through the same pipeline as speech bubbles. Optional for backward
+   * compatibility — older docs without this field are treated as 'speech'.
+   */
+  kind?: 'speech' | 'thought' | 'narration';
 }
 
 export interface PanelBBox {

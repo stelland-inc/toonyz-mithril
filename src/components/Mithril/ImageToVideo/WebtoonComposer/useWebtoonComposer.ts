@@ -198,6 +198,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const previewInvalidationSeed = useRef(true);
   // Debounce timer for persisting bubble overrides on drag-end.
   const overrideSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Debounce timer for persisting hidden-bubble toggles.
+  const hiddenSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Latest projectId, so the unmount flush targets the correct project.
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
@@ -312,6 +314,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             maxSliceHeight: saved.maxSliceHeight,
             panelOrder: restoredOrder,
             bubbleOverrides: saved.bubbleOverrides,
+            hiddenBubbleIds: saved.hiddenBubbleIds,
             slices: saved.slices,
           });
         }
@@ -355,7 +358,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
 
   // ── Ensure all ordered panel images are decoded and cached ──────────────
   const ensureImages = useCallback(async (): Promise<void> => {
-    const { panels, panelOrder } = stateRef.current;
+    const { panels, panelOrder, hiddenBubbleIds } = stateRef.current;
+    const hidden = new Set(hiddenBubbleIds);
     const ordered = panelOrder
       .map((idx) => panels.find((p) => p.panelIndex === idx))
       .filter((p): p is ComposerPanel => p !== undefined);
@@ -366,6 +370,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         imageCacheRef.current.set(panel.imageRef, img);
       }
       for (const bubble of panel.bubbles) {
+        if (hidden.has(bubble.id)) continue;
         if (bubble.imageRef && !imageCacheRef.current.has(bubble.imageRef)) {
           try {
             const bImg = await loadImage(toProxyUrl(bubble.imageRef));
@@ -508,12 +513,14 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       sliceTop: number,
       sliceBottom: number
     ) => {
-      const { bubbleOverrides, webtoonWidth } = stateRef.current;
+      const { bubbleOverrides, webtoonWidth, hiddenBubbleIds } = stateRef.current;
+      const hidden = new Set(hiddenBubbleIds);
       for (const layout of layouts) {
         const img = imageCacheRef.current.get(layout.panel.imageRef);
         const naturalW = img?.naturalWidth || layout.artWidth;
         const naturalH = img?.naturalHeight || layout.artHeight;
         for (const bubble of layout.panel.bubbles) {
+          if (hidden.has(bubble.id)) continue;
           const bImg = bubble.imageRef
             ? imageCacheRef.current.get(bubble.imageRef)
             : undefined;
@@ -713,6 +720,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         webtoonWidth: s.webtoonWidth,
         maxSliceHeight: s.maxSliceHeight,
         bubbleOverrides: s.bubbleOverrides,
+        hiddenBubbleIds: s.hiddenBubbleIds,
         slices: manifest,
       }).catch(console.error);
 
@@ -776,6 +784,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const bubbleOverlays = useMemo<BubbleOverlay[]>(() => {
     const layouts = previewLayoutsRef.current;
     if (layouts.length === 0) return [];
+    const hidden = new Set(state.hiddenBubbleIds);
     const overlays: BubbleOverlay[] = [];
     for (const layout of layouts) {
       const img = imageCacheRef.current.get(layout.panel.imageRef);
@@ -783,6 +792,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const naturalH = img?.naturalHeight || layout.artHeight;
       for (const bubble of layout.panel.bubbles) {
         if (!bubble.imageRef) continue;
+        if (hidden.has(bubble.id)) continue;
         const rect = getBubbleRect(
           layout,
           bubble,
@@ -799,13 +809,20 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           width: rect.w * previewScale,
           height: rect.h * previewScale,
           hasOverride: !!state.bubbleOverrides[bubble.id],
+          kind: bubble.kind ?? 'speech',
         });
       }
     }
     return overlays;
     // previewVersion intentionally included to refresh after a stitch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewVersion, previewScale, state.bubbleOverrides, state.webtoonWidth]);
+  }, [
+    previewVersion,
+    previewScale,
+    state.bubbleOverrides,
+    state.webtoonWidth,
+    state.hiddenBubbleIds,
+  ]);
 
   /** Persist current overrides to Firestore (debounced; called on drag-end). */
   const scheduleOverrideSave = useCallback(() => {
@@ -865,6 +882,25 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     saveWebtoonComposer(projectId, { bubbleOverrides: {} }).catch(console.error);
   }, [projectId]);
 
+  /**
+   * Toggle a bubble's hidden state (drop it from the composed/exported strip),
+   * then debounce-persist the new hiddenBubbleIds list. A hidden bubble is also
+   * re-stitched away on the next preview, so invalidate freshness.
+   */
+  const toggleBubbleHidden = useCallback(
+    (bubbleId: string) => {
+      dispatch({ type: 'TOGGLE_BUBBLE_HIDDEN', bubbleId });
+      setPreviewFresh(false);
+      if (hiddenSaveTimerRef.current) clearTimeout(hiddenSaveTimerRef.current);
+      hiddenSaveTimerRef.current = setTimeout(() => {
+        saveWebtoonComposer(projectId, {
+          hiddenBubbleIds: stateRef.current.hiddenBubbleIds,
+        }).catch(console.error);
+      }, 600);
+    },
+    [projectId]
+  );
+
   // Flush any pending debounced save on unmount so an override changed just
   // before unmount (without a later export) is not lost.
   useEffect(() => {
@@ -875,6 +911,15 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         if (projectIdRef.current) {
           saveWebtoonComposer(projectIdRef.current, {
             bubbleOverrides: stateRef.current.bubbleOverrides,
+          }).catch(console.error);
+        }
+      }
+      if (hiddenSaveTimerRef.current) {
+        clearTimeout(hiddenSaveTimerRef.current);
+        hiddenSaveTimerRef.current = null;
+        if (projectIdRef.current) {
+          saveWebtoonComposer(projectIdRef.current, {
+            hiddenBubbleIds: stateRef.current.hiddenBubbleIds,
           }).catch(console.error);
         }
       }
@@ -903,6 +948,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     moveBubbleFromPreview,
     scheduleOverrideSave,
     resetBubbleOverrides,
+    toggleBubbleHidden,
+    hiddenBubbleIds: state.hiddenBubbleIds,
     hasOverrides,
     hasResults: state.slices.length > 0,
   };

@@ -16,6 +16,7 @@ export const initialState: WebtoonComposerState = {
   webtoonWidth: 800,
   maxSliceHeight: 1280,
   bubbleOverrides: {},
+  hiddenBubbleIds: [],
   slices: [],
   isLoading: false,
   isStitching: false,
@@ -45,6 +46,7 @@ export type WebtoonComposerAction =
       override: BubblePositionOverride;
     }
   | { type: 'RESET_BUBBLE_OVERRIDES' }
+  | { type: 'TOGGLE_BUBBLE_HIDDEN'; bubbleId: string }
   | {
       /**
        * Seed initial positions for bubbles that do NOT yet have an override.
@@ -63,6 +65,7 @@ export type WebtoonComposerAction =
       maxSliceHeight: number;
       panelOrder: number[];
       bubbleOverrides: Record<string, BubblePositionOverride>;
+      hiddenBubbleIds: string[];
       slices: WebtoonSliceManifestItem[];
     }
   | { type: 'SET_SLICES'; slices: WebtoonSliceManifestItem[] }
@@ -91,6 +94,7 @@ export function webtoonComposerReducer(
         webtoonWidth: initialState.webtoonWidth,
         maxSliceHeight: initialState.maxSliceHeight,
         bubbleOverrides: {},
+        hiddenBubbleIds: [],
         slices: initialState.slices,
       };
 
@@ -119,6 +123,16 @@ export function webtoonComposerReducer(
     case 'RESET_BUBBLE_OVERRIDES':
       return { ...state, bubbleOverrides: {} };
 
+    case 'TOGGLE_BUBBLE_HIDDEN': {
+      const hidden = new Set(state.hiddenBubbleIds);
+      if (hidden.has(action.bubbleId)) {
+        hidden.delete(action.bubbleId);
+      } else {
+        hidden.add(action.bubbleId);
+      }
+      return { ...state, hiddenBubbleIds: Array.from(hidden) };
+    }
+
     case 'SEED_BUBBLE_OVERRIDES': {
       // Only add entries for bubbles that don't already have a saved override.
       const incoming = action.seeds;
@@ -142,6 +156,7 @@ export function webtoonComposerReducer(
         maxSliceHeight: action.maxSliceHeight,
         panelOrder: action.panelOrder,
         bubbleOverrides: action.bubbleOverrides,
+        hiddenBubbleIds: action.hiddenBubbleIds,
         slices: action.slices,
       };
 

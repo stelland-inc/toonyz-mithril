@@ -35,6 +35,8 @@ type RawBubble = Partial<BubbleItem> & {
   bbox_on_page?: BubbleItem['bboxOnPage'];
   bbox_on_panel?: BubbleItem['bboxOnPanel'];
   image_ref?: string;
+  // `kind` is identical in camel/snake — the backend emits it as-is.
+  kind?: BubbleItem['kind'];
 };
 
 export function normalizeBubble(raw: RawBubble): BubbleItem {
@@ -45,6 +47,7 @@ export function normalizeBubble(raw: RawBubble): BubbleItem {
     bboxOnPanel: raw.bboxOnPanel ?? raw.bbox_on_panel ?? { x: 0, y: 0, w: 0, h: 0 },
     text: raw.text ?? '',
     imageRef: raw.imageRef ?? raw.image_ref ?? '',
+    kind: raw.kind ?? 'speech',
   };
 }
 

@@ -125,18 +125,23 @@ def bbox_to_panel_local(bubble_bbox: dict, panel_bbox: dict) -> dict:
 # no-mask fallback in _apply_mask_alpha guarantees no regression regardless of model.
 _DETECT_MODEL = "gemini-2.5-flash"
 
-_DETECT_PROMPT = """Detect ALL speech bubbles and thought bubbles in this manga/comic page.
+_DETECT_PROMPT = """Detect ALL speech bubbles, thought bubbles, and narration/caption boxes in this manga/comic page.
 
-For each bubble, return:
+For each detection, return:
 - its bounding box in [ymin, xmin, ymax, xmax] format on a 0-1000 normalized scale, in key "box_2d",
 - the verbatim OCR text inside it, in key "text",
-- the segmentation mask for each bubble in key "mask" (a base64 PNG probability map for the bubble within its box).
+- the segmentation mask for each detection in key "mask" (a base64 PNG probability map for the region within its box),
+- its kind in key "kind", exactly one of "speech", "thought", or "narration".
+
+Kinds:
+- "speech": a tailed, rounded speech bubble.
+- "thought": a cloud-shaped or dotted-tail thought bubble.
+- "narration": a rectangular narration/caption box with no tail.
 
 Rules:
-- Include every visible speech bubble and thought bubble.
-- Do NOT include narration/caption boxes (rectangular, no tail).
+- Include every visible speech bubble, thought bubble, and narration/caption box.
 - Do NOT include sound effects (SFX / onomatopoeia) unless inside a bubble.
-- "text" is the exact text inside the bubble; use an empty string if there is none."""
+- "text" is the exact text inside the region; use an empty string if there is none."""
 
 _DETECT_RESPONSE_SCHEMA = {
     "type": "OBJECT",
@@ -163,8 +168,16 @@ _DETECT_RESPONSE_SCHEMA = {
                             "higher = inside the bubble)"
                         ),
                     },
+                    "kind": {
+                        "type": "STRING",
+                        "description": (
+                            "Region kind, exactly one of: 'speech' (tailed rounded "
+                            "bubble), 'thought' (cloud/dotted-tail bubble), or "
+                            "'narration' (rectangular caption/narration box, no tail)"
+                        ),
+                    },
                 },
-                "required": ["box_2d"],
+                "required": ["box_2d", "kind"],
             },
         }
     },
@@ -219,7 +232,7 @@ async def _detect_bubbles_gemini(
         model=_DETECT_MODEL,
         contents=[
             types.Part.from_bytes(data=image_bytes, mime_type="image/png"),
-            types.Part.from_text(text="Detect all speech and thought bubbles in this page."),
+            types.Part.from_text(text="Detect all speech bubbles, thought bubbles, and narration/caption boxes in this page."),
         ],
         config=types.GenerateContentConfig(
             system_instruction=_DETECT_PROMPT,
@@ -491,11 +504,14 @@ async def _stage_generate(
             continue
         text = raw.get("text", "") or ""
         mask = raw.get("mask") or ""
+        kind = (raw.get("kind") or "speech").strip().lower()
+        if kind not in ("speech", "thought", "narration"):
+            kind = "speech"
         logger.info(
             f"[BUBBLE-DETECT] {job.id} - bubble box_2d={box_2d} -> px={bbox}, "
-            f"text={text[:40]!r}, mask={'yes' if mask else 'no'}"
+            f"kind={kind}, text={text[:40]!r}, mask={'yes' if mask else 'no'}"
         )
-        bubbles.append({"bbox": bbox, "text": text, "mask": mask})
+        bubbles.append({"bbox": bbox, "text": text, "mask": mask, "kind": kind})
 
     await job_queue_service.update_job(job.id, progress=0.55)
     return bubbles
@@ -528,6 +544,7 @@ async def _stage_upload(
         bubble_bbox = raw.get("bbox", {})
         text = raw.get("text", "")
         mask = raw.get("mask", "")
+        kind = raw.get("kind", "speech")
 
         # Normalise bbox keys
         if not all(k in bubble_bbox for k in ("x", "y", "w", "h")):
@@ -572,6 +589,7 @@ async def _stage_upload(
             "bbox_on_page": bubble_bbox,
             "bbox_on_panel": local_bbox,
             "text": text,
+            "kind": kind,
             "image_ref": image_ref,
         })
 

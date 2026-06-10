@@ -13,16 +13,26 @@ function panelThumbSrc(ref: string): string {
     : absolute;
 }
 
+/** Outline colour per overlay kind, so layers are distinguishable while dragging. */
+const KIND_OUTLINE: Record<BubbleOverlay['kind'], string> = {
+  speech: 'rgba(59,130,246,0.7)', // blue
+  thought: 'rgba(139,92,246,0.75)', // violet
+  narration: 'rgba(245,158,11,0.85)', // amber
+};
+
 /** A single draggable bubble rendered over the preview background. */
 function DraggableBubble({
   overlay,
   onMove,
   onMoveEnd,
+  onHide,
 }: {
   overlay: BubbleOverlay;
   /** Report a new top-left in PREVIEW pixels during drag. */
   onMove: (bubbleId: string, previewLeft: number, previewTop: number) => void;
   onMoveEnd: () => void;
+  /** Drop this bubble from the composed/exported strip. */
+  onHide: (bubbleId: string) => void;
 }) {
   // Offset between pointer and bubble top-left, captured on drag start.
   const grabRef = useRef<{ dx: number; dy: number } | null>(null);
@@ -33,7 +43,10 @@ function DraggableBubble({
       e.preventDefault();
       e.stopPropagation();
       (e.target as HTMLImageElement).setPointerCapture(e.pointerId);
-      const parent = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
+      // currentTarget is the img; its parent is the wrapper div, whose parent
+      // is the positioning preview container that overlay.left/top are relative to.
+      const container = e.currentTarget.parentElement?.parentElement as HTMLElement;
+      const parent = container.getBoundingClientRect();
       grabRef.current = {
         dx: e.clientX - parent.left - overlay.left,
         dy: e.clientY - parent.top - overlay.top,
@@ -46,7 +59,8 @@ function DraggableBubble({
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLImageElement>) => {
       if (!grabRef.current) return;
-      const parent = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
+      const container = e.currentTarget.parentElement?.parentElement as HTMLElement;
+      const parent = container.getBoundingClientRect();
       const left = e.clientX - parent.left - grabRef.current.dx;
       const top = e.clientY - parent.top - grabRef.current.dy;
       onMove(overlay.bubbleId, left, top);
@@ -69,28 +83,56 @@ function DraggableBubble({
     [onMoveEnd]
   );
 
+  const outlineColor = KIND_OUTLINE[overlay.kind];
+
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={overlay.src}
-      alt="bubble"
-      draggable={false}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
+    <div
       style={{
         position: 'absolute',
         left: overlay.left,
         top: overlay.top,
         width: overlay.width,
         height: overlay.height,
-        cursor: active ? 'grabbing' : 'grab',
         touchAction: 'none',
-        outline: overlay.hasOverride
-          ? '1px solid rgba(59,130,246,0.7)'
-          : '1px dashed rgba(148,163,184,0.6)',
+        // Kind drives the hue; override vs auto drives solid vs dashed.
+        outline: `${overlay.hasOverride ? '1px solid' : '1px dashed'} ${outlineColor}`,
       }}
-    />
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={overlay.src}
+        alt="bubble"
+        draggable={false}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        style={{
+          display: 'block',
+          width: '100%',
+          height: '100%',
+          cursor: active ? 'grabbing' : 'grab',
+          touchAction: 'none',
+        }}
+      />
+      <button
+        type="button"
+        title="Hide this bubble"
+        onPointerDown={(e) => {
+          // Stop propagation so clicking × never starts a drag.
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onHide(overlay.bubbleId);
+        }}
+        className="absolute -top-2 -right-2 w-4 h-4 flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] leading-none shadow hover:bg-red-600"
+        style={{ touchAction: 'none' }}
+      >
+        ×
+      </button>
+    </div>
   );
 }
 
@@ -111,6 +153,9 @@ function PanelRow({
   onDrop: () => void;
   onDragEnd: () => void;
 }) {
+  // Speech + thought count as "bubbles"; narration boxes are counted separately.
+  const narrationCount = panel.bubbles.filter((b) => b.kind === 'narration').length;
+  const bubbleCount = panel.bubbles.length - narrationCount;
   return (
     <div
       draggable
@@ -141,7 +186,8 @@ function PanelRow({
         </p>
         <p className="text-[11px] text-gray-400">
           page {panel.pageIndex + 1}
-          {panel.bubbles.length > 0 && ` · ${panel.bubbles.length} bubble(s)`}
+          {bubbleCount > 0 && ` · ${bubbleCount} bubble(s)`}
+          {narrationCount > 0 && ` · ${narrationCount} narration`}
         </p>
       </div>
     </div>
@@ -168,6 +214,7 @@ export default function WebtoonComposer() {
     moveBubbleFromPreview,
     scheduleOverrideSave,
     resetBubbleOverrides,
+    toggleBubbleHidden,
     hasOverrides,
     hasResults,
   } = useWebtoonComposer({ projectId });
@@ -428,10 +475,35 @@ export default function WebtoonComposer() {
               )}
             </div>
             {bubbleOverlays.length > 0 && (
-              <p className="text-[11px] text-gray-400 mb-2">
-                Drag a bubble to reposition it. Positions are saved and used on
-                export.
-              </p>
+              <>
+                <p className="text-[11px] text-gray-400 mb-2">
+                  Drag a bubble to reposition it, or click × to hide it.
+                  Positions are saved and used on export.
+                </p>
+                <div className="flex items-center gap-3 mb-2 text-[11px] text-gray-400">
+                  <span className="flex items-center gap-1">
+                    <span
+                      className="inline-block w-3 h-2 rounded-sm"
+                      style={{ outline: '1px solid rgba(59,130,246,0.7)' }}
+                    />
+                    speech
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span
+                      className="inline-block w-3 h-2 rounded-sm"
+                      style={{ outline: '1px solid rgba(139,92,246,0.75)' }}
+                    />
+                    thought
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span
+                      className="inline-block w-3 h-2 rounded-sm"
+                      style={{ outline: '1px solid rgba(245,158,11,0.85)' }}
+                    />
+                    narration
+                  </span>
+                </div>
+              </>
             )}
             <div className="border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-100 dark:bg-gray-900 p-3 max-h-[70vh] overflow-auto flex justify-center">
               {previewDataUrl ? (
@@ -454,6 +526,7 @@ export default function WebtoonComposer() {
                       overlay={overlay}
                       onMove={moveBubbleFromPreview}
                       onMoveEnd={scheduleOverrideSave}
+                      onHide={toggleBubbleHidden}
                     />
                   ))}
                 </div>
