@@ -507,6 +507,7 @@ export default function StoryAdaptation() {
             onToggleScene={handleToggleScene}
             onSetAllScenes={handleSetAllScenes}
             onUpdateClip={handleUpdateClip}
+            references={result.ragReferences}
           />
           
         </div>

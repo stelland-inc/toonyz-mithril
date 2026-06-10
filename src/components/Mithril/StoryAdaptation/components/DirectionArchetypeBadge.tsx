@@ -18,17 +18,23 @@ const ARCHETYPE_CONFIG: Record<DirectionArchetype, { label: string; className: s
 
 interface DirectionArchetypeBadgeProps {
   archetype: DirectionArchetype;
+  conformant?: boolean;
+  title?: string;
 }
 
-export function DirectionArchetypeBadge({ archetype }: DirectionArchetypeBadgeProps) {
+export function DirectionArchetypeBadge({ archetype, conformant, title }: DirectionArchetypeBadgeProps) {
   const config = ARCHETYPE_CONFIG[archetype] ?? {
     label: archetype,
     className: "border-gray-200 bg-gray-50 text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300",
   };
 
   return (
-    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${config.className}`}>
+    <span
+      title={title}
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${config.className} ${conformant ? "ring-1 ring-inset ring-current" : ""}`}
+    >
       {config.label}
+      {conformant && <span aria-hidden className="text-[9px] leading-none opacity-70">✓</span>}
     </span>
   );
 }
