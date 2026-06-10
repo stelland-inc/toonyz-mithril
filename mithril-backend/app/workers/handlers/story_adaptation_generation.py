@@ -40,6 +40,7 @@ STORY_ADAPTATION_SCHEMA = {
                     },
                     "direction_style_mood": {"type": "STRING"},
                     "cinematic_approach": {"type": "STRING"},
+                    "follows_reference_index": {"type": "INTEGER"},
                     "clips": {
                         "type": "ARRAY",
                         "items": {
@@ -145,6 +146,10 @@ def _build_animation_prompt(
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
     custom_line = f"\n추가 지시사항: {custom_instruction}" if custom_instruction else ""
+    reference_attribution_line = (
+        "\n- followsReferenceIndex: 이 씬을 각색할 때 위 참고 사례 중 하나를 직접 참고했다면 해당 사례 번호(1부터 시작, [사례 N]의 N)를 정수로 기입하세요. 참고하지 않았다면 이 필드를 생략하세요."
+        if rag_context else ""
+    )
     return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
 
 소설/스토리를 숏폼 애니메이션에 최적화된 구조로 재구성하세요.
@@ -169,7 +174,7 @@ def _build_animation_prompt(
 연출 계획 (direction plan) — 각 씬에 대해:
 - directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
 - directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Handheld urgency' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, handheld urgency, anamorphic lens flares")
-- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 반드시 3단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)와 샷 사이즈·카메라 모드 전환을 명시하세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
+- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 반드시 3단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)와 샷 사이즈·카메라 모드 전환을 명시하세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction"){reference_attribution_line}
 
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
 - 각 씬은 반드시 2~8개의 클립을 가져야 합니다
@@ -207,6 +212,10 @@ def _build_trailer_prompt(
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
     custom_line = f"\n추가 지시사항: {custom_instruction}" if custom_instruction else ""
+    reference_attribution_line = (
+        "\n- followsReferenceIndex: 이 씬을 각색할 때 위 참고 사례 중 하나를 직접 참고했다면 해당 사례 번호(1부터 시작, [사례 N]의 N)를 정수로 기입하세요. 참고하지 않았다면 이 필드를 생략하세요."
+        if rag_context else ""
+    )
     return f"""당신은 숏폼 트레일러 각색 전문가입니다.
 
 소설/스토리에서 가장 자극적이고 매력적인 장면들을 선별해 트레일러 구조로 재구성하세요.
@@ -227,7 +236,7 @@ def _build_trailer_prompt(
 연출 계획 (direction plan) — 각 씬에 대해:
 - directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
 - directionStyleMood: 시각적 톤과 분위기를 영어로 (예: "dark suspense, kinetic close-up energy")
-- cinematicApproach: 씬 연출 방식 1-2문장 영어 (예: "Open with an insert cut, escalate through tight cross-cuts, resolve with a wide pull-back")
+- cinematicApproach: 씬 연출 방식 1-2문장 영어 (예: "Open with an insert cut, escalate through tight cross-cuts, resolve with a wide pull-back"){reference_attribution_line}
 
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
 - 각 씬은 반드시 2~8개의 클립을 가져야 합니다
@@ -292,7 +301,7 @@ def _emotions_to_dict(raw) -> dict:
     return {}
 
 
-def _to_camel_case_result(raw: dict) -> dict:
+def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
     scenes = []
     for s in raw.get("adapted_scenes", []):
         clips = []
@@ -317,6 +326,14 @@ def _to_camel_case_result(raw: dict) -> dict:
                 "propNotes": c.get("prop_notes"),
                 "soundDesignHint": c.get("sound_design_hint"),
             })
+        follows_ref_index = None
+        raw_ref_idx = s.get("follows_reference_index")
+        try:
+            idx = int(raw_ref_idx)
+            if 1 <= idx <= num_references:
+                follows_ref_index = idx
+        except (TypeError, ValueError):
+            follows_ref_index = None
         scenes.append({
             "sceneTitle": s.get("scene_title", ""),
             "narrativeBeat": s.get("narrative_beat", ""),
@@ -325,6 +342,7 @@ def _to_camel_case_result(raw: dict) -> dict:
             "directionArchetype": s.get("direction_archetype"),
             "directionStyleMood": s.get("direction_style_mood"),
             "cinematicApproach": s.get("cinematic_approach"),
+            "followsReferenceIndex": follows_ref_index,
             "clips": clips,
         })
     total_clip_count = sum(len(s["clips"]) for s in scenes)
@@ -444,7 +462,7 @@ async def process_story_adaptation(
 
             raw_text = response.text or ""
             raw_data = json.loads(raw_text)
-            result = _to_camel_case_result(raw_data)
+            result = _to_camel_case_result(raw_data, num_references=len(examples))
             result["ragReferences"] = [_example_to_ref(ex) for ex in examples]
             result["ragSkipped"] = rag_skipped
 
