@@ -48,6 +48,7 @@ export function AdaptedStoryTable({
       <div className="space-y-2 rounded-lg border border-gray-200 dark:border-gray-800 overflow-hidden">
         {scenes.map((scene, sceneIndex) => {
           const isExpanded = expandedScenes.has(sceneIndex);
+          const clips = scene.clips ?? [];
           return (
             <div key={sceneIndex} className="border-b border-gray-200 dark:border-gray-800 last:border-b-0">
               {/* Scene header */}
@@ -82,7 +83,7 @@ export function AdaptedStoryTable({
                     <DirectionArchetypeBadge archetype={scene.directionArchetype} />
                   )}
                   <span className="rounded-full bg-[#619CD1]/15 px-2 py-0.5 text-[10px] font-semibold text-[#619CD1]">
-                    {scene.clips.length} {scene.clips.length === 1 ? "clip" : "clips"}
+                    {clips.length} {clips.length === 1 ? "clip" : "clips"}
                   </span>
                 </div>
               </button>
@@ -102,10 +103,10 @@ export function AdaptedStoryTable({
                     </div>
                   )}
 
-                  {scene.clips.length === 0 ? (
+                  {clips.length === 0 ? (
                     <p className="text-xs text-gray-400 dark:text-gray-600">No clips in this scene.</p>
                   ) : (
-                    scene.clips.map((clip, clipIndex) => (
+                    clips.map((clip, clipIndex) => (
                       <ClipRow
                         key={clip.clipIndex}
                         clip={clip}

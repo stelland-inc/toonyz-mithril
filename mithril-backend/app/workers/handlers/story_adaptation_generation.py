@@ -52,8 +52,15 @@ STORY_ADAPTATION_SCHEMA = {
                                 "emotional_beat": {"type": "STRING"},
                                 "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
                                 "character_emotions": {
-                                    "type": "OBJECT",
-                                    "additionalProperties": {"type": "STRING"},
+                                    "type": "ARRAY",
+                                    "items": {
+                                        "type": "OBJECT",
+                                        "properties": {
+                                            "character": {"type": "STRING"},
+                                            "emotion": {"type": "STRING"},
+                                        },
+                                        "required": ["character", "emotion"],
+                                    },
                                 },
                                 "focus_character": {"type": "STRING"},
                                 "shot_type": {
@@ -157,7 +164,7 @@ def _build_animation_prompt(
 - transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
 - emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
 - charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
-- characterEmotions: 캐릭터명을 키로, 해당 캐릭터의 감정 상태를 값으로 하는 객체 (예: {{"민준": "분노와 절망이 교차하는 표정"}})
+- characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])
 - colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
@@ -215,7 +222,7 @@ def _build_trailer_prompt(
 - transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
 - emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
 - charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
-- characterEmotions: 캐릭터명을 키로, 해당 캐릭터의 감정 상태를 값으로 하는 객체 (예: {{"민준": "분노와 절망이 교차하는 표정"}})
+- characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])
 - colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
@@ -254,6 +261,22 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
     return settings.gemini_api_key
 
 
+def _emotions_to_dict(raw) -> dict:
+    """Normalize character_emotions (array of {character, emotion} from Gemini,
+    or already a dict) into a {character: emotion} map."""
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, list):
+        result = {}
+        for item in raw:
+            if isinstance(item, dict):
+                name = item.get("character")
+                if name:
+                    result[name] = item.get("emotion", "")
+        return result
+    return {}
+
+
 def _to_camel_case_result(raw: dict) -> dict:
     scenes = []
     for s in raw.get("adapted_scenes", []):
@@ -266,7 +289,7 @@ def _to_camel_case_result(raw: dict) -> dict:
                 "internalThought": c.get("internal_thought"),
                 "emotionalBeat": c.get("emotional_beat", ""),
                 "charactersFeatured": c.get("characters_featured", []),
-                "characterEmotions": c.get("character_emotions", {}),
+                "characterEmotions": _emotions_to_dict(c.get("character_emotions")),
                 "focusCharacter": c.get("focus_character"),
                 "shotType": c.get("shot_type", "medium"),
                 "cameraMovement": c.get("camera_movement", "static"),

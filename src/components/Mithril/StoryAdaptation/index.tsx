@@ -227,7 +227,7 @@ export default function StoryAdaptation() {
     const updatedScenes = result.adaptedScenes.map((scene, si) =>
       si !== sceneIndex ? scene : {
         ...scene,
-        clips: scene.clips.map((clip, ci) =>
+        clips: (scene.clips ?? []).map((clip, ci) =>
           ci !== clipIndex ? clip : { ...clip, ...patch }
         ),
       }
@@ -243,9 +243,9 @@ export default function StoryAdaptation() {
     });
   }, [result, selectedPartIndex, saveStoryAdaptationResult]);
 
-  const totalClips = result?.adaptedScenes.reduce((sum, scene) => sum + scene.clips.length, 0) ?? 0;
+  const totalClips = result?.adaptedScenes.reduce((sum, scene) => sum + (scene.clips?.length ?? 0), 0) ?? 0;
   const estimatedTotalDurationSeconds = result?.adaptedScenes.reduce(
-    (sum, scene) => sum + scene.clips.reduce((s, clip) => s + (clip.estimatedDurationSeconds ?? 0), 0), 0
+    (sum, scene) => sum + (scene.clips?.reduce((s, clip) => s + (clip.estimatedDurationSeconds ?? 0), 0) ?? 0), 0
   ) ?? 0;
   const formatDuration = (seconds: number): string => {
     if (seconds < 60) return `~${seconds}s`;
