@@ -119,12 +119,18 @@ def bbox_to_panel_local(bubble_bbox: dict, panel_bbox: dict) -> dict:
 # Gemini vision detection
 # ---------------------------------------------------------------------------
 
-_DETECT_MODEL = "gemini-3.5-flash"
+# Segmentation masks are documented/reliable for gemini-2.5-flash; gemini-3.5-flash
+# does not reliably return non-empty `mask` strings. We use 2.5-flash so each bubble
+# carries a true segmentation matte. box_2d + OCR text continue to work, and the
+# no-mask fallback in _apply_mask_alpha guarantees no regression regardless of model.
+_DETECT_MODEL = "gemini-2.5-flash"
 
 _DETECT_PROMPT = """Detect ALL speech bubbles and thought bubbles in this manga/comic page.
 
-For each bubble, return its bounding box in [ymin, xmin, ymax, xmax] format on a 0-1000
-normalized scale, plus the verbatim OCR text inside it.
+For each bubble, return:
+- its bounding box in [ymin, xmin, ymax, xmax] format on a 0-1000 normalized scale, in key "box_2d",
+- the verbatim OCR text inside it, in key "text",
+- the segmentation mask for each bubble in key "mask" (a base64 PNG probability map for the bubble within its box).
 
 Rules:
 - Include every visible speech bubble and thought bubble.
@@ -148,6 +154,14 @@ _DETECT_RESPONSE_SCHEMA = {
                     "text": {
                         "type": "STRING",
                         "description": "Verbatim OCR text inside the bubble; empty if none",
+                    },
+                    "mask": {
+                        "type": "STRING",
+                        "description": (
+                            "Segmentation mask for the bubble as a data:image/png;base64 "
+                            "string (grayscale probability map sized to the box; 0-255, "
+                            "higher = inside the bubble)"
+                        ),
                     },
                 },
                 "required": ["box_2d"],
@@ -192,8 +206,9 @@ async def _detect_bubbles_gemini(
     """
     Call Gemini vision to detect bubbles on the page.
 
-    Returns the raw list of {"box_2d": [ymin,xmin,ymax,xmax], "text": str} dicts
-    (normalized 0-1000 coords — caller converts to pixels using the page size).
+    Returns the raw list of {"box_2d": [ymin,xmin,ymax,xmax], "text": str, "mask": str}
+    dicts (normalized 0-1000 coords — caller converts to pixels using the page size;
+    "mask" is an optional data:image/png;base64 segmentation matte for the bubble).
     """
     from google import genai
     from google.genai import types
@@ -275,6 +290,61 @@ def _crop_png(image_bytes: bytes, bbox: dict) -> bytes:
     except Exception as exc:
         logger.warning(f"[BUBBLE-DETECT] Crop failed: {exc}; uploading full page")
         return image_bytes
+
+
+def _apply_mask_alpha(
+    crop_rgba_bytes: bytes,
+    mask_data_uri: str | None,
+    crop_w: int,
+    crop_h: int,
+) -> bytes:
+    """
+    Apply a Gemini segmentation mask as the alpha channel of an RGBA crop.
+
+    The mask is a grayscale probability map (0-255, higher = inside the bubble),
+    delivered as a `data:image/png;base64,<...>` string (a bare base64 string is
+    also accepted). It is decoded, resized to (crop_w, crop_h) with bilinear, and
+    set as the crop's alpha via putalpha — a SOFT alpha that preserves anti-aliased
+    edges (no hard threshold).
+
+    On ANY failure (no mask, bad base64, decode/resize error), the ORIGINAL crop
+    bytes are returned unchanged (rectangular, opaque). This is the no-regression
+    fallback. Returns PNG bytes.
+    """
+    if not mask_data_uri:
+        return crop_rgba_bytes
+
+    try:
+        from PIL import Image
+
+        # Strip an optional data-URI prefix, accept a bare base64 string too.
+        b64 = mask_data_uri
+        if b64.startswith("data:"):
+            comma = b64.find(",")
+            if comma == -1:
+                logger.warning("[BUBBLE-DETECT] mask data URI missing comma; keeping rectangular crop")
+                return crop_rgba_bytes
+            b64 = b64[comma + 1:]
+        b64 = b64.strip()
+        if not b64:
+            return crop_rgba_bytes
+
+        mask_bytes = base64.b64decode(b64)
+        mask_img = Image.open(io.BytesIO(mask_bytes)).convert("L")
+        mask_resized = mask_img.resize((max(1, crop_w), max(1, crop_h)), Image.Resampling.BILINEAR)
+
+        crop = Image.open(io.BytesIO(crop_rgba_bytes)).convert("RGBA")
+        # Align mask to crop pixel size in case the crop differs from requested dims.
+        if mask_resized.size != crop.size:
+            mask_resized = mask_resized.resize(crop.size, Image.Resampling.BILINEAR)
+        crop.putalpha(mask_resized)
+
+        buf = io.BytesIO()
+        crop.save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception as exc:
+        logger.warning(f"[BUBBLE-DETECT] _apply_mask_alpha failed ({exc!r}); keeping rectangular crop")
+        return crop_rgba_bytes
 
 
 # ---------------------------------------------------------------------------
@@ -420,11 +490,12 @@ async def _stage_generate(
             logger.warning(f"[BUBBLE-DETECT] {job.id} - Dropping bubble with bad box_2d={box_2d!r}")
             continue
         text = raw.get("text", "") or ""
+        mask = raw.get("mask") or ""
         logger.info(
             f"[BUBBLE-DETECT] {job.id} - bubble box_2d={box_2d} -> px={bbox}, "
-            f"text={text[:40]!r}"
+            f"text={text[:40]!r}, mask={'yes' if mask else 'no'}"
         )
-        bubbles.append({"bbox": bbox, "text": text})
+        bubbles.append({"bbox": bbox, "text": text, "mask": mask})
 
     await job_queue_service.update_job(job.id, progress=0.55)
     return bubbles
@@ -456,6 +527,7 @@ async def _stage_upload(
     for raw in raw_bubbles:
         bubble_bbox = raw.get("bbox", {})
         text = raw.get("text", "")
+        mask = raw.get("mask", "")
 
         # Normalise bbox keys
         if not all(k in bubble_bbox for k in ("x", "y", "w", "h")):
@@ -480,6 +552,13 @@ async def _stage_upload(
         image_ref = ""
         try:
             crop_bytes = _crop_png(image_bytes, bubble_bbox)
+            # Apply the Gemini segmentation mask as a soft alpha matte. The mask
+            # aligns to the same crop/bbox space, so no extra placement plumbing is
+            # needed. Missing/invalid mask returns the rectangular crop unchanged.
+            if mask:
+                crop_bytes = _apply_mask_alpha(
+                    crop_bytes, mask, int(bubble_bbox["w"]), int(bubble_bbox["h"])
+                )
             await upload_image(crop_bytes, s3_key, "image/png")
             image_ref = get_image_url(s3_key)
             logger.debug(f"[BUBBLE-DETECT] {job.id} - Uploaded bubble {bubble_id} to {s3_key}")

@@ -2,8 +2,10 @@
 
 Two-step pipeline:
   1. Clean  — remove speech bubbles, text, SFX, and panel borders; fill with background.
-  2. Reframe — outpaint the cleaned art to the target webtoon dimensions;
-               leave bubble-reserved regions blank so text can be composited back later.
+  2. Reframe — outpaint the cleaned art to the target webtoon dimensions. The
+               result is uploaded as produced by Gemini (no white blanking of
+               bubble regions); the placement transform is persisted so masked
+               bubble crops can be composited back over the clean background later.
 """
 
 import logging
@@ -287,102 +289,6 @@ def _compose_reframe_canvas(
     except Exception as exc:
         logger.warning(f"[WEBTOON-REFRAME] _compose_reframe_canvas failed, using original bytes: {exc!r}")
         return panel_bytes, fallback_placement
-
-
-def _reserved_regions_to_output(
-    reserved_regions: list[dict],
-    placement: dict,
-) -> list[dict]:
-    """
-    Map reserved-region bboxes from original-panel-local pixels to output canvas pixels.
-
-    The incoming regions are {x, y, w, h} relative to the original (pre-clean) source
-    panel at its original resolution. The placement dict records where and at what scale
-    the panel art was pasted onto the output canvas, so each coordinate must be scaled
-    and offset accordingly:
-
-        outX = offsetX + (x / origWidth)  * scaledWidth
-        outY = offsetY + (y / origHeight) * scaledHeight
-        outW = (w / origWidth)  * scaledWidth
-        outH = (h / origHeight) * scaledHeight
-
-    Returns a new list of {x, y, w, h} dicts in output canvas pixel coords.
-    If origWidth or origHeight is 0 (degenerate panel), returns the regions unchanged
-    to avoid a division-by-zero.
-    """
-    orig_w = placement.get("origWidth", 0)
-    orig_h = placement.get("origHeight", 0)
-    if orig_w == 0 or orig_h == 0:
-        logger.warning(
-            "[WEBTOON-REFRAME] _reserved_regions_to_output: origWidth or origHeight is 0, "
-            "returning regions unchanged"
-        )
-        return list(reserved_regions)
-
-    offset_x = placement.get("offsetX", 0)
-    offset_y = placement.get("offsetY", 0)
-    scaled_w = placement.get("scaledWidth", orig_w)
-    scaled_h = placement.get("scaledHeight", orig_h)
-
-    mapped: list[dict] = []
-    for r in reserved_regions:
-        rx = r.get("x", 0)
-        ry = r.get("y", 0)
-        rw = r.get("w", 0)
-        rh = r.get("h", 0)
-        mapped.append(
-            {
-                "x": offset_x + (rx / orig_w) * scaled_w,
-                "y": offset_y + (ry / orig_h) * scaled_h,
-                "w": (rw / orig_w) * scaled_w,
-                "h": (rh / orig_h) * scaled_h,
-            }
-        )
-    return mapped
-
-
-def _blank_reserved_regions(
-    image_bytes: bytes,
-    reserved_regions: list[dict],
-    target_width: int,
-    target_height: int,
-) -> bytes:
-    """
-    Paint reserved regions as solid white rectangles on the generated result.
-
-    Regions are given in target (output) pixel coords. The model may return an
-    image at slightly different dimensions, so coords are scaled from target to
-    actual size before painting. This enforces the blank bubble areas
-    deterministically instead of asking the model (which inflated the 400 rate).
-
-    Returns PNG bytes. On any failure, returns the input bytes unchanged.
-    """
-    if not reserved_regions:
-        return image_bytes
-
-    from PIL import Image, ImageDraw
-
-    try:
-        with Image.open(BytesIO(image_bytes)) as img:
-            out = img.convert("RGB")
-            aw, ah = out.size
-            sx = aw / max(target_width, 1)
-            sy = ah / max(target_height, 1)
-            draw = ImageDraw.Draw(out)
-            for r in reserved_regions:
-                x0 = int(round(r.get("x", 0) * sx))
-                y0 = int(round(r.get("y", 0) * sy))
-                x1 = int(round((r.get("x", 0) + r.get("w", 0)) * sx))
-                y1 = int(round((r.get("y", 0) + r.get("h", 0)) * sy))
-                if x1 > x0 and y1 > y0:
-                    draw.rectangle([x0, y0, x1, y1], fill=(255, 255, 255))
-
-            buf = BytesIO()
-            out.save(buf, format="PNG")
-            return buf.getvalue()
-    except Exception as exc:
-        logger.warning(f"[WEBTOON-REFRAME] _blank_reserved_regions failed, using result as-is: {exc!r}")
-        return image_bytes
 
 
 def _build_nsfw_safety_settings() -> list:
@@ -743,27 +649,11 @@ async def process_webtoon_reframe_generation(
 
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 2 done: reframed image = {len(reframed_bytes)} bytes")
 
-        # Enforce reserved bubble regions deterministically on the result, rather
-        # than describing them in the prompt (which inflated the 400 rate).
-        # Reserved regions arrive in original-panel-local pixels; they must first be
-        # mapped through the canvas placement transform into output (target) pixels.
-        if reserved_regions:
-            mapped_regions = _reserved_regions_to_output(reserved_regions, placement)
-            if reserved_regions and mapped_regions:
-                example_raw = reserved_regions[0]
-                example_mapped = mapped_regions[0]
-                logger.info(
-                    f"[WEBTOON-REFRAME] {job_id} - Region mapping example: "
-                    f"raw={example_raw} -> mapped={example_mapped}"
-                )
-            reframed_bytes = _blank_reserved_regions(
-                reframed_bytes, mapped_regions, target_width, target_height
-            )
-            logger.info(
-                f"[WEBTOON-REFRAME] {job_id} - Blanked {len(reserved_regions)} reserved region(s) "
-                f"(mapped from orig-panel-local to output px); "
-                f"result = {len(reframed_bytes)} bytes"
-            )
+        # Per #218: the reframe result is uploaded as produced by Gemini (the
+        # cleaned/outpainted canvas). Reserved bubble regions are NO LONGER blanked
+        # to white here — the masked bubble crops' transparent areas must reveal the
+        # clean-step-reconstructed background, not a white box. The placement is still
+        # computed + persisted so the composer can seed bubbles.
 
         await job_queue_service.update_job(job_id, progress=0.75)
 
