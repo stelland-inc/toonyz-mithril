@@ -7,7 +7,8 @@ import type { BgSheetResultMetadata } from "./BgSheetGenerator/types";
 import type { CharacterSheetResultMetadata, Character } from "./CharacterSheetGenerator/types";
 import type { PropDesignerResultMetadata, Prop, DetectedId, PropDesignerSettings } from "./PropDesigner/types";
 import { useProject } from "@/contexts/ProjectContext";
-import { ProjectType, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, isPipelineStage, getStageConfig } from "./config/projectTypes";
+import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, isPipelineStage, getStageConfig } from "./config/projectTypes";
+import { useUiMode } from "./hooks/useUiMode";
 
 
 // Story Adaptation Firestore service
@@ -219,6 +220,10 @@ interface MithrilContextProps {
   projectType: ProjectType;
   totalStages: number;
 
+  // UI mode (simple guided flow vs expert pipeline stepper)
+  uiMode: UiMode;
+  setUiMode: (mode: UiMode) => void;
+
   // Navigation
   currentStage: number;
   setCurrentStage: (stage: number) => void;
@@ -329,6 +334,22 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Project type state (loaded from project metadata)
   const [projectType, setProjectType] = useState<ProjectType>(getDefaultProjectType());
+
+  // UI mode (simple guided flow vs expert pipeline stepper).
+  // Authoritative client persistence lives in localStorage (see useUiMode);
+  // Firestore user prefs are a best-effort cross-device fallback written below.
+  const { uiMode, setUiMode: setUiModeLocal } = useUiMode();
+  const setUiMode = useCallback((mode: UiMode) => {
+    setUiModeLocal(mode);
+    // Fire-and-forget Firestore write-through. Must never block UI or throw.
+    void fetch("/api/mithril/user/preferences", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ uiMode: mode }),
+    }).catch(() => {
+      // ignore — localStorage already persisted the change
+    });
+  }, [setUiModeLocal]);
 
   // Calculate total stages based on project type
   const totalStages = useMemo(() => getTotalStages(projectType), [projectType]);
@@ -2174,6 +2195,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         // Project type
         projectType,
         totalStages,
+        // UI mode
+        uiMode,
+        setUiMode,
         // Navigation
         currentStage,
         setCurrentStage,

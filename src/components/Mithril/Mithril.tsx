@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Key, Eye, EyeOff, Clock, Download, RotateCcw } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import MithrilHeader from "./MithrilHeader";
+import GuidedFlow from "./GuidedFlow";
 import { TYPE_CATEGORY_MAP } from "@/components/Mithril/ProjectListPage";
 import UploadManager from "./UploadManager";
 import IdConverter from "./IdConverter";
@@ -564,12 +565,31 @@ function MithrilContent() {
   );
 }
 
+// Switches between the guided (simple) flow and the full pipeline stepper (expert).
+// Lives inside MithrilProvider so both branches share the same project context.
+function MithrilModeSwitch() {
+  const { uiMode } = useMithril();
+
+  if (uiMode === "simple") {
+    return (
+      <div className="min-h-screen bg-[#f0f4f9] dark:bg-[#111]">
+        <MithrilHeader />
+        <div className="pt-14">
+          <GuidedFlow />
+        </div>
+      </div>
+    );
+  }
+
+  return <MithrilContent />;
+}
+
 export default function Mithril() {
   return (
     <CostProvider>
       <StageSidebarProvider>
         <MithrilProvider>
-          <MithrilContent />
+          <MithrilModeSwitch />
         </MithrilProvider>
       </StageSidebarProvider>
     </CostProvider>

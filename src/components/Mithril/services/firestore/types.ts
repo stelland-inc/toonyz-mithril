@@ -1,5 +1,5 @@
 import { Timestamp } from 'firebase/firestore';
-import type { ProjectType } from '../../config/projectTypes';
+import type { ProjectType, UiMode } from '../../config/projectTypes';
 
 // ============================================
 // Project Metadata
@@ -851,6 +851,10 @@ export type MithrilUserRole = 'admin' | 'user';
 
 export type MithrilApprovalStatus = 'pending' | 'approved' | 'rejected';
 
+export interface MithrilUserPreferences {
+  uiMode?: UiMode;
+}
+
 export interface MithrilUser {
   id: string;
   email: string;
@@ -862,6 +866,7 @@ export interface MithrilUser {
   lastLoginAt: Timestamp | null;
   isActive: boolean;
   approvalStatus: MithrilApprovalStatus;
+  preferences?: MithrilUserPreferences;
 }
 
 export interface MithrilSession {
@@ -879,6 +884,7 @@ export interface MithrilUserPublic {
   email: string;
   role: MithrilUserRole;
   displayName: string;
+  preferences?: MithrilUserPreferences;
 }
 
 export interface MithrilUserAdmin extends MithrilUserPublic {
