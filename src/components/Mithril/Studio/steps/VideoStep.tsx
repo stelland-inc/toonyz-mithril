@@ -10,19 +10,21 @@ import {
 import type { GuidedStepProps } from "./types";
 import { useGuidedVideo, type GuidedVideoItem } from "../hooks/useGuidedVideo";
 import { useMithril } from "../../MithrilContext";
+import { getProvider } from "../../VideoGenerator/providers";
 
 /**
- * Guided video step. Drives useGuidedVideo to generate one Sora video per cut of
+ * Guided video step. Drives useGuidedVideo to generate one video per cut of
  * the approved PART 0 storyboard (prompt-only — no frame images). Renders a
  * progress/review grid with per-cut regeneration.
  *
  * Does NOT call onNext() — the shell's Next button is the approve gate, same as
- * the other guided steps. Provider/aspect are fixed; no pickers, no key input,
- * no prompt editing (all out of scope).
+ * the other guided steps. The provider follows the expert VideoGenerator rule
+ * (saved videoMeta.providerId, else the default); aspect is fixed; no pickers,
+ * no key input, no prompt editing (all out of scope).
  */
 
-/** Provider/aspect labels surfaced in the intro chip (fixed in guided mode). */
-const PROVIDER_LABEL = "Sora";
+/** Aspect is fixed in guided mode (aspect-resize is out of scope). The provider
+ *  follows the expert VideoGenerator rule and is resolved by the hook. */
 const ASPECT_LABEL = "16:9";
 
 function statusTone(status: GuidedVideoItem["status"]): string {
@@ -105,9 +107,11 @@ function GuidedVideoCard({
 export default function VideoStep(props: GuidedStepProps) {
   void props; // shell drives Next; this step never calls onNext
 
-  const { phase, error, items, hydrating, generateAll, regenerateItem } =
+  const { phase, error, items, hydrating, providerId, generateAll, regenerateItem } =
     useGuidedVideo();
   const { storyboardGenerator } = useMithril();
+
+  const providerLabel = getProvider(providerId)?.name ?? providerId;
 
   const hasStoryboard = (storyboardGenerator.scenes?.length ?? 0) > 0;
   const cutCount = (storyboardGenerator.scenes ?? []).reduce(
@@ -126,7 +130,7 @@ export default function VideoStep(props: GuidedStepProps) {
   // Review/resume grid: done, or resumed with at least one completed clip.
   const showGrid = phase === "done" || isRunning || hasCompleted;
 
-  const chipLine = `${PROVIDER_LABEL} · ${ASPECT_LABEL} · ${cutCount} cut${
+  const chipLine = `${providerLabel} · ${ASPECT_LABEL} · ${cutCount} cut${
     cutCount === 1 ? "" : "s"
   }`;
 
@@ -149,7 +153,7 @@ export default function VideoStep(props: GuidedStepProps) {
             </h3>
             <p className="mt-1.5 text-sm text-gray-500 dark:text-gray-400">
               We&apos;ll generate a video for each cut of your approved
-              storyboard using Sora.
+              storyboard using {providerLabel}.
             </p>
             <div className="mt-3 inline-flex items-center rounded-full bg-[#619CD1]/10 px-3 py-1 text-xs font-medium text-[#619CD1]">
               {chipLine}

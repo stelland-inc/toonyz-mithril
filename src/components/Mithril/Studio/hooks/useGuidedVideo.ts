@@ -14,7 +14,7 @@ import {
   useVideoOrchestrator,
   type ClipUpdate,
 } from "../../VideoGenerator/useVideoOrchestrator";
-import { getProviderConstraints } from "../../VideoGenerator/providers";
+import { getProviderConstraints, getDefaultProviderId } from "../../VideoGenerator/providers";
 import { getProviderPrompt } from "../../VideoGenerator/utils/promptSelection";
 
 /**
@@ -57,13 +57,14 @@ export interface UseGuidedVideo {
   error: string | null;
   items: GuidedVideoItem[];
   hydrating: boolean;
+  /** Resolved video provider — follows the expert VideoGenerator rule:
+   *  saved videoMeta.providerId, else getDefaultProviderId(). */
+  providerId: string;
   generateAll: () => Promise<void>;
   regenerateItem: (item: GuidedVideoItem) => Promise<void>;
   reset: () => void;
 }
 
-/** Provider is fixed for guided mode (no picker — out of scope). */
-const GUIDED_VIDEO_PROVIDER = "sora" as const;
 /** Guided video always renders landscape. */
 const GUIDED_ASPECT_RATIO = "16:9" as const;
 /** Fallback durations if the provider constraints are unavailable. */
@@ -98,6 +99,16 @@ export function useGuidedVideo(): UseGuidedVideo {
   const [items, setItems] = useState<GuidedVideoItem[]>([]);
   // True until the mount-time resume read resolves.
   const [hydrating, setHydrating] = useState(true);
+  // Resolved provider: defaults to the expert default, overridden by saved
+  // videoMeta.providerId during hydration (mirrors VideoGeneratorOrchestrator).
+  // The ref is what the submit/persist callbacks read (avoids stale closures);
+  // the state mirror is for the UI label.
+  const [providerId, setProviderId] = useState<string>(getDefaultProviderId());
+  const providerRef = useRef<string>(getDefaultProviderId());
+  const setProvider = useCallback((id: string) => {
+    providerRef.current = id;
+    setProviderId(id);
+  }, []);
 
   // Consumer-side refs (the orchestrator hook owns its own snapshot/processed
   // refs). activeJobsRef gates which jobIds we react to in handleClipUpdate.
@@ -171,7 +182,7 @@ export function useGuidedVideo(): UseGuidedVideo {
               await saveVideoMeta(
                 projectId,
                 GUIDED_ASPECT_RATIO,
-                GUIDED_VIDEO_PROVIDER,
+                providerRef.current,
               );
               await updateVideoClipStatus(
                 projectId,
@@ -281,7 +292,10 @@ export function useGuidedVideo(): UseGuidedVideo {
           getVideoMeta(projectId),
           getActiveProjectJobs(projectId),
         ]);
-        void savedMeta; // provider/aspect are fixed in guided mode
+        // Follow the expert VideoGenerator rule: use the saved provider if the
+        // project already has one, else keep the default. (Aspect stays 16:9 —
+        // aspect-resize is out of scope.)
+        if (savedMeta?.providerId) setProvider(savedMeta.providerId);
 
         const merged = base.map((item) => {
           const saved = savedClips.find(
@@ -393,7 +407,7 @@ export function useGuidedVideo(): UseGuidedVideo {
       return;
     }
 
-    const constraints = getProviderConstraints(GUIDED_VIDEO_PROVIDER);
+    const constraints = getProviderConstraints(providerRef.current);
     const validDurations = constraints?.durations ?? FALLBACK_DURATIONS;
 
     // Build a batch job per non-completed cut. imageUrl is OMITTED (prompt-only).
@@ -407,7 +421,7 @@ export function useGuidedVideo(): UseGuidedVideo {
       projectId,
       sceneIndex: it.sceneIndex,
       clipIndex: it.clipIndex,
-      providerId: GUIDED_VIDEO_PROVIDER,
+      providerId: providerRef.current as Parameters<typeof submitJob>[0]["providerId"],
       prompt:
         getProviderPrompt(
           {
@@ -415,7 +429,7 @@ export function useGuidedVideo(): UseGuidedVideo {
             soraVideoPrompt: it.soraVideoPrompt,
             veoVideoPrompt: it.veoVideoPrompt,
           },
-          GUIDED_VIDEO_PROVIDER,
+          providerRef.current,
         ) || it.videoPrompt,
       duration: snapDuration(it.length, validDurations),
       aspectRatio: GUIDED_ASPECT_RATIO,
@@ -471,7 +485,7 @@ export function useGuidedVideo(): UseGuidedVideo {
       if (!projectId) return;
 
       const id = cutId(item.sceneIndex, item.clipIndex);
-      const constraints = getProviderConstraints(GUIDED_VIDEO_PROVIDER);
+      const constraints = getProviderConstraints(providerRef.current);
       const validDurations = constraints?.durations ?? FALLBACK_DURATIONS;
 
       patchItem(id, {
@@ -489,7 +503,7 @@ export function useGuidedVideo(): UseGuidedVideo {
           projectId,
           sceneIndex: item.sceneIndex,
           clipIndex: item.clipIndex,
-          providerId: GUIDED_VIDEO_PROVIDER,
+          providerId: providerRef.current as Parameters<typeof submitJob>[0]["providerId"],
           prompt:
             getProviderPrompt(
               {
@@ -497,7 +511,7 @@ export function useGuidedVideo(): UseGuidedVideo {
                 soraVideoPrompt: item.soraVideoPrompt,
                 veoVideoPrompt: item.veoVideoPrompt,
               },
-              GUIDED_VIDEO_PROVIDER,
+              providerRef.current,
             ) || item.videoPrompt,
           duration: snapDuration(item.length, validDurations),
           aspectRatio: GUIDED_ASPECT_RATIO,
@@ -535,6 +549,7 @@ export function useGuidedVideo(): UseGuidedVideo {
     error,
     items,
     hydrating,
+    providerId,
     generateAll,
     regenerateItem,
     reset,
