@@ -43,6 +43,36 @@ function GuidedFlowContent() {
   // Guard against redirect loops when the Expert switch flips uiMode on /studio.
   const redirectingRef = useRef(false);
 
+  // Resume the step position per project across reloads/navigation.
+  const restoredForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!currentProjectId || restoredForRef.current === currentProjectId) return;
+    restoredForRef.current = currentProjectId;
+    try {
+      const saved = sessionStorage.getItem(`mithril_studio_step_${currentProjectId}`);
+      const idx = saved ? parseInt(saved, 10) : NaN;
+      if (!Number.isNaN(idx) && idx > 0 && idx < GUIDED_STEPS.length) {
+        setCurrentStepIndex(idx);
+        // Mark prior steps complete so the indicator reflects the resumed position.
+        setCompleted(new Set(Array.from({ length: idx }, (_, i) => i)));
+      }
+    } catch {
+      // ignore (private mode / quota)
+    }
+  }, [currentProjectId]);
+
+  useEffect(() => {
+    if (!currentProjectId || restoredForRef.current !== currentProjectId) return;
+    try {
+      sessionStorage.setItem(
+        `mithril_studio_step_${currentProjectId}`,
+        String(currentStepIndex),
+      );
+    } catch {
+      // ignore
+    }
+  }, [currentProjectId, currentStepIndex]);
+
   // When the header's "Expert mode" Switch turns on (uiMode === 'expert'),
   // leave the guided studio and return to the expert stepper at /mithril,
   // preserving the project id.

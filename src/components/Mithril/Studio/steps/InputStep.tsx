@@ -16,10 +16,27 @@ import { useMithril } from "../../MithrilContext";
 export default function InputStep(props: GuidedStepProps) {
   void props; // shell drives Next; inline review only
   const [text, setText] = useState("");
+  // Set when the user explicitly chooses to discard a resumed result and
+  // start a fresh ingest, so we show the paste box instead of the saved result.
+  const [startOver, setStartOver] = useState(false);
   const { phase, error, progress, run, reset } = useGuidedIngest();
+  const { storySplitter, isLoading: projectLoading } = useMithril();
 
   const isWorking =
     phase === "uploading" || phase === "converting" || phase === "splitting";
+
+  // A previously-generated segmented story already lives in Firestore (the
+  // context rehydrates it into storySplitter.result on load). Resume into it
+  // instead of forcing the user to re-run the slow/paid pipeline.
+  const hasSavedResult = (storySplitter.result?.parts?.length ?? 0) > 0;
+  // While the project's Firestore data is still loading, hold off on deciding
+  // input-vs-resume so we don't flash the paste box before a saved result lands.
+  const showLoading = phase === "idle" && projectLoading && !startOver;
+  const showResume = phase === "idle" && !projectLoading && hasSavedResult && !startOver;
+  const showResult = phase === "done" || showResume;
+  const showInput =
+    phase === "error" ||
+    (phase === "idle" && !projectLoading && (!hasSavedResult || startOver));
 
   const handleGenerate = () => {
     if (!text.trim() || isWorking) return;
@@ -29,6 +46,12 @@ export default function InputStep(props: GuidedStepProps) {
   const handleRetry = () => {
     reset();
     if (text.trim()) void run(text, { fileName: "Pasted text" });
+  };
+
+  const handleStartOver = () => {
+    reset();
+    setText("");
+    setStartOver(true);
   };
 
   const statusLabel =
@@ -42,8 +65,16 @@ export default function InputStep(props: GuidedStepProps) {
 
   return (
     <div className="flex flex-col gap-4 p-6">
+      {/* ── Loading saved project data ── */}
+      {showLoading && (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 py-16 text-center">
+          <Loader2 className="animate-spin text-[#619CD1]" size={28} />
+          <p className="text-sm text-gray-500 dark:text-gray-400">Loading…</p>
+        </div>
+      )}
+
       {/* ── Input ── */}
-      {(phase === "idle" || phase === "error") && (
+      {showInput && (
         <div className="flex flex-col gap-3">
           <label
             htmlFor="guided-input-text"
@@ -108,26 +139,50 @@ export default function InputStep(props: GuidedStepProps) {
         </div>
       )}
 
-      {/* ── Segmented result (review only) ── */}
-      {phase === "done" && <SegmentedResult />}
+      {/* ── Segmented result (review / resume) ── */}
+      {showResult && (
+        <SegmentedResult resumed={showResume} onStartOver={handleStartOver} />
+      )}
     </div>
   );
 }
 
 /** Inline review of the segmented story — same data the expert StorySplitter shows. */
-function SegmentedResult() {
+function SegmentedResult({
+  resumed,
+  onStartOver,
+}: {
+  resumed: boolean;
+  onStartOver: () => void;
+}) {
   const { storySplitter } = useMithril();
   const parts = storySplitter.result?.parts ?? [];
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-          Segmented story
-        </h3>
-        <span className="text-xs text-gray-500 dark:text-gray-400">
-          {parts.length} part{parts.length === 1 ? "" : "s"}
-        </span>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+            Segmented story
+          </h3>
+          {resumed && (
+            <span className="rounded-full bg-[#619CD1]/10 px-2 py-0.5 text-[11px] font-medium text-[#619CD1]">
+              Saved
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-xs text-gray-500 dark:text-gray-400">
+            {parts.length} part{parts.length === 1 ? "" : "s"}
+          </span>
+          <button
+            type="button"
+            onClick={onStartOver}
+            className="flex items-center gap-1.5 rounded-md border border-gray-300 dark:border-gray-700 px-3 py-1 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
+          >
+            <RefreshCw size={13} /> Start over
+          </button>
+        </div>
       </div>
       <div className="flex flex-col gap-3">
         {parts.map((part, i) => (
