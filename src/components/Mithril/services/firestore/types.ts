@@ -5,6 +5,19 @@ import type { ProjectType, UiMode } from '../../config/projectTypes';
 // Project Metadata
 // ============================================
 
+/**
+ * Selections captured in the guided flow's "Type & Genre" step (PR4, §4.2).
+ * Persisted on the project doc so they survive reload/navigation and so later
+ * guided steps (PR5/PR6) can map them onto adaptation/storyboard params
+ * (`targetDuration`/`targetTime`, `genreHint`/`genre`) without re-deriving.
+ * Note: adaptation mode itself is NOT stored — it's derived from `projectType`.
+ */
+export interface GuidedSettings {
+  outputType: 'trailer' | 'short-animation';
+  durationSeconds: number;
+  genre?: string;
+}
+
 export interface ProjectMetadata {
   id: string;
   name: string;
@@ -15,6 +28,7 @@ export interface ProjectMetadata {
   ownerId: string; // User ID who owns this project
   thumbnailRef?: string;      // S3 URL of the selected thumbnail
   thumbnailOptions?: string[]; // S3 URLs of all generated thumbnail candidates
+  guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
 }
 
 export interface CreateProjectInput {
@@ -28,6 +42,8 @@ export interface UpdateProjectInput {
   currentStage?: number;
   thumbnailRef?: string;
   thumbnailOptions?: string[];
+  projectType?: ProjectType; // Updated by the guided Type & Genre step (PR4)
+  guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
 }
 
 // ============================================
