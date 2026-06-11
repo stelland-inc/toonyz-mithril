@@ -76,8 +76,10 @@ export default function StyleDesignStep(props: GuidedStepProps) {
     );
   }
 
-  // ── Style picker (idle, no run in progress) ──
-  const showPicker = phase === "idle" && (!savedStyleId || pickerOpen);
+  // ── Style picker ──
+  // Show it whenever explicitly opened ("Change style", which can fire from the
+  // done-phase review grid), or on first entry when no style is saved yet.
+  const showPicker = pickerOpen || (phase === "idle" && !savedStyleId);
 
   return (
     <div className="flex flex-col gap-6 p-6">
@@ -129,9 +131,20 @@ export default function StyleDesignStep(props: GuidedStepProps) {
       {/* ── Style picker ── */}
       {showPicker && hasCharacters && (
         <section className="flex flex-col gap-3">
-          <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-            Choose a visual style
-          </h3>
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              Choose a visual style
+            </h3>
+            {pickerOpen && savedStyleId && (
+              <button
+                type="button"
+                onClick={() => setPickerOpen(false)}
+                className="rounded-md border border-gray-300 dark:border-gray-700 px-3 py-1 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {GUIDED_STYLE_ORDER.map((id) => {
               const c = GUIDED_STYLES[id];
@@ -196,8 +209,9 @@ export default function StyleDesignStep(props: GuidedStepProps) {
         </div>
       )}
 
-      {/* ── Progress / review grid ── */}
-      {(phase === "persisting" || phase === "running" || phase === "done") && (
+      {/* ── Progress / review grid (hidden while the picker is open) ── */}
+      {!showPicker &&
+        (phase === "persisting" || phase === "running" || phase === "done") && (
         <section className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
