@@ -20,6 +20,8 @@ import ImageSplitter from "./ImageToVideo/ImageSplitter";
 import ImageToScriptWriter from "./ImageToVideo/ImageToScriptWriter";
 import PanelEditor from "./ImageToVideo/PanelEditor";
 import PanelColorizer from "./ImageToVideo/PanelColorizer";
+import WebtoonReframe from "./ImageToVideo/WebtoonReframe";
+import WebtoonComposer from "./ImageToVideo/WebtoonComposer";
 import StoryboardEditor from "./ImageToVideo/StoryboardEditor";
 import I2VVideoGenerator from "./ImageToVideo/VideoGenerator";
 import CsvVideoGenerator from "./ImageToVideo/CsvVideoGenerator";
@@ -61,6 +63,8 @@ const STAGE_COMPONENTS: Record<string, ComponentType> = {
   'ImageToScriptWriter': ImageToScriptWriter,
   'PanelEditor': PanelEditor,
   'PanelColorizer': PanelColorizer,
+  'WebtoonReframe': WebtoonReframe,
+  'WebtoonComposer': WebtoonComposer,
   'StoryboardEditor': StoryboardEditor,
   'I2VVideoGenerator': I2VVideoGenerator,
   'CsvVideoGenerator': CsvVideoGenerator,

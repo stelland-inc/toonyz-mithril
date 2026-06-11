@@ -51,10 +51,15 @@ async def submit_panel_colorizer_job(
         for ref in request.reference_images
     ]
 
+    # Serialize user_characters (already list[dict] from CamelCompatModel)
+    user_characters_data = list(request.user_characters) if request.user_characters else []
+
     # Queue for processing (pass image + references through task queue, not in DB)
     await process_panel_colorizer_job.kiq(
         job.id, request.image_base64, reference_images_data, request.api_key,
         request.inpaint_mask_base64 or "",
+        request.cascade_image_base64 or "",
+        user_characters_data,
     )
     logger.info(f"[PANEL-COLORIZER-API] Job {job.id} queued successfully")
 

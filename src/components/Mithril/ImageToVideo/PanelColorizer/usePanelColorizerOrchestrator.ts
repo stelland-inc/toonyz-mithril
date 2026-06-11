@@ -29,6 +29,14 @@ interface SubmitPanelColorizerJobParams {
   inpaintWidth?: number;
   inpaintHeight?: number;
   inpaintSourceUrl?: string;
+  cascadeImageBase64?: string;
+  userCharacters?: {
+    name: string;
+    description?: string;
+    referenceBase64?: string;
+    referenceMimeType?: string;
+    colors: { role: string; hex: string }[];
+  }[];
 }
 
 interface CancelJobParams {

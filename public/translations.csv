@@ -792,6 +792,12 @@ mithril_i2v_stage3,스크립트 작성기,,Script Writer
 mithril_i2v_stage4,스토리보드 편집기,,Storyboard Editor
 mithril_i2v_stage_style_converter,스타일 변환기,,Style Converter
 mithril_i2v_stage5,비디오 생성기,,Video Generator
+mithril_i2v_stage_webtoon_reframe,웹툰 리프레임,,Webtoon Reframe
+mithril_i2v_stage_webtoon_composer,웹툰 컴포저,,Webtoon Composer
+project_type_manga_to_webtoon,망가 투 웹툰,,Manga to Webtoon
+project_type_manga_to_webtoon_desc,망가 패널을 세로형 웹툰 형식으로 리프레임하고 재구성합니다.,,Reframe and recompose manga panels into a vertical webtoon format.
+project_type_manga_to_webtoon_nsfw,망가 투 웹툰 (NSFW),,Manga to Webtoon (NSFW)
+project_type_manga_to_webtoon_nsfw_desc,망가 패널을 세로형 웹툰 형식으로 리프레임하고 재구성합니다 (NSFW).,,Reframe and recompose manga panels into a vertical webtoon format (NSFW).
 mithril_previous,이전,,Previous
 mithril_next,다음,,Next
 mithril_finish,완료,,Finish

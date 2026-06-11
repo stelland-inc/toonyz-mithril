@@ -5,6 +5,7 @@ using Google Gemini with optional character reference sheets for color extractio
 """
 
 import base64
+import io
 import logging
 from datetime import datetime, timezone
 
@@ -46,6 +47,137 @@ _LIGHTING_PRESETS = {
 }
 
 
+def make_pixelate_swatch(image_bytes: bytes, tile: int = 20) -> bytes:
+    """
+    Pixelate an image to destroy composition while preserving color distribution.
+
+    Downscales the image to (width//tile, height//tile) and back to original
+    dimensions using nearest-neighbour sampling, turning all detail into large
+    colour blocks.  The result is returned as PNG bytes.
+    """
+    from PIL import Image
+
+    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    orig_w, orig_h = img.size
+    small_w = max(1, orig_w // tile)
+    small_h = max(1, orig_h // tile)
+    small = img.resize((small_w, small_h), Image.NEAREST)
+    pixelated = small.resize((orig_w, orig_h), Image.NEAREST)
+    buf = io.BytesIO()
+    pixelated.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def make_character_swatch(characters: list[dict]) -> bytes:
+    """
+    Render a grouped colour-block image for all characters.
+
+    Each character gets a labelled row showing 48×48 colour swatches for
+    every role (hair, skin, outfit, …).  PIL default font is used — no
+    external font file needed.
+
+    Returns PNG bytes.
+    """
+    from PIL import Image, ImageDraw
+
+    # Layout constants
+    SWATCH_SIZE = 48
+    LABEL_H = 20        # height of the character name bar
+    ROLE_LABEL_H = 16   # height of the role name row below swatches
+    H_PADDING = 12      # left/right padding
+    V_PADDING = 8       # top/bottom padding per section
+    ROW_H = LABEL_H + SWATCH_SIZE + ROLE_LABEL_H + V_PADDING * 2
+    MIN_WIDTH = 320
+
+    # Filter to characters that actually have colours
+    chars_with_colors = [c for c in characters if c.get("colors")]
+    if not chars_with_colors:
+        # Return a tiny 1×1 transparent PNG as a safe fallback
+        img = Image.new("RGB", (1, 1), (255, 255, 255))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+
+    max_swatches = max(len(c.get("colors", [])) for c in chars_with_colors)
+    img_width = max(MIN_WIDTH, H_PADDING * 2 + max_swatches * (SWATCH_SIZE + 4))
+    img_height = ROW_H * len(chars_with_colors)
+
+    img = Image.new("RGB", (img_width, img_height), (245, 245, 245))
+    draw = ImageDraw.Draw(img)
+
+    for row_idx, char in enumerate(chars_with_colors):
+        y_top = row_idx * ROW_H + V_PADDING
+        name = char.get("name", f"Character {row_idx + 1}").upper()
+        colors = char.get("colors", [])
+
+        # Character name bar (dark background)
+        draw.rectangle(
+            [H_PADDING, y_top, img_width - H_PADDING, y_top + LABEL_H - 2],
+            fill=(50, 50, 50),
+        )
+        draw.text((H_PADDING + 4, y_top + 2), name, fill=(255, 255, 255))
+
+        # Colour swatches + role labels
+        swatch_y = y_top + LABEL_H + 4
+        for col_idx, color_entry in enumerate(colors):
+            hex_val = color_entry.get("hex", "#888888").lstrip("#")
+            role = color_entry.get("role", "")
+            try:
+                r = int(hex_val[0:2], 16)
+                g = int(hex_val[2:4], 16)
+                b = int(hex_val[4:6], 16)
+            except (ValueError, IndexError):
+                r, g, b = 128, 128, 128
+
+            x0 = H_PADDING + col_idx * (SWATCH_SIZE + 4)
+            x1 = x0 + SWATCH_SIZE
+            # Draw swatch block
+            draw.rectangle([x0, swatch_y, x1, swatch_y + SWATCH_SIZE], fill=(r, g, b))
+            # Draw thin border
+            draw.rectangle([x0, swatch_y, x1, swatch_y + SWATCH_SIZE], outline=(180, 180, 180))
+            # Role label below swatch (truncate if too long)
+            role_label = role[:7] if len(role) > 7 else role
+            draw.text((x0 + 2, swatch_y + SWATCH_SIZE + 2), role_label, fill=(60, 60, 60))
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def build_character_palette_text(characters: list[dict]) -> str:
+    """
+    Build a text block listing hex colour assignments per character.
+
+    Only includes characters that have at least one colour defined.
+    Returns an empty string when no characters have colours.
+    """
+    lines = []
+    for char in characters:
+        colors = char.get("colors", [])
+        if not colors:
+            continue
+        name = char.get("name", "Unknown")
+        description = char.get("description", "")
+        color_parts = [
+            f"{c.get('role', 'color')}={c.get('hex', '#000000')}"
+            for c in colors
+            if c.get("hex")
+        ]
+        if not color_parts:
+            continue
+        desc_suffix = f" ({description})" if description else ""
+        lines.append(f'- "{name}"{desc_suffix}: {", ".join(color_parts)}')
+
+    if not lines:
+        return ""
+
+    header = (
+        "CHARACTER COLOR ASSIGNMENTS "
+        "(apply exactly — use description to identify each character):"
+    )
+    return header + "\n" + "\n".join(lines)
+
+
 def build_cleanup_prompt() -> str:
     """Build prompt for removing text/bubbles from a colorized panel."""
     return """You are a manga/comic art processor. Your task is to REMOVE ALL TEXT ELEMENTS from this colorized manga panel while PRESERVING everything else perfectly.
@@ -73,6 +205,7 @@ def build_colorizer_prompt(
     reference_count: int,
     mode: str = "colorize",
     time_of_day: str | None = None,
+    character_palette_text: str = "",
 ) -> str:
     """
     Build the prompt for manga panel colorization.
@@ -93,7 +226,7 @@ def build_colorizer_prompt(
 COLOR EXTRACTION:
 - Extract Hair Color, Eye Color, Skin Tone, and Clothing Colors from the REFERENCE IMAGES.
 - Apply those exact colors to the matching elements in the TARGET MANGA PANEL.
-- Do NOT copy the pose, framing, or composition from the reference images."""
+- The reference images are COLOR GUIDES ONLY. They must NEVER appear in the output in any form — do not embed, render, inset, or copy any visual element from them into the output image."""
     else:
         reference_section = """INPUT:
 - IMAGE 1: TARGET MANGA PANEL (black-and-white line art)."""
@@ -109,6 +242,8 @@ Apply this lighting as a color tint over the scene while keeping all line art in
 
     extra = f"\nADDITIONAL INSTRUCTIONS: {global_prompt}" if global_prompt else ""
 
+    palette_section = f"\n\n{character_palette_text}" if character_palette_text else ""
+
     prompt = f"""You are a manga colorist. Your only job is to add flat color to a black-and-white manga panel.
 
 {reference_section}
@@ -118,8 +253,8 @@ STRICT RULES — FOLLOW EXACTLY:
 2. PRESERVE ALL CONTENT: Keep all text, speech bubbles, sound effects, panel borders, and gutters exactly as they appear.
 3. PRESERVE COMPOSITION: Do not crop, expand, outpaint, or change the aspect ratio or framing.
 4. COLORIZE ONLY: Fill the white/grey areas between the existing lines with color. The line art itself stays black.
-5. NO NEW ELEMENTS OR TEXTURES: Do not add characters, objects, or any detail not already drawn in the line art. Never add clouds, sky gradients, foliage, water, or environmental textures to plain/white areas — color them with a flat color only. Ignore all dialogue and text when deciding what to draw; scene context comes from the drawn lines only, not from words.
-6. COLOR FIDELITY: Use the reference images as the authoritative color source for each character.{extra}"""
+5. NO NEW ELEMENTS OR TEXTURES: Do not add characters, objects, or any detail not already drawn in the line art. Never add clouds, sky gradients, foliage, water, or environmental textures to plain/white areas — color them with a flat color only. Ignore all dialogue and text when deciding what to draw; scene context comes from the drawn lines only, not from words. CRITICAL: Do NOT embed or inset the reference images (or any part of them) anywhere in the output — they are invisible to the viewer and exist only as internal color guides.
+6. COLOR FIDELITY: Use the reference images as the authoritative color source for each character.{extra}{palette_section}"""
 
     return prompt
 
@@ -241,6 +376,16 @@ async def generate_colorized_image_for_provider(
         return await _generate_colorized_image_flux_klein(
             image_base64, mime_type, prompt, reference_images, api_key,
         )
+    if provider_id == "flux2_dev":
+        from app.providers.image.flux2_dev import generate_flux2_dev_panel
+        import time, base64 as _b64
+        from app.services.s3 import upload_image as _upload
+        source_bytes = _b64.b64decode(image_base64)
+        ext_map = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+        ext = ext_map.get(mime_type, "png")
+        source_url = await _upload(source_bytes, f"mithril/temp/flux2-dev-source/{int(time.time()*1000)}.{ext}", mime_type)
+        diffusion_prompt = "flat color manga colorization, preserve all line art and composition exactly, no new objects"
+        return await generate_flux2_dev_panel(source_url=source_url, prompt=diffusion_prompt, aspect_ratio=aspect_ratio, api_key=api_key)
     # Fallback: route through generic panel generation dispatch
     from app.workers.handlers.panel_generation import generate_panel_image_for_provider
     return await generate_panel_image_for_provider(
@@ -260,6 +405,8 @@ async def process_panel_colorizer_generation(
     worker_id: str = "worker-1",
     custom_api_key: str | None = None,
     inpaint_mask_base64: str = "",
+    cascade_image_base64: str = "",
+    user_characters: list[dict] | None = None,
 ) -> dict:
     """
     Main panel colorizer generation pipeline.
@@ -293,7 +440,11 @@ async def process_panel_colorizer_generation(
         api_key = _get_api_key(job, custom_api_key)
 
         # === Stage 1: Prepare - build prompt ===
-        prompt = await _stage_prepare(job, reference_images, state_machine)
+        prompt = await _stage_prepare(
+            job, reference_images, state_machine,
+            cascade_image_base64=cascade_image_base64,
+            user_characters=user_characters or [],
+        )
 
         # === CHECKPOINT 2: Before generating ===
         await check_cancellation(job_id)
@@ -327,12 +478,18 @@ async def process_panel_colorizer_generation(
 
     except VideoJobError as e:
         logger.error(f"[PANEL-COLORIZER] {job_id} - VideoJobError: {e.code.value} - {e.message}")
-        return await _handle_error(job, e, state_machine, image_base64, reference_images, custom_api_key, inpaint_mask_base64)
+        return await _handle_error(
+            job, e, state_machine, image_base64, reference_images, custom_api_key,
+            inpaint_mask_base64, cascade_image_base64, user_characters or [],
+        )
 
     except Exception as e:
         logger.exception(f"[PANEL-COLORIZER] {job_id} - Unexpected error: {type(e).__name__}: {str(e)}")
         video_error = classify_exception(e)
-        return await _handle_error(job, video_error, state_machine, image_base64, reference_images, custom_api_key, inpaint_mask_base64)
+        return await _handle_error(
+            job, video_error, state_machine, image_base64, reference_images, custom_api_key,
+            inpaint_mask_base64, cascade_image_base64, user_characters or [],
+        )
 
 
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
@@ -359,13 +516,70 @@ async def _stage_prepare(
     job: JobDocument,
     reference_images: list[dict],
     state_machine: JobStateMachine,
+    cascade_image_base64: str = "",
+    user_characters: list[dict] | None = None,
 ) -> str:
-    """Stage 1: Build colorization prompt."""
+    """Stage 1: Build colorization prompt and assemble the final reference list in-place.
+
+    Reference image assembly order (for colorize/remix modes only):
+    1. Cascade pixelate swatch (prepended, if cascade_image_base64 is non-empty)
+    2. Per-character reference_base64 crops (one per character with a non-empty value)
+    3. Character colour swatch image (appended, if any user_characters have colours)
+    4. Existing user-uploaded reference sheets (appended last, unchanged)
+    """
     job_queue_service = get_job_queue_service()
 
     logger.info(f"[PANEL-COLORIZER] {job.id} - Stage 1: PREPARING")
     state_machine.transition_to(JobStatus.PREPARING)
     await job_queue_service.update_job_status(job.id, JobStatus.PREPARING, progress=0.1)
+
+    chars = user_characters or []
+
+    # Only manipulate reference list for colorize/remix; leave inpaint/cleanup untouched
+    if job.colorizer_mode not in ("inpaint", "cleanup"):
+        prepend_refs: list[dict] = []
+        append_refs: list[dict] = []
+
+        # 1. Cascade swatch — pixelate preceding colorized panel to destroy composition
+        if cascade_image_base64:
+            try:
+                cascade_bytes = base64.b64decode(cascade_image_base64)
+                swatch_bytes = make_pixelate_swatch(cascade_bytes)
+                swatch_b64 = base64.b64encode(swatch_bytes).decode("ascii")
+                prepend_refs.append({"base64": swatch_b64, "mime_type": "image/png"})
+                logger.info(f"[PANEL-COLORIZER] {job.id} - Cascade pixelate swatch added")
+            except Exception as exc:
+                logger.warning(f"[PANEL-COLORIZER] {job.id} - Cascade swatch failed (skipping): {exc}")
+
+        # 2. Per-character reference crops (passed as-is, one image per character)
+        for char in chars:
+            ref_b64 = char.get("reference_base64", "")
+            if ref_b64:
+                ref_mime = char.get("reference_mime_type", "image/png")
+                append_refs.append({"base64": ref_b64, "mime_type": ref_mime})
+
+        # 3. Character colour swatch image
+        if any(c.get("colors") for c in chars):
+            try:
+                char_swatch_bytes = make_character_swatch(chars)
+                char_swatch_b64 = base64.b64encode(char_swatch_bytes).decode("ascii")
+                append_refs.append({"base64": char_swatch_b64, "mime_type": "image/png"})
+                logger.info(f"[PANEL-COLORIZER] {job.id} - Character swatch image added for {len(chars)} character(s)")
+            except Exception as exc:
+                logger.warning(f"[PANEL-COLORIZER] {job.id} - Character swatch generation failed (skipping): {exc}")
+
+        # 4. Existing user-uploaded reference sheets stay at the end
+        reference_images[:] = prepend_refs + append_refs + reference_images
+
+        logger.info(
+            f"[PANEL-COLORIZER] {job.id} - Reference list assembled: "
+            f"{len(prepend_refs)} prepend + {len(append_refs)} append + original = {len(reference_images)} total"
+        )
+
+    # Build character palette text for prompt injection
+    character_palette_text = build_character_palette_text(chars) if chars else ""
+    if character_palette_text:
+        logger.info(f"[PANEL-COLORIZER] {job.id} - Character palette text will be injected into prompt")
 
     if job.colorizer_mode == "inpaint":
         prompt = job.inpaint_prompt or ""
@@ -378,6 +592,7 @@ async def _stage_prepare(
             reference_count=len(reference_images),
             mode=job.colorizer_mode or "colorize",
             time_of_day=job.time_of_day,
+            character_palette_text=character_palette_text,
         )
 
     await job_queue_service.update_job(job.id, progress=0.2)
@@ -522,6 +737,8 @@ async def _handle_error(
     reference_images: list[dict] | None = None,
     custom_api_key: str | None = None,
     inpaint_mask_base64: str = "",
+    cascade_image_base64: str = "",
+    user_characters: list[dict] | None = None,
 ) -> dict:
     """Handle job error with potential retry."""
     from app.workers.tasks import retry_failed_panel_colorizer_job
@@ -554,7 +771,8 @@ async def _handle_error(
         )
 
         await retry_failed_panel_colorizer_job.kiq(
-            job.id, delay, image_base64, reference_images or [], custom_api_key, inpaint_mask_base64
+            job.id, delay, image_base64, reference_images or [], custom_api_key,
+            inpaint_mask_base64, cascade_image_base64, user_characters or [],
         )
 
         return {

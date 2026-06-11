@@ -10,6 +10,8 @@ export type ProjectType =
   | 'webtoon-to-video-nsfw'
   | 'webnovel-trailer'
   | 'webnovel-trailer-nsfw'
+  | 'manga-to-webtoon'
+  | 'manga-to-webtoon-nsfw'
   | 'image-to-video';              // legacy — kept for backward compatibility only
 
 // Which underlying pipeline a project type uses
@@ -128,6 +130,22 @@ const IMAGE_TO_VIDEO_WEBTOON_STAGES: StageDefinition[] = [
   { id: 5, key: 'csv-video-gen',   labelKey: 'mithril_i2v_stage5',  component: 'CsvVideoGenerator' },
 ];
 
+// Stage configurations for Manga-to-Webtoon pipeline (image-to-video pipeline)
+const MANGA_TO_WEBTOON_STAGES: StageDefinition[] = [
+  { id: 1, key: 'image-splitter',   labelKey: 'mithril_i2v_stage1',                    component: 'ImageSplitter' },
+  { id: 2, key: 'panel-colorizer',  labelKey: 'mithril_i2v_stage2_colorizer',          component: 'PanelColorizer' },
+  { id: 3, key: 'webtoon-reframe',  labelKey: 'mithril_i2v_stage_webtoon_reframe',     component: 'WebtoonReframe' },
+  { id: 4, key: 'webtoon-composer', labelKey: 'mithril_i2v_stage_webtoon_composer',    component: 'WebtoonComposer' },
+];
+
+// Stage configurations for Manga-to-Webtoon NSFW pipeline (mirrors non-NSFW; kept separate for future divergence)
+const MANGA_TO_WEBTOON_NSFW_STAGES: StageDefinition[] = [
+  { id: 1, key: 'image-splitter',   labelKey: 'mithril_i2v_stage1',                    component: 'ImageSplitter' },
+  { id: 2, key: 'panel-colorizer',  labelKey: 'mithril_i2v_stage2_colorizer',          component: 'PanelColorizer' },
+  { id: 3, key: 'webtoon-reframe',  labelKey: 'mithril_i2v_stage_webtoon_reframe',     component: 'WebtoonReframe' },
+  { id: 4, key: 'webtoon-composer', labelKey: 'mithril_i2v_stage_webtoon_composer',    component: 'WebtoonComposer' },
+];
+
 // Stage configurations for Webnovel Trailer pipeline
 const WEBNOVEL_TRAILER_STAGES: StageDefinition[] = [
   { id: 1, key: 'id-converter',    labelKey: 'mithril_stage_id_converter',      component: 'IdConverter' },
@@ -232,6 +250,24 @@ export const PROJECT_TYPE_CONFIGS: Record<ProjectType, ProjectTypeConfig> = {
     icon: 'BookText',
     stages: WEBNOVEL_TRAILER_STAGES,
     pipeline: 'text-to-video',
+    isNsfw: true,
+  },
+  'manga-to-webtoon': {
+    type: 'manga-to-webtoon',
+    labelKey: 'project_type_manga_to_webtoon',
+    descriptionKey: 'project_type_manga_to_webtoon_desc',
+    icon: 'ScrollText',
+    stages: MANGA_TO_WEBTOON_STAGES,
+    pipeline: 'image-to-video',
+    isNsfw: false,
+  },
+  'manga-to-webtoon-nsfw': {
+    type: 'manga-to-webtoon-nsfw',
+    labelKey: 'project_type_manga_to_webtoon_nsfw',
+    descriptionKey: 'project_type_manga_to_webtoon_nsfw_desc',
+    icon: 'ScrollText',
+    stages: MANGA_TO_WEBTOON_NSFW_STAGES,
+    pipeline: 'image-to-video',
     isNsfw: true,
   },
   // Legacy type — kept so existing projects load correctly; not shown in creation UI

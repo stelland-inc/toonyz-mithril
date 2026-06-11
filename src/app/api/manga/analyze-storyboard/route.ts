@@ -160,7 +160,7 @@ Analyze all ${panels.length} panels shown in the image.`;
     const response = await callGeminiText({
       apiKey,
       params: {
-        model: "gemini-3-pro-preview",
+        model: "gemini-3.1-pro-preview",
         contents: {
           parts,
         },

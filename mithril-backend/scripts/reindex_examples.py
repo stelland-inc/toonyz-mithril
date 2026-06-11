@@ -5,7 +5,7 @@ hook_definition metadata that slot-filtered RAG retrieval depends on. This
 script re-runs classify_shot over each example and re-ingests it (via the same
 example_id) so those metadata fields get populated.
 
-COST: each re-indexed example triggers ONE gemini-2.0-flash classify_shot call.
+COST: each re-indexed example triggers ONE gemini-3.5-flash classify_shot call.
 A --dry-run still makes those classify calls (so you can preview the result),
 it just skips the write back to Chroma.
 """
@@ -29,7 +29,7 @@ def parse_args() -> argparse.Namespace:
         description=(
             "Re-index mithril_examples so legacy docs gain mg_scene_type/mg_direction/"
             "hook_type_en/hook_definition metadata. Each re-indexed example makes ONE "
-            "gemini-2.0-flash classify_shot call (cost implication). A --dry-run still "
+            "gemini-3.5-flash classify_shot call (cost implication). A --dry-run still "
             "makes those classify calls; it only skips writing back to Chroma."
         )
     )

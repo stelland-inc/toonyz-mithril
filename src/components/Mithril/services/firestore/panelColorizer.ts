@@ -18,6 +18,14 @@ export interface PanelColorizerDocument {
   referenceImageRefs: string[]; // S3 URLs for reference (character sheet) images
   totalPanels: number;
   updatedAt: Timestamp;
+  characterPalettes?: {
+    id: string;
+    name: string;
+    description?: string;
+    referenceS3Url?: string;
+    referenceMimeType?: string;
+    colors: { role: string; hex: string }[];
+  }[];
 }
 
 export interface PanelColorizerPanelDocument {

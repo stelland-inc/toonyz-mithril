@@ -40,7 +40,7 @@ def get_panel_splitter_semaphore() -> asyncio.Semaphore:
         logger.info(f"[PANEL-SPLITTER] Initialized concurrency semaphore (max {PANEL_SPLITTER_CONCURRENCY})")
     return _panel_splitter_semaphore
 
-MODEL_NAME = "gemini-3-pro-preview"
+MODEL_NAME = "gemini-3.1-pro-preview"
 
 
 class CancellationRequested(Exception):

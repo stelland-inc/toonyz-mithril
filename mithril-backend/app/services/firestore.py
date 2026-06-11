@@ -36,6 +36,8 @@ from app.models.job import (
     ModelsLabStyleConverterJobSubmitRequest,
     StoryAdaptationJobSubmitRequest,
     DirectionAnalysisJobSubmitRequest,
+    WebtoonBubbleDetectRequest,
+    WebtoonPanelRequest,
 )
 from app.services.s3 import get_story_splitter_input_key, upload_text_object
 
@@ -1036,6 +1038,261 @@ class JobQueueService:
             f"Created video inpaint job {job_id} for project {request.project_id}"
         )
         return job
+
+    async def create_webtoon_bubble_detect_job(
+        self,
+        request: WebtoonBubbleDetectRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new webtoon bubble detect job in the queue.
+
+        Args:
+            request: Webtoon bubble detect job submission request
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.WEBTOON_BUBBLE_DETECT,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="gemini",
+            prompt="",  # Prompt is built in the handler
+            aspect_ratio="",  # Not applicable
+            api_key_hash=hash_api_key(request.api_key),
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Bubble detect-specific fields
+            session_id=request.session_id,
+            page_index=request.page_index,
+            bubble_page_image_ref=request.page_image_ref,
+            bubble_panel_bboxes=request.panel_bboxes,
+            max_retries=3,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created webtoon bubble detect job {job_id} "
+            f"for project {request.project_id}, page {request.page_index}"
+        )
+        return job
+
+    async def update_webtoon_bubble_detect_job(
+        self,
+        job_id: str,
+        project_id: str,
+        page_index: int,
+        status: JobStatus,
+        bubble_items: list[dict] | None = None,
+        error: str | None = None,
+    ) -> None:
+        """
+        Update a webtoon bubble detect job with its result.
+
+        Also writes bubble metadata to the project's webtoon/bubbles subcollection
+        at ``projects/{project_id}/webtoon/bubbles/pages/page_{page_index}``.
+
+        Args:
+            job_id: The job ID
+            project_id: The project ID (for subcollection write)
+            page_index: The page index (for subcollection document name)
+            status: New job status
+            bubble_items: Serialized list of BubbleItem dicts (written on completion)
+            error: Error message (written on failure)
+        """
+        job_updates: dict = {"status": status.value}
+
+        if bubble_items is not None:
+            job_updates["bubble_detect_result"] = bubble_items
+
+        if error is not None:
+            job_updates["error_message"] = error
+
+        if status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
+            job_updates["completed_at"] = datetime.now(timezone.utc).isoformat()
+
+        if status == JobStatus.COMPLETED:
+            job_updates["progress"] = 1.0
+
+        await self.update_job(job_id, **job_updates)
+
+        # Write bubble metadata to project subcollection on completion
+        if status == JobStatus.COMPLETED and bubble_items is not None:
+            try:
+                doc_id = f"page_{page_index}"
+                ref = (
+                    self.db.collection("projects")
+                    .document(project_id)
+                    .collection("webtoon")
+                    .document("bubbles")
+                    .collection("pages")
+                    .document(doc_id)
+                )
+                await ref.set(
+                    {
+                        "job_id": job_id,
+                        "page_index": page_index,
+                        "bubbles": bubble_items,
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                    merge=True,
+                )
+                logger.info(
+                    f"Wrote {len(bubble_items)} bubbles to projects/{project_id}/webtoon/bubbles/pages/{doc_id}"
+                )
+            except Exception:
+                logger.warning(
+                    f"Failed to write bubble metadata to project subcollection for job {job_id}",
+                    exc_info=True,
+                )
+
+    async def create_webtoon_panel_job(
+        self,
+        request: WebtoonPanelRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new webtoon panel reframe job in the queue.
+
+        The source image (panel_image_ref) is an S3 key stored on the job document
+        and downloaded by the handler; it is not passed through the task queue.
+
+        Args:
+            request: WebtoonPanelRequest
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.WEBTOON_PANEL,
+            project_id=request.project_id,
+            scene_index=0,       # Not used for this job type
+            clip_index=request.panel_index,  # Repurposed: stores panel_index for retrieval
+            provider_id="gemini",
+            prompt="",           # Prompts are built in the handler
+            aspect_ratio="",     # Not used (target_aspect_ratio is stored separately)
+            api_key_hash=hash_api_key(request.api_key),
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Webtoon panel reframe-specific fields
+            session_id=request.session_id,
+            page_index=request.page_index,
+            webtoon_panel_image_ref=request.panel_image_ref,
+            webtoon_target_width=request.target_width,
+            webtoon_target_aspect_ratio=request.target_aspect_ratio,
+            webtoon_reserved_regions=request.reserved_regions or [],
+            style_prompt=request.style_prompt,
+            webtoon_previous_reframed_ref=request.previous_reframed_ref,
+            webtoon_is_nsfw=request.is_nsfw,
+            max_retries=2,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created webtoon panel job {job_id} for project {request.project_id}, "
+            f"page {request.page_index}, panel {request.panel_index}"
+        )
+        return job
+
+    async def update_webtoon_panel_job(
+        self,
+        job_id: str,
+        project_id: str,
+        page_index: int,
+        panel_index: int,
+        status: JobStatus,
+        reframed_image_ref: str | None = None,
+        image_url: str | None = None,
+        error: str | None = None,
+        placement: dict | None = None,
+    ) -> None:
+        """
+        Update a webtoon panel reframe job with its result.
+
+        On completion also writes the result to the project subcollection at:
+        ``projects/{project_id}/webtoonReframe/panel_{page_index}_{panel_index}``
+
+        Args:
+            job_id: The job ID
+            project_id: The project ID (for subcollection write)
+            page_index: The page index
+            panel_index: The panel index within the page
+            status: New job status
+            reframed_image_ref: S3 key of the completed reframed image
+            image_url: CloudFront URL of the completed reframed image
+            error: Error message (written on failure)
+            placement: Canvas placement dict (camelCase keys: targetWidth, targetHeight,
+                       offsetX, offsetY, scaledWidth, scaledHeight, origWidth, origHeight).
+                       Written verbatim to the subcollection doc when status is COMPLETED.
+        """
+        job_updates: dict = {"status": status.value}
+
+        if reframed_image_ref is not None:
+            job_updates["webtoon_reframed_image_ref"] = reframed_image_ref
+        if image_url is not None:
+            job_updates["image_url"] = image_url
+        if error is not None:
+            job_updates["error_message"] = error
+        if status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
+            job_updates["completed_at"] = datetime.now(timezone.utc).isoformat()
+        if status == JobStatus.COMPLETED:
+            job_updates["progress"] = 1.0
+
+        await self.update_job(job_id, **job_updates)
+
+        # Write result metadata to project subcollection on completion
+        if status == JobStatus.COMPLETED and reframed_image_ref is not None:
+            try:
+                doc_id = f"panel_{page_index}_{panel_index}"
+                ref = (
+                    self.db.collection("projects")
+                    .document(project_id)
+                    .collection("webtoonReframe")
+                    .document(doc_id)
+                )
+                # Field names are camelCase to match the frontend reader
+                # (getWebtoonReframe / WebtoonReframeDocument). merge=True keeps
+                # the sourceImageRef/reframeJobId the frontend wrote at submit
+                # time while flipping the status to completed.
+                subcol_doc: dict = {
+                    "reframeJobId": job_id,
+                    "pageIndex": page_index,
+                    "panelIndex": panel_index,
+                    "reframeStatus": "completed",
+                    "reframedImageRef": reframed_image_ref,
+                    "imageUrl": image_url,
+                    "updatedAt": datetime.now(timezone.utc).isoformat(),
+                }
+                if placement is not None:
+                    subcol_doc["placement"] = placement
+                await ref.set(subcol_doc, merge=True)
+                logger.info(
+                    f"Wrote webtoon reframe result to "
+                    f"projects/{project_id}/webtoonReframe/{doc_id}"
+                )
+            except Exception:
+                logger.warning(
+                    f"Failed to write webtoon reframe result to project subcollection for job {job_id}",
+                    exc_info=True,
+                )
 
     async def get_job(self, job_id: str) -> JobDocument | None:
         """

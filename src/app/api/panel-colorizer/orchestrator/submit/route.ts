@@ -26,6 +26,14 @@ interface PanelColorizerJobSubmitRequest {
   inpaintWidth?: number;
   inpaintHeight?: number;
   inpaintSourceUrl?: string;
+  cascadeImageBase64?: string;
+  userCharacters?: {
+    name: string;
+    description?: string;
+    referenceBase64?: string;
+    referenceMimeType?: string;
+    colors: { role: string; hex: string }[];
+  }[];
 }
 
 export async function POST(request: NextRequest) {
@@ -96,6 +104,14 @@ export async function POST(request: NextRequest) {
         inpaint_width: body.inpaintWidth,
         inpaint_height: body.inpaintHeight,
         inpaint_source_url: body.inpaintSourceUrl,
+        cascade_image_base64: body.cascadeImageBase64 ?? '',
+        user_characters: (body.userCharacters ?? []).map((c) => ({
+          name: c.name,
+          description: c.description ?? '',
+          reference_base64: c.referenceBase64 ?? null,
+          reference_mime_type: c.referenceMimeType ?? 'image/jpeg',
+          colors: c.colors,
+        })),
       }),
     });
 

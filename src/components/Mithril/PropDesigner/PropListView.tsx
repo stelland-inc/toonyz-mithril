@@ -140,6 +140,7 @@ export default function PropListView({
 
   // Active prop for mannequin template panel
   const [activePropId, setActivePropId] = useState<string | null>(null);
+  const [dismissedAutoReferences, setDismissedAutoReferences] = useState<Record<string, string[]>>({});
 
   // Per-prop selected template paths (for mannequin panel)
   // Pre-populate with top 2 suggestions; user can adjust via MannequinTemplatesPanel
@@ -182,6 +183,7 @@ export default function PropListView({
       for (const base of baseCharacters) {
         const baseUrl = base.designSheetImageUrl!;
         if (variant.referenceImages?.includes(baseUrl)) continue;
+        if (dismissedAutoReferences[variant.id]?.includes(baseUrl)) continue;
 
         const baseName = base.name.toLowerCase();
         const baseId = base.name.toUpperCase();
@@ -198,7 +200,7 @@ export default function PropListView({
         }
       }
     });
-  }, [props, onSetReferenceImages]);
+  }, [props, onSetReferenceImages, dismissedAutoReferences]);
 
   // Job statuses from orchestrator (real-time updates)
   const [jobStatuses, setJobStatuses] = useState<Record<string, PropJobStatus>>({});
@@ -447,8 +449,14 @@ export default function PropListView({
   const removeReference = useCallback(
     (propId: string, refIdx: number) => {
       const prop = props.find((p) => p.id === propId);
-      const currentRefs = [...(prop?.referenceImages || [])];
-      currentRefs.splice(refIdx, 1);
+      const removedRef = prop?.referenceImages?.[refIdx];
+      const currentRefs = (prop?.referenceImages || []).filter((_, idx) => idx !== refIdx);
+      if (removedRef) {
+        setDismissedAutoReferences((prev) => ({
+          ...prev,
+          [propId]: [...new Set([...(prev[propId] || []), removedRef])],
+        }));
+      }
       onSetReferenceImages(propId, currentRefs);
     },
     [props, onSetReferenceImages]
@@ -1477,8 +1485,14 @@ export default function PropListView({
                             className="w-full h-full object-cover"
                           />
                           <button
-                            onClick={() => removeReference(prop.id, rIdx)}
+                            type="button"
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              removeReference(prop.id, rIdx);
+                            }}
                             className="absolute top-0 right-0 p-1 bg-red-900/80 text-white rounded-bl opacity-0 group-hover:opacity-100 transition-opacity"
+                            aria-label={`Remove reference ${rIdx + 1}`}
                           >
                             <svg
                               xmlns="http://www.w3.org/2000/svg"
