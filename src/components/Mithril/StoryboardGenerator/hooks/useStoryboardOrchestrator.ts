@@ -101,33 +101,39 @@ export function useStoryboardOrchestrator({
     const unsubscribe = subscribeToProjectStoryboardJobs(projectId, (jobs: JobQueueDocument[]) => {
       const isInitial = initialSnapshotRef.current;
 
+      // Only treat the first snapshot as cold recovery when we are NOT already
+      // tracking a job submitted in this session. A just-submitted job must go
+      // through the normal live path below so terminal states clear the active id.
       if (isInitial) {
         initialSnapshotRef.current = false;
 
-        // On initial snapshot, find the most recent job to recover state
-        let latestJob: JobQueueDocument | null = null;
-        jobs.forEach((job) => {
-          if (!latestJob || (job.created_at && (!latestJob.created_at || job.created_at > latestJob.created_at))) {
-            latestJob = job;
+        if (!activeJobIdRef.current) {
+          // On initial snapshot, find the most recent job to recover state
+          let latestJob: JobQueueDocument | null = null;
+          jobs.forEach((job) => {
+            if (!latestJob || (job.created_at && (!latestJob.created_at || job.created_at > latestJob.created_at))) {
+              latestJob = job;
+            }
+          });
+
+          const selectedJob = latestJob as JobQueueDocument | null;
+          if (!selectedJob || !selectedJob.id) return;
+
+          const update = mapStoryboardJobToUpdate(selectedJob);
+          const isTerminal = update.status === 'completed' || update.status === 'failed' || update.status === 'cancelled';
+
+          if (!isTerminal) {
+            // Re-track in-flight job so subsequent snapshots pick it up
+            activeJobIdRef.current = selectedJob.id;
+            onJobUpdateRef.current?.(update);
+          } else if (update.status === 'completed') {
+            // Queue completed job — consumer data may not be loaded yet
+            processedJobIdsRef.current.add(selectedJob.id);
+            setPendingUpdates([update]);
           }
-        });
-
-        const selectedJob = latestJob as JobQueueDocument | null;
-        if (!selectedJob || !selectedJob.id) return;
-
-        const update = mapStoryboardJobToUpdate(selectedJob);
-        const isTerminal = update.status === 'completed' || update.status === 'failed' || update.status === 'cancelled';
-
-        if (!isTerminal) {
-          // Re-track in-flight job so subsequent snapshots pick it up
-          activeJobIdRef.current = selectedJob.id;
-          onJobUpdateRef.current?.(update);
-        } else if (update.status === 'completed') {
-          // Queue completed job — consumer data may not be loaded yet
-          processedJobIdsRef.current.add(selectedJob.id);
-          setPendingUpdates([update]);
+          return;
         }
-        return;
+        // else: fall through to the normal live path for the active job
       }
 
       // Subsequent snapshots: only process the actively tracked job

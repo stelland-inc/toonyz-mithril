@@ -189,9 +189,12 @@ describe('useStoryboardOrchestrator — latest job selection', () => {
 // ---------------------------------------------------------------------------
 
 describe('useStoryboardOrchestrator — terminal state handling', () => {
-  it('forwards completed status with scenes', () => {
+  it('queues completed status with scenes from the initial snapshot', () => {
+    // On a cold initial snapshot (no job submitted this session), a completed job
+    // is deferred via pendingUpdates rather than forwarded immediately — the
+    // consumer's storyboard data may not be loaded yet.
     const onJobUpdate = vi.fn()
-    renderHook(() =>
+    const { result } = renderHook(() =>
       useStoryboardOrchestrator({ projectId: 'proj-1', onJobUpdate })
     )
 
@@ -204,17 +207,28 @@ describe('useStoryboardOrchestrator — terminal state handling', () => {
       }),
     ])
 
-    expect(onJobUpdate).toHaveBeenCalledOnce()
-    const update = onJobUpdate.mock.calls[0][0]
+    expect(onJobUpdate).not.toHaveBeenCalled()
+    expect(result.current.pendingUpdates).toHaveLength(1)
+    const update = result.current.pendingUpdates[0]
     expect(update.status).toBe('completed')
     expect(update.scenes).toHaveLength(1)
   })
 
-  it('forwards failed status with error message', () => {
+  it('forwards failed status with error message', async () => {
+    // Submit a job so it is actively tracked, then the failed snapshot flows
+    // through the live path and is forwarded to the consumer.
+    mockFetch([{
+      status: 200,
+      body: { jobId: 'j1', status: 'pending', createdAt: '2026-01-01T00:00:00Z' },
+    }])
     const onJobUpdate = vi.fn()
-    renderHook(() =>
+    const { result } = renderHook(() =>
       useStoryboardOrchestrator({ projectId: 'proj-1', onJobUpdate })
     )
+
+    await act(async () => {
+      await result.current.submitJob({ sourceText: 'test' })
+    })
 
     fireSnapshot([
       makeStoryboardJob({ id: 'j1', _mappedStatus: 'failed', error_message: 'context too long' }),
