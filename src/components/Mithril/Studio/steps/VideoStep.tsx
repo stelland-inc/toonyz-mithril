@@ -1,12 +1,254 @@
 "use client";
 
+import {
+  Loader2,
+  Sparkles,
+  AlertTriangle,
+  RefreshCw,
+  Film,
+} from "lucide-react";
 import type { GuidedStepProps } from "./types";
-import StepPlaceholder from "./StepPlaceholder";
+import { useGuidedVideo, type GuidedVideoItem } from "../hooks/useGuidedVideo";
+import { useMithril } from "../../MithrilContext";
 
 /**
- * Video step shell. Real logic lands in PR8.
+ * Guided video step. Drives useGuidedVideo to generate one Sora video per cut of
+ * the approved PART 0 storyboard (prompt-only — no frame images). Renders a
+ * progress/review grid with per-cut regeneration.
+ *
+ * Does NOT call onNext() — the shell's Next button is the approve gate, same as
+ * the other guided steps. Provider/aspect are fixed; no pickers, no key input,
+ * no prompt editing (all out of scope).
  */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export default function VideoStep(_props: GuidedStepProps) {
-  return <StepPlaceholder title="Video" pr={8} />;
+
+/** Provider/aspect labels surfaced in the intro chip (fixed in guided mode). */
+const PROVIDER_LABEL = "Sora";
+const ASPECT_LABEL = "16:9";
+
+function statusTone(status: GuidedVideoItem["status"]): string {
+  switch (status) {
+    case "completed":
+      return "border-[#619CD1]/40";
+    case "failed":
+      return "border-red-500/40";
+    case "generating":
+      return "border-amber-400/40";
+    default:
+      return "border-gray-200 dark:border-gray-800";
+  }
+}
+
+function GuidedVideoCard({
+  item,
+  onRegenerate,
+  canRegenerate,
+}: {
+  item: GuidedVideoItem;
+  onRegenerate: (item: GuidedVideoItem) => void;
+  canRegenerate: boolean;
+}) {
+  return (
+    <div
+      className={`flex flex-col gap-2 rounded-xl border bg-gray-50 p-3 dark:bg-gray-950 ${statusTone(
+        item.status,
+      )}`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-xs font-medium text-gray-700 dark:text-gray-300">
+          {item.sceneTitle} · Cut {item.clipIndex + 1}
+        </span>
+        <span className="shrink-0 text-[10px] uppercase tracking-wide text-gray-400">
+          {item.length}
+        </span>
+      </div>
+
+      <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-gray-200 dark:bg-gray-800">
+        {item.status === "completed" && item.videoUrl ? (
+          <video
+            controls
+            src={item.videoUrl}
+            className="h-full w-full object-cover"
+          />
+        ) : item.status === "generating" ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-gray-400">
+            <Loader2 className="animate-spin text-[#619CD1]" size={22} />
+            <span className="text-[11px]">Generating…</span>
+          </div>
+        ) : item.status === "failed" ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center text-red-400">
+            <AlertTriangle size={20} />
+            <span className="line-clamp-2 text-[11px]">
+              {item.error || "Generation failed"}
+            </span>
+          </div>
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-gray-400">
+            <Film size={22} />
+          </div>
+        )}
+      </div>
+
+      {canRegenerate && (
+        <button
+          type="button"
+          onClick={() => onRegenerate(item)}
+          disabled={item.status === "generating"}
+          className="flex items-center justify-center gap-1.5 rounded-md border border-gray-300 px-2 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+        >
+          <RefreshCw size={13} /> Regenerate
+        </button>
+      )}
+    </div>
+  );
+}
+
+export default function VideoStep(props: GuidedStepProps) {
+  void props; // shell drives Next; this step never calls onNext
+
+  const { phase, error, items, hydrating, generateAll, regenerateItem } =
+    useGuidedVideo();
+  const { storyboardGenerator } = useMithril();
+
+  const hasStoryboard = (storyboardGenerator.scenes?.length ?? 0) > 0;
+  const cutCount = (storyboardGenerator.scenes ?? []).reduce(
+    (sum, scene) => sum + (scene.clips?.length ?? 0),
+    0,
+  );
+
+  const completedCount = items.filter((it) => it.status === "completed").length;
+  const totalCount = items.length;
+  const hasCompleted = completedCount > 0;
+
+  const isRunning = phase === "running";
+  // Intro: nothing generated yet and not currently running.
+  const showIntro =
+    !hydrating && phase !== "running" && phase !== "done" && !hasCompleted;
+  // Review/resume grid: done, or resumed with at least one completed clip.
+  const showGrid = phase === "done" || isRunning || hasCompleted;
+
+  const chipLine = `${PROVIDER_LABEL} · ${ASPECT_LABEL} · ${cutCount} cut${
+    cutCount === 1 ? "" : "s"
+  }`;
+
+  return (
+    <div className="flex flex-col gap-4 p-6">
+      {/* ── Hydrating ── */}
+      {hydrating && (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 py-16 text-center">
+          <Loader2 className="animate-spin text-[#619CD1]" size={28} />
+          <p className="text-sm text-gray-500 dark:text-gray-400">Loading…</p>
+        </div>
+      )}
+
+      {/* ── Intro / generate ── */}
+      {showIntro && (
+        <div className="flex flex-col gap-4">
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 p-5">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              Generate your video
+            </h3>
+            <p className="mt-1.5 text-sm text-gray-500 dark:text-gray-400">
+              We&apos;ll generate a video for each cut of your approved
+              storyboard using Sora.
+            </p>
+            <div className="mt-3 inline-flex items-center rounded-full bg-[#619CD1]/10 px-3 py-1 text-xs font-medium text-[#619CD1]">
+              {chipLine}
+            </div>
+          </div>
+
+          {!hasStoryboard && (
+            <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+              <AlertTriangle size={16} className="shrink-0" />
+              <span>Complete the Storyboard step first.</span>
+            </div>
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => void generateAll()}
+              disabled={!hasStoryboard}
+              className={`flex items-center gap-2 rounded-md px-6 py-2 font-medium transition-all duration-200 ${
+                !hasStoryboard
+                  ? "cursor-not-allowed bg-gray-200 text-gray-400 dark:bg-gray-700 dark:text-gray-500"
+                  : "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
+              }`}
+            >
+              <Sparkles size={18} /> Generate videos
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Error banner ── */}
+      {phase === "error" && error && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-red-900/50 bg-red-900/10 p-4 text-red-400">
+          <div className="flex items-center gap-2">
+            <AlertTriangle size={18} />
+            <span className="text-sm">{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void generateAll()}
+            disabled={!hasStoryboard}
+            className="flex items-center gap-2 rounded bg-red-900/30 px-3 py-1 text-xs hover:bg-red-900/50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <RefreshCw size={14} /> Retry
+          </button>
+        </div>
+      )}
+
+      {/* ── Progress / review grid ── */}
+      {showGrid && totalCount > 0 && (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                {phase === "done" || (!isRunning && hasCompleted)
+                  ? "Your videos"
+                  : "Generating videos…"}
+              </span>
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                {completedCount}/{totalCount} complete
+              </span>
+            </div>
+            {!isRunning && (
+              <button
+                type="button"
+                onClick={() => void generateAll()}
+                className="flex items-center gap-2 rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+              >
+                <RefreshCw size={14} /> Regenerate all
+              </button>
+            )}
+          </div>
+
+          {/* Progress bar while running */}
+          {isRunning && (
+            <div className="h-2 w-full rounded-full bg-gray-200 dark:bg-gray-700">
+              <div
+                className="h-2 rounded-full bg-[#619CD1] transition-all duration-300"
+                style={{
+                  width: `${
+                    totalCount > 0 ? (completedCount / totalCount) * 100 : 0
+                  }%`,
+                }}
+              />
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {items.map((item) => (
+              <GuidedVideoCard
+                key={`${item.sceneIndex}-${item.clipIndex}`}
+                item={item}
+                onRegenerate={(it) => void regenerateItem(it)}
+                canRegenerate={!isRunning}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
