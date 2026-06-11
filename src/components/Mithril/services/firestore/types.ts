@@ -16,6 +16,10 @@ export interface GuidedSettings {
   outputType: 'trailer' | 'short-animation';
   durationSeconds: number;
   genre?: string;
+  /** Guided "Style & Design" preset key, e.g. "anime-2d" (PR6, §4.4). */
+  styleId?: string;
+  /** Resolved internal Mithril style-prompt string for the chosen preset (PR6). */
+  stylePrompt?: string;
 }
 
 export interface ProjectMetadata {
