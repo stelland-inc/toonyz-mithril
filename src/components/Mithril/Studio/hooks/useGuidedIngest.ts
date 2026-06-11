@@ -23,11 +23,14 @@ import {
 import type { IdConverterChunk } from "../../services/firestore/types";
 
 /**
- * Default number of story-splitter parts. Matches the expert StorySplitter
- * default (StorySplitter.tsx:138 — `useState<number>(8)`), so guided ingest
- * produces the same segmentation the expert flow would by default.
+ * Default number of story-splitter parts for guided mode = 1 (the WHOLE story
+ * as a single part). Guided output is one short piece (trailer 15–30s / short
+ * 90–180s), and PR5 adaptation consumes part 0 only — so the entire converted
+ * story must flow into part 0 and get compressed to the target duration there.
+ * (The expert flow defaults to 8 for episodic per-part videos; that split would
+ * drop 7/8 of the story in guided mode, where only part 0 goes downstream.)
  */
-const DEFAULT_NUM_PARTS = 8;
+const DEFAULT_NUM_PARTS = 1;
 
 export type GuidedIngestPhase =
   | "idle"
