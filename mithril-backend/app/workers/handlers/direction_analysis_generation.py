@@ -230,13 +230,27 @@ async def process_direction_analysis(
     adapted_scenes_by_index: dict[int, dict] = {}
     try:
         db = get_db()
+        pidx = job.part_index if job.part_index is not None else 0
+        # Prefer the authoritative per-part doc (matches what story_adaptation_generation
+        # writes and the frontend getPartRef). Fall back to the legacy root doc for
+        # pre-migration projects.
         sa_ref = (
             db.collection("projects")
             .document(job.project_id)
             .collection("storyAdaptation")
             .document("data")
+            .collection("parts")
+            .document(f"part_{pidx}")
         )
         sa_doc = await sa_ref.get()
+        if not sa_doc.exists:
+            sa_ref = (
+                db.collection("projects")
+                .document(job.project_id)
+                .collection("storyAdaptation")
+                .document("data")
+            )
+            sa_doc = await sa_ref.get()
         if sa_doc.exists:
             sa_data = sa_doc.to_dict() or {}
             for i, scene in enumerate(sa_data.get("adaptedScenes", [])):

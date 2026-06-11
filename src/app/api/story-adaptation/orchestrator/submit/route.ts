@@ -17,6 +17,7 @@ interface StoryAdaptationSubmitRequest {
   locationEntities?: Array<{ id: string; name: string; description: string }>;
   apiKey?: string;
   skipRag?: boolean;
+  persistResult?: boolean;
 }
 
 export async function POST(request: NextRequest) {
@@ -43,6 +44,7 @@ export async function POST(request: NextRequest) {
       location_entities: body.locationEntities || [],
       api_key: body.apiKey,
       skip_rag: body.skipRag ?? false,
+      persist_result: body.persistResult ?? true,
     };
 
     const response = await fetch(endpoint, {

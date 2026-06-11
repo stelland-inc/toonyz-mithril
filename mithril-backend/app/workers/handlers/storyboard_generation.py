@@ -336,6 +336,110 @@ def _build_adapted_scenes_block(job: JobDocument) -> str:
     return "\n    ".join(lines) + "\n\n    "
 
 
+def _has_v2_clips(adapted_scenes: list[dict]) -> bool:
+    """Return True if any scene in adapted_scenes contains a non-empty 'clips' list (V2 format)."""
+    return any(bool(scene.get("clips")) for scene in adapted_scenes)
+
+
+def _build_clip_spec_block(adapted_scenes: list[dict]) -> str:
+    """
+    Build a CLIP SPECIFICATIONS block for V2 (clip-level) adapted scenes.
+
+    Each AdaptedClip dict uses camelCase keys (serialized from the CamelCompatModel):
+      action, dialogue, emotionalBeat, charactersFeatured, characterEmotions,
+      focusCharacter, shotType, cameraMovement, transitionOut, colorPalette,
+      lightingMood, atmosphere, estimatedDurationSeconds, backgroundContext,
+      soundDesignHint
+    """
+    lines = [
+        "CLIP SPECIFICATIONS (follow exactly — do not invent content):",
+        "",
+    ]
+
+    for scene_idx, scene in enumerate(adapted_scenes, 1):
+        scene_title = scene.get("sceneTitle") or ""
+        lines.append(f"Scene {scene_idx}: {scene_title}")
+
+        clips = scene.get("clips") or []
+        for clip_idx, clip in enumerate(clips, 1):
+            lines.append(f"  Clip {clip_idx}:")
+
+            action = clip.get("action") or ""
+            lines.append(f"    Action: {action}")
+
+            shot_type = clip.get("shotType") or ""
+            camera_movement = clip.get("cameraMovement") or ""
+            lines.append(f"    Shot: {shot_type} / {camera_movement}")
+
+            focus_character = clip.get("focusCharacter") or ""
+            lines.append(f"    Focus: {focus_character}")
+
+            characters_featured = clip.get("charactersFeatured") or []
+            lines.append(f"    Characters: {', '.join(characters_featured) if characters_featured else '—'}")
+
+            character_emotions: dict = clip.get("characterEmotions") or {}
+            if character_emotions:
+                emotions_str = ", ".join(f"{name}: {emotion}" for name, emotion in character_emotions.items())
+            else:
+                emotions_str = "—"
+            lines.append(f"    Emotions: {emotions_str}")
+
+            dialogue = clip.get("dialogue") or "none"
+            lines.append(f"    Dialogue: {dialogue}")
+
+            emotional_beat = clip.get("emotionalBeat") or ""
+            lines.append(f"    Emotional beat: {emotional_beat}")
+
+            color_palette = clip.get("colorPalette") or []
+            lines.append(f"    Color palette: {', '.join(color_palette) if color_palette else '—'}")
+
+            lighting_mood = clip.get("lightingMood") or ""
+            lines.append(f"    Lighting: {lighting_mood}")
+
+            atmosphere = clip.get("atmosphere") or ""
+            lines.append(f"    Atmosphere: {atmosphere}")
+
+            duration = clip.get("estimatedDurationSeconds")
+            lines.append(f"    Duration: {duration if duration is not None else '—'}s")
+
+            transition_out = clip.get("transitionOut") or "—"
+            lines.append(f"    Transition out: {transition_out}")
+
+            background_context = clip.get("backgroundContext") or "—"
+            lines.append(f"    BG context: {background_context}")
+
+            sound_design_hint = clip.get("soundDesignHint") or "—"
+            lines.append(f"    Sound hint: {sound_design_hint}")
+
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+def _build_translation_mode_instructions() -> str:
+    """Return the prompt instruction block for V2 clip-spec translation mode."""
+    return """\
+**[TRANSLATION MODE — translate each clip spec into prompts, do not invent content]**
+
+For every clip in the CLIP SPECIFICATIONS block above, produce the following output fields:
+- `imagePrompt`: Use `shotType` as the framing prefix (e.g. "Close-up of..."). Incorporate character emotions as expression descriptions. Append `colorPalette` and `lightingMood` as a style suffix.
+- `imagePromptEnd`: End-frame variant of `imagePrompt` showing the clip's resolved emotional state.
+- `videoPrompt`: Use `cameraMovement` (e.g. "Camera slowly dollies in..."). Append `atmosphere` as environmental context. Use `transitionOut` to inform the ending beat. Append `colorPalette` and `lightingMood` as a style suffix.
+- `soraVideoPrompt`: Sora-optimized version of `videoPrompt` (cinematic language, physically plausible motion).
+- `veoVideoPrompt`: Veo-optimized version of `videoPrompt` (similar structure to soraVideoPrompt).
+- `backgroundPrompt`: Seed from `backgroundContext`; the AI may expand with style, but the physical space described in `backgroundContext` must be preserved verbatim as the starting point.
+- `dialogue`: Copy verbatim from clip spec `dialogue` (use empty string if spec says "none").
+- `sfx` / `bgm`: Derive from `soundDesignHint`.
+- `length`: Use `estimatedDurationSeconds` (format as Korean e.g. "4초").
+
+Rules:
+- Do NOT invent actions, characters, or emotions not present in the clip spec.
+- `characterEmotions` affects both `imagePrompt` (expression description) and `videoPrompt` (performance direction).
+- `atmosphere` is appended to `videoPrompt` as environmental context.
+- Every clip in the spec must produce exactly one output clip. Do not merge or split clips.
+"""
+
+
 def _append_suffix(prompt: str) -> str:
     """Append the image prompt suffix if not already present."""
     if not prompt:
@@ -1228,7 +1332,11 @@ async def _generate_storyboard_with_gemini(
 
     # Determine exact clip count — adapted_scenes takes priority, then clip_count, then target_time
     adapted_scenes_list = getattr(job, "adapted_scenes", None) or []
-    if adapted_scenes_list:
+    is_v2 = bool(adapted_scenes_list) and _has_v2_clips(adapted_scenes_list)
+    if is_v2:
+        # V2: count clips directly from the clip-level data
+        exact_clip_count = sum(len(scene.get("clips") or []) for scene in adapted_scenes_list)
+    elif adapted_scenes_list:
         exact_clip_count = sum(s.get("estimatedClipCount", 0) for s in adapted_scenes_list)
     elif job.clip_count and job.clip_count > 0:
         exact_clip_count = job.clip_count
@@ -1325,6 +1433,20 @@ async def _generate_storyboard_with_gemini(
 
     adapted_mode = bool(adapted_scenes_list)
 
+    # V2: build clip-spec block and translation instructions; V1: use existing adapted_scenes_block
+    if is_v2:
+        clip_spec_block = _build_clip_spec_block(adapted_scenes_list)
+        translation_mode_instructions = _build_translation_mode_instructions()
+        adapted_scenes_block = ""
+        logger.info(
+            "[STORYBOARD] %s - V2 clip-level mode: %d total clips across %d scenes",
+            job.id, exact_clip_count, len(adapted_scenes_list),
+        )
+    else:
+        clip_spec_block = ""
+        translation_mode_instructions = ""
+        adapted_scenes_block = _build_adapted_scenes_block(job)
+
     if job.skip_rag:
         rag_storyboard_block = ""
         logger.info(f"[STORYBOARD] RAG skipped (skip_rag=True) for job {job.id}")
@@ -1348,7 +1470,9 @@ async def _generate_storyboard_with_gemini(
         detected_locations_block=detected_locations_block,
         continuation_block=continuation_block,
         rag_storyboard_block=rag_storyboard_block,
-        adapted_scenes_block=_build_adapted_scenes_block(job),
+        adapted_scenes_block=adapted_scenes_block,
+        clip_spec_block=clip_spec_block,
+        translation_mode_instructions=translation_mode_instructions,
     )
     result, usage_metadata = await call_gemini(
         client,

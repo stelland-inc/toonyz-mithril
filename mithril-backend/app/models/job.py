@@ -259,6 +259,7 @@ class JobDocument(BaseModel):
     selected_trailer_script: str | None = None  # JSON-stringified trailer script lines
     is_trailer_mode: bool = False  # True when submitted from WebnovelTrailerStoryboardGenerator
     skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
+    persist_result: bool = True  # When False, worker skips writing canonical storyAdaptation/data doc (comparison run)
     detected_locations: list[dict] | None = None  # Location entities from ID Converter [{id, name, description}]
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from story adaptation job
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
@@ -1088,24 +1089,65 @@ class StoryAdaptationJobSubmitRequest(BaseModel):
     adaptation_mode: str = "animation"  # "animation" or "trailer"
     location_entities: list[dict] = []  # [{id, name, description}] from ID Converter
     skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
+    persist_result: bool = True  # When False, worker skips writing canonical storyAdaptation/data doc (comparison run)
     api_key: str | None = None
 
 
-class AdaptedScene(BaseModel):
+class AdaptedClip(CamelCompatModel):
+    clip_index: int
+    # Narrative
+    action: str
+    dialogue: str | None = None
+    internal_thought: str | None = None
+    emotional_beat: str
+    # Characters
+    characters_featured: list[str] = []
+    character_emotions: dict[str, str] = {}
+    focus_character: str | None = None
+    # Cinematics
+    shot_type: str
+    camera_movement: str
+    transition_out: str
+    # Visual direction
+    color_palette: list[str] = []
+    lighting_mood: str
+    atmosphere: str
+    # Production hints
+    estimated_duration_seconds: float
+    background_context: str | None = None
+    prop_notes: str | None = None
+    sound_design_hint: str | None = None
+
+
+class AdaptedScene(CamelCompatModel):
     """A single scene from story adaptation."""
 
     scene_title: str
     narrative_beat: str
     hook_type: str
-    estimated_clip_count: int
-    key_dialogue: str | None = None
     characters_featured: list[str] = []
     direction_archetype: str | None = None
     direction_style_mood: str | None = None
     cinematic_approach: str | None = None
+    follows_reference_index: int | None = None
+    clips: list[AdaptedClip] = []
 
 
-class StoryAdaptationResult(BaseModel):
+class RagReference(CamelCompatModel):
+    """RAG reference metadata for scene attribution. All fields optional since RAG metadata can be partial."""
+
+    structure_slot: str | None = None
+    adaptation_action: str | None = None
+    hook_strength: int | None = None
+    key_line: str | None = None
+    transition_note: str | None = None
+    mg_scene_type: str | None = None
+    mg_direction: str | None = None
+    hook_type_en: str | None = None
+    hook_definition: str | None = None
+
+
+class StoryAdaptationResult(CamelCompatModel):
     """Result of story adaptation."""
 
     adapted_scenes: list[AdaptedScene]
@@ -1113,6 +1155,9 @@ class StoryAdaptationResult(BaseModel):
     adaptation_notes: str
     estimated_total_duration: str
     character_summary: list[str]
+    total_clip_count: int | None = None
+    rag_references: list[RagReference] = []
+    rag_skipped: bool = False
 
 
 class StoryAdaptationJobStatusResponse(BaseModel):

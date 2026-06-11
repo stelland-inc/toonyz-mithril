@@ -18,6 +18,8 @@ def _render_free_form(
     continuation_block: str,
     rag_storyboard_block: str,
     adapted_scenes_block: str,
+    clip_spec_block: str = "",
+    translation_mode_instructions: str = "",
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -31,6 +33,11 @@ def _render_free_form(
     video_instruction = job.video_instruction or ""
     image_instruction = job.image_instruction or ""
     image_prompt_qa = job.image_prompt_qa or ""
+
+    if clip_spec_block:
+        adaptation_section = f"{clip_spec_block}\n\n{translation_mode_instructions}"
+    else:
+        adaptation_section = adapted_scenes_block
 
     return f"""
     다음 원본 텍스트를 기반으로 애니메이션 콘티를 제작해 주세요.
@@ -246,7 +253,7 @@ def _render_free_form(
 
     {continuation_block}
 
-    {rag_storyboard_block}{adapted_scenes_block}원본 텍스트:
+    {rag_storyboard_block}{adaptation_section}원본 텍스트:
     ---
     {source_text}
     ---

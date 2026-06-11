@@ -6,6 +6,8 @@ from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
 from app.models.job import (
+    AdaptedClip,
+    AdaptedScene,
     JobError,
     JobStatus,
     JobSubmitResponse,
@@ -13,7 +15,6 @@ from app.models.job import (
     StoryAdaptationJobSubmitRequest,
     StoryAdaptationJobStatusResponse,
     StoryAdaptationResult,
-    AdaptedScene,
 )
 from app.services.firestore import get_job_queue_service
 from app.workers.tasks import process_story_adaptation_job
@@ -97,6 +98,7 @@ async def get_story_adaptation_job_status(
             adaptation_notes=raw.get("adaptationNotes", ""),
             estimated_total_duration=raw.get("estimatedTotalDuration", ""),
             character_summary=raw.get("characterSummary", []),
+            total_clip_count=raw.get("totalClipCount"),
         )
 
     return StoryAdaptationJobStatusResponse(

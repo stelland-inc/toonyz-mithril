@@ -1,15 +1,18 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload, Download } from "lucide-react";
+import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload, Download, GitCompare } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { getChapter } from "../services/firestore";
 import { useToast } from "@/hooks/use-toast";
 import { useStoryAdaptationOrchestrator } from "./hooks/useStoryAdaptationOrchestrator";
+import { useAdaptationComparison } from "./hooks/useAdaptationComparison";
 import { AdaptedStoryTable } from "./components/AdaptedStoryTable";
-import type { AdaptedScene } from "../services/firestore/types";
-import type { StoryAdaptationJobUpdate } from "./hooks/useStoryAdaptationOrchestrator";
+import { RagProvenancePanel } from "./components/RagProvenancePanel";
+import { AdaptationComparisonView } from "./components/AdaptationComparisonView";
+import type { AdaptedScene, AdaptedClip } from "../services/firestore/types";
+import type { StoryAdaptationJobUpdate, StoryAdaptationJobStatus } from "./hooks/useStoryAdaptationOrchestrator";
 
 export default function StoryAdaptation() {
   const {
@@ -36,6 +39,7 @@ export default function StoryAdaptation() {
 
   const [splitParts, setSplitParts] = useState<string[]>([]);
   const [selectedPartIndex, setSelectedPartIndex] = useState(storyAdaptation.activePartIndex);
+  const [expandedScenes, setExpandedScenes] = useState<Set<number>>(new Set());
 
   const [targetDuration, setTargetDuration] = useState("5 min");
   const [genreHint, setGenreHint] = useState("");
@@ -89,6 +93,8 @@ export default function StoryAdaptation() {
         adaptationNotes: update.result.adaptationNotes,
         estimatedTotalDuration: update.result.estimatedTotalDuration,
         characterSummary: update.result.characterSummary,
+        ragReferences: update.result.ragReferences,
+        ragSkipped: update.result.ragSkipped,
         jobId: update.jobId,
       });
     } else if (update.status === "failed") {
@@ -111,6 +117,113 @@ export default function StoryAdaptation() {
     pendingCompletedUpdates.forEach((update) => handleJobUpdate(update));
     clearPendingUpdates();
   }, [pendingCompletedUpdates, handleJobUpdate, clearPendingUpdates]);
+
+  // Comparison (with vs without context)
+  const {
+    startComparison,
+    cancelComparison,
+    comparisonRun,
+    withUpdate,
+    skipUpdate,
+    pendingUpdates: comparisonPendingUpdates,
+    clearPendingUpdates: clearComparisonPendingUpdates,
+  } = useAdaptationComparison({
+    projectId: currentProjectId,
+    customApiKey,
+    enabled: true,
+  });
+
+  // Tracks the with-context job id we've already saved canonically, so the
+  // save runs exactly once per comparison run (not on every snapshot).
+  const savedComparisonWithIdRef = useRef<string | null>(null);
+
+  // Initial-snapshot terminal jobs are surfaced both as pendingUpdates (for
+  // one-time side-effect awareness) and into withUpdate/skipUpdate (consumed
+  // directly below). The canonical save watches withUpdate, so here we only
+  // drain the pending queue once it's been observed.
+  useEffect(() => {
+    if (comparisonPendingUpdates.length === 0) return;
+    clearComparisonPendingUpdates();
+  }, [comparisonPendingUpdates, clearComparisonPendingUpdates]);
+
+  // Canonical save for the WITH-context side only — once per completion.
+  useEffect(() => {
+    if (!comparisonRun) return;
+    if (!withUpdate || withUpdate.status !== "completed" || !withUpdate.result) return;
+    if (savedComparisonWithIdRef.current === comparisonRun.withId) return;
+
+    savedComparisonWithIdRef.current = comparisonRun.withId;
+    saveStoryAdaptationResult({
+      partIndex: comparisonRun.partIndex,
+      adaptedScenes: withUpdate.result.adaptedScenes as AdaptedScene[],
+      genre: withUpdate.result.genre,
+      adaptationNotes: withUpdate.result.adaptationNotes,
+      estimatedTotalDuration: withUpdate.result.estimatedTotalDuration,
+      characterSummary: withUpdate.result.characterSummary,
+      ragReferences: withUpdate.result.ragReferences,
+      ragSkipped: withUpdate.result.ragSkipped,
+      jobId: comparisonRun.withId,
+    });
+  }, [comparisonRun, withUpdate, saveStoryAdaptationResult]);
+
+  // Reset the save guard whenever a new comparison run begins.
+  useEffect(() => {
+    if (!comparisonRun) {
+      savedComparisonWithIdRef.current = null;
+      return;
+    }
+    if (savedComparisonWithIdRef.current !== comparisonRun.withId) {
+      savedComparisonWithIdRef.current = null;
+    }
+  }, [comparisonRun]);
+
+  const handleCompare = useCallback(async () => {
+    const sourceText = splitParts[selectedPartIndex];
+    if (!sourceText?.trim()) {
+      toast({
+        title: "No source text",
+        description: "Upload story text first or complete Stage 2 splitting.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!currentProjectId) return;
+
+    const response = await startComparison({
+      text: sourceText,
+      partIndex: selectedPartIndex,
+      targetDuration,
+      genreHint: genreHint.trim() || undefined,
+      customInstruction: customInstruction.trim() || undefined,
+      adaptationMode,
+    });
+
+    if (!response.success) {
+      setStoryAdaptationGenerating(false, response.error || "Comparison submission failed.");
+      toast({ title: "Comparison failed", description: response.error, variant: "destructive" });
+    }
+  }, [
+    splitParts,
+    selectedPartIndex,
+    currentProjectId,
+    targetDuration,
+    genreHint,
+    customInstruction,
+    adaptationMode,
+    startComparison,
+    setStoryAdaptationGenerating,
+    toast,
+  ]);
+
+  const comparisonActive = comparisonRun !== null;
+  const withStatus = withUpdate?.status ?? "pending";
+  const skipStatus = skipUpdate?.status ?? "pending";
+  const isTerminalStatus = (s: StoryAdaptationJobStatus) =>
+    s === "completed" || s === "failed" || s === "cancelled";
+  // The comparison view stays open after the jobs finish, but the button should
+  // only show loading / stay disabled while at least one side is still running.
+  const comparisonInFlight =
+    comparisonActive && !(isTerminalStatus(withStatus) && isTerminalStatus(skipStatus));
 
   const handleGenerate = useCallback(async () => {
     const sourceText = splitParts[selectedPartIndex];
@@ -208,13 +321,29 @@ export default function StoryAdaptation() {
     e.target.value = "";
   }, [selectedPartIndex]);
 
-  const handleUpdateScene = useCallback(async (index: number, field: keyof AdaptedScene, value: string) => {
+  const handleToggleScene = useCallback((index: number) => {
+    setExpandedScenes((prev) => {
+      const next = new Set(prev);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  }, []);
+
+  const handleSetAllScenes = useCallback((next: Set<number>) => {
+    setExpandedScenes(next);
+  }, []);
+
+  const handleUpdateClip = useCallback(async (sceneIndex: number, clipIndex: number, patch: Partial<AdaptedClip>) => {
     if (!result) return;
-
-    const updatedScenes = result.adaptedScenes.map((scene, sceneIndex) =>
-      sceneIndex === index ? { ...scene, [field]: value } : scene
+    const updatedScenes = result.adaptedScenes.map((scene, si) =>
+      si !== sceneIndex ? scene : {
+        ...scene,
+        clips: (scene.clips ?? []).map((clip, ci) =>
+          ci !== clipIndex ? clip : { ...clip, ...patch }
+        ),
+      }
     );
-
     await saveStoryAdaptationResult({
       partIndex: result.partIndex ?? selectedPartIndex,
       adaptedScenes: updatedScenes,
@@ -226,7 +355,16 @@ export default function StoryAdaptation() {
     });
   }, [result, selectedPartIndex, saveStoryAdaptationResult]);
 
-  const totalClips = result?.adaptedScenes.reduce((sum, scene) => sum + scene.estimatedClipCount, 0) ?? 0;
+  const totalClips = result?.adaptedScenes.reduce((sum, scene) => sum + (scene.clips?.length ?? 0), 0) ?? 0;
+  const estimatedTotalDurationSeconds = result?.adaptedScenes.reduce(
+    (sum, scene) => sum + (scene.clips?.reduce((s, clip) => s + (clip.estimatedDurationSeconds ?? 0), 0) ?? 0), 0
+  ) ?? 0;
+  const formatDuration = (seconds: number): string => {
+    if (seconds < 60) return `~${seconds}s`;
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return s > 0 ? `~${m}m ${s}s` : `~${m}m`;
+  };
   const savedPartIndices = Object.keys(storyAdaptation.parts)
     .map(Number)
     .sort((a, b) => a - b);
@@ -403,6 +541,20 @@ export default function StoryAdaptation() {
           Generate Story Adaptation
         </button>
 
+        <button
+          className="inline-flex items-center gap-2 rounded-md border border-[#619CD1] bg-white px-4 py-2 text-sm font-medium text-[#619CD1] transition-colors hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-900 dark:hover:bg-gray-800"
+          onClick={handleCompare}
+          disabled={isGenerating || comparisonInFlight || !hasSourceText}
+          title="Run the adaptation twice — with and without dataset context — to compare the difference."
+        >
+          {comparisonInFlight ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <GitCompare className="h-4 w-4" />
+          )}
+          Compare with/without context
+        </button>
+
         {isGenerating && (
           <button
             className="inline-flex items-center gap-1 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
@@ -446,6 +598,19 @@ export default function StoryAdaptation() {
         </div>
       )}
 
+      {/* Comparison view */}
+      {comparisonActive && (
+        <AdaptationComparisonView
+          withResult={withUpdate?.result}
+          skipResult={skipUpdate?.result}
+          withStatus={withStatus}
+          skipStatus={skipStatus}
+          withError={withUpdate?.error}
+          skipError={skipUpdate?.error}
+          onClose={cancelComparison}
+        />
+      )}
+
       {/* Result */}
       {result && (result.partIndex ?? 0) === selectedPartIndex && (
         <div className="space-y-4">
@@ -458,7 +623,9 @@ export default function StoryAdaptation() {
               <span>·</span>
               <span>Scenes: <strong className="text-gray-900 dark:text-gray-100">{result.adaptedScenes.length}</strong></span>
               <span>·</span>
-              <span>Estimated Clips: <strong className="text-gray-900 dark:text-gray-100">{totalClips}</strong></span>
+              <span>Clips: <strong className="text-gray-900 dark:text-gray-100">{totalClips}</strong></span>
+              <span>·</span>
+              <span>Est. Clip Duration: <strong className="text-gray-900 dark:text-gray-100">{formatDuration(estimatedTotalDurationSeconds)}</strong></span>
             </div>
           </div>
 
@@ -468,9 +635,15 @@ export default function StoryAdaptation() {
             </p>
           )}
 
+          <RagProvenancePanel references={result.ragReferences} skipped={result.ragSkipped} />
+
           <AdaptedStoryTable
             scenes={result.adaptedScenes}
-            onUpdateScene={handleUpdateScene}
+            expandedScenes={expandedScenes}
+            onToggleScene={handleToggleScene}
+            onSetAllScenes={handleSetAllScenes}
+            onUpdateClip={handleUpdateClip}
+            references={result.ragReferences}
           />
           
         </div>
