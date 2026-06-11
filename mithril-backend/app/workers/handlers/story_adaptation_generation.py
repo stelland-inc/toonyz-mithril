@@ -470,23 +470,31 @@ async def process_story_adaptation(
             await job_queue_service.update_story_adaptation_result(job_id, result)
 
             # Save to storyAdaptation Firestore collection.
+            # Writes the AUTHORITATIVE per-part doc
+            # (projects/{projectId}/storyAdaptation/data/parts/part_{partIndex}) — the same
+            # location the frontend reads/writes as the source of truth (see
+            # src/components/Mithril/services/firestore/storyAdaptation.ts getPartRef). This
+            # avoids drift with the legacy root data doc.
             # When persist_result is False (comparison "without RAG context" run), skip
-            # writing the canonical storyAdaptation/data doc so it never clobbers the saved
-            # adaptation. The job result above is written either way. Missing field on older
-            # in-flight job docs is treated as True (default behavior).
+            # writing the per-part doc so it never clobbers the saved adaptation. The job
+            # result above is written either way. Missing field on older in-flight job docs
+            # is treated as True (default behavior).
             if getattr(job, "persist_result", True):
                 from google.cloud.firestore_v1 import SERVER_TIMESTAMP
                 from app.services.firestore import get_db
                 db = get_db()
+                part_index = job.part_index if job.part_index is not None else 0
                 adaptation_ref = (
                     db.collection("projects")
                     .document(job.project_id)
                     .collection("storyAdaptation")
                     .document("data")
+                    .collection("parts")
+                    .document(f"part_{part_index}")
                 )
                 adaptation_doc = {
                     "projectId": job.project_id,
-                    "partIndex": job.part_index,
+                    "partIndex": part_index,
                     "adaptedScenes": result["adaptedScenes"],
                     "genre": result["genre"],
                     "adaptationNotes": result["adaptationNotes"],
@@ -505,7 +513,7 @@ async def process_story_adaptation(
                     adaptation_doc["createdAt"] = SERVER_TIMESTAMP
                 await adaptation_ref.set(adaptation_doc, merge=True)
             else:
-                logger.info(f"[STORY-ADAPTATION] persist_result=False — skipping canonical storyAdaptation/data write for comparison job {job_id}")
+                logger.info(f"[STORY-ADAPTATION] persist_result=False — skipping authoritative storyAdaptation/data/parts/part_<partIndex> write for comparison job {job_id}")
 
             state_machine.transition_to(JobStatus.COMPLETED)
             await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
