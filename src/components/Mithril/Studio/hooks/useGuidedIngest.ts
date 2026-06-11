@@ -1,0 +1,399 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useMithril } from "../../MithrilContext";
+import { useProject } from "@/contexts/ProjectContext";
+import {
+  getIdConverter,
+  saveIdConverter,
+  updateIdConverter,
+} from "../../services/firestore";
+import { saveChapter } from "../../services/firestore/chapter";
+import { deleteStorySplits } from "../../services/firestore/storySplitter";
+import {
+  useIdConverterOrchestrator,
+  type IdConverterJobUpdate,
+} from "../../IdConverter/hooks/useIdConverterOrchestrator";
+import {
+  createChunks,
+  glossaryForSubmission,
+  chunksForSubmission,
+  joinConvertedText,
+} from "../../IdConverter/idConverterChunks";
+import type { IdConverterChunk } from "../../services/firestore/types";
+
+/**
+ * Default number of story-splitter parts. Matches the expert StorySplitter
+ * default (StorySplitter.tsx:138 — `useState<number>(8)`), so guided ingest
+ * produces the same segmentation the expert flow would by default.
+ */
+const DEFAULT_NUM_PARTS = 8;
+
+export type GuidedIngestPhase =
+  | "idle"
+  | "uploading"
+  | "converting"
+  | "splitting"
+  | "done"
+  | "error";
+
+export interface UseGuidedIngest {
+  phase: GuidedIngestPhase;
+  error: string | null;
+  progress: { completedChunks: number; totalChunks: number } | null;
+  qaWarning: { missedIds: string[] } | null;
+  run: (text: string, opts?: { fileName?: string; numParts?: number }) => Promise<void>;
+  reset: () => void;
+}
+
+/** Read the glossary back from Firestore with eventual-consistency retry.
+ *  Mirrors IdConverter.tsx reloadData(expectGlossary=true): glossary is NOT on
+ *  the job update — only entitiesCount is — so we must poll the document until
+ *  `glossary.length > 0 && currentStep === "analysis"`. */
+async function readGlossaryWithRetry(projectId: string, retryCount = 0): ReturnType<typeof getIdConverter> {
+  const doc = await getIdConverter(projectId);
+  if (
+    doc &&
+    retryCount < 5 &&
+    (!doc.glossary || doc.glossary.length === 0 || doc.currentStep !== "analysis")
+  ) {
+    const delay = Math.min(500 * Math.pow(2, retryCount), 3000);
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    return readGlossaryWithRetry(projectId, retryCount + 1);
+  }
+  return doc;
+}
+
+/**
+ * Drives the guided step-1 ingest sequence in a single click:
+ *   upload text → glossary job → batch ID conversion → story split.
+ *
+ * Headless: it never mounts IdConverter/ProcessingView (which would
+ * double-subscribe and render forbidden expert UI). It owns its own
+ * id-converter subscription and drives story splitting via useMithril().
+ */
+export function useGuidedIngest(): UseGuidedIngest {
+  const { currentProjectId } = useProject();
+  const { customApiKey, storySplitter, startStorySplit } = useMithril();
+
+  const [phase, setPhase] = useState<GuidedIngestPhase>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ completedChunks: number; totalChunks: number } | null>(null);
+  const [qaWarning, setQaWarning] = useState<{ missedIds: string[] } | null>(null);
+
+  // Job-tracking refs (gate EVERY job update on jobId === ref.current — the
+  // id-converter subscription delivers ALL project jobs incl. stale ones).
+  const glossaryJobIdRef = useRef<string | null>(null);
+  const batchJobIdRef = useRef<string | null>(null);
+
+  // Standard orchestrator-pattern refs: ignore the initial snapshot's already
+  // completed jobs and never forward the same job twice.
+  const initialSnapshotRef = useRef(true);
+  const processedJobIdsRef = useRef<Set<string>>(new Set());
+
+  // Run-scoped context captured at run() time.
+  const runTextRef = useRef<string>("");
+  const fileNameRef = useRef<string>("");
+  const numPartsRef = useRef<number>(DEFAULT_NUM_PARTS);
+  // Guards the story-split watcher so it only reacts to OUR split.
+  const splittingRef = useRef(false);
+
+  const resetRefs = useCallback(() => {
+    glossaryJobIdRef.current = null;
+    batchJobIdRef.current = null;
+    initialSnapshotRef.current = true;
+    processedJobIdsRef.current = new Set();
+    splittingRef.current = false;
+  }, []);
+
+  const reset = useCallback(() => {
+    resetRefs();
+    setPhase("idle");
+    setError(null);
+    setProgress(null);
+    setQaWarning(null);
+  }, [resetRefs]);
+
+  // Reset everything when the project changes.
+  useEffect(() => {
+    reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentProjectId]);
+
+  // ── Step 5: glossary ready → kick off the batch job ───────────────────────
+  const startBatch = useCallback(async () => {
+    const projectId = currentProjectId;
+    if (!projectId) return;
+
+    try {
+      const idDoc = await readGlossaryWithRetry(projectId);
+      const glossary = idDoc?.glossary ?? [];
+      if (glossary.length === 0) {
+        throw new Error("Glossary analysis returned no entities.");
+      }
+
+      const chunks = createChunks(runTextRef.current);
+      setProgress({ completedChunks: 0, totalChunks: chunks.length });
+
+      const result = await submitBatchJobRef.current({
+        glossary: glossaryForSubmission(glossary),
+        chunks: chunksForSubmission(chunks),
+      });
+      if (!result.success || !result.jobId) {
+        throw new Error(result.error || "Failed to submit batch conversion job.");
+      }
+
+      batchJobIdRef.current = result.jobId;
+      await updateIdConverter(projectId, { batchJobId: result.jobId });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start ID conversion.");
+      setPhase("error");
+    }
+  }, [currentProjectId]);
+
+  // ── Step 6-9: batch complete → chapter + split ────────────────────────────
+  const finishBatch = useCallback(
+    async (update: IdConverterJobUpdate) => {
+      const projectId = currentProjectId;
+      if (!projectId) return;
+
+      try {
+        // Read the doc once — used for the chunk fallback and the QA glossary.
+        const idDoc = await getIdConverter(projectId);
+
+        // Build converted text from the update; fall back to Firestore chunks.
+        let chunks: IdConverterChunk[] = (update.chunksData ?? []).map((c) => ({
+          originalIndex: c.originalIndex,
+          originalText: c.originalText,
+          translatedText: c.translatedText ?? "",
+          status: "completed",
+        }));
+        if (chunks.length === 0) {
+          chunks = idDoc?.chunks ?? [];
+        }
+
+        const convertedText = joinConvertedText(chunks);
+        if (!convertedText) {
+          throw new Error("ID conversion produced no output.");
+        }
+
+        // QA check (in-memory, non-blocking).
+        const detectedIds = (idDoc?.glossary ?? []).flatMap((g) =>
+          g.variants.map((v) => v.id),
+        );
+        const assignedIds = new Set(convertedText.match(/[A-Z]+_[A-Z0-9_]+/g) ?? []);
+        const missedIds = detectedIds.filter((id) => !assignedIds.has(id));
+        if (missedIds.length > 0) {
+          setQaWarning({ missedIds: Array.from(new Set(missedIds)) });
+        }
+
+        // Persist chapter (novel branch) + clear stale splits.
+        await saveChapter(projectId, {
+          content: convertedText,
+          filename: fileNameRef.current,
+          uploadType: "novel",
+        });
+        await deleteStorySplits(projectId);
+        await updateIdConverter(projectId, { currentStep: "completed" });
+
+        // Story split.
+        setPhase("splitting");
+        splittingRef.current = true;
+        await startStorySplit(convertedText, "", numPartsRef.current);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to finalize ID conversion.");
+        setPhase("error");
+      }
+    },
+    [currentProjectId, startStorySplit],
+  );
+
+  // ── Job update handler (gated on refs) ────────────────────────────────────
+  const handleJobUpdate = useCallback(
+    (update: IdConverterJobUpdate) => {
+      // On the very first snapshot: mark pre-existing TERMINAL jobs as already
+      // processed (so stale completed jobs never re-fire our chain), but
+      // RE-ADOPT any in-flight glossary/batch job left over from a prior session
+      // so its eventual completion resumes the chain (standard orchestrator
+      // pattern — "re-track in-flight jobs, queue completed ones"). The
+      // initialSnapshotRef flip below transitions these adopted jobs to live
+      // handling once the first snapshot drains.
+      if (initialSnapshotRef.current) {
+        const terminal =
+          update.status === "completed" ||
+          update.status === "failed" ||
+          update.status === "cancelled";
+        if (terminal) {
+          processedJobIdsRef.current.add(update.jobId);
+        } else if (update.jobType === "id_converter_glossary") {
+          glossaryJobIdRef.current = update.jobId;
+          setPhase("converting");
+        } else if (update.jobType === "id_converter_batch") {
+          batchJobIdRef.current = update.jobId;
+          setPhase("converting");
+          if (
+            update.completedChunks !== undefined &&
+            update.totalChunks !== undefined
+          ) {
+            setProgress({
+              completedChunks: update.completedChunks,
+              totalChunks: update.totalChunks,
+            });
+          }
+        }
+        return;
+      }
+
+      if (processedJobIdsRef.current.has(update.jobId)) return;
+
+      if (update.jobType === "id_converter_glossary") {
+        if (update.jobId !== glossaryJobIdRef.current) return;
+
+        if (update.status === "completed") {
+          processedJobIdsRef.current.add(update.jobId);
+          glossaryJobIdRef.current = null;
+          void startBatch();
+        } else if (update.status === "failed") {
+          processedJobIdsRef.current.add(update.jobId);
+          glossaryJobIdRef.current = null;
+          setError(update.error || "Glossary analysis failed.");
+          setPhase("error");
+        }
+        return;
+      }
+
+      if (update.jobType === "id_converter_batch") {
+        if (update.jobId !== batchJobIdRef.current) return;
+
+        if (
+          update.completedChunks !== undefined &&
+          update.totalChunks !== undefined
+        ) {
+          setProgress({
+            completedChunks: update.completedChunks,
+            totalChunks: update.totalChunks,
+          });
+        }
+
+        if (update.status === "completed") {
+          processedJobIdsRef.current.add(update.jobId);
+          batchJobIdRef.current = null;
+          void finishBatch(update);
+        } else if (update.status === "failed") {
+          processedJobIdsRef.current.add(update.jobId);
+          batchJobIdRef.current = null;
+          setError(update.error || "ID conversion failed.");
+          setPhase("error");
+        }
+      }
+    },
+    [startBatch, finishBatch],
+  );
+
+  const { submitGlossaryJob, submitBatchJob } = useIdConverterOrchestrator({
+    projectId: currentProjectId || "",
+    customApiKey,
+    onJobUpdate: handleJobUpdate,
+    enabled: !!currentProjectId,
+  });
+
+  // Keep a ref to submitBatchJob so startBatch (created before the orchestrator)
+  // can call the latest version without a dependency cycle.
+  const submitBatchJobRef = useRef(submitBatchJob);
+  useEffect(() => {
+    submitBatchJobRef.current = submitBatchJob;
+  }, [submitBatchJob]);
+
+  // Flip initialSnapshotRef off after the first subscription tick.
+  useEffect(() => {
+    if (!currentProjectId) return;
+    const t = setTimeout(() => {
+      initialSnapshotRef.current = false;
+    }, 0);
+    return () => clearTimeout(t);
+  }, [currentProjectId]);
+
+  // ── Watch story splitter result ───────────────────────────────────────────
+  useEffect(() => {
+    if (!splittingRef.current) return;
+    if (storySplitter.error) {
+      splittingRef.current = false;
+      setError(storySplitter.error);
+      setPhase("error");
+      return;
+    }
+    if (!storySplitter.isLoading && storySplitter.result) {
+      splittingRef.current = false;
+      setPhase("done");
+    }
+  }, [storySplitter.isLoading, storySplitter.result, storySplitter.error]);
+
+  // ── Entry point ───────────────────────────────────────────────────────────
+  const run = useCallback(
+    async (text: string, opts?: { fileName?: string; numParts?: number }) => {
+      const projectId = currentProjectId;
+      if (!projectId) {
+        setError("No project selected.");
+        setPhase("error");
+        return;
+      }
+      if (!text.trim()) {
+        setError("Please paste some text first.");
+        setPhase("error");
+        return;
+      }
+
+      // Fresh run.
+      resetRefs();
+      initialSnapshotRef.current = false; // subscription already warmed up
+      setError(null);
+      setProgress(null);
+      setQaWarning(null);
+
+      runTextRef.current = text;
+      fileNameRef.current = opts?.fileName || "Untitled";
+      numPartsRef.current = opts?.numParts ?? DEFAULT_NUM_PARTS;
+
+      try {
+        // 1. Upload text to S3 (avoids Firestore 1MB limit).
+        setPhase("uploading");
+        const s3Response = await fetch("/api/mithril/s3/text", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectId, text }),
+        });
+        const s3Data = await s3Response.json();
+        if (!s3Response.ok || !s3Data.success) {
+          throw new Error(s3Data.error || "Failed to upload text to S3.");
+        }
+        const textFileUrl = s3Data.url;
+
+        // 2. Persist initial ID-converter state.
+        await saveIdConverter(projectId, {
+          fileName: fileNameRef.current,
+          textFileUrl,
+          glossary: [],
+          chunks: [],
+          currentStep: "upload",
+          uploadType: "novel",
+        });
+
+        // 3. Submit glossary analysis job.
+        setPhase("converting");
+        const result = await submitGlossaryJob({ originalText: text });
+        if (!result.success || !result.jobId) {
+          throw new Error(result.error || "Failed to submit glossary job.");
+        }
+        glossaryJobIdRef.current = result.jobId;
+        await updateIdConverter(projectId, { glossaryJobId: result.jobId });
+        // Remaining steps are driven by handleJobUpdate.
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to start ingest.");
+        setPhase("error");
+      }
+    },
+    [currentProjectId, resetRefs, submitGlossaryJob],
+  );
+
+  return { phase, error, progress, qaWarning, run, reset };
+}
