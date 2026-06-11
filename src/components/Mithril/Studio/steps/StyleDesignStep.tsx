@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Loader2,
   Sparkles,
@@ -32,7 +32,7 @@ import { GUIDED_STYLES, GUIDED_STYLE_ORDER } from "../styleConfig";
 export default function StyleDesignStep(props: GuidedStepProps) {
   void props; // shell drives Next; this step only selects + designs.
 
-  const { phase, error, items, styleId, selectStyleAndRun, regenerateItem } =
+  const { phase, error, items, styleId, hydrating, selectStyleAndRun, regenerateItem } =
     useGuidedDesign();
   const { storyAdaptation, isLoading: projectLoading } = useMithril();
   const { currentProject } = useProject();
@@ -51,14 +51,6 @@ export default function StyleDesignStep(props: GuidedStepProps) {
     [phase, savedStyleId, pickerOpen],
   );
 
-  // When the picker is explicitly opened, hide the resume hint card.
-  const hydratedRef = useRef(false);
-  useEffect(() => {
-    if (hydratedRef.current) return;
-    if (projectLoading) return;
-    hydratedRef.current = true;
-  }, [projectLoading]);
-
   const handleSelect = (id: string) => {
     setPickerOpen(false);
     void selectStyleAndRun(id);
@@ -72,8 +64,8 @@ export default function StyleDesignStep(props: GuidedStepProps) {
   const completedCount = items.filter((it) => it.status === "completed").length;
   const totalCount = items.length;
 
-  // ── Loading project data ──
-  if (projectLoading && !hydratedRef.current) {
+  // ── Loading project data / resuming saved sheets ──
+  if (projectLoading || hydrating) {
     return (
       <div className="flex flex-col gap-4 p-6">
         <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 py-16 text-center">

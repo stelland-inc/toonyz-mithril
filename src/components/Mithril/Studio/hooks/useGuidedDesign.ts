@@ -60,6 +60,9 @@ export interface UseGuidedDesign {
   error: string | null;
   items: GuidedDesignItem[];
   styleId: string | null;
+  /** True while the mount-time resume read is in flight (avoids flashing the
+   *  "generate" prompt before already-saved sheets load). */
+  hydrating: boolean;
   selectStyleAndRun: (styleId: string) => Promise<void>;
   regenerateItem: (item: GuidedDesignItem) => Promise<void>;
   reset: () => void;
@@ -95,7 +98,7 @@ Style: ${stylePrompt}`;
 }
 
 export function useGuidedDesign(): UseGuidedDesign {
-  const { storyAdaptation, customApiKey } = useMithril();
+  const { storyAdaptation, customApiKey, isLoading: projectLoading } = useMithril();
   const { currentProject, currentProjectId, setCurrentProject } = useProject();
 
   const [phase, setPhase] = useState<GuidedDesignPhase>("idle");
@@ -104,6 +107,8 @@ export function useGuidedDesign(): UseGuidedDesign {
   const [styleId, setStyleId] = useState<string | null>(
     currentProject?.guidedSettings?.styleId ?? null,
   );
+  // True until the mount-time resume read resolves (see hydration effect).
+  const [hydrating, setHydrating] = useState(true);
 
   // Standard orchestrator-pattern refs. Characters run synchronously (no job
   // stream), but props/backgrounds — when wired in a later PR — submit to the
@@ -115,6 +120,8 @@ export function useGuidedDesign(): UseGuidedDesign {
   const bgJobIdsRef = useRef<Set<string>>(new Set());
   // Guards the completion watcher so it only reacts to OUR run().
   const runningRef = useRef(false);
+  // Guards the one-shot resume hydration per mount / project.
+  const hydratedRef = useRef(false);
   // Resolved style for the active run (so regenerate reuses the same string).
   const stylePromptRef = useRef<string>("");
 
@@ -134,15 +141,84 @@ export function useGuidedDesign(): UseGuidedDesign {
     setStyleId(null);
   }, [resetRefs]);
 
-  // Reset everything when the project changes.
+  // Reset everything when the project changes (re-arm resume hydration too).
   useEffect(() => {
     resetRefs();
+    hydratedRef.current = false;
+    setHydrating(true);
     setPhase("idle");
     setError(null);
     setItems([]);
     setStyleId(currentProject?.guidedSettings?.styleId ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentProjectId]);
+
+  // ── Resume: rehydrate already-generated character sheets on mount ─────────
+  // Generation persists each sheet to the character doc (masterSheetImageRef).
+  // On remount (navigating away and back) items[] starts empty, so without this
+  // the worker would see the "generate" prompt again instead of their finished
+  // sheets. Read persisted characters once project data has loaded, match them
+  // to the adaptation summary names, and jump straight to the review grid when
+  // any sheet already exists — never re-running the paid generation.
+  useEffect(() => {
+    if (hydratedRef.current) return;
+    if (projectLoading) return; // wait for project + adaptation to load
+    const projectId = currentProjectId;
+    if (!projectId) return;
+
+    hydratedRef.current = true;
+
+    const savedStyleId = currentProject?.guidedSettings?.styleId ?? null;
+    const names = Array.from(
+      new Set(
+        (storyAdaptation.result?.characterSummary ?? [])
+          .map((n) => n.trim())
+          .filter(Boolean),
+      ),
+    );
+    if (!savedStyleId || names.length === 0) {
+      setHydrating(false);
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const chars = await getCharacters(projectId);
+        const byName = new Map(
+          chars.map((c) => [c.name.trim().toLowerCase(), c]),
+        );
+        const hydrated: GuidedDesignItem[] = names.map((name) => {
+          const match = byName.get(name.toLowerCase());
+          const ref = match?.masterSheetImageRef;
+          return {
+            kind: "character" as const,
+            id: match?.id ?? name,
+            name,
+            status: ref ? ("completed" as const) : ("pending" as const),
+            imageUrl: ref ? `${ref}?t=${Date.now()}` : null,
+          };
+        });
+        if (cancelled) return;
+        // Only resume into the review grid if at least one sheet exists;
+        // otherwise stay idle so the resume hint offers to generate.
+        if (hydrated.some((it) => it.status === "completed")) {
+          setItems(hydrated);
+          setStyleId(savedStyleId);
+          setPhase("done");
+        }
+      } catch {
+        // Leave idle — the resume hint lets the worker (re)generate.
+      } finally {
+        if (!cancelled) setHydrating(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectLoading, currentProjectId, storyAdaptation.result]);
 
   // Patch a single item in place.
   const patchItem = useCallback(
@@ -379,6 +455,7 @@ export function useGuidedDesign(): UseGuidedDesign {
     error,
     items,
     styleId,
+    hydrating,
     selectStyleAndRun,
     regenerateItem,
     reset,
