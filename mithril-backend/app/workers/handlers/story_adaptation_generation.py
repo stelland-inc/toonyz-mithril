@@ -33,8 +33,6 @@ STORY_ADAPTATION_SCHEMA = {
                         "type": "STRING",
                         "enum": ["opening_hook", "escalation", "cliffhanger", "reveal", "climax", "resolution"],
                     },
-                    "estimated_clip_count": {"type": "INTEGER"},
-                    "key_dialogue": {"type": "STRING"},
                     "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
                     "direction_archetype": {
                         "type": "STRING",
@@ -42,8 +40,55 @@ STORY_ADAPTATION_SCHEMA = {
                     },
                     "direction_style_mood": {"type": "STRING"},
                     "cinematic_approach": {"type": "STRING"},
+                    "follows_reference_index": {"type": "INTEGER"},
+                    "clips": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "clip_index": {"type": "INTEGER"},
+                                "action": {"type": "STRING"},
+                                "dialogue": {"type": "STRING"},
+                                "internal_thought": {"type": "STRING"},
+                                "emotional_beat": {"type": "STRING"},
+                                "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
+                                "character_emotions": {
+                                    "type": "ARRAY",
+                                    "items": {
+                                        "type": "OBJECT",
+                                        "properties": {
+                                            "character": {"type": "STRING"},
+                                            "emotion": {"type": "STRING"},
+                                        },
+                                        "required": ["character", "emotion"],
+                                    },
+                                },
+                                "focus_character": {"type": "STRING"},
+                                "shot_type": {
+                                    "type": "STRING",
+                                    "enum": ["extreme_close_up", "close_up", "medium_close_up", "medium", "medium_wide", "wide", "extreme_wide", "over_shoulder", "pov"],
+                                },
+                                "camera_movement": {
+                                    "type": "STRING",
+                                    "enum": ["static", "pan", "tilt", "zoom_in", "zoom_out", "dolly", "tracking", "handheld"],
+                                },
+                                "transition_out": {
+                                    "type": "STRING",
+                                    "enum": ["cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve"],
+                                },
+                                "color_palette": {"type": "ARRAY", "items": {"type": "STRING"}},
+                                "lighting_mood": {"type": "STRING"},
+                                "atmosphere": {"type": "STRING"},
+                                "estimated_duration_seconds": {"type": "NUMBER"},
+                                "background_context": {"type": "STRING"},
+                                "prop_notes": {"type": "STRING"},
+                                "sound_design_hint": {"type": "STRING"},
+                            },
+                            "required": ["clip_index", "action", "emotional_beat", "characters_featured", "shot_type", "camera_movement", "transition_out", "color_palette", "lighting_mood", "atmosphere", "estimated_duration_seconds"],
+                        },
+                    },
                 },
-                "required": ["scene_title", "narrative_beat", "hook_type", "estimated_clip_count", "characters_featured"],
+                "required": ["scene_title", "narrative_beat", "hook_type", "characters_featured", "clips"],
             },
         },
         "genre": {"type": "STRING"},
@@ -76,6 +121,21 @@ def _format_rag_context(examples: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _example_to_ref(ex: dict) -> dict:
+    """Map a retrieved RAG example (snake_case) to a camelCase RagReference dict."""
+    return {
+        "structureSlot": ex.get("structure_slot"),
+        "adaptationAction": ex.get("adaptation_action"),
+        "hookStrength": ex.get("hook_strength"),
+        "keyLine": ex.get("key_line"),
+        "transitionNote": ex.get("transition_note"),
+        "mgSceneType": ex.get("mg_scene_type"),
+        "mgDirection": ex.get("mg_direction"),
+        "hookTypeEn": ex.get("hook_type_en"),
+        "hookDefinition": ex.get("hook_definition"),
+    }
+
+
 def _build_animation_prompt(
     source_text: str,
     genre_hint: str,
@@ -86,6 +146,10 @@ def _build_animation_prompt(
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
     custom_line = f"\n추가 지시사항: {custom_instruction}" if custom_instruction else ""
+    reference_attribution_line = (
+        "\n- followsReferenceIndex: 이 씬을 각색할 때 위 참고 사례 중 하나를 직접 참고했다면 해당 사례 번호(1부터 시작, [사례 N]의 N)를 정수로 기입하세요. 참고하지 않았다면 이 필드를 생략하세요."
+        if rag_context else ""
+    )
     return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
 
 소설/스토리를 숏폼 애니메이션에 최적화된 구조로 재구성하세요.
@@ -98,7 +162,7 @@ def _build_animation_prompt(
 - 스토리 흐름 유지: 사건의 시간적 순서를 존중하되, 숏폼에 맞게 불필요한 장면을 압축하세요
 - 감정 페이싱: 씬 내부에서 감정의 고조와 해소를 조율하여 각 씬이 독립적으로 몰입감을 가지도록 하세요
 - 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
-- 씬당 예상 클립 수 명시 (총 목표 길이 기준)
+- 각 씬에는 2~8개의 클립을 포함하세요 (총 목표 길이 기준)
 - hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
 
 액션 밀도 원칙 (각 클립에 적용):
@@ -110,7 +174,27 @@ def _build_animation_prompt(
 연출 계획 (direction plan) — 각 씬에 대해:
 - directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
 - directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Handheld urgency' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, handheld urgency, anamorphic lens flares")
-- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 반드시 3단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)와 샷 사이즈·카메라 모드 전환을 명시하세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
+- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 반드시 3단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)와 샷 사이즈·카메라 모드 전환을 명시하세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction"){reference_attribution_line}
+
+클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
+- 각 씬은 반드시 2~8개의 클립을 가져야 합니다
+- action: 해당 클립에서 일어나는 물리적 동작을 구체적으로 묘사하세요 (예: "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다")
+- shotType: extreme_close_up / close_up / medium_close_up / medium / medium_wide / wide / extreme_wide / over_shoulder / pov 중 하나
+- cameraMovement: static / pan / tilt / zoom_in / zoom_out / dolly / tracking / handheld 중 하나
+- transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
+- emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
+- charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
+- characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])
+- colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
+- lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
+- atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
+- estimatedDurationSeconds: 이 클립의 예상 재생 시간 (초, 통상 2~8초)
+- dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
+- internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
+- backgroundContext (선택): 배경 장소 및 설정 설명
+- propNotes (선택): 중요한 소품이나 오브젝트 메모
+- soundDesignHint (선택): 음향 효과 또는 BGM 힌트
+- 원작 텍스트에 등장하지 않는 캐릭터를 임의로 생성하지 마세요
 
 소설 텍스트:
 {source_text}
@@ -128,6 +212,10 @@ def _build_trailer_prompt(
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
     custom_line = f"\n추가 지시사항: {custom_instruction}" if custom_instruction else ""
+    reference_attribution_line = (
+        "\n- followsReferenceIndex: 이 씬을 각색할 때 위 참고 사례 중 하나를 직접 참고했다면 해당 사례 번호(1부터 시작, [사례 N]의 N)를 정수로 기입하세요. 참고하지 않았다면 이 필드를 생략하세요."
+        if rag_context else ""
+    )
     return f"""당신은 숏폼 트레일러 각색 전문가입니다.
 
 소설/스토리에서 가장 자극적이고 매력적인 장면들을 선별해 트레일러 구조로 재구성하세요.
@@ -142,13 +230,33 @@ def _build_trailer_prompt(
 - 하이라이트 선별: 스토리 전체에서 가장 긴장감 높은 순간들만 발췌하세요
 - 여운 남기기: 결말을 직접 보여주지 말고 호기심과 궁금증을 남기며 마무리하세요
 - 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
-- 씬당 예상 클립 수 명시 (총 목표 길이 기준)
+- 각 씬에는 2~8개의 클립을 포함하세요 (총 목표 길이 기준)
 - hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
 
 연출 계획 (direction plan) — 각 씬에 대해:
 - directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
 - directionStyleMood: 시각적 톤과 분위기를 영어로 (예: "dark suspense, kinetic close-up energy")
-- cinematicApproach: 씬 연출 방식 1-2문장 영어 (예: "Open with an insert cut, escalate through tight cross-cuts, resolve with a wide pull-back")
+- cinematicApproach: 씬 연출 방식 1-2문장 영어 (예: "Open with an insert cut, escalate through tight cross-cuts, resolve with a wide pull-back"){reference_attribution_line}
+
+클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
+- 각 씬은 반드시 2~8개의 클립을 가져야 합니다
+- action: 해당 클립에서 일어나는 물리적 동작을 구체적으로 묘사하세요 (예: "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다")
+- shotType: extreme_close_up / close_up / medium_close_up / medium / medium_wide / wide / extreme_wide / over_shoulder / pov 중 하나
+- cameraMovement: static / pan / tilt / zoom_in / zoom_out / dolly / tracking / handheld 중 하나
+- transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
+- emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
+- charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
+- characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])
+- colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
+- lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
+- atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
+- estimatedDurationSeconds: 이 클립의 예상 재생 시간 (초, 통상 2~8초)
+- dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
+- internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
+- backgroundContext (선택): 배경 장소 및 설정 설명
+- propNotes (선택): 중요한 소품이나 오브젝트 메모
+- soundDesignHint (선택): 음향 효과 또는 BGM 힌트
+- 원작 텍스트에 등장하지 않는 캐릭터를 임의로 생성하지 마세요
 
 소설 텍스트:
 {source_text}
@@ -177,27 +285,74 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
     return settings.gemini_api_key
 
 
-def _to_camel_case_result(raw: dict) -> dict:
-    """Convert snake_case Gemini response to camelCase for Firestore/frontend."""
+def _emotions_to_dict(raw) -> dict:
+    """Normalize character_emotions (array of {character, emotion} from Gemini,
+    or already a dict) into a {character: emotion} map."""
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, list):
+        result = {}
+        for item in raw:
+            if isinstance(item, dict):
+                name = item.get("character")
+                if name:
+                    result[name] = item.get("emotion", "")
+        return result
+    return {}
+
+
+def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
     scenes = []
     for s in raw.get("adapted_scenes", []):
+        clips = []
+        for c in s.get("clips", []):
+            clips.append({
+                "clipIndex": c.get("clip_index", 0),
+                "action": c.get("action", ""),
+                "dialogue": c.get("dialogue"),
+                "internalThought": c.get("internal_thought"),
+                "emotionalBeat": c.get("emotional_beat", ""),
+                "charactersFeatured": c.get("characters_featured", []),
+                "characterEmotions": _emotions_to_dict(c.get("character_emotions")),
+                "focusCharacter": c.get("focus_character"),
+                "shotType": c.get("shot_type", "medium"),
+                "cameraMovement": c.get("camera_movement", "static"),
+                "transitionOut": c.get("transition_out", "cut"),
+                "colorPalette": c.get("color_palette", []),
+                "lightingMood": c.get("lighting_mood", ""),
+                "atmosphere": c.get("atmosphere", ""),
+                "estimatedDurationSeconds": c.get("estimated_duration_seconds", 5),
+                "backgroundContext": c.get("background_context"),
+                "propNotes": c.get("prop_notes"),
+                "soundDesignHint": c.get("sound_design_hint"),
+            })
+        follows_ref_index = None
+        raw_ref_idx = s.get("follows_reference_index")
+        try:
+            idx = int(raw_ref_idx)
+            if 1 <= idx <= num_references:
+                follows_ref_index = idx
+        except (TypeError, ValueError):
+            follows_ref_index = None
         scenes.append({
             "sceneTitle": s.get("scene_title", ""),
             "narrativeBeat": s.get("narrative_beat", ""),
             "hookType": s.get("hook_type", ""),
-            "estimatedClipCount": s.get("estimated_clip_count", 0),
-            "keyDialogue": s.get("key_dialogue"),
             "charactersFeatured": s.get("characters_featured", []),
             "directionArchetype": s.get("direction_archetype"),
             "directionStyleMood": s.get("direction_style_mood"),
             "cinematicApproach": s.get("cinematic_approach"),
+            "followsReferenceIndex": follows_ref_index,
+            "clips": clips,
         })
+    total_clip_count = sum(len(s["clips"]) for s in scenes)
     return {
         "adaptedScenes": scenes,
         "genre": raw.get("genre", ""),
         "adaptationNotes": raw.get("adaptation_notes", ""),
         "estimatedTotalDuration": raw.get("estimated_total_duration", ""),
         "characterSummary": raw.get("character_summary", []),
+        "totalClipCount": total_clip_count,
     }
 
 
@@ -251,8 +406,13 @@ async def process_story_adaptation(
 
     api_key = _get_api_key(job, custom_api_key)
 
+    examples: list[dict] = []
+    rag_skipped: bool = job.skip_rag
+
     if job.skip_rag:
         rag_context = ""
+        examples = []
+        rag_skipped = True
         logger.info(f"[STORY-ADAPTATION] RAG skipped (skip_rag=True) for job {job_id}")
     else:
         try:
@@ -263,10 +423,13 @@ async def process_story_adaptation(
                 n_results=5,
             )
             rag_context = _format_rag_context(examples)
+            rag_skipped = False
             logger.info(f"[STORY-ADAPTATION] Retrieved {len(examples)} RAG examples for genre={job.genre_hint}")
         except Exception as exc:
             logger.warning(f"[STORY-ADAPTATION] RAG query failed, proceeding without context: {exc}")
             rag_context = ""
+            examples = []
+            rag_skipped = True
 
     prompt = _build_prompt(
         source_text=source_text,
@@ -299,37 +462,62 @@ async def process_story_adaptation(
 
             raw_text = response.text or ""
             raw_data = json.loads(raw_text)
-            result = _to_camel_case_result(raw_data)
+            result = _to_camel_case_result(raw_data, num_references=len(examples))
+            result["ragReferences"] = [_example_to_ref(ex) for ex in examples]
+            result["ragSkipped"] = rag_skipped
 
             # Save result to job document
             await job_queue_service.update_story_adaptation_result(job_id, result)
 
-            # Save to storyAdaptation Firestore collection
-            from google.cloud.firestore_v1 import SERVER_TIMESTAMP
-            from app.services.firestore import get_db
-            db = get_db()
-            adaptation_ref = (
-                db.collection("projects")
-                .document(job.project_id)
-                .collection("storyAdaptation")
-                .document("data")
-            )
-            await adaptation_ref.set({
-                "projectId": job.project_id,
-                "partIndex": job.part_index,
-                "adaptedScenes": result["adaptedScenes"],
-                "genre": result["genre"],
-                "adaptationNotes": result["adaptationNotes"],
-                "estimatedTotalDuration": result["estimatedTotalDuration"],
-                "characterSummary": result["characterSummary"],
-                "jobId": job_id,
-                "updatedAt": SERVER_TIMESTAMP,
-                "createdAt": SERVER_TIMESTAMP,
-            }, merge=True)
+            # Save to storyAdaptation Firestore collection.
+            # Writes the AUTHORITATIVE per-part doc
+            # (projects/{projectId}/storyAdaptation/data/parts/part_{partIndex}) — the same
+            # location the frontend reads/writes as the source of truth (see
+            # src/components/Mithril/services/firestore/storyAdaptation.ts getPartRef). This
+            # avoids drift with the legacy root data doc.
+            # When persist_result is False (comparison "without RAG context" run), skip
+            # writing the per-part doc so it never clobbers the saved adaptation. The job
+            # result above is written either way. Missing field on older in-flight job docs
+            # is treated as True (default behavior).
+            if getattr(job, "persist_result", True):
+                from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+                from app.services.firestore import get_db
+                db = get_db()
+                part_index = job.part_index if job.part_index is not None else 0
+                adaptation_ref = (
+                    db.collection("projects")
+                    .document(job.project_id)
+                    .collection("storyAdaptation")
+                    .document("data")
+                    .collection("parts")
+                    .document(f"part_{part_index}")
+                )
+                adaptation_doc = {
+                    "projectId": job.project_id,
+                    "partIndex": part_index,
+                    "adaptedScenes": result["adaptedScenes"],
+                    "genre": result["genre"],
+                    "adaptationNotes": result["adaptationNotes"],
+                    "estimatedTotalDuration": result["estimatedTotalDuration"],
+                    "characterSummary": result["characterSummary"],
+                    "totalClipCount": result["totalClipCount"],
+                    "ragReferences": result["ragReferences"],
+                    "ragSkipped": result["ragSkipped"],
+                    "jobId": job_id,
+                    "updatedAt": SERVER_TIMESTAMP,
+                }
+                # createdAt is write-once: only stamp it when the doc doesn't exist yet,
+                # so re-adaptation doesn't clobber the original creation time.
+                existing = await adaptation_ref.get()
+                if not existing.exists:
+                    adaptation_doc["createdAt"] = SERVER_TIMESTAMP
+                await adaptation_ref.set(adaptation_doc, merge=True)
+            else:
+                logger.info(f"[STORY-ADAPTATION] persist_result=False — skipping authoritative storyAdaptation/data/parts/part_<partIndex> write for comparison job {job_id}")
 
             state_machine.transition_to(JobStatus.COMPLETED)
             await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
-            logger.info(f"[STORY-ADAPTATION] Job {job_id} completed with {len(result['adaptedScenes'])} scenes")
+            logger.info(f"[STORY-ADAPTATION] Job {job_id} completed with {len(result['adaptedScenes'])} scenes, {result['totalClipCount']} clips")
             return {"job_id": job_id, "status": "completed", "result": result}
 
         except Exception as exc:

@@ -33,17 +33,23 @@ const HOOK_TYPE_CONFIG: Record<HookType, { label: string; className: string }> =
 
 interface HookTypeBadgeProps {
   hookType: HookType;
+  conformant?: boolean;
+  title?: string;
 }
 
-export function HookTypeBadge({ hookType }: HookTypeBadgeProps) {
+export function HookTypeBadge({ hookType, conformant, title }: HookTypeBadgeProps) {
   const config = HOOK_TYPE_CONFIG[hookType] ?? {
     label: hookType,
     className: "border-gray-200 bg-gray-50 text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300",
   };
 
   return (
-    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${config.className}`}>
+    <span
+      title={title}
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${config.className} ${conformant ? "ring-1 ring-inset ring-current" : ""}`}
+    >
       {config.label}
+      {conformant && <span aria-hidden className="text-[9px] leading-none opacity-70">✓</span>}
     </span>
   );
 }
