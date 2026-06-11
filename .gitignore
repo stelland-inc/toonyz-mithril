@@ -60,5 +60,6 @@ venv/
 ENV/
 env/
 
+docs/
 public/references
 .gstack/

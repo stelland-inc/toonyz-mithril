@@ -31,7 +31,7 @@ jobs:
         run: npm ci
 
       - name: Ensure Rolldown native binding
-        run: npm install --no-save --no-package-lock @rolldown/binding-linux-x64-gnu@$(node -p "require('./node_modules/rolldown/package.json').version")
+        run: npm install --legacy-peer-deps --no-save --no-package-lock @rolldown/binding-linux-x64-gnu@$(node -p "require('./node_modules/rolldown/package.json').version")
 
       - name: Prompt eval
         run: npm run eval
