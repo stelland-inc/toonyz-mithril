@@ -16,7 +16,7 @@ import { useMithril } from "../../MithrilContext";
 export default function InputStep(props: GuidedStepProps) {
   void props; // shell drives Next; inline review only
   const [text, setText] = useState("");
-  const { phase, error, progress, qaWarning, run, reset } = useGuidedIngest();
+  const { phase, error, progress, run, reset } = useGuidedIngest();
 
   const isWorking =
     phase === "uploading" || phase === "converting" || phase === "splitting";
@@ -105,22 +105,6 @@ export default function InputStep(props: GuidedStepProps) {
           >
             <RefreshCw size={14} /> Retry
           </button>
-        </div>
-      )}
-
-      {/* ── QA warning (non-blocking) ── */}
-      {qaWarning && qaWarning.missedIds.length > 0 && (
-        <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-amber-500">
-          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-          <div className="text-sm">
-            <span className="font-medium">
-              {qaWarning.missedIds.length} ID
-              {qaWarning.missedIds.length === 1 ? "" : "s"} detected but not assigned:
-            </span>{" "}
-            <span className="font-mono text-xs">
-              {qaWarning.missedIds.join(", ")}
-            </span>
-          </div>
         </div>
       )}
 

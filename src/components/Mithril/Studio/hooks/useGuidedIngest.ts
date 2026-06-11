@@ -41,7 +41,6 @@ export interface UseGuidedIngest {
   phase: GuidedIngestPhase;
   error: string | null;
   progress: { completedChunks: number; totalChunks: number } | null;
-  qaWarning: { missedIds: string[] } | null;
   run: (text: string, opts?: { fileName?: string; numParts?: number }) => Promise<void>;
   reset: () => void;
 }
@@ -79,7 +78,6 @@ export function useGuidedIngest(): UseGuidedIngest {
   const [phase, setPhase] = useState<GuidedIngestPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ completedChunks: number; totalChunks: number } | null>(null);
-  const [qaWarning, setQaWarning] = useState<{ missedIds: string[] } | null>(null);
 
   // Job-tracking refs (gate EVERY job update on jobId === ref.current — the
   // id-converter subscription delivers ALL project jobs incl. stale ones).
@@ -111,7 +109,6 @@ export function useGuidedIngest(): UseGuidedIngest {
     setPhase("idle");
     setError(null);
     setProgress(null);
-    setQaWarning(null);
   }, [resetRefs]);
 
   // Reset everything when the project changes.
@@ -177,14 +174,23 @@ export function useGuidedIngest(): UseGuidedIngest {
           throw new Error("ID conversion produced no output.");
         }
 
-        // QA check (in-memory, non-blocking).
+        // Internal QA check (§4.1): flag detected glossary IDs that never made
+        // it into the converted text. This is a developer/telemetry signal only
+        // — guided-mode users have no ID-converter UI to act on it, so it must
+        // NOT surface in the UI or block/delay the flow.
         const detectedIds = (idDoc?.glossary ?? []).flatMap((g) =>
           g.variants.map((v) => v.id),
         );
         const assignedIds = new Set(convertedText.match(/[A-Z]+_[A-Z0-9_]+/g) ?? []);
-        const missedIds = detectedIds.filter((id) => !assignedIds.has(id));
+        const missedIds = Array.from(
+          new Set(detectedIds.filter((id) => !assignedIds.has(id))),
+        );
         if (missedIds.length > 0) {
-          setQaWarning({ missedIds: Array.from(new Set(missedIds)) });
+          // eslint-disable-next-line no-console
+          console.warn(
+            `[guided-ingest] QA: ${missedIds.length} detected ID(s) not assigned in converted text:`,
+            missedIds,
+          );
         }
 
         // Persist chapter (novel branch) + clear stale splits.
@@ -348,7 +354,6 @@ export function useGuidedIngest(): UseGuidedIngest {
       initialSnapshotRef.current = false; // subscription already warmed up
       setError(null);
       setProgress(null);
-      setQaWarning(null);
 
       runTextRef.current = text;
       fileNameRef.current = opts?.fileName || "Untitled";
@@ -395,5 +400,5 @@ export function useGuidedIngest(): UseGuidedIngest {
     [currentProjectId, resetRefs, submitGlossaryJob],
   );
 
-  return { phase, error, progress, qaWarning, run, reset };
+  return { phase, error, progress, run, reset };
 }
