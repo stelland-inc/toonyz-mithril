@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Link as LinkIcon } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { HookTypeBadge } from "./HookTypeBadge";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
 import { ClipRow } from "./ClipRow";
@@ -19,25 +19,6 @@ interface AdaptedStoryTableProps {
  *  and treat spaces/hyphens as underscores. */
 function normalizeHook(s: string | undefined | null): string {
   return (s ?? "").toLowerCase().trim().replace(/[\s-]+/g, "_");
-}
-
-/** Human label for a hook type, matching what HookTypeBadge renders. */
-function hookTypeLabel(hookType: string): string {
-  return hookType
-    .split("_")
-    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w))
-    .join(" ");
-}
-
-/** Scroll to a provenance reference anchor and briefly highlight it. */
-function scrollToReference(index: number) {
-  const el = document.getElementById(`rag-ref-${index}`);
-  if (!el) return;
-  el.scrollIntoView({ behavior: "smooth", block: "center" });
-  el.classList.add("ring-2", "ring-[#619CD1]");
-  window.setTimeout(() => {
-    el.classList.remove("ring-2", "ring-[#619CD1]");
-  }, 1500);
 }
 
 export function AdaptedStoryTable({
@@ -87,14 +68,6 @@ export function AdaptedStoryTable({
             matchedRef && matchedRef.hookDefinition ? matchedRef.hookDefinition : undefined;
           const hookConformant = Boolean(hookDefinition);
 
-          // Tier 3 — attribution chip: only when followsReferenceIndex is a
-          // valid, in-range, 1-based index into the references array.
-          const refIndex = scene.followsReferenceIndex;
-          const showChip =
-            typeof refIndex === "number" &&
-            refIndex >= 1 &&
-            refIndex <= (references?.length ?? 0);
-
           return (
             <div key={sceneIndex} className="border-b border-gray-200 dark:border-gray-800 last:border-b-0">
               {/* Scene header */}
@@ -122,30 +95,8 @@ export function AdaptedStoryTable({
                   {scene.sceneTitle}
                 </span>
 
-                {/* Badges + attribution chip + clip count */}
+                {/* Badges + clip count */}
                 <div className="flex shrink-0 items-center gap-2">
-                  {showChip && (
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      title={`Jump to 사례 ${refIndex} in the references panel`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        scrollToReference(refIndex as number);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          scrollToReference(refIndex as number);
-                        }
-                      }}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#619CD1]/40 bg-[#619CD1]/10 px-2 py-0.5 text-[10px] font-medium text-[#619CD1] underline-offset-2 hover:bg-[#619CD1]/20 hover:underline dark:border-[#619CD1]/40"
-                    >
-                      <LinkIcon className="h-2.5 w-2.5" />
-                      follows 사례 {refIndex} · {hookTypeLabel(scene.hookType)}
-                    </span>
-                  )}
                   <HookTypeBadge
                     hookType={scene.hookType}
                     conformant={hookConformant}

@@ -1239,6 +1239,7 @@ class JobQueueService:
             custom_instruction=request.custom_instruction,
             story_adaptation_mode=request.adaptation_mode,
             skip_rag=request.skip_rag,
+            persist_result=request.persist_result,
             max_retries=3,
         )
 

@@ -259,6 +259,7 @@ class JobDocument(BaseModel):
     selected_trailer_script: str | None = None  # JSON-stringified trailer script lines
     is_trailer_mode: bool = False  # True when submitted from WebnovelTrailerStoryboardGenerator
     skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
+    persist_result: bool = True  # When False, worker skips writing canonical storyAdaptation/data doc (comparison run)
     detected_locations: list[dict] | None = None  # Location entities from ID Converter [{id, name, description}]
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from story adaptation job
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
@@ -1088,6 +1089,7 @@ class StoryAdaptationJobSubmitRequest(BaseModel):
     adaptation_mode: str = "animation"  # "animation" or "trailer"
     location_entities: list[dict] = []  # [{id, name, description}] from ID Converter
     skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
+    persist_result: bool = True  # When False, worker skips writing canonical storyAdaptation/data doc (comparison run)
     api_key: str | None = None
 
 

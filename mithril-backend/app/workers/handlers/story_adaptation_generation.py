@@ -469,36 +469,43 @@ async def process_story_adaptation(
             # Save result to job document
             await job_queue_service.update_story_adaptation_result(job_id, result)
 
-            # Save to storyAdaptation Firestore collection
-            from google.cloud.firestore_v1 import SERVER_TIMESTAMP
-            from app.services.firestore import get_db
-            db = get_db()
-            adaptation_ref = (
-                db.collection("projects")
-                .document(job.project_id)
-                .collection("storyAdaptation")
-                .document("data")
-            )
-            adaptation_doc = {
-                "projectId": job.project_id,
-                "partIndex": job.part_index,
-                "adaptedScenes": result["adaptedScenes"],
-                "genre": result["genre"],
-                "adaptationNotes": result["adaptationNotes"],
-                "estimatedTotalDuration": result["estimatedTotalDuration"],
-                "characterSummary": result["characterSummary"],
-                "totalClipCount": result["totalClipCount"],
-                "ragReferences": result["ragReferences"],
-                "ragSkipped": result["ragSkipped"],
-                "jobId": job_id,
-                "updatedAt": SERVER_TIMESTAMP,
-            }
-            # createdAt is write-once: only stamp it when the doc doesn't exist yet,
-            # so re-adaptation doesn't clobber the original creation time.
-            existing = await adaptation_ref.get()
-            if not existing.exists:
-                adaptation_doc["createdAt"] = SERVER_TIMESTAMP
-            await adaptation_ref.set(adaptation_doc, merge=True)
+            # Save to storyAdaptation Firestore collection.
+            # When persist_result is False (comparison "without RAG context" run), skip
+            # writing the canonical storyAdaptation/data doc so it never clobbers the saved
+            # adaptation. The job result above is written either way. Missing field on older
+            # in-flight job docs is treated as True (default behavior).
+            if getattr(job, "persist_result", True):
+                from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+                from app.services.firestore import get_db
+                db = get_db()
+                adaptation_ref = (
+                    db.collection("projects")
+                    .document(job.project_id)
+                    .collection("storyAdaptation")
+                    .document("data")
+                )
+                adaptation_doc = {
+                    "projectId": job.project_id,
+                    "partIndex": job.part_index,
+                    "adaptedScenes": result["adaptedScenes"],
+                    "genre": result["genre"],
+                    "adaptationNotes": result["adaptationNotes"],
+                    "estimatedTotalDuration": result["estimatedTotalDuration"],
+                    "characterSummary": result["characterSummary"],
+                    "totalClipCount": result["totalClipCount"],
+                    "ragReferences": result["ragReferences"],
+                    "ragSkipped": result["ragSkipped"],
+                    "jobId": job_id,
+                    "updatedAt": SERVER_TIMESTAMP,
+                }
+                # createdAt is write-once: only stamp it when the doc doesn't exist yet,
+                # so re-adaptation doesn't clobber the original creation time.
+                existing = await adaptation_ref.get()
+                if not existing.exists:
+                    adaptation_doc["createdAt"] = SERVER_TIMESTAMP
+                await adaptation_ref.set(adaptation_doc, merge=True)
+            else:
+                logger.info(f"[STORY-ADAPTATION] persist_result=False — skipping canonical storyAdaptation/data write for comparison job {job_id}")
 
             state_machine.transition_to(JobStatus.COMPLETED)
             await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)

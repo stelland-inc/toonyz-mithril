@@ -7,9 +7,10 @@ import type { RagReference } from "../../services/firestore/types";
 interface RagProvenancePanelProps {
   references?: RagReference[];
   skipped?: boolean;
+  idPrefix?: string;
 }
 
-export function RagProvenancePanel({ references, skipped }: RagProvenancePanelProps) {
+export function RagProvenancePanel({ references, skipped, idPrefix = "" }: RagProvenancePanelProps) {
   const [isExpanded, setIsExpanded] = useState(false);
 
   const hasReferences = !skipped && Array.isArray(references) && references.length > 0;
@@ -55,7 +56,7 @@ export function RagProvenancePanel({ references, skipped }: RagProvenancePanelPr
             return (
               <div
                 key={n}
-                id={`rag-ref-${n}`}
+                id={`${idPrefix}rag-ref-${n}`}
                 className="scroll-mt-24 rounded border border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-gray-800 dark:bg-gray-800/60"
               >
                 <div className="flex items-start gap-2">

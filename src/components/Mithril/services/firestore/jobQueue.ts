@@ -195,6 +195,9 @@ export interface JobQueueDocument {
     ragReferences?: RagReference[];
     ragSkipped?: boolean;
   };
+  // When false, this is a throwaway comparison run (without-RAG-context A/B side);
+  // the canonical orchestrator must ignore it so it never persists as the result.
+  persist_result?: boolean;
   // Direction Analysis-specific fields
   direction_analysis_clips_count?: number;
   direction_analysis_completed_count?: number;
