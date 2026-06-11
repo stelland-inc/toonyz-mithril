@@ -223,6 +223,9 @@ interface MithrilContextProps {
   // UI mode (simple guided flow vs expert pipeline stepper)
   uiMode: UiMode;
   setUiMode: (mode: UiMode) => void;
+  /** False until uiMode has been read from localStorage. Gate any
+   *  uiMode-driven routing/redirects on this to avoid pre-hydration flicker. */
+  uiModeHydrated: boolean;
 
   // Navigation
   currentStage: number;
@@ -338,7 +341,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   // UI mode (simple guided flow vs expert pipeline stepper).
   // Authoritative client persistence lives in localStorage (see useUiMode);
   // Firestore user prefs are a best-effort cross-device fallback written below.
-  const { uiMode, setUiMode: setUiModeLocal } = useUiMode();
+  const { uiMode, setUiMode: setUiModeLocal, hydrated: uiModeHydrated } = useUiMode();
   const setUiMode = useCallback((mode: UiMode) => {
     setUiModeLocal(mode);
     // Fire-and-forget Firestore write-through. Must never block UI or throw.
@@ -2198,6 +2201,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         // UI mode
         uiMode,
         setUiMode,
+        uiModeHydrated,
         // Navigation
         currentStage,
         setCurrentStage,

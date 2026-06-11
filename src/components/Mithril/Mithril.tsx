@@ -568,7 +568,15 @@ function MithrilContent() {
 // Switches between the guided (simple) flow and the full pipeline stepper (expert).
 // Lives inside MithrilProvider so both branches share the same project context.
 function MithrilModeSwitch() {
-  const { uiMode } = useMithril();
+  const { uiMode, uiModeHydrated } = useMithril();
+
+  // Wait for localStorage hydration before choosing a branch. Otherwise the
+  // transient default ("simple") briefly mounts the guided placeholder, whose
+  // redirect to /studio fires before uiMode promotes to its stored value —
+  // causing a /mithril ⇄ /studio ping-pong flicker.
+  if (!uiModeHydrated) {
+    return <div className="min-h-screen bg-[#f0f4f9] dark:bg-[#111]" />;
+  }
 
   if (uiMode === "simple") {
     return (

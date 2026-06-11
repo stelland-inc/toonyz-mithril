@@ -62,10 +62,21 @@ export function writeUiMode(mode: UiMode): void {
  * Subscribe to UI mode and expose a setter. Stays in sync across hook instances
  * (and tabs, via the storage event) without requiring a shared React provider.
  */
-export function useUiMode(): { uiMode: UiMode; setUiMode: (mode: UiMode) => void } {
+export function useUiMode(): {
+  uiMode: UiMode;
+  setUiMode: (mode: UiMode) => void;
+  /**
+   * False until the stored value has been read from localStorage post-mount.
+   * Consumers that route/redirect on uiMode MUST wait for this — otherwise they
+   * act on the transient default during the first render and can ping-pong
+   * between /mithril and /mithril/studio.
+   */
+  hydrated: boolean;
+} {
   // Initialize to the default so server and first client render agree (avoids a
   // hydration mismatch); the effect below promotes to the stored value post-mount.
   const [uiMode, setUiModeState] = useState<UiMode>(DEFAULT_UI_MODE);
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     const handleCustom = (e: Event) => {
@@ -81,6 +92,7 @@ export function useUiMode(): { uiMode: UiMode; setUiMode: (mode: UiMode) => void
     window.addEventListener("storage", handleStorage);
     // Re-sync in case the value changed between the lazy initializer and mount.
     setUiModeState(readUiMode());
+    setHydrated(true);
     return () => {
       window.removeEventListener(UI_MODE_EVENT, handleCustom);
       window.removeEventListener("storage", handleStorage);
@@ -92,5 +104,5 @@ export function useUiMode(): { uiMode: UiMode; setUiMode: (mode: UiMode) => void
     writeUiMode(mode);
   }, []);
 
-  return { uiMode, setUiMode };
+  return { uiMode, setUiMode, hydrated };
 }

@@ -32,7 +32,7 @@ const GUIDED_STEPS: { key: string; label: string; component: ComponentType<Guide
 function GuidedFlowContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { uiMode, currentProjectId } = useMithril();
+  const { uiMode, uiModeHydrated, currentProjectId } = useMithril();
 
   // Local step state. The intent (PR3–PR8): each step drives its own stage
   // orchestrator and only surfaces a review/approve gate before allowing Next.
@@ -47,14 +47,17 @@ function GuidedFlowContent() {
   // leave the guided studio and return to the expert stepper at /mithril,
   // preserving the project id.
   useEffect(() => {
-    if (uiMode !== "expert" || redirectingRef.current) return;
+    // Wait for hydration: before localStorage is read, uiMode is the transient
+    // default ("simple"), so this correctly no-ops. Only redirect once the
+    // stored value is known and is genuinely "expert".
+    if (!uiModeHydrated || uiMode !== "expert" || redirectingRef.current) return;
     redirectingRef.current = true;
     // Fall back to the URL's project id if the context one hasn't populated yet,
     // mirroring the simple-mode redirect in GuidedFlow/index.tsx.
     const projectId = currentProjectId ?? searchParams.get("project");
     const suffix = projectId ? `?project=${projectId}` : "";
     router.replace(`/mithril${suffix}`);
-  }, [uiMode, currentProjectId, router, searchParams]);
+  }, [uiMode, uiModeHydrated, currentProjectId, router, searchParams]);
 
   const steps = GUIDED_STEPS;
   const isFirst = currentStepIndex === 0;
