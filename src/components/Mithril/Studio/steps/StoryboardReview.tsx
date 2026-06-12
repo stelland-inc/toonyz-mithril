@@ -1,22 +1,21 @@
 "use client";
 
-import { RefreshCw, ImageIcon } from "lucide-react";
+import { Pencil, Loader2, RefreshCw, ImageIcon } from "lucide-react";
 import type { Scene, Continuity } from "../../StoryboardGenerator/types";
+import type { UseSceneRevisionReturn } from "../hooks/useSceneRevision";
 
 /**
- * Slim, strictly READ-ONLY review of the generated guided storyboard.
- *
- * Deliberately does NOT reuse the expert StoryboardTable (which carries inline
- * editing, config, import/export, and a part selector). Guided mode only shows
- * the generated scenes/clips so the worker can eyeball them before approving via
- * the shell's Next button. Per-scene/clip editing and NL revision are out of
- * scope (#247 §6).
+ * Slim review of the generated guided storyboard with optional per-scene NL
+ * revision (issue #254). When `revision` prop is omitted the component is
+ * fully read-only (backward-compatible with any callers that don't pass it).
  */
 export interface StoryboardReviewProps {
   scenes: Scene[];
   resumed: boolean;
   genre?: string;
   onStartOver: () => void;
+  revision?: UseSceneRevisionReturn;
+  onRevisionSuccess?: (sceneIndex: number, revisedScene: Scene) => void;
 }
 
 export default function StoryboardReview({
@@ -24,6 +23,8 @@ export default function StoryboardReview({
   resumed,
   genre,
   onStartOver,
+  revision,
+  onRevisionSuccess,
 }: StoryboardReviewProps) {
   const totalClips = scenes.reduce(
     (sum, scene) => sum + (scene.clips?.length ?? 0),
@@ -93,19 +94,100 @@ export default function StoryboardReview({
                 <span className="text-[#619CD1]">Scene {si + 1}</span>
                 {scene.sceneTitle ? ` · ${scene.sceneTitle}` : ""}
               </h4>
-              <span className="text-xs text-gray-500 dark:text-gray-400">
-                {scene.clips?.length ?? 0} clip
-                {(scene.clips?.length ?? 0) === 1 ? "" : "s"}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  {scene.clips?.length ?? 0} clip
+                  {(scene.clips?.length ?? 0) === 1 ? "" : "s"}
+                </span>
+                {revision && (
+                  <button
+                    type="button"
+                    onClick={() => revision.startRevise(si)}
+                    disabled={revision.revisingSceneIndex !== null}
+                    className="flex items-center gap-1.5 rounded-md border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Pencil size={12} /> Revise
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="flex flex-col gap-3 p-4">
+            {/* Revision panel — shown when this scene is being revised */}
+            {revision?.revisingSceneIndex === si && (
+              <SceneRevisionPanel
+                revision={revision}
+                scene={scene}
+                sceneIndex={si}
+                onSuccess={onRevisionSuccess ?? (() => {})}
+              />
+            )}
+
+            <div
+              className={`flex flex-col gap-3 p-4 ${
+                revision?.revisingSceneIndex === si && revision.isSubmitting
+                  ? "opacity-50 pointer-events-none"
+                  : ""
+              }`}
+            >
               {(scene.clips ?? []).map((clip, ci) => (
                 <ClipCard key={ci} clip={clip} index={ci} />
               ))}
             </div>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/** Inline NL-revision panel rendered below the scene header. */
+function SceneRevisionPanel({
+  revision,
+  scene,
+  sceneIndex,
+  onSuccess,
+}: {
+  revision: UseSceneRevisionReturn;
+  scene: Scene;
+  sceneIndex: number;
+  onSuccess: (sceneIndex: number, revisedScene: Scene) => void;
+}) {
+  return (
+    <div className="border-t border-gray-200 dark:border-gray-800 px-4 py-3 flex flex-col gap-2 bg-gray-50 dark:bg-gray-900/60">
+      <textarea
+        className="w-full rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-600 focus:outline-none focus:ring-2 focus:ring-[#619CD1] resize-none"
+        rows={2}
+        placeholder='Describe your revision (e.g. "make it night", "remove the sword", "more dramatic angle")'
+        value={revision.instruction}
+        onChange={(e) => revision.setInstruction(e.target.value)}
+        disabled={revision.isSubmitting}
+      />
+      {revision.error && (
+        <p className="text-xs text-red-400">{revision.error}</p>
+      )}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => revision.submitRevise(sceneIndex, scene, onSuccess)}
+          disabled={revision.isSubmitting || !revision.instruction.trim()}
+          className="flex items-center gap-1.5 rounded-md bg-[#619CD1] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#4A84BA] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {revision.isSubmitting ? (
+            <>
+              <Loader2 size={12} className="animate-spin" /> Revising…
+            </>
+          ) : (
+            "Apply revision"
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={revision.cancelRevise}
+          disabled={revision.isSubmitting}
+          className="rounded-md border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Cancel
+        </button>
       </div>
     </div>
   );

@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { Loader2, Sparkles, AlertTriangle, RefreshCw, Layers, Image as ImageIcon, Check } from "lucide-react";
 import type { GuidedStepProps } from "./types";
 import { useGuidedStoryboard } from "../hooks/useGuidedStoryboard";
 import { useGuidedPropBgDesign, type GuidedPropBgItem } from "../hooks/useGuidedPropBgDesign";
 import { useMithril } from "../../MithrilContext";
+import type { EditableClipField } from "../../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
 import StoryboardReview from "./StoryboardReview";
 import { formatDurationSeconds } from "../guidedConfig";
 import { GUIDED_STYLES, type GuidedStyleId } from "../styleConfig";
+import { useSceneRevision } from "../hooks/useSceneRevision";
+import type { Scene } from "../../StoryboardGenerator/types";
 
 /**
  * Guided storyboard step. Drives useGuidedStoryboard (which submits through
@@ -28,9 +31,9 @@ export default function StoryboardStep(props: GuidedStepProps) {
   // Set when the user explicitly discards a resumed/done result to re-generate.
   const [startOver, setStartOver] = useState(false);
   const { phase, error, scenes, run, reset } = useGuidedStoryboard();
-  const { storyboardGenerator, storyAdaptation, isLoading: projectLoading } =
+  const { storyboardGenerator, storyAdaptation, isLoading: projectLoading, updateClipPrompt, customApiKey } =
     useMithril();
-  const { currentProject } = useProject();
+  const { currentProject, currentProjectId } = useProject();
 
   const {
     phase: pbPhase,
@@ -72,6 +75,29 @@ export default function StoryboardStep(props: GuidedStepProps) {
   if (settings?.genre?.trim()) chipBits.push(settings.genre.trim());
   if (settings) chipBits.push(formatDurationSeconds(settings.durationSeconds).human);
   const chipLine = chipBits.join(" · ");
+
+  const revision = useSceneRevision({
+    projectId: currentProjectId,
+    apiKey: customApiKey || undefined,
+  });
+
+  const handleRevisionSuccess = useCallback(
+    (sceneIndex: number, revisedScene: Scene) => {
+      const fields: EditableClipField[] = [
+        "story", "imagePrompt", "videoPrompt", "dialogue", "dialogueEn",
+        "narration", "narrationEn", "sfx", "sfxEn", "backgroundPrompt",
+      ];
+      revisedScene.clips.forEach((clip, clipIndex) => {
+        fields.forEach((field) => {
+          const value = (clip as unknown as Record<string, unknown>)[field];
+          if (typeof value === "string") {
+            updateClipPrompt(sceneIndex, clipIndex, field, value);
+          }
+        });
+      });
+    },
+    [updateClipPrompt]
+  );
 
   const handleGenerate = () => {
     if (!hasAdaptation || phase === "running") return;
@@ -186,6 +212,8 @@ export default function StoryboardStep(props: GuidedStepProps) {
           resumed={showResume}
           genre={storyboardGenerator.genre}
           onStartOver={handleStartOver}
+          revision={revision}
+          onRevisionSuccess={handleRevisionSuccess}
         />
       )}
 
