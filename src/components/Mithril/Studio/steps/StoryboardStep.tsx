@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { Loader2, Sparkles, AlertTriangle, RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Loader2, Sparkles, AlertTriangle, RefreshCw, Layers, Image as ImageIcon, Check } from "lucide-react";
 import type { GuidedStepProps } from "./types";
 import { useGuidedStoryboard } from "../hooks/useGuidedStoryboard";
+import { useGuidedPropBgDesign, type GuidedPropBgItem } from "../hooks/useGuidedPropBgDesign";
 import { useMithril } from "../../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
 import StoryboardReview from "./StoryboardReview";
@@ -30,6 +31,17 @@ export default function StoryboardStep(props: GuidedStepProps) {
   const { storyboardGenerator, storyAdaptation, isLoading: projectLoading } =
     useMithril();
   const { currentProject } = useProject();
+
+  const {
+    phase: pbPhase,
+    error: pbError,
+    propItems,
+    bgItems,
+    hydrating: pbHydrating,
+    run: runPropBg,
+    regenerateProp,
+    regenerateBg,
+  } = useGuidedPropBgDesign();
 
   const settings = currentProject?.guidedSettings;
 
@@ -76,6 +88,15 @@ export default function StoryboardStep(props: GuidedStepProps) {
     reset();
     setStartOver(true);
   };
+
+  // Auto-trigger prop+bg design once storyboard result is settled.
+  useEffect(() => {
+    if (!showResult) return;
+    if (pbPhase !== "idle") return;
+    if (pbHydrating) return;
+    void runPropBg();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showResult, pbPhase, pbHydrating]);
 
   return (
     <div className="flex flex-col gap-4 p-6">
@@ -166,6 +187,158 @@ export default function StoryboardStep(props: GuidedStepProps) {
           genre={storyboardGenerator.genre}
           onStartOver={handleStartOver}
         />
+      )}
+
+      {/* ── Props & Backgrounds (auto-generated after storyboard) ── */}
+      {showResult && (
+        <section className="flex flex-col gap-6 border-t border-gray-200 dark:border-gray-800 pt-6 mt-2">
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+            Props &amp; Backgrounds
+          </h2>
+
+          {/* Hydrating */}
+          {pbHydrating && (
+            <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              <Loader2 className="animate-spin text-[#619CD1]" size={16} />
+              Loading design assets…
+            </div>
+          )}
+
+          {/* Detecting / generating spinner */}
+          {!pbHydrating && (pbPhase === "detecting" || pbPhase === "generating") && (
+            <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
+              <Loader2 className="animate-spin text-[#619CD1]" size={16} />
+              {pbPhase === "detecting"
+                ? "Detecting props and backgrounds…"
+                : "Generating design sheets…"}
+            </div>
+          )}
+
+          {/* Error banner */}
+          {pbPhase === "error" && pbError && (
+            <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+              <AlertTriangle size={16} className="shrink-0" />
+              <span>{pbError}</span>
+            </div>
+          )}
+
+          {/* Prop sheets grid */}
+          {!pbHydrating && propItems.length > 0 && (
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-gray-100">
+                  <Layers size={15} />
+                  Prop sheets
+                </h3>
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  {propItems.filter((it) => it.status === "completed").length}/
+                  {propItems.length} ready
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                {propItems.map((item) => (
+                  <DesignTilePB
+                    key={item.id}
+                    item={item}
+                    onRegenerate={() => regenerateProp(item)}
+                    canRegenerate={pbPhase === "done"}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* No objects detected — only shown after detection completes */}
+          {!pbHydrating &&
+            pbPhase !== "idle" &&
+            pbPhase !== "detecting" &&
+            propItems.length === 0 && (
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                No objects detected in your story.
+              </p>
+            )}
+
+          {/* Background sheets grid */}
+          {!pbHydrating && bgItems.length > 0 && (
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-gray-100">
+                  <ImageIcon size={15} />
+                  Background sheets
+                </h3>
+                <span className="text-xs text-gray-500 dark:text-gray-400">
+                  {bgItems.filter((it) => it.status === "completed").length}/
+                  {bgItems.length} ready
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                {bgItems.map((item) => (
+                  <DesignTilePB
+                    key={item.id}
+                    item={item}
+                    onRegenerate={() => regenerateBg(item)}
+                    canRegenerate={pbPhase === "done"}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+function DesignTilePB({
+  item,
+  onRegenerate,
+  canRegenerate,
+}: {
+  item: GuidedPropBgItem;
+  onRegenerate: () => void;
+  canRegenerate: boolean;
+}) {
+  const busy = item.status === "pending" || item.status === "generating";
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 p-2">
+      <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-gray-100 dark:bg-gray-900">
+        {item.imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={item.imageUrl}
+            alt={item.name}
+            className="h-full w-full object-cover"
+          />
+        ) : busy ? (
+          <Loader2 className="animate-spin text-[#619CD1]" size={24} />
+        ) : item.status === "failed" ? (
+          <AlertTriangle className="text-red-400" size={24} />
+        ) : (
+          <ImageIcon className="text-gray-400" size={24} />
+        )}
+        {item.status === "completed" && (
+          <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#619CD1] text-white">
+            <Check size={12} />
+          </span>
+        )}
+      </div>
+      <div className="flex items-center justify-between gap-1 px-1">
+        <span className="truncate text-xs font-medium text-gray-800 dark:text-gray-200">
+          {item.name}
+        </span>
+        {canRegenerate && (
+          <button
+            type="button"
+            onClick={onRegenerate}
+            title="Re-generate"
+            className="flex shrink-0 items-center gap-1 rounded border border-gray-300 dark:border-gray-700 px-1.5 py-0.5 text-[11px] text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
+          >
+            <RefreshCw size={11} />
+          </button>
+        )}
+      </div>
+      {item.status === "failed" && item.error && (
+        <p className="px-1 text-[11px] text-red-400">{item.error}</p>
       )}
     </div>
   );
