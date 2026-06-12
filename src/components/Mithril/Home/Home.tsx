@@ -4,10 +4,11 @@ import { motion } from 'framer-motion';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, LayoutGrid } from 'lucide-react';
 import { createProject } from '../services/firestore';
 import { useMithrilAuth } from '../auth';
 import { ProjectType } from '../config/projectTypes';
+import OutputGallery from './OutputGallery';
 
 // ─── Scrolling thumbnail wall (promoted from src/app/poster/page.tsx) ───
 
@@ -95,8 +96,13 @@ export default function Home() {
   const { user } = useMithrilAuth();
   const [mounted, setMounted] = useState(false);
   const [creatingType, setCreatingType] = useState<ProjectType | null>(null);
+  const [view, setView] = useState<'create' | 'gallery'>('create');
 
   useEffect(() => setMounted(true), []);
+
+  if (view === 'gallery') {
+    return <OutputGallery onBack={() => setView('create')} />;
+  }
 
   async function handleCreate(entry: OutputEntry) {
     if (!user || creatingType) return;
@@ -118,6 +124,13 @@ export default function Home() {
     <div className="min-h-screen w-full bg-[#0d0e10] text-white flex flex-col lg:flex-row overflow-hidden">
       {/* Left — guide preview + CTA + entries */}
       <div className="flex-1 flex flex-col justify-center px-6 sm:px-10 lg:px-16 py-12 lg:py-0 max-w-3xl">
+        <button
+          onClick={() => setView('gallery')}
+          className="self-start mb-6 flex items-center gap-2 text-sm text-gray-300 hover:text-white bg-[#14151a] border border-white/[0.06] rounded-lg px-3 py-2 transition-colors hover:border-[#619CD1]/40"
+        >
+          <LayoutGrid className="w-4 h-4" />
+          Gallery
+        </button>
         <h1 className="text-3xl sm:text-4xl font-bold tracking-tight mb-3">
           Turn your story into video
         </h1>
