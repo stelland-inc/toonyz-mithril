@@ -1,6 +1,7 @@
 import GuidedFlow from '@/components/Mithril/Studio/GuidedFlow';
 import { MithrilAuthGate } from '@/components/Mithril/auth';
 import MithrilProjectLoader from '@/components/Mithril/MithrilProjectLoader';
+import Home from '@/components/Mithril/Home/Home';
 import { Suspense } from 'react';
 
 interface MithrilStudioPageProps {
@@ -14,9 +15,13 @@ const MithrilStudioPage = async ({ searchParams }: MithrilStudioPageProps) => {
     return (
         <MithrilAuthGate>
             <Suspense fallback={<div className="p-8">Loading...</div>}>
-                <MithrilProjectLoader projectId={projectId}>
-                    <GuidedFlow />
-                </MithrilProjectLoader>
+                {projectId ? (
+                    <MithrilProjectLoader projectId={projectId}>
+                        <GuidedFlow />
+                    </MithrilProjectLoader>
+                ) : (
+                    <Home />
+                )}
             </Suspense>
         </MithrilAuthGate>
     );
