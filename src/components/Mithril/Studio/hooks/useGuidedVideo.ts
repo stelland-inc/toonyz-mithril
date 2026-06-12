@@ -16,6 +16,7 @@ import {
 } from "../../VideoGenerator/useVideoOrchestrator";
 import { getProviderConstraints, getDefaultProviderId } from "../../VideoGenerator/providers";
 import { getProviderPrompt } from "../../VideoGenerator/utils/promptSelection";
+import type { Scene } from "../../StoryboardGenerator/types";
 
 /**
  * Guided step (video). Headless hook mirroring useGuidedDesign's items[] model —
@@ -28,10 +29,12 @@ import { getProviderPrompt } from "../../VideoGenerator/utils/promptSelection";
  * refs (activeJobsRef, isMountedRef, hydratedRef, runningRef) and mirror
  * VideoGeneratorOrchestrator's handleClipUpdate + pendingUpdates-drain effect.
  *
- * SCOPE: provider is FIXED to Sora (text-to-video) — no picker, no Seedance,
- * no continuity/SFX/aspect-resize. Generation is PROMPT-ONLY: imageUrl is
- * deliberately OMITTED (Sora/Veo are text-to-video; the batch imageUrl is
- * optional), so the guided flow never runs headless image generation.
+ * SCOPE: Default provider is Seedance (via getDefaultProviderId()). When
+ * Seedance is active, scene-continuity is applied: each clip N+1 receives the
+ * prior clip's storyboard imageRef (S3 URL) as its imageUrl reference frame
+ * anchor, carrying character/scene visual state forward across cuts. Clip 0 of
+ * scene 0 falls back to its own imageRef. Non-Seedance providers (Sora/Veo)
+ * use the clip's own imageUrl unchanged.
  */
 
 export type GuidedVideoPhase = "idle" | "running" | "done" | "error";
@@ -91,6 +94,27 @@ function snapDuration(length: string, validDurations: number[]): number {
   return durations.reduce((prev, curr) =>
     Math.abs(curr - parsed) < Math.abs(prev - parsed) ? curr : prev,
   );
+}
+
+/**
+ * Returns the imageRef of the clip immediately preceding [sceneIndex, clipIndex].
+ * Used to thread Seedance continuity: each clip N+1 receives the prior clip's
+ * storyboard imageRef as its reference frame anchor.
+ */
+function getPriorClipImageRef(
+  scenes: Scene[],
+  sceneIndex: number,
+  clipIndex: number,
+): string | null {
+  if (clipIndex > 0) {
+    return scenes[sceneIndex]?.clips[clipIndex - 1]?.imageRef ?? null;
+  }
+  if (sceneIndex > 0) {
+    const prevScene = scenes[sceneIndex - 1];
+    const lastClip = prevScene?.clips[prevScene.clips.length - 1];
+    return lastClip?.imageRef ?? null;
+  }
+  return null;
 }
 
 export function useGuidedVideo(): UseGuidedVideo {
@@ -438,25 +462,40 @@ export function useGuidedVideo(): UseGuidedVideo {
       return;
     }
 
-    const jobs = targets.map((it) => ({
-      projectId,
-      sceneIndex: it.sceneIndex,
-      clipIndex: it.clipIndex,
-      providerId: providerRef.current as Parameters<typeof submitJob>[0]["providerId"],
-      prompt:
-        getProviderPrompt(
-          {
-            videoPrompt: it.videoPrompt,
-            soraVideoPrompt: it.soraVideoPrompt,
-            veoVideoPrompt: it.veoVideoPrompt,
-          },
-          providerRef.current,
-        ) || it.videoPrompt,
-      imageUrl: it.imageUrl ?? undefined,
-      duration: snapDuration(it.length, validDurations),
-      aspectRatio: GUIDED_ASPECT_RATIO,
-      apiKey: videoApiKey || undefined,
-    }));
+    const isSeedance = providerRef.current === 'seedance';
+    const jobs = targets.map((it) => {
+      let imageUrl: string | undefined = it.imageUrl ?? undefined;
+      if (isSeedance) {
+        const priorRef = getPriorClipImageRef(
+          storyboardGenerator.scenes ?? [],
+          it.sceneIndex,
+          it.clipIndex,
+        );
+        if (priorRef) {
+          imageUrl = priorRef;
+        }
+        // else: keep own imageUrl (clip 0 of scene 0, or prior clip has no imageRef)
+      }
+      return {
+        projectId,
+        sceneIndex: it.sceneIndex,
+        clipIndex: it.clipIndex,
+        providerId: providerRef.current as Parameters<typeof submitJob>[0]["providerId"],
+        prompt:
+          getProviderPrompt(
+            {
+              videoPrompt: it.videoPrompt,
+              soraVideoPrompt: it.soraVideoPrompt,
+              veoVideoPrompt: it.veoVideoPrompt,
+            },
+            providerRef.current,
+          ) || it.videoPrompt,
+        imageUrl,
+        duration: snapDuration(it.length, validDurations),
+        aspectRatio: GUIDED_ASPECT_RATIO,
+        apiKey: videoApiKey || undefined,
+      };
+    });
 
     setError(null);
     runningRef.current = true;
@@ -498,6 +537,7 @@ export function useGuidedVideo(): UseGuidedVideo {
     videoApiKey,
     submitBatch,
     patchItem,
+    storyboardGenerator.scenes,
   ]);
 
   // ── Regenerate one cut ────────────────────────────────────────────────────
@@ -535,7 +575,17 @@ export function useGuidedVideo(): UseGuidedVideo {
               },
               providerRef.current,
             ) || item.videoPrompt,
-          imageUrl: item.imageUrl ?? undefined,
+          imageUrl: (() => {
+            if (providerRef.current === 'seedance') {
+              const priorRef = getPriorClipImageRef(
+                storyboardGenerator.scenes ?? [],
+                item.sceneIndex,
+                item.clipIndex,
+              );
+              return priorRef ?? item.imageUrl ?? undefined;
+            }
+            return item.imageUrl ?? undefined;
+          })(),
           duration: snapDuration(item.length, validDurations),
           aspectRatio: GUIDED_ASPECT_RATIO,
           apiKey: videoApiKey || undefined,
@@ -551,7 +601,7 @@ export function useGuidedVideo(): UseGuidedVideo {
         });
       }
     },
-    [currentProjectId, videoApiKey, submitJob, patchItem],
+    [currentProjectId, videoApiKey, submitJob, patchItem, storyboardGenerator.scenes],
   );
 
   // ── Completion watcher (gated by runningRef) ──────────────────────────────
