@@ -1,14 +1,17 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import {
   Loader2,
   Sparkles,
   AlertTriangle,
   RefreshCw,
   Film,
+  ImageIcon,
 } from "lucide-react";
 import type { GuidedStepProps } from "./types";
 import { useGuidedVideo, type GuidedVideoItem } from "../hooks/useGuidedVideo";
+import { useGuidedFrames, type GuidedFrameItem } from "../hooks/useGuidedFrames";
 import { useMithril } from "../../MithrilContext";
 import { getProvider } from "../../VideoGenerator/providers";
 
@@ -38,6 +41,74 @@ function statusTone(status: GuidedVideoItem["status"]): string {
     default:
       return "border-gray-200 dark:border-gray-800";
   }
+}
+
+function GuidedFrameCard({
+  item,
+  onRegenerate,
+  canRegenerate,
+}: {
+  item: GuidedFrameItem;
+  onRegenerate: (item: GuidedFrameItem) => void;
+  canRegenerate: boolean;
+}) {
+  return (
+    <div
+      className={`flex flex-col gap-2 rounded-xl border bg-gray-50 p-3 dark:bg-gray-950 ${
+        item.status === "completed"
+          ? "border-[#619CD1]/40"
+          : item.status === "failed"
+          ? "border-red-500/40"
+          : item.status === "generating"
+          ? "border-amber-400/40"
+          : "border-gray-200 dark:border-gray-800"
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-xs font-medium text-gray-700 dark:text-gray-300">
+          {item.frameLabel}
+        </span>
+      </div>
+
+      <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-gray-200 dark:bg-gray-800">
+        {item.status === "completed" && item.imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={item.imageUrl}
+            alt={item.frameLabel}
+            className="h-full w-full object-cover"
+          />
+        ) : item.status === "generating" ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-gray-400">
+            <Loader2 className="animate-spin text-[#619CD1]" size={22} />
+            <span className="text-[11px]">Generating…</span>
+          </div>
+        ) : item.status === "failed" ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center text-red-400">
+            <AlertTriangle size={20} />
+            <span className="line-clamp-2 text-[11px]">
+              {item.error || "Generation failed"}
+            </span>
+          </div>
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-gray-400">
+            <ImageIcon size={22} />
+          </div>
+        )}
+      </div>
+
+      {canRegenerate && (
+        <button
+          type="button"
+          onClick={() => onRegenerate(item)}
+          disabled={item.status === "generating"}
+          className="flex items-center justify-center gap-1.5 rounded-md border border-gray-300 px-2 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+        >
+          <RefreshCw size={13} /> Regenerate
+        </button>
+      )}
+    </div>
+  );
 }
 
 function GuidedVideoCard({
@@ -109,7 +180,33 @@ export default function VideoStep(props: GuidedStepProps) {
 
   const { phase, error, items, hydrating, providerId, generateAll, regenerateItem } =
     useGuidedVideo();
+  const frames = useGuidedFrames();
   const { storyboardGenerator } = useMithril();
+
+  const [subPhase, setSubPhase] = useState<"frames" | "intro" | "grid">("frames");
+
+  // Resume into the correct sub-phase once both hooks have hydrated.
+  useEffect(() => {
+    if (hydrating || frames.hydrating) return;
+    // If video items already exist → skip straight to the grid.
+    if (items.some((it) => it.status === "completed" || it.status === "generating")) {
+      setSubPhase("grid");
+      return;
+    }
+    // If all frames are done (or there are none) → proceed to intro.
+    if (
+      frames.phase === "done" ||
+      frames.items.length === 0 ||
+      frames.items.every((it) => it.status === "completed" || it.status === "failed")
+    ) {
+      setSubPhase("intro");
+    }
+  }, [hydrating, frames.hydrating, items, frames.phase, frames.items]);
+
+  // True when all frames are at a terminal status (user can proceed to video).
+  const canProceedToVideo =
+    frames.items.length === 0 ||
+    frames.items.every((it) => it.status === "completed" || it.status === "failed");
 
   const providerLabel = getProvider(providerId)?.name ?? providerId;
 
@@ -124,23 +221,105 @@ export default function VideoStep(props: GuidedStepProps) {
   const hasCompleted = completedCount > 0;
 
   const isRunning = phase === "running";
-  // Intro: nothing generated yet and not currently running.
+
   const showIntro =
-    !hydrating && phase !== "running" && phase !== "done" && !hasCompleted;
-  // Review/resume grid: done, or resumed with at least one completed clip.
-  const showGrid = phase === "done" || isRunning || hasCompleted;
+    !hydrating && !frames.hydrating && subPhase === "intro";
+  const showGrid =
+    !hydrating && !frames.hydrating && subPhase === "grid" &&
+    (phase === "done" || isRunning || hasCompleted);
 
   const chipLine = `${providerLabel} · ${ASPECT_LABEL} · ${cutCount} cut${
     cutCount === 1 ? "" : "s"
   }`;
 
+  const isHydrating = hydrating || frames.hydrating;
+
+  const framesCompletedCount = frames.items.filter((it) => it.status === "completed").length;
+  const framesTotalCount = frames.items.length;
+  const framesGenerating = frames.phase === "generating";
+  const framesPending = frames.items.some((it) => it.status === "pending");
+
   return (
     <div className="flex flex-col gap-4 p-6">
       {/* ── Hydrating ── */}
-      {hydrating && (
+      {isHydrating && (
         <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 py-16 text-center">
           <Loader2 className="animate-spin text-[#619CD1]" size={28} />
           <p className="text-sm text-gray-500 dark:text-gray-400">Loading…</p>
+        </div>
+      )}
+
+      {/* ── Frames sub-phase ── */}
+      {!isHydrating && subPhase === "frames" && (
+        <div className="flex flex-col gap-4">
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 p-5">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                Prepare start frames
+              </h3>
+              {framesTotalCount > 0 && (
+                <span className="inline-flex items-center rounded-full bg-[#619CD1]/10 px-2.5 py-0.5 text-xs font-medium text-[#619CD1]">
+                  {framesCompletedCount}/{framesTotalCount} ready
+                </span>
+              )}
+            </div>
+            <p className="mt-1.5 text-sm text-gray-500 dark:text-gray-400">
+              Generate a start-frame image for each cut. These will be used as
+              reference images for the video generation step.
+            </p>
+          </div>
+
+          {frames.error && (
+            <div className="flex items-center gap-2 rounded-lg border border-red-900/50 bg-red-900/10 p-3 text-sm text-red-400">
+              <AlertTriangle size={16} className="shrink-0" />
+              <span>{frames.error}</span>
+            </div>
+          )}
+
+          {framesTotalCount > 0 && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {frames.items.map((item) => (
+                <GuidedFrameCard
+                  key={item.frameId}
+                  item={item}
+                  onRegenerate={(it) => void frames.regenerateItem(it)}
+                  canRegenerate={!framesGenerating}
+                />
+              ))}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => void frames.generateFrames()}
+              disabled={framesGenerating || !framesPending || !hasStoryboard}
+              className="flex items-center gap-2 rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+            >
+              {framesGenerating ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" /> Generating…
+                </>
+              ) : (
+                <>
+                  <Sparkles size={16} /> Generate pending
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSubPhase("intro")}
+              disabled={!canProceedToVideo}
+              className={`flex items-center gap-2 rounded-md px-5 py-2 text-sm font-medium transition-all duration-200 ${
+                !canProceedToVideo
+                  ? "cursor-not-allowed bg-gray-200 text-gray-400 dark:bg-gray-700 dark:text-gray-500"
+                  : "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
+              }`}
+            >
+              Proceed to video →
+            </button>
+          </div>
         </div>
       )}
 
@@ -167,10 +346,25 @@ export default function VideoStep(props: GuidedStepProps) {
             </div>
           )}
 
-          <div className="flex justify-end">
+          <div className="flex justify-between gap-3">
             <button
               type="button"
-              onClick={() => void generateAll()}
+              onClick={() => setSubPhase("frames")}
+              className="flex items-center gap-2 rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+            >
+              ← Back to frames
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const framesMap = new Map(
+                  frames.items
+                    .filter((it) => it.imageUrl !== null)
+                    .map((it) => [it.frameId, it.imageUrl!]),
+                );
+                void generateAll(framesMap);
+                setSubPhase("grid");
+              }}
               disabled={!hasStoryboard}
               className={`flex items-center gap-2 rounded-md px-6 py-2 font-medium transition-all duration-200 ${
                 !hasStoryboard
@@ -185,7 +379,7 @@ export default function VideoStep(props: GuidedStepProps) {
       )}
 
       {/* ── Error banner ── */}
-      {phase === "error" && error && (
+      {phase === "error" && error && subPhase !== "frames" && (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-red-900/50 bg-red-900/10 p-4 text-red-400">
           <div className="flex items-center gap-2">
             <AlertTriangle size={18} />
@@ -193,7 +387,14 @@ export default function VideoStep(props: GuidedStepProps) {
           </div>
           <button
             type="button"
-            onClick={() => void generateAll()}
+            onClick={() => {
+              const framesMap = new Map(
+                frames.items
+                  .filter((it) => it.imageUrl !== null)
+                  .map((it) => [it.frameId, it.imageUrl!]),
+              );
+              void generateAll(framesMap);
+            }}
             disabled={!hasStoryboard}
             className="flex items-center gap-2 rounded bg-red-900/30 px-3 py-1 text-xs hover:bg-red-900/50 disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -219,7 +420,14 @@ export default function VideoStep(props: GuidedStepProps) {
             {!isRunning && (
               <button
                 type="button"
-                onClick={() => void generateAll()}
+                onClick={() => {
+                  const framesMap = new Map(
+                    frames.items
+                      .filter((it) => it.imageUrl !== null)
+                      .map((it) => [it.frameId, it.imageUrl!]),
+                  );
+                  void generateAll(framesMap);
+                }}
                 className="flex items-center gap-2 rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
               >
                 <RefreshCw size={14} /> Regenerate all

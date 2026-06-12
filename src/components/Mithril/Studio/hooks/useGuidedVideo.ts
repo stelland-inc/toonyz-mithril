@@ -46,6 +46,8 @@ export interface GuidedVideoItem {
   length: string;
   status: "pending" | "generating" | "completed" | "failed";
   videoUrl: string | null;
+  /** Start-frame image URL forwarded to the video provider (optional). */
+  imageUrl: string | null;
   s3FileName: string | null;
   jobId: string | null;
   error?: string;
@@ -60,7 +62,12 @@ export interface UseGuidedVideo {
   /** Resolved video provider — follows the expert VideoGenerator rule:
    *  saved videoMeta.providerId, else getDefaultProviderId(). */
   providerId: string;
-  generateAll: () => Promise<void>;
+  /**
+   * Kick off batch video generation.
+   * Pass `framesMap` (frameId → imageUrl) from the frames pre-step to attach
+   * start-frame images to each video job.
+   */
+  generateAll: (framesMap?: Map<string, string>) => Promise<void>;
   regenerateItem: (item: GuidedVideoItem) => Promise<void>;
   reset: () => void;
 }
@@ -241,27 +248,33 @@ export function useGuidedVideo(): UseGuidedVideo {
   }, [currentProjectId]);
 
   // Build the canonical items[] list from the approved PART 0 storyboard.
-  const buildItemsFromStoryboard = useCallback((): GuidedVideoItem[] => {
-    const out: GuidedVideoItem[] = [];
-    (storyboardGenerator.scenes ?? []).forEach((scene, sceneIndex) => {
-      (scene.clips ?? []).forEach((clip, clipIndex) => {
-        out.push({
-          sceneIndex,
-          clipIndex,
-          sceneTitle: scene.sceneTitle || `Scene ${sceneIndex + 1}`,
-          videoPrompt: clip.videoPrompt || "",
-          soraVideoPrompt: clip.soraVideoPrompt || "",
-          veoVideoPrompt: clip.veoVideoPrompt || "",
-          length: clip.length || "4초",
-          status: "pending",
-          videoUrl: null,
-          s3FileName: null,
-          jobId: null,
+  // Optional framesMap maps frameId (`frame_${sceneIndex}_${clipIndex}`) → imageUrl.
+  const buildItemsFromStoryboard = useCallback(
+    (framesMap?: Map<string, string>): GuidedVideoItem[] => {
+      const out: GuidedVideoItem[] = [];
+      (storyboardGenerator.scenes ?? []).forEach((scene, sceneIndex) => {
+        (scene.clips ?? []).forEach((clip, clipIndex) => {
+          const frameId = `frame_${sceneIndex}_${clipIndex}`;
+          out.push({
+            sceneIndex,
+            clipIndex,
+            sceneTitle: scene.sceneTitle || `Scene ${sceneIndex + 1}`,
+            videoPrompt: clip.videoPrompt || "",
+            soraVideoPrompt: clip.soraVideoPrompt || "",
+            veoVideoPrompt: clip.veoVideoPrompt || "",
+            length: clip.length || "4초",
+            status: "pending",
+            videoUrl: null,
+            imageUrl: framesMap?.get(frameId) ?? clip.imageRef ?? null,
+            s3FileName: null,
+            jobId: null,
+          });
         });
       });
-    });
-    return out;
-  }, [storyboardGenerator.scenes]);
+      return out;
+    },
+    [storyboardGenerator.scenes],
+  );
 
   // ── Resume: rehydrate already-generated videos on mount ───────────────────
   // Generation persists each clip to video_clips (videoRef/status/s3FileName).
@@ -391,8 +404,8 @@ export function useGuidedVideo(): UseGuidedVideo {
     clearPendingUpdates();
   }, [hydrating, items.length, pendingUpdates, handleClipUpdate, clearPendingUpdates]);
 
-  // ── Generate all (batch, prompt-only) ─────────────────────────────────────
-  const generateAll = useCallback(async () => {
+  // ── Generate all (batch) ──────────────────────────────────────────────────
+  const generateAll = useCallback(async (framesMap?: Map<string, string>) => {
     const projectId = currentProjectId;
     if (!projectId) {
       setError("No project selected.");
@@ -400,7 +413,15 @@ export function useGuidedVideo(): UseGuidedVideo {
       return;
     }
 
-    const base = items.length > 0 ? items : buildItemsFromStoryboard();
+    const base =
+      items.length > 0
+        ? // Apply framesMap onto existing items if provided.
+          items.map((it) => {
+            if (!framesMap) return it;
+            const url = framesMap.get(`frame_${it.sceneIndex}_${it.clipIndex}`);
+            return url ? { ...it, imageUrl: url } : it;
+          })
+        : buildItemsFromStoryboard(framesMap);
     if (base.length === 0) {
       setError("Complete the Storyboard step first — there are no cuts to generate.");
       setPhase("error");
@@ -410,7 +431,7 @@ export function useGuidedVideo(): UseGuidedVideo {
     const constraints = getProviderConstraints(providerRef.current);
     const validDurations = constraints?.durations ?? FALLBACK_DURATIONS;
 
-    // Build a batch job per non-completed cut. imageUrl is OMITTED (prompt-only).
+    // Build a batch job per non-completed cut.
     const targets = base.filter((it) => it.status !== "completed");
     if (targets.length === 0) {
       setPhase("done");
@@ -431,6 +452,7 @@ export function useGuidedVideo(): UseGuidedVideo {
           },
           providerRef.current,
         ) || it.videoPrompt,
+      imageUrl: it.imageUrl ?? undefined,
       duration: snapDuration(it.length, validDurations),
       aspectRatio: GUIDED_ASPECT_RATIO,
       apiKey: videoApiKey || undefined,
@@ -513,6 +535,7 @@ export function useGuidedVideo(): UseGuidedVideo {
               },
               providerRef.current,
             ) || item.videoPrompt,
+          imageUrl: item.imageUrl ?? undefined,
           duration: snapDuration(item.length, validDurations),
           aspectRatio: GUIDED_ASPECT_RATIO,
           apiKey: videoApiKey || undefined,
