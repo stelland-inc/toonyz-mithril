@@ -155,8 +155,10 @@ export function useGuidedFrames(): UseGuidedFrames {
         jobId: update.jobId,
       });
 
-      if (update.status === "completed" && update.imageUrl) {
+      if (update.status === "completed" || update.status === "failed") {
         activeJobsRef.current.delete(update.jobId);
+      }
+      if (update.status === "completed" && update.imageUrl) {
         const projectId = currentProjectId;
         if (projectId) {
           void updateImageGenFrame(projectId, frameId, {
@@ -166,8 +168,6 @@ export function useGuidedFrames(): UseGuidedFrames {
             // Non-fatal — resume read falls back to the in-flight job stream.
           });
         }
-      } else if (update.status === "failed") {
-        activeJobsRef.current.delete(update.jobId);
       }
     },
     [currentProjectId, patchItem],
@@ -330,19 +330,13 @@ export function useGuidedFrames(): UseGuidedFrames {
         }
 
         // Subsequent snapshots: process updates for tracked jobs.
+        // Only activeJobsRef gates processing — processedJobIdsRef is intentionally
+        // NOT checked here because it can block terminal updates for re-generated jobs.
         frameJobs.forEach((job) => {
           if (!job.id) return;
           if (!activeJobsRef.current.has(job.id)) return;
-          if (processedJobIdsRef.current.has(job.id)) {
-            // Allow re-processing for non-terminal statuses.
-            const update = mapImageJobToFrameUpdate(job);
-            if (update.status === "completed" || update.status === "failed") return;
-          }
           const update = mapImageJobToFrameUpdate(job);
           handleFrameUpdate(update);
-          if (update.status === "completed" || update.status === "failed") {
-            processedJobIdsRef.current.add(job.id);
-          }
         });
       },
     );

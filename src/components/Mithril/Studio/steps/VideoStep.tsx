@@ -186,6 +186,8 @@ export default function VideoStep(props: GuidedStepProps) {
   const [subPhase, setSubPhase] = useState<"frames" | "intro" | "grid">("frames");
 
   // Resume into the correct sub-phase once both hooks have hydrated.
+  // Only fires when hydration flags settle — not on every state change — so
+  // manual navigation (e.g. "← Frames") and per-item regeneration don't redirect.
   useEffect(() => {
     if (hydrating || frames.hydrating) return;
     // If video items already exist → skip straight to the grid.
@@ -201,7 +203,8 @@ export default function VideoStep(props: GuidedStepProps) {
     ) {
       setSubPhase("intro");
     }
-  }, [hydrating, frames.hydrating, items, frames.phase, frames.items]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrating, frames.hydrating]);
 
   // True when all frames are at a terminal status (user can proceed to video).
   const canProceedToVideo =
@@ -417,22 +420,32 @@ export default function VideoStep(props: GuidedStepProps) {
                 {completedCount}/{totalCount} complete
               </span>
             </div>
-            {!isRunning && (
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  const framesMap = new Map(
-                    frames.items
-                      .filter((it) => it.imageUrl !== null)
-                      .map((it) => [it.frameId, it.imageUrl!]),
-                  );
-                  void generateAll(framesMap);
-                }}
-                className="flex items-center gap-2 rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                onClick={() => setSubPhase("frames")}
+                disabled={isRunning}
+                className="flex items-center gap-2 rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
               >
-                <RefreshCw size={14} /> Regenerate all
+                ← Frames
               </button>
-            )}
+              {!isRunning && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const framesMap = new Map(
+                      frames.items
+                        .filter((it) => it.imageUrl !== null)
+                        .map((it) => [it.frameId, it.imageUrl!]),
+                    );
+                    void generateAll(framesMap);
+                  }}
+                  className="flex items-center gap-2 rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                >
+                  <RefreshCw size={14} /> Regenerate all
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Progress bar while running */}

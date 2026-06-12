@@ -159,9 +159,9 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
         const anyCompleted =
           hydratedProps.some((it) => it.status === "completed") ||
           hydratedBgs.some((it) => it.status === "completed");
+        setPropItems(hydratedProps);
+        setBgItems(hydratedBgs);
         if (anyCompleted) {
-          setPropItems(hydratedProps);
-          setBgItems(hydratedBgs);
           setPhase("done");
         }
       } catch {
@@ -197,7 +197,7 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
 
   const generatePropItem = useCallback(
     async (projectId: string, item: GuidedPropBgItem) => {
-      patchPropItem(item.id, { status: "generating", error: undefined });
+      patchPropItem(item.id, { status: "generating", imageUrl: null, error: undefined });
       try {
         const res = await fetch("/api/generate_prop_sheet/generate-image", {
           method: "POST",
@@ -233,7 +233,7 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
 
   const generateBgItem = useCallback(
     async (projectId: string, item: GuidedPropBgItem) => {
-      patchBgItem(item.id, { status: "generating", error: undefined });
+      patchBgItem(item.id, { status: "generating", imageUrl: null, error: undefined });
       try {
         const res = await fetch("/api/generate_bg_sheet/generate-image", {
           method: "POST",
@@ -295,7 +295,8 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     const genre = currentProject.guidedSettings?.genre?.trim() ?? "";
     const scenes = storyboardGenerator.scenes;
     const storyText =
-      storySplitter.result?.parts?.[0]?.text ?? "";
+      storySplitter.result?.parts?.[0]?.text ||
+      scenes.flatMap((s) => s.clips.map((c) => c.story)).filter(Boolean).join("\n\n");
 
     runningRef.current = true;
     setPhase("detecting");
@@ -372,6 +373,7 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
 
     // ── Background detection ──────────────────────────────────────────────────
     let seededBgs: GuidedPropBgItem[] = [];
+    console.log("[PropBg] storyText length:", storyText.length, "storySplitter.result:", storySplitter.result);
     if (storyText.trim()) {
       try {
         const analyzeRes = await fetch("/api/generate_bg_sheet/analyze", {
