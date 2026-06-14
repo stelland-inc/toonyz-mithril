@@ -150,7 +150,7 @@ const TWO_PI = Math.PI * 2;
  * Apply a deterministic displacement warp to a rendered SFX raster. Pure:
  * output depends only on src pixels + warp. Returns src unchanged for
  * type 'none'/zero amount. Inverse mapping (dest->source) guarantees no holes;
- * bilinear sampling keeps edges smooth. arc/wave only — bulge/ripple land in #265.
+ * bilinear sampling keeps edges smooth. Supports arc/wave + radial bulge/ripple.
  */
 export function warpRaster(
   src: HTMLCanvasElement,
@@ -158,7 +158,6 @@ export function warpRaster(
   opts: { padding?: number } = {}
 ): HTMLCanvasElement {
   if (warp.type === 'none' || warp.amount <= 0) return src;
-  if (warp.type !== 'arc' && warp.type !== 'wave') return src; // radial warps: #265
 
   const sw = src.width;
   const sh = src.height;
@@ -167,7 +166,9 @@ export function warpRaster(
   const srcData = srcCtx.getImageData(0, 0, sw, sh).data;
 
   const pad = opts.padding ?? Math.ceil(
-    warp.type === 'wave' ? warp.amount * sh * 0.25 + 2 : warp.amount * sh * 0.4 + 2
+    warp.type === 'wave' ? warp.amount * sh * 0.25 + 2 :
+    warp.type === 'arc'  ? warp.amount * sh * 0.4 + 2 :
+    4
   );
   const dw = sw + pad * 2;
   const dh = sh + pad * 2;
@@ -181,22 +182,55 @@ export function warpRaster(
   const outData = outImg.data;
 
   const cx = sw / 2;
+  const cy = sh / 2;
+  const maxR = Math.hypot(cx, cy) || 1;
   const freq = warp.frequency && warp.frequency > 0 ? warp.frequency : 1;
   const waveAmp = warp.amount * sh * 0.25;
   const waveK = (TWO_PI * freq) / sw;
   const arcAmp = warp.amount * sh * 0.4;
+  const bulgeExp = 1 + warp.amount * 2; // >1 magnifies the center
+  const rippleAmp = warp.amount * 0.12; // normalized-radius units
 
   for (let dy = 0; dy < dh; dy++) {
     for (let dx = 0; dx < dw; dx++) {
       const x = dx - pad;
       const y = dy - pad;
-      const sx = x;
+      let sx = x;
       let sy = y;
-      if (warp.type === 'wave') {
-        sy = y - waveAmp * Math.sin(waveK * x);
-      } else { // arc
-        const nx = cx === 0 ? 0 : (x - cx) / cx;
-        sy = y - arcAmp * (1 - nx * nx);
+      switch (warp.type) {
+        case 'wave':
+          sy = y - waveAmp * Math.sin(waveK * x);
+          break;
+        case 'arc': {
+          const nx = cx === 0 ? 0 : (x - cx) / cx;
+          sy = y - arcAmp * (1 - nx * nx);
+          break;
+        }
+        case 'bulge': {
+          const ox = x - cx;
+          const oy = y - cy;
+          const r = Math.hypot(ox, oy);
+          if (r > 0) {
+            const rs = Math.pow(r / maxR, bulgeExp) * maxR;
+            const k = rs / r;
+            sx = cx + ox * k;
+            sy = cy + oy * k;
+          }
+          break;
+        }
+        case 'ripple': {
+          const ox = x - cx;
+          const oy = y - cy;
+          const r = Math.hypot(ox, oy);
+          if (r > 0) {
+            const rn = r / maxR;
+            const rs = (rn + rippleAmp * Math.sin(freq * rn * TWO_PI)) * maxR;
+            const k = rs / r;
+            sx = cx + ox * k;
+            sy = cy + oy * k;
+          }
+          break;
+        }
       }
       sampleBilinear(srcData, sw, sh, sx, sy, outData, (dy * dw + dx) * 4);
     }
