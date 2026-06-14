@@ -1,8 +1,11 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Pencil, Loader2, RefreshCw, ImageIcon } from "lucide-react";
 import type { Scene, Continuity } from "../../StoryboardGenerator/types";
 import type { UseSceneRevisionReturn } from "../hooks/useSceneRevision";
+import { useMithril } from "../../MithrilContext";
+import { getImageGenFrames } from "../../services/firestore/imageGen";
 
 /**
  * Slim review of the generated guided storyboard with optional per-scene NL
@@ -30,6 +33,37 @@ export default function StoryboardReview({
     (sum, scene) => sum + (scene.clips?.length ?? 0),
     0,
   );
+
+  // Surface curated start frames (single source of truth: the imageGen frames
+  // collection, keyed by `frame_${scene}_${clip}`) so revisiting this step after
+  // generating frames shows the real thumbnails. clip.imageRef is never written
+  // in guided mode, so without this every card shows the placeholder forever.
+  const { currentProjectId } = useMithril();
+  const [frameImages, setFrameImages] = useState<Map<string, string>>(
+    () => new Map(),
+  );
+
+  useEffect(() => {
+    const projectId = currentProjectId;
+    if (!projectId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const frames = await getImageGenFrames(projectId);
+        if (cancelled) return;
+        const map = new Map<string, string>();
+        frames.forEach((f) => {
+          if (f.id && f.imageRef) map.set(f.id, f.imageRef);
+        });
+        setFrameImages(map);
+      } catch {
+        // Non-fatal — cards fall back to the placeholder.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProjectId]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -130,7 +164,16 @@ export default function StoryboardReview({
               }`}
             >
               {(scene.clips ?? []).map((clip, ci) => (
-                <ClipCard key={ci} clip={clip} index={ci} />
+                <ClipCard
+                  key={ci}
+                  clip={clip}
+                  index={ci}
+                  imageUrl={
+                    frameImages.get(`frame_${si}_${ci}`) ??
+                    clip.imageRef ??
+                    null
+                  }
+                />
               ))}
             </div>
           </div>
@@ -194,7 +237,15 @@ function SceneRevisionPanel({
 }
 
 /** One read-only clip card: image (or placeholder), prompts, dialogue, SFX. */
-function ClipCard({ clip, index }: { clip: Continuity; index: number }) {
+function ClipCard({
+  clip,
+  index,
+  imageUrl,
+}: {
+  clip: Continuity;
+  index: number;
+  imageUrl: string | null;
+}) {
   const imagePrompt = clip.imagePrompt || clip.imagePromptA || "";
   const dialoguePrimary = clip.dialogueEn?.trim() || clip.narrationEn?.trim() || "";
   const dialogueSecondary = clip.dialogue?.trim() || clip.narration?.trim() || "";
@@ -206,10 +257,10 @@ function ClipCard({ clip, index }: { clip: Continuity; index: number }) {
     <div className="flex flex-col gap-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-3 sm:flex-row">
       {/* Image / placeholder */}
       <div className="shrink-0">
-        {clip.imageRef ? (
+        {imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={clip.imageRef}
+            src={imageUrl}
             alt={`Clip ${index + 1}`}
             className="h-32 w-full rounded-md object-cover sm:w-44"
           />
