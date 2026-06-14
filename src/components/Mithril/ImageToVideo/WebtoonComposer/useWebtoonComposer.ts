@@ -18,7 +18,14 @@ import {
   saveWebtoonComposer,
 } from '../../services/firestore/webtoonComposer';
 import { uploadWebtoonSliceImage, resolveS3Url } from '../../services/s3/images';
-import { applySfxTransform, paintEditableSfx } from './sfxRenderer';
+import {
+  applySfxTransform,
+  paintEditableSfx,
+  getSfxRaster,
+  resolveWarpedSfxBox,
+  invalidateSfxRaster,
+  clearSfxRasterCache,
+} from './sfxRenderer';
 
 interface UseWebtoonComposerOptions {
   projectId: string;
@@ -218,6 +225,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
+    clearSfxRasterCache();
     imageCacheRef.current.clear();
     previewLayoutsRef.current = [];
     setPreviewDataUrl(null);
@@ -576,13 +584,24 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         const override = bubbleOverrides[sfx.id];
         const x = override ? override.x : defaultX;
         const y = override ? override.y : defaultY;
-        const approxHalfH = sfx.fontSize * 1.5;
-        if (y + approxHalfH <= sliceTop || y - approxHalfH >= sliceBottom) continue;
 
-        ctx.save();
-        applySfxTransform(ctx, { x, y: y - sliceTop, rotation: sfx.rotation, skewX: sfx.skewX });
-        paintEditableSfx(ctx, sfx);
-        ctx.restore();
+        if (sfx.renderMode === 'warped') {
+          const raster = getSfxRaster(sfx);
+          const box = resolveWarpedSfxBox(sfx, raster);
+          const halfH = box.height / 2;
+          if (y + halfH <= sliceTop || y - halfH >= sliceBottom) continue;
+          ctx.save();
+          applySfxTransform(ctx, { x, y: y - sliceTop, rotation: sfx.rotation, skewX: sfx.skewX });
+          ctx.drawImage(raster, -box.width / 2, -box.height / 2, box.width, box.height);
+          ctx.restore();
+        } else {
+          const approxHalfH = sfx.fontSize * 1.5;
+          if (y + approxHalfH <= sliceTop || y - approxHalfH >= sliceBottom) continue;
+          ctx.save();
+          applySfxTransform(ctx, { x, y: y - sliceTop, rotation: sfx.rotation, skewX: sfx.skewX });
+          paintEditableSfx(ctx, sfx);
+          ctx.restore();
+        }
       }
     },
     []
@@ -876,15 +895,23 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const override = state.bubbleOverrides[sfx.id];
       const stripX = override ? override.x : defaultX;
       const stripY = override ? override.y : defaultY;
-      const approxW = sfx.text.length * sfx.fontSize * 0.8;
-      const approxH = sfx.fontSize * 1.4;
+      let stripW: number;
+      let stripH: number;
+      if (sfx.renderMode === 'warped') {
+        const box = resolveWarpedSfxBox(sfx, getSfxRaster(sfx));
+        stripW = box.width;
+        stripH = box.height;
+      } else {
+        stripW = sfx.text.length * sfx.fontSize * 0.8;
+        stripH = sfx.fontSize * 1.4;
+      }
       overlays.push({
         bubbleId: sfx.id,
         src: '',
-        left: (stripX - approxW / 2) * previewScale,
-        top: (stripY - approxH / 2) * previewScale,
-        width: approxW * previewScale,
-        height: approxH * previewScale,
+        left: (stripX - stripW / 2) * previewScale,
+        top: (stripY - stripH / 2) * previewScale,
+        width: stripW * previewScale,
+        height: stripH * previewScale,
         hasOverride: !!override,
         kind: 'sfx',
       });
@@ -1020,6 +1047,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           }).catch(console.error);
         }
       }
+      clearSfxRasterCache();
     };
   }, []);
 
@@ -1053,7 +1081,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     addSfx: (item: SfxItem) => dispatch({ type: 'ADD_SFX', item }),
     updateSfx: (id: string, patch: Partial<Omit<SfxItem, 'id'>>) =>
       dispatch({ type: 'UPDATE_SFX', id, patch }),
-    deleteSfx: (id: string) => dispatch({ type: 'DELETE_SFX', id }),
+    deleteSfx: (id: string) => {
+      invalidateSfxRaster(id);
+      dispatch({ type: 'DELETE_SFX', id });
+    },
     scheduleSfxSave,
   };
 }

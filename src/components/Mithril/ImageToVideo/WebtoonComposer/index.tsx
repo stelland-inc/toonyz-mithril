@@ -51,7 +51,7 @@ function DraggableBubble({
   /** Commit the edited SFX text and leave edit mode (blur / Enter / Escape). */
   onCommitText: (sfxId: string, text: string) => void;
   /** Live-update an SFX transform field (rotation / fontSize) during a handle drag. */
-  onTransform: (sfxId: string, patch: Partial<Pick<SfxItem, 'rotation' | 'fontSize'>>) => void;
+  onTransform: (sfxId: string, patch: Partial<Pick<SfxItem, 'rotation' | 'fontSize' | 'width' | 'height'>>) => void;
   /** Persist after a rotate / resize handle drag ends. */
   onTransformEnd: () => void;
 }) {
@@ -65,7 +65,7 @@ function DraggableBubble({
   // The overlay box, used to read its center for rotate/resize math.
   const boxRef = useRef<HTMLDivElement>(null);
   // Resize drag state: pointer distance from center + font size at drag start.
-  const resizeRef = useRef<{ startDist: number; startFont: number } | null>(null);
+  const resizeRef = useRef<{ startDist: number; startFont: number; startW: number; startH: number } | null>(null);
 
   // Focus the editable span and select all its text when entering edit mode.
   useEffect(() => {
@@ -167,7 +167,12 @@ function DraggableBubble({
       (e.target as Element).setPointerCapture(e.pointerId);
       const { cx, cy } = boxCenter();
       const startDist = Math.hypot(e.clientX - cx, e.clientY - cy) || 1;
-      resizeRef.current = { startDist, startFont: sfxItem.fontSize };
+      resizeRef.current = {
+        startDist,
+        startFont: sfxItem.fontSize,
+        startW: sfxItem.width ?? (sfxItem.height ?? sfxItem.fontSize * 1.5) * 2,
+        startH: sfxItem.height ?? sfxItem.fontSize * 1.5,
+      };
     },
     [sfxItem, boxCenter]
   );
@@ -177,9 +182,15 @@ function DraggableBubble({
       if (!sfxItem || !resizeRef.current) return;
       const { cx, cy } = boxCenter();
       const dist = Math.hypot(e.clientX - cx, e.clientY - cy);
-      const { startDist, startFont } = resizeRef.current;
-      const next = Math.round((startFont * dist) / startDist);
-      onTransform(sfxItem.id, { fontSize: Math.min(400, Math.max(16, next)) });
+      const { startDist, startFont, startW, startH } = resizeRef.current;
+      const factor = dist / startDist;
+      if (sfxItem.renderMode === 'warped') {
+        const clamp = (n: number) => Math.min(2000, Math.max(24, Math.round(n)));
+        onTransform(sfxItem.id, { width: clamp(startW * factor), height: clamp(startH * factor) });
+      } else {
+        const next = Math.round(startFont * factor);
+        onTransform(sfxItem.id, { fontSize: Math.min(400, Math.max(16, next)) });
+      }
     },
     [sfxItem, boxCenter, onTransform]
   );

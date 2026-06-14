@@ -343,6 +343,21 @@ export function getSfxRaster(sfx: SfxItem): HTMLCanvasElement {
   return canvas;
 }
 
+/** Draw-box (composed-strip px) for a warped SFX. Uses explicit width/height
+ *  when set (user-resized); else the raster's natural size; else a text-based
+ *  fallback. raster dims come from getSfxRaster(sfx).width/height. */
+export function resolveWarpedSfxBox(
+  sfx: Pick<SfxItem, 'width' | 'height' | 'fontSize'>,
+  raster?: { width: number; height: number }
+): { width: number; height: number } {
+  if (typeof sfx.width === 'number' && typeof sfx.height === 'number') {
+    return { width: sfx.width, height: sfx.height };
+  }
+  if (raster) return { width: raster.width, height: raster.height };
+  const h = sfx.fontSize * 1.5;
+  return { width: h * 2, height: h };
+}
+
 /** Evict one item's cached raster (call on delete). */
 export function invalidateSfxRaster(id: string): void { rasterCache.delete(id); }
 
