@@ -13,6 +13,7 @@ import { saveImageGenMeta } from "../../services/firestore/imageGen";
 import { uploadCharacterMasterSheetImage } from "../../services/s3";
 import type { GuidedSettings, ImageGenAspectRatio } from "../../services/firestore/types";
 import { resolveStylePrompt } from "../styleConfig";
+import { DEFAULT_GUIDED_ASPECT } from "../guidedConfig";
 
 /**
  * Guided step 4 — "Style & Design" (PR6, §4.4). Headless hook mirroring
@@ -68,8 +69,6 @@ export interface UseGuidedDesign {
   reset: () => void;
 }
 
-/** Default aspect ratio guided character sheets generate at. */
-const GUIDED_ASPECT_RATIO: ImageGenAspectRatio = "16:9";
 /** Concurrency cap for synchronous Gemini calls (rate-limit guard). */
 const CHAR_CONCURRENCY = 2;
 
@@ -241,6 +240,10 @@ export function useGuidedDesign(): UseGuidedDesign {
     ) => {
       patchItem(characterId, { status: "generating", error: undefined });
       try {
+        // Chosen output aspect (#257). '16:9'|'9:16' is a valid subset of
+        // ImageGenAspectRatio; absent ⇒ default.
+        const aspectRatio: ImageGenAspectRatio =
+          currentProject?.guidedSettings?.aspectRatio ?? DEFAULT_GUIDED_ASPECT;
         const prompt = buildCharacterPrompt(name, genre, stylePrompt);
         const response = await fetch(
           "/api/generate_character_sheet/generate-image",
@@ -249,7 +252,7 @@ export function useGuidedDesign(): UseGuidedDesign {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               prompt,
-              aspectRatio: GUIDED_ASPECT_RATIO,
+              aspectRatio,
               customApiKey: customApiKey || undefined,
             }),
           },
@@ -286,7 +289,7 @@ export function useGuidedDesign(): UseGuidedDesign {
         });
       }
     },
-    [customApiKey, patchItem],
+    [customApiKey, patchItem, currentProject],
   );
 
   // ── Entry point ───────────────────────────────────────────────────────────
@@ -327,12 +330,14 @@ export function useGuidedDesign(): UseGuidedDesign {
         // Persist style selection on the project doc (mirror TypeGenreStep) so
         // it survives reload and the in-memory project reflects it immediately.
         const existing = currentProject.guidedSettings;
+        const aspectRatio = existing?.aspectRatio ?? DEFAULT_GUIDED_ASPECT;
         const guidedSettings: GuidedSettings = {
           // outputType/durationSeconds are required — fall back to the prior
           // step's persisted values (the guided flow always sets them in PR4).
           outputType: existing?.outputType ?? "trailer",
           durationSeconds: existing?.durationSeconds ?? 15,
           ...(existing?.genre ? { genre: existing.genre } : {}),
+          aspectRatio,
           styleId: nextStyleId,
           stylePrompt,
         };
@@ -340,7 +345,7 @@ export function useGuidedDesign(): UseGuidedDesign {
         setCurrentProject({ ...currentProject, guidedSettings });
 
         // Persist the style so Stage 7 (image generation) inherits it.
-        await saveImageGenMeta(projectId, stylePrompt, GUIDED_ASPECT_RATIO);
+        await saveImageGenMeta(projectId, stylePrompt, aspectRatio);
 
         // Enumerate items: seed (or reuse) one character doc per summary name.
         const existingChars = await getCharacters(projectId);

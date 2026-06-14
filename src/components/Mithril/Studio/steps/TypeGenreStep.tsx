@@ -10,7 +10,10 @@ import type { GuidedSettings } from "../../services/firestore/types";
 import {
   GUIDED_OUTPUT_TYPES,
   GUIDED_OUTPUT_TYPE_ORDER,
+  GUIDED_ASPECT_OPTIONS,
+  DEFAULT_GUIDED_ASPECT,
   formatDurationSeconds,
+  type GuidedAspectRatio,
   type GuidedOutputType,
 } from "../guidedConfig";
 
@@ -28,7 +31,7 @@ import {
 export default function TypeGenreStep(props: GuidedStepProps) {
   void props; // shell drives Next; this step only selects + persists.
 
-  const { isLoading: projectLoading } = useMithril();
+  const { isLoading: projectLoading, storyboardGenerator } = useMithril();
   const { currentProject, currentProjectId, setCurrentProject } = useProject();
 
   const saved = currentProject?.guidedSettings;
@@ -40,6 +43,13 @@ export default function TypeGenreStep(props: GuidedStepProps) {
     saved?.durationSeconds ?? GUIDED_OUTPUT_TYPES.trailer.durations[0]
   );
   const [genre, setGenre] = useState<string>(saved?.genre ?? "");
+  const [aspectRatio, setAspectRatio] = useState<GuidedAspectRatio>(
+    saved?.aspectRatio ?? DEFAULT_GUIDED_ASPECT
+  );
+
+  // Aspect is locked once downstream work exists (resume-safe): changing it
+  // mid-pipeline would desync already-generated storyboard/frames/videos.
+  const aspectLocked = (storyboardGenerator.scenes?.length ?? 0) > 0;
   // Mirrors the persisted state so we can show a small "Saved" affordance.
   const [savedIndicator, setSavedIndicator] = useState(false);
 
@@ -62,6 +72,7 @@ export default function TypeGenreStep(props: GuidedStepProps) {
       setOutputType(saved.outputType);
       setDurationSeconds(saved.durationSeconds);
       setGenre(saved.genre ?? "");
+      setAspectRatio(saved.aspectRatio ?? DEFAULT_GUIDED_ASPECT);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectLoading]);
@@ -93,7 +104,15 @@ export default function TypeGenreStep(props: GuidedStepProps) {
       const guidedSettings: GuidedSettings = {
         outputType,
         durationSeconds,
+        aspectRatio,
         ...(genre.trim() ? { genre: genre.trim() } : {}),
+        // Preserve style selections persisted by the later design step.
+        ...(currentProject.guidedSettings?.styleId
+          ? { styleId: currentProject.guidedSettings.styleId }
+          : {}),
+        ...(currentProject.guidedSettings?.stylePrompt
+          ? { stylePrompt: currentProject.guidedSettings.stylePrompt }
+          : {}),
       };
 
       // NOTE: switching output type rewrites projectType (text-to-video ⇄
@@ -115,7 +134,7 @@ export default function TypeGenreStep(props: GuidedStepProps) {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [outputType, durationSeconds, genre, currentProjectId]);
+  }, [outputType, durationSeconds, genre, aspectRatio, currentProjectId]);
 
   if (projectLoading && !hydratedRef.current) {
     return (
@@ -203,6 +222,51 @@ export default function TypeGenreStep(props: GuidedStepProps) {
             );
           })}
         </div>
+      </section>
+
+      {/* ── Aspect ratio ── */}
+      <section className="flex flex-col gap-3">
+        <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+          Aspect ratio
+        </h3>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {GUIDED_ASPECT_OPTIONS.map((opt) => {
+            const selected = opt.value === aspectRatio;
+            const isPortrait = opt.value === "9:16";
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                disabled={aspectLocked}
+                onClick={() => setAspectRatio(opt.value)}
+                className={`flex items-center gap-3 rounded-xl border p-4 text-left transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50 ${
+                  selected
+                    ? "border-[#619CD1] bg-[#619CD1]/5 ring-1 ring-[#619CD1]"
+                    : "border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 hover:border-gray-300 dark:hover:border-gray-700"
+                }`}
+              >
+                <span
+                  className={`flex items-center justify-center rounded-md border ${
+                    isPortrait ? "h-9 w-[20px]" : "h-[20px] w-9"
+                  } ${
+                    selected
+                      ? "border-[#619CD1] bg-[#619CD1]/20"
+                      : "border-gray-300 dark:border-gray-700"
+                  }`}
+                />
+                <span className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                  {opt.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {aspectLocked && (
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Aspect ratio is locked because your storyboard has already been
+            generated.
+          </p>
+        )}
       </section>
 
       {/* ── Genre (optional) ── */}

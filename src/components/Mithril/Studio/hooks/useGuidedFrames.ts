@@ -7,6 +7,7 @@ import {
   getImageGenFrames,
   updateImageGenFrame,
 } from "../../services/firestore/imageGen";
+import { DEFAULT_GUIDED_ASPECT } from "../guidedConfig";
 import {
   subscribeToProjectImageJobs,
   getActiveProjectImageJobs,
@@ -376,6 +377,10 @@ export function useGuidedFrames(): UseGuidedFrames {
   // ── Submit a single frame job ─────────────────────────────────────────────
   const submitFrameJob = useCallback(
     async (projectId: string, item: GuidedFrameItem, stylePrompt: string, referenceUrls: string[]) => {
+      // Use the chosen output aspect (#257) so start frames match the video
+      // aspect — keeps frame↔video consistent for Seedance image-to-video.
+      const aspectRatio =
+        currentProject?.guidedSettings?.aspectRatio ?? DEFAULT_GUIDED_ASPECT;
       const res = await fetch("/api/image/orchestrator/submit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -388,7 +393,7 @@ export function useGuidedFrames(): UseGuidedFrames {
           prompt: item.imagePrompt,
           stylePrompt: stylePrompt || undefined,
           referenceUrls,
-          aspectRatio: "16:9",
+          aspectRatio,
           apiKey: customApiKey || undefined,
         }),
       });
@@ -396,7 +401,7 @@ export function useGuidedFrames(): UseGuidedFrames {
       if (!res.ok) throw new Error(data?.error || "Frame image submission failed.");
       return data.jobId ?? null;
     },
-    [customApiKey],
+    [customApiKey, currentProject],
   );
 
   // ── Generate all pending frames ───────────────────────────────────────────

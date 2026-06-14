@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMithril } from "../../MithrilContext";
+import { useProject } from "@/contexts/ProjectContext";
 import {
   getVideoClips,
   getVideoMeta,
@@ -10,6 +11,7 @@ import {
   getActiveProjectJobs,
   mapJobToClipUpdate,
 } from "../../services/firestore";
+import { getImageGenFrames } from "../../services/firestore/imageGen";
 import {
   useVideoOrchestrator,
   type ClipUpdate,
@@ -17,6 +19,7 @@ import {
 import { getProviderConstraints, getDefaultProviderId } from "../../VideoGenerator/providers";
 import { getProviderPrompt } from "../../VideoGenerator/utils/promptSelection";
 import type { Scene } from "../../StoryboardGenerator/types";
+import { DEFAULT_GUIDED_ASPECT } from "../guidedConfig";
 
 /**
  * Guided step (video). Headless hook mirroring useGuidedDesign's items[] model —
@@ -75,8 +78,6 @@ export interface UseGuidedVideo {
   reset: () => void;
 }
 
-/** Guided video always renders landscape. */
-const GUIDED_ASPECT_RATIO = "16:9" as const;
 /** Fallback durations if the provider constraints are unavailable. */
 const FALLBACK_DURATIONS = [4, 8, 12];
 
@@ -124,6 +125,11 @@ export function useGuidedVideo(): UseGuidedVideo {
     currentProjectId,
     isLoading: projectLoading,
   } = useMithril();
+  const { currentProject } = useProject();
+
+  // Output aspect chosen in the Type & Genre step (#257). Absent ⇒ 16:9.
+  const aspectRatio =
+    currentProject?.guidedSettings?.aspectRatio ?? DEFAULT_GUIDED_ASPECT;
 
   const [phase, setPhase] = useState<GuidedVideoPhase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -140,6 +146,11 @@ export function useGuidedVideo(): UseGuidedVideo {
     providerRef.current = id;
     setProviderId(id);
   }, []);
+
+  // Mirror the chosen aspect into a ref so the submit/persist callbacks read the
+  // latest value without re-creating (avoids stale closures, mirrors providerRef).
+  const aspectRef = useRef(aspectRatio);
+  aspectRef.current = aspectRatio;
 
   // Consumer-side refs (the orchestrator hook owns its own snapshot/processed
   // refs). activeJobsRef gates which jobIds we react to in handleClipUpdate.
@@ -212,7 +223,7 @@ export function useGuidedVideo(): UseGuidedVideo {
             try {
               await saveVideoMeta(
                 projectId,
-                GUIDED_ASPECT_RATIO,
+                aspectRef.current,
                 providerRef.current,
               );
               await updateVideoClipStatus(
@@ -324,25 +335,39 @@ export function useGuidedVideo(): UseGuidedVideo {
     let cancelled = false;
     void (async () => {
       try {
-        const [savedClips, savedMeta, activeJobs] = await Promise.all([
+        const [savedClips, savedMeta, activeJobs, savedFrames] = await Promise.all([
           getVideoClips(projectId),
           getVideoMeta(projectId),
           getActiveProjectJobs(projectId),
+          getImageGenFrames(projectId),
         ]);
         // Follow the expert VideoGenerator rule: use the saved provider if the
-        // project already has one, else keep the default. (Aspect stays 16:9 —
-        // aspect-resize is out of scope.)
+        // project already has one, else keep the default. (Aspect is read from
+        // guidedSettings.aspectRatio via aspectRef — see #257.)
         if (savedMeta?.providerId) setProvider(savedMeta.providerId);
 
+        // The curated start frames are the single source of truth (imageGen
+        // frames collection, keyed by `frame_${scene}_${clip}`) — NOT the
+        // storyboard clip.imageRef, which is never populated in guided mode.
+        // Re-attach them so regenerate-after-reload uses the curated frame.
+        const frameImageMap = new Map<string, string>();
+        savedFrames.forEach((f) => {
+          if (f.id && f.imageRef) frameImageMap.set(f.id, f.imageRef);
+        });
+
         const merged = base.map((item) => {
+          const frameImg = frameImageMap.get(
+            `frame_${item.sceneIndex}_${item.clipIndex}`,
+          );
+          const withFrame = frameImg ? { ...item, imageUrl: frameImg } : item;
           const saved = savedClips.find(
             (c) =>
               c.sceneIndex === item.sceneIndex &&
               c.clipIndex === item.clipIndex,
           );
-          if (!saved) return item;
+          if (!saved) return withFrame;
           return {
-            ...item,
+            ...withFrame,
             status: (saved.status as GuidedVideoItem["status"]) || "pending",
             videoUrl: saved.videoRef ?? null,
             s3FileName: saved.s3FileName ?? null,
@@ -464,8 +489,16 @@ export function useGuidedVideo(): UseGuidedVideo {
 
     const isSeedance = providerRef.current === 'seedance';
     const jobs = targets.map((it) => {
+      // Each cut animates from its OWN generated start frame (GuidedFrameCard).
+      // it.imageUrl already resolves to the curated frame when framesMap supplied
+      // one; fall back to its storyboard imageRef otherwise.
       let imageUrl: string | undefined = it.imageUrl ?? undefined;
-      if (isSeedance) {
+      // Seedance continuity is now only a FALLBACK: if this cut has no generated
+      // start frame, anchor it to the prior clip's imageRef to carry visual state.
+      const hasGeneratedFrame = Boolean(
+        framesMap?.get(`frame_${it.sceneIndex}_${it.clipIndex}`),
+      );
+      if (isSeedance && !hasGeneratedFrame) {
         const priorRef = getPriorClipImageRef(
           storyboardGenerator.scenes ?? [],
           it.sceneIndex,
@@ -492,7 +525,7 @@ export function useGuidedVideo(): UseGuidedVideo {
           ) || it.videoPrompt,
         imageUrl,
         duration: snapDuration(it.length, validDurations),
-        aspectRatio: GUIDED_ASPECT_RATIO,
+        aspectRatio: aspectRef.current,
         apiKey: videoApiKey || undefined,
       };
     });
@@ -576,18 +609,22 @@ export function useGuidedVideo(): UseGuidedVideo {
               providerRef.current,
             ) || item.videoPrompt,
           imageUrl: (() => {
+            // Own generated start frame wins; Seedance prior-clip continuity is
+            // only a fallback when this cut has no start frame of its own.
+            if (item.imageUrl) return item.imageUrl;
             if (providerRef.current === 'seedance') {
-              const priorRef = getPriorClipImageRef(
-                storyboardGenerator.scenes ?? [],
-                item.sceneIndex,
-                item.clipIndex,
+              return (
+                getPriorClipImageRef(
+                  storyboardGenerator.scenes ?? [],
+                  item.sceneIndex,
+                  item.clipIndex,
+                ) ?? undefined
               );
-              return priorRef ?? item.imageUrl ?? undefined;
             }
-            return item.imageUrl ?? undefined;
+            return undefined;
           })(),
           duration: snapDuration(item.length, validDurations),
-          aspectRatio: GUIDED_ASPECT_RATIO,
+          aspectRatio: aspectRef.current,
           apiKey: videoApiKey || undefined,
         });
         if (response.jobId) {

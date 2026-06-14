@@ -20,6 +20,8 @@ export interface GuidedSettings {
   styleId?: string;
   /** Resolved internal Mithril style-prompt string for the chosen preset (PR6). */
   stylePrompt?: string;
+  /** Output aspect ratio (#257). Absent ⇒ treat as '16:9' (backward-compatible). */
+  aspectRatio?: '16:9' | '9:16';
 }
 
 export interface ProjectMetadata {

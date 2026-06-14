@@ -52,6 +52,30 @@ export const GUIDED_OUTPUT_TYPE_ORDER: GuidedOutputType[] = [
 ];
 
 /**
+ * Aspect-ratio selection for the guided flow (#257).
+ *
+ * Single source of truth replacing the former hardcoded `GUIDED_ASPECT_RATIO` /
+ * `ASPECT_LABEL` constants scattered across the guided hooks/steps. v1 scope is
+ * provider-native aspect only (16:9 / 9:16 — no 1:1, no outpaint). Absence of a
+ * stored value is treated as `DEFAULT_GUIDED_ASPECT` for backward compatibility.
+ */
+export type GuidedAspectRatio = NonNullable<GuidedSettings["aspectRatio"]>;
+
+/** Fallback aspect when a project has no stored `guidedSettings.aspectRatio`. */
+export const DEFAULT_GUIDED_ASPECT: GuidedAspectRatio = "16:9";
+
+export interface GuidedAspectOption {
+  value: GuidedAspectRatio;
+  label: string;
+}
+
+/** Ordered aspect options for the Type & Genre selector. */
+export const GUIDED_ASPECT_OPTIONS: GuidedAspectOption[] = [
+  { value: "16:9", label: "Landscape (16:9)" },
+  { value: "9:16", label: "Portrait (9:16)" },
+];
+
+/**
  * Format a duration in seconds into the forms downstream steps need.
  *  - `human`: friendly label (e.g. "30 sec", "3 min") — maps to `targetDuration`.
  *  - `clock`: "MM:SS" (e.g. "00:30", "03:00") — maps to storyboard `targetTime`.

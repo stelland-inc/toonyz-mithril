@@ -13,7 +13,10 @@ import type { GuidedStepProps } from "./types";
 import { useGuidedVideo, type GuidedVideoItem } from "../hooks/useGuidedVideo";
 import { useGuidedFrames, type GuidedFrameItem } from "../hooks/useGuidedFrames";
 import { useMithril } from "../../MithrilContext";
+import { useProject } from "@/contexts/ProjectContext";
 import { getProvider } from "../../VideoGenerator/providers";
+import { DEFAULT_GUIDED_ASPECT } from "../guidedConfig";
+import type { GuidedAspectRatio } from "../guidedConfig";
 
 /**
  * Guided video step. Drives useGuidedVideo to generate one video per cut of
@@ -26,9 +29,10 @@ import { getProvider } from "../../VideoGenerator/providers";
  * no key input, no prompt editing (all out of scope).
  */
 
-/** Aspect is fixed in guided mode (aspect-resize is out of scope). The provider
- *  follows the expert VideoGenerator rule and is resolved by the hook. */
-const ASPECT_LABEL = "16:9";
+/** Tailwind aspect class for a preview tile, keyed off the chosen output aspect. */
+function aspectTileClass(aspect: GuidedAspectRatio): string {
+  return aspect === "9:16" ? "aspect-[9/16]" : "aspect-video";
+}
 
 function statusTone(status: GuidedVideoItem["status"]): string {
   switch (status) {
@@ -47,10 +51,12 @@ function GuidedFrameCard({
   item,
   onRegenerate,
   canRegenerate,
+  aspectClass,
 }: {
   item: GuidedFrameItem;
   onRegenerate: (item: GuidedFrameItem) => void;
   canRegenerate: boolean;
+  aspectClass: string;
 }) {
   return (
     <div
@@ -70,7 +76,7 @@ function GuidedFrameCard({
         </span>
       </div>
 
-      <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-gray-200 dark:bg-gray-800">
+      <div className={`relative ${aspectClass} w-full overflow-hidden rounded-lg bg-gray-200 dark:bg-gray-800`}>
         {item.status === "completed" && item.imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -115,10 +121,12 @@ function GuidedVideoCard({
   item,
   onRegenerate,
   canRegenerate,
+  aspectClass,
 }: {
   item: GuidedVideoItem;
   onRegenerate: (item: GuidedVideoItem) => void;
   canRegenerate: boolean;
+  aspectClass: string;
 }) {
   return (
     <div
@@ -135,7 +143,7 @@ function GuidedVideoCard({
         </span>
       </div>
 
-      <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-gray-200 dark:bg-gray-800">
+      <div className={`relative ${aspectClass} w-full overflow-hidden rounded-lg bg-gray-200 dark:bg-gray-800`}>
         {item.status === "completed" && item.videoUrl ? (
           <video
             controls
@@ -182,6 +190,11 @@ export default function VideoStep(props: GuidedStepProps) {
     useGuidedVideo();
   const frames = useGuidedFrames();
   const { storyboardGenerator } = useMithril();
+  const { currentProject } = useProject();
+
+  const aspectRatio: GuidedAspectRatio =
+    currentProject?.guidedSettings?.aspectRatio ?? DEFAULT_GUIDED_ASPECT;
+  const aspectClass = aspectTileClass(aspectRatio);
 
   const [subPhase, setSubPhase] = useState<"frames" | "intro" | "grid">("frames");
 
@@ -231,7 +244,7 @@ export default function VideoStep(props: GuidedStepProps) {
     !hydrating && !frames.hydrating && subPhase === "grid" &&
     (phase === "done" || isRunning || hasCompleted);
 
-  const chipLine = `${providerLabel} · ${ASPECT_LABEL} · ${cutCount} cut${
+  const chipLine = `${providerLabel} · ${aspectRatio} · ${cutCount} cut${
     cutCount === 1 ? "" : "s"
   }`;
 
@@ -287,6 +300,7 @@ export default function VideoStep(props: GuidedStepProps) {
                   item={item}
                   onRegenerate={(it) => void frames.regenerateItem(it)}
                   canRegenerate={!framesGenerating}
+                  aspectClass={aspectClass}
                 />
               ))}
             </div>
@@ -469,6 +483,7 @@ export default function VideoStep(props: GuidedStepProps) {
                 item={item}
                 onRegenerate={(it) => void regenerateItem(it)}
                 canRegenerate={!isRunning}
+                aspectClass={aspectClass}
               />
             ))}
           </div>
