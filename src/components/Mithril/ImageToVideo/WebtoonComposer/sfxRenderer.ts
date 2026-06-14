@@ -143,3 +143,174 @@ export function paintEditableSfx(ctx: CanvasRenderingContext2D, sfx: SfxItem): v
     ctx.fillText(lines[i], 0, y);
   }
 }
+
+const TWO_PI = Math.PI * 2;
+
+/**
+ * Apply a deterministic displacement warp to a rendered SFX raster. Pure:
+ * output depends only on src pixels + warp. Returns src unchanged for
+ * type 'none'/zero amount. Inverse mapping (dest->source) guarantees no holes;
+ * bilinear sampling keeps edges smooth. arc/wave only — bulge/ripple land in #265.
+ */
+export function warpRaster(
+  src: HTMLCanvasElement,
+  warp: SfxItem['warp'],
+  opts: { padding?: number } = {}
+): HTMLCanvasElement {
+  if (warp.type === 'none' || warp.amount <= 0) return src;
+  if (warp.type !== 'arc' && warp.type !== 'wave') return src; // radial warps: #265
+
+  const sw = src.width;
+  const sh = src.height;
+  const srcCtx = src.getContext('2d', { willReadFrequently: true });
+  if (!srcCtx) return src;
+  const srcData = srcCtx.getImageData(0, 0, sw, sh).data;
+
+  const pad = opts.padding ?? Math.ceil(
+    warp.type === 'wave' ? warp.amount * sh * 0.25 + 2 : warp.amount * sh * 0.4 + 2
+  );
+  const dw = sw + pad * 2;
+  const dh = sh + pad * 2;
+
+  const out = document.createElement('canvas');
+  out.width = dw;
+  out.height = dh;
+  const outCtx = out.getContext('2d');
+  if (!outCtx) return src;
+  const outImg = outCtx.createImageData(dw, dh);
+  const outData = outImg.data;
+
+  const cx = sw / 2;
+  const freq = warp.frequency && warp.frequency > 0 ? warp.frequency : 1;
+  const waveAmp = warp.amount * sh * 0.25;
+  const waveK = (TWO_PI * freq) / sw;
+  const arcAmp = warp.amount * sh * 0.4;
+
+  for (let dy = 0; dy < dh; dy++) {
+    for (let dx = 0; dx < dw; dx++) {
+      const x = dx - pad;
+      const y = dy - pad;
+      const sx = x;
+      let sy = y;
+      if (warp.type === 'wave') {
+        sy = y - waveAmp * Math.sin(waveK * x);
+      } else { // arc
+        const nx = cx === 0 ? 0 : (x - cx) / cx;
+        sy = y - arcAmp * (1 - nx * nx);
+      }
+      sampleBilinear(srcData, sw, sh, sx, sy, outData, (dy * dw + dx) * 4);
+    }
+  }
+
+  outCtx.putImageData(outImg, 0, 0);
+  return out;
+}
+
+/** Bilinear RGBA sample; writes transparent for out-of-bounds coords. */
+function sampleBilinear(
+  src: Uint8ClampedArray, sw: number, sh: number,
+  x: number, y: number, dst: Uint8ClampedArray, o: number
+): void {
+  if (x < 0 || y < 0 || x > sw - 1 || y > sh - 1) {
+    dst[o] = dst[o + 1] = dst[o + 2] = dst[o + 3] = 0;
+    return;
+  }
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = Math.min(x0 + 1, sw - 1);
+  const y1 = Math.min(y0 + 1, sh - 1);
+  const fx = x - x0;
+  const fy = y - y0;
+  const i00 = (y0 * sw + x0) * 4;
+  const i10 = (y0 * sw + x1) * 4;
+  const i01 = (y1 * sw + x0) * 4;
+  const i11 = (y1 * sw + x1) * 4;
+  for (let c = 0; c < 4; c++) {
+    const top = src[i00 + c] * (1 - fx) + src[i10 + c] * fx;
+    const bot = src[i01 + c] * (1 - fx) + src[i11 + c] * fx;
+    dst[o + c] = (top * (1 - fy) + bot * fy) | 0;
+  }
+}
+
+export interface OffscreenSfxResult { canvas: HTMLCanvasElement; width: number; height: number; }
+
+/**
+ * Render an editable SFX (with effects) to its own padded transparent offscreen
+ * canvas. Padding scales with effect insets so glow/stroke/blur/extrude aren't
+ * clipped. CALLER MUST ensure the SFX font is loaded first (see ensureSfxFont /
+ * the existing preloadSfxFonts) or measurement falls back to the wrong font.
+ */
+export function renderSfxToOffscreen(
+  sfx: SfxItem,
+  opts: { padding?: number; scale?: number } = {}
+): OffscreenSfxResult {
+  const scale = opts.scale ?? 1;
+  const probe = document.createElement('canvas').getContext('2d');
+  if (!probe) throw new Error('Failed to acquire 2D context for SFX measure');
+  const metrics = measureSfxText(sfx, probe);
+
+  const strokeInset = sfx.strokeWidth > 0 ? sfx.strokeWidth : 0;
+  const glowInset = sfx.outerGlow.enabled ? sfx.outerGlow.blur + 2 : 0;
+  const blurInset = sfx.motionBlur.enabled ? sfx.motionBlur.distance : 0;
+  const extrudeInset = sfx.extrude?.enabled ? sfx.extrude.depth : 0;
+  const inset = strokeInset + Math.max(glowInset, blurInset, extrudeInset);
+  const pad = opts.padding ?? Math.ceil(inset + 4);
+
+  const w = Math.max(1, Math.ceil(metrics.width + pad * 2));
+  const h = Math.max(1, Math.ceil(metrics.height + pad * 2));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('Failed to acquire 2D context for SFX raster');
+
+  if (scale !== 1) ctx.scale(scale, scale);
+  ctx.translate(w / 2, h / 2);
+  paintEditableSfx(ctx, sfx);
+
+  return { canvas, width: canvas.width, height: canvas.height };
+}
+
+/** Ensure the SFX font is loaded before measuring/rendering. No-op in SSR. */
+export async function ensureSfxFont(sfx: Pick<SfxItem, 'fontSize' | 'fontFamily'>): Promise<void> {
+  if (typeof document === 'undefined' || !('fonts' in document)) return;
+  try { await document.fonts.load(sfxFontString(sfx)); } catch { /* ignore */ }
+}
+
+/** Hash of ONLY pixel-affecting fields. Excludes width/height/rotation/skew/
+ *  position so resize/drag/rotate don't re-render the raster. */
+export function sfxRasterHash(sfx: SfxItem): string {
+  const g = sfx.gradient, og = sfx.outerGlow, mb = sfx.motionBlur, ex = sfx.extrude, w = sfx.warp;
+  return JSON.stringify([
+    sfx.text, sfx.fontFamily, sfx.fontSize, sfx.color, sfx.strokeColor, sfx.strokeWidth,
+    g.enabled && [g.from, g.to, g.angle],
+    og.enabled && [og.color, og.blur, og.opacity],
+    mb.enabled && [mb.angle, mb.distance, mb.opacity],
+    ex?.enabled && [ex.color, ex.depth, ex.angle],
+    [w.type, w.amount, w.frequency ?? 1],
+  ]);
+}
+
+interface CachedRaster { hash: string; canvas: HTMLCanvasElement; }
+const rasterCache = new Map<string, CachedRaster>();
+
+/** Memoized render->warp->cache for a warped SFX. Re-renders only when a
+ *  pixel-affecting field changes. Caller ensures the font is loaded first. */
+export function getSfxRaster(sfx: SfxItem): HTMLCanvasElement {
+  const hash = sfxRasterHash(sfx);
+  const cached = rasterCache.get(sfx.id);
+  if (cached && cached.hash === hash) return cached.canvas;
+  const base = renderSfxToOffscreen(sfx);
+  const canvas = (sfx.warp.type === 'none' || sfx.warp.amount <= 0)
+    ? base.canvas
+    : warpRaster(base.canvas, sfx.warp);
+  rasterCache.set(sfx.id, { hash, canvas });
+  return canvas;
+}
+
+/** Evict one item's cached raster (call on delete). */
+export function invalidateSfxRaster(id: string): void { rasterCache.delete(id); }
+
+/** Clear all cached rasters (call on project/session change + unmount). */
+export function clearSfxRasterCache(): void { rasterCache.clear(); }
