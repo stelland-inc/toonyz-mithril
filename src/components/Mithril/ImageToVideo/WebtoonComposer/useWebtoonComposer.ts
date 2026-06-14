@@ -18,6 +18,7 @@ import {
   saveWebtoonComposer,
 } from '../../services/firestore/webtoonComposer';
 import { uploadWebtoonSliceImage, resolveS3Url } from '../../services/s3/images';
+import { applySfxTransform, paintEditableSfx } from './sfxRenderer';
 
 interface UseWebtoonComposerOptions {
   projectId: string;
@@ -579,32 +580,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         if (y + approxHalfH <= sliceTop || y - approxHalfH >= sliceBottom) continue;
 
         ctx.save();
-        ctx.translate(x, y - sliceTop);
-        const rotRad = (sfx.rotation * Math.PI) / 180;
-        ctx.rotate(rotRad);
-        const skewRad = (sfx.skewX * Math.PI) / 180;
-        ctx.transform(1, 0, Math.tan(skewRad), 1, 0, 0);
-
-        ctx.font = `bold ${sfx.fontSize}px "${sfx.fontFamily}", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.lineJoin = 'round';
-
-        const lines = sfx.text.split('\n');
-        const lineH = sfx.fontSize * 1.2;
-        const totalH = lines.length * lineH;
-        const startOffY = -(totalH / 2) + lineH / 2;
-
-        for (let i = 0; i < lines.length; i++) {
-          const ly = startOffY + i * lineH;
-          if (sfx.strokeWidth > 0) {
-            ctx.strokeStyle = sfx.strokeColor;
-            ctx.lineWidth = sfx.strokeWidth * 2;
-            ctx.strokeText(lines[i], 0, ly);
-          }
-          ctx.fillStyle = sfx.color;
-          ctx.fillText(lines[i], 0, ly);
-        }
+        applySfxTransform(ctx, { x, y: y - sliceTop, rotation: sfx.rotation, skewX: sfx.skewX });
+        paintEditableSfx(ctx, sfx);
         ctx.restore();
       }
     },
