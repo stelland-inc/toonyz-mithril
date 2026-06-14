@@ -5,7 +5,7 @@ import { useWebtoonComposer } from './useWebtoonComposer';
 import { useMithril } from '../../MithrilContext';
 import { resolveS3Url } from '../../services/s3/images';
 import type { BubbleOverlay, ComposerPanel, SfxItem } from './types';
-import { SFX_FONTS } from './types';
+import { SFX_FONTS, createDefaultSfxItem } from './types';
 
 function panelThumbSrc(ref: string): string {
   const absolute = resolveS3Url(ref);
@@ -616,18 +616,7 @@ export default function WebtoonComposer() {
 
   const handleAddSfx = useCallback(() => {
     const id = crypto.randomUUID();
-    addSfx({
-      id,
-      ownerPanelIndex: orderedPanels[0]?.panelIndex ?? 0,
-      text: '쾅',
-      fontFamily: 'Black Han Sans',
-      fontSize: 48,
-      color: '#ffffff',
-      strokeColor: '#000000',
-      strokeWidth: 4,
-      rotation: -15,
-      skewX: 0,
-    });
+    addSfx(createDefaultSfxItem({ id, ownerPanelIndex: orderedPanels[0]?.panelIndex ?? 0 }));
     setSelectedSfxId(id);
     setSfxOpen(true);
   }, [addSfx, orderedPanels]);
