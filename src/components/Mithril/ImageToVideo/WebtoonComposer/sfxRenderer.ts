@@ -358,6 +358,45 @@ export function resolveWarpedSfxBox(
   return { width: h * 2, height: h };
 }
 
+/** Inline style for the live-text SFX preview span (renderMode 'text' only).
+ *  CSS approximations: gradient via background-clip:text, glow+extrude via
+ *  text-shadow. Motion-blur has no CSS equivalent (see the 'preview approximate'
+ *  badge). Typed loosely to avoid a React import here; cast to CSSProperties at
+ *  the call site. */
+export function buildSfxPreviewStyle(
+  sfx: SfxItem,
+  previewScale: number
+): Record<string, string | number> {
+  const style: Record<string, string | number> = {
+    fontFamily: `"${sfx.fontFamily}", sans-serif`,
+    fontSize: sfx.fontSize * previewScale,
+    fontWeight: 'bold',
+    WebkitTextStroke: `${sfx.strokeWidth * previewScale}px ${sfx.strokeColor}`,
+    transform: `rotate(${sfx.rotation}deg) skewX(${sfx.skewX}deg)`,
+    whiteSpace: 'pre',
+    lineHeight: 1.2,
+  };
+  if (sfx.gradient.enabled) {
+    style.background = `linear-gradient(${sfx.gradient.angle + 90}deg, ${sfx.gradient.from}, ${sfx.gradient.to})`;
+    style.WebkitBackgroundClip = 'text';
+    style.backgroundClip = 'text';
+    style.WebkitTextFillColor = 'transparent';
+    style.color = 'transparent';
+  } else {
+    style.color = sfx.color;
+  }
+  const shadows: string[] = [];
+  if (sfx.outerGlow.enabled) shadows.push(`0 0 ${sfx.outerGlow.blur * previewScale}px ${sfx.outerGlow.color}`);
+  if (sfx.extrude?.enabled) {
+    const rad = (sfx.extrude.angle * Math.PI) / 180;
+    const dx = Math.cos(rad) * sfx.extrude.depth * previewScale;
+    const dy = Math.sin(rad) * sfx.extrude.depth * previewScale;
+    shadows.push(`${dx}px ${dy}px 0 ${sfx.extrude.color}`);
+  }
+  if (shadows.length) style.textShadow = shadows.join(', ');
+  return style;
+}
+
 /** Evict one item's cached raster (call on delete). */
 export function invalidateSfxRaster(id: string): void { rasterCache.delete(id); }
 

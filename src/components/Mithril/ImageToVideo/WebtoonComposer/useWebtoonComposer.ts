@@ -1079,8 +1079,13 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     hasResults: state.slices.length > 0,
     sfxItems: state.sfxItems,
     addSfx: (item: SfxItem) => dispatch({ type: 'ADD_SFX', item }),
-    updateSfx: (id: string, patch: Partial<Omit<SfxItem, 'id'>>) =>
-      dispatch({ type: 'UPDATE_SFX', id, patch }),
+    updateSfx: (id: string, patch: Partial<Omit<SfxItem, 'id'>>) => {
+      // If a pixel-affecting font field changes, drop the cached raster so the
+      // next render re-rasterizes with the correct (possibly newly-loaded) font
+      // instead of briefly reusing a stale fallback-font raster + hitbox.
+      if ('fontFamily' in patch || 'fontSize' in patch) invalidateSfxRaster(id);
+      dispatch({ type: 'UPDATE_SFX', id, patch });
+    },
     deleteSfx: (id: string) => {
       invalidateSfxRaster(id);
       dispatch({ type: 'DELETE_SFX', id });
