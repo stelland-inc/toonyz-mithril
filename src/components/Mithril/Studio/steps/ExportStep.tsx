@@ -7,10 +7,17 @@ import {
   CheckCircle2,
   Film,
   AlertTriangle,
+  Mic,
+  Volume2,
 } from "lucide-react";
 import type { GuidedStepProps } from "./types";
 import { useMithril } from "../../MithrilContext";
 import { getVideoClips } from "../../services/firestore";
+import { useAudioExport } from "../hooks/useAudioExport";
+import type { AudioExportClipInfo, AudioExportPhase } from "../hooks/useAudioExport";
+import { OPENAI_VOICES } from "@/utils/voiceAssignment";
+import type { OpenAIVoice } from "@/utils/voiceAssignment";
+import type { CharacterVoiceAssignment } from "../../services/firestore/types";
 
 /**
  * Guided export step (terminal). Lists every completed video from the project's
@@ -34,6 +41,16 @@ export default function ExportStep(props: GuidedStepProps) {
   void props; // terminal step — never advances
 
   const { currentProjectId, isLoading: projectLoading } = useMithril();
+
+  const {
+    phase: audioPhase,
+    error: audioError,
+    voiceAssignments,
+    updateVoiceAssignment,
+    hasDialogue,
+    buildClipList,
+    exportWithAudio,
+  } = useAudioExport();
 
   const [loading, setLoading] = useState(true);
   const [clips, setClips] = useState<ExportClip[]>([]);
@@ -212,6 +229,189 @@ export default function ExportStep(props: GuidedStepProps) {
           ))}
         </div>
       )}
+
+      {/* ── Audio Export (Dialogue Voice + SFX) — hidden for now ── */}
+      {false && (
+        <AudioExportSection
+          voiceAssignments={voiceAssignments}
+          updateVoiceAssignment={updateVoiceAssignment}
+          hasDialogue={hasDialogue}
+          buildClipList={buildClipList}
+          audioPhase={audioPhase}
+          audioError={audioError}
+          onExport={() => void exportWithAudio()}
+        />
+      )}
+    </div>
+  );
+}
+
+// ── Audio Export sub-component ────────────────────────────────────────────────
+
+interface AudioExportSectionProps {
+  voiceAssignments: CharacterVoiceAssignment[];
+  updateVoiceAssignment: (characterId: string, voiceId: OpenAIVoice) => void;
+  hasDialogue: boolean;
+  buildClipList: () => AudioExportClipInfo[];
+  audioPhase: AudioExportPhase;
+  audioError: string | null;
+  onExport: () => void;
+}
+
+function AudioExportSection({
+  voiceAssignments,
+  updateVoiceAssignment,
+  hasDialogue,
+  buildClipList,
+  audioPhase,
+  audioError,
+  onExport,
+}: AudioExportSectionProps) {
+  const clipList = buildClipList();
+  const isRunning = audioPhase === "synthesizing" || audioPhase === "muxing";
+
+  return (
+    <div className="flex flex-col gap-4 rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/30 p-5">
+      {/* Header */}
+      <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400">
+        <Mic size={18} />
+        <h3 className="text-sm font-semibold">Export with Dialogue Audio</h3>
+      </div>
+
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        Generates TTS narration for each clip&apos;s dialogue and muxes it into
+        the video. Requires an OpenAI API key (uses the same key as video
+        generation).
+      </p>
+
+      {/* Voice assignments */}
+      {voiceAssignments.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="text-xs font-medium text-gray-600 dark:text-gray-300">
+            Character voice assignments
+          </p>
+          <div className="flex flex-col gap-1.5">
+            {voiceAssignments.map((a) => (
+              <div
+                key={a.characterId}
+                className="flex items-center gap-3 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2"
+              >
+                <span className="flex-1 truncate text-xs font-medium text-gray-700 dark:text-gray-300">
+                  {a.characterName}
+                </span>
+                <select
+                  value={a.voiceId}
+                  onChange={(e) =>
+                    updateVoiceAssignment(
+                      a.characterId,
+                      e.target.value as OpenAIVoice
+                    )
+                  }
+                  className="rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1 text-xs text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-indigo-400"
+                >
+                  {OPENAI_VOICES.map((v) => (
+                    <option key={v} value={v}>
+                      {v.charAt(0).toUpperCase() + v.slice(1)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Per-clip SFX matches */}
+      {clipList.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <p className="text-xs font-medium text-gray-600 dark:text-gray-300 flex items-center gap-1.5">
+            <Volume2 size={13} />
+            SFX auto-matches
+          </p>
+          <div className="max-h-40 overflow-y-auto flex flex-col gap-1">
+            {clipList.map((c) => (
+              <div
+                key={c.clipKey}
+                className="flex items-center gap-2 rounded px-2 py-1 bg-white/60 dark:bg-gray-900/50 text-xs"
+              >
+                <span className="text-gray-500 dark:text-gray-400 shrink-0">
+                  S{c.sceneIndex + 1}·C{c.clipIndex + 1}
+                </span>
+                {c.sfxCue ? (
+                  <>
+                    <span className="flex-1 truncate text-gray-600 dark:text-gray-300 italic">
+                      &ldquo;{c.sfxCue}&rdquo;
+                    </span>
+                    <span
+                      className={
+                        c.sfxLabel
+                          ? "text-green-600 dark:text-green-400 shrink-0"
+                          : "text-gray-400 shrink-0"
+                      }
+                    >
+                      {c.sfxLabel ?? "No match"}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-gray-400 italic">No SFX cue</span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Phase indicator */}
+      {isRunning && (
+        <div className="flex items-center gap-2 text-xs text-indigo-500 dark:text-indigo-300">
+          <Loader2 size={14} className="animate-spin" />
+          {audioPhase === "synthesizing"
+            ? "Synthesising dialogue…"
+            : "Muxing audio into video…"}
+        </div>
+      )}
+
+      {audioPhase === "done" && (
+        <div className="flex items-center gap-2 text-xs text-green-500 dark:text-green-400">
+          <CheckCircle2 size={14} />
+          Audio export downloaded successfully.
+        </div>
+      )}
+
+      {audioPhase === "error" && audioError && (
+        <div className="flex items-center gap-2 text-xs text-red-400">
+          <AlertTriangle size={14} />
+          {audioError}
+        </div>
+      )}
+
+      {/* Export button */}
+      <div className="flex justify-start">
+        <button
+          type="button"
+          onClick={onExport}
+          disabled={!hasDialogue || isRunning}
+          className="flex items-center gap-2 rounded-md bg-indigo-600 px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {isRunning ? (
+            <>
+              <Loader2 className="animate-spin" size={16} />
+              {audioPhase === "synthesizing"
+                ? "Synthesising…"
+                : "Muxing…"}
+            </>
+          ) : (
+            <>
+              <Download size={16} /> Export with Audio (ZIP)
+            </>
+          )}
+        </button>
+        {!hasDialogue && (
+          <p className="ml-3 self-center text-xs text-gray-400">
+            No dialogue found in storyboard.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

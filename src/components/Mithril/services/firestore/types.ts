@@ -623,6 +623,8 @@ export interface VideoClipDocument {
   status: VideoStatus;
   error?: string;
   providerId?: string; // Video provider used for this clip
+  audioS3FileName?: string | null; // TTS audio file for this clip
+  muxedVideoS3FileName?: string | null; // Muxed video+audio file for this clip
 }
 
 // ============================================
@@ -1248,4 +1250,29 @@ export interface SaveI2VStoryboardAssetInput {
   tags: string;
   imageUrl: string; // S3 URL
   type: 'character' | 'background';
+}
+
+// ============================================
+// Audio / Voice Config (#256)
+// ============================================
+
+export interface CharacterVoiceAssignment {
+  characterId: string;
+  characterName: string;
+  voiceId: string; // 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer'
+}
+
+export interface ProjectVoiceConfig {
+  voiceAssignments: CharacterVoiceAssignment[];
+  narratorVoiceId: string;
+  ttsProvider: 'openai';
+  updatedAt: Timestamp;
+}
+
+export interface SfxEntry {
+  id: string;
+  label: string;
+  tags: string[];
+  s3Key: string;
+  durationSeconds: number;
 }
