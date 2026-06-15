@@ -5,7 +5,21 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { SfxItem } from '../../ImageToVideo/WebtoonComposer/types';
+import type {
+  SfxItem,
+  SfxGradient,
+  SfxOuterGlow,
+  SfxMotionBlur,
+  SfxExtrude,
+  SfxWarp,
+} from '../../ImageToVideo/WebtoonComposer/types';
+import {
+  DEFAULT_SFX_GRADIENT,
+  DEFAULT_SFX_OUTER_GLOW,
+  DEFAULT_SFX_MOTION_BLUR,
+  DEFAULT_SFX_EXTRUDE,
+  DEFAULT_SFX_WARP,
+} from '../../ImageToVideo/WebtoonComposer/types';
 
 // Composer settings + slice manifest are persisted to:
 //   projects/{projectId}/webtoonComposer/composer
@@ -104,9 +118,39 @@ function sanitizeBubbleOverrides(
   return result;
 }
 
+const num = (v: unknown, f: number) => (typeof v === 'number' && Number.isFinite(v) ? v : f);
+const bool = (v: unknown, f: boolean) => (typeof v === 'boolean' ? v : f);
+const str = (v: unknown, f: string) => (typeof v === 'string' ? v : f);
+
+function sanitizeGradient(raw: unknown): SfxGradient {
+  const e = (raw ?? {}) as Record<string, unknown>;
+  return { enabled: bool(e.enabled, DEFAULT_SFX_GRADIENT.enabled), from: str(e.from, DEFAULT_SFX_GRADIENT.from), to: str(e.to, DEFAULT_SFX_GRADIENT.to), angle: num(e.angle, DEFAULT_SFX_GRADIENT.angle) };
+}
+function sanitizeOuterGlow(raw: unknown): SfxOuterGlow {
+  const e = (raw ?? {}) as Record<string, unknown>;
+  return { enabled: bool(e.enabled, DEFAULT_SFX_OUTER_GLOW.enabled), color: str(e.color, DEFAULT_SFX_OUTER_GLOW.color), blur: num(e.blur, DEFAULT_SFX_OUTER_GLOW.blur), opacity: num(e.opacity, DEFAULT_SFX_OUTER_GLOW.opacity) };
+}
+function sanitizeMotionBlur(raw: unknown): SfxMotionBlur {
+  const e = (raw ?? {}) as Record<string, unknown>;
+  return { enabled: bool(e.enabled, DEFAULT_SFX_MOTION_BLUR.enabled), angle: num(e.angle, DEFAULT_SFX_MOTION_BLUR.angle), distance: num(e.distance, DEFAULT_SFX_MOTION_BLUR.distance), opacity: num(e.opacity, DEFAULT_SFX_MOTION_BLUR.opacity) };
+}
+function sanitizeExtrude(raw: unknown): SfxExtrude {
+  const e = (raw ?? {}) as Record<string, unknown>;
+  return { enabled: bool(e.enabled, DEFAULT_SFX_EXTRUDE.enabled), color: str(e.color, DEFAULT_SFX_EXTRUDE.color), depth: num(e.depth, DEFAULT_SFX_EXTRUDE.depth), angle: num(e.angle, DEFAULT_SFX_EXTRUDE.angle) };
+}
+function sanitizeWarp(raw: unknown): SfxWarp {
+  const e = (raw ?? {}) as Record<string, unknown>;
+  const allowed: SfxWarp['type'][] = ['none', 'arc', 'bulge', 'wave', 'ripple'];
+  const type = allowed.includes(e.type as SfxWarp['type']) ? (e.type as SfxWarp['type']) : DEFAULT_SFX_WARP.type;
+  const w: SfxWarp = { type, amount: num(e.amount, DEFAULT_SFX_WARP.amount) };
+  if (typeof e.frequency === 'number' && Number.isFinite(e.frequency)) w.frequency = e.frequency;
+  return w;
+}
+
 /**
  * Coerce a raw Firestore array into a valid SfxItem array, dropping entries
- * that are missing required fields or have wrong types.
+ * that are missing required fields or have wrong types. Legacy items (without
+ * effect configs) load with fully-defaulted effects and renderMode 'text'.
  */
 function sanitizeSfxItems(raw: unknown[]): SfxItem[] {
   const result: SfxItem[] = [];
@@ -125,7 +169,10 @@ function sanitizeSfxItems(raw: unknown[]): SfxItem[] {
       typeof e.rotation === 'number' &&
       typeof e.skewX === 'number'
     ) {
-      result.push({
+      const warp = sanitizeWarp(e.warp);
+      const renderMode: SfxItem['renderMode'] =
+        warp.type !== 'none' || e.renderMode === 'warped' ? 'warped' : 'text';
+      const item: SfxItem = {
         id: e.id,
         text: e.text,
         fontFamily: e.fontFamily,
@@ -136,7 +183,16 @@ function sanitizeSfxItems(raw: unknown[]): SfxItem[] {
         strokeColor: e.strokeColor,
         rotation: e.rotation,
         skewX: e.skewX,
-      });
+        renderMode,
+        gradient: sanitizeGradient(e.gradient),
+        outerGlow: sanitizeOuterGlow(e.outerGlow),
+        motionBlur: sanitizeMotionBlur(e.motionBlur),
+        warp,
+        extrude: sanitizeExtrude(e.extrude),
+      };
+      if (typeof e.width === 'number' && Number.isFinite(e.width)) item.width = e.width;
+      if (typeof e.height === 'number' && Number.isFinite(e.height)) item.height = e.height;
+      result.push(item);
     }
   }
   return result;

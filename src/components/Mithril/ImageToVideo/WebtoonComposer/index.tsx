@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import type { CSSProperties } from 'react';
 import { useWebtoonComposer } from './useWebtoonComposer';
 import { useMithril } from '../../MithrilContext';
 import { resolveS3Url } from '../../services/s3/images';
-import type { BubbleOverlay, ComposerPanel, SfxItem } from './types';
-import { SFX_FONTS } from './types';
+import type { BubbleOverlay, ComposerPanel, SfxItem, SfxWarp } from './types';
+import { SFX_FONTS, createDefaultSfxItem } from './types';
+import { buildSfxPreviewStyle, getSfxRaster, sfxRasterHash } from './sfxRenderer';
 
 function panelThumbSrc(ref: string): string {
   const absolute = resolveS3Url(ref);
@@ -51,7 +53,7 @@ function DraggableBubble({
   /** Commit the edited SFX text and leave edit mode (blur / Enter / Escape). */
   onCommitText: (sfxId: string, text: string) => void;
   /** Live-update an SFX transform field (rotation / fontSize) during a handle drag. */
-  onTransform: (sfxId: string, patch: Partial<Pick<SfxItem, 'rotation' | 'fontSize'>>) => void;
+  onTransform: (sfxId: string, patch: Partial<Pick<SfxItem, 'rotation' | 'fontSize' | 'width' | 'height'>>) => void;
   /** Persist after a rotate / resize handle drag ends. */
   onTransformEnd: () => void;
 }) {
@@ -65,7 +67,7 @@ function DraggableBubble({
   // The overlay box, used to read its center for rotate/resize math.
   const boxRef = useRef<HTMLDivElement>(null);
   // Resize drag state: pointer distance from center + font size at drag start.
-  const resizeRef = useRef<{ startDist: number; startFont: number } | null>(null);
+  const resizeRef = useRef<{ startDist: number; startFont: number; startW: number; startH: number } | null>(null);
 
   // Focus the editable span and select all its text when entering edit mode.
   useEffect(() => {
@@ -167,7 +169,12 @@ function DraggableBubble({
       (e.target as Element).setPointerCapture(e.pointerId);
       const { cx, cy } = boxCenter();
       const startDist = Math.hypot(e.clientX - cx, e.clientY - cy) || 1;
-      resizeRef.current = { startDist, startFont: sfxItem.fontSize };
+      resizeRef.current = {
+        startDist,
+        startFont: sfxItem.fontSize,
+        startW: sfxItem.width ?? (sfxItem.height ?? sfxItem.fontSize * 1.5) * 2,
+        startH: sfxItem.height ?? sfxItem.fontSize * 1.5,
+      };
     },
     [sfxItem, boxCenter]
   );
@@ -177,9 +184,15 @@ function DraggableBubble({
       if (!sfxItem || !resizeRef.current) return;
       const { cx, cy } = boxCenter();
       const dist = Math.hypot(e.clientX - cx, e.clientY - cy);
-      const { startDist, startFont } = resizeRef.current;
-      const next = Math.round((startFont * dist) / startDist);
-      onTransform(sfxItem.id, { fontSize: Math.min(400, Math.max(16, next)) });
+      const { startDist, startFont, startW, startH } = resizeRef.current;
+      const factor = dist / startDist;
+      if (sfxItem.renderMode === 'warped') {
+        const clamp = (n: number) => Math.min(2000, Math.max(24, Math.round(n)));
+        onTransform(sfxItem.id, { width: clamp(startW * factor), height: clamp(startH * factor) });
+      } else {
+        const next = Math.round(startFont * factor);
+        onTransform(sfxItem.id, { fontSize: Math.min(400, Math.max(16, next)) });
+      }
     },
     [sfxItem, boxCenter, onTransform]
   );
@@ -201,6 +214,22 @@ function DraggableBubble({
   // Show transform handles for SFX overlays when hovered and not text-editing.
   const showHandles = overlay.kind === 'sfx' && hovered && !editing;
 
+  const isWarped = sfxItem?.renderMode === 'warped';
+  // Rasterize a warped SFX so the overlay PREVIEWS the same pixels the export
+  // composites (preview = panel-art-only background, so SFX render only here).
+  // Keyed on the pixel-hash (not object identity) so dragging/rotating/resizing
+  // — which don't change pixels — never re-encode the PNG via toDataURL.
+  const rasterHash = sfxItem && isWarped ? sfxRasterHash(sfxItem) : null;
+  const warpedRasterUrl = useMemo<string | null>(() => {
+    if (!sfxItem || !isWarped) return null;
+    try {
+      return getSfxRaster(sfxItem).toDataURL('image/png');
+    } catch {
+      return null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rasterHash, isWarped]);
+
   return (
     <div
       ref={boxRef}
@@ -216,24 +245,47 @@ function DraggableBubble({
         outline: `${overlay.hasOverride ? '1px solid' : '1px dashed'} ${outlineColor}`,
       }}
     >
-      {overlay.kind === 'sfx' && sfxItem ? (
+      {overlay.kind === 'sfx' && sfxItem && isWarped ? (
+        /* Warped SFX: render the same raster the export composites (no inline
+           text caret — text is edited via the SFX card text field, per spec). */
+        warpedRasterUrl ? (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={warpedRasterUrl}
+            alt={sfxItem.text}
+            draggable={false}
+            onPointerDown={startDrag}
+            onPointerMove={moveDrag}
+            onPointerUp={endDrag}
+            style={{
+              display: 'block',
+              width: '100%',
+              height: '100%',
+              objectFit: 'fill',
+              cursor: active ? 'grabbing' : 'grab',
+              touchAction: 'none',
+              userSelect: 'none',
+            }}
+          />
+        ) : (
+          <div
+            onPointerDown={startDrag}
+            onPointerMove={moveDrag}
+            onPointerUp={endDrag}
+            style={{ width: '100%', height: '100%', cursor: active ? 'grabbing' : 'grab', touchAction: 'none' }}
+          />
+        )
+      ) : overlay.kind === 'sfx' && sfxItem ? (
         <span
           ref={editRef}
           contentEditable={editing}
           suppressContentEditableWarning
           title={editing ? undefined : 'Double-click to edit text'}
           style={{
+            ...(buildSfxPreviewStyle(sfxItem, previewScale) as CSSProperties),
             display: 'flex',
             width: '100%',
             height: '100%',
-            fontFamily: `"${sfxItem.fontFamily}", sans-serif`,
-            fontSize: sfxItem.fontSize * previewScale,
-            fontWeight: 'bold',
-            color: sfxItem.color,
-            WebkitTextStroke: `${sfxItem.strokeWidth}px ${sfxItem.strokeColor}`,
-            transform: `rotate(${sfxItem.rotation}deg) skewX(${sfxItem.skewX}deg)`,
-            whiteSpace: 'pre',
-            lineHeight: 1.2,
             cursor: editing ? 'text' : active ? 'grabbing' : 'grab',
             touchAction: 'none',
             userSelect: editing ? 'text' : 'none',
@@ -398,6 +450,71 @@ function PanelRow({
   );
 }
 
+/** A labelled range slider row used throughout the SFX effect controls. */
+function SfxSlider({
+  label,
+  value,
+  min,
+  max,
+  step,
+  suffix,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  suffix?: string;
+  onChange: (n: number) => void;
+}) {
+  return (
+    <div>
+      <label className="block text-gray-500 dark:text-gray-400 mb-0.5">
+        {label}: {value}
+        {suffix ?? ''}
+      </label>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="w-full accent-pink-500"
+      />
+    </div>
+  );
+}
+
+/** A collapsible effect section with an enable toggle in its header. */
+function SfxEffectSection({
+  title,
+  enabled,
+  onToggle,
+  children,
+}: {
+  title: string;
+  enabled: boolean;
+  onToggle: (next: boolean) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="border border-gray-200 dark:border-gray-700 rounded-md overflow-hidden">
+      <label className="flex items-center justify-between gap-2 px-2 py-1.5 bg-white dark:bg-gray-800 cursor-pointer">
+        <span className="text-gray-600 dark:text-gray-300 font-medium">{title}</span>
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => onToggle(e.target.checked)}
+          className="accent-pink-500"
+        />
+      </label>
+      {enabled && <div className="px-2 py-2 space-y-2 bg-gray-50 dark:bg-gray-800/40">{children}</div>}
+    </div>
+  );
+}
+
 /** Inline editor panel for a single SFX item. */
 function SfxEditor({
   sfx,
@@ -418,8 +535,31 @@ function SfxEditor({
     [onUpdate, onScheduleSave]
   );
 
+  // CSS only approximates the canvas effects (and motion-blur has no CSS
+  // equivalent at all). When any such effect is on, hint that the exported PNG
+  // — not the live text preview — is the source of truth.
+  const previewApproximate =
+    sfx.renderMode === 'text' &&
+    (sfx.gradient.enabled ||
+      sfx.outerGlow.enabled ||
+      sfx.motionBlur.enabled ||
+      !!sfx.extrude?.enabled);
+
+  const warp = sfx.warp;
+  const showFrequency = warp.type === 'wave' || warp.type === 'ripple';
+
   return (
     <div className="mt-2 p-3 bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-600 rounded-lg space-y-2 text-xs">
+      {previewApproximate && (
+        <div
+          title="The live preview uses CSS approximations; the exported PNG is the source of truth."
+          className="flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400"
+        >
+          <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-500" />
+          Preview approximate
+        </div>
+      )}
+
       {/* Text */}
       <div>
         <label className="block text-gray-500 dark:text-gray-400 mb-0.5">Text</label>
@@ -533,6 +673,234 @@ function SfxEditor({
         />
       </div>
 
+      {/* ── Effects ──────────────────────────────────────────────────── */}
+      <div className="pt-1 space-y-2">
+        <p className="text-[10px] uppercase tracking-wide text-gray-400 dark:text-gray-500">Effects</p>
+
+        {/* Gradient */}
+        <SfxEffectSection
+          title="Gradient"
+          enabled={sfx.gradient.enabled}
+          onToggle={(enabled) => update({ gradient: { ...sfx.gradient, enabled } })}
+        >
+          <div className="flex gap-3">
+            <div className="flex-1">
+              <label className="block text-gray-500 dark:text-gray-400 mb-0.5">From</label>
+              <input
+                type="color"
+                value={sfx.gradient.from}
+                onChange={(e) => update({ gradient: { ...sfx.gradient, from: e.target.value } })}
+                className="w-full h-7 rounded cursor-pointer border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700"
+              />
+            </div>
+            <div className="flex-1">
+              <label className="block text-gray-500 dark:text-gray-400 mb-0.5">To</label>
+              <input
+                type="color"
+                value={sfx.gradient.to}
+                onChange={(e) => update({ gradient: { ...sfx.gradient, to: e.target.value } })}
+                className="w-full h-7 rounded cursor-pointer border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700"
+              />
+            </div>
+          </div>
+          <SfxSlider
+            label="Angle"
+            suffix="°"
+            value={sfx.gradient.angle}
+            min={0}
+            max={360}
+            step={1}
+            onChange={(angle) => update({ gradient: { ...sfx.gradient, angle } })}
+          />
+        </SfxEffectSection>
+
+        {/* Outer glow */}
+        <SfxEffectSection
+          title="Outer glow"
+          enabled={sfx.outerGlow.enabled}
+          onToggle={(enabled) => update({ outerGlow: { ...sfx.outerGlow, enabled } })}
+        >
+          <div>
+            <label className="block text-gray-500 dark:text-gray-400 mb-0.5">Color</label>
+            <input
+              type="color"
+              value={sfx.outerGlow.color}
+              onChange={(e) => update({ outerGlow: { ...sfx.outerGlow, color: e.target.value } })}
+              className="w-full h-7 rounded cursor-pointer border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700"
+            />
+          </div>
+          <SfxSlider
+            label="Blur"
+            value={sfx.outerGlow.blur}
+            min={0}
+            max={40}
+            step={1}
+            onChange={(blur) => update({ outerGlow: { ...sfx.outerGlow, blur } })}
+          />
+          <SfxSlider
+            label="Opacity"
+            value={sfx.outerGlow.opacity}
+            min={0}
+            max={1}
+            step={0.05}
+            onChange={(opacity) => update({ outerGlow: { ...sfx.outerGlow, opacity } })}
+          />
+        </SfxEffectSection>
+
+        {/* Motion blur */}
+        <SfxEffectSection
+          title="Motion blur"
+          enabled={sfx.motionBlur.enabled}
+          onToggle={(enabled) => update({ motionBlur: { ...sfx.motionBlur, enabled } })}
+        >
+          <SfxSlider
+            label="Angle"
+            suffix="°"
+            value={sfx.motionBlur.angle}
+            min={0}
+            max={360}
+            step={1}
+            onChange={(angle) => update({ motionBlur: { ...sfx.motionBlur, angle } })}
+          />
+          <SfxSlider
+            label="Distance"
+            value={sfx.motionBlur.distance}
+            min={0}
+            max={40}
+            step={1}
+            onChange={(distance) => update({ motionBlur: { ...sfx.motionBlur, distance } })}
+          />
+          <SfxSlider
+            label="Opacity"
+            value={sfx.motionBlur.opacity}
+            min={0}
+            max={1}
+            step={0.05}
+            onChange={(opacity) => update({ motionBlur: { ...sfx.motionBlur, opacity } })}
+          />
+        </SfxEffectSection>
+
+        {/* Extrude */}
+        <SfxEffectSection
+          title="Extrude (3D)"
+          enabled={!!sfx.extrude?.enabled}
+          onToggle={(enabled) =>
+            update({
+              extrude: {
+                color: sfx.extrude?.color ?? '#000000',
+                depth: sfx.extrude?.depth ?? 6,
+                angle: sfx.extrude?.angle ?? 45,
+                enabled,
+              },
+            })
+          }
+        >
+          <div>
+            <label className="block text-gray-500 dark:text-gray-400 mb-0.5">Color</label>
+            <input
+              type="color"
+              value={sfx.extrude?.color ?? '#000000'}
+              onChange={(e) =>
+                update({
+                  extrude: {
+                    color: e.target.value,
+                    depth: sfx.extrude?.depth ?? 6,
+                    angle: sfx.extrude?.angle ?? 45,
+                    enabled: true,
+                  },
+                })
+              }
+              className="w-full h-7 rounded cursor-pointer border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700"
+            />
+          </div>
+          <SfxSlider
+            label="Depth"
+            value={sfx.extrude?.depth ?? 6}
+            min={0}
+            max={30}
+            step={1}
+            onChange={(depth) =>
+              update({
+                extrude: {
+                  color: sfx.extrude?.color ?? '#000000',
+                  angle: sfx.extrude?.angle ?? 45,
+                  depth,
+                  enabled: true,
+                },
+              })
+            }
+          />
+          <SfxSlider
+            label="Angle"
+            suffix="°"
+            value={sfx.extrude?.angle ?? 45}
+            min={0}
+            max={360}
+            step={1}
+            onChange={(angle) =>
+              update({
+                extrude: {
+                  color: sfx.extrude?.color ?? '#000000',
+                  depth: sfx.extrude?.depth ?? 6,
+                  angle,
+                  enabled: true,
+                },
+              })
+            }
+          />
+        </SfxEffectSection>
+      </div>
+
+      {/* ── Warp ─────────────────────────────────────────────────────── */}
+      <div className="pt-1 space-y-2">
+        <p className="text-[10px] uppercase tracking-wide text-gray-400 dark:text-gray-500">Warp</p>
+        <div>
+          <label className="block text-gray-500 dark:text-gray-400 mb-0.5">Type</label>
+          <select
+            value={warp.type}
+            onChange={(e) => {
+              const type = e.target.value as SfxWarp['type'];
+              // renderMode is COUPLED to warp.type: any warp flips to raster
+              // ('warped'); 'none' returns to live editable text. Set both in
+              // the SAME patch so the renderer never sees a stale renderMode.
+              update({
+                warp: { ...warp, type },
+                renderMode: type === 'none' ? 'text' : 'warped',
+              });
+            }}
+            className="w-full px-2 py-1 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-sm text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-pink-400"
+          >
+            <option value="none">None (live text)</option>
+            <option value="arc">Arc</option>
+            <option value="bulge">Bulge</option>
+            <option value="wave">Wave</option>
+            <option value="ripple">Ripple</option>
+          </select>
+        </div>
+        {warp.type !== 'none' && (
+          <>
+            <SfxSlider
+              label="Amount"
+              value={warp.amount}
+              min={0}
+              max={1}
+              step={0.01}
+              onChange={(amount) => update({ warp: { ...warp, amount } })}
+            />
+            {showFrequency && (
+              <SfxSlider
+                label="Frequency"
+                value={warp.frequency ?? 1}
+                min={0.5}
+                max={8}
+                step={0.5}
+                onChange={(frequency) => update({ warp: { ...warp, frequency } })}
+              />
+            )}
+          </>
+        )}
+      </div>
+
       {/* Owner panel */}
       <div>
         <label className="block text-gray-500 dark:text-gray-400 mb-0.5">Anchored to panel</label>
@@ -616,18 +984,7 @@ export default function WebtoonComposer() {
 
   const handleAddSfx = useCallback(() => {
     const id = crypto.randomUUID();
-    addSfx({
-      id,
-      ownerPanelIndex: orderedPanels[0]?.panelIndex ?? 0,
-      text: '쾅',
-      fontFamily: 'Black Han Sans',
-      fontSize: 48,
-      color: '#ffffff',
-      strokeColor: '#000000',
-      strokeWidth: 4,
-      rotation: -15,
-      skewX: 0,
-    });
+    addSfx(createDefaultSfxItem({ id, ownerPanelIndex: orderedPanels[0]?.panelIndex ?? 0 }));
     setSelectedSfxId(id);
     setSfxOpen(true);
   }, [addSfx, orderedPanels]);

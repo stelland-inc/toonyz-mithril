@@ -1,6 +1,12 @@
 import type { BubbleItem, WebtoonPlacement } from '../WebtoonReframe/types';
 import type { WebtoonSliceManifestItem } from '../../services/firestore/webtoonComposer';
 
+export interface SfxGradient { enabled: boolean; from: string; to: string; angle: number; }
+export interface SfxOuterGlow { enabled: boolean; color: string; blur: number; opacity: number; }
+export interface SfxMotionBlur { enabled: boolean; angle: number; distance: number; opacity: number; }
+export interface SfxExtrude { enabled: boolean; color: string; depth: number; angle: number; }
+export interface SfxWarp { type: 'none' | 'arc' | 'bulge' | 'wave' | 'ripple'; amount: number; frequency?: number; }
+
 /** A user-authored SFX / onomatopoeia text overlay anchored to a panel. */
 export interface SfxItem {
   id: string;
@@ -13,6 +19,45 @@ export interface SfxItem {
   strokeWidth: number;
   rotation: number;
   skewX: number;
+  /** 'warped' iff warp.type !== 'none'. Defaults 'text'. */
+  renderMode: 'text' | 'warped';
+  gradient: SfxGradient;
+  outerGlow: SfxOuterGlow;
+  motionBlur: SfxMotionBlur;
+  warp: SfxWarp;
+  extrude?: SfxExtrude;
+  /** Warped-raster box size (composed-strip px). Only set when warped. */
+  width?: number;
+  height?: number;
+}
+
+export const DEFAULT_SFX_GRADIENT: SfxGradient = { enabled: false, from: '#ffffff', to: '#000000', angle: 0 };
+export const DEFAULT_SFX_OUTER_GLOW: SfxOuterGlow = { enabled: false, color: '#000000', blur: 8, opacity: 0.6 };
+export const DEFAULT_SFX_MOTION_BLUR: SfxMotionBlur = { enabled: false, angle: 0, distance: 8, opacity: 0.5 };
+export const DEFAULT_SFX_EXTRUDE: SfxExtrude = { enabled: false, color: '#000000', depth: 6, angle: 45 };
+export const DEFAULT_SFX_WARP: SfxWarp = { type: 'none', amount: 0 };
+
+/** Build a fully-defaulted editable SFX item. Callers supply id + ownerPanelIndex. */
+export function createDefaultSfxItem(
+  init: Pick<SfxItem, 'id' | 'ownerPanelIndex'> & Partial<SfxItem>
+): SfxItem {
+  return {
+    text: '쾅',
+    fontFamily: 'Black Han Sans',
+    fontSize: 48,
+    color: '#ffffff',
+    strokeColor: '#000000',
+    strokeWidth: 4,
+    rotation: -15,
+    skewX: 0,
+    renderMode: 'text',
+    gradient: { ...DEFAULT_SFX_GRADIENT },
+    outerGlow: { ...DEFAULT_SFX_OUTER_GLOW },
+    motionBlur: { ...DEFAULT_SFX_MOTION_BLUR },
+    warp: { ...DEFAULT_SFX_WARP },
+    extrude: { ...DEFAULT_SFX_EXTRUDE },
+    ...init,
+  };
 }
 
 /** Available SFX fonts (Korean + Latin impact fonts). */
