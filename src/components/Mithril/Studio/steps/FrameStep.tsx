@@ -168,20 +168,6 @@ export default function FrameStep(props: GuidedStepProps) {
             </div>
           )}
 
-          {totalCount > 0 && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {items.map((item) => (
-                <GuidedFrameCard
-                  key={item.frameId}
-                  item={item}
-                  onRegenerate={(it) => void regenerateItem(it)}
-                  canRegenerate={!generating}
-                  aspectClass={aspectClass}
-                />
-              ))}
-            </div>
-          )}
-
           <div className="flex items-center justify-between gap-3">
             <button
               type="button"
@@ -200,6 +186,20 @@ export default function FrameStep(props: GuidedStepProps) {
               )}
             </button>
           </div>
+
+          {totalCount > 0 && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {items.map((item) => (
+                <GuidedFrameCard
+                  key={item.frameId}
+                  item={item}
+                  onRegenerate={(it) => void regenerateItem(it)}
+                  canRegenerate={!generating}
+                  aspectClass={aspectClass}
+                />
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

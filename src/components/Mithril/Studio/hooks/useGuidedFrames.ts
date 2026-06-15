@@ -504,7 +504,9 @@ export function useGuidedFrames(): UseGuidedFrames {
         error: undefined,
       });
       runningRef.current = true;
-      setPhase("generating");
+      // Do NOT setPhase("generating") here — that hides all other cards' Regenerate
+      // buttons. Only the individual item's status changes; the completion watcher
+      // will advance phase to "done" when this item settles.
 
       try {
         const jobId = await submitFrameJob(projectId, item, stylePrompt, referenceUrls);
