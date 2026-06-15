@@ -21,6 +21,7 @@ import {
   savePanelColorizerPanel,
   updatePanelColorizerPanelResult,
   updatePanelColorizerPanelStatus,
+  updatePanelColorizerPanelTags,
   deletePanelColorizerPanel,
   clearPanelColorizerData,
 } from '../../services/firestore/panelColorizer';
@@ -217,6 +218,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
               error: saved.error,
               timeOfDay: saved.timeOfDay,
               originalImageRef: saved.originalImageRef,
+              characterIds: saved.characterIds ?? [],
             }));
 
           if (panels.length > 0) {
@@ -328,6 +330,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         fileName: panel.fileName,
         originalImageRef,
         status: panel.status,
+        characterIds: panel.characterIds ?? [],
       });
       persistMeta();
     } catch (err) {
@@ -522,6 +525,18 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     }
     dispatch({ type: 'REMOVE_CHARACTER', id });
     persistCharacters(stateRef.current.characters.filter((c) => c.id !== id));
+
+    // Prune the dead character id from every panel that referenced it, so a
+    // deleted character can never leave a panel tagged with a stale id (which
+    // would otherwise narrow the cast to a wrong/empty set).
+    const affected = stateRef.current.panels.filter((p) => (p.characterIds ?? []).includes(id));
+    affected.forEach((p) => {
+      const next = (p.characterIds ?? []).filter((cid) => cid !== id);
+      dispatch({ type: 'SET_PANEL_CHARACTERS', id: p.id, characterIds: next });
+      if (projectId) {
+        updatePanelColorizerPanelTags(projectId, p.id, next).catch(console.error);
+      }
+    });
   }, [projectId, persistCharacters]);
 
   const updateCharacter = useCallback((id: string, patch: Partial<Pick<CharacterPalette, 'name' | 'description'>>) => {
@@ -611,6 +626,25 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     }
   }, [cancelJob, projectId]);
 
+  // ── Tag a panel with a subset of characters (opt-in cast filter) ─────
+  const tagPanel = useCallback((id: string, characterIds: string[]) => {
+    dispatch({ type: 'SET_PANEL_CHARACTERS', id, characterIds });
+    if (projectId) {
+      updatePanelColorizerPanelTags(projectId, id, characterIds).catch(console.error);
+    }
+  }, [projectId]);
+
+  // ── Bulk-tag many panels with the SAME cast (batch tagging) ──────────
+  const tagPanels = useCallback((ids: string[], characterIds: string[]) => {
+    if (ids.length === 0) return;
+    dispatch({ type: 'SET_PANELS_CHARACTERS', ids, characterIds });
+    if (projectId) {
+      ids.forEach((id) =>
+        updatePanelColorizerPanelTags(projectId, id, characterIds).catch(console.error)
+      );
+    }
+  }, [projectId]);
+
   // ── Update config ────────────────────────────────────────────────────
   const updateConfig = useCallback((config: Partial<PanelColorizerConfig>) => {
     dispatch({ type: 'SET_CONFIG', config });
@@ -692,9 +726,13 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
           }
         }
 
-        // Assemble user characters (exclude characters with zero colors)
+        // Assemble user characters (exclude characters with zero colors).
+        // Opt-in per-panel filter: an untagged panel sends the full cast (legacy
+        // behavior); a tagged panel narrows the cast to only its tagged ids.
+        const tagged = panel.characterIds ?? [];
         const userCharacters = stateRef.current.characters
           .filter((c) => c.colors.length > 0)
+          .filter((c) => tagged.length === 0 || tagged.includes(c.id))
           .map((c) => ({
             name: c.name,
             description: c.description ?? '',
@@ -1110,6 +1148,8 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     removeCharacterColor,
     setGlobalPrompt,
     removePanel,
+    tagPanel,
+    tagPanels,
     updateConfig,
     processSinglePanel,
     processAllPanels,

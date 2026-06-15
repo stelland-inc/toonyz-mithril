@@ -44,6 +44,7 @@ export interface PanelData {
   error?: string;
   timeOfDay?: string;
   originalImageRef?: string; // S3 URL for original image (persistence)
+  characterIds?: string[]; // opt-in: narrows the cast sent for this panel; empty/undefined = full cast
 }
 
 // Reference image for color extraction (character sheets)
@@ -85,6 +86,8 @@ export type PanelColorizerAction =
   | { type: 'ADD_PANELS'; panels: PanelData[] }
   | { type: 'REMOVE_PANEL'; id: string }
   | { type: 'UPDATE_PANEL'; id: string; updates: Partial<PanelData> }
+  | { type: 'SET_PANEL_CHARACTERS'; id: string; characterIds: string[] }
+  | { type: 'SET_PANELS_CHARACTERS'; ids: string[]; characterIds: string[] }
   | { type: 'SET_REFERENCE_IMAGES'; images: ReferenceImage[] }
   | { type: 'ADD_REFERENCE_IMAGES'; images: ReferenceImage[] }
   | { type: 'REMOVE_REFERENCE_IMAGE'; id: string }
