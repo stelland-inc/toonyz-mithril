@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMithril } from "../../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { getIdConverter } from "../../services/firestore/idConverter";
@@ -54,16 +54,50 @@ export interface UseGuidedPropBgDesign {
 const PROP_CONCURRENCY = 2;
 const BG_CONCURRENCY = 2;
 const BG_ANGLE = "medium";
-const BG_TEXT_LIMIT = 30_000;
+
+/** Short, readable tile label derived from a background description. */
+function deriveBgName(description: string, index: number): string {
+  const firstClause = description.split(/[.,;\n]/)[0]?.trim() ?? "";
+  if (!firstClause) return `Background ${index + 1}`;
+  return firstClause.length <= 60
+    ? firstClause
+    : `${firstClause.slice(0, 57).trimEnd()}…`;
+}
+
+/**
+ * Build a background image prompt that keeps the chosen visual style dominant.
+ * The style is anchored at BOTH ends of the prompt because the z-image model
+ * weights leading and trailing tokens heavily — without the trailing anchor an
+ * animation style tends to drift to a photoreal render.
+ */
+function buildBgImagePrompt(stylePrompt: string, description: string): string {
+  return `${stylePrompt}. Background art, environment only, no characters or people. ${description}. Wide establishing shot. Art style: ${stylePrompt}.`;
+}
+
+/**
+ * Negative prompt that suppresses photo-realism for every non-live-action
+ * style. Deliberately omits "3d render"/"cgi" so stylized-3D presets (Pixar,
+ * 3D Anime) aren't fought. Empty for the live-action preset, which wants
+ * realism.
+ */
+function buildBgNegativePrompt(styleId: string | undefined): string {
+  if (styleId === "live-action") return "";
+  return "photorealistic, photograph, photo, realistic photograph, hyperrealistic, dslr, stock photo, live action footage";
+}
 
 export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
   const {
     storyboardGenerator,
-    storySplitter,
     customApiKey,
     isLoading: projectLoading,
   } = useMithril();
   const { currentProject, currentProjectId } = useProject();
+
+  // Style-aware negatives are stable per project run; recompute only on change.
+  const bgNegativePrompt = useMemo(
+    () => buildBgNegativePrompt(currentProject?.guidedSettings?.styleId),
+    [currentProject?.guidedSettings?.styleId],
+  );
 
   const [phase, setPhase] = useState<GuidedPropBgPhase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -167,11 +201,23 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
       } catch {
         // Leave idle — run() will re-detect.
       } finally {
-        if (!cancelled) setHydrating(false);
+        // Always clear the hydrating flag — even when this run was cancelled by
+        // a dep change (projectLoading / scenes.length). hydratedRef stays true,
+        // so a superseding effect run early-returns without re-hydrating; if we
+        // gated this on !cancelled, nothing else would turn the flag off and
+        // pbHydrating would stay stuck at true forever.
+        setHydrating(false);
       }
     })();
 
     return () => {
+      // NOTE: do NOT reset hydratedRef here. This effect must hydrate at most
+      // once per project. run() toggles MithrilContext.isLoading and the
+      // storyboard subscription re-pushes scenes during generation, both of
+      // which re-fire this effect's deps. Re-hydrating then re-reads Firestore
+      // (where in-flight items are still `pending`) and clobbers the live
+      // generating/completed state, leaving the design tiles stuck loading.
+      // Project changes are handled by the [currentProjectId] reset effect.
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -238,7 +284,11 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
         const res = await fetch("/api/generate_bg_sheet/generate-image", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: item.prompt, aspectRatio: "16:9" }),
+          body: JSON.stringify({
+            prompt: item.prompt,
+            aspectRatio: "16:9",
+            negativePrompt: bgNegativePrompt || undefined,
+          }),
         });
         const data = await res.json() as { error?: string; imageBase64?: string };
         if (!res.ok) throw new Error(data?.error || "Background image generation failed.");
@@ -269,7 +319,7 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
         });
       }
     },
-    [patchBgItem],
+    [patchBgItem, bgNegativePrompt],
   );
 
   const run = useCallback(async () => {
@@ -294,9 +344,6 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     stylePromptRef.current = stylePrompt;
     const genre = currentProject.guidedSettings?.genre?.trim() ?? "";
     const scenes = storyboardGenerator.scenes;
-    const storyText =
-      storySplitter.result?.parts?.[0]?.text ||
-      scenes.flatMap((s) => s.clips.map((c) => c.story)).filter(Boolean).join("\n\n");
 
     runningRef.current = true;
     setPhase("detecting");
@@ -371,38 +418,51 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     }
     setPropItems(seededProps);
 
-    // ── Background detection ──────────────────────────────────────────────────
-    let seededBgs: GuidedPropBgItem[] = [];
-    console.log("[PropBg] storyText length:", storyText.length, "storySplitter.result:", storySplitter.result);
-    if (storyText.trim()) {
-      try {
-        const analyzeRes = await fetch("/api/generate_bg_sheet/analyze", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: storyText.substring(0, BG_TEXT_LIMIT) }),
-        });
-        const analyzeData = await analyzeRes.json() as { backgrounds?: Array<{ name: string; description: string }> };
-        if (analyzeRes.ok && Array.isArray(analyzeData.backgrounds)) {
-          for (const bg of analyzeData.backgrounds) {
-            const prompt = `${stylePrompt} background art: ${bg.description}, establishing shot, cinematic, high quality`;
-            const bgId = await saveBackground(projectId, {
-              name: bg.name,
-              description: bg.description,
-              angles: [],
-            });
-            seededBgs.push({
-              kind: "background",
-              id: bgId,
-              name: bg.name,
-              status: "pending",
-              imageUrl: null,
-              prompt,
-            });
-          }
+    // ── Background derivation (aligned with the storyboard) ────────────────────
+    // Single source of truth: the storyboard's own per-clip background data — NOT
+    // a re-analysis of the raw prose (which drifts from what was actually boarded
+    // and can hallucinate locations). We group clips by their location key
+    // (backgroundId is "<locationKey>-<angle>") and use the clip's backgroundPrompt
+    // as the description, mirroring MithrilContext.buildPrevPartContext. First clip
+    // seen for a location wins, preserving storyboard order.
+    const bgRegistry = new Map<string, string>(); // locationKey -> backgroundPrompt
+    for (const scene of scenes) {
+      for (const clip of scene.clips) {
+        const description = clip.backgroundPrompt?.trim();
+        if (!description) continue;
+        // Fall back to the description as the key when a clip lacks a backgroundId,
+        // so a background is never dropped (identical descriptions still dedupe).
+        const locationKey =
+          clip.backgroundId?.split("-", 1)[0]?.trim() || description;
+        if (!bgRegistry.has(locationKey)) {
+          bgRegistry.set(locationKey, description);
         }
-      } catch {
-        // Non-fatal: continue with 0 bgs.
       }
+    }
+
+    let seededBgs: GuidedPropBgItem[] = [];
+    let bgIndex = 0;
+    for (const description of bgRegistry.values()) {
+      const name = deriveBgName(description, bgIndex);
+      const prompt = buildBgImagePrompt(stylePrompt, description);
+      try {
+        const bgId = await saveBackground(projectId, {
+          name,
+          description,
+          angles: [],
+        });
+        seededBgs.push({
+          kind: "background",
+          id: bgId,
+          name,
+          status: "pending",
+          imageUrl: null,
+          prompt,
+        });
+      } catch {
+        // Non-fatal: skip this background, keep the rest.
+      }
+      bgIndex++;
     }
     setBgItems(seededBgs);
 
@@ -450,7 +510,6 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
     currentProjectId,
     currentProject,
     storyboardGenerator.scenes,
-    storySplitter.result,
     customApiKey,
     generatePropItem,
     generateBgItem,
