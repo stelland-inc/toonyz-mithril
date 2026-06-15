@@ -12,11 +12,12 @@ import TypeGenreStep from "./steps/TypeGenreStep";
 import AdaptationStep from "./steps/AdaptationStep";
 import StyleDesignStep from "./steps/StyleDesignStep";
 import StoryboardStep from "./steps/StoryboardStep";
+import FrameStep from "./steps/FrameStep";
 import VideoStep from "./steps/VideoStep";
 import ExportStep from "./steps/ExportStep";
 
 /**
- * The 7 guided-mode steps. Keys are stable identifiers (used for the
+ * The 8 guided-mode steps. Keys are stable identifiers (used for the
  * `completed` set and future deep-linking); labels are display strings.
  */
 const GUIDED_STEPS: { key: string; label: string; component: ComponentType<GuidedStepProps> }[] = [
@@ -25,6 +26,7 @@ const GUIDED_STEPS: { key: string; label: string; component: ComponentType<Guide
   { key: "adaptation", label: "Adaptation", component: AdaptationStep },
   { key: "style-design", label: "Style & Design", component: StyleDesignStep },
   { key: "storyboard", label: "Storyboard", component: StoryboardStep },
+  { key: "frames", label: "Frames", component: FrameStep },
   { key: "video", label: "Video", component: VideoStep },
   { key: "export", label: "Export", component: ExportStep },
 ];

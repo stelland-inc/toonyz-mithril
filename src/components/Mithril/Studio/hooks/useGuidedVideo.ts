@@ -495,8 +495,11 @@ export function useGuidedVideo(): UseGuidedVideo {
       let imageUrl: string | undefined = it.imageUrl ?? undefined;
       // Seedance continuity is now only a FALLBACK: if this cut has no generated
       // start frame, anchor it to the prior clip's imageRef to carry visual state.
+      // The curated frame lives on it.imageUrl (hydrated from the imageGen frames
+      // collection on mount, or applied from framesMap above), so derive presence
+      // from the item itself — not framesMap, which is empty after a reload.
       const hasGeneratedFrame = Boolean(
-        framesMap?.get(`frame_${it.sceneIndex}_${it.clipIndex}`),
+        framesMap?.get(`frame_${it.sceneIndex}_${it.clipIndex}`) ?? it.imageUrl,
       );
       if (isSeedance && !hasGeneratedFrame) {
         const priorRef = getPriorClipImageRef(
@@ -533,11 +536,18 @@ export function useGuidedVideo(): UseGuidedVideo {
     setError(null);
     runningRef.current = true;
     // Seed items[] (in case we built fresh) and mark targets generating.
+    // Snap length to the actual submitted duration so the badge matches the video.
     setItems(
       base.map((it) =>
         it.status === "completed"
           ? it
-          : { ...it, status: "generating", error: undefined, jobId: null },
+          : {
+              ...it,
+              status: "generating",
+              error: undefined,
+              jobId: null,
+              length: `${snapDuration(it.length, validDurations)}초`,
+            },
       ),
     );
     setPhase("running");
@@ -589,6 +599,7 @@ export function useGuidedVideo(): UseGuidedVideo {
         s3FileName: null,
         jobId: null,
         error: undefined,
+        length: `${snapDuration(item.length, validDurations)}초`,
       });
       runningRef.current = true;
       setPhase("running");

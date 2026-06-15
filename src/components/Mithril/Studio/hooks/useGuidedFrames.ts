@@ -352,8 +352,13 @@ export function useGuidedFrames(): UseGuidedFrames {
     pendingUpdates.forEach((update) => {
       const isTerminal =
         update.status === "completed" || update.status === "failed";
+      // Track the job before dispatching: handleFrameUpdate guards on
+      // activeJobsRef, so terminal (completed/failed) updates delivered only via
+      // the initial snapshot would otherwise be dropped. handleFrameUpdate
+      // removes terminal jobs itself (and persists completed frames) after
+      // applying them.
+      activeJobsRef.current.add(update.jobId);
       if (!isTerminal) {
-        activeJobsRef.current.add(update.jobId);
         runningRef.current = true;
       }
       handleFrameUpdate(update);
