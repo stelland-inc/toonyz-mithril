@@ -19,8 +19,6 @@ export interface SfxItem {
   strokeWidth: number;
   rotation: number;
   skewX: number;
-  /** 'warped' iff warp.type !== 'none'. Defaults 'text'. */
-  renderMode: 'text' | 'warped';
   gradient: SfxGradient;
   outerGlow: SfxOuterGlow;
   motionBlur: SfxMotionBlur;
@@ -50,7 +48,6 @@ export function createDefaultSfxItem(
     strokeWidth: 4,
     rotation: -15,
     skewX: 0,
-    renderMode: 'text',
     gradient: { ...DEFAULT_SFX_GRADIENT },
     outerGlow: { ...DEFAULT_SFX_OUTER_GLOW },
     motionBlur: { ...DEFAULT_SFX_MOTION_BLUR },
@@ -105,11 +102,18 @@ export interface SliceBoundary {
  * Coordinate space: ABSOLUTE composed-strip pixels (webtoon-output space).
  * `x`/`y` are the bubble's top-left corner measured from the top-left of the
  * full composed strip (the same space `PanelLayout.artX`/`artY` live in).
- * Only position is user-controlled; draw size stays `bboxOnPanel.w/h` scaled.
+ * Position and a uniform `scale` are user-controlled; the base draw size still
+ * comes from `bboxOnPanel.w/h` scaled into the panel art, then multiplied by
+ * `scale` (preserving aspect ratio, so the baked-in bubble text scales too).
  */
 export interface BubblePositionOverride {
   x: number;
   y: number;
+  /**
+   * Uniform scale multiplier applied to the auto-computed draw size (w/h).
+   * Defaults to 1 when absent. Aspect ratio is always preserved.
+   */
+  scale?: number;
 }
 
 /** A bubble's resolved draw rectangle in absolute composed-strip pixels. */
@@ -138,6 +142,11 @@ export interface BubbleOverlay {
   hasOverride: boolean;
   /** Overlay kind, drives outline colour. Defaults to 'speech'. */
   kind: 'speech' | 'thought' | 'narration' | 'sfx';
+  /**
+   * Current uniform scale of this overlay (1 = auto size). Drives the
+   * resize-handle math so a drag is relative to the size at drag start.
+   */
+  scale: number;
 }
 
 export type { WebtoonSliceManifestItem };

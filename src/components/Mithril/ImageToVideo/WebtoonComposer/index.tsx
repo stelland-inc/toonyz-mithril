@@ -1,13 +1,12 @@
 "use client";
 
-import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import type { CSSProperties } from 'react';
+import React, { useState, useCallback, useRef, useMemo } from 'react';
 import { useWebtoonComposer } from './useWebtoonComposer';
 import { useMithril } from '../../MithrilContext';
 import { resolveS3Url } from '../../services/s3/images';
 import type { BubbleOverlay, ComposerPanel, SfxItem, SfxWarp } from './types';
 import { SFX_FONTS, createDefaultSfxItem } from './types';
-import { buildSfxPreviewStyle, getSfxRaster, sfxRasterHash } from './sfxRenderer';
+import { getSfxRaster, sfxRasterHash } from './sfxRenderer';
 
 function panelThumbSrc(ref: string): string {
   const absolute = resolveS3Url(ref);
@@ -29,67 +28,44 @@ function DraggableBubble({
   overlay,
   sfxItem,
   previewScale,
-  editing,
   onMove,
   onMoveEnd,
   onHide,
-  onStartEdit,
-  onCommitText,
   onTransform,
   onTransformEnd,
+  onBubbleResize,
 }: {
   overlay: BubbleOverlay;
   sfxItem?: SfxItem;
   previewScale: number;
-  /** Whether this SFX overlay is in inline text-edit mode. */
-  editing: boolean;
-  /** Report a new top-left in PREVIEW pixels during drag. */
   onMove: (bubbleId: string, previewLeft: number, previewTop: number) => void;
   onMoveEnd: () => void;
-  /** Drop this bubble from the composed/exported strip. */
   onHide: (bubbleId: string) => void;
-  /** Enter inline text-edit mode for an SFX overlay (double-click). */
-  onStartEdit: (sfxId: string) => void;
-  /** Commit the edited SFX text and leave edit mode (blur / Enter / Escape). */
-  onCommitText: (sfxId: string, text: string) => void;
   /** Live-update an SFX transform field (rotation / fontSize) during a handle drag. */
   onTransform: (sfxId: string, patch: Partial<Pick<SfxItem, 'rotation' | 'fontSize' | 'width' | 'height'>>) => void;
   /** Persist after a rotate / resize handle drag ends. */
   onTransformEnd: () => void;
+  /** Live-update a (non-SFX) bubble's uniform scale during a resize-handle drag. */
+  onBubbleResize: (bubbleId: string, scale: number) => void;
 }) {
   // Offset between pointer and bubble top-left, captured on drag start.
   const grabRef = useRef<{ dx: number; dy: number } | null>(null);
   const [active, setActive] = useState(false);
   // Reveal rotate/resize handles on hover (SFX only).
   const [hovered, setHovered] = useState(false);
-  // The contentEditable span used for inline SFX text editing.
-  const editRef = useRef<HTMLSpanElement>(null);
   // The overlay box, used to read its center for rotate/resize math.
   const boxRef = useRef<HTMLDivElement>(null);
-  // Resize drag state: pointer distance from center + font size at drag start.
-  const resizeRef = useRef<{ startDist: number; startFont: number; startW: number; startH: number } | null>(null);
-
-  // Focus the editable span and select all its text when entering edit mode.
-  useEffect(() => {
-    if (!editing || !editRef.current) return;
-    const el = editRef.current;
-    el.focus();
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const sel = window.getSelection();
-    sel?.removeAllRanges();
-    sel?.addRange(range);
-  }, [editing]);
-
-  // Read the current DOM text and commit it (no-op if sfxItem is missing).
-  const commitEdit = useCallback(() => {
-    if (!sfxItem) return;
-    onCommitText(sfxItem.id, editRef.current?.textContent ?? '');
-  }, [onCommitText, sfxItem]);
+  // Resize drag state: pointer distance from center + size at drag start.
+  // `startFont`/`startW`/`startH` drive SFX; `startScale` drives bubble overlays.
+  const resizeRef = useRef<{
+    startDist: number;
+    startW: number;
+    startH: number;
+    startScale: number;
+  } | null>(null);
 
   const startDrag = useCallback(
     (e: React.PointerEvent<Element>) => {
-      if (editing) return; // editing takes over pointer events for text selection
       e.preventDefault();
       e.stopPropagation();
       (e.target as Element).setPointerCapture(e.pointerId);
@@ -160,10 +136,11 @@ function DraggableBubble({
     [rotateMove]
   );
 
-  // ── Resize handle: font size scales with pointer distance from center ────
+  // ── Resize handle: size scales with pointer distance from center ─────────
+  // SFX scale their font (or warped box); other bubbles scale uniformly,
+  // preserving aspect ratio so the baked-in bubble text scales with the image.
   const startResize = useCallback(
     (e: React.PointerEvent<Element>) => {
-      if (!sfxItem) return;
       e.preventDefault();
       e.stopPropagation();
       (e.target as Element).setPointerCapture(e.pointerId);
@@ -171,30 +148,30 @@ function DraggableBubble({
       const startDist = Math.hypot(e.clientX - cx, e.clientY - cy) || 1;
       resizeRef.current = {
         startDist,
-        startFont: sfxItem.fontSize,
-        startW: sfxItem.width ?? (sfxItem.height ?? sfxItem.fontSize * 1.5) * 2,
-        startH: sfxItem.height ?? sfxItem.fontSize * 1.5,
+        startW: sfxItem?.width ?? (sfxItem?.height ?? (sfxItem?.fontSize ?? 0) * 1.5) * 2,
+        startH: sfxItem?.height ?? (sfxItem?.fontSize ?? 0) * 1.5,
+        startScale: overlay.scale,
       };
     },
-    [sfxItem, boxCenter]
+    [sfxItem, boxCenter, overlay.scale]
   );
 
   const resizeMove = useCallback(
     (e: React.PointerEvent<Element>) => {
-      if (!sfxItem || !resizeRef.current) return;
+      if (!resizeRef.current) return;
       const { cx, cy } = boxCenter();
       const dist = Math.hypot(e.clientX - cx, e.clientY - cy);
-      const { startDist, startFont, startW, startH } = resizeRef.current;
+      const { startDist, startW, startH, startScale } = resizeRef.current;
       const factor = dist / startDist;
-      if (sfxItem.renderMode === 'warped') {
+      if (overlay.kind === 'sfx' && sfxItem) {
         const clamp = (n: number) => Math.min(2000, Math.max(24, Math.round(n)));
         onTransform(sfxItem.id, { width: clamp(startW * factor), height: clamp(startH * factor) });
       } else {
-        const next = Math.round(startFont * factor);
-        onTransform(sfxItem.id, { fontSize: Math.min(400, Math.max(16, next)) });
+        const next = Math.min(5, Math.max(0.2, startScale * factor));
+        onBubbleResize(overlay.bubbleId, next);
       }
     },
-    [sfxItem, boxCenter, onTransform]
+    [sfxItem, boxCenter, onTransform, onBubbleResize, overlay.kind, overlay.bubbleId]
   );
 
   const endTransform = useCallback(
@@ -205,36 +182,37 @@ function DraggableBubble({
       } catch {
         /* ignore */
       }
-      onTransformEnd();
+      // SFX persist via the SFX save path; bubbles via the override save path.
+      if (overlay.kind === 'sfx') onTransformEnd();
+      else onMoveEnd();
     },
-    [onTransformEnd]
+    [onTransformEnd, onMoveEnd, overlay.kind]
   );
 
   const outlineColor = KIND_OUTLINE[overlay.kind];
-  // Show transform handles for SFX overlays when hovered and not text-editing.
-  const showHandles = overlay.kind === 'sfx' && hovered && !editing;
+  // Resize handle is available on every overlay; the rotate handle is SFX-only.
+  const showResize = hovered;
+  const showRotate = overlay.kind === 'sfx' && hovered;
 
-  const isWarped = sfxItem?.renderMode === 'warped';
-  // Rasterize a warped SFX so the overlay PREVIEWS the same pixels the export
-  // composites (preview = panel-art-only background, so SFX render only here).
+  // Rasterize SFX so the overlay previews the same pixels the export composites.
   // Keyed on the pixel-hash (not object identity) so dragging/rotating/resizing
   // — which don't change pixels — never re-encode the PNG via toDataURL.
-  const rasterHash = sfxItem && isWarped ? sfxRasterHash(sfxItem) : null;
-  const warpedRasterUrl = useMemo<string | null>(() => {
-    if (!sfxItem || !isWarped) return null;
+  const rasterHash = sfxItem ? sfxRasterHash(sfxItem) : null;
+  const sfxRasterUrl = useMemo<string | null>(() => {
+    if (!sfxItem) return null;
     try {
       return getSfxRaster(sfxItem).toDataURL('image/png');
     } catch {
       return null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rasterHash, isWarped]);
+  }, [rasterHash]);
 
   return (
     <div
       ref={boxRef}
-      onPointerEnter={overlay.kind === 'sfx' ? () => setHovered(true) : undefined}
-      onPointerLeave={overlay.kind === 'sfx' ? () => setHovered(false) : undefined}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
       style={{
         position: 'absolute',
         left: overlay.left,
@@ -245,13 +223,11 @@ function DraggableBubble({
         outline: `${overlay.hasOverride ? '1px solid' : '1px dashed'} ${outlineColor}`,
       }}
     >
-      {overlay.kind === 'sfx' && sfxItem && isWarped ? (
-        /* Warped SFX: render the same raster the export composites (no inline
-           text caret — text is edited via the SFX card text field, per spec). */
-        warpedRasterUrl ? (
+      {overlay.kind === 'sfx' && sfxItem ? (
+        sfxRasterUrl ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
-            src={warpedRasterUrl}
+            src={sfxRasterUrl}
             alt={sfxItem.text}
             draggable={false}
             onPointerDown={startDrag}
@@ -265,6 +241,8 @@ function DraggableBubble({
               cursor: active ? 'grabbing' : 'grab',
               touchAction: 'none',
               userSelect: 'none',
+              transform: `rotate(${sfxItem.rotation}deg) skewX(${sfxItem.skewX}deg)`,
+              transformOrigin: 'center',
             }}
           />
         ) : (
@@ -275,56 +253,6 @@ function DraggableBubble({
             style={{ width: '100%', height: '100%', cursor: active ? 'grabbing' : 'grab', touchAction: 'none' }}
           />
         )
-      ) : overlay.kind === 'sfx' && sfxItem ? (
-        <span
-          ref={editRef}
-          contentEditable={editing}
-          suppressContentEditableWarning
-          title={editing ? undefined : 'Double-click to edit text'}
-          style={{
-            ...(buildSfxPreviewStyle(sfxItem, previewScale) as CSSProperties),
-            display: 'flex',
-            width: '100%',
-            height: '100%',
-            cursor: editing ? 'text' : active ? 'grabbing' : 'grab',
-            touchAction: 'none',
-            userSelect: editing ? 'text' : 'none',
-            outline: 'none',
-            textAlign: 'center',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-          onPointerDown={editing ? undefined : startDrag}
-          onPointerMove={editing ? undefined : moveDrag}
-          onPointerUp={editing ? undefined : endDrag}
-          onDoubleClick={
-            editing
-              ? undefined
-              : (e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  onStartEdit(sfxItem.id);
-                }
-          }
-          onKeyDown={
-            editing
-              ? (e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    editRef.current?.blur();
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    // Restore original text, then blur → commit is a no-op (cancel).
-                    if (editRef.current) editRef.current.textContent = sfxItem.text;
-                    editRef.current?.blur();
-                  }
-                }
-              : undefined
-          }
-          onBlur={editing ? commitEdit : undefined}
-        >
-          {sfxItem.text}
-        </span>
       ) : (
         /* eslint-disable-next-line @next/next/no-img-element */
         <img
@@ -361,33 +289,36 @@ function DraggableBubble({
         ×
       </button>
 
-      {showHandles && (
-        <>
-          {/* Rotation handle — a tall invisible hit-area bridges the gap down to
-              the box top edge, so moving onto it never fires the box's
-              pointerleave (which would hide the handle before it can be grabbed). */}
-          <div
-            title="Drag to rotate"
-            onPointerDown={startRotate}
-            onPointerMove={rotateMove}
-            onPointerUp={endTransform}
-            className="absolute left-1/2 -top-6 -translate-x-1/2 w-4 h-6 flex justify-center cursor-grab"
-            style={{ touchAction: 'none' }}
-          >
-            {/* Visible stalk + knob (non-interactive; the wrapper handles input). */}
-            <div className="w-px h-full bg-pink-400/70 pointer-events-none" />
-            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-pink-500 border border-white shadow pointer-events-none" />
-          </div>
-          {/* Resize handle — drag away from center to grow the font. */}
-          <div
-            title="Drag to resize"
-            onPointerDown={startResize}
-            onPointerMove={resizeMove}
-            onPointerUp={endTransform}
-            className="absolute -bottom-1.5 -right-1.5 w-3 h-3 rounded-sm bg-pink-500 border border-white shadow cursor-nwse-resize"
-            style={{ touchAction: 'none' }}
-          />
-        </>
+      {showRotate && (
+        /* Rotation handle (SFX only) — a tall invisible hit-area bridges the gap
+            down to the box top edge, so moving onto it never fires the box's
+            pointerleave (which would hide the handle before it can be grabbed). */
+        <div
+          title="Drag to rotate"
+          onPointerDown={startRotate}
+          onPointerMove={rotateMove}
+          onPointerUp={endTransform}
+          className="absolute left-1/2 -top-6 -translate-x-1/2 w-4 h-6 flex justify-center cursor-grab"
+          style={{ touchAction: 'none' }}
+        >
+          {/* Visible stalk + knob (non-interactive; the wrapper handles input). */}
+          <div className="w-px h-full bg-pink-400/70 pointer-events-none" />
+          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-pink-500 border border-white shadow pointer-events-none" />
+        </div>
+      )}
+      {showResize && (
+        /* Resize handle — drag away from center to grow uniformly (SFX font /
+            bubble scale). Aspect ratio is preserved, so bubble text scales too. */
+        <div
+          title="Drag to resize (keeps proportion)"
+          onPointerDown={startResize}
+          onPointerMove={resizeMove}
+          onPointerUp={endTransform}
+          className={`absolute -bottom-1.5 -right-1.5 w-3 h-3 rounded-sm border border-white shadow cursor-nwse-resize ${
+            overlay.kind === 'sfx' ? 'bg-pink-500' : 'bg-blue-500'
+          }`}
+          style={{ touchAction: 'none' }}
+        />
       )}
     </div>
   );
@@ -535,31 +466,11 @@ function SfxEditor({
     [onUpdate, onScheduleSave]
   );
 
-  // CSS only approximates the canvas effects (and motion-blur has no CSS
-  // equivalent at all). When any such effect is on, hint that the exported PNG
-  // — not the live text preview — is the source of truth.
-  const previewApproximate =
-    sfx.renderMode === 'text' &&
-    (sfx.gradient.enabled ||
-      sfx.outerGlow.enabled ||
-      sfx.motionBlur.enabled ||
-      !!sfx.extrude?.enabled);
-
   const warp = sfx.warp;
   const showFrequency = warp.type === 'wave' || warp.type === 'ripple';
 
   return (
     <div className="mt-2 p-3 bg-gray-50 dark:bg-gray-800/60 border border-gray-200 dark:border-gray-600 rounded-lg space-y-2 text-xs">
-      {previewApproximate && (
-        <div
-          title="The live preview uses CSS approximations; the exported PNG is the source of truth."
-          className="flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400"
-        >
-          <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-500" />
-          Preview approximate
-        </div>
-      )}
-
       {/* Text */}
       <div>
         <label className="block text-gray-500 dark:text-gray-400 mb-0.5">Text</label>
@@ -860,17 +771,11 @@ function SfxEditor({
             value={warp.type}
             onChange={(e) => {
               const type = e.target.value as SfxWarp['type'];
-              // renderMode is COUPLED to warp.type: any warp flips to raster
-              // ('warped'); 'none' returns to live editable text. Set both in
-              // the SAME patch so the renderer never sees a stale renderMode.
-              update({
-                warp: { ...warp, type },
-                renderMode: type === 'none' ? 'text' : 'warped',
-              });
+              update({ warp: { ...warp, type } });
             }}
             className="w-full px-2 py-1 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-sm text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-pink-400"
           >
-            <option value="none">None (live text)</option>
+            <option value="none">None</option>
             <option value="arc">Arc</option>
             <option value="bulge">Bulge</option>
             <option value="wave">Wave</option>
@@ -938,6 +843,7 @@ export default function WebtoonComposer() {
     downloadZip,
     reorderPanels,
     moveBubbleFromPreview,
+    resizeBubble,
     scheduleOverrideSave,
     resetBubbleOverrides,
     toggleBubbleHidden,
@@ -965,11 +871,7 @@ export default function WebtoonComposer() {
   } = state;
 
   const [dragIndex, setDragIndex] = useState<number | null>(null);
-  // Track which SFX id is currently selected for editing.
   const [selectedSfxId, setSelectedSfxId] = useState<string | null>(null);
-  // Track which SFX overlay is in inline (on-canvas) text-edit mode.
-  const [editingSfxId, setEditingSfxId] = useState<string | null>(null);
-  // Collapsible SFX section.
   const [sfxOpen, setSfxOpen] = useState(false);
 
   const handleDrop = useCallback(
@@ -1177,9 +1079,9 @@ export default function WebtoonComposer() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_3fr] gap-6 lg:h-[80vh]">
           {/* Panel list (drag to reorder) */}
-          <div>
+          <div className="lg:overflow-y-auto lg:pr-1">
             <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
               Reading Order
               <span className="ml-2 text-[11px] font-normal text-gray-400">
@@ -1290,7 +1192,7 @@ export default function WebtoonComposer() {
           </div>
 
           {/* Live preview + draggable bubble overlay + slice boundaries */}
-          <div>
+          <div className="lg:overflow-y-auto lg:scrollbar-hide">
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
                 Preview
@@ -1305,7 +1207,7 @@ export default function WebtoonComposer() {
                   onClick={resetBubbleOverrides}
                   className="text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
                 >
-                  Reset bubble positions
+                  Reset bubble positions &amp; sizes
                 </button>
               )}
             </div>
@@ -1313,9 +1215,11 @@ export default function WebtoonComposer() {
               <>
                 <p className="text-[11px] text-gray-400 mb-2">
                   Drag a bubble or SFX to reposition it, or click × to hide it.
-                  Double-click an SFX to edit its text inline (Enter to save, Esc to
-                  cancel); hover an SFX to reveal handles for rotating (top) and
-                  resizing (corner). Positions are saved and used on export.
+                  Hover any bubble to reveal a corner handle — drag it to resize
+                  the bubble while keeping its proportion (the text scales with
+                  it). SFX also get a rotate handle (top). Double-click an SFX to
+                  edit its text inline (Enter to save, Esc to cancel). Positions
+                  and sizes are saved and used on export.
                 </p>
                 <div className="flex items-center gap-3 mb-2 text-[11px] text-gray-400">
                   <span className="flex items-center gap-1">
@@ -1349,7 +1253,7 @@ export default function WebtoonComposer() {
                 </div>
               </>
             )}
-            <div className="border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-100 dark:bg-gray-900 p-3 max-h-[70vh] overflow-auto flex justify-center">
+            <div className="border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-100 dark:bg-gray-900 p-3 flex justify-center">
               {previewDataUrl ? (
                 <div
                   className="relative"
@@ -1370,7 +1274,6 @@ export default function WebtoonComposer() {
                       overlay={overlay}
                       sfxItem={sfxById.get(overlay.bubbleId)}
                       previewScale={previewScale}
-                      editing={editingSfxId === overlay.bubbleId}
                       onMove={moveBubbleFromPreview}
                       onMoveEnd={
                         overlay.kind === 'sfx'
@@ -1378,14 +1281,9 @@ export default function WebtoonComposer() {
                           : scheduleOverrideSave
                       }
                       onHide={toggleBubbleHidden}
-                      onStartEdit={setEditingSfxId}
-                      onCommitText={(id, text) => {
-                        updateSfx(id, { text });
-                        scheduleSfxSave();
-                        setEditingSfxId(null);
-                      }}
                       onTransform={updateSfx}
                       onTransformEnd={scheduleSfxSave}
+                      onBubbleResize={resizeBubble}
                     />
                   ))}
                 </div>

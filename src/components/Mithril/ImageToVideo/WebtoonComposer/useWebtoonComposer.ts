@@ -20,7 +20,6 @@ import {
 import { uploadWebtoonSliceImage, resolveS3Url } from '../../services/s3/images';
 import {
   applySfxTransform,
-  paintEditableSfx,
   getSfxRaster,
   resolveWarpedSfxBox,
   invalidateSfxRaster,
@@ -168,10 +167,11 @@ function getBubbleAutoRect(
 
 /**
  * Resolve a bubble's final draw rect (absolute composed-strip px), preferring a
- * manual override for the top-left position. Size always comes from the auto
- * rect (only position is user-controlled). The position is clamped to keep the
- * bubble inside the strip width but is allowed to extend beyond the owner panel
- * vertically (bubbles legitimately sit near edges/gutters).
+ * manual override for the top-left position and a uniform `scale`. The base size
+ * comes from the auto rect; `override.scale` (default 1) multiplies w/h while
+ * preserving aspect ratio. The position is clamped to keep the bubble inside the
+ * strip width but is allowed to extend beyond the owner panel vertically
+ * (bubbles legitimately sit near edges/gutters).
  */
 function getBubbleRect(
   layout: PanelLayout,
@@ -183,9 +183,12 @@ function getBubbleRect(
 ): BubbleRect {
   const auto = getBubbleAutoRect(layout, bubble, naturalW, naturalH);
   if (!override) return auto;
-  const maxX = Math.max(0, webtoonWidth - auto.w);
+  const scale = override.scale ?? 1;
+  const w = auto.w * scale;
+  const h = auto.h * scale;
+  const maxX = Math.max(0, webtoonWidth - w);
   const x = Math.min(Math.max(0, override.x), maxX);
-  return { x, y: override.y, w: auto.w, h: auto.h };
+  return { x, y: override.y, w, h };
 }
 
 export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
@@ -585,23 +588,14 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         const x = override ? override.x : defaultX;
         const y = override ? override.y : defaultY;
 
-        if (sfx.renderMode === 'warped') {
-          const raster = getSfxRaster(sfx);
-          const box = resolveWarpedSfxBox(sfx, raster);
-          const halfH = box.height / 2;
-          if (y + halfH <= sliceTop || y - halfH >= sliceBottom) continue;
-          ctx.save();
-          applySfxTransform(ctx, { x, y: y - sliceTop, rotation: sfx.rotation, skewX: sfx.skewX });
-          ctx.drawImage(raster, -box.width / 2, -box.height / 2, box.width, box.height);
-          ctx.restore();
-        } else {
-          const approxHalfH = sfx.fontSize * 1.5;
-          if (y + approxHalfH <= sliceTop || y - approxHalfH >= sliceBottom) continue;
-          ctx.save();
-          applySfxTransform(ctx, { x, y: y - sliceTop, rotation: sfx.rotation, skewX: sfx.skewX });
-          paintEditableSfx(ctx, sfx);
-          ctx.restore();
-        }
+        const raster = getSfxRaster(sfx);
+        const box = resolveWarpedSfxBox(sfx, raster);
+        const halfH = box.height / 2;
+        if (y + halfH <= sliceTop || y - halfH >= sliceBottom) continue;
+        ctx.save();
+        applySfxTransform(ctx, { x, y: y - sliceTop, rotation: sfx.rotation, skewX: sfx.skewX });
+        ctx.drawImage(raster, -box.width / 2, -box.height / 2, box.width, box.height);
+        ctx.restore();
       }
     },
     []
@@ -881,6 +875,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           height: rect.h * previewScale,
           hasOverride: !!state.bubbleOverrides[bubble.id],
           kind: bubble.kind ?? 'speech',
+          scale: state.bubbleOverrides[bubble.id]?.scale ?? 1,
         });
       }
     }
@@ -895,16 +890,9 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const override = state.bubbleOverrides[sfx.id];
       const stripX = override ? override.x : defaultX;
       const stripY = override ? override.y : defaultY;
-      let stripW: number;
-      let stripH: number;
-      if (sfx.renderMode === 'warped') {
-        const box = resolveWarpedSfxBox(sfx, getSfxRaster(sfx));
-        stripW = box.width;
-        stripH = box.height;
-      } else {
-        stripW = sfx.text.length * sfx.fontSize * 0.8;
-        stripH = sfx.fontSize * 1.4;
-      }
+      const box = resolveWarpedSfxBox(sfx, getSfxRaster(sfx));
+      const stripW = box.width;
+      const stripH = box.height;
       overlays.push({
         bubbleId: sfx.id,
         src: '',
@@ -914,6 +902,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         height: stripH * previewScale,
         hasOverride: !!override,
         kind: 'sfx',
+        scale: 1,
       });
     }
 
@@ -957,8 +946,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
    */
   const moveBubble = useCallback(
     (bubbleId: string, stripX: number, stripY: number) => {
-      const { webtoonWidth } = stateRef.current;
-      // Find the bubble's size to clamp x inside the strip width.
+      const { webtoonWidth, bubbleOverrides } = stateRef.current;
+      // Preserve any existing scale so dragging never resets a resized bubble.
+      const scale = bubbleOverrides[bubbleId]?.scale ?? 1;
+      // Find the bubble's (scaled) size to clamp x inside the strip width.
       let width = 0;
       for (const layout of previewLayoutsRef.current) {
         const img = imageCacheRef.current.get(layout.panel.imageRef);
@@ -966,7 +957,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         const naturalH = img?.naturalHeight || layout.artHeight;
         const found = layout.panel.bubbles.find((b) => b.id === bubbleId);
         if (found) {
-          width = getBubbleAutoRect(layout, found, naturalW, naturalH).w;
+          width = getBubbleAutoRect(layout, found, naturalW, naturalH).w * scale;
           break;
         }
       }
@@ -975,11 +966,43 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       dispatch({
         type: 'SET_BUBBLE_OVERRIDE',
         bubbleId,
-        override: { x, y: stripY },
+        override: { x, y: stripY, scale },
       });
     },
     []
   );
+
+  /**
+   * Uniformly resize a bubble by setting its override `scale`, keeping the
+   * top-left corner anchored. `scale` is an absolute multiplier of the auto size
+   * (aspect ratio preserved, so the bubble's baked-in text scales with it). If
+   * the bubble has no override yet, its current auto top-left seeds x/y.
+   */
+  const resizeBubble = useCallback((bubbleId: string, scale: number) => {
+    const existing = stateRef.current.bubbleOverrides[bubbleId];
+    let x = existing?.x;
+    let y = existing?.y;
+    if (x === undefined || y === undefined) {
+      for (const layout of previewLayoutsRef.current) {
+        const found = layout.panel.bubbles.find((b) => b.id === bubbleId);
+        if (found) {
+          const img = imageCacheRef.current.get(layout.panel.imageRef);
+          const naturalW = img?.naturalWidth || layout.artWidth;
+          const naturalH = img?.naturalHeight || layout.artHeight;
+          const auto = getBubbleAutoRect(layout, found, naturalW, naturalH);
+          x = auto.x;
+          y = auto.y;
+          break;
+        }
+      }
+    }
+    if (x === undefined || y === undefined) return;
+    dispatch({
+      type: 'SET_BUBBLE_OVERRIDE',
+      bubbleId,
+      override: { x, y, scale },
+    });
+  }, []);
 
   /** Convenience: convert a preview-space top-left to strip space and apply. */
   const moveBubbleFromPreview = useCallback(
@@ -1071,6 +1094,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     downloadZip,
     reorderPanels,
     moveBubbleFromPreview,
+    resizeBubble,
     scheduleOverrideSave,
     resetBubbleOverrides,
     toggleBubbleHidden,

@@ -326,10 +326,45 @@ export function sfxRasterHash(sfx: SfxItem): string {
   ]);
 }
 
+/** Crop a canvas to the bounding box of non-transparent pixels, keeping a 2px
+ *  margin so glow/stroke edges aren't clipped. Returns src unchanged if fully
+ *  transparent or no cropping is needed. */
+function trimTransparentCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
+  const ctx = src.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return src;
+  const { width: w, height: h } = src;
+  const data = ctx.getImageData(0, 0, w, h).data;
+  let minX = w, minY = h, maxX = 0, maxY = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (data[(y * w + x) * 4 + 3] > 0) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (minX > maxX || minY > maxY) return src;
+  const margin = 2;
+  const x0 = Math.max(0, minX - margin);
+  const y0 = Math.max(0, minY - margin);
+  const x1 = Math.min(w, maxX + margin + 1);
+  const y1 = Math.min(h, maxY + margin + 1);
+  const trimW = x1 - x0;
+  const trimH = y1 - y0;
+  if (trimW === w && trimH === h) return src;
+  const out = document.createElement('canvas');
+  out.width = trimW;
+  out.height = trimH;
+  out.getContext('2d')?.drawImage(src, x0, y0, trimW, trimH, 0, 0, trimW, trimH);
+  return out;
+}
+
 interface CachedRaster { hash: string; canvas: HTMLCanvasElement; }
 const rasterCache = new Map<string, CachedRaster>();
 
-/** Memoized render->warp->cache for a warped SFX. Re-renders only when a
+/** Memoized render->warp->trim->cache for a warped SFX. Re-renders only when a
  *  pixel-affecting field changes. Caller ensures the font is loaded first. */
 export function getSfxRaster(sfx: SfxItem): HTMLCanvasElement {
   const hash = sfxRasterHash(sfx);
@@ -338,7 +373,7 @@ export function getSfxRaster(sfx: SfxItem): HTMLCanvasElement {
   const base = renderSfxToOffscreen(sfx);
   const canvas = (sfx.warp.type === 'none' || sfx.warp.amount <= 0)
     ? base.canvas
-    : warpRaster(base.canvas, sfx.warp);
+    : trimTransparentCanvas(warpRaster(base.canvas, sfx.warp));
   rasterCache.set(sfx.id, { hash, canvas });
   return canvas;
 }
@@ -356,45 +391,6 @@ export function resolveWarpedSfxBox(
   if (raster) return { width: raster.width, height: raster.height };
   const h = sfx.fontSize * 1.5;
   return { width: h * 2, height: h };
-}
-
-/** Inline style for the live-text SFX preview span (renderMode 'text' only).
- *  CSS approximations: gradient via background-clip:text, glow+extrude via
- *  text-shadow. Motion-blur has no CSS equivalent (see the 'preview approximate'
- *  badge). Typed loosely to avoid a React import here; cast to CSSProperties at
- *  the call site. */
-export function buildSfxPreviewStyle(
-  sfx: SfxItem,
-  previewScale: number
-): Record<string, string | number> {
-  const style: Record<string, string | number> = {
-    fontFamily: `"${sfx.fontFamily}", sans-serif`,
-    fontSize: sfx.fontSize * previewScale,
-    fontWeight: 'bold',
-    WebkitTextStroke: `${sfx.strokeWidth * previewScale}px ${sfx.strokeColor}`,
-    transform: `rotate(${sfx.rotation}deg) skewX(${sfx.skewX}deg)`,
-    whiteSpace: 'pre',
-    lineHeight: 1.2,
-  };
-  if (sfx.gradient.enabled) {
-    style.background = `linear-gradient(${sfx.gradient.angle + 90}deg, ${sfx.gradient.from}, ${sfx.gradient.to})`;
-    style.WebkitBackgroundClip = 'text';
-    style.backgroundClip = 'text';
-    style.WebkitTextFillColor = 'transparent';
-    style.color = 'transparent';
-  } else {
-    style.color = sfx.color;
-  }
-  const shadows: string[] = [];
-  if (sfx.outerGlow.enabled) shadows.push(`0 0 ${sfx.outerGlow.blur * previewScale}px ${sfx.outerGlow.color}`);
-  if (sfx.extrude?.enabled) {
-    const rad = (sfx.extrude.angle * Math.PI) / 180;
-    const dx = Math.cos(rad) * sfx.extrude.depth * previewScale;
-    const dy = Math.sin(rad) * sfx.extrude.depth * previewScale;
-    shadows.push(`${dx}px ${dy}px 0 ${sfx.extrude.color}`);
-  }
-  if (shadows.length) style.textShadow = shadows.join(', ');
-  return style;
 }
 
 /** Evict one item's cached raster (call on delete). */

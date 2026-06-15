@@ -150,7 +150,7 @@ function sanitizeWarp(raw: unknown): SfxWarp {
 /**
  * Coerce a raw Firestore array into a valid SfxItem array, dropping entries
  * that are missing required fields or have wrong types. Legacy items (without
- * effect configs) load with fully-defaulted effects and renderMode 'text'.
+ * effect configs) load with fully-defaulted effects.
  */
 function sanitizeSfxItems(raw: unknown[]): SfxItem[] {
   const result: SfxItem[] = [];
@@ -170,8 +170,6 @@ function sanitizeSfxItems(raw: unknown[]): SfxItem[] {
       typeof e.skewX === 'number'
     ) {
       const warp = sanitizeWarp(e.warp);
-      const renderMode: SfxItem['renderMode'] =
-        warp.type !== 'none' || e.renderMode === 'warped' ? 'warped' : 'text';
       const item: SfxItem = {
         id: e.id,
         text: e.text,
@@ -183,7 +181,6 @@ function sanitizeSfxItems(raw: unknown[]): SfxItem[] {
         strokeColor: e.strokeColor,
         rotation: e.rotation,
         skewX: e.skewX,
-        renderMode,
         gradient: sanitizeGradient(e.gradient),
         outerGlow: sanitizeOuterGlow(e.outerGlow),
         motionBlur: sanitizeMotionBlur(e.motionBlur),
