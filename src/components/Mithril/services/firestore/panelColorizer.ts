@@ -37,6 +37,7 @@ export interface PanelColorizerPanelDocument {
   status: string;
   error?: string;
   timeOfDay?: string;
+  characterIds?: string[]; // opt-in per-panel cast filter; never sent to backend
 }
 
 const getPanelColorizerRef = (projectId: string) =>
@@ -108,6 +109,14 @@ export async function updatePanelColorizerPanelStatus(
     { status, ...(error !== undefined ? { error } : {}) },
     { merge: true }
   );
+}
+
+export async function updatePanelColorizerPanelTags(
+  projectId: string,
+  panelId: string,
+  characterIds: string[]
+): Promise<void> {
+  await setDoc(getPanelRef(projectId, panelId), { characterIds }, { merge: true });
 }
 
 export async function deletePanelColorizerPanel(

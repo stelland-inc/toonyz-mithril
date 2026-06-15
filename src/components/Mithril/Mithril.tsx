@@ -303,6 +303,8 @@ function MithrilContent() {
   const ASSET_SECTION_TYPES = ['text-to-video', 'text-to-video-nsfw', 'webnovel-trailer', 'webnovel-trailer-nsfw'] as const;
   const showAssetSection = (ASSET_SECTION_TYPES as readonly string[]).includes(projectType);
 
+  const hideSidebar = projectType === 'manga-to-webtoon' || projectType === 'manga-to-webtoon-nsfw';
+
   const isVideoStageComponent = currentStageConfig?.component === 'I2VVideoGenerator'
     || currentStageConfig?.component === 'CsvVideoGenerator'
     || currentStageConfig?.component === 'NsfwVideoGenerator';
@@ -393,7 +395,7 @@ function MithrilContent() {
       <div className="hidden md:flex fixed top-14 left-0 right-0 bottom-0 gap-3 p-3 bg-[#f0f4f9] dark:bg-[#111]">
 
         {/* Left panel: Settings */}
-        <PanelCard title={settingsLabel} className="w-[280px] shrink-0">
+        {!hideSidebar && <PanelCard title={settingsLabel} className="w-[280px] shrink-0">
           <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
             {needsImageApiKey && (
               <ApiKeyInput
@@ -431,7 +433,7 @@ function MithrilContent() {
               stacked
             />
           </div>
-        </PanelCard>
+        </PanelCard>}
 
         {/* Center panel: Stage content */}
         <PanelCard title={currentStageConfig?.label ?? ""} className="flex-1 min-w-0">

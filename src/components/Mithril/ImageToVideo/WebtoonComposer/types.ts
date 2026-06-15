@@ -1,6 +1,12 @@
 import type { BubbleItem, WebtoonPlacement } from '../WebtoonReframe/types';
 import type { WebtoonSliceManifestItem } from '../../services/firestore/webtoonComposer';
 
+export interface SfxGradient { enabled: boolean; from: string; to: string; angle: number; }
+export interface SfxOuterGlow { enabled: boolean; color: string; blur: number; opacity: number; }
+export interface SfxMotionBlur { enabled: boolean; angle: number; distance: number; opacity: number; }
+export interface SfxExtrude { enabled: boolean; color: string; depth: number; angle: number; }
+export interface SfxWarp { type: 'none' | 'arc' | 'bulge' | 'wave' | 'ripple'; amount: number; frequency?: number; }
+
 /** A user-authored SFX / onomatopoeia text overlay anchored to a panel. */
 export interface SfxItem {
   id: string;
@@ -13,6 +19,42 @@ export interface SfxItem {
   strokeWidth: number;
   rotation: number;
   skewX: number;
+  gradient: SfxGradient;
+  outerGlow: SfxOuterGlow;
+  motionBlur: SfxMotionBlur;
+  warp: SfxWarp;
+  extrude?: SfxExtrude;
+  /** Warped-raster box size (composed-strip px). Only set when warped. */
+  width?: number;
+  height?: number;
+}
+
+export const DEFAULT_SFX_GRADIENT: SfxGradient = { enabled: false, from: '#ffffff', to: '#000000', angle: 0 };
+export const DEFAULT_SFX_OUTER_GLOW: SfxOuterGlow = { enabled: false, color: '#000000', blur: 8, opacity: 0.6 };
+export const DEFAULT_SFX_MOTION_BLUR: SfxMotionBlur = { enabled: false, angle: 0, distance: 8, opacity: 0.5 };
+export const DEFAULT_SFX_EXTRUDE: SfxExtrude = { enabled: false, color: '#000000', depth: 6, angle: 45 };
+export const DEFAULT_SFX_WARP: SfxWarp = { type: 'none', amount: 0 };
+
+/** Build a fully-defaulted editable SFX item. Callers supply id + ownerPanelIndex. */
+export function createDefaultSfxItem(
+  init: Pick<SfxItem, 'id' | 'ownerPanelIndex'> & Partial<SfxItem>
+): SfxItem {
+  return {
+    text: '쾅',
+    fontFamily: 'Black Han Sans',
+    fontSize: 48,
+    color: '#ffffff',
+    strokeColor: '#000000',
+    strokeWidth: 4,
+    rotation: -15,
+    skewX: 0,
+    gradient: { ...DEFAULT_SFX_GRADIENT },
+    outerGlow: { ...DEFAULT_SFX_OUTER_GLOW },
+    motionBlur: { ...DEFAULT_SFX_MOTION_BLUR },
+    warp: { ...DEFAULT_SFX_WARP },
+    extrude: { ...DEFAULT_SFX_EXTRUDE },
+    ...init,
+  };
 }
 
 /** Available SFX fonts (Korean + Latin impact fonts). */
@@ -60,11 +102,18 @@ export interface SliceBoundary {
  * Coordinate space: ABSOLUTE composed-strip pixels (webtoon-output space).
  * `x`/`y` are the bubble's top-left corner measured from the top-left of the
  * full composed strip (the same space `PanelLayout.artX`/`artY` live in).
- * Only position is user-controlled; draw size stays `bboxOnPanel.w/h` scaled.
+ * Position and a uniform `scale` are user-controlled; the base draw size still
+ * comes from `bboxOnPanel.w/h` scaled into the panel art, then multiplied by
+ * `scale` (preserving aspect ratio, so the baked-in bubble text scales too).
  */
 export interface BubblePositionOverride {
   x: number;
   y: number;
+  /**
+   * Uniform scale multiplier applied to the auto-computed draw size (w/h).
+   * Defaults to 1 when absent. Aspect ratio is always preserved.
+   */
+  scale?: number;
 }
 
 /** A bubble's resolved draw rectangle in absolute composed-strip pixels. */
@@ -93,6 +142,11 @@ export interface BubbleOverlay {
   hasOverride: boolean;
   /** Overlay kind, drives outline colour. Defaults to 'speech'. */
   kind: 'speech' | 'thought' | 'narration' | 'sfx';
+  /**
+   * Current uniform scale of this overlay (1 = auto size). Drives the
+   * resize-handle math so a drag is relative to the size at drag start.
+   */
+  scale: number;
 }
 
 export type { WebtoonSliceManifestItem };
