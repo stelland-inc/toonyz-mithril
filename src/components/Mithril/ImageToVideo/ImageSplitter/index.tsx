@@ -657,7 +657,6 @@ export default function ImageSplitter() {
 
                   const isInteracting = activePanelId === panel.id;
                   const panelNumber = panel.label || String(panelIndex + 1);
-                  const showTranscription = !!panel.storyboard;
 
                   if (panel.storyboard) {
                   }
@@ -743,32 +742,6 @@ export default function ImageSplitter() {
                         </div>
                       </div>
 
-                      {/* Transcription Box - Floats to the right of panel, always visible when exists */}
-                      {showTranscription && (
-                        <div
-                          className="absolute bg-gray-800/90 border border-gray-600 rounded shadow-xl z-40 overflow-y-auto backdrop-blur-sm"
-                          style={{
-                            top: `${top}%`,
-                            left: `${left + width}%`,
-                            width: '280px',
-                            maxHeight: '300px',
-                            marginLeft: '8px'
-                          }}
-                          onMouseDown={(e) => e.stopPropagation()}
-                        >
-                          <div className="p-2 space-y-1">
-                            <div className="flex justify-between items-center pb-1 border-b border-gray-700 mb-2">
-                              <span className="text-[10px] font-bold text-gray-400">RAW SCRIPT</span>
-                            </div>
-                            <textarea
-                              value={panel.storyboard?.text || ''}
-                              onChange={(e) => updatePanelStoryboard(panel.id, e.target.value)}
-                              className="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1.5 h-48 resize-y text-xs font-mono leading-relaxed focus:border-[#619CD1] outline-none"
-                              placeholder="VISUAL: ...&#10;DIALOGUE: ...&#10;SFX: ..."
-                            />
-                          </div>
-                        </div>
-                      )}
                     </React.Fragment>
                   );
                 })}
