@@ -25,6 +25,7 @@ def _render_free_form(
     adapted_scenes_block: str,
     clip_spec_block: str = "",
     translation_mode_instructions: str = "",
+    camera_feedback_block: str = "",
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -160,6 +161,10 @@ def _render_free_form(
     스토리나 대사에서 캐릭터가 떨고있거나(shivering), 기침하거나(coughing), 눈물을 흘리거나(tears flowing) 등 신체적/감정적 상태가 암시되는 경우, 해당 키워드를 반드시 videoPrompt에 명시하십시오.
     감정 표현 시 위 감정-시각 사전을 참고하여 추상적 감정어 대신 구체적 묘사를 사용하십시오.
 
+    5-A. **cameraTechnique**: 이 클립의 주요 카메라 기법을 다음 6가지 중 정확히 하나로 지정하십시오: `push_in`, `pull_out`, `tracking`, `fixed`, `dutch_angle`, `handheld`.
+    **[CRITICAL: 시퀀스 전체 카메라 분배 규칙]** 전체 클립 시퀀스를 한 번에 고려하여 기법을 배분하십시오. 단일 기법이 전체 클립의 30%를 초과하면 목표 위반이며 재분배해야 합니다. 50%를 초과하면 절대 금지(하드 실패)입니다. 최소 3종 이상(가능하면 6종 모두)의 기법을 사용하십시오. **모든 컷을 기본값으로 `fixed`로 처리하지 마십시오.** `videoPrompt`의 카메라 지시문은 여기서 선택한 `cameraTechnique`과 일치해야 합니다.
+    {camera_feedback_block}
+
     6. **dialogue**: 한국어 대사. 규칙: {sound_condition}
     **[CRITICAL: 절대 창작 금지]**: 대사(dialogue)는 반드시 원본 텍스트(Source Text)에서 토씨 하나 틀리지 않고 그대로 발췌해야 합니다. AI가 임의로 대사를 지어내거나, 원문을 수정, 요약, 재해석해서는 절대 안 됩니다. 원본 텍스트에 캐릭터의 대사가 있는 경우에만 이 필드를 채우십시오.
 
@@ -284,6 +289,7 @@ def _render_trailer(
     cinematic_palette_block: str,
     adapted_scenes_block: str,
     rag_storyboard_block_trailer: str,
+    camera_feedback_block: str = "",
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -412,6 +418,10 @@ def _render_trailer(
     5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
     **Seedance/default baseline rule**: videoPrompt is the default editable prompt for Seedance 2.0. It MUST follow the 6-step Seedance structure in natural English: specific subject/role, one concrete action, environment with one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints. Keep it 40-80 words. Do not output a short fragment. Do not use "cinematic" alone, "epic", "amazing", or "lots of movement". Include avoid jitter, avoid temporal flicker; include avoid bent limbs for character clips and avoid identity drift for recurring characters. If the scene has no better camera direction, use "Camera fixed, locked-off."
     감정 표현 시 위 감정-시각 사전을 참고하여 추상적 감정어 대신 구체적 묘사를 사용하십시오.
+
+    5-A. **cameraTechnique**: 이 클립의 주요 카메라 기법을 다음 6가지 중 정확히 하나로 지정하십시오: `push_in`, `pull_out`, `tracking`, `fixed`, `dutch_angle`, `handheld`.
+    **[CRITICAL: 시퀀스 전체 카메라 분배 규칙]** 전체 클립 시퀀스를 한 번에 고려하여 기법을 배분하십시오. 단일 기법이 전체 클립의 30%를 초과하면 목표 위반이며 재분배해야 합니다. 50%를 초과하면 절대 금지(하드 실패)입니다. 최소 3종 이상(가능하면 6종 모두)의 기법을 사용하십시오. **모든 컷을 기본값으로 `fixed`로 처리하지 마십시오.** `videoPrompt`의 카메라 지시문은 여기서 선택한 `cameraTechnique`과 일치해야 합니다.
+    {camera_feedback_block}
 
     6. **dialogue**: 한국어 대사. 반드시 원본 텍스트에서 토씨 하나 틀리지 않고 발췌. 규칙: {sound_condition}
 
@@ -582,6 +592,9 @@ def _render_slot(
     Seedance 6-step 구조 (40-80단어): 피사체, 동작, 환경+조명, 카메라 지시어 1개, 스타일 앵커, 제약 조건.
     Include avoid jitter, avoid temporal flicker; avoid bent limbs for character clips; avoid identity drift for recurring characters.
     감정 표현 시 위 감정-시각 사전을 참고하여 추상적 감정어 대신 구체적 묘사를 사용하십시오.
+
+    5-A. **cameraTechnique**: 이 클립의 주요 카메라 기법을 다음 6가지 중 정확히 하나로 지정하십시오: `push_in`, `pull_out`, `tracking`, `fixed`, `dutch_angle`, `handheld`.
+    **[CRITICAL: 시퀀스 전체 카메라 분배 규칙]** 전체 클립 시퀀스를 한 번에 고려하여 기법을 배분하십시오. 단일 기법이 전체 클립의 30%를 초과하면 목표 위반이며 재분배해야 합니다. 50%를 초과하면 절대 금지(하드 실패)입니다. 최소 3종 이상(가능하면 6종 모두)의 기법을 사용하십시오. **모든 컷을 기본값으로 `fixed`로 처리하지 마십시오.** `videoPrompt`의 카메라 지시문은 여기서 선택한 `cameraTechnique`과 일치해야 합니다.
 
     6. **soraVideoPrompt**: Sora 비디오 AI용 영어 프롬프트
 

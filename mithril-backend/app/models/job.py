@@ -932,6 +932,7 @@ class StoryboardClip(BaseModel):
     videoPromptB: str = ""
     videoPromptC: str = ""
     videoPromptD: str = ""
+    cameraTechnique: str = ""
     pixAiPrompt: str = ""
     backgroundPrompt: str
     backgroundId: str

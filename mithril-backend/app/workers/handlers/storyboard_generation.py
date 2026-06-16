@@ -15,6 +15,10 @@ import anyio
 from google import genai
 
 from app.config import get_settings
+from app.core.camera_choreography import (
+    build_camera_rebalance_feedback,
+    evaluate_camera_distribution,
+)
 from app.core.errors import (
     ErrorCode,
     VideoJobError,
@@ -85,6 +89,7 @@ STORYBOARD_RESPONSE_SCHEMA = {
                                 "videoPromptB": {"type": "STRING"},
                                 "videoPromptC": {"type": "STRING"},
                                 "videoPromptD": {"type": "STRING"},
+                                "cameraTechnique": {"type": "STRING"},
                                 "dialogue": {"type": "STRING"},
                                 "dialogueEn": {"type": "STRING"},
                                 "narration": {"type": "STRING"},
@@ -109,6 +114,7 @@ STORYBOARD_RESPONSE_SCHEMA = {
                                 "imagePromptA", "imagePromptB", "imagePromptC", "imagePromptD",
                                 "imagePrompt", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
                                 "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD",
+                                "cameraTechnique",
                                 "dialogue", "dialogueEn", "narration", "narrationEn",
                                 "sfx", "sfxEn", "bgm", "bgmEn",
                                 "length", "accumulatedTime", "backgroundPrompt", "backgroundId",
@@ -186,6 +192,7 @@ SLOT_CLIP_SCHEMA = {
         "videoPromptB": {"type": "STRING"},
         "videoPromptC": {"type": "STRING"},
         "videoPromptD": {"type": "STRING"},
+        "cameraTechnique": {"type": "STRING"},
         "dialogue": {"type": "STRING"},
         "dialogueEn": {"type": "STRING"},
         "narration": {"type": "STRING"},
@@ -222,6 +229,7 @@ SLOT_CLIP_SCHEMA = {
         "imagePromptA", "imagePromptB", "imagePromptC", "imagePromptD",
         "imagePrompt", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
         "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD",
+        "cameraTechnique",
         "dialogue", "dialogueEn", "narration", "narrationEn",
         "sfx", "sfxEn", "bgm", "bgmEn",
         "length", "accumulatedTime", "backgroundPrompt", "backgroundId",
@@ -778,6 +786,15 @@ def _extract_continuation_context(result: dict, prev_context: dict | None = None
     }
 
 
+def _flatten_clips(result: dict) -> list[dict]:
+    """Flatten all clips across all scenes in a storyboard result into a single list."""
+    return [
+        clip
+        for scene in result.get("scenes", [])
+        for clip in scene.get("clips", [])
+    ]
+
+
 def _merge_batch_results(batch_results: list[dict]) -> dict:
     """Merge multiple batch results into a single storyboard result dict."""
     merged_scenes: list[dict] = []
@@ -1121,6 +1138,19 @@ async def process_storyboard(
                 f"{sum(len(s.get('clips', [])) for s in result.get('scenes', []))} clips"
             )
 
+            # Camera choreography gate: observability-only for the template/slot path
+            # (one clip per slot across many sequential calls — too costly to regenerate
+            # as a whole). Log a warning if the distribution is unbalanced; do not retry.
+            camera_dist = evaluate_camera_distribution(_flatten_clips(result))
+            if not camera_dist.is_ok:
+                logger.warning(
+                    "[STORYBOARD] %s - camera choreography gate: unbalanced distribution "
+                    "(template/slot path, observability-only) — max_technique=%s max_share=%.1f%% "
+                    "distinct_count=%d invalid_count=%d",
+                    job_id, camera_dist.max_technique, camera_dist.max_share * 100,
+                    camera_dist.distinct_count, camera_dist.invalid_count,
+                )
+
             try:
                 from app.services.credits import get_credits_service, get_text_cost
                 _cost = get_text_cost(MODEL_NAME, _usage.prompt_token_count or 0, _usage.candidates_token_count or 0)
@@ -1181,18 +1211,91 @@ async def process_storyboard(
             logger.info(f"[STORYBOARD] {job_id} - Merged: {len(result.get('scenes', []))} scenes total")
             validate_storyboard_output(result)
 
-        else:
-            # Single-call path
-            if job.is_trailer_mode and job.selected_trailer_script:
-                logger.info(f"[STORYBOARD] {job_id} - Trailer mode: non-sequential storyboard generation...")
-                result, _usage = await _generate_trailer_storyboard_with_gemini(job, api_key)
-            else:
-                logger.info(f"[STORYBOARD] {job_id} - Calling Gemini API for storyboard generation...")
-                result, _usage = await _generate_storyboard_with_gemini(
-                    job, api_key,
-                    continuation_context=job.prev_part_context or None,
-                    prompt_variant=prompt_variant,
+            # Camera choreography gate: observability-only for the batched path (multiple
+            # sequential Gemini calls merged — too costly to regenerate as a whole). Log a
+            # warning if the distribution is unbalanced; do not retry or fail the job.
+            camera_dist = evaluate_camera_distribution(_flatten_clips(result))
+            if not camera_dist.is_ok:
+                logger.warning(
+                    "[STORYBOARD] %s - camera choreography gate: unbalanced distribution "
+                    "(batched path, observability-only) — max_technique=%s max_share=%.1f%% "
+                    "distinct_count=%d invalid_count=%d",
+                    job_id, camera_dist.max_technique, camera_dist.max_share * 100,
+                    camera_dist.distinct_count, camera_dist.invalid_count,
                 )
+
+        else:
+            # Single-call path. Wrapped in a camera-choreography regen gate: generate,
+            # evaluate the cameraTechnique distribution across all clips, and regenerate
+            # with corrective feedback if the distribution is unbalanced. Disabled (single
+            # pass) when settings.camera_choreography_gate_enabled is False.
+            gate_enabled = settings.camera_choreography_gate_enabled
+            gate_max_attempts = max(1, settings.camera_choreography_gate_max_attempts) if gate_enabled else 1
+
+            best_result: dict | None = None
+            best_max_share = 2.0  # lower is better; start above any possible share (max 1.0)
+            best_camera_dist = None
+            result = None
+            _usage = None
+            camera_feedback_block = ""
+
+            for gate_attempt in range(1, gate_max_attempts + 1):
+                await check_cancellation(job_id)
+
+                if job.is_trailer_mode and job.selected_trailer_script:
+                    logger.info(f"[STORYBOARD] {job_id} - Trailer mode: non-sequential storyboard generation...")
+                    result, _usage = await _generate_trailer_storyboard_with_gemini(
+                        job, api_key, camera_feedback_block=camera_feedback_block,
+                    )
+                else:
+                    logger.info(f"[STORYBOARD] {job_id} - Calling Gemini API for storyboard generation...")
+                    result, _usage = await _generate_storyboard_with_gemini(
+                        job, api_key,
+                        continuation_context=job.prev_part_context or None,
+                        prompt_variant=prompt_variant,
+                        camera_feedback_block=camera_feedback_block,
+                    )
+
+                camera_dist = evaluate_camera_distribution(_flatten_clips(result))
+
+                if camera_dist.max_share < best_max_share:
+                    best_max_share = camera_dist.max_share
+                    best_result = result
+                    best_camera_dist = camera_dist
+
+                if not gate_enabled:
+                    # Gate disabled — accept first result immediately.
+                    break
+                if camera_dist.is_ok:
+                    logger.info(
+                        "[STORYBOARD] %s - camera choreography gate: distribution OK "
+                        "(max_technique=%s max_share=%.1f%% distinct_count=%d) on attempt %d/%d",
+                        job_id, camera_dist.max_technique, camera_dist.max_share * 100,
+                        camera_dist.distinct_count, gate_attempt, gate_max_attempts,
+                    )
+                    break
+                if gate_attempt >= gate_max_attempts:
+                    logger.info(
+                        "[STORYBOARD] %s - camera choreography gate: exhausted %d attempt(s), "
+                        "accepting best-seen distribution (max_technique=%s max_share=%.1f%% "
+                        "distinct_count=%d invalid_count=%d)",
+                        job_id, gate_max_attempts, best_camera_dist.max_technique,
+                        best_camera_dist.max_share * 100, best_camera_dist.distinct_count,
+                        best_camera_dist.invalid_count,
+                    )
+                    break
+                logger.info(
+                    "[STORYBOARD] %s - camera choreography gate: unbalanced distribution "
+                    "(max_technique=%s max_share=%.1f%% distinct_count=%d invalid_count=%d) "
+                    "on attempt %d/%d, regenerating",
+                    job_id, camera_dist.max_technique, camera_dist.max_share * 100,
+                    camera_dist.distinct_count, camera_dist.invalid_count,
+                    gate_attempt, gate_max_attempts,
+                )
+                camera_feedback_block = build_camera_rebalance_feedback(camera_dist)
+
+            result = best_result if best_result is not None else result
+
             validate_storyboard_output(result)
             logger.info(f"[STORYBOARD] {job_id} - Generated {len(result.get('scenes', []))} scenes")
 
@@ -1323,6 +1426,7 @@ async def _generate_storyboard_with_gemini(
     source_text_override: str | None = None,
     continuation_context: dict | None = None,
     prompt_variant: str = "default",
+    camera_feedback_block: str = "",
 ) -> dict:
     """
     Call Gemini API to generate storyboard.
@@ -1332,6 +1436,8 @@ async def _generate_storyboard_with_gemini(
         api_key: Gemini API key
         source_text_override: If provided, replaces job.source_text (used for batching)
         continuation_context: If provided, injects continuation state into the prompt
+        camera_feedback_block: If provided, appended after the cameraTechnique instructions
+            to ask the model to rebalance the camera technique distribution on a retry.
 
     Returns:
         dict with scenes and voicePrompts
@@ -1488,6 +1594,7 @@ async def _generate_storyboard_with_gemini(
         adapted_scenes_block=adapted_scenes_block,
         clip_spec_block=clip_spec_block,
         translation_mode_instructions=translation_mode_instructions,
+        camera_feedback_block=camera_feedback_block,
     )
     result, usage_metadata = await call_gemini(
         client,
@@ -1561,11 +1668,17 @@ def _postprocess_storyboard_result(result: dict) -> None:
 async def _generate_trailer_storyboard_with_gemini(
     job: JobDocument,
     api_key: str,
+    camera_feedback_block: str = "",
 ) -> tuple[dict, object]:
     """
     Generate a non-sequential trailer storyboard where each trailer script line
     anchors one scene. Scenes are ordered by the trailer script's dramatic arc,
     not the source text's chronological order.
+
+    Args:
+        camera_feedback_block: If provided, appended after the cameraTechnique
+            instructions to ask the model to rebalance the camera technique
+            distribution on a retry (only applies to the single-call path).
     """
     client = genai.Client(api_key=api_key)
 
@@ -1624,6 +1737,7 @@ async def _generate_trailer_storyboard_with_gemini(
             cinematic_palette_block=cinematic_palette_block,
             adapted_scenes_block=adapted_scenes_block,
             rag_storyboard_block_trailer=rag_storyboard_block_trailer,
+            camera_feedback_block=camera_feedback_block,
         )
 
         result, usage_metadata = await call_gemini(
