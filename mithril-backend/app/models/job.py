@@ -1143,6 +1143,7 @@ class AdaptedScene(CamelCompatModel):
     scene_title: str
     narrative_beat: str
     hook_type: str
+    adaptation_action: str | None = None
     characters_featured: list[str] = []
     direction_archetype: str | None = None
     direction_style_mood: str | None = None

@@ -33,6 +33,10 @@ STORY_ADAPTATION_SCHEMA = {
                         "type": "STRING",
                         "enum": ["opening_hook", "escalation", "cliffhanger", "reveal", "climax", "resolution"],
                     },
+                    "adaptation_action": {
+                        "type": "STRING",
+                        "enum": ["keep", "reorder", "visualize", "compress", "omit"],
+                    },
                     "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
                     "direction_archetype": {
                         "type": "STRING",
@@ -164,6 +168,13 @@ def _build_animation_prompt(
 - 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
 - 각 씬에는 2~8개의 클립을 포함하세요 (총 목표 길이 기준)
 - hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
+- adaptationAction: 이 씬이 원작 텍스트로부터 어떻게 도출되었는지를 나타내는 값으로, 다음 중 하나를 반드시 기입하세요
+  - keep: 원작의 순서와 내용을 거의 그대로 유지한 씬
+  - reorder: 원작과 다른 시간 순서로 배치된 씬 (사건 자체는 원작 기반이지만 순서가 바뀜)
+  - visualize: 원작의 짧은 묘사나 암시를 시각적으로 확장·구체화한 씬 (원작 텍스트 분량보다 훨씬 풍부하게 표현됨)
+  - compress: 원작의 여러 사건/장면을 하나의 씬으로 압축한 씬
+  - omit: 원작에 거의 근거가 없고 대부분 새로 창작된(필러) 씬
+  각 씬을 원작에서 실제로 어떻게 가져왔는지 가장 정확히 설명하는 값을 선택하세요
 
 액션 밀도 원칙 (각 클립에 적용):
 - Visual Hook: 클립의 첫 1초에 가장 큰 시각적 변화(폭발, 빠른 줌인, Fast Motion 등)를 배치하세요
@@ -232,6 +243,13 @@ def _build_trailer_prompt(
 - 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
 - 각 씬에는 2~8개의 클립을 포함하세요 (총 목표 길이 기준)
 - hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
+- adaptationAction: 이 씬이 원작 텍스트로부터 어떻게 도출되었는지를 나타내는 값으로, 다음 중 하나를 반드시 기입하세요
+  - keep: 원작의 순서와 내용을 거의 그대로 유지한 씬
+  - reorder: 원작과 다른 시간/감정 순서로 재배치된 씬 (트레일러 특성상 흔히 발생, 사건 자체는 원작 기반)
+  - visualize: 원작의 짧은 묘사나 암시를 시각적으로 확장·구체화한 씬
+  - compress: 원작의 여러 사건/장면을 하나의 하이라이트 씬으로 압축한 씬
+  - omit: 원작에 거의 근거가 없고 대부분 새로 창작된(필러) 씬
+  각 씬을 원작에서 실제로 어떻게 가져왔는지 가장 정확히 설명하는 값을 선택하세요
 
 연출 계획 (direction plan) — 각 씬에 대해:
 - directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
@@ -338,6 +356,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "sceneTitle": s.get("scene_title", ""),
             "narrativeBeat": s.get("narrative_beat", ""),
             "hookType": s.get("hook_type", ""),
+            "adaptationAction": s.get("adaptation_action") or "keep",
             "charactersFeatured": s.get("characters_featured", []),
             "directionArchetype": s.get("direction_archetype"),
             "directionStyleMood": s.get("direction_style_mood"),
@@ -354,6 +373,28 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
         "characterSummary": raw.get("character_summary", []),
         "totalClipCount": total_clip_count,
     }
+
+
+def _log_adaptation_action_distribution(job_id: str, scenes: list[dict]) -> None:
+    """Log the per-job distribution of adaptationAction values (monitoring only,
+    no enforcement)."""
+    actions = ["keep", "reorder", "visualize", "compress", "omit"]
+    counts = {action: 0 for action in actions}
+    for s in scenes:
+        action = s.get("adaptationAction") or "keep"
+        if action not in counts:
+            action = "keep"
+        counts[action] += 1
+    total = len(scenes)
+    reorder_visualize_share = (
+        (counts["reorder"] + counts["visualize"]) / total * 100 if total else 0.0
+    )
+    logger.info(
+        f"[STORY-ADAPTATION] Job {job_id} adaptation_action distribution: "
+        f"keep={counts['keep']} reorder={counts['reorder']} visualize={counts['visualize']} "
+        f"compress={counts['compress']} omit={counts['omit']} "
+        f"(reorder+visualize share: {reorder_visualize_share:.1f}%)"
+    )
 
 
 async def process_story_adaptation(
@@ -465,6 +506,8 @@ async def process_story_adaptation(
             result = _to_camel_case_result(raw_data, num_references=len(examples))
             result["ragReferences"] = [_example_to_ref(ex) for ex in examples]
             result["ragSkipped"] = rag_skipped
+
+            _log_adaptation_action_distribution(job_id, result["adaptedScenes"])
 
             # Save result to job document
             await job_queue_service.update_story_adaptation_result(job_id, result)
