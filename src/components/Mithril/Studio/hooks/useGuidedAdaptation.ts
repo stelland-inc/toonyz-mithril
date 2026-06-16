@@ -1,0 +1,238 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useMithril } from "../../MithrilContext";
+import { useProject } from "@/contexts/ProjectContext";
+import { useStoryAdaptationOrchestrator } from "../../StoryAdaptation/hooks/useStoryAdaptationOrchestrator";
+import type { StoryAdaptationJobUpdate } from "../../StoryAdaptation/hooks/useStoryAdaptationOrchestrator";
+import type {
+  AdaptedScene,
+  AdaptedClip,
+  StoryAdaptationDocument,
+} from "../../services/firestore/types";
+import { formatDurationSeconds } from "../guidedConfig";
+
+/**
+ * Guided step 3 (adaptation). Headless hook mirroring useGuidedIngest.ts:
+ * it composes the existing useStoryAdaptationOrchestrator (which already
+ * implements the mandatory orchestrator pattern — initialSnapshotRef,
+ * processedJobIdsRef, in-flight re-adoption, reset-on-projectId, and the
+ * pendingCompletedUpdates / clearPendingUpdates queue) and layers on
+ * run-scoped tracking + persistence via MithrilContext.
+ *
+ * Guided mode adapts PART 0 ONLY. Genre/duration/format flow in from the
+ * PR4 guidedSettings + derived projectType. RAG runs as in expert mode
+ * (skipRag: false) but its provenance UI is hidden, as are comparison and
+ * config UI — the worker just reviews + inline-edits + approves via Next.
+ */
+
+export type GuidedAdaptationPhase = "idle" | "running" | "done" | "error";
+
+export interface UseGuidedAdaptation {
+  phase: GuidedAdaptationPhase;
+  error: string | null;
+  result: StoryAdaptationDocument | null;
+  run: () => Promise<void>;
+  updateClip: (
+    sceneIndex: number,
+    clipIndex: number,
+    patch: Partial<AdaptedClip>,
+  ) => Promise<void>;
+  reset: () => void;
+}
+
+/** Guided mode only ever adapts the first split part. */
+const GUIDED_PART_INDEX = 0;
+
+export function useGuidedAdaptation(): UseGuidedAdaptation {
+  const {
+    storySplitter,
+    storyAdaptation,
+    saveStoryAdaptationResult,
+    setStoryAdaptationGenerating,
+    customApiKey,
+    projectType,
+  } = useMithril();
+  const { currentProject, currentProjectId } = useProject();
+
+  const [phase, setPhase] = useState<GuidedAdaptationPhase>("idle");
+  const [error, setError] = useState<string | null>(null);
+
+  // Tracks the job WE submitted in this run, and guards the completion watcher
+  // so it only reacts to our own run() (mirrors splittingRef in useGuidedIngest).
+  const activeJobIdRef = useRef<string | null>(null);
+  const runningRef = useRef(false);
+
+  const adaptationMode: "animation" | "trailer" =
+    projectType === "webnovel-trailer" || projectType === "webnovel-trailer-nsfw"
+      ? "trailer"
+      : "animation";
+
+  const reset = useCallback(() => {
+    runningRef.current = false;
+    activeJobIdRef.current = null;
+    setPhase("idle");
+    setError(null);
+  }, []);
+
+  // Reset on project change.
+  useEffect(() => {
+    reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentProjectId]);
+
+  // ── Job update handler ────────────────────────────────────────────────────
+  // Mirrors the expert StoryAdaptation.handleJobUpdate (index.tsx:87-105) but
+  // with partIndex pinned to 0.
+  const handleJobUpdate = useCallback(
+    (update: StoryAdaptationJobUpdate) => {
+      if (update.status === "completed" && update.result) {
+        void saveStoryAdaptationResult({
+          partIndex: GUIDED_PART_INDEX,
+          adaptedScenes: update.result.adaptedScenes as AdaptedScene[],
+          genre: update.result.genre,
+          adaptationNotes: update.result.adaptationNotes,
+          estimatedTotalDuration: update.result.estimatedTotalDuration,
+          characterSummary: update.result.characterSummary,
+          ragReferences: update.result.ragReferences,
+          ragSkipped: update.result.ragSkipped,
+          jobId: update.jobId,
+        });
+      } else if (update.status === "failed") {
+        setStoryAdaptationGenerating(false, update.error || "Story adaptation failed.");
+      } else if (
+        update.status === "generating" ||
+        update.status === "pending" ||
+        update.status === "retrying"
+      ) {
+        setStoryAdaptationGenerating(true);
+      }
+    },
+    [saveStoryAdaptationResult, setStoryAdaptationGenerating],
+  );
+
+  const { submitJob, pendingCompletedUpdates, clearPendingUpdates } =
+    useStoryAdaptationOrchestrator({
+      projectId: currentProjectId,
+      customApiKey,
+      onJobUpdate: handleJobUpdate,
+      enabled: true,
+    });
+
+  // Drain the deferred initial-snapshot completions (index.tsx:115-119 verbatim).
+  useEffect(() => {
+    if (pendingCompletedUpdates.length === 0) return;
+    pendingCompletedUpdates.forEach((update) => handleJobUpdate(update));
+    clearPendingUpdates();
+  }, [pendingCompletedUpdates, handleJobUpdate, clearPendingUpdates]);
+
+  // ── Local-phase completion watcher ────────────────────────────────────────
+  // Flip running → done when the context settles with a result, → error on
+  // failure. Gated by runningRef so it only reacts to OUR run().
+  useEffect(() => {
+    if (!runningRef.current) return;
+    if (storyAdaptation.error) {
+      runningRef.current = false;
+      setError(storyAdaptation.error);
+      setPhase("error");
+      return;
+    }
+    if (!storyAdaptation.isGenerating && storyAdaptation.result) {
+      runningRef.current = false;
+      setPhase("done");
+    }
+  }, [storyAdaptation.isGenerating, storyAdaptation.result, storyAdaptation.error]);
+
+  // ── Entry point ───────────────────────────────────────────────────────────
+  const run = useCallback(async () => {
+    const projectId = currentProjectId;
+    if (!projectId) {
+      setError("No project selected.");
+      setPhase("error");
+      return;
+    }
+
+    const sourceText = storySplitter.result?.parts?.[GUIDED_PART_INDEX]?.text;
+    if (!sourceText?.trim()) {
+      setError("Complete the Input step first — there is no story text to adapt.");
+      setPhase("error");
+      return;
+    }
+
+    const settings = currentProject?.guidedSettings;
+    const targetDuration = settings
+      ? formatDurationSeconds(settings.durationSeconds).human
+      : undefined;
+    const genreHint = settings?.genre?.trim() || undefined;
+
+    setError(null);
+    runningRef.current = true;
+    setPhase("running");
+    setStoryAdaptationGenerating(true);
+
+    const response = await submitJob({
+      text: sourceText,
+      partIndex: GUIDED_PART_INDEX,
+      targetDuration,
+      genreHint,
+      customInstruction: undefined,
+      adaptationMode,
+      skipRag: false,
+    });
+
+    if (!response.success) {
+      runningRef.current = false;
+      setStoryAdaptationGenerating(false, response.error || "Job submission failed.");
+      setError(response.error || "Job submission failed.");
+      setPhase("error");
+      return;
+    }
+
+    activeJobIdRef.current = response.jobId ?? null;
+  }, [
+    currentProjectId,
+    currentProject,
+    storySplitter.result,
+    adaptationMode,
+    submitJob,
+    setStoryAdaptationGenerating,
+  ]);
+
+  // ── Inline clip edit ──────────────────────────────────────────────────────
+  // Copy of expert handleUpdateClip (index.tsx:337-356) with partIndex 0.
+  const updateClip = useCallback(
+    async (sceneIndex: number, clipIndex: number, patch: Partial<AdaptedClip>) => {
+      const result = storyAdaptation.result;
+      if (!result) return;
+      const updatedScenes = result.adaptedScenes.map((scene, si) =>
+        si !== sceneIndex
+          ? scene
+          : {
+              ...scene,
+              clips: (scene.clips ?? []).map((clip, ci) =>
+                ci !== clipIndex ? clip : { ...clip, ...patch },
+              ),
+            },
+      );
+      await saveStoryAdaptationResult({
+        partIndex: GUIDED_PART_INDEX,
+        adaptedScenes: updatedScenes,
+        genre: result.genre,
+        adaptationNotes: result.adaptationNotes,
+        estimatedTotalDuration: result.estimatedTotalDuration,
+        characterSummary: result.characterSummary,
+        jobId: result.jobId,
+      });
+    },
+    [storyAdaptation.result, saveStoryAdaptationResult],
+  );
+
+  return {
+    phase,
+    error,
+    result: storyAdaptation.result,
+    run,
+    updateClip,
+    reset,
+  };
+}

@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import type { MithrilUserPublic } from '@/components/Mithril/services/firestore/types';
+import { hasStoredUiMode, writeUiMode } from '@/components/Mithril/hooks/useUiMode';
 
 interface MithrilAuthContextProps {
   user: MithrilUserPublic | null;
@@ -45,6 +46,16 @@ export const MithrilAuthProvider: React.FC<MithrilAuthProviderProps> = ({ childr
   useEffect(() => {
     refreshSession();
   }, [refreshSession]);
+
+  // Cross-device fallback: if Firestore prefs carry a uiMode and there is no
+  // local value yet, hydrate localStorage from it. localStorage wins when present
+  // for immediacy, so this only fills the gap on a fresh device/browser.
+  useEffect(() => {
+    const remoteUiMode = user?.preferences?.uiMode;
+    if (remoteUiMode && !hasStoredUiMode()) {
+      writeUiMode(remoteUiMode);
+    }
+  }, [user]);
 
   const login = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
     try {

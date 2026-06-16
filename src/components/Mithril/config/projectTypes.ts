@@ -1,3 +1,6 @@
+// UI mode: 'simple' renders the guided flow, 'expert' renders the full pipeline stepper
+export type UiMode = 'simple' | 'expert';
+
 // Project type identifiers
 export type ProjectType =
   | 'text-to-video'

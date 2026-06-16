@@ -12,6 +12,7 @@ import CopyProjectModal from './CopyProjectModal';
 import { useProject } from '@/contexts/ProjectContext';
 import { useMithrilAuth } from './auth/MithrilAuthContext';
 import { ProjectType, getStageConfig } from './config/projectTypes';
+import { useUiMode } from './hooks/useUiMode';
 import { useToast } from '@/hooks/use-toast';
 
 export type TypeCategory = 'novel-to-video' | 'manga-to-video' | 'webtoon-to-video' | 'webnovel-trailer' | 'manga-to-webtoon';
@@ -102,6 +103,7 @@ export default function ProjectListPage() {
   const searchParams = useSearchParams();
   const { setCurrentProject } = useProject();
   const { user } = useMithrilAuth();
+  const { uiMode } = useUiMode();
   const { toast } = useToast();
   const parseCategory = (value: string | null): TypeCategory | null =>
     value && value in CATEGORY_CONFIG ? (value as TypeCategory) : null;
@@ -176,10 +178,23 @@ export default function ProjectListPage() {
     return projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === selectedCategory);
   }, [projects, selectedCategory]);
 
+  // In simple (guided) mode the create entry point is the guided Home at
+  // /mithril/studio; in expert mode it's the full category/variant picker.
+  function handleNewProject() {
+    router.push(uiMode === 'simple' ? '/mithril/studio' : '/mithril/new-project');
+  }
+
   function handleProjectClick(project: ProjectMetadata) {
     setCurrentProject(project);
     const stage = project.currentStage || 1;
-    router.push(`/mithril?project=${project.id}&stage=${stage}`);
+    // Simple mode runs the guided studio flow; expert mode runs the stepper.
+    // (/mithril also redirects simple-mode users to /studio, but routing
+    // directly avoids the extra hop/flicker.)
+    if (uiMode === 'simple') {
+      router.push(`/mithril/studio?project=${project.id}`);
+    } else {
+      router.push(`/mithril?project=${project.id}&stage=${stage}`);
+    }
   }
 
   async function handleDeleteProject(e: React.MouseEvent, projectId: string) {
@@ -362,7 +377,7 @@ export default function ProjectListPage() {
         <div className="flex flex-col items-center gap-4 py-20 bg-[#211F21] border border-[#272727] rounded-xl">
           <Folder className="w-12 h-12 text-gray-600" />
           <p className="text-gray-500 text-sm">No projects in this category</p>
-          <Button onClick={() => router.push('/mithril/new-project')} className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white mt-2">
+          <Button onClick={handleNewProject} className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white mt-2">
             <Plus className="w-6 h-6" />
             New Project
           </Button>
@@ -445,7 +460,7 @@ export default function ProjectListPage() {
         <div className="flex flex-col items-center gap-4 py-20 bg-[#211F21] border border-[#272727] rounded-xl">
           <Folder className="w-12 h-12 text-gray-600" />
           <p className="text-gray-500 text-sm">No projects in this category</p>
-          <Button onClick={() => router.push('/mithril/new-project')} className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white mt-2">
+          <Button onClick={handleNewProject} className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white mt-2">
             <Plus className="w-6 h-6" />
             New Project
           </Button>
@@ -551,7 +566,7 @@ export default function ProjectListPage() {
               </div>
             )}
             <Button
-              onClick={() => router.push('/mithril/new-project')}
+              onClick={handleNewProject}
               className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white"
             >
               <Plus className="w-4 h-4" />

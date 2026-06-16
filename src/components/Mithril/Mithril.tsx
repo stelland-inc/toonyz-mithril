@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Key, Eye, EyeOff, Clock, Download, RotateCcw } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import MithrilHeader from "./MithrilHeader";
+import GuidedFlow from "./GuidedFlow";
 import { TYPE_CATEGORY_MAP } from "@/components/Mithril/ProjectListPage";
 import UploadManager from "./UploadManager";
 import IdConverter from "./IdConverter";
@@ -566,12 +567,39 @@ function MithrilContent() {
   );
 }
 
+// Switches between the guided (simple) flow and the full pipeline stepper (expert).
+// Lives inside MithrilProvider so both branches share the same project context.
+function MithrilModeSwitch() {
+  const { uiMode, uiModeHydrated } = useMithril();
+
+  // Wait for localStorage hydration before choosing a branch. Otherwise the
+  // transient default ("simple") briefly mounts the guided placeholder, whose
+  // redirect to /studio fires before uiMode promotes to its stored value —
+  // causing a /mithril ⇄ /studio ping-pong flicker.
+  if (!uiModeHydrated) {
+    return <div className="min-h-screen bg-[#f0f4f9] dark:bg-[#111]" />;
+  }
+
+  if (uiMode === "simple") {
+    return (
+      <div className="min-h-screen bg-[#f0f4f9] dark:bg-[#111]">
+        <MithrilHeader />
+        <div className="pt-14">
+          <GuidedFlow />
+        </div>
+      </div>
+    );
+  }
+
+  return <MithrilContent />;
+}
+
 export default function Mithril() {
   return (
     <CostProvider>
       <StageSidebarProvider>
         <MithrilProvider>
-          <MithrilContent />
+          <MithrilModeSwitch />
         </MithrilProvider>
       </StageSidebarProvider>
     </CostProvider>

@@ -24,6 +24,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/shadcnUI/DropdownMenu";
 import { Button } from "@/components/shadcnUI/Button";
+import { Switch } from "@/components/shadcnUI/Switch";
+import { useUiMode } from "@/components/Mithril/hooks/useUiMode";
+import type { UiMode } from "@/components/Mithril/config/projectTypes";
 import { listProjects } from "@/components/Mithril/services/firestore";
 import type { ProjectMetadata } from "@/components/Mithril/services/firestore";
 import { TYPE_CATEGORY_MAP, CATEGORY_CONFIG } from "@/components/Mithril/ProjectListPage";
@@ -38,6 +41,23 @@ export default function MithrilHeader() {
   const [openLanguageDialog, setOpenLanguageDialog] = useState(false);
   const [projects, setProjects] = useState<ProjectMetadata[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
+
+  // UI mode toggle. MithrilHeader is rendered both inside and outside
+  // MithrilProvider, so we use the provider-independent localStorage bridge
+  // (useUiMode) which stays in sync with MithrilContext via a window event.
+  const { uiMode, setUiMode } = useUiMode();
+  const handleUiModeChange = (checked: boolean) => {
+    const next: UiMode = checked ? "expert" : "simple";
+    setUiMode(next);
+    // Best-effort Firestore write-through (matches MithrilContext behaviour).
+    void fetch("/api/mithril/user/preferences", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ uiMode: next }),
+    }).catch(() => {
+      // ignore — localStorage already persisted the change
+    });
+  };
 
   const uniqueCategories = useMemo(() => {
     const seen = new Set<TypeCategory>();
@@ -137,6 +157,19 @@ export default function MithrilHeader() {
             <span className="text-base text-gray-400 dark:text-gray-500 mr-2 hidden sm:block truncate max-w-[180px]">
               {user.email}
             </span>
+          )}
+          {isAuthenticated && (
+            <label
+              className="flex items-center gap-1.5 mr-1 px-1.5 py-1 rounded-md cursor-pointer select-none text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300 transition-colors"
+              title="Toggle Expert mode"
+            >
+              <span className="text-xs font-medium hidden sm:block">Expert mode</span>
+              <Switch
+                checked={uiMode === "expert"}
+                onCheckedChange={handleUiModeChange}
+                aria-label="Expert mode"
+              />
+            </label>
           )}
           <button
             onClick={() => setOpenLanguageDialog(true)}

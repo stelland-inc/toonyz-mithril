@@ -21,6 +21,7 @@ import type {
 import { AnalysisView } from "./IdConverter/AnalysisView";
 import { ProcessingView } from "./IdConverter/ProcessingView";
 import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./IdConverter/hooks/useIdConverterOrchestrator";
+import { joinConvertedText } from "./IdConverter/idConverterChunks";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
@@ -636,10 +637,7 @@ export default function IdConverter() {
       const { saveChapter } = await import("./services/firestore/chapter");
 
       // Combine all converted chunks into a single text
-      const convertedText = state.chunks
-        .filter(chunk => chunk.status === "completed" && chunk.translatedText)
-        .map(chunk => chunk.translatedText)
-        .join("\n\n");
+      const convertedText = joinConvertedText(state.chunks);
 
       if (convertedText) {
         await saveChapter(currentProjectId, {

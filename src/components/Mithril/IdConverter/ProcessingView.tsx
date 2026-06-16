@@ -17,6 +17,11 @@ import type {
   IdConverterChunk,
 } from "../services/firestore/types";
 import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./hooks/useIdConverterOrchestrator";
+import {
+  createChunks,
+  glossaryForSubmission,
+  chunksForSubmission,
+} from "./idConverterChunks";
 
 interface ProcessingViewProps {
   projectId: string;
@@ -30,34 +35,6 @@ interface ProcessingViewProps {
   onComplete: () => void;
   apiKey?: string;
 }
-
-const CHUNK_SIZE = 5000;
-
-const createChunks = (text: string): IdConverterChunk[] => {
-  const chunks: IdConverterChunk[] = [];
-  let currentIndex = 0;
-
-  while (currentIndex < text.length) {
-    let end = Math.min(currentIndex + CHUNK_SIZE, text.length);
-
-    // Try to find the nearest newline to break cleanly
-    if (end < text.length) {
-      const lastNewLine = text.lastIndexOf("\n", end);
-      if (lastNewLine > currentIndex) {
-        end = lastNewLine + 1;
-      }
-    }
-
-    chunks.push({
-      originalIndex: chunks.length,
-      originalText: text.substring(currentIndex, end),
-      translatedText: "",
-      status: "pending",
-    });
-    currentIndex = end;
-  }
-  return chunks;
-};
 
 export function ProcessingView({
   projectId,
@@ -232,26 +209,9 @@ export function ProcessingView({
     setJobError(null);
 
     try {
-      // Prepare glossary for submission
-      const glossaryForSubmission = glossary.map((entity) => ({
-        name: entity.name,
-        type: entity.type,
-        variants: entity.variants.map((v) => ({
-          id: v.id,
-          description: v.description,
-          tags: v.tags,
-        })),
-      }));
-
-      // Prepare chunks for submission
-      const chunksForSubmission = chunks.map((chunk) => ({
-        originalIndex: chunk.originalIndex,
-        originalText: chunk.originalText,
-      }));
-
       const result = await submitBatchJob({
-        glossary: glossaryForSubmission,
-        chunks: chunksForSubmission,
+        glossary: glossaryForSubmission(glossary),
+        chunks: chunksForSubmission(chunks),
       });
 
       if (!result.success) {

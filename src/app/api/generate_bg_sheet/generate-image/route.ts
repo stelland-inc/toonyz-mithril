@@ -9,7 +9,12 @@ interface GenerateImageRequest {
   prompt: string;
   aspectRatio?: "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
   customApiKey?: string;
+  /** Extra negatives prepended to the base set (e.g. style-aware anti-photoreal terms). */
+  negativePrompt?: string;
 }
+
+const BASE_NEGATIVE_PROMPT =
+  "text, speech bubbles, word balloons, captions, watermarks, borders, panel borders, letterbox bars, people, person, human, humans, man, woman, child, character, characters, face, faces, body, bodies, figure, figures, silhouette, silhouettes";
 
 function aspectRatioToDimensions(aspectRatio: string): { width: number; height: number } {
   const map: Record<string, { width: number; height: number }> = {
@@ -75,7 +80,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { prompt, aspectRatio = "16:9" } = body;
+    const { prompt, aspectRatio = "16:9", negativePrompt } = body;
 
     if (!prompt || typeof prompt !== "string") {
       return NextResponse.json(
@@ -98,8 +103,9 @@ export async function POST(request: NextRequest) {
       key: apiKey,
       model_id: MODEL_ID,
       prompt,
-      negative_prompt:
-        "text, speech bubbles, word balloons, captions, watermarks, borders, panel borders, letterbox bars, people, person, human, humans, man, woman, child, character, characters, face, faces, body, bodies, figure, figures, silhouette, silhouettes",
+      negative_prompt: negativePrompt?.trim()
+        ? `${negativePrompt.trim()}, ${BASE_NEGATIVE_PROMPT}`
+        : BASE_NEGATIVE_PROMPT,
       width,
       height,
       samples: "1",
