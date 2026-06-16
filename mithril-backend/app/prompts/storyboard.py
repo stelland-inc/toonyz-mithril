@@ -1,6 +1,10 @@
 from typing import TYPE_CHECKING
 
 from app.prompts.base import PromptTemplate
+from app.prompts.expression_dictionary import (
+    EXPRESSION_ENFORCEMENT_RULE,
+    format_expression_dictionary_block,
+)
 
 if TYPE_CHECKING:
     from app.models.job import JobDocument, TemplateSlot
@@ -38,6 +42,8 @@ def _render_free_form(
         adaptation_section = f"{clip_spec_block}\n\n{translation_mode_instructions}"
     else:
         adaptation_section = adapted_scenes_block
+
+    expression_dictionary_block = format_expression_dictionary_block()
 
     return f"""
     다음 원본 텍스트를 기반으로 애니메이션 콘티를 제작해 주세요.
@@ -132,6 +138,10 @@ def _render_free_form(
 
     4-4. **imagePromptC**: 감정(attention_expression) 타입 — attentionExpression 항목을 소재로 사용. 캐릭터의 얼굴, 눈, 동공 극단적 클로즈업으로 감정 강조. 배경은 단색(검정, 빨강, 진한 파랑 등)으로 처리.
 
+    {EXPRESSION_ENFORCEMENT_RULE}
+
+    {expression_dictionary_block}
+
     4-5. **imagePromptD**: 감정 증폭 타입 — 장면의 감정 강도를 시각적으로 극대화. 방법론 자유 (오브젝트, 인물, 배경, 조명, 색감, 날씨, 카메라 무빙 등 어떤 요소든 활용 가능). attentionDevice/attentionAction/attentionExpression에 구애받지 않고 가장 강렬한 감정 임팩트를 줄 수 있는 방식을 자유롭게 선택.
 
     {f'이미지 가이드 패키지가 제공된 경우, 위 4-2~4-5 프롬프트는 아래 패키지의 스타일·구조·패턴을 분석하여 동일한 유형으로 작성하십시오.' if image_prompt_qa else ''}
@@ -145,6 +155,7 @@ def _render_free_form(
     5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
     **Seedance/default baseline rule**: videoPrompt is the default editable prompt for Seedance 2.0. It MUST follow the 6-step Seedance structure in natural English: specific subject/role, one concrete action, environment with one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints. Keep it 40-80 words. Do not output a short fragment. Do not use "cinematic" alone, "epic", "amazing", or "lots of movement". Include avoid jitter, avoid temporal flicker; include avoid bent limbs for character clips and avoid identity drift for recurring characters. If the scene has no better camera direction, use "Camera fixed, locked-off."
     스토리나 대사에서 캐릭터가 떨고있거나(shivering), 기침하거나(coughing), 눈물을 흘리거나(tears flowing) 등 신체적/감정적 상태가 암시되는 경우, 해당 키워드를 반드시 videoPrompt에 명시하십시오.
+    감정 표현 시 위 감정-시각 사전을 참고하여 추상적 감정어 대신 구체적 묘사를 사용하십시오.
 
     6. **dialogue**: 한국어 대사. 규칙: {sound_condition}
     **[CRITICAL: 절대 창작 금지]**: 대사(dialogue)는 반드시 원본 텍스트(Source Text)에서 토씨 하나 틀리지 않고 그대로 발췌해야 합니다. AI가 임의로 대사를 지어내거나, 원문을 수정, 요약, 재해석해서는 절대 안 됩니다. 원본 텍스트에 캐릭터의 대사가 있는 경우에만 이 필드를 채우십시오.
@@ -284,6 +295,8 @@ def _render_trailer(
     image_instruction = job.image_instruction or ""
     image_prompt_qa = job.image_prompt_qa or ""
 
+    expression_dictionary_block = format_expression_dictionary_block()
+
     return f"""
     다음 원본 텍스트를 기반으로 **트레일러 콘티**를 제작해 주세요.
     이 콘티는 원본 스토리의 시간 순서를 따르지 않습니다. 아래 트레일러 스크립트의 극적 구조를 따릅니다.
@@ -377,6 +390,11 @@ def _render_trailer(
     4-2. **imagePromptA**: 오브젝/인서트컷(attentionDevice) 타입 — 극단적 클로즈업, 인물 얼굴/표정 제외.
     4-3. **imagePromptB**: 행동(attentionAction) 타입 — 첫 단어는 카메라 거리+각도.
     4-4. **imagePromptC**: 감정(attentionExpression) 타입 — 얼굴/눈/동공 극단적 클로즈업, 배경 단색 처리.
+
+    {EXPRESSION_ENFORCEMENT_RULE}
+
+    {expression_dictionary_block}
+
     4-5. **imagePromptD**: 감정 증폭 타입 — 장면의 감정 강도를 시각적으로 극대화, 방법론 자유.
 
     {f'이미지 가이드 패키지가 제공된 경우, 위 4-2~4-5 프롬프트는 아래 패키지의 스타일·구조·패턴을 분석하여 동일한 유형으로 작성하십시오.' if image_prompt_qa else ''}
@@ -388,6 +406,7 @@ def _render_trailer(
 
     5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
     **Seedance/default baseline rule**: videoPrompt is the default editable prompt for Seedance 2.0. It MUST follow the 6-step Seedance structure in natural English: specific subject/role, one concrete action, environment with one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints. Keep it 40-80 words. Do not output a short fragment. Do not use "cinematic" alone, "epic", "amazing", or "lots of movement". Include avoid jitter, avoid temporal flicker; include avoid bent limbs for character clips and avoid identity drift for recurring characters. If the scene has no better camera direction, use "Camera fixed, locked-off."
+    감정 표현 시 위 감정-시각 사전을 참고하여 추상적 감정어 대신 구체적 묘사를 사용하십시오.
 
     6. **dialogue**: 한국어 대사. 반드시 원본 텍스트에서 토씨 하나 틀리지 않고 발췌. 규칙: {sound_condition}
 
@@ -501,6 +520,8 @@ def _render_slot(
     video_guide = job.video_guide or ""
     image_prompt_qa = job.image_prompt_qa or ""
 
+    expression_dictionary_block = format_expression_dictionary_block()
+
     return f"""
     원본 텍스트에서 템플릿 슬롯 {slot_index + 1}/{total_slots}에 해당하는 **단 1개의 클립(shot)**을 생성하세요.
 
@@ -537,6 +558,11 @@ def _render_slot(
     4-2. **imagePromptA**: 오브젝트/인서트컷(attentionDevice) 타입 — 극단적 클로즈업, 인물 얼굴/표정 제외.
     4-3. **imagePromptB**: 행동(attentionAction) 타입 — 첫 단어는 카메라 거리+각도.
     4-4. **imagePromptC**: 감정(attentionExpression) 타입 — 얼굴/눈/동공 극단적 클로즈업, 배경 단색 처리.
+
+    {EXPRESSION_ENFORCEMENT_RULE}
+
+    {expression_dictionary_block}
+
     4-5. **imagePromptD**: 감정 증폭 타입 — 장면의 감정 강도를 시각적으로 극대화, 방법론 자유.
 
     {f'이미지 가이드 패키지 패턴을 따르십시오. {image_prompt_qa}' if image_prompt_qa else ''}
@@ -548,6 +574,7 @@ def _render_slot(
     5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
     Seedance 6-step 구조 (40-80단어): 피사체, 동작, 환경+조명, 카메라 지시어 1개, 스타일 앵커, 제약 조건.
     Include avoid jitter, avoid temporal flicker; avoid bent limbs for character clips; avoid identity drift for recurring characters.
+    감정 표현 시 위 감정-시각 사전을 참고하여 추상적 감정어 대신 구체적 묘사를 사용하십시오.
 
     6. **soraVideoPrompt**: Sora 비디오 AI용 영어 프롬프트
 

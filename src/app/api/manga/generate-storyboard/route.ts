@@ -60,6 +60,34 @@ const INITIAL_RETRY_DELAY = 2000;
 // Suffix to append to all image prompts for cleaner generation
 const IMAGE_PROMPT_SUFFIX = "No vfx or visual effects, no dust particles";
 
+// Korean emotion -> concrete visual descriptor guidance, injected into imagePrompt/videoPrompt
+// generation so the model never emits a bare emotion word (e.g. "슬픔", "화남") alone.
+const EXPRESSION_GUIDANCE_KO = `
+**[CRITICAL: 감정 표현 변환 규칙 — imagePrompt/videoPrompt 전용]**
+- \`imagePrompt\`나 \`videoPrompt\`에서 캐릭터의 표정/감정을 묘사할 때, **감정을 나타내는 단어 하나만 단독으로 사용하는 것은 절대 금지**입니다 (예: "sad face", "angry expression", "슬픔", "화남" 등을 그대로 쓰는 것).
+- 대신 아래 표를 참고하여 **눈/눈썹 묘사 + 입/턱 묘사를 포함한 구체적인 표정 디스크립터 3~5개(쉼표로 구분)**와 **조명/색감 큐 1개**로 항상 변환하여 작성하세요.
+- 표에 없는 감정이라도 동일한 원칙(구체적 얼굴/신체 묘사 + 조명/색감 큐)을 적용하세요.
+
+| 감정 | 시각적 디스크립터 (눈/눈썹 + 입/턱) | 조명/색감 큐 |
+|---|---|---|
+| 슬픔 (sad) | downturned brows, glassy welling eyes, trembling lower lip, corners of mouth pulled down | cool dim backlight, desaturated blue tones |
+| 기쁨 (happy) | crinkled upturned eyes, raised cheeks, wide open-mouthed smile, relaxed brows | warm bright key light, golden highlights |
+| 분노 (angry) | sharply lowered furrowed brows, narrowed glaring eyes, clenched jaw, bared teeth | hard red-tinted rim light, high contrast shadows |
+| 두려움 (fear) | wide-stretched eyes with visible whites, raised inner brows, slightly open trembling mouth, pulled-back chin | flickering cold blue-white light, harsh shadows |
+| 놀람 (surprised) | raised arched brows, wide round eyes, dropped open jaw, frozen rigid posture | sudden flash of bright white light |
+| 혐오 (disgusted) | scrunched narrowed eyes, wrinkled nose bridge, curled upper lip, pulled-back head | sickly green-tinted ambient light |
+| 경멸 (contempt) | one brow raised, half-lidded sidelong glance, smirking asymmetrical mouth corner | cold sidelight, sharp single-source shadow |
+| 당황/수줍음 (embarrassed) | darting averted eyes, raised inner brows, pressed-together lips, flushed cheeks | warm pink-tinted soft light |
+| 결의 (determined) | steady narrowed focused eyes, low straight brows, firmly set tight-lined mouth, squared jaw | strong directional key light, deep contrast |
+| 피로 (exhausted) | heavy drooping eyelids, dark under-eye shadows, slightly slack open mouth, slumped neck | low flat gray-toned light |
+| 불안 (anxious) | rapidly shifting eyes, raised pinched inner brows, bitten or pressed lower lip, tense shoulders | dim flickering cool light |
+| 질투 (jealous) | narrowed side-glancing eyes, slightly lowered brow, tight pressed-thin lips, clenched fists | greenish-cold tinted shadow light |
+| 상심/비통 (heartbroken) | tear-streaked wide eyes, deeply knitted brows, quivering open-mouthed gasp, collapsed shoulders | cold dim moonlight, heavy desaturation |
+| 그리움 (longing) | softly unfocused distant gaze, gently raised inner brows, faint wistful parted lips | soft warm hazy backlight |
+| 혼란 (confused) | asymmetrically raised brows, darting unfocused eyes, slightly agape tilted mouth, tilted head | uneven mixed-temperature lighting |
+| 안도 (relieved) | softened relaxed eyes, released brow tension, gentle exhaled open mouth, dropped shoulders | warm gentle diffused light |
+`;
+
 function appendImagePromptSuffix(prompt: string): string {
   if (!prompt) return prompt;
   const trimmed = prompt.trim();
@@ -198,6 +226,8 @@ export async function POST(request: NextRequest) {
 **[CRITICAL: 클립 길이 규칙]**
 - 모든 클립의 길이는 **절대로 4초를 넘을 수 없습니다.**
 - 'accumulatedTime' 필드는 각 클립의 누적 시간을 MM:SS 형식으로 기록합니다 (총 시간 제한 없음).
+
+${EXPRESSION_GUIDANCE_KO}
 
 각 필드 가이드라인:
 - **story**: 규칙: ${storyCondition || '원본 텍스트의 내용을 충실히 반영하되, 애니메이션의 특성에 맞게 시각적 서사를 강화한다.'}. 반드시 누가 무슨 행동을 했는지, 어떠한 장면인지 구체적으로 서술하세요. (한국어 필수)
