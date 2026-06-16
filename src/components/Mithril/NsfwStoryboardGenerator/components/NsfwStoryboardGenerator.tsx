@@ -128,7 +128,19 @@ Example:
 (1) Extreme close-up of ELISA_PAST's eyes widening in fear, as tears start flowing. Background is rendered black.
 (2) Low angle close-up of ELISA_PAST's face turning pale as her eyes widen. Her eyes have no highlights. Background is rendered red.
 Use image prompt C if the clip elaborates on the extreme peak of a character's expression.
-(3) Extreme close-up of ELISA_PAST's eyes widening in fear, as tears start flowing. Background is rendered black.`;
+(3) Extreme close-up of ELISA_PAST's eyes widening in fear, as tears start flowing. Background is rendered black.
+
+**Emotion → concrete expression vocabulary (for Prompt C):**
+When the source text states an abstract emotion, do NOT write the abstract word.
+Translate it into specific facial-muscle and gaze description using this map:
+
+- sadness/despair → red-rimmed unfocused eyes, inner brow-ends raised, lower lip bitten, gaze downcast ~45°
+- anger/hostility → narrowed eyes, sharply lowered inner brows, clenched jaw with visible tension, unblinking direct gaze
+- fear/anxiety    → wide eyes with visible whites, raised brows + vertical crease, parted gasping lips, restless darting gaze
+- shock/confusion → fully widened frozen eyes, brows lifted high, jaw dropped into an "O", gaze locked on the trigger
+- joy/relief      → outer eye-corners curved down, under-eye softly raised, mouth corners pulled up, warm steady gaze
+
+Keep using CHARACTER_ID and a solid-color background; never describe clothing.`;
 
 /**
  * Parse CSV text into a 2D array, handling quoted fields properly
