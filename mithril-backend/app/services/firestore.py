@@ -39,6 +39,7 @@ from app.models.job import (
     WebtoonBubbleDetectRequest,
     WebtoonPanelRequest,
 )
+from app.prompts.storyboard import STORYBOARD_PROMPT_ENGINE_VERSION
 from app.services.s3 import get_story_splitter_input_key, upload_text_object
 
 logger = logging.getLogger(__name__)
@@ -876,6 +877,7 @@ class JobQueueService:
             skip_rag=request.skip_rag,
             max_retries=3,
             correlation_id=request.correlation_id,
+            prompt_engine_version=STORYBOARD_PROMPT_ENGINE_VERSION,
         )
 
         # Store in Firestore

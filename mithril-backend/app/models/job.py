@@ -281,6 +281,7 @@ class JobDocument(BaseModel):
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
     storyboard_result: dict | None = None  # {scenes: [...], voicePrompts: [...]}
     qa_report: dict | None = None  # Non-blocking sequence-QA harness report (#280)
+    prompt_engine_version: str | None = None  # Storyboard prompt-engine version, for A/B QA grouping (#281)
 
     # Status tracking
     status: JobStatus = JobStatus.PENDING
@@ -994,6 +995,7 @@ class StoryboardJobStatusResponse(BaseModel):
     scene_count: int | None = None
     clip_count: int | None = None
     qa_report: dict | None = None  # Non-blocking sequence-QA harness report (#280)
+    prompt_engine_version: str | None = None  # Storyboard prompt-engine version, for A/B QA grouping (#281)
     # Error handling
     error: JobError | None = None
     created_at: datetime

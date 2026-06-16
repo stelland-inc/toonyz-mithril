@@ -662,3 +662,8 @@ ACTIVE_STORYBOARD_SLOT_PROMPT = PromptTemplate(
     model=MODEL_NAME,
     _render=_render_slot,
 )
+
+# Overall storyboard prompt-engine identifier, stamped onto every storyboard job at
+# creation time (#281). Bump this whenever the prompt set changes meaningfully, so the
+# QA harness (#280) can group/compare metrics across engine versions (e.g. Set A vs Set B).
+STORYBOARD_PROMPT_ENGINE_VERSION = "v1"
