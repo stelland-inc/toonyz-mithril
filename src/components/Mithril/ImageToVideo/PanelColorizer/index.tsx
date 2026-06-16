@@ -4,6 +4,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import JSZip from 'jszip';
 import { usePanelColorizer } from './usePanelColorizer';
+import { ColorReplaceModal } from './ColorReplaceModal';
 import { useMithril } from '../../MithrilContext';
 import { ProcessingStatus, PanelData, AspectRatio, CharacterPalette, CharacterColorEntry } from './types';
 import { InpaintModal } from '../PanelEditor/InpaintModal';
@@ -87,6 +88,7 @@ export default function PanelColorizer() {
     cleanupPanel,
     cleanupAllPanels,
     convertTimeOfDay,
+    colorReplacePanel,
     provider,
     setProvider,
     successCount,
@@ -805,6 +807,7 @@ export default function PanelColorizer() {
                 onRetry={retryPanel}
                 onColorize={processSinglePanel}
                 onCleanup={cleanupPanel}
+                onColorReplace={colorReplacePanel}
                 onTag={tagPanel}
               />
             ))}
@@ -1011,6 +1014,7 @@ function PanelCard({
   onRetry,
   onColorize,
   onCleanup,
+  onColorReplace,
   onTag,
 }: {
   panel: PanelData;
@@ -1021,9 +1025,11 @@ function PanelCard({
   onRetry: (id: string) => void;
   onColorize: (id: string) => void;
   onCleanup: (id: string) => void;
+  onColorReplace: (id: string, dataUrl: string) => void;
   onTag: (id: string, characterIds: string[]) => void;
 }) {
   const [tagsOpen, setTagsOpen] = useState(false);
+  const [isColorReplaceOpen, setIsColorReplaceOpen] = useState(false);
   const tagged = panel.characterIds ?? [];
   const usesFullCast = tagged.length === 0;
 
@@ -1144,6 +1150,15 @@ function PanelCard({
               ✂ Clean Up
             </button>
           )}
+          {panel.status === ProcessingStatus.Success && panel.resultUrl && (
+            <button
+              onClick={() => setIsColorReplaceOpen(true)}
+              className="px-2 py-1 text-xs text-violet-600 dark:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/20 rounded"
+              title="Replace colors by clicking on a region"
+            >
+              Edit Colors
+            </button>
+          )}
           <button
             onClick={() => onRemove(panel.id)}
             className="px-2 py-1 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
@@ -1257,6 +1272,18 @@ function PanelCard({
           </div>
         </div>
       </div>
+
+      {/* Color Replace Modal */}
+      {isColorReplaceOpen && panel.resultUrl && (
+        <ColorReplaceModal
+          imageUrl={panel.resultUrl}
+          onSubmit={(dataUrl) => {
+            onColorReplace(panel.id, dataUrl);
+            setIsColorReplaceOpen(false);
+          }}
+          onClose={() => setIsColorReplaceOpen(false)}
+        />
+      )}
     </div>
   );
 }

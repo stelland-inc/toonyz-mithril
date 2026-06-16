@@ -1100,6 +1100,33 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     [projectId, customApiKey, provider, submitJob, cancelJob]
   );
 
+  // ── Color-replace: apply a locally-edited PNG back to the panel ──────
+  const colorReplacePanel = useCallback(
+    async (id: string, dataUrl: string) => {
+      if (!projectId) return;
+
+      // Immediate optimistic update with the data URL
+      dispatch({ type: 'UPDATE_PANEL', id, updates: { resultUrl: dataUrl } });
+
+      try {
+        // Strip the data URL prefix to get raw base64
+        const base64 = dataUrl.split(',')[1];
+
+        // Upload to S3 using the same helper as other panel results
+        const s3Url = await uploadI2VPanelColorizerImage(projectId, id, base64, 'image/png');
+
+        // Keep the data URL in memory so subsequent opens always load the latest
+        // local edit (avoids stale CloudFront cache on the same deterministic S3 key).
+        // Persist the S3 URL to Firestore for recovery on reload.
+        await updatePanelColorizerPanelResult(projectId, id, s3Url, ProcessingStatus.Success);
+      } catch (err) {
+        console.error('colorReplacePanel: failed to upload or persist', err);
+        // Leave the optimistic data URL in place — user can save via ZIP
+      }
+    },
+    [projectId]
+  );
+
   // ── Clear all panels ─────────────────────────────────────────────────
   const clearPanels = useCallback(async () => {
     const panelsToDelete = [...stateRef.current.panels];
@@ -1160,6 +1187,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     cleanupPanel,
     cleanupAllPanels,
     convertTimeOfDay,
+    colorReplacePanel,
     clearPanels,
     provider,
     setProvider,
