@@ -90,6 +90,7 @@ STORYBOARD_RESPONSE_SCHEMA = {
                                 "videoPromptC": {"type": "STRING"},
                                 "videoPromptD": {"type": "STRING"},
                                 "cameraTechnique": {"type": "STRING"},
+                                "emotionIntensity": {"type": "INTEGER"},
                                 "dialogue": {"type": "STRING"},
                                 "dialogueEn": {"type": "STRING"},
                                 "narration": {"type": "STRING"},
@@ -114,7 +115,7 @@ STORYBOARD_RESPONSE_SCHEMA = {
                                 "imagePromptA", "imagePromptB", "imagePromptC", "imagePromptD",
                                 "imagePrompt", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
                                 "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD",
-                                "cameraTechnique",
+                                "cameraTechnique", "emotionIntensity",
                                 "dialogue", "dialogueEn", "narration", "narrationEn",
                                 "sfx", "sfxEn", "bgm", "bgmEn",
                                 "length", "accumulatedTime", "backgroundPrompt", "backgroundId",
@@ -193,6 +194,7 @@ SLOT_CLIP_SCHEMA = {
         "videoPromptC": {"type": "STRING"},
         "videoPromptD": {"type": "STRING"},
         "cameraTechnique": {"type": "STRING"},
+        "emotionIntensity": {"type": "INTEGER"},
         "dialogue": {"type": "STRING"},
         "dialogueEn": {"type": "STRING"},
         "narration": {"type": "STRING"},
@@ -229,7 +231,7 @@ SLOT_CLIP_SCHEMA = {
         "imagePromptA", "imagePromptB", "imagePromptC", "imagePromptD",
         "imagePrompt", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
         "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD",
-        "cameraTechnique",
+        "cameraTechnique", "emotionIntensity",
         "dialogue", "dialogueEn", "narration", "narrationEn",
         "sfx", "sfxEn", "bgm", "bgmEn",
         "length", "accumulatedTime", "backgroundPrompt", "backgroundId",
@@ -1327,6 +1329,23 @@ async def process_storyboard(
         )
         logger.info(f"[STORYBOARD] {job_id} - Storyboard document updated")
 
+        # Emotion-arc continuity check: observability-only. Flatten all clips in order and
+        # compute the max absolute jump in emotionIntensity between adjacent clips. This does
+        # not gate, fail, or trigger regeneration — it is purely informational signal for #279.
+        try:
+            all_clips = _flatten_clips(result)
+            intensities = [c.get("emotionIntensity", 0) or 0 for c in all_clips]
+            max_jump = max(
+                (abs(intensities[i] - intensities[i - 1]) for i in range(1, len(intensities))),
+                default=0,
+            )
+            logger.info(
+                "[STORYBOARD] %s - max adjacent emotionIntensity jump: %d",
+                job_id, max_jump,
+            )
+        except Exception:
+            logger.warning(f"[STORYBOARD] {job_id} - Failed to compute emotionIntensity jump", exc_info=True)
+
         # Update job with results
         state_machine.transition_to(JobStatus.COMPLETED)
         await job_queue_service.update_job_status(
@@ -1582,6 +1601,8 @@ async def _generate_storyboard_with_gemini(
             job.id, hard_categories,
         )
 
+    cinematic_palette_block = _build_cinematic_palette_block(job)
+
     prompt = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.render(
         job=job,
         source_text=source_text,
@@ -1595,6 +1616,7 @@ async def _generate_storyboard_with_gemini(
         clip_spec_block=clip_spec_block,
         translation_mode_instructions=translation_mode_instructions,
         camera_feedback_block=camera_feedback_block,
+        cinematic_palette_block=cinematic_palette_block,
     )
     result, usage_metadata = await call_gemini(
         client,
