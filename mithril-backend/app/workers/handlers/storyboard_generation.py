@@ -23,6 +23,7 @@ from app.core.errors import (
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_storyboard_output
 from app.models.job import JobDocument, JobStatus
+from app.prompts.scene_redirection import detect_hard_categories
 from app.prompts.storyboard import (
     ACTIVE_STORYBOARD_FREE_FORM_PROMPT,
     ACTIVE_STORYBOARD_TRAILER_PROMPT,
@@ -891,6 +892,13 @@ async def _generate_template_storyboard_with_gemini(
         best_attempt_index = 0
         feedback_block = ""
 
+        hard_categories = detect_hard_categories(slot_source_text)
+        if hard_categories:
+            logger.info(
+                "[STORYBOARD] %s - hard categories detected in source text: %s",
+                job.id, hard_categories,
+            )
+
         for attempt in range(max_attempts):
             prompt = ACTIVE_STORYBOARD_SLOT_PROMPT.render(
                 job=job,
@@ -1461,6 +1469,13 @@ async def _generate_storyboard_with_gemini(
         )
         rag_storyboard_block = f"{_rag_raw}\n\n" if _rag_raw else ""
 
+    hard_categories = detect_hard_categories(source_text)
+    if hard_categories:
+        logger.info(
+            "[STORYBOARD] %s - hard categories detected in source text: %s",
+            job.id, hard_categories,
+        )
+
     prompt = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.render(
         job=job,
         source_text=source_text,
@@ -1592,6 +1607,13 @@ async def _generate_trailer_storyboard_with_gemini(
 
     # Single-call path: small source or a degenerate trailer (0/1 lines).
     if panel_count <= BATCH_SIZE or num_trailer_lines <= 1:
+        hard_categories = detect_hard_categories(source_text)
+        if hard_categories:
+            logger.info(
+                "[STORYBOARD] %s - hard categories detected in source text: %s",
+                job.id, hard_categories,
+            )
+
         prompt = ACTIVE_STORYBOARD_TRAILER_PROMPT.render(
             job=job,
             source_text=source_text,
@@ -1649,6 +1671,13 @@ async def _generate_trailer_storyboard_with_gemini(
         group_trailer_script_text = "\n".join(
             f"{i + 1}. {line}" for i, line in enumerate(group_lines)
         )
+
+        hard_categories = detect_hard_categories(source_batches[g])
+        if hard_categories:
+            logger.info(
+                "[STORYBOARD] %s - hard categories detected in source text: %s",
+                job.id, hard_categories,
+            )
 
         prompt = ACTIVE_STORYBOARD_TRAILER_PROMPT.render(
             job=job,

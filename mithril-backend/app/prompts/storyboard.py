@@ -5,6 +5,7 @@ from app.prompts.expression_dictionary import (
     EXPRESSION_ENFORCEMENT_RULE,
     format_expression_dictionary_block,
 )
+from app.prompts.scene_redirection import format_redirection_block
 
 if TYPE_CHECKING:
     from app.models.job import JobDocument, TemplateSlot
@@ -86,6 +87,8 @@ def _render_free_form(
     **[가장 중요한 규칙]**
     - 하나의 클립은 반드시 하나의 단일 동작이나 정지된 장면만을 묘사해야 합니다.
     - 출력은 반드시 유효한 JSON 객체여야 하며, 'scenes', 'voicePrompts', 'characterIdSummary', 'genre', 'adaptation_log'라는 다섯 개의 키를 가져야 합니다.
+
+    {format_redirection_block()}
 
     **[CRITICAL: 씬(Scene) 구분 규칙]**
     {"씬의 수와 경계는 아래 **[스토리 각색 결과]** 블록에 정의된 씬 목록을 **그대로** 따릅니다. AI가 씬을 재분할하거나 병합하는 것은 금지입니다. 각 씬의 sceneTitle도 각색 결과의 제목을 그대로 사용하십시오." if adapted_mode else "씬은 **서사적 흐름(Narrative Continuity)**을 기준으로 구분합니다. 같은 캐릭터들이 연속적으로 행동하고, 시간 흐름이 이어지며, 감정/액션의 흐름이 끊기지 않는다면 — 장소가 바뀌더라도 — **동일한 씬으로 유지**하십시오. (예: 방 → 복도 → 계단이 연속 행동이면 하나의 씬. 씬을 나누는 기준은 시간 점프, 새 인물 등장, 급격한 감정 전환, 완전히 다른 서사 흐름의 시작입니다.)"}
@@ -370,6 +373,8 @@ def _render_trailer(
     **[가장 중요한 규칙]**
     하나의 클립은 반드시 하나의 단일 동작이나 정지된 장면만을 묘사해야 합니다.
 
+    {format_redirection_block()}
+
     **[CRITICAL: 씬(Scene) 구분 규칙]**
     씬은 **서사적 흐름(Narrative Continuity)**을 기준으로 구분합니다. 같은 캐릭터들이 연속적으로 행동하고, 시간 흐름이 이어지며, 감정/액션의 흐름이 끊기지 않는다면 — 장소가 바뀌더라도 — **동일한 씬으로 유지**하십시오. (예: 방 → 복도 → 계단이 연속 행동이면 하나의 씬. 씬을 나누는 기준은 시간 점프, 새 인물 등장, 급격한 감정 전환, 완전히 다른 서사 흐름의 시작입니다.)
 
@@ -537,6 +542,8 @@ def _render_slot(
     - 구조 슬롯 "{slot.structure_slot}"의 역할에 가장 적합한 원본 텍스트의 순간을 선택하여 클립을 작성하세요.
     - 위 템플릿 하드 제약(MG 유형, 훅 유형, 샷 타입, 앵글, 카메라 무빙)을 MUST로 반영하세요.
     - 단 하나의 클립만 생성하십시오.
+
+    {format_redirection_block()}
 
     각 필드 지침:
 
