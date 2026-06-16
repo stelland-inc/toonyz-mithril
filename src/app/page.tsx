@@ -117,7 +117,6 @@ const FEATURES = [
       '/samples/features/scene-script/01.webp',
       '/samples/features/scene-script/02.webp',
       '/samples/features/scene-script/03.webp',
-      '/samples/features/scene-script/04.webp',
     ],
   },
   {
@@ -136,6 +135,9 @@ const FEATURES = [
       '/samples/features/draft-output/02.webp',
       '/samples/features/draft-output/03.webp',
       '/samples/features/draft-output/04.webp',
+      '/samples/features/draft-output/05.webp',
+      '/samples/features/draft-output/06.webp',
+      '/samples/features/draft-output/07.webp',
     ],
   },
 ]
@@ -617,9 +619,9 @@ export default function HomePage() {
                 </div>
 
                 {/* Video frame */}
-                <div className="relative mx-5 mb-5 rounded-xl overflow-hidden" style={{ aspectRatio: '16 / 10', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06)' }}>
+                <div className="relative mx-5 mb-5 rounded-xl overflow-hidden" style={{ aspectRatio: '16 / 9', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06)' }}>
                   <video
-                    className="absolute inset-0 w-full h-full object-cover"
+                    className="absolute inset-0 w-full h-full object-contain"
                     autoPlay
                     muted
                     loop

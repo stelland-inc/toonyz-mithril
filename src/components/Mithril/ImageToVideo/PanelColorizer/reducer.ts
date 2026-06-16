@@ -52,6 +52,25 @@ export function panelColorizerReducer(
       };
     }
 
+    case 'SET_PANEL_CHARACTERS': {
+      return {
+        ...state,
+        panels: state.panels.map((p) =>
+          p.id === action.id ? { ...p, characterIds: action.characterIds } : p
+        ),
+      };
+    }
+
+    case 'SET_PANELS_CHARACTERS': {
+      const idSet = new Set(action.ids);
+      return {
+        ...state,
+        panels: state.panels.map((p) =>
+          idSet.has(p.id) ? { ...p, characterIds: action.characterIds } : p
+        ),
+      };
+    }
+
     case 'SET_REFERENCE_IMAGES': {
       // Revoke old preview URLs
       state.referenceImages.forEach((img) => {
