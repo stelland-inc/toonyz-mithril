@@ -280,6 +280,7 @@ class JobDocument(BaseModel):
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from story adaptation job
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
     storyboard_result: dict | None = None  # {scenes: [...], voicePrompts: [...]}
+    qa_report: dict | None = None  # Non-blocking sequence-QA harness report (#280)
 
     # Status tracking
     status: JobStatus = JobStatus.PENDING
@@ -992,6 +993,7 @@ class StoryboardJobStatusResponse(BaseModel):
     genre: str | None = None
     scene_count: int | None = None
     clip_count: int | None = None
+    qa_report: dict | None = None  # Non-blocking sequence-QA harness report (#280)
     # Error handling
     error: JobError | None = None
     created_at: datetime

@@ -25,6 +25,7 @@ from app.core.errors import (
     classify_exception,
 )
 from app.core.state_machine import JobStateMachine
+from app.core.storyboard_qa import build_storyboard_qa_report
 from app.core.validators import validate_storyboard_output
 from app.models.job import JobDocument, JobStatus
 from app.prompts.scene_redirection import detect_hard_categories
@@ -811,11 +812,16 @@ def _merge_batch_results(batch_results: list[dict]) -> dict:
                 seen_voice_prompts.add(key)
                 merged_voice_prompts.append(vp)
 
+    merged_exact_clip_count = sum(
+        r.get("_exactClipCount", 0) or 0 for r in batch_results
+    ) or None
+
     return {
         "scenes": merged_scenes,
         "voicePrompts": merged_voice_prompts,
         "characterIdSummary": batch_results[-1].get("characterIdSummary", []),
         "genre": batch_results[0].get("genre", ""),
+        "_exactClipCount": merged_exact_clip_count,
     }
 
 
@@ -1030,6 +1036,7 @@ async def _generate_template_storyboard_with_gemini(
         "genre": genre or "",
         "adaptation_log": [],
         "templateAdherence": adherence_records,
+        "_exactClipCount": total_slots,
     }
 
     if adherence_records:
@@ -1320,6 +1327,10 @@ async def process_storyboard(
         if patched:
             logger.info(f"[STORYBOARD] {job_id} - Patched {patched} clip(s) with previous-part background prompts")
 
+        # Pop the internal exact-clip-count marker before persisting/saving the result —
+        # it is QA-harness-only bookkeeping, not part of the canonical storyboard schema.
+        exact_clip_count_for_qa = result.pop("_exactClipCount", None)
+
         # Save to project's storyboard document
         logger.debug(f"[STORYBOARD] {job_id} - Updating storyboard document in project")
         await _save_storyboard(
@@ -1346,6 +1357,22 @@ async def process_storyboard(
         except Exception:
             logger.warning(f"[STORYBOARD] {job_id} - Failed to compute emotionIntensity jump", exc_info=True)
 
+        # Automated sequence-QA harness (#280): non-blocking, observability-only. Any
+        # exception here is caught, logged, and results in qa_report=None — it must
+        # never fail or gate the storyboard job.
+        qa_report = None
+        try:
+            qa_report = build_storyboard_qa_report(job_id, result, exact_clip_count_for_qa)
+            qa_items = qa_report.get("items", [])
+            failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
+            logger.info(
+                "[STORYBOARD] %s - QA harness: overall_pass=%s failed_items=%s",
+                job_id, qa_report.get("overall_pass"), failed_items,
+            )
+        except Exception:
+            logger.warning(f"[STORYBOARD] {job_id} - QA harness failed to build report", exc_info=True)
+            qa_report = None
+
         # Update job with results
         state_machine.transition_to(JobStatus.COMPLETED)
         await job_queue_service.update_job_status(
@@ -1353,6 +1380,7 @@ async def process_storyboard(
             JobStatus.COMPLETED,
             progress=1.0,
             storyboard_result=result,
+            qa_report=qa_report,
         )
 
         scene_count = len(result.get("scenes", []))
@@ -1629,6 +1657,7 @@ async def _generate_storyboard_with_gemini(
         },
     )
     _postprocess_storyboard_result(result)
+    result["_exactClipCount"] = exact_clip_count
     return result, usage_metadata
 
 
@@ -1773,6 +1802,7 @@ async def _generate_trailer_storyboard_with_gemini(
             },
         )
         _postprocess_storyboard_result(result)
+        result["_exactClipCount"] = exact_clip_count
         logger.info(
             "[STORYBOARD-TRAILER] Generated %d scenes (expected %d trailer lines)",
             len(result.get("scenes", [])),
@@ -1843,6 +1873,7 @@ async def _generate_trailer_storyboard_with_gemini(
 
     result = _merge_batch_results(group_results)
     _postprocess_storyboard_result(result)
+    result["_exactClipCount"] = exact_clip_count
     logger.info(
         "[STORYBOARD-TRAILER] Generated %d scenes across %d batches (expected %d trailer lines)",
         len(result.get("scenes", [])),
