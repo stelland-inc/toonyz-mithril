@@ -862,6 +862,7 @@ export default function WebtoonComposer() {
     perPanelPadding,
     webtoonWidth,
     maxSliceHeight,
+    panelsPerPage,
     isLoading,
     isStitching,
     isExporting,
@@ -989,6 +990,25 @@ export default function WebtoonComposer() {
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+              Panels per Page
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={50}
+              step={1}
+              value={panelsPerPage}
+              onChange={(e) =>
+                dispatch({
+                  type: 'SET_CONFIG',
+                  panelsPerPage: Math.max(1, Number(e.target.value)),
+                })
+              }
+              className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
               Background
             </label>
             <input
@@ -1029,6 +1049,23 @@ export default function WebtoonComposer() {
               Re-stitch needed
             </span>
           )}
+          {orderedPanels.length > 0 &&
+            (orderedPanels.length < 70 || orderedPanels.length > 80) && (
+              <span className="text-xs text-amber-600 dark:text-amber-400">
+                Episode has {orderedPanels.length} panels (target 70-80)
+              </span>
+            )}
+          {sliceBoundaries.length > 0 &&
+            (() => {
+              const mismatched = sliceBoundaries.filter(
+                (b) => b.panelCount !== panelsPerPage
+              ).length;
+              return mismatched > 0 ? (
+                <span className="text-xs text-amber-600 dark:text-amber-400">
+                  {mismatched} page(s) &ne; {panelsPerPage} panels
+                </span>
+              ) : null;
+            })()}
         </div>
 
         <div className="flex items-center gap-2">

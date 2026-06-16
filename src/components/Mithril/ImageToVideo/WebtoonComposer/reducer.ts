@@ -16,6 +16,7 @@ export const initialState: WebtoonComposerState = {
   perPanelPadding: 0,
   webtoonWidth: 800,
   maxSliceHeight: 1280,
+  panelsPerPage: 5,
   bubbleOverrides: {},
   hiddenBubbleIds: [],
   sfxItems: [],
@@ -40,6 +41,7 @@ export type WebtoonComposerAction =
       perPanelPadding?: number;
       webtoonWidth?: number;
       maxSliceHeight?: number;
+      panelsPerPage?: number;
     }
   | { type: 'SET_PANEL_ORDER'; panelOrder: number[] }
   | {
@@ -65,6 +67,7 @@ export type WebtoonComposerAction =
       perPanelPadding: number;
       webtoonWidth: number;
       maxSliceHeight: number;
+      panelsPerPage: number;
       panelOrder: number[];
       bubbleOverrides: Record<string, BubblePositionOverride>;
       hiddenBubbleIds: string[];
@@ -99,6 +102,7 @@ export function webtoonComposerReducer(
         perPanelPadding: initialState.perPanelPadding,
         webtoonWidth: initialState.webtoonWidth,
         maxSliceHeight: initialState.maxSliceHeight,
+        panelsPerPage: initialState.panelsPerPage,
         bubbleOverrides: {},
         hiddenBubbleIds: [],
         sfxItems: [],
@@ -113,6 +117,7 @@ export function webtoonComposerReducer(
         perPanelPadding: action.perPanelPadding ?? state.perPanelPadding,
         webtoonWidth: action.webtoonWidth ?? state.webtoonWidth,
         maxSliceHeight: action.maxSliceHeight ?? state.maxSliceHeight,
+        panelsPerPage: action.panelsPerPage ?? state.panelsPerPage,
       };
 
     case 'SET_PANEL_ORDER':
@@ -161,6 +166,7 @@ export function webtoonComposerReducer(
         perPanelPadding: action.perPanelPadding,
         webtoonWidth: action.webtoonWidth,
         maxSliceHeight: action.maxSliceHeight,
+        panelsPerPage: action.panelsPerPage,
         panelOrder: action.panelOrder,
         bubbleOverrides: action.bubbleOverrides,
         hiddenBubbleIds: action.hiddenBubbleIds,
