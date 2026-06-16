@@ -20,23 +20,19 @@ import {
 
 type GuidedCategory = Extract<
   TypeCategory,
-  'webnovel-trailer' | 'novel-to-video' | 'webtoon-to-video' | 'manga-to-video'
+  'webnovel-trailer' | 'novel-to-video'
 >;
 
 // Guided categories, in display order.
 const GUIDED_CATEGORIES: GuidedCategory[] = [
   'webnovel-trailer',
   'novel-to-video',
-  'webtoon-to-video',
-  'manga-to-video',
 ];
 
 // Short labels for the guided gallery chrome.
 const CATEGORY_SHORT_LABEL: Record<GuidedCategory, string> = {
   'webnovel-trailer': 'Trailer',
   'novel-to-video': 'Novel → Video',
-  'webtoon-to-video': 'Webtoon → Video',
-  'manga-to-video': 'Manga → Video',
 };
 
 // Sample fallback thumbnails (local, safe for next/image) — mirrors Home.tsx.

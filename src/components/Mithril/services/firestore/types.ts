@@ -222,6 +222,11 @@ export interface CharacterDocument {
   // Legacy fields for backward compatibility
   imageRef: string; // S3 URL - maps to masterSheetImageRef
   imagePrompt: string; // maps to masterSheetImagePrompt
+
+  // Canonical IDs from IDConverter glossary (e.g. ["C_HANYEOREUM_ORIGINAL_YOUNG"]).
+  // Used by collectCharacterRefs to match storyboard imagePrompts that reference
+  // the ID form instead of the human name.
+  canonicalIds?: string[];
 }
 
 // ============================================
@@ -709,6 +714,9 @@ export interface UpdateCharacterInput {
   // Legacy fields
   imageRef?: string;
   imagePrompt?: string;
+
+  // Guided-flow: canonical IDs from IDConverter glossary variants
+  canonicalIds?: string[];
 }
 
 export interface SaveModeInput {

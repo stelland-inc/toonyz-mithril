@@ -7,7 +7,6 @@ import { useEffect, useState } from 'react';
 import { Loader2, LayoutGrid } from 'lucide-react';
 import { createProject } from '../services/firestore';
 import { useMithrilAuth } from '../auth';
-import { ProjectType } from '../config/projectTypes';
 import OutputGallery from './OutputGallery';
 
 // ─── Scrolling thumbnail wall (promoted from src/app/poster/page.tsx) ───
@@ -76,26 +75,11 @@ const GUIDE_STEPS: GuideStep[] = [
   { src: '/samples/features/draft-output/01.webp', label: 'Draft output' },
 ];
 
-// ─── Output-type entries ───
-
-interface OutputEntry {
-  label: string;
-  projectType: ProjectType;
-  defaultName: string;
-}
-
-const OUTPUT_ENTRIES: OutputEntry[] = [
-  { label: 'Trailer', projectType: 'webnovel-trailer', defaultName: 'Trailer' },
-  { label: 'Novel → Video', projectType: 'text-to-video', defaultName: 'Novel → Video' },
-  { label: 'Webtoon → Video', projectType: 'webtoon-to-video', defaultName: 'Webtoon → Video' },
-  { label: 'Manga → Video', projectType: 'manga-to-video', defaultName: 'Manga → Video' },
-];
-
 export default function Home() {
   const router = useRouter();
   const { user } = useMithrilAuth();
   const [mounted, setMounted] = useState(false);
-  const [creatingType, setCreatingType] = useState<ProjectType | null>(null);
+  const [creating, setCreating] = useState(false);
   const [view, setView] = useState<'create' | 'gallery'>('create');
 
   useEffect(() => setMounted(true), []);
@@ -104,19 +88,19 @@ export default function Home() {
     return <OutputGallery onBack={() => setView('create')} />;
   }
 
-  async function handleCreate(entry: OutputEntry) {
-    if (!user || creatingType) return;
+  async function handleCreate() {
+    if (!user || creating) return;
     try {
-      setCreatingType(entry.projectType);
+      setCreating(true);
       const projectId = await createProject({
-        name: entry.defaultName,
-        projectType: entry.projectType,
+        name: 'New project',
+        projectType: 'text-to-video',
         ownerId: user.id,
       });
       router.push('/mithril/studio?project=' + projectId);
     } catch (err) {
       console.error('Failed to create project:', err);
-      setCreatingType(null);
+      setCreating(false);
     }
   }
 
@@ -135,7 +119,7 @@ export default function Home() {
           Turn your story into video
         </h1>
         <p className="text-gray-400 text-base mb-10 leading-relaxed">
-          A guided path from raw source to a production-ready draft — pick an output to begin.
+          A guided path from raw source to a production-ready draft.
         </p>
 
         {/* Guide preview — 3-step pipeline */}
@@ -156,27 +140,18 @@ export default function Home() {
         </div>
 
         {/* Create CTA */}
-        <h2 className="text-lg font-semibold mb-4">Create a project</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {OUTPUT_ENTRIES.map((entry) => {
-            const isCreating = creatingType === entry.projectType;
-            return (
-              <button
-                key={entry.projectType}
-                onClick={() => void handleCreate(entry)}
-                disabled={!!creatingType}
-                className="flex items-center justify-between gap-2 bg-[#14151a] border border-white/[0.06] rounded-xl px-5 py-4 text-left transition-all duration-150 hover:border-[#619CD1]/40 hover:bg-[#1a1c23] disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <span className="font-medium text-white">{entry.label}</span>
-                {isCreating ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-[#619CD1]" />
-                ) : (
-                  <span className="text-gray-600 text-lg">→</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
+        <button
+          onClick={() => void handleCreate()}
+          disabled={creating}
+          className="flex items-center justify-between gap-2 bg-[#619CD1] hover:bg-[#4f87be] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-xl px-6 py-4 transition-colors duration-150"
+        >
+          <span>Create a project</span>
+          {creating ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <span className="text-lg">→</span>
+          )}
+        </button>
       </div>
 
       {/* Right — scrolling thumbnail wall (hidden on small screens) */}

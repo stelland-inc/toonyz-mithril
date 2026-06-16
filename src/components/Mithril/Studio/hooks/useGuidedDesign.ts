@@ -7,8 +7,11 @@ import { updateMetadata } from "../../services/firestore/metadata";
 import {
   getCharacters,
   saveCharacter,
+  updateCharacter,
   updateCharacterMasterSheetImage,
 } from "../../services/firestore/characterSheet";
+import { getIdConverter } from "../../services/firestore/idConverter";
+import type { IdConverterEntity } from "../../services/firestore/types";
 import { saveImageGenMeta } from "../../services/firestore/imageGen";
 import { uploadCharacterMasterSheetImage } from "../../services/s3";
 import type { GuidedSettings, ImageGenAspectRatio } from "../../services/firestore/types";
@@ -71,6 +74,32 @@ export interface UseGuidedDesign {
 
 /** Concurrency cap for synchronous Gemini calls (rate-limit guard). */
 const CHAR_CONCURRENCY = 2;
+
+function normalizeForMatch(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9가-힣]/gi, "");
+}
+
+/**
+ * Find the glossary entity that matches a character name produced by the
+ * story-adaptation LLM.  The LLM may output a romanized English name
+ * (e.g. "Han Yeoreum") while the glossary entity name is Korean ("한여름"),
+ * but the variant ID always embeds the romanization ("C_HANYEOREUM_...").
+ * We therefore try two strategies:
+ *   1. Exact normalized match against the entity name.
+ *   2. Check whether the normalized name appears inside any variant ID.
+ */
+function findGlossaryEntity(
+  entities: IdConverterEntity[],
+  name: string,
+): IdConverterEntity | undefined {
+  const norm = normalizeForMatch(name);
+  if (!norm) return undefined;
+  return entities.find(
+    (e) =>
+      normalizeForMatch(e.name) === norm ||
+      e.variants.some((v) => v.id.toLowerCase().includes(norm)),
+  );
+}
 
 /** Build a self-contained character-sheet prompt with the resolved style merged.
  *  Mirrors the expert master-sheet prompt shape (CharacterSheetGenerator
@@ -376,6 +405,28 @@ export function useGuidedDesign(): UseGuidedDesign {
             imageUrl: null,
           });
         }
+
+        // Persist canonical IDs from the IDConverter glossary so that
+        // collectCharacterRefs (useGuidedFrames) can match storyboard
+        // imagePrompts that reference the ID form (e.g. C_HANYEOREUM_ORIGINAL_YOUNG)
+        // instead of the human name produced by the adaptation LLM.
+        try {
+          const idDoc = await getIdConverter(projectId);
+          const entities = idDoc?.glossary ?? [];
+          if (entities.length > 0) {
+            await Promise.all(
+              seeded.map(({ id, name }) => {
+                const entity = findGlossaryEntity(entities, name);
+                if (!entity) return Promise.resolve();
+                const canonicalIds = entity.variants.map((v) => v.id);
+                return updateCharacter(projectId, id, { canonicalIds });
+              }),
+            );
+          }
+        } catch {
+          // Non-fatal — frame generation falls back to name-only matching.
+        }
+
         setItems(seeded);
       } catch (err) {
         runningRef.current = false;

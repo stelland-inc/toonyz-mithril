@@ -7,6 +7,8 @@ import {
   getImageGenFrames,
   updateImageGenFrame,
 } from "../../services/firestore/imageGen";
+import { getCharacters } from "../../services/firestore/characterSheet";
+import type { CharacterDocument } from "../../services/firestore/types";
 import { DEFAULT_GUIDED_ASPECT } from "../guidedConfig";
 import {
   subscribeToProjectImageJobs,
@@ -55,6 +57,42 @@ export interface UseGuidedFrames {
 
 const FRAME_CONCURRENCY = 2;
 
+/**
+ * Returns S3 reference URLs for every character whose name appears in the
+ * given prompt text. Uses word-boundary matching that supports both ASCII and
+ * Korean characters.
+ */
+function collectCharacterRefs(
+  characters: CharacterDocument[],
+  promptText: string,
+): string[] {
+  const urls: string[] = [];
+  for (const char of characters) {
+    const ref = char.masterSheetImageRef || char.imageRef;
+    if (!ref) continue;
+
+    // Match by human name (word-boundary aware, handles ASCII + Korean).
+    const escapedName = char.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const nameRegex = new RegExp(
+      `(^|[^a-zA-Z0-9가-힣])${escapedName}(?![a-zA-Z0-9가-힣])`,
+      "i",
+    );
+    if (nameRegex.test(promptText)) {
+      urls.push(ref);
+      continue;
+    }
+
+    // Fall back to matching any canonical ID stored from the IDConverter
+    // glossary (e.g. "C_HANYEOREUM_ORIGINAL_YOUNG"). The storyboard
+    // imagePrompt echoes these IDs verbatim, so a simple substring check
+    // is sufficient.
+    if (char.canonicalIds?.some((cid) => promptText.includes(cid))) {
+      urls.push(ref);
+    }
+  }
+  return urls;
+}
+
 function makeFrameId(sceneIndex: number, clipIndex: number): string {
   return `frame_${sceneIndex}_${clipIndex}`;
 }
@@ -78,7 +116,6 @@ function frameStatusFromFirestore(fs: FrameStatus): GuidedFrameItem["status"] {
 export function useGuidedFrames(): UseGuidedFrames {
   const {
     storyboardGenerator,
-    characterSheetGenerator,
     customApiKey,
     currentProjectId,
     isLoading: projectLoading,
@@ -99,6 +136,7 @@ export function useGuidedFrames(): UseGuidedFrames {
   const hydratedRef = useRef(false);
   const runningRef = useRef(false);
   const isMountedRef = useRef(true);
+  const characterDocsRef = useRef<CharacterDocument[]>([]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -196,6 +234,7 @@ export function useGuidedFrames(): UseGuidedFrames {
   useEffect(() => {
     resetRefs();
     hydratedRef.current = false;
+    characterDocsRef.current = [];
     setHydrating(true);
     setPhase("idle");
     setError(null);
@@ -222,10 +261,12 @@ export function useGuidedFrames(): UseGuidedFrames {
 
     void (async () => {
       try {
-        const [savedFrames, activeJobs] = await Promise.all([
+        const [savedFrames, activeJobs, characterDocs] = await Promise.all([
           getImageGenFrames(projectId),
           getActiveProjectImageJobs(projectId),
+          getCharacters(projectId),
         ]);
+        characterDocsRef.current = characterDocs;
 
         // Merge persisted frame docs (only frame_ prefixed ones relevant here).
         const merged = base.map((item) => {
@@ -444,11 +485,6 @@ export function useGuidedFrames(): UseGuidedFrames {
     );
     setPhase("generating");
 
-    const referenceUrls = (characterSheetGenerator.result?.characters ?? [])
-      .map((c) => c.masterSheetImageId || c.imageId)
-      .filter((url): url is string => Boolean(url))
-      .slice(0, 3);
-
     const queue = [...targets];
 
     const worker = async () => {
@@ -456,6 +492,10 @@ export function useGuidedFrames(): UseGuidedFrames {
         const item = queue.shift();
         if (!item) break;
         try {
+          const referenceUrls = collectCharacterRefs(
+            characterDocsRef.current,
+            item.imagePrompt,
+          );
           const jobId = await submitFrameJob(projectId, item, stylePrompt, referenceUrls);
           if (jobId) {
             activeJobsRef.current.add(jobId);
@@ -480,7 +520,6 @@ export function useGuidedFrames(): UseGuidedFrames {
     items,
     buildItemsFromStoryboard,
     currentProject,
-    characterSheetGenerator,
     submitFrameJob,
     patchItem,
   ]);
@@ -492,10 +531,10 @@ export function useGuidedFrames(): UseGuidedFrames {
       if (!projectId) return;
 
       const stylePrompt = currentProject?.guidedSettings?.stylePrompt ?? "";
-      const referenceUrls = (characterSheetGenerator.result?.characters ?? [])
-        .map((c) => c.masterSheetImageId || c.imageId)
-        .filter((url): url is string => Boolean(url))
-        .slice(0, 3);
+      const referenceUrls = collectCharacterRefs(
+        characterDocsRef.current,
+        item.imagePrompt,
+      );
 
       patchItem(item.frameId, {
         status: "generating",
@@ -521,7 +560,7 @@ export function useGuidedFrames(): UseGuidedFrames {
         });
       }
     },
-    [currentProjectId, currentProject, characterSheetGenerator, submitFrameJob, patchItem],
+    [currentProjectId, currentProject, submitFrameJob, patchItem],
   );
 
   return {
