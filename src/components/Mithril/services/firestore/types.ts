@@ -120,6 +120,7 @@ export interface AdaptedScene {
   sceneTitle: string;
   narrativeBeat: string;
   hookType: 'opening_hook' | 'escalation' | 'cliffhanger' | 'reveal' | 'climax' | 'resolution';
+  adaptationAction?: 'keep' | 'reorder' | 'visualize' | 'compress' | 'omit';
   clips: AdaptedClip[];
   charactersFeatured: string[];
   directionArchetype?: 'pursuit' | 'duel' | 'impact' | 'journey' | 'atmosphere' | 'reveal' | 'confrontation' | 'interrogation' | 'negotiation';
