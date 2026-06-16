@@ -300,6 +300,21 @@ def _build_prompt(
     return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context)
 
 
+def _build_gate_feedback(current_share: float, target_share: float) -> str:
+    """Korean feedback block appended to the prompt when the regen gate fires, asking the
+    model to raise the reorder/visualize ratio. current_share/target_share are fractions 0.0-1.0."""
+    return (
+        f"\n\n[재각색 피드백]\n"
+        f"직전 결과의 reorder+visualize 비율이 {current_share * 100:.1f}%로 목표치 "
+        f"{target_share * 100:.1f}%에 미치지 못했습니다. 이번에는 원작에 충실한 범위 내에서 "
+        f"keep으로 분류된 씬들을 가능한 한 reorder(원작과 다른 시간/감정 순서로 재배치) 또는 "
+        f"visualize(원작의 짧은 묘사·암시를 시각적으로 확장·구체화)로 적극 전환하여 "
+        f"reorder+visualize 비율을 {target_share * 100:.1f}% 이상으로 높이세요. "
+        f"단, 원작에 없는 사건을 새로 만들어내지 말고 각 씬의 adaptationAction 값은 실제 각색 방식을 "
+        f"정확히 반영해야 합니다."
+    )
+
+
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
     if custom_api_key:
         return custom_api_key
@@ -380,9 +395,8 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
     }
 
 
-def _log_adaptation_action_distribution(job_id: str, scenes: list[dict]) -> None:
-    """Log the per-job distribution of adaptationAction values (monitoring only,
-    no enforcement)."""
+def _action_counts(scenes: list[dict]) -> dict[str, int]:
+    """Count adaptationAction values across scenes (normalizing unknowns to 'keep')."""
     actions = ["keep", "reorder", "visualize", "compress", "omit"]
     counts = {action: 0 for action in actions}
     for s in scenes:
@@ -390,10 +404,26 @@ def _log_adaptation_action_distribution(job_id: str, scenes: list[dict]) -> None
         if action not in counts:
             action = "keep"
         counts[action] += 1
+    return counts
+
+
+def _reorder_visualize_share(scenes: list[dict]) -> float:
+    """Return the (reorder+visualize)/total share as a fraction 0.0-1.0.
+
+    Shared by the monitoring logger and the regen gate so the math lives in one place.
+    """
+    counts = _action_counts(scenes)
     total = len(scenes)
-    reorder_visualize_share = (
-        (counts["reorder"] + counts["visualize"]) / total * 100 if total else 0.0
-    )
+    if not total:
+        return 0.0
+    return (counts["reorder"] + counts["visualize"]) / total
+
+
+def _log_adaptation_action_distribution(job_id: str, scenes: list[dict]) -> None:
+    """Log the per-job distribution of adaptationAction values (monitoring only,
+    no enforcement)."""
+    counts = _action_counts(scenes)
+    reorder_visualize_share = _reorder_visualize_share(scenes) * 100
     logger.info(
         f"[STORY-ADAPTATION] Job {job_id} adaptation_action distribution: "
         f"keep={counts['keep']} reorder={counts['reorder']} visualize={counts['visualize']} "
@@ -477,7 +507,7 @@ async def process_story_adaptation(
             examples = []
             rag_skipped = True
 
-    prompt = _build_prompt(
+    base_prompt = _build_prompt(
         source_text=source_text,
         genre_hint=job.genre_hint or "",
         target_duration=job.target_duration or "5분",
@@ -486,98 +516,153 @@ async def process_story_adaptation(
         rag_context=rag_context,
     )
 
-    max_retries = 3
-    for attempt in range(max_retries):
-        try:
-            # Check for cancellation
+    async def _generate_adaptation(prompt: str) -> dict:
+        """Single generate+parse with the existing exception-retry behavior for transient
+        errors. Returns the camelCase result dict, or raises on non-retryable / exhausted retries."""
+        max_retries = 3
+        last_exc: Exception | None = None
+        for attempt in range(max_retries):
+            try:
+                client = genai.Client(api_key=api_key)
+                response = await client.aio.models.generate_content(
+                    model=MODEL_NAME,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=STORY_ADAPTATION_SCHEMA,
+                        temperature=1.0,
+                    ),
+                )
+
+                raw_text = response.text or ""
+                raw_data = json.loads(raw_text)
+                result = _to_camel_case_result(raw_data, num_references=len(examples))
+                result["ragReferences"] = [_example_to_ref(ex) for ex in examples]
+                result["ragSkipped"] = rag_skipped
+                return result
+            except Exception as exc:
+                last_exc = exc
+                _, retryable = classify_exception(exc)
+                logger.warning(f"[STORY-ADAPTATION] Attempt {attempt + 1}/{max_retries} failed: {exc}")
+                if attempt < max_retries - 1 and retryable:
+                    import asyncio
+                    await asyncio.sleep(2 ** attempt)
+                    continue
+                raise
+        # Defensive: loop always returns or raises above.
+        raise last_exc if last_exc else RuntimeError("Max retries exceeded")
+
+    try:
+        # Soft regen gate: regenerate a valid-but-weak result until the reorder/visualize
+        # share meets the threshold or attempts are exhausted. Disabled (no-op) when the
+        # threshold is <= 0, in which case this runs exactly one generation.
+        threshold = settings.story_adaptation_min_reorder_visualize_ratio
+        gate_max_attempts = max(1, settings.story_adaptation_gate_max_attempts)
+
+        best_result: dict | None = None
+        best_share = -1.0
+        result: dict | None = None
+
+        for gate_attempt in range(1, gate_max_attempts + 1):
+            # Check for cancellation before each generation pass.
             refreshed = await job_queue_service.get_job(job_id)
             if refreshed and refreshed.cancellation_requested:
                 await job_queue_service.cancel_job(job_id)
                 return {"job_id": job_id, "status": "cancelled"}
 
-            client = genai.Client(api_key=api_key)
-            response = await client.aio.models.generate_content(
-                model=MODEL_NAME,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=STORY_ADAPTATION_SCHEMA,
-                    temperature=1.0,
-                ),
+            prompt = base_prompt
+            if gate_attempt > 1 and best_result is not None:
+                prompt = base_prompt + _build_gate_feedback(best_share, threshold)
+
+            result = await _generate_adaptation(prompt)
+            share = _reorder_visualize_share(result["adaptedScenes"])
+
+            if share > best_share:
+                best_share = share
+                best_result = result
+
+            if threshold <= 0:
+                # Gate disabled — accept first result immediately.
+                break
+            if share >= threshold:
+                logger.info(
+                    f"[STORY-ADAPTATION] Job {job_id} gate: share {share * 100:.1f}% "
+                    f">= threshold {threshold * 100:.1f}%"
+                )
+                break
+            if gate_attempt >= gate_max_attempts:
+                logger.info(
+                    f"[STORY-ADAPTATION] Job {job_id} gate: exhausted {gate_max_attempts} attempts, "
+                    f"accepting best share {best_share * 100:.1f}%"
+                )
+                break
+            logger.info(
+                f"[STORY-ADAPTATION] Job {job_id} gate: share {share * 100:.1f}% "
+                f"< threshold {threshold * 100:.1f}%, regenerating "
+                f"(attempt {gate_attempt + 1}/{gate_max_attempts})"
             )
 
-            raw_text = response.text or ""
-            raw_data = json.loads(raw_text)
-            result = _to_camel_case_result(raw_data, num_references=len(examples))
-            result["ragReferences"] = [_example_to_ref(ex) for ex in examples]
-            result["ragSkipped"] = rag_skipped
+        # Use the best result seen across gate passes (highest reorder/visualize share).
+        result = best_result if best_result is not None else result
 
-            _log_adaptation_action_distribution(job_id, result["adaptedScenes"])
+        _log_adaptation_action_distribution(job_id, result["adaptedScenes"])
 
-            # Save result to job document
-            await job_queue_service.update_story_adaptation_result(job_id, result)
+        # Save result to job document
+        await job_queue_service.update_story_adaptation_result(job_id, result)
 
-            # Save to storyAdaptation Firestore collection.
-            # Writes the AUTHORITATIVE per-part doc
-            # (projects/{projectId}/storyAdaptation/data/parts/part_{partIndex}) — the same
-            # location the frontend reads/writes as the source of truth (see
-            # src/components/Mithril/services/firestore/storyAdaptation.ts getPartRef). This
-            # avoids drift with the legacy root data doc.
-            # When persist_result is False (comparison "without RAG context" run), skip
-            # writing the per-part doc so it never clobbers the saved adaptation. The job
-            # result above is written either way. Missing field on older in-flight job docs
-            # is treated as True (default behavior).
-            if getattr(job, "persist_result", True):
-                from google.cloud.firestore_v1 import SERVER_TIMESTAMP
-                from app.services.firestore import get_db
-                db = get_db()
-                part_index = job.part_index if job.part_index is not None else 0
-                adaptation_ref = (
-                    db.collection("projects")
-                    .document(job.project_id)
-                    .collection("storyAdaptation")
-                    .document("data")
-                    .collection("parts")
-                    .document(f"part_{part_index}")
-                )
-                adaptation_doc = {
-                    "projectId": job.project_id,
-                    "partIndex": part_index,
-                    "adaptedScenes": result["adaptedScenes"],
-                    "genre": result["genre"],
-                    "adaptationNotes": result["adaptationNotes"],
-                    "estimatedTotalDuration": result["estimatedTotalDuration"],
-                    "characterSummary": result["characterSummary"],
-                    "totalClipCount": result["totalClipCount"],
-                    "ragReferences": result["ragReferences"],
-                    "ragSkipped": result["ragSkipped"],
-                    "jobId": job_id,
-                    "updatedAt": SERVER_TIMESTAMP,
-                }
-                # createdAt is write-once: only stamp it when the doc doesn't exist yet,
-                # so re-adaptation doesn't clobber the original creation time.
-                existing = await adaptation_ref.get()
-                if not existing.exists:
-                    adaptation_doc["createdAt"] = SERVER_TIMESTAMP
-                await adaptation_ref.set(adaptation_doc, merge=True)
-            else:
-                logger.info(f"[STORY-ADAPTATION] persist_result=False — skipping authoritative storyAdaptation/data/parts/part_<partIndex> write for comparison job {job_id}")
+        # Save to storyAdaptation Firestore collection.
+        # Writes the AUTHORITATIVE per-part doc
+        # (projects/{projectId}/storyAdaptation/data/parts/part_{partIndex}) — the same
+        # location the frontend reads/writes as the source of truth (see
+        # src/components/Mithril/services/firestore/storyAdaptation.ts getPartRef). This
+        # avoids drift with the legacy root data doc.
+        # When persist_result is False (comparison "without RAG context" run), skip
+        # writing the per-part doc so it never clobbers the saved adaptation. The job
+        # result above is written either way. Missing field on older in-flight job docs
+        # is treated as True (default behavior).
+        if getattr(job, "persist_result", True):
+            from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+            from app.services.firestore import get_db
+            db = get_db()
+            part_index = job.part_index if job.part_index is not None else 0
+            adaptation_ref = (
+                db.collection("projects")
+                .document(job.project_id)
+                .collection("storyAdaptation")
+                .document("data")
+                .collection("parts")
+                .document(f"part_{part_index}")
+            )
+            adaptation_doc = {
+                "projectId": job.project_id,
+                "partIndex": part_index,
+                "adaptedScenes": result["adaptedScenes"],
+                "genre": result["genre"],
+                "adaptationNotes": result["adaptationNotes"],
+                "estimatedTotalDuration": result["estimatedTotalDuration"],
+                "characterSummary": result["characterSummary"],
+                "totalClipCount": result["totalClipCount"],
+                "ragReferences": result["ragReferences"],
+                "ragSkipped": result["ragSkipped"],
+                "jobId": job_id,
+                "updatedAt": SERVER_TIMESTAMP,
+            }
+            # createdAt is write-once: only stamp it when the doc doesn't exist yet,
+            # so re-adaptation doesn't clobber the original creation time.
+            existing = await adaptation_ref.get()
+            if not existing.exists:
+                adaptation_doc["createdAt"] = SERVER_TIMESTAMP
+            await adaptation_ref.set(adaptation_doc, merge=True)
+        else:
+            logger.info(f"[STORY-ADAPTATION] persist_result=False — skipping authoritative storyAdaptation/data/parts/part_<partIndex> write for comparison job {job_id}")
 
-            state_machine.transition_to(JobStatus.COMPLETED)
-            await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
-            logger.info(f"[STORY-ADAPTATION] Job {job_id} completed with {len(result['adaptedScenes'])} scenes, {result['totalClipCount']} clips")
-            return {"job_id": job_id, "status": "completed", "result": result}
+        state_machine.transition_to(JobStatus.COMPLETED)
+        await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+        logger.info(f"[STORY-ADAPTATION] Job {job_id} completed with {len(result['adaptedScenes'])} scenes, {result['totalClipCount']} clips")
+        return {"job_id": job_id, "status": "completed", "result": result}
 
-        except Exception as exc:
-            error_code, retryable = classify_exception(exc)
-            logger.warning(f"[STORY-ADAPTATION] Attempt {attempt + 1}/{max_retries} failed: {exc}")
-
-            if attempt < max_retries - 1 and retryable:
-                import asyncio
-                await asyncio.sleep(2 ** attempt)
-                continue
-
-            await job_queue_service.fail_job(job_id, error_code, str(exc), retryable=retryable)
-            return {"job_id": job_id, "status": "failed", "error": str(exc)}
-
-    return {"job_id": job_id, "status": "failed", "error": "Max retries exceeded"}
+    except Exception as exc:
+        error_code, retryable = classify_exception(exc)
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} failed: {exc}")
+        await job_queue_service.fail_job(job_id, error_code, str(exc), retryable=retryable)
+        return {"job_id": job_id, "status": "failed", "error": str(exc)}
