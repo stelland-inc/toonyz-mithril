@@ -1,0 +1,519 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useMithril } from "../../MithrilContext";
+import { useProject } from "@/contexts/ProjectContext";
+import { updateMetadata } from "../../services/firestore/metadata";
+import {
+  getCharacters,
+  saveCharacter,
+  updateCharacter,
+  updateCharacterMasterSheetImage,
+} from "../../services/firestore/characterSheet";
+import { getIdConverter } from "../../services/firestore/idConverter";
+import type { IdConverterEntity } from "../../services/firestore/types";
+import { saveImageGenMeta } from "../../services/firestore/imageGen";
+import { uploadCharacterMasterSheetImage } from "../../services/s3";
+import type { GuidedSettings, ImageGenAspectRatio } from "../../services/firestore/types";
+import { resolveStylePrompt } from "../styleConfig";
+import { DEFAULT_GUIDED_ASPECT } from "../guidedConfig";
+
+/**
+ * Guided step 4 — "Style & Design" (PR6, §4.4). Headless hook mirroring
+ * useGuidedAdaptation.ts / useGuidedIngest.ts.
+ *
+ * SCOPE (verified against the expert generators): only CHARACTER sheets are
+ * enumerable from guided state. The expert PropDesigner / BgSheetGenerator
+ * derive their item lists from their own upstream "detect"/"analyze" expert
+ * stages, which the guided flow never runs — there is no clean, readily
+ * reusable accessor that produces a prop/background list from the adaptation
+ * result alone. Per the approved scope-control fallback we therefore wire
+ * CHARACTERS ONLY here (from the adaptation `characterSummary` names), which
+ * satisfies the "output character sheets" requirement. Props/backgrounds are
+ * left for a later PR once a guided enumeration source exists.
+ *
+ * Character generation uses the SYNCHRONOUS Gemini route
+ * (/api/generate_character_sheet/generate-image) — no job queue, no orchestrator
+ * subscription — so the standard initialSnapshot/pendingUpdates pattern has no
+ * job stream to gate here. We still keep run-scoped refs (runningRef,
+ * processedItemIdsRef) and reset-on-projectId, and drive generation through a
+ * small concurrency pool to avoid Gemini rate limits.
+ *
+ * Style is injected frontend-only: the resolved stylePrompt is merged into each
+ * character prompt AND persisted via saveImageGenMeta so Stage 7 inherits it.
+ */
+
+export type GuidedDesignPhase =
+  | "idle"
+  | "persisting"
+  | "running"
+  | "done"
+  | "error";
+
+export interface GuidedDesignItem {
+  kind: "character" | "prop" | "background";
+  id: string;
+  name: string;
+  status: "pending" | "generating" | "completed" | "failed";
+  imageUrl: string | null;
+  error?: string;
+}
+
+export interface UseGuidedDesign {
+  phase: GuidedDesignPhase;
+  error: string | null;
+  items: GuidedDesignItem[];
+  styleId: string | null;
+  /** True while the mount-time resume read is in flight (avoids flashing the
+   *  "generate" prompt before already-saved sheets load). */
+  hydrating: boolean;
+  selectStyleAndRun: (styleId: string) => Promise<void>;
+  regenerateItem: (item: GuidedDesignItem) => Promise<void>;
+  reset: () => void;
+}
+
+/** Concurrency cap for synchronous Gemini calls (rate-limit guard). */
+const CHAR_CONCURRENCY = 2;
+
+function normalizeForMatch(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9가-힣]/gi, "");
+}
+
+/**
+ * Find the glossary entity that matches a character name produced by the
+ * story-adaptation LLM.  The LLM may output a romanized English name
+ * (e.g. "Han Yeoreum") while the glossary entity name is Korean ("한여름"),
+ * but the variant ID always embeds the romanization ("C_HANYEOREUM_...").
+ * We therefore try two strategies:
+ *   1. Exact normalized match against the entity name.
+ *   2. Check whether the normalized name appears inside any variant ID.
+ */
+function findGlossaryEntity(
+  entities: IdConverterEntity[],
+  name: string,
+): IdConverterEntity | undefined {
+  const norm = normalizeForMatch(name);
+  if (!norm) return undefined;
+  return entities.find(
+    (e) =>
+      normalizeForMatch(e.name) === norm ||
+      e.variants.some((v) => v.id.toLowerCase().includes(norm)),
+  );
+}
+
+/** Build a self-contained character-sheet prompt with the resolved style merged.
+ *  Mirrors the expert master-sheet prompt shape (CharacterSheetGenerator
+ *  index.tsx:674-692) but works from a name only, since guided state has no
+ *  analyzed appearance/clothing details. */
+function buildCharacterPrompt(
+  name: string,
+  genre: string,
+  stylePrompt: string,
+): string {
+  return `Character reference sheet for an animation production.
+
+COMPOSITION: Character reference sheet with four distinct full-body views side-by-side:
+1. Front View (standing straight)
+2. Back View (standing straight)
+3. Side View (profile)
+4. Close Up Face
+
+CHARACTER DETAILS:
+Name: ${name}
+
+Genre: ${genre || "general"}
+Style: ${stylePrompt}`;
+}
+
+export function useGuidedDesign(): UseGuidedDesign {
+  const { storyAdaptation, customApiKey, isLoading: projectLoading } = useMithril();
+  const { currentProject, currentProjectId, setCurrentProject } = useProject();
+
+  const [phase, setPhase] = useState<GuidedDesignPhase>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [items, setItems] = useState<GuidedDesignItem[]>([]);
+  const [styleId, setStyleId] = useState<string | null>(
+    currentProject?.guidedSettings?.styleId ?? null,
+  );
+  // True until the mount-time resume read resolves (see hydration effect).
+  const [hydrating, setHydrating] = useState(true);
+
+  // Standard orchestrator-pattern refs. Characters run synchronously (no job
+  // stream), but props/backgrounds — when wired in a later PR — submit to the
+  // prop/bg orchestrators, so we reserve the gating refs now and reset them all
+  // together on project change.
+  const initialSnapshotRef = useRef(true);
+  const processedJobIdsRef = useRef<Set<string>>(new Set());
+  const propJobIdsRef = useRef<Set<string>>(new Set());
+  const bgJobIdsRef = useRef<Set<string>>(new Set());
+  // Guards the completion watcher so it only reacts to OUR run().
+  const runningRef = useRef(false);
+  // Guards the one-shot resume hydration per mount / project.
+  const hydratedRef = useRef(false);
+  // Resolved style for the active run (so regenerate reuses the same string).
+  const stylePromptRef = useRef<string>("");
+
+  const resetRefs = useCallback(() => {
+    initialSnapshotRef.current = true;
+    processedJobIdsRef.current = new Set();
+    propJobIdsRef.current = new Set();
+    bgJobIdsRef.current = new Set();
+    runningRef.current = false;
+  }, []);
+
+  const reset = useCallback(() => {
+    resetRefs();
+    setPhase("idle");
+    setError(null);
+    setItems([]);
+    setStyleId(null);
+  }, [resetRefs]);
+
+  // Reset everything when the project changes (re-arm resume hydration too).
+  useEffect(() => {
+    resetRefs();
+    hydratedRef.current = false;
+    setHydrating(true);
+    setPhase("idle");
+    setError(null);
+    setItems([]);
+    setStyleId(currentProject?.guidedSettings?.styleId ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentProjectId]);
+
+  // ── Resume: rehydrate already-generated character sheets on mount ─────────
+  // Generation persists each sheet to the character doc (masterSheetImageRef).
+  // On remount (navigating away and back) items[] starts empty, so without this
+  // the worker would see the "generate" prompt again instead of their finished
+  // sheets. Read persisted characters once project data has loaded, match them
+  // to the adaptation summary names, and jump straight to the review grid when
+  // any sheet already exists — never re-running the paid generation.
+  useEffect(() => {
+    if (hydratedRef.current) return;
+    if (projectLoading) return; // wait for project + adaptation to load
+    const projectId = currentProjectId;
+    if (!projectId) return;
+
+    hydratedRef.current = true;
+
+    const savedStyleId = currentProject?.guidedSettings?.styleId ?? null;
+    const names = Array.from(
+      new Set(
+        (storyAdaptation.result?.characterSummary ?? [])
+          .map((n) => n.trim())
+          .filter(Boolean),
+      ),
+    );
+    if (!savedStyleId || names.length === 0) {
+      setHydrating(false);
+      return;
+    }
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const chars = await getCharacters(projectId);
+        const byName = new Map(
+          chars.map((c) => [c.name.trim().toLowerCase(), c]),
+        );
+        const hydrated: GuidedDesignItem[] = names.map((name) => {
+          const match = byName.get(name.toLowerCase());
+          const ref = match?.masterSheetImageRef;
+          return {
+            kind: "character" as const,
+            id: match?.id ?? name,
+            name,
+            status: ref ? ("completed" as const) : ("pending" as const),
+            imageUrl: ref ? `${ref}?t=${Date.now()}` : null,
+          };
+        });
+        if (cancelled) return;
+        // Only resume into the review grid if at least one sheet exists;
+        // otherwise stay idle so the resume hint offers to generate.
+        if (hydrated.some((it) => it.status === "completed")) {
+          setItems(hydrated);
+          setStyleId(savedStyleId);
+          setPhase("done");
+        }
+      } catch {
+        // Leave idle — the resume hint lets the worker (re)generate.
+      } finally {
+        if (!cancelled) setHydrating(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectLoading, currentProjectId, storyAdaptation.result]);
+
+  // Patch a single item in place.
+  const patchItem = useCallback(
+    (id: string, patch: Partial<GuidedDesignItem>) => {
+      setItems((prev) =>
+        prev.map((it) => (it.id === id ? { ...it, ...patch } : it)),
+      );
+    },
+    [],
+  );
+
+  // ── Generate one character sheet (synchronous Gemini) ─────────────────────
+  const generateCharacter = useCallback(
+    async (
+      projectId: string,
+      characterId: string,
+      name: string,
+      genre: string,
+      stylePrompt: string,
+    ) => {
+      patchItem(characterId, { status: "generating", error: undefined });
+      try {
+        // Chosen output aspect (#257). '16:9'|'9:16' is a valid subset of
+        // ImageGenAspectRatio; absent ⇒ default.
+        const aspectRatio: ImageGenAspectRatio =
+          currentProject?.guidedSettings?.aspectRatio ?? DEFAULT_GUIDED_ASPECT;
+        const prompt = buildCharacterPrompt(name, genre, stylePrompt);
+        const response = await fetch(
+          "/api/generate_character_sheet/generate-image",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              prompt,
+              aspectRatio,
+              customApiKey: customApiKey || undefined,
+            }),
+          },
+        );
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data?.error || "Character image generation failed.");
+        }
+        const imageBase64: string | undefined = data?.imageBase64;
+        if (!imageBase64) {
+          throw new Error("No image was generated.");
+        }
+
+        const imageUrl = await uploadCharacterMasterSheetImage(
+          projectId,
+          characterId,
+          imageBase64,
+        );
+        await updateCharacterMasterSheetImage(
+          projectId,
+          characterId,
+          imageUrl,
+          prompt,
+        );
+
+        patchItem(characterId, {
+          status: "completed",
+          imageUrl: `${imageUrl}?t=${Date.now()}`,
+        });
+      } catch (err) {
+        patchItem(characterId, {
+          status: "failed",
+          error: err instanceof Error ? err.message : "Unknown error",
+        });
+      }
+    },
+    [customApiKey, patchItem, currentProject],
+  );
+
+  // ── Entry point ───────────────────────────────────────────────────────────
+  const selectStyleAndRun = useCallback(
+    async (nextStyleId: string) => {
+      const projectId = currentProjectId;
+      if (!projectId || !currentProject) {
+        setError("No project selected.");
+        setPhase("error");
+        return;
+      }
+
+      const summary = storyAdaptation.result?.characterSummary ?? [];
+      const names = Array.from(
+        new Set(summary.map((n) => n.trim()).filter(Boolean)),
+      );
+      if (names.length === 0) {
+        setError(
+          "Complete the Adaptation step first — there are no characters to design.",
+        );
+        setPhase("error");
+        return;
+      }
+
+      const stylePrompt = resolveStylePrompt(nextStyleId);
+      stylePromptRef.current = stylePrompt;
+      const genre = currentProject.guidedSettings?.genre?.trim() || "";
+
+      setError(null);
+      setStyleId(nextStyleId);
+      setPhase("persisting");
+
+      // Declared out here so the generation pool below can resolve ids without
+      // relying on a synchronous setItems updater read.
+      let seeded: GuidedDesignItem[] = [];
+
+      try {
+        // Persist style selection on the project doc (mirror TypeGenreStep) so
+        // it survives reload and the in-memory project reflects it immediately.
+        const existing = currentProject.guidedSettings;
+        const aspectRatio = existing?.aspectRatio ?? DEFAULT_GUIDED_ASPECT;
+        const guidedSettings: GuidedSettings = {
+          // outputType/durationSeconds are required — fall back to the prior
+          // step's persisted values (the guided flow always sets them in PR4).
+          outputType: existing?.outputType ?? "trailer",
+          durationSeconds: existing?.durationSeconds ?? 15,
+          ...(existing?.genre ? { genre: existing.genre } : {}),
+          aspectRatio,
+          styleId: nextStyleId,
+          stylePrompt,
+        };
+        await updateMetadata(projectId, { guidedSettings });
+        setCurrentProject({ ...currentProject, guidedSettings });
+
+        // Persist the style so Stage 7 (image generation) inherits it.
+        await saveImageGenMeta(projectId, stylePrompt, aspectRatio);
+
+        // Enumerate items: seed (or reuse) one character doc per summary name.
+        const existingChars = await getCharacters(projectId);
+        const byName = new Map(
+          existingChars.map((c) => [c.name.trim().toLowerCase(), c]),
+        );
+
+        seeded = [];
+        for (const name of names) {
+          const match = byName.get(name.toLowerCase());
+          let id: string;
+          if (match) {
+            id = match.id;
+          } else {
+            id = await saveCharacter(projectId, {
+              name,
+              appearance: "",
+              clothing: "",
+              personality: "",
+              backgroundStory: "",
+            });
+          }
+          seeded.push({
+            kind: "character",
+            id,
+            name,
+            status: "pending",
+            imageUrl: null,
+          });
+        }
+
+        // Persist canonical IDs from the IDConverter glossary so that
+        // collectCharacterRefs (useGuidedFrames) can match storyboard
+        // imagePrompts that reference the ID form (e.g. C_HANYEOREUM_ORIGINAL_YOUNG)
+        // instead of the human name produced by the adaptation LLM.
+        try {
+          const idDoc = await getIdConverter(projectId);
+          const entities = idDoc?.glossary ?? [];
+          if (entities.length > 0) {
+            await Promise.all(
+              seeded.map(({ id, name }) => {
+                const entity = findGlossaryEntity(entities, name);
+                if (!entity) return Promise.resolve();
+                const canonicalIds = entity.variants.map((v) => v.id);
+                return updateCharacter(projectId, id, { canonicalIds });
+              }),
+            );
+          }
+        } catch {
+          // Non-fatal — frame generation falls back to name-only matching.
+        }
+
+        setItems(seeded);
+      } catch (err) {
+        runningRef.current = false;
+        setError(
+          err instanceof Error ? err.message : "Failed to prepare design step.",
+        );
+        setPhase("error");
+        return;
+      }
+
+      // Run generation via a small concurrency pool.
+      runningRef.current = true;
+      setPhase("running");
+
+      const queue = [...names];
+      // Resolve ids alongside names from the just-built seeded list (in scope),
+      // rather than relying on a synchronous setItems updater read.
+      const idByName = new Map(seeded.map((it) => [it.name, it.id]));
+
+      const worker = async () => {
+        for (;;) {
+          const name = queue.shift();
+          if (name === undefined) break;
+          const id = idByName.get(name);
+          if (!id) continue;
+          await generateCharacter(projectId, id, name, genre, stylePrompt);
+        }
+      };
+
+      const pool = Array.from(
+        { length: Math.min(CHAR_CONCURRENCY, names.length) },
+        () => worker(),
+      );
+      await Promise.all(pool);
+    },
+    [
+      currentProjectId,
+      currentProject,
+      storyAdaptation.result,
+      setCurrentProject,
+      generateCharacter,
+    ],
+  );
+
+  // ── Single-item re-run ────────────────────────────────────────────────────
+  const regenerateItem = useCallback(
+    async (item: GuidedDesignItem) => {
+      const projectId = currentProjectId;
+      if (!projectId) return;
+      if (item.kind !== "character") return; // only characters wired (see scope note)
+
+      const genre = currentProject?.guidedSettings?.genre?.trim() || "";
+      const stylePrompt =
+        stylePromptRef.current ||
+        resolveStylePrompt(currentProject?.guidedSettings?.styleId ?? "anime-2d");
+
+      runningRef.current = true;
+      setPhase("running");
+      await generateCharacter(projectId, item.id, item.name, genre, stylePrompt);
+    },
+    [currentProjectId, currentProject, generateCharacter],
+  );
+
+  // ── Completion watcher ────────────────────────────────────────────────────
+  // Gated by runningRef so it only reacts to OUR run(). All items terminal →
+  // done. (We surface per-item failures inline rather than failing the whole
+  // run; a hard submit error sets phase='error' directly in selectStyleAndRun.)
+  useEffect(() => {
+    if (!runningRef.current) return;
+    if (items.length === 0) return;
+    const allTerminal = items.every(
+      (it) => it.status === "completed" || it.status === "failed",
+    );
+    if (allTerminal) {
+      runningRef.current = false;
+      setPhase("done");
+    }
+  }, [items]);
+
+  return {
+    phase,
+    error,
+    items,
+    styleId,
+    hydrating,
+    selectStyleAndRun,
+    regenerateItem,
+    reset,
+  };
+}

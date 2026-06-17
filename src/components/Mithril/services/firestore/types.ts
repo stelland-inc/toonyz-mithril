@@ -1,9 +1,28 @@
 import { Timestamp } from 'firebase/firestore';
-import type { ProjectType } from '../../config/projectTypes';
+import type { ProjectType, UiMode } from '../../config/projectTypes';
 
 // ============================================
 // Project Metadata
 // ============================================
+
+/**
+ * Selections captured in the guided flow's "Type & Genre" step (PR4, §4.2).
+ * Persisted on the project doc so they survive reload/navigation and so later
+ * guided steps (PR5/PR6) can map them onto adaptation/storyboard params
+ * (`targetDuration`/`targetTime`, `genreHint`/`genre`) without re-deriving.
+ * Note: adaptation mode itself is NOT stored — it's derived from `projectType`.
+ */
+export interface GuidedSettings {
+  outputType: 'trailer' | 'short-animation';
+  durationSeconds: number;
+  genre?: string;
+  /** Guided "Style & Design" preset key, e.g. "anime-2d" (PR6, §4.4). */
+  styleId?: string;
+  /** Resolved internal Mithril style-prompt string for the chosen preset (PR6). */
+  stylePrompt?: string;
+  /** Output aspect ratio (#257). Absent ⇒ treat as '16:9' (backward-compatible). */
+  aspectRatio?: '16:9' | '9:16';
+}
 
 export interface ProjectMetadata {
   id: string;
@@ -15,6 +34,7 @@ export interface ProjectMetadata {
   ownerId: string; // User ID who owns this project
   thumbnailRef?: string;      // S3 URL of the selected thumbnail
   thumbnailOptions?: string[]; // S3 URLs of all generated thumbnail candidates
+  guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
 }
 
 export interface CreateProjectInput {
@@ -28,6 +48,8 @@ export interface UpdateProjectInput {
   currentStage?: number;
   thumbnailRef?: string;
   thumbnailOptions?: string[];
+  projectType?: ProjectType; // Updated by the guided Type & Genre step (PR4)
+  guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
 }
 
 // ============================================
@@ -215,6 +237,11 @@ export interface CharacterDocument {
   // Legacy fields for backward compatibility
   imageRef: string; // S3 URL - maps to masterSheetImageRef
   imagePrompt: string; // maps to masterSheetImagePrompt
+
+  // Canonical IDs from IDConverter glossary (e.g. ["C_HANYEOREUM_ORIGINAL_YOUNG"]).
+  // Used by collectCharacterRefs to match storyboard imagePrompts that reference
+  // the ID form instead of the human name.
+  canonicalIds?: string[];
 }
 
 // ============================================
@@ -618,6 +645,8 @@ export interface VideoClipDocument {
   status: VideoStatus;
   error?: string;
   providerId?: string; // Video provider used for this clip
+  audioS3FileName?: string | null; // TTS audio file for this clip
+  muxedVideoS3FileName?: string | null; // Muxed video+audio file for this clip
 }
 
 // ============================================
@@ -700,6 +729,9 @@ export interface UpdateCharacterInput {
   // Legacy fields
   imageRef?: string;
   imagePrompt?: string;
+
+  // Guided-flow: canonical IDs from IDConverter glossary variants
+  canonicalIds?: string[];
 }
 
 export interface SaveModeInput {
@@ -866,6 +898,10 @@ export type MithrilUserRole = 'admin' | 'user';
 
 export type MithrilApprovalStatus = 'pending' | 'approved' | 'rejected';
 
+export interface MithrilUserPreferences {
+  uiMode?: UiMode;
+}
+
 export interface MithrilUser {
   id: string;
   email: string;
@@ -877,6 +913,7 @@ export interface MithrilUser {
   lastLoginAt: Timestamp | null;
   isActive: boolean;
   approvalStatus: MithrilApprovalStatus;
+  preferences?: MithrilUserPreferences;
 }
 
 export interface MithrilSession {
@@ -894,6 +931,7 @@ export interface MithrilUserPublic {
   email: string;
   role: MithrilUserRole;
   displayName: string;
+  preferences?: MithrilUserPreferences;
 }
 
 export interface MithrilUserAdmin extends MithrilUserPublic {
@@ -1237,4 +1275,29 @@ export interface SaveI2VStoryboardAssetInput {
   tags: string;
   imageUrl: string; // S3 URL
   type: 'character' | 'background';
+}
+
+// ============================================
+// Audio / Voice Config (#256)
+// ============================================
+
+export interface CharacterVoiceAssignment {
+  characterId: string;
+  characterName: string;
+  voiceId: string; // 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer'
+}
+
+export interface ProjectVoiceConfig {
+  voiceAssignments: CharacterVoiceAssignment[];
+  narratorVoiceId: string;
+  ttsProvider: 'openai';
+  updatedAt: Timestamp;
+}
+
+export interface SfxEntry {
+  id: string;
+  label: string;
+  tags: string[];
+  s3Key: string;
+  durationSeconds: number;
 }

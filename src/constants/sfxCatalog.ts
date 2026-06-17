@@ -1,0 +1,163 @@
+import type { SfxEntry } from '@/components/Mithril/services/firestore/types';
+
+/**
+ * Bundled SFX catalog.
+ * s3Key entries reference objects under the sfx-library/ prefix in the videos bucket.
+ * Audio assets are uploaded separately — the catalog defines the schema.
+ */
+export const SFX_CATALOG: SfxEntry[] = [
+  {
+    id: 'sword-clash',
+    label: 'Sword Clash',
+    tags: ['sword', 'clash', 'combat', 'fight', 'metal'],
+    s3Key: 'sfx-library/sword_clash.mp3',
+    durationSeconds: 1.5,
+  },
+  {
+    id: 'explosion',
+    label: 'Explosion',
+    tags: ['explosion', 'blast', 'boom', 'fire'],
+    s3Key: 'sfx-library/explosion.mp3',
+    durationSeconds: 3.0,
+  },
+  {
+    id: 'door-open',
+    label: 'Door Opening',
+    tags: ['door', 'open', 'creak', 'enter'],
+    s3Key: 'sfx-library/door_open.mp3',
+    durationSeconds: 0.8,
+  },
+  {
+    id: 'door-close',
+    label: 'Door Closing',
+    tags: ['door', 'close', 'slam'],
+    s3Key: 'sfx-library/door_close.mp3',
+    durationSeconds: 0.6,
+  },
+  {
+    id: 'footsteps',
+    label: 'Footsteps',
+    tags: ['footstep', 'walk', 'step', 'running', 'footsteps'],
+    s3Key: 'sfx-library/footsteps.mp3',
+    durationSeconds: 2.0,
+  },
+  {
+    id: 'crowd-cheer',
+    label: 'Crowd Cheering',
+    tags: ['crowd', 'cheer', 'applause', 'audience'],
+    s3Key: 'sfx-library/crowd_cheer.mp3',
+    durationSeconds: 3.0,
+  },
+  {
+    id: 'rain',
+    label: 'Rain',
+    tags: ['rain', 'rain hitting', 'downpour', 'storm', 'raining'],
+    s3Key: 'sfx-library/rain.mp3',
+    durationSeconds: 5.0,
+  },
+  {
+    id: 'wind',
+    label: 'Wind',
+    tags: ['wind', 'breeze', 'gust', 'howl'],
+    s3Key: 'sfx-library/wind.mp3',
+    durationSeconds: 4.0,
+  },
+  {
+    id: 'heartbeat',
+    label: 'Heartbeat',
+    tags: ['heartbeat', 'heart', 'pulse', 'tension'],
+    s3Key: 'sfx-library/heartbeat.mp3',
+    durationSeconds: 2.0,
+  },
+  {
+    id: 'whoosh',
+    label: 'Whoosh',
+    tags: ['whoosh', 'swish', 'fast', 'speed', 'movement'],
+    s3Key: 'sfx-library/whoosh.mp3',
+    durationSeconds: 0.5,
+  },
+  {
+    id: 'impact',
+    label: 'Impact Hit',
+    tags: ['impact', 'hit', 'punch', 'thud', 'smash'],
+    s3Key: 'sfx-library/impact.mp3',
+    durationSeconds: 0.4,
+  },
+  {
+    id: 'gunshot',
+    label: 'Gunshot',
+    tags: ['gun', 'gunshot', 'shot', 'fire', 'bang'],
+    s3Key: 'sfx-library/gunshot.mp3',
+    durationSeconds: 0.3,
+  },
+  {
+    id: 'scream',
+    label: 'Scream',
+    tags: ['scream', 'yell', 'cry', 'shout'],
+    s3Key: 'sfx-library/scream.mp3',
+    durationSeconds: 1.5,
+  },
+  {
+    id: 'laugh',
+    label: 'Laughter',
+    tags: ['laugh', 'laughter', 'giggle', 'chuckle'],
+    s3Key: 'sfx-library/laugh.mp3',
+    durationSeconds: 2.0,
+  },
+  {
+    id: 'car-engine',
+    label: 'Car Engine',
+    tags: ['car', 'engine', 'vehicle', 'motor', 'drive'],
+    s3Key: 'sfx-library/car_engine.mp3',
+    durationSeconds: 3.0,
+  },
+  {
+    id: 'alarm',
+    label: 'Alarm',
+    tags: ['alarm', 'siren', 'warning', 'alert'],
+    s3Key: 'sfx-library/alarm.mp3',
+    durationSeconds: 3.0,
+  },
+  {
+    id: 'nature-birds',
+    label: 'Birds Chirping',
+    tags: ['bird', 'birds', 'chirp', 'nature', 'forest'],
+    s3Key: 'sfx-library/birds_chirp.mp3',
+    durationSeconds: 4.0,
+  },
+  {
+    id: 'magic-spell',
+    label: 'Magic Spell',
+    tags: ['magic', 'spell', 'sparkle', 'mystical', 'power'],
+    s3Key: 'sfx-library/magic_spell.mp3',
+    durationSeconds: 1.5,
+  },
+  {
+    id: 'thunder',
+    label: 'Thunder',
+    tags: ['thunder', 'lightning', 'storm', 'rumble'],
+    s3Key: 'sfx-library/thunder.mp3',
+    durationSeconds: 2.5,
+  },
+  {
+    id: 'water-splash',
+    label: 'Water Splash',
+    tags: ['water', 'splash', 'ocean', 'wave', 'river'],
+    s3Key: 'sfx-library/water_splash.mp3',
+    durationSeconds: 1.0,
+  },
+  {
+    id: 'glass-break',
+    label: 'Glass Breaking',
+    tags: ['glass', 'break', 'shatter', 'crash'],
+    s3Key: 'sfx-library/glass_break.mp3',
+    durationSeconds: 0.8,
+  },
+  {
+    id: 'crowd-murmur',
+    label: 'Crowd Murmur',
+    tags: ['crowd', 'murmur', 'background', 'chatter', 'people'],
+    s3Key: 'sfx-library/crowd_murmur.mp3',
+    durationSeconds: 4.0,
+  },
+];

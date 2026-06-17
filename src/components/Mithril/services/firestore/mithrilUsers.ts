@@ -19,6 +19,7 @@ import {
   MithrilUserAdmin,
   CreateMithrilUserInput,
   MithrilApprovalStatus,
+  MithrilUserPreferences,
 } from './types';
 import bcrypt from 'bcryptjs';
 
@@ -95,6 +96,7 @@ export function toPublicUser(user: MithrilUser): MithrilUserPublic {
     email: user.email,
     role: user.role,
     displayName: user.displayName,
+    ...(user.preferences ? { preferences: user.preferences } : {}),
   };
 }
 
@@ -197,6 +199,26 @@ export async function updateUser(
   if (updates.password) {
     updateData.passwordHash = bcrypt.hashSync(updates.password, BCRYPT_ROUNDS);
   }
+
+  await updateDoc(docRef, updateData);
+}
+
+/**
+ * Merge values into a user's `preferences` map field.
+ * Used for best-effort write-through of client UI preferences (e.g. uiMode).
+ */
+export async function updateUserPreferences(
+  userId: string,
+  prefs: MithrilUserPreferences
+): Promise<void> {
+  const docRef = doc(db, USERS_COLLECTION, userId);
+
+  const updateData: { [key: string]: string } = {};
+  if (prefs.uiMode !== undefined) {
+    updateData['preferences.uiMode'] = prefs.uiMode;
+  }
+
+  if (Object.keys(updateData).length === 0) return;
 
   await updateDoc(docRef, updateData);
 }
