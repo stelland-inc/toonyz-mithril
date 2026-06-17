@@ -1416,7 +1416,12 @@ async def process_storyboard(
         # never fail or gate the storyboard job.
         qa_report = None
         try:
-            qa_report = build_storyboard_qa_report(job_id, result, exact_clip_count_for_qa)
+            qa_report = build_storyboard_qa_report(
+                job_id,
+                result,
+                exact_clip_count_for_qa,
+                character_appearances=job.character_appearances,
+            )
             qa_items = qa_report.get("items", [])
             failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
             logger.info(

@@ -394,6 +394,24 @@ def evaluate_prohibited_and_vfx_qa(clips: list[dict]) -> QARubricItem:
 _BG_BLOCK_RE = re.compile(r'BG\[([^\]]*)\]')
 _BG_FIELDS_REQUIRED = 5
 
+_CHARACTER_SHEET_ANCHOR_RE = re.compile(
+    r'\[Character sheet:\s*[^\]]+\]', re.IGNORECASE
+)
+_EXPRESSION_ANCHOR_RE = re.compile(
+    r'\[Concrete expression:\s*[^\]]+\]', re.IGNORECASE
+)
+_VARIANT_CAMERA_PATTERN: dict[str, re.Pattern] = {
+    "A": re.compile(r"push.in", re.IGNORECASE),
+    "B": re.compile(r"tracking", re.IGNORECASE),
+    "C": re.compile(r"fixed|locked.off", re.IGNORECASE),
+    "D": re.compile(r"pull.out", re.IGNORECASE),
+}
+_PROMPT_REQUIRED_FIELDS = (
+    "imagePromptC", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
+    "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD", "backgroundPrompt",
+)
+_CHARACTER_ANCHOR_FIELDS = ("imagePromptC", "videoPrompt")
+
 
 def evaluate_background_descriptor_qa(clips: list[dict]) -> QARubricItem:
     """Check that every videoPrompt contains a BG[...] block with all five fields.
@@ -447,6 +465,96 @@ def evaluate_background_descriptor_qa(clips: list[dict]) -> QARubricItem:
 
 
 # ============================================================================
+# 7. Prompt integrity (null fields, anchors, camera-work phrases)
+# ============================================================================
+
+
+def evaluate_prompt_integrity_qa(
+    clips: list[dict],
+    character_appearances: dict[str, str] | None = None,
+) -> QARubricItem:
+    """Check prompt fields for null/empty values, missing anchors, and camera phrases.
+
+    Violation A: null or empty required prompt fields.
+    Violation B: imagePromptC/videoPrompt missing [Character sheet: ...] anchor
+                 (only checked when character_appearances is non-empty).
+    Violation C: imagePromptC/videoPrompt missing [Concrete expression: ...] anchor.
+    Violation D: videoPromptA/B/C/D missing their expected camera-work keyword.
+    """
+    violations: list[dict] = []
+
+    for i, clip in enumerate(clips):
+        # Violation A: null/empty required fields
+        for field_name in _PROMPT_REQUIRED_FIELDS:
+            value = clip.get(field_name)
+            if value is None or (isinstance(value, str) and not value.strip()):
+                violations.append({"clip_index": i, "violation": "null_field", "field": field_name})
+
+        # Violation B: missing character-sheet anchor (only when character_appearances present)
+        if character_appearances:
+            for field_name in _CHARACTER_ANCHOR_FIELDS:
+                value = clip.get(field_name)
+                if value and isinstance(value, str) and value.strip():
+                    if not _CHARACTER_SHEET_ANCHOR_RE.search(value):
+                        violations.append({
+                            "clip_index": i,
+                            "violation": "missing_character_sheet_anchor",
+                            "field": field_name,
+                        })
+
+        # Violation C: missing expression anchor
+        for field_name in _CHARACTER_ANCHOR_FIELDS:
+            value = clip.get(field_name)
+            if value and isinstance(value, str) and value.strip():
+                if not _EXPRESSION_ANCHOR_RE.search(value):
+                    violations.append({
+                        "clip_index": i,
+                        "violation": "missing_expression_anchor",
+                        "field": field_name,
+                    })
+
+        # Violation D: missing camera phrase in variant prompts
+        for letter, pattern in _VARIANT_CAMERA_PATTERN.items():
+            field_name = f"videoPrompt{letter}"
+            value = clip.get(field_name)
+            if value and isinstance(value, str) and value.strip():
+                if not pattern.search(value):
+                    violations.append({
+                        "clip_index": i,
+                        "violation": "missing_camera_phrase",
+                        "field": field_name,
+                        "expected_pattern": pattern.pattern,
+                    })
+
+    null_count = sum(1 for v in violations if v["violation"] == "null_field")
+    char_count = sum(1 for v in violations if v["violation"] == "missing_character_sheet_anchor")
+    expr_count = sum(1 for v in violations if v["violation"] == "missing_expression_anchor")
+    cam_count = sum(1 for v in violations if v["violation"] == "missing_camera_phrase")
+
+    status: QAStatus = "fail" if violations else "pass"
+    detail = (
+        f"{len(violations)} violation(s): {null_count} null-field, "
+        f"{char_count} missing-character-sheet, {expr_count} missing-expression, "
+        f"{cam_count} missing-camera-phrase"
+    )
+
+    return QARubricItem(
+        item="prompt_integrity",
+        label="Prompt integrity (null fields, character-sheet anchors, expression anchors, camera-work phrases)",
+        status=status,
+        metrics={
+            "violations": violations,
+            "violation_count": len(violations),
+            "null_field_count": null_count,
+            "missing_character_sheet_count": char_count,
+            "missing_expression_count": expr_count,
+            "missing_camera_phrase_count": cam_count,
+        },
+        detail=detail,
+    )
+
+
+# ============================================================================
 # Top-level entry point
 # ============================================================================
 
@@ -464,6 +572,7 @@ def build_storyboard_qa_report(
     job_id: str,
     result: dict,
     exact_clip_count: int | None,
+    character_appearances: dict[str, str] | None = None,
 ) -> dict:
     """Run all QA evaluators over a completed storyboard result and assemble the report.
 
@@ -479,6 +588,7 @@ def build_storyboard_qa_report(
         evaluate_bare_emotion_qa(clips),
         evaluate_prohibited_and_vfx_qa(clips),
         evaluate_background_descriptor_qa(clips),
+        evaluate_prompt_integrity_qa(clips, character_appearances=character_appearances),
     ]
 
     overall_pass = all(item.status in ("pass", "not_applicable") for item in items)
