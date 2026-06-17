@@ -11,6 +11,8 @@ import {
 import type { GuidedStepProps } from "./types";
 import { useMithril } from "../../MithrilContext";
 import { getI2VVideoClips } from "../../services/firestore/i2vVideo";
+import { useProject } from "@/contexts/ProjectContext";
+import { DEFAULT_GUIDED_ASPECT, type GuidedAspectRatio } from "../guidedConfig";
 
 /**
  * Guided webtoon export step (terminal). Lists every completed video from the
@@ -39,6 +41,9 @@ export default function WebtoonExportStep(props: GuidedStepProps) {
   void props; // terminal step — never advances
 
   const { currentProjectId, isLoading: projectLoading } = useMithril();
+  const { currentProject } = useProject();
+  const aspectRatio: GuidedAspectRatio =
+    currentProject?.guidedSettings?.aspectRatio ?? DEFAULT_GUIDED_ASPECT;
 
   const [loading, setLoading] = useState(true);
   const [clips, setClips] = useState<ExportClip[]>([]);
@@ -197,7 +202,7 @@ export default function WebtoonExportStep(props: GuidedStepProps) {
                 </span>
                 <Film size={14} className="shrink-0 text-gray-400" />
               </div>
-              <div className="aspect-video w-full overflow-hidden rounded-lg bg-gray-200 dark:bg-gray-800">
+              <div className={`${aspectRatio === "9:16" ? "aspect-[9/16]" : "aspect-video"} w-full overflow-hidden rounded-lg bg-gray-200 dark:bg-gray-800`}>
                 <video
                   controls
                   src={clip.videoUrl}

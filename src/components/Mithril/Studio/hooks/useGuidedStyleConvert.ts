@@ -271,8 +271,10 @@ export function useGuidedStyleConvert(): UseGuidedStyleConvert {
 
       // Persist styleId on the project doc (mirror useGuidedDesign pattern)
       const existing = currentProject.guidedSettings;
+      const defaultOutputType: GuidedSettings["outputType"] =
+        currentProject?.projectType === "webtoon-to-video" ? "webtoon-to-video" : "trailer";
       const guidedSettings: GuidedSettings = {
-        outputType: existing?.outputType ?? "trailer",
+        outputType: existing?.outputType ?? defaultOutputType,
         durationSeconds: existing?.durationSeconds ?? 15,
         ...(existing?.genre ? { genre: existing.genre } : {}),
         ...(existing?.aspectRatio ? { aspectRatio: existing.aspectRatio } : {}),

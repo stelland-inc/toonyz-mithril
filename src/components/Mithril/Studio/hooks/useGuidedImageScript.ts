@@ -147,6 +147,7 @@ export function useGuidedImageScript(): UseGuidedImageScript {
     onJobUpdate: handleJobUpdate,
     enabled: !!currentProjectId,
   });
+  const { pendingUpdate, clearPendingUpdate } = orchestrator;
 
   // Keep orchestratorRef in sync so run()/cancel() never get stale references
   const orchestratorRef = useRef(orchestrator);
@@ -279,11 +280,11 @@ export function useGuidedImageScript(): UseGuidedImageScript {
   // Uses applyCompletedUpdate directly — NOT handleJobUpdate — so the resume
   // path is unconditional and is never blocked by the runningRef gate.
   useEffect(() => {
-    if (!orchestrator.pendingUpdate) return;
+    if (!pendingUpdate) return;
     if (allPanelsRef.current.length === 0) return;
-    applyCompletedUpdate(orchestrator.pendingUpdate);
-    orchestrator.clearPendingUpdate();
-  }, [orchestrator.pendingUpdate, applyCompletedUpdate, orchestrator.clearPendingUpdate]);
+    applyCompletedUpdate(pendingUpdate);
+    clearPendingUpdate();
+  }, [pendingUpdate, applyCompletedUpdate, clearPendingUpdate]);
 
   const run = useCallback(async () => {
     if (!currentProjectId) {
