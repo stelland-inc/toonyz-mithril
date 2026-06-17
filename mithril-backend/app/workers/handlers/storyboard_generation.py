@@ -470,8 +470,58 @@ def _append_suffix(prompt: str) -> str:
     return f"{trimmed}{connector}{IMAGE_PROMPT_SUFFIX}"
 
 
-def _ensure_seedance_video_prompt(prompt: str) -> str:
-    """Make the generic/default videoPrompt usable as a Seedance baseline."""
+# Maps canonical cameraTechnique values to the Seedance camera phrase used in
+# videoPrompt. Must stay in sync with CAMERA_TECHNIQUES in camera_choreography.py.
+_TECHNIQUE_TO_CAMERA_PHRASE: dict[str, str] = {
+    "push_in": "camera slow push-in",
+    "pull_out": "camera slow pull-out",
+    "tracking": "camera tracking shot",
+    "fixed": "camera fixed, locked-off",
+    "dutch_angle": "camera dutch angle",
+    "handheld": "camera handheld",
+}
+
+# Each Seedance variant (A/B/C/D) has one mandatory camera phrase that must
+# appear verbatim.  Keys match the suffix used in videoPromptA/B/C/D.
+_VARIANT_CAMERA_PHRASE: dict[str, str] = {
+    "A": "camera slow push-in",
+    "B": "camera tracking shot",
+    "C": "camera fixed, locked-off",
+    "D": "camera slow pull-out",
+}
+
+# Regex fragments that detect the presence of each variant's camera phrase.
+_VARIANT_CAMERA_PATTERN: dict[str, re.Pattern[str]] = {
+    "A": re.compile(r"push.in", re.IGNORECASE),
+    "B": re.compile(r"tracking", re.IGNORECASE),
+    "C": re.compile(r"fixed|locked.off", re.IGNORECASE),
+    "D": re.compile(r"pull.out", re.IGNORECASE),
+}
+
+
+def _ensure_variant_camera(prompt: str, variant: str) -> str:
+    """Guarantee the mandatory camera phrase is present in a Seedance variant prompt.
+
+    If the expected camera phrase is missing (dropped after Style & Mood or
+    otherwise absent), it is injected before the constraint tail.
+    """
+    cleaned = (prompt or "").strip()
+    if not cleaned or _VARIANT_CAMERA_PATTERN[variant].search(cleaned):
+        return cleaned
+    phrase = _VARIANT_CAMERA_PHRASE[variant].capitalize() + "."
+    connector = " " if cleaned.endswith((".", "!", "?")) else ". "
+    return f"{cleaned}{connector}{phrase}"
+
+
+def _ensure_seedance_video_prompt(prompt: str, camera_technique: str | None = None) -> str:
+    """Make the generic/default videoPrompt usable as a Seedance baseline.
+
+    Args:
+        prompt: The raw videoPrompt string from the AI output.
+        camera_technique: The clip's cameraTechnique value (e.g. "push_in").
+            When the camera instruction is missing, the technique-specific phrase
+            is injected instead of the generic "Camera fixed, locked-off."
+    """
     cleaned = (prompt or "").strip()
     if not cleaned:
         cleaned = "A character holds still in the scene."
@@ -480,7 +530,8 @@ def _ensure_seedance_video_prompt(prompt: str) -> str:
     lower = cleaned.lower()
 
     if not re.search(r"\b(camera|static shot|fixed|locked-off|tracking shot|push-in|pull-out|pan|tilt|zoom|dolly|handheld)\b", lower):
-        additions.append("Camera fixed, locked-off.")
+        camera_phrase = _TECHNIQUE_TO_CAMERA_PHRASE.get(camera_technique or "", "camera fixed, locked-off")
+        additions.append(camera_phrase.capitalize() + ".")
 
     if not re.search(r"\b(light|lighting|lit|golden hour|rim light|window light|neon|backlit|overcast|shadow|glow)\b", lower):
         additions.append("Soft natural window light.")
@@ -1697,7 +1748,9 @@ def _postprocess_storyboard_result(result: dict) -> None:
 
             clip["imagePrompt"] = _append_suffix(clip.get("imagePrompt", ""))
 
-            clip["videoPrompt"] = _ensure_seedance_video_prompt(clip.get("videoPrompt", ""))
+            clip["videoPrompt"] = _ensure_seedance_video_prompt(
+                clip.get("videoPrompt", ""), clip.get("cameraTechnique")
+            )
 
             raw = clip.get("pixAiPrompt", "").strip()
             clip["pixAiPrompt"] = f"{raw}, {PIXAI_PROMPT_SUFFIX}" if raw else PIXAI_PROMPT_SUFFIX
@@ -1707,6 +1760,12 @@ def _postprocess_storyboard_result(result: dict) -> None:
                 if val:
                     val = _append_suffix(val)
                     clip[f"imagePrompt{letter}"] = val
+
+            for letter in ("A", "B", "C", "D"):
+                key = f"videoPrompt{letter}"
+                val = clip.get(key, "")
+                if val:
+                    clip[key] = _ensure_variant_camera(val, letter)
 
             filled = sum(1 for f in ("attentionDevice", "attentionAction", "attentionExpression", "attentionMood") if clip.get(f))
             if filled == 4:
