@@ -156,16 +156,76 @@ def evaluate_background_continuity_qa(clips: list[dict]) -> QARubricItem:
 # ============================================================================
 
 
-def build_split_reconciliation_placeholder() -> dict:
-    """Placeholder for future transformation-split reconciliation (#298)."""
+# Keywords mirroring _TRANSFORMATION_KEYWORDS in storyboard_generation.py (#298).
+_TRANSFORMATION_KEYWORDS_QA: frozenset[str] = frozenset([
+    "transform", "morph", "teleport", "metamorphos", "scale change",
+    "environment shift", "state change", "sudden shift", "instant change",
+    "before and after", "변신", "텔레포트", "순간이동", "변형", "환경 전환",
+])
+
+
+def _is_transformation_scene_qa(scene: dict) -> bool:
+    """Mirror of storyboard_generation._is_transformation_scene for QA use."""
+    fields = (
+        str(scene.get("narrativeBeat") or scene.get("narrative_beat") or ""),
+        str(scene.get("cinematicApproach") or scene.get("cinematic_approach") or ""),
+        str(scene.get("directionArchetype") or scene.get("direction_archetype") or ""),
+        str(scene.get("sceneTitle") or scene.get("scene_title") or ""),
+    )
+    haystack = " ".join(fields).lower()
+    return any(kw in haystack for kw in _TRANSFORMATION_KEYWORDS_QA)
+
+
+def build_split_reconciliation(
+    output_scenes: list[dict],
+    adapted_scenes: list[dict],
+) -> dict:
+    """Check that each transformation scene in adapted_scenes produced ≥ 2 output clips (#298).
+
+    Uses positional correlation: adapted_scenes[i] -> output_scenes[i].
+    Returns a dict embedded in the clip_count_pacing QA metrics.
+    """
+    if not adapted_scenes:
+        return {
+            "feature_implemented": True,
+            "transformation_scenes_found": 0,
+            "splits_verified": 0,
+            "splits_missing": 0,
+            "violations": [],
+            "note": "No adapted_scenes provided; transformation split check skipped.",
+        }
+
+    violations: list[dict] = []
+    transformation_count = 0
+
+    for idx, adapted_scene in enumerate(adapted_scenes):
+        if not _is_transformation_scene_qa(adapted_scene):
+            continue
+        transformation_count += 1
+        if idx >= len(output_scenes):
+            violations.append({
+                "adapted_index": idx,
+                "scene_title": adapted_scene.get("sceneTitle") or adapted_scene.get("scene_title") or "",
+                "reason": "no corresponding output scene at this index",
+                "output_clip_count": 0,
+            })
+            continue
+        output_clip_count = len(output_scenes[idx].get("clips") or [])
+        if output_clip_count < 2:
+            violations.append({
+                "adapted_index": idx,
+                "scene_title": adapted_scene.get("sceneTitle") or adapted_scene.get("scene_title") or "",
+                "reason": f"only {output_clip_count} clip(s) produced; expected >= 2 (before + after)",
+                "output_clip_count": output_clip_count,
+            })
+
+    splits_verified = transformation_count - len(violations)
     return {
-        "feature_implemented": False,
-        "pre_split_clip_count": None,
-        "post_split_clip_count": None,
-        "note": (
-            "Transformation-split reconciliation (#298) not yet implemented; "
-            "placeholder for future wiring."
-        ),
+        "feature_implemented": True,
+        "transformation_scenes_found": transformation_count,
+        "splits_verified": splits_verified,
+        "splits_missing": len(violations),
+        "violations": violations,
     }
 
 
@@ -173,6 +233,7 @@ def evaluate_clip_count_qa(
     clips: list[dict],
     exact_clip_count: int | None,
     scenes: list[dict],
+    adapted_scenes: list[dict] | None = None,
 ) -> QARubricItem:
     """Check actual clip count against the requested exact_clip_count, plus pacing regularity."""
     actual_count = len(clips)
@@ -193,6 +254,8 @@ def evaluate_clip_count_qa(
             stdev = statistics.pstdev(clips_per_scene)
             pacing_regularity_cv = stdev / mean
 
+    split_reconciliation = build_split_reconciliation(scenes, adapted_scenes or [])
+
     return QARubricItem(
         item="clip_count_pacing",
         label="Clip count accuracy and scene pacing regularity",
@@ -202,7 +265,7 @@ def evaluate_clip_count_qa(
             "expected_count": exact_clip_count,
             "clips_per_scene": clips_per_scene,
             "pacing_regularity_cv": pacing_regularity_cv,
-            "split_reconciliation": build_split_reconciliation_placeholder(),
+            "split_reconciliation": split_reconciliation,
         },
         detail=detail,
     )
@@ -635,6 +698,7 @@ def build_storyboard_qa_report(
     result: dict,
     exact_clip_count: int | None,
     character_appearances: dict[str, str] | None = None,
+    adapted_scenes: list[dict] | None = None,
 ) -> dict:
     """Run all QA evaluators over a completed storyboard result and assemble the report.
 
@@ -646,7 +710,7 @@ def build_storyboard_qa_report(
     items = [
         evaluate_camera_qa(clips),
         evaluate_background_continuity_qa(clips),
-        evaluate_clip_count_qa(clips, exact_clip_count, scenes),
+        evaluate_clip_count_qa(clips, exact_clip_count, scenes, adapted_scenes=adapted_scenes),
         evaluate_bare_emotion_qa(clips),
         evaluate_prohibited_and_vfx_qa(clips),
         evaluate_background_descriptor_qa(clips),

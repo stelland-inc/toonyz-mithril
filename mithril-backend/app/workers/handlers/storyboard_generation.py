@@ -61,6 +61,14 @@ SEEDANCE_VIDEO_PROMPT_SUFFIX = (
 
 BATCH_SIZE = 50  # Max panels per Gemini call; above this, batch automatically
 
+# Keywords that identify a scene as a dynamic spatial/state transformation that AI cannot
+# render in a single continuous shot — requires a forced before/after 2-clip split (#298).
+_TRANSFORMATION_KEYWORDS: frozenset[str] = frozenset([
+    "transform", "morph", "teleport", "metamorphos", "scale change",
+    "environment shift", "state change", "sudden shift", "instant change",
+    "before and after", "변신", "텔레포트", "순간이동", "변형", "환경 전환",
+])
+
 STORYBOARD_RESPONSE_SCHEMA = {
     "type": "OBJECT",
     "properties": {
@@ -328,6 +336,14 @@ def _build_adapted_scenes_block(job: JobDocument) -> str:
             lines.append(f"  등장 캐릭터: {', '.join(scene['charactersFeatured'])}")
         if scene.get("keyDialogue"):
             lines.append(f"  핵심 대사: {scene['keyDialogue']}")
+        if _is_transformation_scene(scene):
+            lines.append(
+                "  ⚠️ **TRANSFORMATION SCENE** (#298): 이 씬은 AI가 단일 연속 샷으로 "
+                "렌더링할 수 없는 동적 변환(변신/텔레포트/환경 전환 등)을 묘사합니다. "
+                "반드시 **정확히 2개의 클립**으로 분할하십시오: "
+                "클립 1 = 변환 전 상태(before-state), 클립 2 = 변환 후 상태(after-state). "
+                "이 2-클립 규칙은 위의 estimatedClipCount를 재정의합니다."
+            )
         if scene.get("directionArchetype"):
             lines.append(f"  연출 아키타입: {scene['directionArchetype']}")
         if scene.get("directionStyleMood"):
@@ -745,6 +761,23 @@ def _split_source_into_batches(source_text: str, batch_size: int) -> list[str]:
         )
         batches.append(batch_header + "".join(group))
     return batches
+
+
+def _is_transformation_scene(scene: dict) -> bool:
+    """Return True if a V1 adapted scene depicts a dynamic transformation (#298).
+
+    Checks narrative_beat, cinematic_approach, direction_archetype, and scene_title
+    for keywords indicating a morph/teleport/environment-shift that AI cannot render
+    in a single continuous shot.
+    """
+    fields = (
+        str(scene.get("narrativeBeat") or scene.get("narrative_beat") or ""),
+        str(scene.get("cinematicApproach") or scene.get("cinematic_approach") or ""),
+        str(scene.get("directionArchetype") or scene.get("direction_archetype") or ""),
+        str(scene.get("sceneTitle") or scene.get("scene_title") or ""),
+    )
+    haystack = " ".join(fields).lower()
+    return any(kw in haystack for kw in _TRANSFORMATION_KEYWORDS)
 
 
 def _slot_source_window(
@@ -1433,6 +1466,7 @@ async def process_storyboard(
                 result,
                 exact_clip_count_for_qa,
                 character_appearances=job.character_appearances,
+                adapted_scenes=getattr(job, "adapted_scenes", None) or [],
             )
             qa_items = qa_report.get("items", [])
             failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
@@ -1581,6 +1615,24 @@ async def _generate_storyboard_with_gemini(
         seconds = int(parts[1]) if len(parts) > 1 else 0
         total_seconds = minutes * 60 + seconds
         exact_clip_count = round(total_seconds / 1.8)
+
+    # Transformation-split accounting (#298): for V1 scenes with estimatedClipCount < 2
+    # that depict a dynamic transformation, add an extra clip to the target count so the
+    # before/after split the prompt demands is reflected in exact_clip_count.
+    if not is_v2 and adapted_scenes_list:
+        transformation_extra = sum(
+            1
+            for s in adapted_scenes_list
+            if _is_transformation_scene(s) and (s.get("estimatedClipCount") or 0) < 2
+        )
+        if transformation_extra:
+            logger.info(
+                "[STORYBOARD] %s - transformation split: bumping exact_clip_count %d → %d "
+                "(%d transformation scene(s) with estimatedClipCount < 2)",
+                job.id, exact_clip_count, exact_clip_count + transformation_extra,
+                transformation_extra,
+            )
+            exact_clip_count += transformation_extra
 
     detected_locations = job.detected_locations or []
     source_text = source_text_override if source_text_override is not None else (job.source_text or "")
