@@ -333,6 +333,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             perPanelPadding: saved.perPanelPadding,
             webtoonWidth: saved.webtoonWidth,
             maxSliceHeight: saved.maxSliceHeight,
+            panelsPerPage: saved.panelsPerPage,
             panelOrder: restoredOrder,
             bubbleOverrides: saved.bubbleOverrides,
             hiddenBubbleIds: saved.hiddenBubbleIds,
@@ -376,6 +377,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     state.perPanelPadding,
     state.webtoonWidth,
     state.maxSliceHeight,
+    state.panelsPerPage,
   ]);
 
   // ── Ensure all ordered panel images are decoded and cached ──────────────
@@ -458,7 +460,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
    */
   const computeSlices = useCallback(
     (layouts: PanelLayout[]): SliceBoundary[] => {
-      const { maxSliceHeight } = stateRef.current;
+      const { maxSliceHeight, panelsPerPage } = stateRef.current;
       const slices: SliceBoundary[] = [];
       if (layouts.length === 0) return slices;
 
@@ -470,15 +472,21 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         const layout = layouts[i];
         const blockBottom = layout.top + layout.blockHeight;
         const projectedHeight = blockBottom - sliceStartY;
+        const projectedCount = i - sliceStartPanelArrIdx + 1;
 
-        if (projectedHeight > maxSliceHeight && i > sliceStartPanelArrIdx) {
+        const heightExceeded = projectedHeight > maxSliceHeight && i > sliceStartPanelArrIdx;
+        const countExceeded = projectedCount > panelsPerPage && i > sliceStartPanelArrIdx;
+
+        if (heightExceeded || countExceeded) {
           // Close the slice before this panel (cut on the preceding gutter).
+          // Whichever condition (height or count) triggers first wins this boundary.
           slices.push({
             index: slices.length,
             startY: sliceStartY,
             height: lastBlockBottom - sliceStartY,
             startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
             endPanel: layouts[i - 1].panel.panelIndex,
+            panelCount: i - sliceStartPanelArrIdx,
           });
           // New slice begins at this panel's top.
           sliceStartY = layout.top;
@@ -494,6 +502,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         height: lastBlockBottom - sliceStartY,
         startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
         endPanel: layouts[layouts.length - 1].panel.panelIndex,
+        panelCount: layouts.length - sliceStartPanelArrIdx,
       });
 
       return slices;
@@ -783,6 +792,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         perPanelPadding: s.perPanelPadding,
         webtoonWidth: s.webtoonWidth,
         maxSliceHeight: s.maxSliceHeight,
+        panelsPerPage: s.panelsPerPage,
         bubbleOverrides: s.bubbleOverrides,
         hiddenBubbleIds: s.hiddenBubbleIds,
         sfxItems: s.sfxItems,
@@ -1020,6 +1030,14 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     saveWebtoonComposer(projectId, { bubbleOverrides: {} }).catch(console.error);
   }, [projectId]);
 
+  /** Restore all hidden bubbles and persist the reset. */
+  const clearHiddenBubbles = useCallback(() => {
+    dispatch({ type: 'CLEAR_HIDDEN_BUBBLES' });
+    setPreviewFresh(false);
+    if (hiddenSaveTimerRef.current) clearTimeout(hiddenSaveTimerRef.current);
+    saveWebtoonComposer(projectId, { hiddenBubbleIds: [] }).catch(console.error);
+  }, [projectId]);
+
   /**
    * Toggle a bubble's hidden state (drop it from the composed/exported strip),
    * then debounce-persist the new hiddenBubbleIds list. A hidden bubble is also
@@ -1097,6 +1115,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     resizeBubble,
     scheduleOverrideSave,
     resetBubbleOverrides,
+    clearHiddenBubbles,
     toggleBubbleHidden,
     hiddenBubbleIds: state.hiddenBubbleIds,
     hasOverrides,

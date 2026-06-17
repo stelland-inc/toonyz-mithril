@@ -94,6 +94,12 @@ export interface SliceBoundary {
   startPanel: number;
   /** Last panelIndex (in reading order position) included in the slice. */
   endPanel: number;
+  /**
+   * Actual number of panels in this slice. Derived from the loop's array
+   * index range (not startPanel/endPanel subtraction) because panelIndex
+   * values can have gaps and are not guaranteed contiguous.
+   */
+  panelCount: number;
 }
 
 /**
@@ -165,6 +171,8 @@ export interface WebtoonComposerState {
   perPanelPadding: number;
   webtoonWidth: number;
   maxSliceHeight: number;
+  /** Editorial soft target: max panels per exported slice/page (default 5). */
+  panelsPerPage: number;
 
   /**
    * Per-bubble manual position overrides, keyed by bubble id. Absent entries

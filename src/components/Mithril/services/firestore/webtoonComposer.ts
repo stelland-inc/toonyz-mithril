@@ -52,6 +52,8 @@ export interface WebtoonComposerData {
   perPanelPadding: number;
   webtoonWidth: number;
   maxSliceHeight: number;
+  /** Editorial soft target: max panels per exported slice/page (default 5). */
+  panelsPerPage: number;
   /** Manual bubble position overrides keyed by bubble id. */
   bubbleOverrides: Record<string, WebtoonBubbleOverride>;
   /** Ids of bubbles the user hid (excluded from compose/export). */
@@ -85,6 +87,8 @@ export async function getWebtoonComposer(
     webtoonWidth: typeof data.webtoonWidth === 'number' ? data.webtoonWidth : 800,
     maxSliceHeight:
       typeof data.maxSliceHeight === 'number' ? data.maxSliceHeight : 1280,
+    panelsPerPage:
+      typeof data.panelsPerPage === 'number' ? data.panelsPerPage : 5,
     bubbleOverrides: sanitizeBubbleOverrides(data.bubbleOverrides),
     hiddenBubbleIds: Array.isArray(data.hiddenBubbleIds)
       ? data.hiddenBubbleIds.filter((id): id is string => typeof id === 'string')
