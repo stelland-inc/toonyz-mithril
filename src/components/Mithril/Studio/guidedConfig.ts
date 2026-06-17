@@ -43,12 +43,19 @@ export const GUIDED_OUTPUT_TYPES: Record<GuidedOutputType, GuidedOutputTypeConfi
     projectType: "text-to-video",
     durations: [90, 180],
   },
+  "webtoon-to-video": {
+    label: "Webtoon to Video",
+    description: "Animate your webtoon or manga panels into a video.",
+    projectType: "webtoon-to-video",
+    durations: [], // panel-count driven; no fixed user selection
+  },
 };
 
 /** Ordered list of output types for rendering the selector. */
 export const GUIDED_OUTPUT_TYPE_ORDER: GuidedOutputType[] = [
   "trailer",
   "short-animation",
+  "webtoon-to-video",
 ];
 
 /**

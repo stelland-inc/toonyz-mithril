@@ -13,7 +13,7 @@ import type { ProjectType, UiMode } from '../../config/projectTypes';
  * Note: adaptation mode itself is NOT stored — it's derived from `projectType`.
  */
 export interface GuidedSettings {
-  outputType: 'trailer' | 'short-animation';
+  outputType: 'trailer' | 'short-animation' | 'webtoon-to-video';
   durationSeconds: number;
   genre?: string;
   /** Guided "Style & Design" preset key, e.g. "anime-2d" (PR6, §4.4). */

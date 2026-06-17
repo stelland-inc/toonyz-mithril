@@ -16,6 +16,7 @@ import {
   type GuidedAspectRatio,
   type GuidedOutputType,
 } from "../guidedConfig";
+import { getProjectTypeConfig } from "../../config/projectTypes";
 
 /**
  * Guided step 2 (§4.2): pick output type + duration + optional genre.
@@ -78,13 +79,15 @@ export default function TypeGenreStep(props: GuidedStepProps) {
   }, [projectLoading]);
 
   const config = GUIDED_OUTPUT_TYPES[outputType];
+  const isImagePipeline =
+    getProjectTypeConfig(config.projectType).pipeline === "image-to-video";
 
   // When the output type changes, snap duration into that type's allowed set.
   const handleSelectType = (next: GuidedOutputType) => {
     if (next === outputType) return;
     setOutputType(next);
     const allowed = GUIDED_OUTPUT_TYPES[next].durations;
-    if (!allowed.includes(durationSeconds)) {
+    if (allowed.length > 0 && !allowed.includes(durationSeconds)) {
       setDurationSeconds(allowed[0]);
     }
   };
@@ -100,12 +103,15 @@ export default function TypeGenreStep(props: GuidedStepProps) {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
 
     saveTimerRef.current = setTimeout(() => {
-      const projectType = GUIDED_OUTPUT_TYPES[outputType].projectType;
+      const currentConfig = GUIDED_OUTPUT_TYPES[outputType];
+      const projectType = currentConfig.projectType;
+      const currentIsImagePipeline =
+        getProjectTypeConfig(projectType).pipeline === "image-to-video";
       const guidedSettings: GuidedSettings = {
         outputType,
-        durationSeconds,
+        durationSeconds: currentIsImagePipeline ? 0 : durationSeconds,
         aspectRatio,
-        ...(genre.trim() ? { genre: genre.trim() } : {}),
+        ...(genre.trim() && !currentIsImagePipeline ? { genre: genre.trim() } : {}),
         // Preserve style selections persisted by the later design step.
         ...(currentProject.guidedSettings?.styleId
           ? { styleId: currentProject.guidedSettings.styleId }
@@ -199,30 +205,32 @@ export default function TypeGenreStep(props: GuidedStepProps) {
       </section>
 
       {/* ── Duration ── */}
-      <section className="flex flex-col gap-3">
-        <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-          Duration
-        </h3>
-        <div className="flex flex-wrap gap-2">
-          {config.durations.map((sec) => {
-            const selected = sec === durationSeconds;
-            return (
-              <button
-                key={sec}
-                type="button"
-                onClick={() => setDurationSeconds(sec)}
-                className={`rounded-lg border px-4 py-2 text-sm font-medium transition-all duration-200 ${
-                  selected
-                    ? "border-[#619CD1] bg-[#619CD1] text-white"
-                    : "border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 text-gray-700 dark:text-gray-300 hover:border-[#619CD1]"
-                }`}
-              >
-                {formatDurationSeconds(sec).label}
-              </button>
-            );
-          })}
-        </div>
-      </section>
+      {!isImagePipeline && (
+        <section className="flex flex-col gap-3">
+          <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+            Duration
+          </h3>
+          <div className="flex flex-wrap gap-2">
+            {config.durations.map((sec) => {
+              const selected = sec === durationSeconds;
+              return (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => setDurationSeconds(sec)}
+                  className={`rounded-lg border px-4 py-2 text-sm font-medium transition-all duration-200 ${
+                    selected
+                      ? "border-[#619CD1] bg-[#619CD1] text-white"
+                      : "border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 text-gray-700 dark:text-gray-300 hover:border-[#619CD1]"
+                  }`}
+                >
+                  {formatDurationSeconds(sec).label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* ── Aspect ratio ── */}
       <section className="flex flex-col gap-3">
@@ -270,25 +278,27 @@ export default function TypeGenreStep(props: GuidedStepProps) {
       </section>
 
       {/* ── Genre (optional) ── */}
-      <section className="flex flex-col gap-2">
-        <label
-          htmlFor="guided-genre"
-          className="text-sm font-semibold text-gray-900 dark:text-gray-100"
-        >
-          Genre
-        </label>
-        <input
-          id="guided-genre"
-          type="text"
-          value={genre}
-          onChange={(e) => setGenre(e.target.value)}
-          placeholder="e.g. dark fantasy, romance, thriller…"
-          className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-4 py-2 text-sm text-gray-800 dark:text-gray-200 placeholder-gray-400 dark:placeholder-gray-600 focus:border-[#619CD1] focus:outline-none focus:ring-1 focus:ring-[#619CD1]"
-        />
-        <p className="text-xs text-gray-500 dark:text-gray-400">
-          Optional — AI auto-detects from your text if left blank.
-        </p>
-      </section>
+      {!isImagePipeline && (
+        <section className="flex flex-col gap-2">
+          <label
+            htmlFor="guided-genre"
+            className="text-sm font-semibold text-gray-900 dark:text-gray-100"
+          >
+            Genre
+          </label>
+          <input
+            id="guided-genre"
+            type="text"
+            value={genre}
+            onChange={(e) => setGenre(e.target.value)}
+            placeholder="e.g. dark fantasy, romance, thriller…"
+            className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 px-4 py-2 text-sm text-gray-800 dark:text-gray-200 placeholder-gray-400 dark:placeholder-gray-600 focus:border-[#619CD1] focus:outline-none focus:ring-1 focus:ring-[#619CD1]"
+          />
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Optional — AI auto-detects from your text if left blank.
+          </p>
+        </section>
+      )}
     </div>
   );
 }

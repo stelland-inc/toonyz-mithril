@@ -15,26 +15,55 @@ import StoryboardStep from "./steps/StoryboardStep";
 import FrameStep from "./steps/FrameStep";
 import VideoStep from "./steps/VideoStep";
 import ExportStep from "./steps/ExportStep";
+import UploadStep from "./steps/UploadStep";
+import PanelReviewStep from "./steps/PanelReviewStep";
+import ImageScriptStep from "./steps/ImageScriptStep";
+import WebtoonVideoStep from "./steps/WebtoonVideoStep";
+import { getProjectTypeConfig, type ProjectType } from "../config/projectTypes";
+import { useProject } from "@/contexts/ProjectContext";
 
-/**
- * The 8 guided-mode steps. Keys are stable identifiers (used for the
- * `completed` set and future deep-linking); labels are display strings.
- */
-const GUIDED_STEPS: { key: string; label: string; component: ComponentType<GuidedStepProps> }[] = [
-  { key: "input", label: "Input", component: InputStep },
-  { key: "type-genre", label: "Type & Genre", component: TypeGenreStep },
-  { key: "adaptation", label: "Adaptation", component: AdaptationStep },
-  { key: "style-design", label: "Style & Design", component: StyleDesignStep },
-  { key: "storyboard", label: "Storyboard", component: StoryboardStep },
-  { key: "frames", label: "Frames", component: FrameStep },
-  { key: "video", label: "Video", component: VideoStep },
-  { key: "export", label: "Export", component: ExportStep },
+type GuidedStep = { key: string; label: string; component: ComponentType<GuidedStepProps> };
+
+const TEXT_GUIDED_STEPS: GuidedStep[] = [
+  { key: "input",        label: "Input",             component: InputStep },
+  { key: "type-genre",   label: "Type & Genre",      component: TypeGenreStep },
+  { key: "adaptation",   label: "Adaptation",        component: AdaptationStep },
+  { key: "style-design", label: "Style & Design",    component: StyleDesignStep },
+  { key: "storyboard",   label: "Storyboard",        component: StoryboardStep },
+  { key: "frames",       label: "Frames",            component: FrameStep },
+  { key: "video",        label: "Video",             component: VideoStep },
+  { key: "export",       label: "Export",            component: ExportStep },
 ];
+
+const IMAGE_GUIDED_STEPS: GuidedStep[] = [
+  { key: "upload",       label: "Upload",               component: UploadStep },
+  { key: "panel-review", label: "Panel Review",          component: PanelReviewStep },
+  { key: "image-script", label: "Script & Storyboard",   component: ImageScriptStep },
+  { key: "style-design", label: "Style & Design",        component: StyleDesignStep },
+  { key: "video",        label: "Video",                 component: WebtoonVideoStep },
+  { key: "export",       label: "Export",                component: ExportStep },
+];
+
+function getGuidedSteps(projectType: ProjectType | undefined): GuidedStep[] {
+  if (!projectType) return TEXT_GUIDED_STEPS;
+  return getProjectTypeConfig(projectType).pipeline === "image-to-video"
+    ? IMAGE_GUIDED_STEPS
+    : TEXT_GUIDED_STEPS;
+}
+
+// Backward-compat named export — existing consumers keep compiling.
+const GUIDED_STEPS = TEXT_GUIDED_STEPS;
 
 function GuidedFlowContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { uiMode, uiModeHydrated, currentProjectId } = useMithril();
+  const { uiMode, uiModeHydrated, currentProjectId, isLoading: projectLoading } = useMithril();
+  const { currentProject } = useProject();
+
+  const steps = useMemo(
+    () => getGuidedSteps(currentProject?.projectType),
+    [currentProject?.projectType]
+  );
 
   // Local step state. The intent (PR3–PR8): each step drives its own stage
   // orchestrator and only surfaces a review/approve gate before allowing Next.
@@ -49,11 +78,12 @@ function GuidedFlowContent() {
   const restoredForRef = useRef<string | null>(null);
   useEffect(() => {
     if (!currentProjectId || restoredForRef.current === currentProjectId) return;
+    if (projectLoading) return;
     restoredForRef.current = currentProjectId;
     try {
       const saved = sessionStorage.getItem(`mithril_studio_step_${currentProjectId}`);
       const idx = saved ? parseInt(saved, 10) : NaN;
-      if (!Number.isNaN(idx) && idx > 0 && idx < GUIDED_STEPS.length) {
+      if (!Number.isNaN(idx) && idx > 0 && idx < steps.length) {
         setCurrentStepIndex(idx);
         // Mark prior steps complete so the indicator reflects the resumed position.
         setCompleted(new Set(Array.from({ length: idx }, (_, i) => i)));
@@ -61,7 +91,7 @@ function GuidedFlowContent() {
     } catch {
       // ignore (private mode / quota)
     }
-  }, [currentProjectId]);
+  }, [currentProjectId, steps.length, projectLoading]);
 
   useEffect(() => {
     if (!currentProjectId || restoredForRef.current !== currentProjectId) return;
@@ -91,7 +121,6 @@ function GuidedFlowContent() {
     router.replace(`/mithril${suffix}`);
   }, [uiMode, uiModeHydrated, currentProjectId, router, searchParams]);
 
-  const steps = GUIDED_STEPS;
   const isFirst = currentStepIndex === 0;
   const isLast = currentStepIndex === steps.length - 1;
 
