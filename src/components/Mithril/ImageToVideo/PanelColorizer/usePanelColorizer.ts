@@ -206,6 +206,9 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         // Load saved panels
         const savedPanels = await getPanelColorizerPanels(projectId);
         if (cancelled) return;
+
+        // Always restore saved panels; track their S3 keys to avoid library duplication
+        const knownS3Keys = new Set<string>();
         if (savedPanels.length > 0) {
           const panels: PanelData[] = savedPanels
             .filter((saved) => !!saved.originalImageRef)
@@ -226,48 +229,50 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
               panels.filter((p) => !!p.resultUrl).map((p) => p.id)
             );
             dispatch({ type: 'ADD_PANELS', panels });
+            panels.forEach((p) => { if (p.originalImageRef) knownS3Keys.add(p.originalImageRef); });
           }
-          setSessionId(sid);
-        } else {
-          // No saved panels — pre-populate from ImageSplitter
-          setIsLoadingSplitterPanels(true);
-          try {
-            const pages = await getMangaPages(projectId);
-            if (pages.length > 0 && !cancelled) {
-              const files: File[] = [];
-              const sortedPages = [...pages].sort((a, b) => a.pageIndex - b.pageIndex);
-              for (const page of sortedPages) {
-                if (cancelled) break;
-                const panels = await getMangaPanels(projectId, page.pageIndex);
-                const sortedPanels = [...panels].sort((a, b) => a.panelIndex - b.panelIndex);
-                for (const panel of sortedPanels) {
-                  if (!panel.imageRef) continue;
-                  try {
-                    const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.imageRef)}`;
-                    const res = await fetch(proxyUrl);
-                    if (!res.ok) continue;
-                    const blob = await res.blob();
-                    const mimeType = blob.type || 'image/jpeg';
-                    const ext = mimeType.split('/')[1] || 'jpg';
-                    const fileName = `page${page.pageIndex + 1}_panel${panel.panelIndex + 1}.${ext}`;
-                    const file = new File([blob], fileName, { type: mimeType });
-                    (file as File & { _s3Url?: string })._s3Url = panel.imageRef;
-                    files.push(file);
-                  } catch {
-                    // Skip panels that fail to load
-                  }
+        }
+
+        if (!cancelled) setSessionId(sid);
+
+        // Always merge new splitter output into the file library (dedup by S3 key)
+        if (cancelled) return;
+        setIsLoadingSplitterPanels(true);
+        try {
+          const pages = await getMangaPages(projectId);
+          if (pages.length > 0 && !cancelled) {
+            const files: File[] = [];
+            const sortedPages = [...pages].sort((a, b) => a.pageIndex - b.pageIndex);
+            for (const page of sortedPages) {
+              if (cancelled) break;
+              const panels = await getMangaPanels(projectId, page.pageIndex);
+              const sortedPanels = [...panels].sort((a, b) => a.panelIndex - b.panelIndex);
+              for (const panel of sortedPanels) {
+                if (!panel.imageRef || knownS3Keys.has(panel.imageRef)) continue;
+                try {
+                  const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.imageRef)}`;
+                  const res = await fetch(proxyUrl);
+                  if (!res.ok) continue;
+                  const blob = await res.blob();
+                  const mimeType = blob.type || 'image/jpeg';
+                  const ext = mimeType.split('/')[1] || 'jpg';
+                  const fileName = `page${page.pageIndex + 1}_panel${panel.panelIndex + 1}.${ext}`;
+                  const file = new File([blob], fileName, { type: mimeType });
+                  (file as File & { _s3Url?: string })._s3Url = panel.imageRef;
+                  files.push(file);
+                } catch {
+                  // Skip panels that fail to load
                 }
               }
-              if (files.length > 0 && !cancelled) {
-                dispatch({ type: 'ADD_FILES_TO_LIBRARY', files });
-              }
             }
-          } catch {
-            // Silently skip if no ImageSplitter data
-          } finally {
-            if (!cancelled) setIsLoadingSplitterPanels(false);
+            if (files.length > 0 && !cancelled) {
+              dispatch({ type: 'ADD_FILES_TO_LIBRARY', files });
+            }
           }
-          if (!cancelled) setSessionId(sid);
+        } catch {
+          // Silently skip if no ImageSplitter data
+        } finally {
+          if (!cancelled) setIsLoadingSplitterPanels(false);
         }
       } catch {
         if (cancelled) return;
@@ -418,9 +423,15 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
 
   // ── Import all from library ──────────────────────────────────────────
   const importAllFromLibrary = useCallback(() => {
+    const existingS3Keys = new Set(
+      stateRef.current.panels.map((p) => p.originalImageRef).filter(Boolean) as string[]
+    );
     const existingFileNames = new Set(stateRef.current.panels.map((p) => p.fileName));
     const libraryFiles = (Object.values(state.fileLibrary) as (File & { _s3Url?: string })[])
-      .filter((file) => !existingFileNames.has(file.name));
+      .filter((file) => {
+        if (file._s3Url) return !existingS3Keys.has(file._s3Url);
+        return !existingFileNames.has(file.name);
+      });
     if (libraryFiles.length === 0) return;
     const newPanels: PanelData[] = libraryFiles.map((file) => ({
       id: uuidv4(),
