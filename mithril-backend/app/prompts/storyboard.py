@@ -58,6 +58,7 @@ def _render_free_form(
     clip_spec_block: str = "",
     translation_mode_instructions: str = "",
     camera_feedback_block: str = "",
+    camera_purpose_block: str = "",
     cinematic_palette_block: str = "",
     character_appearances_block: str = "",
 ) -> str:
@@ -201,6 +202,7 @@ def _render_free_form(
     5-A. **cameraTechnique**: 이 클립의 주요 카메라 기법을 다음 6가지 중 정확히 하나로 지정하십시오: `push_in`, `pull_out`, `tracking`, `fixed`, `dutch_angle`, `handheld`.
     **[CRITICAL: 시퀀스 전체 카메라 분배 규칙]** 전체 클립 시퀀스를 한 번에 고려하여 기법을 배분하십시오. 단일 기법이 전체 클립의 30%를 초과하면 목표 위반이며 재분배해야 합니다. 50%를 초과하면 절대 금지(하드 실패)입니다. 최소 3종 이상(가능하면 6종 모두)의 기법을 사용하십시오. **모든 컷을 기본값으로 `fixed`로 처리하지 마십시오.** `videoPrompt`의 카메라 지시문은 여기서 선택한 `cameraTechnique`과 일치해야 합니다.
     {camera_feedback_block}
+    {camera_purpose_block}
 
     5-B. **emotionIntensity**: 이 클립의 감정 강도를 1(매우 차분/평온)부터 10(극도로 격렬/고조)까지의 정수로 평가하십시오.
     **[CRITICAL: 감정 곡선 연속성 규칙]** 시퀀스 전체의 감정 흐름을 하나의 곡선으로 설계하십시오. 인접한 클립 간 emotionIntensity 값이 급격히 점프(예: 2 → 9)하는 것은 금지합니다. 감정이 상승하거나 하강할 때는 중간 클립들을 거쳐 단계적으로 변화시켜, 부드러운 감정 곡선을 형성하십시오. 단, 명확한 반전(plot twist)이나 충격적 사건이 발생하는 지점은 의도적인 급변화로 허용됩니다.
@@ -330,6 +332,7 @@ def _render_trailer(
     adapted_scenes_block: str,
     rag_storyboard_block_trailer: str,
     camera_feedback_block: str = "",
+    camera_purpose_block: str = "",
     character_appearances_block: str = "",
 ) -> str:
     story_condition = job.story_condition or ""
@@ -466,6 +469,7 @@ def _render_trailer(
     5-A. **cameraTechnique**: 이 클립의 주요 카메라 기법을 다음 6가지 중 정확히 하나로 지정하십시오: `push_in`, `pull_out`, `tracking`, `fixed`, `dutch_angle`, `handheld`.
     **[CRITICAL: 시퀀스 전체 카메라 분배 규칙]** 전체 클립 시퀀스를 한 번에 고려하여 기법을 배분하십시오. 단일 기법이 전체 클립의 30%를 초과하면 목표 위반이며 재분배해야 합니다. 50%를 초과하면 절대 금지(하드 실패)입니다. 최소 3종 이상(가능하면 6종 모두)의 기법을 사용하십시오. **모든 컷을 기본값으로 `fixed`로 처리하지 마십시오.** `videoPrompt`의 카메라 지시문은 여기서 선택한 `cameraTechnique`과 일치해야 합니다.
     {camera_feedback_block}
+    {camera_purpose_block}
 
     5-B. **emotionIntensity**: 이 클립의 감정 강도를 1(매우 차분/평온)부터 10(극도로 격렬/고조)까지의 정수로 평가하십시오.
     **[CRITICAL: 감정 곡선 연속성 규칙]** 시퀀스 전체의 감정 흐름을 하나의 곡선으로 설계하십시오. 인접한 클립 간 emotionIntensity 값이 급격히 점프(예: 2 → 9)하는 것은 금지합니다. 감정이 상승하거나 하강할 때는 중간 클립들을 거쳐 단계적으로 변화시켜, 부드러운 감정 곡선을 형성하십시오. 단, 명확한 반전(plot twist)이나 충격적 사건이 발생하는 지점은 의도적인 급변화로 허용됩니다.
@@ -710,4 +714,4 @@ ACTIVE_STORYBOARD_SLOT_PROMPT = PromptTemplate(
 # Overall storyboard prompt-engine identifier, stamped onto every storyboard job at
 # creation time (#281). Bump this whenever the prompt set changes meaningfully, so the
 # QA harness (#280) can group/compare metrics across engine versions (e.g. Set A vs Set B).
-STORYBOARD_PROMPT_ENGINE_VERSION = "v3"
+STORYBOARD_PROMPT_ENGINE_VERSION = "v4"

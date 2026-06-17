@@ -19,6 +19,7 @@ from app.core.camera_choreography import (
     build_camera_rebalance_feedback,
     evaluate_camera_distribution,
 )
+from app.core.camera_purpose import build_camera_purpose_block
 from app.core.errors import (
     ErrorCode,
     VideoJobError,
@@ -1302,13 +1303,23 @@ async def process_storyboard(
             _usage = None
             camera_feedback_block = ""
 
+            # Compute the scene_purpose camera codebook block once — it is stable across
+            # gate retry attempts (only camera_feedback_block changes per attempt).
+            adapted_scenes_list_for_purpose = getattr(job, "adapted_scenes", None) or []
+            camera_purpose_block = (
+                build_camera_purpose_block(adapted_scenes_list_for_purpose)
+                if adapted_scenes_list_for_purpose else ""
+            )
+
             for gate_attempt in range(1, gate_max_attempts + 1):
                 await check_cancellation(job_id)
 
                 if job.is_trailer_mode and job.selected_trailer_script:
                     logger.info(f"[STORYBOARD] {job_id} - Trailer mode: non-sequential storyboard generation...")
                     result, _usage = await _generate_trailer_storyboard_with_gemini(
-                        job, api_key, camera_feedback_block=camera_feedback_block,
+                        job, api_key,
+                        camera_feedback_block=camera_feedback_block,
+                        camera_purpose_block=camera_purpose_block,
                     )
                 else:
                     logger.info(f"[STORYBOARD] {job_id} - Calling Gemini API for storyboard generation...")
@@ -1317,6 +1328,7 @@ async def process_storyboard(
                         continuation_context=job.prev_part_context or None,
                         prompt_variant=prompt_variant,
                         camera_feedback_block=camera_feedback_block,
+                        camera_purpose_block=camera_purpose_block,
                     )
 
                 camera_dist = evaluate_camera_distribution(_flatten_clips(result))
@@ -1533,6 +1545,7 @@ async def _generate_storyboard_with_gemini(
     continuation_context: dict | None = None,
     prompt_variant: str = "default",
     camera_feedback_block: str = "",
+    camera_purpose_block: str = "",
 ) -> dict:
     """
     Call Gemini API to generate storyboard.
@@ -1704,6 +1717,7 @@ async def _generate_storyboard_with_gemini(
         clip_spec_block=clip_spec_block,
         translation_mode_instructions=translation_mode_instructions,
         camera_feedback_block=camera_feedback_block,
+        camera_purpose_block=camera_purpose_block,
         cinematic_palette_block=cinematic_palette_block,
         character_appearances_block=character_appearances_block,
     )
@@ -1789,6 +1803,7 @@ async def _generate_trailer_storyboard_with_gemini(
     job: JobDocument,
     api_key: str,
     camera_feedback_block: str = "",
+    camera_purpose_block: str = "",
 ) -> tuple[dict, object]:
     """
     Generate a non-sequential trailer storyboard where each trailer script line
@@ -1799,6 +1814,8 @@ async def _generate_trailer_storyboard_with_gemini(
         camera_feedback_block: If provided, appended after the cameraTechnique
             instructions to ask the model to rebalance the camera technique
             distribution on a retry (only applies to the single-call path).
+        camera_purpose_block: If provided, injects scene_purpose codebook rules
+            into the prompt (applies to both single-call and batch paths).
     """
     client = genai.Client(api_key=api_key)
 
@@ -1859,6 +1876,7 @@ async def _generate_trailer_storyboard_with_gemini(
             adapted_scenes_block=adapted_scenes_block,
             rag_storyboard_block_trailer=rag_storyboard_block_trailer,
             camera_feedback_block=camera_feedback_block,
+            camera_purpose_block=camera_purpose_block,
             character_appearances_block=character_appearances_block,
         )
 
@@ -1926,6 +1944,7 @@ async def _generate_trailer_storyboard_with_gemini(
             cinematic_palette_block=cinematic_palette_block,
             adapted_scenes_block=adapted_scenes_block,
             rag_storyboard_block_trailer=rag_storyboard_block_trailer,
+            camera_purpose_block=camera_purpose_block,
             character_appearances_block=character_appearances_block,
         )
 

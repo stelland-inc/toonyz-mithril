@@ -81,7 +81,6 @@ export type TransitionType =
 export type ScenePurpose =
   | 'betrayal'
   | 'danger'
-  | 'intro'
   | 'reveal'
   | 'regression'
   | 'confession'
