@@ -80,6 +80,9 @@ export default function Home() {
   const { user } = useMithrilAuth();
   const [mounted, setMounted] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [creatingWebtoon, setCreatingWebtoon] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [createWebtoonError, setCreateWebtoonError] = useState<string | null>(null);
   const [view, setView] = useState<'create' | 'gallery'>('create');
 
   useEffect(() => setMounted(true), []);
@@ -90,6 +93,7 @@ export default function Home() {
 
   async function handleCreate() {
     if (!user || creating) return;
+    setCreateError(null);
     try {
       setCreating(true);
       const projectId = await createProject({
@@ -101,6 +105,25 @@ export default function Home() {
     } catch (err) {
       console.error('Failed to create project:', err);
       setCreating(false);
+      setCreateError('Failed to create project. Try again.');
+    }
+  }
+
+  async function handleCreateWebtoon() {
+    if (!user || creatingWebtoon) return;
+    setCreateWebtoonError(null);
+    try {
+      setCreatingWebtoon(true);
+      const projectId = await createProject({
+        name: 'New webtoon project',
+        projectType: 'webtoon-to-video',
+        ownerId: user.id,
+      });
+      router.push('/mithril/studio?project=' + projectId);
+    } catch (err) {
+      console.error('Failed to create webtoon project:', err);
+      setCreatingWebtoon(false);
+      setCreateWebtoonError('Failed to create project. Try again.');
     }
   }
 
@@ -139,19 +162,46 @@ export default function Home() {
           ))}
         </div>
 
-        {/* Create CTA */}
-        <button
-          onClick={() => void handleCreate()}
-          disabled={creating}
-          className="flex items-center justify-between gap-2 bg-[#619CD1] hover:bg-[#4f87be] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-xl px-6 py-4 transition-colors duration-150"
-        >
-          <span>Create a project</span>
-          {creating ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : (
-            <span className="text-lg">→</span>
+        {/* Create CTAs */}
+        <div className="flex flex-col gap-3">
+          <button
+            onClick={() => void handleCreate()}
+            disabled={creating}
+            className="flex items-center justify-between gap-2 bg-[#619CD1] hover:bg-[#4f87be] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-xl px-6 py-4 transition-colors duration-150"
+          >
+            <div className="flex flex-col items-start gap-0.5">
+              <span>Story → Video</span>
+              <span className="text-xs font-normal text-blue-100/70">Novel or script to animated video</span>
+            </div>
+            {creating ? (
+              <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
+            ) : (
+              <span className="text-lg flex-shrink-0">→</span>
+            )}
+          </button>
+          {createError && (
+            <p className="text-xs text-red-400 px-1">{createError}</p>
           )}
-        </button>
+
+          <button
+            onClick={() => void handleCreateWebtoon()}
+            disabled={creatingWebtoon}
+            className="flex items-center justify-between gap-2 bg-[#14151a] hover:bg-[#1c1e24] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-xl px-6 py-4 border border-white/[0.08] hover:border-[#619CD1]/40 transition-colors duration-150"
+          >
+            <div className="flex flex-col items-start gap-0.5">
+              <span>Webtoon → Video</span>
+              <span className="text-xs font-normal text-gray-400">Webtoon panels to animated video</span>
+            </div>
+            {creatingWebtoon ? (
+              <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" />
+            ) : (
+              <span className="text-lg flex-shrink-0">→</span>
+            )}
+          </button>
+          {createWebtoonError && (
+            <p className="text-xs text-red-400 px-1">{createWebtoonError}</p>
+          )}
+        </div>
       </div>
 
       {/* Right — scrolling thumbnail wall (hidden on small screens) */}
