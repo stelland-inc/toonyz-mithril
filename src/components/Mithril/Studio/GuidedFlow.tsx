@@ -19,6 +19,7 @@ import UploadStep from "./steps/UploadStep";
 import PanelReviewStep from "./steps/PanelReviewStep";
 import ImageScriptStep from "./steps/ImageScriptStep";
 import WebtoonVideoStep from "./steps/WebtoonVideoStep";
+import StyleStep from "./steps/StyleStep";
 import { getProjectTypeConfig, type ProjectType } from "../config/projectTypes";
 import { useProject } from "@/contexts/ProjectContext";
 
@@ -39,7 +40,7 @@ const IMAGE_GUIDED_STEPS: GuidedStep[] = [
   { key: "upload",       label: "Upload",               component: UploadStep },
   { key: "panel-review", label: "Panel Review",          component: PanelReviewStep },
   { key: "image-script", label: "Script & Storyboard",   component: ImageScriptStep },
-  { key: "style-design", label: "Style & Design",        component: StyleDesignStep },
+  { key: "style-convert", label: "Style Convert",          component: StyleStep },
   { key: "video",        label: "Video",                 component: WebtoonVideoStep },
   { key: "export",       label: "Export",                component: ExportStep },
 ];

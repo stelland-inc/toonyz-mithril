@@ -8,11 +8,6 @@ import { FileLibrary } from '../StyleConverter/FileLibrary';
 import { PanelCard } from '../StyleConverter/PanelCard';
 import { PanelData, AppConfig, AspectRatio, ProcessingStatus } from '../StyleConverter/types';
 import { useMithril } from '@/components/Mithril/MithrilContext';
-import { useMithrilAuth } from '@/components/Mithril/auth/MithrilAuthContext';
-import {
-  subscribeToSessionModelsLabStyleConverterJobs,
-  mapStyleConverterJobToUpdate,
-} from '@/components/Mithril/services/firestore/jobQueue';
 import {
   clearStyleConverterData,
   deleteStyleConverterPanel,
@@ -27,7 +22,7 @@ import {
   uploadI2VPanelEditorImage,
   overwriteS3Image,
 } from '@/components/Mithril/services/s3/images';
-import { compressImage } from '@/components/Mithril/ImageToVideo/ImageToScriptWriter/utils/imageCompression';
+import { useModelsLabStyleConverterOrchestrator } from './useModelsLabStyleConverterOrchestrator';
 
 const DEFAULT_IMAGE_WEIGHT = 0.26;
 const MIN_IMAGE_WEIGHT = 0;
@@ -36,31 +31,6 @@ const MAX_IMAGE_WEIGHT = 1;
 function clampImageWeight(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_IMAGE_WEIGHT;
   return Math.min(MAX_IMAGE_WEIGHT, Math.max(MIN_IMAGE_WEIGHT, Number(value.toFixed(2))));
-}
-
-function getLatestJobsByPanel(
-  jobs: Parameters<typeof mapStyleConverterJobToUpdate>[0][],
-) {
-  const latestJobs = new Map<string, typeof jobs[number]>();
-
-  for (const job of jobs) {
-    const panelId = job.panel_id || '';
-    if (!panelId) continue;
-
-    const current = latestJobs.get(panelId);
-    if (!current) {
-      latestJobs.set(panelId, job);
-      continue;
-    }
-
-    const currentTime = Date.parse(current.updated_at || current.created_at || '');
-    const nextTime = Date.parse(job.updated_at || job.created_at || '');
-    if (Number.isNaN(currentTime) || nextTime >= currentTime) {
-      latestJobs.set(panelId, job);
-    }
-  }
-
-  return Array.from(latestJobs.values());
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -85,19 +55,8 @@ const base64ToFile = (base64: string, filename: string, mimeType: string): File 
   return new File([u8arr], filename, { type: mimeType });
 };
 
-// Map backend job status to UI ProcessingStatus
-function mapBackendStatus(status: string): ProcessingStatus {
-  switch (status) {
-    case 'completed': return ProcessingStatus.Success;
-    case 'failed':
-    case 'cancelled': return ProcessingStatus.Error;
-    default: return ProcessingStatus.Pending; // pending, preparing, generating, uploading, retrying
-  }
-}
-
 export default function ModelsLabStyleConverter() {
   const { currentProjectId } = useMithril();
-  const { refreshSession } = useMithrilAuth();
 
   const [fileLibrary, setFileLibrary] = useState<Record<string, File>>({});
   const [panels, setPanels] = useState<PanelData[]>([]);
@@ -107,18 +66,96 @@ export default function ModelsLabStyleConverter() {
 
   // Stable session ID restored from Firestore when available
   const sessionIdRef = useRef<string>('');
-  // Map panelId → jobId for cancellation
-  const activeJobsRef = useRef<Map<string, string>>(new Map());
-  // Set of jobIds explicitly cancelled — suppresses all Firestore updates for those jobs
-  const cancelledJobsRef = useRef<Set<string>>(new Set());
   // Stable ref for reading current panels in callbacks without stale closures
   const panelsRef = useRef<PanelData[]>(panels);
   panelsRef.current = panels;
   const isLoadingRef = useRef(false);
-  // Tracks panel IDs that were restored from storage with an existing result.
-  // Prevents the Firestore subscription from overwriting a remixed resultUrl
-  // with the original job's imageUrl when the subscription re-fires on navigation back.
-  const restoredWithResultRef = useRef<Set<string>>(new Set());
+
+  // ── Panel update handler (used in both onPanelUpdate and pendingUpdates drain) ──
+
+  const applyPanelUpdate = useCallback((
+    panelId: string,
+    update: {
+      uiStatus: ProcessingStatus;
+      imageUrl?: string;
+      error?: string;
+      progress?: number;
+      jobId?: string;
+    },
+  ) => {
+    setPanels((prev) =>
+      prev.map((p) => {
+        if (p.id !== panelId) return p;
+        const next: PanelData = {
+          ...p,
+          status: update.uiStatus,
+          progress: update.progress,
+          jobId: update.jobId ?? p.jobId,
+          _fromStorage: false,
+        };
+        if (update.uiStatus === ProcessingStatus.Success && update.imageUrl) {
+          next.resultUrl = update.imageUrl;
+          next.error = undefined;
+        }
+        if (update.uiStatus === ProcessingStatus.Error && update.error) {
+          next.error = update.error;
+        }
+        if (update.uiStatus !== ProcessingStatus.Success) {
+          next.resultUrl = undefined;
+        }
+        return next;
+      })
+    );
+  }, []);
+
+  // ── Orchestrator hook ─────────────────────────────────────────────────────
+
+  const {
+    submitSinglePanel,
+    cancelPanel: cancelPanelJob,
+    cancelAll: cancelAllJobs,
+    pendingUpdates,
+    clearPendingUpdates,
+    setRestoredWithResult,
+    isProcessing: orchestratorIsProcessing,
+    activeJobsRef,
+  } = useModelsLabStyleConverterOrchestrator({
+    projectId: currentProjectId,
+    sessionId,
+    config,
+    onPanelUpdate: applyPanelUpdate,
+    onFirestorePersist: (panelId, update) => {
+      if (currentProjectId) {
+        void updateStyleConverterPanel(currentProjectId, panelId, {
+          status: update.status,
+          ...(update.resultImageRef ? { resultImageRef: update.resultImageRef } : {}),
+          error: update.error,
+        });
+      }
+    },
+  });
+
+  // ── Sync globalProcessing with orchestratorIsProcessing ──────────────────
+
+  useEffect(() => {
+    if (!orchestratorIsProcessing) setGlobalProcessing(false);
+  }, [orchestratorIsProcessing]);
+
+  // ── Drain pendingUpdates once panels are loaded ───────────────────────────
+
+  useEffect(() => {
+    if (pendingUpdates.length === 0 || panels.length === 0) return;
+    for (const update of pendingUpdates) {
+      applyPanelUpdate(update.panelId, {
+        uiStatus: update.uiStatus,
+        imageUrl: update.imageUrl,
+        error: update.error,
+        progress: update.progress,
+        jobId: update.jobId,
+      });
+    }
+    clearPendingUpdates();
+  }, [pendingUpdates, panels.length, applyPanelUpdate, clearPendingUpdates]);
 
   const persistMeta = useCallback(async (
     nextSessionId: string = sessionIdRef.current,
@@ -197,10 +234,6 @@ export default function ModelsLabStyleConverter() {
         const meta = await getStyleConverterMeta(currentProjectId);
         const restoredSessionId = meta?.sessionId || uuidv4();
         sessionIdRef.current = restoredSessionId;
-        // NOTE: setSessionId is called later, after restoredWithResultRef is populated.
-        // This ensures the Firestore job subscription never fires before we know which
-        // panels already have a persisted result (e.g. a remixed image), preventing
-        // the subscription from overwriting those results with stale job data.
         log(`  sessionId restored: ${restoredSessionId.slice(0, 8)}...`);
 
         if (meta?.targetAspectRatio) {
@@ -211,7 +244,6 @@ export default function ModelsLabStyleConverter() {
         log(`  found ${savedPanels.length} panels in Firestore`);
         if (savedPanels.length === 0) {
           log(`MOUNT LOAD: no panels to restore`);
-          // No panels to protect — safe to start the subscription now.
           setSessionId(restoredSessionId);
           return;
         }
@@ -249,7 +281,6 @@ export default function ModelsLabStyleConverter() {
         const dedupedPanels = Array.from(uniqueByFileName.values());
         log(`  deduped to ${dedupedPanels.length} unique panels by fileName`);
 
-        // Build panels immediately — File blobs are fetched lazily when processing starts
         const loadedPanels: PanelData[] = dedupedPanels
           .filter((savedPanel) => {
             if (!savedPanel.originalImageRef) {
@@ -273,12 +304,7 @@ export default function ModelsLabStyleConverter() {
           }));
 
         log(`MOUNT LOAD: setting ${loadedPanels.length} panels to state`);
-        // Populate the ref before calling setSessionId so the job subscription
-        // (which starts on the next render after setSessionId) always sees the
-        // correct set of panels-with-results and never overwrites a remixed image.
-        restoredWithResultRef.current = new Set(
-          loadedPanels.filter((p) => !!p.resultUrl).map((p) => p.id),
-        );
+        setRestoredWithResult(new Set(loadedPanels.filter((p) => !!p.resultUrl).map((p) => p.id)));
         setPanels(loadedPanels);
         setSessionId(restoredSessionId);
       } finally {
@@ -287,87 +313,7 @@ export default function ModelsLabStyleConverter() {
     };
 
     load();
-  }, [currentProjectId]);
-
-  // ── Firestore subscription ──────────────────────────────────────────────────
-
-  useEffect(() => {
-    if (!sessionId) return;
-    log(`JOB SUBSCRIPTION: subscribing to jobs for sessionId=${sessionId.slice(0, 8)}...`);
-    const unsubscribe = subscribeToSessionModelsLabStyleConverterJobs(sessionId, (jobs) => {
-      const latestJobs = getLatestJobsByPanel(jobs);
-      log(`JOB UPDATE: received ${jobs.length} jobs, latest=${latestJobs.length}`);
-      latestJobs.forEach((job) => {
-        const update = mapStyleConverterJobToUpdate(job);
-        const uiStatus = mapBackendStatus(update.status);
-        const trackedJobId = activeJobsRef.current.get(update.panelId);
-        const isCancelled = cancelledJobsRef.current.has(update.jobId);
-        console.log('[ModelsLabStyleConverter] Firestore update:', { panelId: update.panelId, jobId: update.jobId, trackedJobId, status: update.status, uiStatus, isCancelled });
-        log(`  job panelId=${update.panelId.slice(0,8)}... status=${update.status} uiStatus=${uiStatus}`);
-
-        // Guard: skip all updates for explicitly cancelled jobs
-        if (isCancelled) {
-          return;
-        }
-        // Guard: skip stale job updates (e.g., old job firing after a new job was submitted)
-        if (trackedJobId && trackedJobId !== update.jobId) {
-          return;
-        }
-
-        if (update.panelId && update.jobId) {
-          activeJobsRef.current.set(update.panelId, update.jobId);
-        }
-
-        // If this panel was restored from storage with an existing result (e.g. a remixed
-        // image), don't let the subscription overwrite it with the original job's imageUrl.
-        // This ref is only populated for panels loaded in the mount useEffect that already
-        // had a resultUrl persisted. Once a user submits a new job the resultUrl is cleared
-        // by submitSinglePanel, making hasRestoredResult false for subsequent updates.
-        const hasRestoredResult = restoredWithResultRef.current.has(update.panelId);
-
-        setPanels((prev) =>
-          prev.map((p) => {
-            if (p.id !== update.panelId) return p;
-            const result: PanelData = {
-              ...p,
-              status: uiStatus,
-              progress: update.progress,
-              jobId: update.jobId,
-              _fromStorage: false,
-            };
-            if (uiStatus === ProcessingStatus.Success && update.imageUrl && !hasRestoredResult) {
-              result.resultUrl = update.imageUrl;
-              result.error = undefined;
-            }
-            if (uiStatus === ProcessingStatus.Error && update.error) {
-              result.error = update.error;
-            }
-            if (uiStatus !== ProcessingStatus.Success) {
-              result.resultUrl = undefined;
-            }
-            return result;
-          })
-        );
-
-        if (currentProjectId) {
-          log(`    persisting job update to Firestore...`);
-          void updateStyleConverterPanel(currentProjectId, update.panelId, {
-            status: uiStatus,
-            ...(!hasRestoredResult && update.imageUrl ? { resultImageRef: update.imageUrl } : {}),
-            error: update.error,
-          });
-        }
-      });
-
-      const activeStatuses = ['pending', 'preparing', 'generating', 'uploading', 'retrying'];
-      const hasActive = latestJobs.some((j) => activeStatuses.includes(j.status));
-      if (!hasActive) {
-        setGlobalProcessing(false);
-      }
-    });
-
-    return () => unsubscribe();
-  }, [currentProjectId, sessionId]);
+  }, [currentProjectId, setRestoredWithResult]);
 
   // ── Library / panel management ──────────────────────────────────────────────
 
@@ -479,106 +425,6 @@ export default function ModelsLabStyleConverter() {
 
   // ── Processing ─────────────────────────────────────────────────────────────
 
-  const submitSinglePanel = useCallback(
-    async (id: string) => {
-      const panel = panelsRef.current.find((p) => p.id === id);
-      if (!panel) return;
-
-      // Panel is being actively submitted — allow the subscription to update its
-      // result URL once the job completes (even if it was previously remixed).
-      restoredWithResultRef.current.delete(id);
-
-      setPanels((prev) =>
-        prev.map((p) => (p.id === id ? {
-          ...p,
-          status: ProcessingStatus.Pending,
-          resultUrl: undefined,
-          error: undefined,
-          progress: 0,
-          jobId: undefined,
-          _fromStorage: false,
-        } : p)),
-      );
-
-      if (currentProjectId) {
-        void updateStyleConverterPanel(currentProjectId, id, {
-          status: ProcessingStatus.Pending,
-          resultImageRef: undefined,
-          error: undefined,
-        });
-      }
-
-      try {
-        // Lazily fetch the File blob if not loaded at startup (restored panels skip blob fetch)
-        let file = panel.file;
-        if (!file) {
-          if (!panel.originalImageRef) return;
-          const res = await fetch(`/api/mithril/s3/proxy?url=${encodeURIComponent(panel.originalImageRef)}`);
-          if (!res.ok) throw new Error('Failed to fetch panel image');
-          const blob = await res.blob();
-          file = new File([blob], panel.fileName ?? '', { type: blob.type || 'image/jpeg' });
-          setPanels((prev) => prev.map((p) => p.id === id ? { ...p, file } : p));
-        }
-
-        const imageBase64 = await compressImage(file, 1500, 0.8);
-        const mimeType = 'image/jpeg';
-        const prompts = panel.prompt?.trim() || 'masterpiece, best quality, detailed illustration, anime style';
-
-        const response = await fetch('/api/modelslab-style-converter/orchestrator/submit', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            projectId: currentProjectId || 'default',
-            sessionId: sessionIdRef.current,
-            panelId: id,
-            fileName: panel.fileName ?? file.name,
-            imageBase64,
-            mimeType,
-            prompts,
-            targetAspectRatio: config.targetAspectRatio,
-          }),
-        });
-
-        const responseText = await response.text();
-        let data: { jobId?: string; error?: string };
-        try {
-          data = JSON.parse(responseText);
-        } catch {
-          throw new Error(responseText || `Submit failed (${response.status})`);
-        }
-        if (response.status === 401) {
-          await refreshSession();
-          throw new Error('Session expired. Please log in again.');
-        }
-        if (!response.ok) throw new Error(data.error || `Submit failed (${response.status})`);
-
-        if (data.jobId) {
-          console.log('[ModelsLabStyleConverter] submitSinglePanel: tracking new jobId:', data.jobId, 'for panelId:', id);
-          activeJobsRef.current.set(id, data.jobId);
-        }
-        if (currentProjectId) {
-          void updateStyleConverterPanel(currentProjectId, id, {
-            status: ProcessingStatus.Pending,
-            resultImageRef: undefined,
-            error: undefined,
-          });
-        }
-      } catch (error: unknown) {
-        const message = error instanceof Error ? error.message : 'Unknown error';
-        setPanels((prev) =>
-          prev.map((p) => (p.id === id ? { ...p, status: ProcessingStatus.Error, error: message } : p)),
-        );
-        if (currentProjectId) {
-          void updateStyleConverterPanel(currentProjectId, id, {
-            status: ProcessingStatus.Error,
-            error: message,
-          });
-        }
-      }
-    },
-    [config.targetAspectRatio, currentProjectId, refreshSession],
-  );
-
   const cancelBatchRef = useRef(false);
 
   const handleProcessAll = useCallback(async () => {
@@ -594,34 +440,26 @@ export default function ModelsLabStyleConverter() {
 
     for (const panel of pending) {
       if (cancelBatchRef.current) break;
-      await submitSinglePanel(panel.id);
+      await submitSinglePanel(panel.id, {
+        file: panel.file,
+        originalImageRef: panel.originalImageRef,
+        fileName: panel.fileName,
+        prompt: panel.prompt,
+      });
       await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
     }
   }, [submitSinglePanel]);
 
   const handleCancelAll = useCallback(async () => {
     cancelBatchRef.current = true;
-
-    const cancelPromises: Promise<void>[] = [];
-    activeJobsRef.current.forEach((jobId) => {
-      cancelPromises.push(
-        fetch('/api/modelslab-style-converter/orchestrator/cancel', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ jobId }),
-        }).then(() => undefined).catch(() => undefined)
-      );
-    });
-    await Promise.all(cancelPromises);
-    activeJobsRef.current.clear();
-
+    await cancelAllJobs();
     setPanels((prev) =>
       prev.map((p) =>
         p.status === ProcessingStatus.Pending ? { ...p, status: ProcessingStatus.Idle } : p,
       ),
     );
     setGlobalProcessing(false);
-  }, []);
+  }, [cancelAllJobs]);
 
   const handleClearAll = useCallback(async () => {
     if (panelsRef.current.length === 0 && Object.keys(fileLibrary).length === 0) {
@@ -633,18 +471,7 @@ export default function ModelsLabStyleConverter() {
       return;
     }
 
-    const cancelPromises: Promise<void>[] = [];
-    activeJobsRef.current.forEach((jobId) => {
-      cancelPromises.push(
-        fetch('/api/modelslab-style-converter/orchestrator/cancel', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ jobId }),
-        }).then(() => undefined).catch(() => undefined)
-      );
-    });
-    await Promise.all(cancelPromises);
-    activeJobsRef.current.clear();
+    await cancelAllJobs();
 
     panelsRef.current.forEach((panel) => {
       if (panel.previewUrl?.startsWith('blob:')) {
@@ -660,28 +487,25 @@ export default function ModelsLabStyleConverter() {
     setFileLibrary({});
     setPanels([]);
     setGlobalProcessing(false);
-  }, [clearPersistedWorkspace, fileLibrary]);
+  }, [clearPersistedWorkspace, fileLibrary, cancelAllJobs]);
 
   const handleCancelPanel = useCallback((id: string) => {
-    const jobId = activeJobsRef.current.get(id);
-    console.log('[ModelsLabStyleConverter] handleCancelPanel:', { id, jobId, hasJob: !!jobId });
-    if (jobId) {
-      cancelledJobsRef.current.add(jobId);
-      fetch('/api/modelslab-style-converter/orchestrator/cancel', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId }),
-      }).catch(() => undefined);
-      activeJobsRef.current.delete(id);
-    }
+    cancelPanelJob(id);
     setPanels((prev) =>
       prev.map((p) => (p.id === id && p.status === ProcessingStatus.Pending ? { ...p, status: ProcessingStatus.Idle } : p)),
     );
-  }, []);
+  }, [cancelPanelJob]);
 
   const handleRetry = useCallback(
     (id: string) => {
-      submitSinglePanel(id);
+      const panel = panelsRef.current.find((p) => p.id === id);
+      if (!panel) return;
+      void submitSinglePanel(id, {
+        file: panel.file,
+        originalImageRef: panel.originalImageRef,
+        fileName: panel.fileName,
+        prompt: panel.prompt,
+      });
     },
     [submitSinglePanel],
   );
@@ -690,7 +514,6 @@ export default function ModelsLabStyleConverter() {
     const panel = panelsRef.current.find((p) => p.id === id);
     if (!panel?.resultUrl) return;
 
-    // Get result image as base64
     let imageBase64: string;
     if (panel.resultUrl.startsWith('data:')) {
       imageBase64 = panel.resultUrl.split(',')[1];
@@ -707,7 +530,6 @@ export default function ModelsLabStyleConverter() {
       });
     }
 
-    // Map AspectRatio to what the remix API accepts
     const ratioMap: Partial<Record<AspectRatio, '1:1' | '16:9' | '9:16'>> = {
       [AspectRatio.Square]: '1:1',
       [AspectRatio.Landscape]: '16:9',
@@ -731,9 +553,6 @@ export default function ModelsLabStyleConverter() {
     }
     const { imageBase64: remixedBase64 } = await response.json() as { imageBase64: string };
 
-    // Overwrite the existing result object in S3 so the URL stays the same.
-    // Append ?v=timestamp to bust the browser/CDN cache so the new content is displayed,
-    // and persist this versioned URL to Firestore so it survives navigation.
     const panelForOverwrite = panelsRef.current.find((p) => p.id === id)!;
     const baseResultUrl = panelForOverwrite.resultUrl!.split('?')[0];
     const resultS3Key = new URL(baseResultUrl).pathname.slice(1);
@@ -920,6 +739,9 @@ export default function ModelsLabStyleConverter() {
   };
 
   // ── Render ─────────────────────────────────────────────────────────────────
+
+  // Suppress unused warning for activeJobsRef (used by orchestrator internally)
+  void activeJobsRef;
 
   const topRef = useRef<HTMLDivElement>(null);
   const successCount = panels.filter((p) => p.status === ProcessingStatus.Success).length;

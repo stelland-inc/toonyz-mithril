@@ -2151,6 +2151,24 @@ export async function getActiveSessionStyleConverterJobs(
 }
 
 /**
+ * Get all active (non-terminal) ModelsLab style converter jobs for a session (one-time fetch)
+ */
+export async function getActiveSessionModelsLabStyleConverterJobs(
+  sessionId: string
+): Promise<JobQueueDocument[]> {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('session_id', '==', sessionId),
+    where('type', '==', 'modelslab_style_converter')
+  );
+  const snapshot = await getDocs(jobsQuery);
+  const terminalStatuses: JobStatus[] = ['completed', 'failed', 'cancelled'];
+  return snapshot.docs
+    .map((d) => ({ ...d.data(), id: d.id } as JobQueueDocument))
+    .filter((job) => !terminalStatuses.includes(job.status));
+}
+
+/**
  * Map JobQueueDocument to StyleConverterUpdate
  */
 export function mapStyleConverterJobToUpdate(job: JobQueueDocument): StyleConverterUpdate {
