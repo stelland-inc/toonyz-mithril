@@ -13,6 +13,38 @@ if TYPE_CHECKING:
 MODEL_NAME = "gemini-2.5-pro"
 
 
+def format_character_appearances_block(character_appearances: dict[str, str] | None) -> str:
+    """Build the character-appearance anchor block injected into imagePromptC / videoPrompt rules."""
+    if not character_appearances:
+        return ""
+    lines = "\n".join(
+        f"  - [{char_id}]: {appearance}"
+        for char_id, appearance in character_appearances.items()
+    )
+    return f"""
+**[CRITICAL: Character Appearance Lock — 캐릭터 외형 고정 규칙]**
+아래 목록은 각 캐릭터의 **확정된(locked) 외형 묘사**입니다. 이 외형은 캐릭터 시트에서 추출된 것으로, 모든 클립에서 일관되게 유지되어야 합니다.
+
+{lines}
+
+이 외형 정보를 **imagePromptC** 및 **videoPrompt**에 다음 3-파트 구조로 반드시 반영하십시오:
+  1. **[Character sheet: <locked appearance>]** — 위 목록의 해당 캐릭터 외형을 그대로 사용
+  2. **[Concrete expression: <attentionExpression>]** — 해당 클립의 attentionExpression에서 도출된 구체적인 표정/신체 반응
+  3. **[Background: <background description>]** — imagePromptC의 단색 배경 또는 videoPrompt의 배경 환경
+
+**imagePromptC 적용 규칙:**
+- 클립에 특정 캐릭터 ID가 등장할 경우, 반드시 해당 ID의 locked appearance를 프롬프트 앞에 삽입하십시오.
+- 예: `[Character sheet: tall man in his 20s with black hair and sharp eyes] + [Concrete expression: furrowed brows and lips being bitten] + [Background: solid black]`
+
+**videoPrompt 적용 규칙:**
+- 캐릭터가 포함된 클립의 videoPrompt에는 BG[...] 블록 직후, 씬 동작 묘사 직전에 해당 캐릭터의 locked appearance를 반드시 포함하십시오.
+- 예: `BG[tense, modern-era underground, blue-gray palette, harsh LED, claustrophobic] + [Character sheet: tall man in his 20s with black hair] [Concrete expression: jaw clenched, pupils dilated] [Background: dark gray underground room] + CHARACTER stands rigid...`
+
+**일관성 규칙 (anti-"face flashing"):**
+- 동일한 캐릭터 ID가 여러 클립에 걸쳐 반복 등장할 경우, 외형 묘사(hair color, eye shape, build)를 모든 클립에서 동일하게 유지하십시오. 클립마다 외모가 달라지는 "face flashing" 현상은 절대 금지입니다.
+"""
+
+
 def _render_free_form(
     job: "JobDocument",
     source_text: str,
@@ -27,6 +59,7 @@ def _render_free_form(
     translation_mode_instructions: str = "",
     camera_feedback_block: str = "",
     cinematic_palette_block: str = "",
+    character_appearances_block: str = "",
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -144,6 +177,8 @@ def _render_free_form(
     4-4. **imagePromptC**: 감정(attention_expression) 타입 — attentionExpression 항목을 소재로 사용. 캐릭터의 얼굴, 눈, 동공 극단적 클로즈업으로 감정 강조. 배경은 단색(검정, 빨강, 진한 파랑 등)으로 처리.
 
     {EXPRESSION_ENFORCEMENT_RULE}
+
+    {character_appearances_block}
 
     {expression_dictionary_block}
 
@@ -295,6 +330,7 @@ def _render_trailer(
     adapted_scenes_block: str,
     rag_storyboard_block_trailer: str,
     camera_feedback_block: str = "",
+    character_appearances_block: str = "",
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -408,6 +444,8 @@ def _render_trailer(
     4-4. **imagePromptC**: 감정(attentionExpression) 타입 — 얼굴/눈/동공 극단적 클로즈업, 배경 단색 처리.
 
     {EXPRESSION_ENFORCEMENT_RULE}
+
+    {character_appearances_block}
 
     {expression_dictionary_block}
 
@@ -535,6 +573,7 @@ def _render_slot(
     total_slots: int,
     source_text: str,
     feedback_block: str = "",
+    character_appearances_block: str = "",
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -586,6 +625,8 @@ def _render_slot(
     4-4. **imagePromptC**: 감정(attentionExpression) 타입 — 얼굴/눈/동공 극단적 클로즈업, 배경 단색 처리.
 
     {EXPRESSION_ENFORCEMENT_RULE}
+
+    {character_appearances_block}
 
     {expression_dictionary_block}
 
@@ -669,4 +710,4 @@ ACTIVE_STORYBOARD_SLOT_PROMPT = PromptTemplate(
 # Overall storyboard prompt-engine identifier, stamped onto every storyboard job at
 # creation time (#281). Bump this whenever the prompt set changes meaningfully, so the
 # QA harness (#280) can group/compare metrics across engine versions (e.g. Set A vs Set B).
-STORYBOARD_PROMPT_ENGINE_VERSION = "v2"
+STORYBOARD_PROMPT_ENGINE_VERSION = "v3"

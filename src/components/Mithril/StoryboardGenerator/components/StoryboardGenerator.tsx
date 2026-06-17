@@ -33,6 +33,7 @@ import GenrePresets, { type GenrePreset } from "./GenrePresets";
 import { useGenrePresets } from "../hooks/useGenrePresets";
 import { uploadFileToDrive } from "../services";
 import { getChapter, getIdConverter } from "../../services/firestore";
+import { getCharacters } from "../../services/firestore/characterSheet";
 import { useProject } from "@/contexts/ProjectContext";
 import type { Scene, Continuity } from "../types";
 import type { AdaptedScene, AdaptedClip } from "../../services/firestore/types";
@@ -369,6 +370,22 @@ export default function StoryboardGenerator() {
     // Detect V2: any scene has a non-empty clips array
     const isV2 = !!adaptedScenes && adaptedScenes.some((scene) => scene.clips && scene.clips.length > 0);
 
+    let characterAppearances: Record<string, string> | undefined;
+    if (currentProjectId) {
+      try {
+        const characters = await getCharacters(currentProjectId);
+        if (characters.length > 0) {
+          characterAppearances = Object.fromEntries(
+            characters
+              .filter((c) => c.id && c.appearance)
+              .map((c) => [c.id, c.appearance])
+          );
+        }
+      } catch {
+        // non-fatal: continue without character appearance data
+      }
+    }
+
     await startStoryboardGeneration({
       sourceText,
       storyCondition,
@@ -391,6 +408,7 @@ export default function StoryboardGenerator() {
       skipRag,
       // Signal V2 clip-level processing when clip specs are present
       adaptationVersion: isV2 ? 'v2' : undefined,
+      characterAppearances,
     }, selectedPartIndex);
 
     // Show success toast if generation completed without error

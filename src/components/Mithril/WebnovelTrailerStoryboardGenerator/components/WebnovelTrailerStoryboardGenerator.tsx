@@ -32,6 +32,7 @@ import {
 import StoryboardTable from "../../StoryboardGenerator/components/StoryboardTable";
 import DriveSettings from "../../StoryboardGenerator/components/DriveSettings";
 import { getChapter } from "../../services/firestore";
+import { getCharacters } from "../../services/firestore/characterSheet";
 import { useProject } from "@/contexts/ProjectContext";
 import type { Scene, Continuity, TrailerOption } from "../../StoryboardGenerator/types";
 import type { AdaptedScene } from "../../services/firestore/types";
@@ -457,6 +458,22 @@ export default function WebnovelTrailerStoryboardGenerator() {
     // Detect V2: any scene has a non-empty clips array
     const isV2 = trailerAdaptation?.adaptedScenes?.some((scene) => scene.clips && scene.clips.length > 0) ?? false;
 
+    let characterAppearances: Record<string, string> | undefined;
+    if (currentProjectId) {
+      try {
+        const characters = await getCharacters(currentProjectId);
+        if (characters.length > 0) {
+          characterAppearances = Object.fromEntries(
+            characters
+              .filter((c) => c.id && c.appearance)
+              .map((c) => [c.id, c.appearance])
+          );
+        }
+      } catch {
+        // non-fatal: continue without character appearance data
+      }
+    }
+
     await startStoryboardGeneration({
       sourceText,
       storyCondition,
@@ -482,6 +499,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
       skipRag,
       // Signal V2 clip-level processing when clip specs are present
       adaptationVersion: isV2 ? 'v2' : undefined,
+      characterAppearances,
     }, 0);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
@@ -515,6 +533,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
     dictionary,
     language,
     skipRag,
+    currentProjectId,
   ]);
 
   const handleDownloadCSV = useCallback(() => {

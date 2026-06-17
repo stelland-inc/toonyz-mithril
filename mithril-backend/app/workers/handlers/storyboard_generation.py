@@ -33,6 +33,7 @@ from app.prompts.storyboard import (
     ACTIVE_STORYBOARD_FREE_FORM_PROMPT,
     ACTIVE_STORYBOARD_TRAILER_PROMPT,
     ACTIVE_STORYBOARD_SLOT_PROMPT,
+    format_character_appearances_block,
 )
 from app.services.examples import query_storyboard_examples
 from app.services.firestore import get_job_queue_service
@@ -867,6 +868,7 @@ async def _generate_template_storyboard_with_gemini(
     )
 
     ordered_slots = sorted(template.slots, key=lambda s: s.order)
+    character_appearances_block = format_character_appearances_block(job.character_appearances)
     for slot_idx, slot in enumerate(ordered_slots):
         await check_cancellation(job.id)
 
@@ -935,6 +937,7 @@ async def _generate_template_storyboard_with_gemini(
                 total_slots=total_slots,
                 source_text=slot_source_text,
                 feedback_block=feedback_block,
+                character_appearances_block=character_appearances_block,
             )
 
             clip_response, usage = await call_gemini(
@@ -1630,6 +1633,7 @@ async def _generate_storyboard_with_gemini(
         )
 
     cinematic_palette_block = _build_cinematic_palette_block(job)
+    character_appearances_block = format_character_appearances_block(job.character_appearances)
 
     prompt = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.render(
         job=job,
@@ -1645,6 +1649,7 @@ async def _generate_storyboard_with_gemini(
         translation_mode_instructions=translation_mode_instructions,
         camera_feedback_block=camera_feedback_block,
         cinematic_palette_block=cinematic_palette_block,
+        character_appearances_block=character_appearances_block,
     )
     result, usage_metadata = await call_gemini(
         client,
@@ -1768,6 +1773,7 @@ async def _generate_trailer_storyboard_with_gemini(
     rag_storyboard_block_trailer = f"{_rag_raw_trailer}\n\n" if _rag_raw_trailer else ""
 
     panel_count = len(re.findall(r'\[PANEL \d+\]', source_text))
+    character_appearances_block = format_character_appearances_block(job.character_appearances)
 
     # Single-call path: small source or a degenerate trailer (0/1 lines).
     if panel_count <= BATCH_SIZE or num_trailer_lines <= 1:
@@ -1789,6 +1795,7 @@ async def _generate_trailer_storyboard_with_gemini(
             adapted_scenes_block=adapted_scenes_block,
             rag_storyboard_block_trailer=rag_storyboard_block_trailer,
             camera_feedback_block=camera_feedback_block,
+            character_appearances_block=character_appearances_block,
         )
 
         result, usage_metadata = await call_gemini(
@@ -1855,6 +1862,7 @@ async def _generate_trailer_storyboard_with_gemini(
             cinematic_palette_block=cinematic_palette_block,
             adapted_scenes_block=adapted_scenes_block,
             rag_storyboard_block_trailer=rag_storyboard_block_trailer,
+            character_appearances_block=character_appearances_block,
         )
 
         group_result, usage = await call_gemini(
