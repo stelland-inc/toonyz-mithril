@@ -1158,6 +1158,7 @@ class AdaptedScene(CamelCompatModel):
     direction_style_mood: str | None = None
     cinematic_approach: str | None = None
     follows_reference_index: int | None = None
+    scene_purpose: str | None = None
     clips: list[AdaptedClip] = []
 
 
