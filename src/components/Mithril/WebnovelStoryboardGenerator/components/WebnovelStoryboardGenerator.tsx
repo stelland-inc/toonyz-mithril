@@ -151,6 +151,17 @@ Example:
 Use image prompt C if the clip elaborates on the extreme peak of a character's expression.
 (3) Extreme close-up of ELISA_PAST's eyes widening in fear, as tears start flowing. Background is rendered black.
 
+**Emotion → concrete expression vocabulary (for Prompt C):**
+When the source text states an abstract emotion, do NOT write the abstract word.
+Translate it into specific facial-muscle and gaze description using this map:
+
+- sadness/despair → red-rimmed unfocused eyes, inner brow-ends raised, lower lip bitten, gaze downcast ~45°
+- anger/hostility → narrowed eyes, sharply lowered inner brows, clenched jaw with visible tension, unblinking direct gaze
+- fear/anxiety    → wide eyes with visible whites, raised brows + vertical crease, parted gasping lips, restless darting gaze
+- shock/confusion → fully widened frozen eyes, brows lifted high, jaw dropped into an "O", gaze locked on the trigger
+- joy/relief      → outer eye-corners curved down, under-eye softly raised, mouth corners pulled up, warm steady gaze
+
+Keep using CHARACTER_ID and a solid-color background; never describe clothing.
 
 Image Prompt D should be centered around the emotional effect exaggerated via attention_mood. Use method by all means to achieve exaggerated effect of a certain emotion, the point is to add dynamic, provocative, shocking clips to intensify a scene. Below are examples for Prompt D, attention_device being 'despair'
 Example:
@@ -190,6 +201,18 @@ Examples:
 (C3) Extreme close-up of a single tear rolling down ELISA_PAST's cheek. Background is rendered dark grey.
 (C4) Side close-up of ELISA_PAST's trembling lips, eyes downcast. Background is rendered deep blue.
 (C5) Extreme close-up of ELISA_PAST's pupil reflecting a broken phone. Background is rendered black.
+
+**Emotion → concrete expression vocabulary (for Prompt C):**
+When the source text states an abstract emotion, do NOT write the abstract word.
+Translate it into specific facial-muscle and gaze description using this map:
+
+- sadness/despair → red-rimmed unfocused eyes, inner brow-ends raised, lower lip bitten, gaze downcast ~45°
+- anger/hostility → narrowed eyes, sharply lowered inner brows, clenched jaw with visible tension, unblinking direct gaze
+- fear/anxiety    → wide eyes with visible whites, raised brows + vertical crease, parted gasping lips, restless darting gaze
+- shock/confusion → fully widened frozen eyes, brows lifted high, jaw dropped into an "O", gaze locked on the trigger
+- joy/relief      → outer eye-corners curved down, under-eye softly raised, mouth corners pulled up, warm steady gaze
+
+Keep using CHARACTER_ID and a solid-color background; never describe clothing.
 
 **Image Prompt D (attention_mood)** — centered around the overall atmosphere/tone of the scene. Environment, lighting, color grading, weather as emotional device.
 Examples:

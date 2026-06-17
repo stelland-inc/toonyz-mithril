@@ -69,6 +69,17 @@ class Settings(BaseSettings):
     slot_validation_enabled: bool = True       # Gate generated shots against their slot contract
     slot_validation_max_retries: int = 2       # Extra slot regenerations after the first attempt
 
+    # Story adaptation regen gate (soft, OFF by default).
+    # Enforces a minimum reorder/visualize share by regenerating weak-but-valid results.
+    story_adaptation_min_reorder_visualize_ratio: float = 0.0  # Threshold 0.0-1.0; 0.0 = gate disabled
+    story_adaptation_gate_max_attempts: int = 2                # Total generation attempts the gate may make (>= 1)
+
+    # Camera choreography regen gate (storyboard cameraTechnique distribution).
+    # Enforces a balanced camera-technique distribution across a clip sequence by
+    # regenerating valid-but-imbalanced results (e.g. every cut defaulting to "fixed").
+    camera_choreography_gate_enabled: bool = True
+    camera_choreography_gate_max_attempts: int = 2
+
     # Internal service auth (for Next.js proxy calls)
     internal_service_secret: str = ""
 

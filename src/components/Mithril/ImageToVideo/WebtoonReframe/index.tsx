@@ -57,10 +57,17 @@ function PanelCard({
     : panel.sourceImageRef;
 
   const rawResultUrl = panel.imageUrl || panel.reframedImageRef;
+  // The backend writes every reframe to a deterministic S3 key, so re-reframing a
+  // panel yields the exact same URL string. Without a cache-buster the <img> src
+  // never changes and the browser keeps showing the stale cached image until a full
+  // page reload. Key the bust on reframeJobId, which is unique per run.
+  const cacheBust = panel.reframeJobId
+    ? `cb=${encodeURIComponent(panel.reframeJobId)}`
+    : '';
   const resultSrc = rawResultUrl
     ? rawResultUrl.startsWith('http')
-      ? `/api/mithril/s3/proxy?url=${encodeURIComponent(rawResultUrl)}`
-      : rawResultUrl
+      ? `/api/mithril/s3/proxy?url=${encodeURIComponent(rawResultUrl)}${cacheBust ? `&${cacheBust}` : ''}`
+      : `${rawResultUrl}${cacheBust ? `${rawResultUrl.includes('?') ? '&' : '?'}${cacheBust}` : ''}`
     : undefined;
 
   const isGenerating =

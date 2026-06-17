@@ -280,6 +280,8 @@ class JobDocument(BaseModel):
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from story adaptation job
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
     storyboard_result: dict | None = None  # {scenes: [...], voicePrompts: [...]}
+    qa_report: dict | None = None  # Non-blocking sequence-QA harness report (#280)
+    prompt_engine_version: str | None = None  # Storyboard prompt-engine version, for A/B QA grouping (#281)
 
     # Status tracking
     status: JobStatus = JobStatus.PENDING
@@ -932,6 +934,8 @@ class StoryboardClip(BaseModel):
     videoPromptB: str = ""
     videoPromptC: str = ""
     videoPromptD: str = ""
+    cameraTechnique: str = ""
+    emotionIntensity: int = 0
     pixAiPrompt: str = ""
     backgroundPrompt: str
     backgroundId: str
@@ -990,6 +994,8 @@ class StoryboardJobStatusResponse(BaseModel):
     genre: str | None = None
     scene_count: int | None = None
     clip_count: int | None = None
+    qa_report: dict | None = None  # Non-blocking sequence-QA harness report (#280)
+    prompt_engine_version: str | None = None  # Storyboard prompt-engine version, for A/B QA grouping (#281)
     # Error handling
     error: JobError | None = None
     created_at: datetime
@@ -1143,6 +1149,7 @@ class AdaptedScene(CamelCompatModel):
     scene_title: str
     narrative_beat: str
     hook_type: str
+    adaptation_action: str | None = None
     characters_featured: list[str] = []
     direction_archetype: str | None = None
     direction_style_mood: str | None = None

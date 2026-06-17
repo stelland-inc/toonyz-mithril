@@ -1,0 +1,493 @@
+"""Automated sequence-QA harness over completed storyboard JSON (issue #280).
+
+Pure functions/dataclasses, no I/O, no LLM calls — follows the style of
+`camera_choreography.py`. This module is strictly observability-only: it
+attaches a non-blocking QA report to a completed storyboard job. It must
+never raise in a way that fails or gates the storyboard job; the caller
+(`app/workers/handlers/storyboard_generation.py`) wraps the entry point in
+a try/except and sets `qa_report=None` on any failure.
+
+Reuses (does not reimplement):
+- `app.core.camera_choreography.evaluate_camera_distribution`
+- `app.prompts.scene_redirection.detect_hard_categories`
+- `app.prompts.expression_dictionary.EXPRESSION_DICTIONARY`
+"""
+
+import dataclasses
+import re
+import statistics
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Literal
+
+from app.core.camera_choreography import evaluate_camera_distribution
+from app.prompts.expression_dictionary import EXPRESSION_DICTIONARY
+from app.prompts.scene_redirection import detect_hard_categories
+
+QAStatus = Literal["pass", "fail", "not_applicable"]
+
+
+@dataclass
+class QARubricItem:
+    """A single QA rubric evaluation result."""
+
+    item: str
+    label: str
+    status: QAStatus
+    metrics: dict = field(default_factory=dict)
+    detail: str = ""
+
+
+@dataclass
+class StoryboardQAReport:
+    """Top-level QA report attached to a completed storyboard job."""
+
+    job_id: str
+    generated_at: str
+    overall_pass: bool
+    items: list[QARubricItem] = field(default_factory=list)
+
+
+# ============================================================================
+# 1. Camera technique distribution
+# ============================================================================
+
+
+def evaluate_camera_qa(clips: list[dict]) -> QARubricItem:
+    """Reuse `evaluate_camera_distribution` from camera_choreography.py."""
+    dist = evaluate_camera_distribution(clips)
+    status: QAStatus = "pass" if dist.is_ok else "fail"
+    detail = (
+        f"max_technique={dist.max_technique!r} max_share={dist.max_share * 100:.1f}% "
+        f"distinct_count={dist.distinct_count} invalid_count={dist.invalid_count}"
+    )
+    return QARubricItem(
+        item="camera_technique_balance",
+        label="Camera technique distribution balance",
+        status=status,
+        metrics={
+            "histogram": dist.histogram,
+            "total": dist.total,
+            "max_technique": dist.max_technique,
+            "max_share": dist.max_share,
+            "distinct_count": dist.distinct_count,
+            "invalid_count": dist.invalid_count,
+            "exceeds_target": dist.exceeds_target,
+            "exceeds_hard_limit": dist.exceeds_hard_limit,
+        },
+        detail=detail,
+    )
+
+
+# ============================================================================
+# 2. Background ID continuity
+# ============================================================================
+
+
+def _location_num(bg_id: str) -> str:
+    """Return the location portion of a background ID like '3-7' -> '3'.
+
+    Defensive against malformed/empty values.
+    """
+    if not bg_id:
+        return ""
+    bg_id = str(bg_id).strip()
+    if not bg_id:
+        return ""
+    return bg_id.split("-", 1)[0]
+
+
+def _consistency_signal(text: str) -> str:
+    """Cheap consistency signal for a backgroundPrompt: first sentence or first ~80 chars."""
+    if not text:
+        return ""
+    first_sentence = text.split(".")[0].strip().lower()
+    if first_sentence:
+        return first_sentence[:80]
+    return text.strip().lower()[:80]
+
+
+def evaluate_background_continuity_qa(clips: list[dict]) -> QARubricItem:
+    """Detect backgroundId values whose clips disagree on backgroundPrompt content."""
+    id_to_signals: dict[str, set[str]] = {}
+    id_to_count: dict[str, int] = {}
+
+    for clip in clips:
+        bg_id = str(clip.get("backgroundId") or "").strip()
+        if not bg_id:
+            continue
+        bg_prompt = str(clip.get("backgroundPrompt") or "")
+        signal = _consistency_signal(bg_prompt)
+
+        id_to_count[bg_id] = id_to_count.get(bg_id, 0) + 1
+        if signal:
+            id_to_signals.setdefault(bg_id, set()).add(signal)
+
+    unique_background_ids = len(id_to_count)
+    reused_id_count = sum(1 for count in id_to_count.values() if count >= 2)
+
+    conflicting_ids = sorted(
+        bg_id for bg_id, signals in id_to_signals.items() if len(signals) > 1
+    )
+    conflict_count = len(conflicting_ids)
+
+    status: QAStatus = "fail" if conflict_count > 0 else "pass"
+    detail = (
+        f"unique_background_ids={unique_background_ids} reused_id_count={reused_id_count} "
+        f"conflict_count={conflict_count}"
+    )
+
+    return QARubricItem(
+        item="background_id_continuity",
+        label="Background ID continuity (same ID = same physical location)",
+        status=status,
+        metrics={
+            "unique_background_ids": unique_background_ids,
+            "conflicting_ids": conflicting_ids,
+            "conflict_count": conflict_count,
+            "reused_id_count": reused_id_count,
+        },
+        detail=detail,
+    )
+
+
+# ============================================================================
+# 3. Clip count / pacing
+# ============================================================================
+
+
+def build_split_reconciliation_placeholder() -> dict:
+    """Placeholder for future transformation-split reconciliation (#298)."""
+    return {
+        "feature_implemented": False,
+        "pre_split_clip_count": None,
+        "post_split_clip_count": None,
+        "note": (
+            "Transformation-split reconciliation (#298) not yet implemented; "
+            "placeholder for future wiring."
+        ),
+    }
+
+
+def evaluate_clip_count_qa(
+    clips: list[dict],
+    exact_clip_count: int | None,
+    scenes: list[dict],
+) -> QARubricItem:
+    """Check actual clip count against the requested exact_clip_count, plus pacing regularity."""
+    actual_count = len(clips)
+
+    if exact_clip_count is None:
+        status: QAStatus = "not_applicable"
+        detail = f"actual_count={actual_count}; exact_clip_count not provided"
+    else:
+        status = "pass" if actual_count == exact_clip_count else "fail"
+        detail = f"actual_count={actual_count} expected={exact_clip_count}"
+
+    clips_per_scene = [len(scene.get("clips", []) or []) for scene in scenes]
+
+    pacing_regularity_cv = 0.0
+    if len(clips_per_scene) >= 2:
+        mean = statistics.fmean(clips_per_scene)
+        if mean > 0:
+            stdev = statistics.pstdev(clips_per_scene)
+            pacing_regularity_cv = stdev / mean
+
+    return QARubricItem(
+        item="clip_count_pacing",
+        label="Clip count accuracy and scene pacing regularity",
+        status=status,
+        metrics={
+            "actual_count": actual_count,
+            "expected_count": exact_clip_count,
+            "clips_per_scene": clips_per_scene,
+            "pacing_regularity_cv": pacing_regularity_cv,
+            "split_reconciliation": build_split_reconciliation_placeholder(),
+        },
+        detail=detail,
+    )
+
+
+# ============================================================================
+# 4. Bare-emotion linter
+# ============================================================================
+
+
+BARE_EMOTION_KO_WORDS: list[str] = [
+    word for entry in EXPRESSION_DICTIONARY for word in entry.get("ko", [])
+]
+
+# One short bare phrase per dictionary entry id (in EXPRESSION_DICTIONARY order).
+BARE_EMOTION_EN_PHRASES: list[str] = [
+    "sad face",
+    "happy face",
+    "angry face",
+    "fearful face",
+    "surprised face",
+    "disgusted face",
+    "contemptuous face",
+    "embarrassed face",
+    "determined face",
+    "exhausted face",
+    "anxious face",
+    "jealous face",
+    "heartbroken face",
+    "longing face",
+    "confused face",
+    "relieved face",
+]
+
+EXPANSION_MARKER_WORDS: list[str] = [
+    # English visual/lighting markers
+    "eyes", "brow", "eyebrow", "mouth", "lip", "jaw", "light", "lighting",
+    "shadow", "glow", "tear", "cheek",
+    # Korean visual/lighting markers
+    "눈", "눈썹", "입", "입술", "턱", "조명", "빛", "그림자", "눈물", "뺨",
+]
+
+# Fields scanned per clip for the bare-emotion linter.
+_BARE_EMOTION_FIELDS = ("attentionExpression", "imagePromptC", "videoPrompt")
+
+# Fields scanned per clip for hard-category and VFX/glow linting.
+_PROHIBITED_VFX_FIELDS = (
+    "story", "imagePrompt", "imagePromptA", "imagePromptB",
+    "imagePromptC", "imagePromptD", "videoPrompt",
+)
+
+VFX_GLOW_KEYWORDS: list[str] = [
+    "glow", "glowing", "aura", "energy", "magical effect", "shimmering light",
+    "particle effect", "light burst", "energy burst", "ethereal light",
+    "광채", "기운", "마법 효과", "빛나는", "오라", "에너지 파동",
+]
+
+
+def is_bare_emotion(text: str) -> tuple[bool, str | None]:
+    """Detect a bare emotion word/phrase with insufficient visual expansion.
+
+    Returns (is_bare, matched_word_or_None). Matching is case-insensitive for
+    EN phrases and exact substring matching for KO words (same style as
+    `detect_hard_categories`). If a match is found, count how many
+    EXPANSION_MARKER_WORDS appear in the text (case-insensitive); the emotion
+    is considered "bare" only if the marker count is below 2.
+    """
+    if not text:
+        return False, None
+
+    haystack_lower = text.lower()
+    matched_word: str | None = None
+
+    for ko_word in BARE_EMOTION_KO_WORDS:
+        if ko_word in text:
+            matched_word = ko_word
+            break
+
+    if matched_word is None:
+        for en_phrase in BARE_EMOTION_EN_PHRASES:
+            if en_phrase.lower() in haystack_lower:
+                matched_word = en_phrase
+                break
+
+    if matched_word is None:
+        return False, None
+
+    marker_count = sum(
+        1 for marker in EXPANSION_MARKER_WORDS if marker.lower() in haystack_lower
+    )
+
+    is_bare = marker_count < 2
+    return is_bare, matched_word if is_bare else None
+
+
+def evaluate_bare_emotion_qa(clips: list[dict]) -> QARubricItem:
+    """Scan attentionExpression/imagePromptC/videoPrompt for bare emotion words."""
+    violations: list[dict] = []
+
+    for clip_index, clip in enumerate(clips):
+        for field_name in _BARE_EMOTION_FIELDS:
+            value = clip.get(field_name)
+            if not isinstance(value, str) or not value:
+                continue
+            is_bare, matched_word = is_bare_emotion(value)
+            if is_bare:
+                violations.append({
+                    "clip_index": clip_index,
+                    "field": field_name,
+                    "matched_word": matched_word,
+                })
+
+    status: QAStatus = "fail" if violations else "pass"
+    detail = f"{len(violations)} bare emotion violation(s) found"
+
+    return QARubricItem(
+        item="bare_emotion_linter",
+        label="Bare emotion word linter (expression dictionary expansion)",
+        status=status,
+        metrics={
+            "violations": violations,
+            "violation_count": len(violations),
+        },
+        detail=detail,
+    )
+
+
+# ============================================================================
+# 5. Prohibited scene category + VFX/glow term linter
+# ============================================================================
+
+
+def evaluate_prohibited_and_vfx_qa(clips: list[dict]) -> QARubricItem:
+    """Scan story/image/video prompt fields for hard scene categories and VFX/glow terms."""
+    hard_category_violations: list[dict] = []
+    vfx_term_violations: list[dict] = []
+
+    for clip_index, clip in enumerate(clips):
+        for field_name in _PROHIBITED_VFX_FIELDS:
+            value = clip.get(field_name)
+            if not isinstance(value, str) or not value:
+                continue
+
+            categories = detect_hard_categories(value)
+            if categories:
+                hard_category_violations.append({
+                    "clip_index": clip_index,
+                    "field": field_name,
+                    "categories": categories,
+                })
+
+            value_lower = value.lower()
+            matched_terms = [
+                term for term in VFX_GLOW_KEYWORDS if term.lower() in value_lower
+            ]
+            if matched_terms:
+                vfx_term_violations.append({
+                    "clip_index": clip_index,
+                    "field": field_name,
+                    "matched_terms": matched_terms,
+                })
+
+    status: QAStatus = (
+        "fail" if (hard_category_violations or vfx_term_violations) else "pass"
+    )
+    detail = (
+        f"{len(hard_category_violations)} hard-category violation(s), "
+        f"{len(vfx_term_violations)} vfx/glow term violation(s)"
+    )
+
+    return QARubricItem(
+        item="prohibited_and_vfx_term_linter",
+        label="Prohibited scene category and VFX/glow term linter",
+        status=status,
+        metrics={
+            "hard_category_violations": hard_category_violations,
+            "vfx_term_violations": vfx_term_violations,
+            "hard_category_violation_count": len(hard_category_violations),
+            "vfx_term_violation_count": len(vfx_term_violations),
+        },
+        detail=detail,
+    )
+
+
+# ============================================================================
+# 6. Mandatory background descriptor block
+# ============================================================================
+
+_BG_BLOCK_RE = re.compile(r'BG\[([^\]]*)\]')
+_BG_FIELDS_REQUIRED = 5
+
+
+def evaluate_background_descriptor_qa(clips: list[dict]) -> QARubricItem:
+    """Check that every videoPrompt contains a BG[...] block with all five fields.
+
+    Required format: BG[mood, era/time, color palette, lighting, emotional tone]
+    A clip fails if: (a) the BG[...] block is absent entirely, or (b) the block
+    contains fewer than five comma-separated, non-empty fields.
+    """
+    missing_block: list[int] = []
+    incomplete_block: list[dict] = []
+
+    for clip_index, clip in enumerate(clips):
+        vp = clip.get("videoPrompt")
+        if not isinstance(vp, str) or not vp:
+            missing_block.append(clip_index)
+            continue
+
+        m = _BG_BLOCK_RE.search(vp)
+        if not m:
+            missing_block.append(clip_index)
+            continue
+
+        block_content = m.group(1).strip()
+        fields = [f.strip() for f in block_content.split(",") if f.strip()]
+        if len(fields) < _BG_FIELDS_REQUIRED:
+            incomplete_block.append({
+                "clip_index": clip_index,
+                "found_fields": len(fields),
+                "content": block_content[:100],
+            })
+
+    status: QAStatus = "fail" if (missing_block or incomplete_block) else "pass"
+    detail = (
+        f"{len(missing_block)} clip(s) missing BG block, "
+        f"{len(incomplete_block)} clip(s) with incomplete BG block "
+        f"(< {_BG_FIELDS_REQUIRED} fields)"
+    )
+
+    return QARubricItem(
+        item="background_descriptor_block",
+        label="Mandatory background descriptor block (mood/era/palette/lighting/tone)",
+        status=status,
+        metrics={
+            "missing_block_clips": missing_block,
+            "incomplete_block_clips": incomplete_block,
+            "missing_count": len(missing_block),
+            "incomplete_count": len(incomplete_block),
+        },
+        detail=detail,
+    )
+
+
+# ============================================================================
+# Top-level entry point
+# ============================================================================
+
+
+def _flatten(result: dict) -> list[dict]:
+    """Flatten all clips across all scenes in a storyboard result into a single list."""
+    return [
+        clip
+        for scene in result.get("scenes", [])
+        for clip in scene.get("clips", [])
+    ]
+
+
+def build_storyboard_qa_report(
+    job_id: str,
+    result: dict,
+    exact_clip_count: int | None,
+) -> dict:
+    """Run all QA evaluators over a completed storyboard result and assemble the report.
+
+    Returns a plain dict (JSON/Firestore-serializable) via `dataclasses.asdict`.
+    """
+    scenes = result.get("scenes", []) or []
+    clips = _flatten(result)
+
+    items = [
+        evaluate_camera_qa(clips),
+        evaluate_background_continuity_qa(clips),
+        evaluate_clip_count_qa(clips, exact_clip_count, scenes),
+        evaluate_bare_emotion_qa(clips),
+        evaluate_prohibited_and_vfx_qa(clips),
+        evaluate_background_descriptor_qa(clips),
+    ]
+
+    overall_pass = all(item.status in ("pass", "not_applicable") for item in items)
+
+    report = StoryboardQAReport(
+        job_id=job_id,
+        generated_at=datetime.now(timezone.utc).isoformat(),
+        overall_pass=overall_pass,
+        items=items,
+    )
+
+    return dataclasses.asdict(report)

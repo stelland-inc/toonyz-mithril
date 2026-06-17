@@ -33,7 +33,7 @@ function mapJobToUpdate(job: JobQueueDocument): WebtoonJobUpdate {
     progress: job.progress,
     pageIndex: job.page_index,
     panelIndex: job.clip_index,
-    reframedImageRef: (job as JobQueueDocument & { reframed_image_ref?: string }).reframed_image_ref,
+    reframedImageRef: (job as JobQueueDocument & { webtoon_reframed_image_ref?: string }).webtoon_reframed_image_ref,
     imageUrl: job.image_url,
     error: job.error_message,
   };
