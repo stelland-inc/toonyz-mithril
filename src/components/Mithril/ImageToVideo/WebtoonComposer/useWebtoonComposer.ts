@@ -1030,6 +1030,14 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     saveWebtoonComposer(projectId, { bubbleOverrides: {} }).catch(console.error);
   }, [projectId]);
 
+  /** Restore all hidden bubbles and persist the reset. */
+  const clearHiddenBubbles = useCallback(() => {
+    dispatch({ type: 'CLEAR_HIDDEN_BUBBLES' });
+    setPreviewFresh(false);
+    if (hiddenSaveTimerRef.current) clearTimeout(hiddenSaveTimerRef.current);
+    saveWebtoonComposer(projectId, { hiddenBubbleIds: [] }).catch(console.error);
+  }, [projectId]);
+
   /**
    * Toggle a bubble's hidden state (drop it from the composed/exported strip),
    * then debounce-persist the new hiddenBubbleIds list. A hidden bubble is also
@@ -1107,6 +1115,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     resizeBubble,
     scheduleOverrideSave,
     resetBubbleOverrides,
+    clearHiddenBubbles,
     toggleBubbleHidden,
     hiddenBubbleIds: state.hiddenBubbleIds,
     hasOverrides,

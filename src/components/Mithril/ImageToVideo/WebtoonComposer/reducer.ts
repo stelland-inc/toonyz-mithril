@@ -51,6 +51,7 @@ export type WebtoonComposerAction =
     }
   | { type: 'RESET_BUBBLE_OVERRIDES' }
   | { type: 'TOGGLE_BUBBLE_HIDDEN'; bubbleId: string }
+  | { type: 'CLEAR_HIDDEN_BUBBLES' }
   | {
       /**
        * Seed initial positions for bubbles that do NOT yet have an override.
@@ -144,6 +145,9 @@ export function webtoonComposerReducer(
       }
       return { ...state, hiddenBubbleIds: Array.from(hidden) };
     }
+
+    case 'CLEAR_HIDDEN_BUBBLES':
+      return { ...state, hiddenBubbleIds: [] };
 
     case 'SEED_BUBBLE_OVERRIDES': {
       // Only add entries for bubbles that don't already have a saved override.

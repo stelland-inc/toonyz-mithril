@@ -846,6 +846,7 @@ export default function WebtoonComposer() {
     resizeBubble,
     scheduleOverrideSave,
     resetBubbleOverrides,
+    clearHiddenBubbles,
     toggleBubbleHidden,
     hasOverrides,
     hasResults,
@@ -1245,6 +1246,14 @@ export default function WebtoonComposer() {
                   className="text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
                 >
                   Reset bubble positions &amp; sizes
+                </button>
+              )}
+              {hiddenBubbleIds.length > 0 && (
+                <button
+                  onClick={clearHiddenBubbles}
+                  className="text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+                >
+                  Restore hidden bubbles ({hiddenBubbleIds.length})
                 </button>
               )}
             </div>
