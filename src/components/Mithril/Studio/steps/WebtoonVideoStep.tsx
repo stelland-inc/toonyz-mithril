@@ -1,7 +1,284 @@
 "use client";
+
+import { useEffect, useState } from "react";
+import {
+  Loader2,
+  Sparkles,
+  AlertTriangle,
+  RefreshCw,
+  Film,
+} from "lucide-react";
 import type { GuidedStepProps } from "./types";
-import StepPlaceholder from "./StepPlaceholder";
+import {
+  useGuidedWebtoonVideo,
+  type GuidedWebtoonVideoItem,
+} from "../hooks/useGuidedWebtoonVideo";
+import { useProject } from "@/contexts/ProjectContext";
+import { getProvider } from "../../VideoGenerator/providers";
+import { DEFAULT_GUIDED_ASPECT } from "../guidedConfig";
+import type { GuidedAspectRatio } from "../guidedConfig";
+
+/**
+ * Guided webtoon video step. Drives useGuidedWebtoonVideo to generate one video
+ * per cut of the I2V storyboard. Each cut uses the styleConverter result panel
+ * as its start-frame image (resolved inside useGuidedWebtoonVideo on hydration).
+ *
+ * Does NOT call onNext() — the shell's Next button is the approve gate.
+ */
+
+function aspectTileClass(aspect: GuidedAspectRatio): string {
+  return aspect === "9:16" ? "aspect-[9/16]" : "aspect-video";
+}
+
+function statusTone(status: GuidedWebtoonVideoItem["status"]): string {
+  switch (status) {
+    case "completed":
+      return "border-[#619CD1]/40";
+    case "failed":
+      return "border-red-500/40";
+    case "generating":
+      return "border-amber-400/40";
+    default:
+      return "border-gray-200 dark:border-gray-800";
+  }
+}
+
+function GuidedVideoCard({
+  item,
+  onRegenerate,
+  canRegenerate,
+  aspectClass,
+}: {
+  item: GuidedWebtoonVideoItem;
+  onRegenerate: (item: GuidedWebtoonVideoItem) => void;
+  canRegenerate: boolean;
+  aspectClass: string;
+}) {
+  return (
+    <div
+      className={`flex flex-col gap-2 rounded-xl border bg-gray-50 p-3 dark:bg-gray-950 ${statusTone(
+        item.status,
+      )}`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-xs font-medium text-gray-700 dark:text-gray-300">
+          {item.sceneTitle} · Cut {item.clipIndex + 1}
+        </span>
+        <span className="shrink-0 text-[10px] uppercase tracking-wide text-gray-400">
+          {item.length}
+        </span>
+      </div>
+
+      <div className={`relative ${aspectClass} w-full overflow-hidden rounded-lg bg-gray-200 dark:bg-gray-800`}>
+        {item.status === "completed" && item.videoUrl ? (
+          <video
+            controls
+            src={item.videoUrl}
+            className="h-full w-full object-cover"
+          />
+        ) : item.status === "generating" ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-gray-400">
+            <Loader2 className="animate-spin text-[#619CD1]" size={22} />
+            <span className="text-[11px]">Generating…</span>
+          </div>
+        ) : item.status === "failed" ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center text-red-400">
+            <AlertTriangle size={20} />
+            <span className="line-clamp-2 text-[11px]">
+              {item.error || "Generation failed"}
+            </span>
+          </div>
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-gray-400">
+            <Film size={22} />
+          </div>
+        )}
+      </div>
+
+      {canRegenerate && (
+        <button
+          type="button"
+          onClick={() => onRegenerate(item)}
+          disabled={item.status === "generating"}
+          className="flex items-center justify-center gap-1.5 rounded-md border border-gray-300 px-2 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+        >
+          <RefreshCw size={13} /> Regenerate
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function WebtoonVideoStep(props: GuidedStepProps) {
-  void props;
-  return <StepPlaceholder title="Video" pr={326} />;
+  void props; // shell drives Next; this step never calls onNext
+
+  const { phase, error, items, hydrating, providerId, generateAll, regenerateItem } =
+    useGuidedWebtoonVideo();
+  const { currentProject } = useProject();
+
+  const aspectRatio: GuidedAspectRatio =
+    currentProject?.guidedSettings?.aspectRatio ?? DEFAULT_GUIDED_ASPECT;
+  const aspectClass = aspectTileClass(aspectRatio);
+
+  const [subPhase, setSubPhase] = useState<"intro" | "grid">("intro");
+
+  // Resume straight to the grid once hydration settles if any video already
+  // exists or is in flight.
+  useEffect(() => {
+    if (hydrating) return;
+    if (items.some((it) => it.status === "completed" || it.status === "generating")) {
+      setSubPhase("grid");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrating]);
+
+  const providerLabel = getProvider(providerId)?.name ?? providerId;
+
+  // hasStoryboard: true once hydration is complete and items[] has been built.
+  const hasStoryboard = !hydrating && items.length > 0;
+  const cutCount = items.length;
+
+  const completedCount = items.filter((it) => it.status === "completed").length;
+  const totalCount = items.length;
+  const hasCompleted = completedCount > 0;
+
+  const isRunning = phase === "running";
+
+  const showIntro = !hydrating && subPhase === "intro";
+  const showGrid =
+    !hydrating &&
+    subPhase === "grid" &&
+    (phase === "done" || isRunning || hasCompleted);
+
+  const chipLine = `${providerLabel} · ${aspectRatio} · ${cutCount} cut${
+    cutCount === 1 ? "" : "s"
+  }`;
+
+  return (
+    <div className="flex flex-col gap-4 p-6">
+      {/* ── Hydrating ── */}
+      {hydrating && (
+        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 py-16 text-center">
+          <Loader2 className="animate-spin text-[#619CD1]" size={28} />
+          <p className="text-sm text-gray-500 dark:text-gray-400">Loading…</p>
+        </div>
+      )}
+
+      {/* ── Intro / generate ── */}
+      {showIntro && (
+        <div className="flex flex-col gap-4">
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 p-5">
+            <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              Generate your video
+            </h3>
+            <p className="mt-1.5 text-sm text-gray-500 dark:text-gray-400">
+              We&apos;ll generate a video for each cut of your webtoon storyboard
+              using {providerLabel}.
+            </p>
+            {hasStoryboard && (
+              <div className="mt-3 inline-flex items-center rounded-full bg-[#619CD1]/10 px-3 py-1 text-xs font-medium text-[#619CD1]">
+                {chipLine}
+              </div>
+            )}
+          </div>
+
+          {!hasStoryboard && (
+            <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+              <AlertTriangle size={16} className="shrink-0" />
+              <span>Complete the Script &amp; Storyboard step first.</span>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                void generateAll();
+                setSubPhase("grid");
+              }}
+              disabled={!hasStoryboard}
+              className={`flex items-center gap-2 rounded-md px-6 py-2 font-medium transition-all duration-200 ${
+                !hasStoryboard
+                  ? "cursor-not-allowed bg-gray-200 text-gray-400 dark:bg-gray-700 dark:text-gray-500"
+                  : "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
+              }`}
+            >
+              <Sparkles size={18} /> Generate videos
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Error banner ── */}
+      {phase === "error" && error && (
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-red-900/50 bg-red-900/10 p-4 text-red-400">
+          <div className="flex items-center gap-2">
+            <AlertTriangle size={18} />
+            <span className="text-sm">{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void generateAll()}
+            disabled={!hasStoryboard}
+            className="flex items-center gap-2 rounded bg-red-900/30 px-3 py-1 text-xs hover:bg-red-900/50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <RefreshCw size={14} /> Retry
+          </button>
+        </div>
+      )}
+
+      {/* ── Progress / review grid ── */}
+      {showGrid && totalCount > 0 && (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                {phase === "done" || (!isRunning && hasCompleted)
+                  ? "Your videos"
+                  : "Generating videos…"}
+              </span>
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                {completedCount}/{totalCount} complete
+              </span>
+            </div>
+            {!isRunning && (
+              <button
+                type="button"
+                onClick={() => void generateAll()}
+                className="flex items-center gap-2 rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+              >
+                <RefreshCw size={14} /> Regenerate all
+              </button>
+            )}
+          </div>
+
+          {/* Progress bar while running */}
+          {isRunning && (
+            <div className="h-2 w-full rounded-full bg-gray-200 dark:bg-gray-700">
+              <div
+                className="h-2 rounded-full bg-[#619CD1] transition-all duration-300"
+                style={{
+                  width: `${
+                    totalCount > 0 ? (completedCount / totalCount) * 100 : 0
+                  }%`,
+                }}
+              />
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {items.map((item) => (
+              <GuidedVideoCard
+                key={`${item.sceneIndex}-${item.clipIndex}`}
+                item={item}
+                onRegenerate={(it) => void regenerateItem(it)}
+                canRegenerate={!isRunning}
+                aspectClass={aspectClass}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }

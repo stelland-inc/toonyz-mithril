@@ -19,6 +19,7 @@ import UploadStep from "./steps/UploadStep";
 import PanelReviewStep from "./steps/PanelReviewStep";
 import ImageScriptStep from "./steps/ImageScriptStep";
 import WebtoonVideoStep from "./steps/WebtoonVideoStep";
+import WebtoonExportStep from "./steps/WebtoonExportStep";
 import StyleStep from "./steps/StyleStep";
 import { getProjectTypeConfig, type ProjectType } from "../config/projectTypes";
 import { useProject } from "@/contexts/ProjectContext";
@@ -42,7 +43,7 @@ const IMAGE_GUIDED_STEPS: GuidedStep[] = [
   { key: "image-script", label: "Script & Storyboard",   component: ImageScriptStep },
   { key: "style-convert", label: "Style Convert",          component: StyleStep },
   { key: "video",        label: "Video",                 component: WebtoonVideoStep },
-  { key: "export",       label: "Export",                component: ExportStep },
+  { key: "export",       label: "Export",                component: WebtoonExportStep },
 ];
 
 function getGuidedSteps(projectType: ProjectType | undefined): GuidedStep[] {
