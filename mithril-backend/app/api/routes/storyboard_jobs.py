@@ -31,6 +31,9 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 TRAILER_OPTIONS_MODEL = "gemini-2.5-pro"
+TRAILER_JUDGE_MODEL = "gemini-2.5-flash"
+JUDGE_FLAG_THRESHOLD = 3.0   # avg score below this triggers regen
+MAX_REGEN_ATTEMPTS = 1
 
 TRAILER_OPTIONS_PROMPT_TEMPLATE = """다음 웹소설 텍스트를 기반으로 트레일러 더빙 스크립트 옵션 3가지를 생성해주세요.
 
@@ -85,6 +88,53 @@ TRAILER_OPTIONS_PROMPT_TEMPLATE = """다음 웹소설 텍스트를 기반으로 
 ---
 """
 
+TRAILER_JUDGE_PROMPT_TEMPLATE = """You are a quality judge for Korean dubbing trailer scripts. Score the following script on four dimensions, each from 1 to 5.
+
+**Script lines to evaluate:**
+{script_lines}
+
+**Source text (first 3000 chars for fidelity reference):**
+{source_text}
+
+**Scoring dimensions:**
+
+1. scene_description_free (1–5):
+   Do monologue/narration lines (캐릭터이름(독백): format) avoid scene descriptions (e.g. "~한 장면에서", "~가 일어났다", "~를 보며")?
+   5 = no scene descriptions at all; 1 = most monologue lines are scene descriptions.
+
+2. copywriting_style (1–5):
+   Are monologue lines short, punchy, "sticks in the ear" trailer copy rather than verbose extractions?
+   5 = every monologue line is concise and impactful; 1 = all monologue lines are verbose or lifted verbatim from prose.
+
+3. dialogue_fidelity (1–5):
+   Do character dialogue lines (캐릭터이름: format, NOT 독백) faithfully reflect something plausible from the source text?
+   5 = all dialogue is clearly grounded in the source; 1 = dialogue is clearly invented with no source basis.
+
+4. no_repetition (1–5):
+   How unique is each line across the entire script?
+   5 = every line is distinct in phrasing and emotional beat; 1 = many near-duplicate phrases or repeated emotional beats.
+
+Return a JSON object with integer scores for each dimension plus a single-line English critique summarising the main issue (or "Looks good." if no major issues).
+"""
+
+TRAILER_JUDGE_RESPONSE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "scene_description_free": {"type": "INTEGER"},
+        "copywriting_style": {"type": "INTEGER"},
+        "dialogue_fidelity": {"type": "INTEGER"},
+        "no_repetition": {"type": "INTEGER"},
+        "critique": {"type": "STRING"},
+    },
+    "required": [
+        "scene_description_free",
+        "copywriting_style",
+        "dialogue_fidelity",
+        "no_repetition",
+        "critique",
+    ],
+}
+
 TRAILER_OPTIONS_RESPONSE_SCHEMA = {
     "type": "ARRAY",
     "items": {
@@ -137,6 +187,45 @@ def _build_adapted_scenes_seed(adapted_scenes: list[dict]) -> str:
 
     lines.append("")
     return "\n".join(lines) + "\n\n"
+
+
+async def _judge_trailer_option(client: genai.Client, option: dict, source_text: str) -> dict:
+    """Call the rubric LLM judge for a single trailer option.
+
+    Returns a scores dict with keys:
+        scene_description_free, copywriting_style, dialogue_fidelity, no_repetition, critique
+
+    Never raises — on any failure returns default all-3 scores so judging stays non-blocking.
+    """
+    _default = {
+        "scene_description_free": 3,
+        "copywriting_style": 3,
+        "dialogue_fidelity": 3,
+        "no_repetition": 3,
+        "critique": "Judge call failed",
+    }
+    try:
+        script_lines = "\n".join(option.get("script", []))
+        prompt = TRAILER_JUDGE_PROMPT_TEMPLATE.format(
+            script_lines=script_lines,
+            source_text=source_text[:3000],
+        )
+        response = await client.aio.models.generate_content(
+            model=TRAILER_JUDGE_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=TRAILER_JUDGE_RESPONSE_SCHEMA,
+            ),
+        )
+        response_text = response.text.strip() if response.text else ""
+        if not response_text:
+            logger.warning(f"[TRAILER-JUDGE] Empty response for option id={option.get('id')}")
+            return _default
+        return json.loads(response_text)
+    except Exception as exc:
+        logger.warning(f"[TRAILER-JUDGE] Judge call failed for option id={option.get('id')}: {exc}")
+        return _default
 
 
 router = APIRouter(prefix="/storyboard-jobs", tags=["storyboard-jobs"])
@@ -201,7 +290,56 @@ async def generate_trailer_options(
         )
 
     logger.info(f"[TRAILER-OPTIONS] Generated {len(result)} options for user {user.uid}")
-    return result
+
+    # --- Rubric LLM-as-judge pass ---
+    async def _judge_and_attach(options: list[dict]) -> list[dict]:
+        judged = []
+        for option in options:
+            scores = await _judge_trailer_option(client, option, request.source_text)
+            avg = sum([
+                scores["scene_description_free"],
+                scores["copywriting_style"],
+                scores["dialogue_fidelity"],
+                scores["no_repetition"],
+            ]) / 4
+            option["rubric_scores"] = scores
+            option["rubric_avg"] = round(avg, 2)
+            option["flagged"] = avg < JUDGE_FLAG_THRESHOLD
+            logger.info(
+                f"[TRAILER-JUDGE] option id={option.get('id')} avg={option['rubric_avg']} "
+                f"flagged={option['flagged']} critique={scores.get('critique', '')!r}"
+            )
+            judged.append(option)
+        return judged
+
+    judged_options = await _judge_and_attach(result)
+
+    # Bounded regen: if any option is flagged, make one more Gemini call (hard cap MAX_REGEN_ATTEMPTS=1)
+    if any(o["flagged"] for o in judged_options):
+        flagged_ids = [o.get("id") for o in judged_options if o["flagged"]]
+        logger.info(f"[TRAILER-JUDGE] Flagged options {flagged_ids} — triggering one regen pass")
+        try:
+            regen_response = await client.aio.models.generate_content(
+                model=TRAILER_OPTIONS_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=TRAILER_OPTIONS_RESPONSE_SCHEMA,
+                    max_output_tokens=16384,
+                ),
+            )
+            regen_text = regen_response.text.strip() if regen_response.text else ""
+            if regen_text:
+                regen_result = json.loads(regen_text)
+                # Re-judge the regenerated set and replace judged_options entirely
+                judged_options = await _judge_and_attach(regen_result)
+                logger.info(f"[TRAILER-JUDGE] Regen complete — {len(judged_options)} options re-judged")
+            else:
+                logger.warning("[TRAILER-JUDGE] Regen returned empty response — keeping original judged options")
+        except Exception as regen_exc:
+            logger.warning(f"[TRAILER-JUDGE] Regen call failed: {regen_exc} — keeping original judged options")
+
+    return judged_options
 
 
 @router.post("/submit", response_model=JobSubmitResponse)
