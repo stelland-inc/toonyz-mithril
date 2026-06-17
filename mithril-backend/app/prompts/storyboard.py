@@ -159,6 +159,7 @@ def _render_free_form(
 
     5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
     **Seedance/default baseline rule**: videoPrompt is the default editable prompt for Seedance 2.0. It MUST follow the 6-step Seedance structure in natural English: specific subject/role, one concrete action, environment with one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints. Keep it 40-80 words. Do not output a short fragment. Do not use "cinematic" alone, "epic", "amazing", or "lots of movement". Include avoid jitter, avoid temporal flicker; include avoid bent limbs for character clips and avoid identity drift for recurring characters. If the scene has no better camera direction, use "Camera fixed, locked-off."
+    **[CRITICAL: Mandatory Background Descriptor Block]** Every videoPrompt MUST open with a bracketed background block that covers all five required dimensions — mood, era/time setting, color palette, lighting, emotional tone — in this exact format: `BG[{{mood}}, {{era/time setting}}, {{color palette}}, {{lighting}}, {{emotional tone}}]` followed by ` + ` and then the scene/action description. All five comma-separated fields are required; omitting any field is a hard failure. Example: `BG[cold, modern-era underground, blue-gray desaturated palette, harsh LED overhead, tense-claustrophobic] + AGENT crouches behind a steel desk scanning shadows, camera slow push-in, high-quality anime, avoid jitter, avoid temporal flicker, avoid bent limbs.`
     스토리나 대사에서 캐릭터가 떨고있거나(shivering), 기침하거나(coughing), 눈물을 흘리거나(tears flowing) 등 신체적/감정적 상태가 암시되는 경우, 해당 키워드를 반드시 videoPrompt에 명시하십시오.
     감정 표현 시 위 감정-시각 사전을 참고하여 추상적 감정어 대신 구체적 묘사를 사용하십시오.
 
@@ -421,6 +422,7 @@ def _render_trailer(
 
     5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
     **Seedance/default baseline rule**: videoPrompt is the default editable prompt for Seedance 2.0. It MUST follow the 6-step Seedance structure in natural English: specific subject/role, one concrete action, environment with one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints. Keep it 40-80 words. Do not output a short fragment. Do not use "cinematic" alone, "epic", "amazing", or "lots of movement". Include avoid jitter, avoid temporal flicker; include avoid bent limbs for character clips and avoid identity drift for recurring characters. If the scene has no better camera direction, use "Camera fixed, locked-off."
+    **[CRITICAL: Mandatory Background Descriptor Block]** Every videoPrompt MUST open with a bracketed background block that covers all five required dimensions — mood, era/time setting, color palette, lighting, emotional tone — in this exact format: `BG[{{mood}}, {{era/time setting}}, {{color palette}}, {{lighting}}, {{emotional tone}}]` followed by ` + ` and then the scene/action description. All five comma-separated fields are required; omitting any field is a hard failure. Example: `BG[cold, modern-era underground, blue-gray desaturated palette, harsh LED overhead, tense-claustrophobic] + AGENT crouches behind a steel desk scanning shadows, camera slow push-in, high-quality anime, avoid jitter, avoid temporal flicker, avoid bent limbs.`
     감정 표현 시 위 감정-시각 사전을 참고하여 추상적 감정어 대신 구체적 묘사를 사용하십시오.
 
     5-A. **cameraTechnique**: 이 클립의 주요 카메라 기법을 다음 6가지 중 정확히 하나로 지정하십시오: `push_in`, `pull_out`, `tracking`, `fixed`, `dutch_angle`, `handheld`.
@@ -598,6 +600,7 @@ def _render_slot(
     5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
     Seedance 6-step 구조 (40-80단어): 피사체, 동작, 환경+조명, 카메라 지시어 1개, 스타일 앵커, 제약 조건.
     Include avoid jitter, avoid temporal flicker; avoid bent limbs for character clips; avoid identity drift for recurring characters.
+    **[CRITICAL: Mandatory Background Descriptor Block]** Every videoPrompt MUST open with a bracketed background block that covers all five required dimensions — mood, era/time setting, color palette, lighting, emotional tone — in this exact format: `BG[{{mood}}, {{era/time setting}}, {{color palette}}, {{lighting}}, {{emotional tone}}]` followed by ` + ` and then the scene/action description. All five comma-separated fields are required; omitting any field is a hard failure. Example: `BG[cold, modern-era underground, blue-gray desaturated palette, harsh LED overhead, tense-claustrophobic] + AGENT crouches behind a steel desk scanning shadows, camera slow push-in, high-quality anime, avoid jitter, avoid temporal flicker, avoid bent limbs.`
     감정 표현 시 위 감정-시각 사전을 참고하여 추상적 감정어 대신 구체적 묘사를 사용하십시오.
 
     5-A. **cameraTechnique**: 이 클립의 주요 카메라 기법을 다음 6가지 중 정확히 하나로 지정하십시오: `push_in`, `pull_out`, `tracking`, `fixed`, `dutch_angle`, `handheld`.
@@ -666,4 +669,4 @@ ACTIVE_STORYBOARD_SLOT_PROMPT = PromptTemplate(
 # Overall storyboard prompt-engine identifier, stamped onto every storyboard job at
 # creation time (#281). Bump this whenever the prompt set changes meaningfully, so the
 # QA harness (#280) can group/compare metrics across engine versions (e.g. Set A vs Set B).
-STORYBOARD_PROMPT_ENGINE_VERSION = "v1"
+STORYBOARD_PROMPT_ENGINE_VERSION = "v2"
