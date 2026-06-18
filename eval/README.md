@@ -133,6 +133,34 @@ The command runs whichever metric libraries are installed and skips the rest wit
 
 ---
 
+## Coverage / Omission Check (Gate 0 — #310)
+
+Measures *recall* of source beats in the adaptation — the complement of faithfulness (#309).
+
+**Method:** sentence-level NLI recall via SummaCConv (reverse direction).
+Each source sentence is scored as a "claim" against the adaptation as "document". Sentences below the threshold surface as likely-omitted beats.
+
+**Why not QA-based (Gemini)?** Equally valid and more semantic, but requires an API key and adds latency. The SummaC-based approach reuses an existing dep and runs fully offline. Upgrade path: swap `SummaCCoverageRunner` with a Gemini-based implementation keeping the same output contract.
+
+**Important nuance:** low coverage ≠ bad adaptation. Good adaptation intentionally compresses and reorders. Low coverage surfaces beats for human judgement. Pair with the faithfulness report:
+- Low coverage + high faithfulness = deliberate compression (often fine)
+- Low coverage + low faithfulness = problematic free-form rewrite
+
+### Running the coverage check
+
+```bash
+pip install -e ".[faithfulness]"   # same dep as faithfulness (summac)
+
+python -m eval coverage
+
+# Custom threshold (provisional default: 0.50):
+python -m eval coverage --threshold 0.45
+
+# Report written to results/coverage-YYYYMMDDTHHMMSS.json
+```
+
+---
+
 ## AlignScore Setup (Gate 0 Faithfulness — Manual Install)
 
 > **Only needed for issue #309.** The package installs and runs Gate 0 schema validation without AlignScore.
@@ -229,6 +257,9 @@ python -m eval spotcheck --n 20
 # Run AlignScore + SummaC faithfulness metrics
 python -m eval faithfulness
 python -m eval faithfulness --alignscore-ckpt /path/to/checkpoint.ckpt
+
+# Run coverage / omission check
+python -m eval coverage
 ```
 
 Exit codes: `0` = all passed (or no files found), `1` = one or more validation failures.

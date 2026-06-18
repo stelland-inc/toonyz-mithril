@@ -127,6 +127,35 @@ def main() -> None:
         help="Batch size for AlignScore inference (default: 8)",
     )
 
+    # --- coverage ---
+    cov_p = subparsers.add_parser(
+        "coverage",
+        help="Run sentence-level NLI recall (omission check) on EN pairs (Gate 0)",
+    )
+    cov_p.add_argument(
+        "--dataset-dir",
+        default="data/episodes",
+        help="Path to directory of episode JSON files (default: data/episodes)",
+    )
+    cov_p.add_argument(
+        "--results-dir",
+        default="results",
+        help="Path to write coverage report (default: results)",
+    )
+    cov_p.add_argument(
+        "--device",
+        default="cpu",
+        choices=["cpu", "cuda", "mps"],
+        help="Inference device (default: cpu)",
+    )
+    cov_p.add_argument(
+        "--threshold",
+        type=float,
+        default=0.50,
+        metavar="FLOAT",
+        help="NLI score below this -> beat flagged as likely omitted (default: 0.50, provisional)",
+    )
+
     args = parser.parse_args()
 
     if args.command == "schema":
@@ -194,6 +223,20 @@ def main() -> None:
             align_threshold=args.align_threshold,
             summac_threshold=args.summac_threshold,
             batch_size=args.batch_size,
+        )
+
+    elif args.command == "coverage":
+        import logging
+
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+        from eval.gates.gate0.coverage import run_coverage
+
+        run_coverage(
+            dataset_dir=args.dataset_dir,
+            results_dir=args.results_dir,
+            device=args.device,
+            threshold=args.threshold,
         )
 
 
