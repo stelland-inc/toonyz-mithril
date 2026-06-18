@@ -1,0 +1,134 @@
+# Mithril Evaluation Harness
+
+## Overview
+
+This package (`mithril-eval`) is the **3-gate evaluation harness** for the Mithril story-adaptation pipeline. It measures output quality at three levels:
+
+- **Gate 0** — Dataset/schema QA: validates that labeled episode JSON files conform to the expected schema, and runs faithfulness/inter-annotator-agreement checks.
+- **Gate 1** — Model text quality: semantic similarity metrics (BERTScore) against human references.
+- **Gate 2** — Image/video quality: visual fidelity checks (stubs, TBD).
+
+**This is NOT:**
+- The TypeScript `evals/` prompt regression suite (separate package in the repo root).
+- Part of `mithril-backend/` (the FastAPI job orchestrator). This package is standalone Python.
+
+**CPU-only.** No GPU required. Heavy metrics (AlignScore, BERTScore) are CPU-runnable but slow; see notes below.
+
+---
+
+## Requirements
+
+- Python 3.11+
+
+---
+
+## Setup
+
+```bash
+cd eval
+python -m venv .venv
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+```
+
+This installs the `mithril-eval` package in editable mode along with `pytest`, `ruff`, and `mypy`.
+
+---
+
+## AlignScore Setup (Gate 0 Faithfulness — Manual Install)
+
+> **Only needed for issue #309.** The package installs and runs Gate 0 schema validation without AlignScore.
+
+AlignScore is **not available via pip**. You must clone and install it manually:
+
+```bash
+git clone https://github.com/yuh-zha/AlignScore
+cd AlignScore
+pip install -e .
+```
+
+Then download the AlignScore checkpoint (~900 MB) from the project's release page. **Do NOT commit the checkpoint to this repo** — add it to `.gitignore` or store it outside the repo directory.
+
+**Version compatibility notes:**
+- AlignScore pins `transformers 4.x`, which may conflict with newer packages.
+- Pin `spaCy 3.x` and `transformers 4.x` per the AlignScore repo README.
+- If you hit version conflicts, create a **separate conda environment** for AlignScore work.
+
+**CPU inference speed:** approximately 5–15 seconds per episode pair, depending on hardware.
+
+---
+
+## Dataset Input Contract
+
+Episode label files live in `eval/data/episodes/`, one JSON file per episode:
+
+```
+eval/data/episodes/
+  ep001.json
+  ep002.json
+  ...
+```
+
+**Naming convention:** `{episode_id}.json`
+
+**Current schema (placeholder — full definition in #307):**
+
+```json
+{
+  "episode_id": "ep001"
+}
+```
+
+The placeholder schema requires only `episode_id: str`. All additional fields are permitted (`extra: allow`). The full schema with faithfulness labels, annotator metadata, and scene-level breakdowns is defined in issue #307.
+
+**Important:** Run all CLI commands from the `eval/` directory so that relative default paths (`data/episodes`, `results`) resolve correctly.
+
+---
+
+## Results Output
+
+Results are written to `eval/results/schema-<YYYYMMDDTHHMMSS>.json`. The `results/` directory is gitignored.
+
+**Result file format:**
+
+```json
+{
+  "run_at": "2026-06-18T10:00:00+00:00",
+  "dataset_dir": "/absolute/path/to/data/episodes",
+  "total": 10,
+  "passed": 9,
+  "failed": 1,
+  "pass_rate": 0.9,
+  "errors": [
+    {
+      "file": "ep003.json",
+      "error": "validation error detail..."
+    }
+  ]
+}
+```
+
+---
+
+## CLI Reference
+
+```bash
+# Show top-level help
+python -m eval --help
+
+# Run Gate 0 schema validation (default paths)
+python -m eval schema
+
+# Run Gate 0 schema validation with explicit paths
+python -m eval schema --dataset-dir /path/to/episodes --results-dir /path/to/output
+```
+
+Exit codes: `0` = all passed (or no files found), `1` = one or more validation failures.
+
+---
+
+## CI
+
+Gate 0 schema validation runs automatically on every push or pull request to `main` when any file under `eval/**` changes. See `.github/workflows/eval-gate0.yml`.
+
+**Heavy metrics (AlignScore, BERTScore) are NOT run in CI** — they require large model checkpoints and take minutes per episode. They are intended for offline evaluation runs only.

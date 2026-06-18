@@ -1,0 +1,45 @@
+name: Eval Gate 0 — Schema Validation
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'eval/**'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'eval/**'
+
+jobs:
+  schema-validate:
+    name: Gate 0 schema validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: eval/pyproject.toml
+
+      - name: Install eval package
+        run: pip install -e ".[dev]"
+        working-directory: eval
+
+      - name: Run schema validation
+        run: python -m eval schema --dataset-dir data/episodes --results-dir results
+        working-directory: eval
+
+      - name: Upload results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate0-schema-results
+          path: eval/results/
+          if-no-files-found: ignore
