@@ -247,6 +247,62 @@ def main() -> None:
         help="Skip writing HTML output.",
     )
 
+    # --- gate1-generate ---
+    g1_p = subparsers.add_parser(
+        "gate1-generate",
+        help="Run Gate 1 generation harness (StoryAdaptation A/B)",
+    )
+    g1_p.add_argument(
+        "--config",
+        required=True,
+        choices=["rag_on", "control"],
+        help="A/B config: rag_on (RAG enabled) or control (RAG disabled)",
+    )
+    g1_p.add_argument(
+        "--backend-url",
+        default=None,
+        help="Backend URL (default: $MITHRIL_BACKEND_URL or http://localhost:8000)",
+    )
+    g1_p.add_argument(
+        "--secret",
+        default=None,
+        help="Internal service secret (default: $INTERNAL_SERVICE_SECRET)",
+    )
+    g1_p.add_argument(
+        "--model",
+        default="gemini-2.5-pro",
+        help="Model label string (default: gemini-2.5-pro)",
+    )
+    g1_p.add_argument(
+        "--git-sha",
+        default=None,
+        help="Git SHA for provenance (default: auto from git rev-parse HEAD)",
+    )
+    g1_p.add_argument(
+        "--runs-dir",
+        default="data/runs",
+        help="Output directory (default: data/runs)",
+    )
+    g1_p.add_argument(
+        "--episodes-dir",
+        default="data/episodes",
+        help="Episodes directory (default: data/episodes)",
+    )
+    g1_p.add_argument(
+        "--poll-interval",
+        type=float,
+        default=2.0,
+        metavar="SECONDS",
+        help="Seconds between status polls (default: 2.0)",
+    )
+    g1_p.add_argument(
+        "--timeout",
+        type=float,
+        default=300.0,
+        metavar="SECONDS",
+        help="Seconds before a job is declared timed-out (default: 300.0)",
+    )
+
     args = parser.parse_args()
 
     if args.command == "schema":
@@ -361,6 +417,50 @@ def main() -> None:
             output_csv=not args.no_csv,
             output_html=not args.no_html,
         )
+
+    elif args.command == "gate1-generate":
+        import logging
+        import os
+        import subprocess as _sp
+
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+        from eval.gates.gate1.generate import run_generation
+
+        backend_url: str = (
+            args.backend_url
+            or os.environ.get("MITHRIL_BACKEND_URL", "http://localhost:8000")
+        )
+        secret: str = args.secret or os.environ.get("INTERNAL_SERVICE_SECRET", "")
+        if not secret:
+            print("ERROR: --secret or $INTERNAL_SERVICE_SECRET is required.")
+            sys.exit(1)
+
+        git_sha: str = args.git_sha or ""
+        if not git_sha:
+            try:
+                git_sha = _sp.check_output(
+                    ["git", "rev-parse", "HEAD"], text=True
+                ).strip()
+            except Exception:
+                git_sha = "unknown"
+
+        manifest = run_generation(
+            config=args.config,
+            backend_url=backend_url,
+            internal_secret=secret,
+            model=args.model,
+            git_sha=git_sha,
+            runs_dir=args.runs_dir,
+            episodes_dir=args.episodes_dir,
+            poll_interval=args.poll_interval,
+            timeout_seconds=args.timeout,
+        )
+        import json as _json
+
+        print(_json.dumps(manifest, indent=2))
+        if manifest.get("fail_count", 0) > 0:
+            sys.exit(1)
 
 
 if __name__ == "__main__":
