@@ -9,7 +9,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from eval.gates.gate0.schema import EpisodeLabel
+from eval.gates.gate0.schema import SceneBatch
 
 
 def run_schema_validation(dataset_dir: str, results_dir: str) -> None:
@@ -17,19 +17,19 @@ def run_schema_validation(dataset_dir: str, results_dir: str) -> None:
     out = Path(results_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    episode_files = sorted(base.glob("*.json"))
-    if not episode_files:
-        print(f"[eval] No episode JSON files found in {base.resolve()}")
-        print("[eval] Expected: one JSON file per labeled episode in data/episodes/")
+    batch_files = sorted(base.glob("*.json"))
+    if not batch_files:
+        print(f"[eval] No scene batch JSON files found in {base.resolve()}")
+        print("[eval] Expected: one JSON file per labeled scene batch in data/episodes/")
         sys.exit(0)
 
-    total = len(episode_files)
+    total = len(batch_files)
     errors: list[dict[str, Any]] = []
 
-    for f in episode_files:
+    for f in batch_files:
         try:
             raw = json.loads(f.read_text(encoding="utf-8"))
-            EpisodeLabel.model_validate(raw)
+            SceneBatch.model_validate(raw)
         except (json.JSONDecodeError, ValidationError) as exc:
             errors.append({"file": str(f.name), "error": str(exc)})
 

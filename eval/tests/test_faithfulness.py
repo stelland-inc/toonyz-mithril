@@ -11,14 +11,13 @@ import pytest
 from eval.gates.gate0.faithfulness import (
     DEFAULT_ALIGNSCORE_THRESHOLD,
     DEFAULT_SUMMAC_THRESHOLD,
-    _score_episode,
+    _score_batch,
 )
 from eval.gates.gate0.schema import (
     AdaptationAction,
     AdaptationPriority,
     CliffhangerType,
     Emotion,
-    EpisodeLabel,
     FormatRole,
     Genre,
     HookType,
@@ -26,6 +25,7 @@ from eval.gates.gate0.schema import (
     MediaGrammar,
     MediaType,
     PDDecision,
+    SceneBatch,
     SceneLabel,
     ScenePurpose,
     SpoilerLevel,
@@ -33,12 +33,10 @@ from eval.gates.gate0.schema import (
 )
 
 
-def _make_episode(scenes: list[SceneLabel]) -> EpisodeLabel:
-    return EpisodeLabel(
+def _make_batch(scenes: list[SceneLabel]) -> SceneBatch:
+    return SceneBatch(
         project_id="TEST",
-        episode_id="EP_TEST",
-        episode_no=1,
-        title="test episode",
+        title="test batch",
         media_type=MediaType.webnovel,
         genre=Genre.fantasy,
         scenes=scenes,
@@ -79,24 +77,24 @@ def _make_scene(
     )
 
 
-def test_score_episode_no_scoreable_scenes() -> None:
+def test_score_batch_no_scoreable_scenes() -> None:
     """Episodes with no source_text_en/adapted_text produce a warning, not an error."""
-    ep = _make_episode([_make_scene()])
-    result = _score_episode(ep, None, None, DEFAULT_ALIGNSCORE_THRESHOLD, DEFAULT_SUMMAC_THRESHOLD)
+    ep = _make_batch([_make_scene()])
+    result = _score_batch(ep, None, None, DEFAULT_ALIGNSCORE_THRESHOLD, DEFAULT_SUMMAC_THRESHOLD)
     assert result["n_scored"] == 0
     assert "warning" in result
     assert result["alignscore_mean"] is None
     assert result["summac_mean"] is None
 
 
-def test_score_episode_no_runners_with_data() -> None:
+def test_score_batch_no_runners_with_data() -> None:
     """With scoreable scenes but no runners, scores are all null and no flags raised."""
     scene = _make_scene(
         source_text_en="The hero entered the dungeon.",
         adapted_text="A brave warrior stepped into the dark cave.",
     )
-    ep = _make_episode([scene])
-    result = _score_episode(ep, None, None, DEFAULT_ALIGNSCORE_THRESHOLD, DEFAULT_SUMMAC_THRESHOLD)
+    ep = _make_batch([scene])
+    result = _score_batch(ep, None, None, DEFAULT_ALIGNSCORE_THRESHOLD, DEFAULT_SUMMAC_THRESHOLD)
     assert result["n_scored"] == 1
     assert result["alignscore_mean"] is None
     assert result["summac_mean"] is None
@@ -113,7 +111,7 @@ def test_flag_logic_below_threshold() -> None:
         source_text_en="The king died.",
         adapted_text="The king was very much alive.",
     )
-    ep = _make_episode([scene])
+    ep = _make_batch([scene])
 
     mock_align = MagicMock()
     mock_align.score.return_value = [0.30]  # below 0.80 threshold
@@ -121,7 +119,7 @@ def test_flag_logic_below_threshold() -> None:
     mock_summac = MagicMock()
     mock_summac.score.return_value = [0.20]  # below 0.50 threshold
 
-    result = _score_episode(ep, mock_align, mock_summac, 0.80, 0.50)
+    result = _score_batch(ep, mock_align, mock_summac, 0.80, 0.50)
     assert result["scenes"][0]["flagged"] is True
     assert "alignscore_below_threshold" in result["scenes"][0]["flag_reasons"]
     assert "summac_below_threshold" in result["scenes"][0]["flag_reasons"]
@@ -137,7 +135,7 @@ def test_flag_logic_above_threshold() -> None:
         source_text_en="The hero won.",
         adapted_text="The protagonist emerged victorious.",
     )
-    ep = _make_episode([scene])
+    ep = _make_batch([scene])
 
     mock_align = MagicMock()
     mock_align.score.return_value = [0.92]
@@ -145,7 +143,7 @@ def test_flag_logic_above_threshold() -> None:
     mock_summac = MagicMock()
     mock_summac.score.return_value = [0.75]
 
-    result = _score_episode(ep, mock_align, mock_summac, 0.80, 0.50)
+    result = _score_batch(ep, mock_align, mock_summac, 0.80, 0.50)
     assert result["scenes"][0]["flagged"] is False
     assert result["scenes"][0]["flag_reasons"] == []
 
@@ -157,8 +155,6 @@ def test_cli_faithfulness_no_runners(tmp_path: Path) -> None:
 
     ep_data = {
         "project_id": "P1",
-        "episode_id": "EP_001",
-        "episode_no": 1,
         "title": "t",
         "media_type": "webnovel",
         "genre": "fantasy",

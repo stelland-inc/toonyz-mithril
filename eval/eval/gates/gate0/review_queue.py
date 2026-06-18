@@ -46,7 +46,7 @@ _PRIORITY_ORDER = {_P1: 0, _P2: 1, _P3: 2}
 
 CSV_FIELDNAMES = [
     "priority",
-    "episode_id",
+    "project_id",
     "scene_id",
     "scene_order",
     "flag_faithfulness",
@@ -81,14 +81,14 @@ def _latest_report(results_dir: Path, prefix: str) -> Path | None:
 def _parse_faithfulness_report(
     report: dict[str, Any],
 ) -> dict[tuple[str, str], dict[str, Any]]:
-    """Index faithfulness scene rows by (episode_id, scene_id)."""
+    """Index faithfulness scene rows by (project_id, scene_id)."""
     index: dict[tuple[str, str], dict[str, Any]] = {}
-    for ep in report.get("episodes", []):
-        ep_id: str = ep["episode_id"]
-        for scene in ep.get("scenes", []):
-            key = (ep_id, scene["scene_id"])
+    for batch in report.get("batches", []):
+        proj_id: str = batch["project_id"]
+        for scene in batch.get("scenes", []):
+            key = (proj_id, scene["scene_id"])
             index[key] = {
-                "episode_id": ep_id,
+                "project_id": proj_id,
                 "scene_id": scene["scene_id"],
                 "scene_order": scene.get("scene_order"),
                 "alignscore": scene.get("alignscore"),
@@ -102,15 +102,15 @@ def _parse_faithfulness_report(
 def _parse_coverage_report(
     report: dict[str, Any],
 ) -> dict[tuple[str, str], dict[str, Any]]:
-    """Index coverage scene rows by (episode_id, scene_id)."""
+    """Index coverage scene rows by (project_id, scene_id)."""
     index: dict[tuple[str, str], dict[str, Any]] = {}
-    for ep in report.get("episodes", []):
-        ep_id: str = ep["episode_id"]
-        for scene in ep.get("scenes", []):
-            key = (ep_id, scene["scene_id"])
+    for batch in report.get("batches", []):
+        proj_id: str = batch["project_id"]
+        for scene in batch.get("scenes", []):
+            key = (proj_id, scene["scene_id"])
             n_omitted: int = scene.get("n_omitted", 0)
             index[key] = {
-                "episode_id": ep_id,
+                "project_id": proj_id,
                 "scene_id": scene["scene_id"],
                 "scene_order": scene.get("scene_order"),
                 "coverage_score": scene.get("coverage_score"),
@@ -158,7 +158,7 @@ def _build_queue(
         rows.append(
             {
                 "priority": priority,
-                "episode_id": ep_id,
+                "project_id": ep_id,
                 "scene_id": scene_id,
                 "scene_order": scene_order,
                 "flag_faithfulness": flag_f,
@@ -171,11 +171,11 @@ def _build_queue(
             }
         )
 
-    # Sort: priority tier first, then episode_id, then scene_order.
+    # Sort: priority tier first, then project_id, then scene_order.
     rows.sort(
         key=lambda r: (
             _PRIORITY_ORDER.get(r["priority"], 99),
-            r["episode_id"],
+            r["project_id"],
             r["scene_order"] if r["scene_order"] is not None else 9999,
         )
     )
@@ -338,7 +338,7 @@ def run_review_queue(
                 parts.append(f"cov={row['coverage_score']:.3f}")
             score_str = " ".join(parts) if parts else "(no scores)"
             print(
-                f"  [{row['priority']}] {row['episode_id']} / {row['scene_id']}  {score_str}"
+                f"  [{row['priority']}] {row['project_id']} / {row['scene_id']}  {score_str}"
             )
         if len(queue) > 10:
             print(f"  … and {len(queue) - 10} more (see report)")

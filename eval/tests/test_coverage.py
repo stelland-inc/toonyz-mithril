@@ -11,7 +11,7 @@ import pytest
 
 from eval.gates.gate0.coverage import (
     DEFAULT_COVERAGE_THRESHOLD,
-    _score_episode_coverage,
+    _score_batch_coverage,
     _score_scene_coverage,
     _split_sentences,
 )
@@ -20,7 +20,6 @@ from eval.gates.gate0.schema import (
     AdaptationPriority,
     CliffhangerType,
     Emotion,
-    EpisodeLabel,
     FormatRole,
     Genre,
     HookType,
@@ -28,6 +27,7 @@ from eval.gates.gate0.schema import (
     MediaGrammar,
     MediaType,
     PDDecision,
+    SceneBatch,
     SceneLabel,
     ScenePurpose,
     SpoilerLevel,
@@ -74,11 +74,9 @@ def _make_scene(
     )
 
 
-def _make_episode(scenes: list[SceneLabel]) -> EpisodeLabel:
-    return EpisodeLabel(
+def _make_batch(scenes: list[SceneLabel]) -> SceneBatch:
+    return SceneBatch(
         project_id="TEST",
-        episode_id="EP_TEST",
-        episode_no=1,
         title="test",
         media_type=MediaType.webnovel,
         genre=Genre.fantasy,
@@ -140,9 +138,9 @@ def test_score_scene_partial_omission() -> None:
 
 
 def test_score_episode_no_scoreable() -> None:
-    ep = _make_episode([_make_scene()])
+    ep = _make_batch([_make_scene()])
     runner = _mock_runner([])
-    result = _score_episode_coverage(ep, runner, DEFAULT_COVERAGE_THRESHOLD)
+    result = _score_batch_coverage(ep, runner, DEFAULT_COVERAGE_THRESHOLD)
     assert result["n_scored"] == 0
     assert result["coverage_mean"] is None
     assert "warning" in result
@@ -153,14 +151,14 @@ def test_score_episode_aggregates_mean() -> None:
         _make_scene("SC_001", source_text_en="A. B.", adapted_text="X."),
         _make_scene("SC_002", source_text_en="C. D.", adapted_text="Y."),
     ]
-    ep = _make_episode(scenes)
+    ep = _make_batch(scenes)
 
     runner = MagicMock()
     # First call: 2 sentences scored [0.8, 0.6] -> mean 0.7
     # Second call: 2 sentences scored [0.5, 0.9] -> mean 0.7
     runner.score_sentences.side_effect = [[0.8, 0.6], [0.5, 0.9]]
 
-    result = _score_episode_coverage(ep, runner, DEFAULT_COVERAGE_THRESHOLD)
+    result = _score_batch_coverage(ep, runner, DEFAULT_COVERAGE_THRESHOLD)
     assert result["n_scored"] == 2
     assert result["coverage_mean"] == pytest.approx(0.7)
 
@@ -172,8 +170,6 @@ def test_cli_coverage_no_summac(tmp_path: Path) -> None:
 
     ep_data = {
         "project_id": "P1",
-        "episode_id": "EP_001",
-        "episode_no": 1,
         "title": "t",
         "media_type": "webnovel",
         "genre": "fantasy",

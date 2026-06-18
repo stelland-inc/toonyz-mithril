@@ -42,9 +42,9 @@ SCHEMA_REPORT_ONE_FAIL = {
 
 FAITH_REPORT = {
     "run_at": "2026-06-18T00:00:00+00:00",
-    "episodes": [
+    "batches": [
         {
-            "episode_id": "ep01",
+            "project_id": "proj001",
             "n_scenes": 3,
             "n_scored": 3,
             "alignscore_mean": 0.82,
@@ -52,7 +52,7 @@ FAITH_REPORT = {
             "scenes": [],
         },
         {
-            "episode_id": "ep02",
+            "project_id": "proj002",
             "n_scenes": 2,
             "n_scored": 2,
             "alignscore_mean": 0.55,
@@ -64,16 +64,16 @@ FAITH_REPORT = {
 
 COV_REPORT = {
     "run_at": "2026-06-18T00:00:00+00:00",
-    "episodes": [
+    "batches": [
         {
-            "episode_id": "ep01",
+            "project_id": "proj001",
             "n_scenes": 3,
             "n_scored": 3,
             "coverage_mean": 0.75,
             "scenes": [],
         },
         {
-            "episode_id": "ep02",
+            "project_id": "proj002",
             "n_scenes": 2,
             "n_scored": 2,
             "coverage_mean": 0.40,
@@ -85,16 +85,14 @@ COV_REPORT = {
 RQ_REPORT = {
     "run_at": "2026-06-18T00:00:00+00:00",
     "review_queue": [
-        {"priority": "P1-both", "episode_id": "ep02", "scene_id": "ep02-s01", "scene_order": 1},
-        {"priority": "P3-coverage", "episode_id": "ep02", "scene_id": "ep02-s02", "scene_order": 2},
+        {"priority": "P1-both", "project_id": "proj002", "scene_id": "proj002-s01", "scene_order": 1},
+        {"priority": "P3-coverage", "project_id": "proj002", "scene_id": "proj002-s02", "scene_order": 2},
     ],
 }
 
 EP01_JSON = {
     "project_id": "proj001",
-    "episode_id": "ep01",
-    "episode_no": 1,
-    "title": "First episode",
+    "title": "First Title",
     "media_type": "webnovel",
     "genre": "fantasy",
     "translation_meta": {
@@ -132,10 +130,8 @@ EP01_JSON = {
 }
 
 EP02_JSON = {
-    "project_id": "proj001",
-    "episode_id": "ep02",
-    "episode_no": 2,
-    "title": "Second episode",
+    "project_id": "proj002",
+    "title": "Second Title",
     "media_type": "webnovel",
     "genre": "action",
     "scenes": [
@@ -205,34 +201,34 @@ def test_parse_schema_all_pass() -> None:
 
 def test_parse_schema_one_fail() -> None:
     failed = _parse_schema(SCHEMA_REPORT_ONE_FAIL)
-    assert "ep02" in failed
+    assert "ep02" in failed  # keyed by filename stem, not project_id
     assert failed["ep02"] is False
 
 
 def test_parse_faithfulness_keys() -> None:
     idx = _parse_faithfulness(FAITH_REPORT)
-    assert "ep01" in idx and "ep02" in idx
+    assert "proj001" in idx and "proj002" in idx
 
 
 def test_parse_faithfulness_values() -> None:
     idx = _parse_faithfulness(FAITH_REPORT)
-    assert idx["ep01"]["alignscore_mean"] == pytest.approx(0.82)
-    assert idx["ep02"]["summac_mean"] == pytest.approx(0.30)
-    assert idx["ep01"]["n_scored_faith"] == 3
+    assert idx["proj001"]["alignscore_mean"] == pytest.approx(0.82)
+    assert idx["proj002"]["summac_mean"] == pytest.approx(0.30)
+    assert idx["proj001"]["n_scored_faith"] == 3
 
 
 def test_parse_coverage_values() -> None:
     idx = _parse_coverage(COV_REPORT)
-    assert idx["ep01"]["coverage_mean"] == pytest.approx(0.75)
-    assert idx["ep02"]["coverage_mean"] == pytest.approx(0.40)
+    assert idx["proj001"]["coverage_mean"] == pytest.approx(0.75)
+    assert idx["proj002"]["coverage_mean"] == pytest.approx(0.40)
 
 
 def test_parse_review_queue_counts() -> None:
     idx = _parse_review_queue(RQ_REPORT)
-    assert idx["ep02"]["flagged_p1"] == 1
-    assert idx["ep02"]["flagged_p3"] == 1
-    assert idx["ep02"]["total_flagged"] == 2
-    assert "ep01" not in idx
+    assert idx["proj002"]["flagged_p1"] == 1
+    assert idx["proj002"]["flagged_p3"] == 1
+    assert idx["proj002"]["total_flagged"] == 2
+    assert "proj001" not in idx
 
 
 # ---------------------------------------------------------------------------
@@ -253,14 +249,15 @@ def test_build_rows_returns_one_row_per_episode(tmp_path: Path) -> None:
     assert len(rows) == 2
 
 
-def test_build_rows_sorted_by_episode_no(tmp_path: Path) -> None:
+def test_build_rows_sorted_by_project_id(tmp_path: Path) -> None:
     dataset_dir = tmp_path / "episodes"
     dataset_dir.mkdir()
     _write_episodes(dataset_dir)
 
     rows = _build_rows(dataset_dir, {}, {}, {}, {})
-    assert rows[0]["episode_no"] == 1
-    assert rows[1]["episode_no"] == 2
+    # ep01.json (proj001) sorts before ep02.json (proj002)
+    assert rows[0]["project_id"] == "proj001"
+    assert rows[1]["project_id"] == "proj002"
 
 
 def test_build_rows_schema_valid_field(tmp_path: Path) -> None:
@@ -270,9 +267,9 @@ def test_build_rows_schema_valid_field(tmp_path: Path) -> None:
 
     schema_failed = _parse_schema(SCHEMA_REPORT_ONE_FAIL)
     rows = _build_rows(dataset_dir, schema_failed, {}, {}, {})
-    ep_map = {r["episode_id"]: r for r in rows}
-    assert ep_map["ep01"]["schema_valid"] is True
-    assert ep_map["ep02"]["schema_valid"] is False
+    ep_map = {r["project_id"]: r for r in rows}
+    assert ep_map["proj001"]["schema_valid"] is True
+    assert ep_map["proj002"]["schema_valid"] is False
 
 
 def test_build_rows_spot_check_status(tmp_path: Path) -> None:
@@ -281,9 +278,9 @@ def test_build_rows_spot_check_status(tmp_path: Path) -> None:
     _write_episodes(dataset_dir)
 
     rows = _build_rows(dataset_dir, {}, {}, {}, {})
-    ep_map = {r["episode_id"]: r for r in rows}
-    assert ep_map["ep01"]["spot_check_status"] == "passed"
-    assert ep_map["ep02"]["spot_check_status"] == "pending"  # no translation_meta
+    ep_map = {r["project_id"]: r for r in rows}
+    assert ep_map["proj001"]["spot_check_status"] == "passed"
+    assert ep_map["proj002"]["spot_check_status"] == "pending"  # no translation_meta
 
 
 def test_build_rows_flag_counts(tmp_path: Path) -> None:
@@ -293,10 +290,10 @@ def test_build_rows_flag_counts(tmp_path: Path) -> None:
 
     rq_idx = _parse_review_queue(RQ_REPORT)
     rows = _build_rows(dataset_dir, {}, {}, {}, rq_idx)
-    ep_map = {r["episode_id"]: r for r in rows}
-    assert ep_map["ep01"]["total_flagged"] == 0
-    assert ep_map["ep02"]["total_flagged"] == 2
-    assert ep_map["ep02"]["flagged_p1"] == 1
+    ep_map = {r["project_id"]: r for r in rows}
+    assert ep_map["proj001"]["total_flagged"] == 0
+    assert ep_map["proj002"]["total_flagged"] == 2
+    assert ep_map["proj002"]["flagged_p1"] == 1
 
 
 def test_build_rows_metrics_present(tmp_path: Path) -> None:
@@ -307,10 +304,10 @@ def test_build_rows_metrics_present(tmp_path: Path) -> None:
     faith_idx = _parse_faithfulness(FAITH_REPORT)
     cov_idx = _parse_coverage(COV_REPORT)
     rows = _build_rows(dataset_dir, {}, faith_idx, cov_idx, {})
-    ep_map = {r["episode_id"]: r for r in rows}
-    assert ep_map["ep01"]["alignscore_mean"] == pytest.approx(0.82)
-    assert ep_map["ep01"]["coverage_mean"] == pytest.approx(0.75)
-    assert ep_map["ep02"]["summac_mean"] == pytest.approx(0.30)
+    ep_map = {r["project_id"]: r for r in rows}
+    assert ep_map["proj001"]["alignscore_mean"] == pytest.approx(0.82)
+    assert ep_map["proj001"]["coverage_mean"] == pytest.approx(0.75)
+    assert ep_map["proj002"]["summac_mean"] == pytest.approx(0.30)
 
 
 # ---------------------------------------------------------------------------
@@ -347,7 +344,7 @@ def test_run_dashboard_json_structure(tmp_path: Path) -> None:
 
     out = json.loads(next(results_dir.glob("dashboard-*.json")).read_text(encoding="utf-8"))
     assert "summary" in out
-    assert "episodes" in out
+    assert "batches" in out
     assert out["summary"]["total_episodes"] == 2
     assert out["summary"]["schema_valid"] == 2
     assert out["summary"]["episodes_with_flags"] == 1  # ep02 has flags
@@ -367,8 +364,8 @@ def test_run_dashboard_csv_has_all_episodes(tmp_path: Path) -> None:
     with csv_path.open(encoding="utf-8") as fh:
         rows = list(_csv.DictReader(fh))
     assert len(rows) == 2
-    ep_ids = {r["episode_id"] for r in rows}
-    assert ep_ids == {"ep01", "ep02"}
+    ep_ids = {r["project_id"] for r in rows}
+    assert ep_ids == {"proj001", "proj002"}
 
 
 def test_run_dashboard_html_contains_episode_ids(tmp_path: Path) -> None:
@@ -382,8 +379,8 @@ def test_run_dashboard_html_contains_episode_ids(tmp_path: Path) -> None:
     run_dashboard(dataset_dir=dataset_dir, results_dir=results_dir)
 
     html = next(results_dir.glob("dashboard-*.html")).read_text(encoding="utf-8")
-    assert "ep01" in html
-    assert "ep02" in html
+    assert "proj001" in html
+    assert "proj002" in html
     assert "Gate 0 Dashboard" in html
 
 
@@ -447,7 +444,7 @@ def test_run_dashboard_no_reports_still_runs(tmp_path: Path) -> None:
     assert out["summary"]["total_episodes"] == 2
     # All episodes valid by default (no schema errors to record)
     assert out["summary"]["schema_valid"] == 2
-    for ep in out["episodes"]:
+    for ep in out["batches"]:
         assert ep["alignscore_mean"] is None
         assert ep["coverage_mean"] is None
 
@@ -471,5 +468,5 @@ def test_run_dashboard_explicit_report_paths(tmp_path: Path) -> None:
     )
 
     out = json.loads(next(results_dir.glob("dashboard-*.json")).read_text(encoding="utf-8"))
-    ep_map = {ep["episode_id"]: ep for ep in out["episodes"]}
-    assert ep_map["ep01"]["alignscore_mean"] == pytest.approx(0.82)
+    ep_map = {ep["project_id"]: ep for ep in out["batches"]}
+    assert ep_map["proj001"]["alignscore_mean"] == pytest.approx(0.82)

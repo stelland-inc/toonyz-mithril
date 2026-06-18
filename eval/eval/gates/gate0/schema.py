@@ -211,12 +211,12 @@ class SceneLabel(BaseModel):
     review_note: Optional[str] = None
 
 
-class EpisodeLabel(BaseModel):
+class SceneBatch(BaseModel):
+    """A labeled set of scenes from one title/work, used as the atomic dataset unit."""
+
     model_config = ConfigDict(extra="forbid")
 
     project_id: str
-    episode_id: str
-    episode_no: int
     title: str
     media_type: MediaType
     genre: Genre
@@ -225,3 +225,7 @@ class EpisodeLabel(BaseModel):
         description="Translation metadata; set after running the translate command",
     )
     scenes: list[SceneLabel] = Field(min_length=1)
+
+
+# Backwards-compat alias — remove once all callers are updated.
+EpisodeLabel = SceneBatch

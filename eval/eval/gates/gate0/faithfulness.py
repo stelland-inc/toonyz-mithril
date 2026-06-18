@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from eval.gates.gate0.schema import EpisodeLabel
+from eval.gates.gate0.schema import SceneBatch
 
 logger = logging.getLogger(__name__)
 
@@ -96,23 +96,23 @@ class SummaCRunner:
 # ---------------------------------------------------------------------------
 
 
-def _score_episode(
-    episode: EpisodeLabel,
+def _score_batch(
+    batch: SceneBatch,
     align_runner: AlignScoreRunner | None,
     summac_runner: SummaCRunner | None,
     align_threshold: float,
     summac_threshold: float,
 ) -> dict[str, Any]:
-    """Score all scoreable scenes in one episode. Returns episode result dict."""
+    """Score all scoreable scenes in one batch. Returns batch result dict."""
     scoreable = [
-        s for s in episode.scenes if s.source_text_en and s.adapted_text
+        s for s in batch.scenes if s.source_text_en and s.adapted_text
     ]
 
     if not scoreable:
         return {
-            "episode_id": episode.episode_id,
-            "title": episode.title,
-            "n_scenes": len(episode.scenes),
+            "project_id": batch.project_id,
+            "title": batch.title,
+            "n_scenes": len(batch.scenes),
             "n_scored": 0,
             "alignscore_mean": None,
             "summac_mean": None,
@@ -162,9 +162,9 @@ def _score_episode(
     valid_summac = [v for v in summac_scores if v is not None]
 
     return {
-        "episode_id": episode.episode_id,
-        "title": episode.title,
-        "n_scenes": len(episode.scenes),
+        "project_id": batch.project_id,
+        "title": batch.title,
+        "n_scenes": len(batch.scenes),
         "n_scored": len(scoreable),
         "alignscore_mean": sum(valid_align) / len(valid_align) if valid_align else None,
         "summac_mean": sum(valid_summac) / len(valid_summac) if valid_summac else None,
@@ -227,30 +227,30 @@ def run_faithfulness(
         )
         sys.exit(1)
 
-    # --- score episodes ---
-    episode_results: list[dict[str, Any]] = []
+    # --- score batches ---
+    batch_results: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
     all_flags: list[dict[str, Any]] = []
 
     for fpath in files:
         try:
             raw = json.loads(fpath.read_text(encoding="utf-8"))
-            episode = EpisodeLabel.model_validate(raw)
+            batch = SceneBatch.model_validate(raw)
         except Exception as exc:
             errors.append({"file": fpath.name, "error": str(exc)})
             continue
 
-        logger.info("Scoring %s …", episode.episode_id)
-        result = _score_episode(
-            episode, align_runner, summac_runner, align_threshold, summac_threshold
+        logger.info("Scoring %s …", batch.project_id)
+        result = _score_batch(
+            batch, align_runner, summac_runner, align_threshold, summac_threshold
         )
-        episode_results.append(result)
+        batch_results.append(result)
 
         for scene in result["scenes"]:
             if scene["flagged"]:
                 all_flags.append(
                     {
-                        "episode_id": result["episode_id"],
+                        "project_id": result["project_id"],
                         "scene_id": scene["scene_id"],
                         "scene_order": scene["scene_order"],
                         "alignscore": scene["alignscore"],
@@ -274,12 +274,12 @@ def run_faithfulness(
             "summac": summac_runner is not None,
         },
         "summary": {
-            "total_episodes": len(files),
-            "scored_episodes": len(episode_results),
+            "total_batches": len(files),
+            "scored_batches": len(batch_results),
             "total_flags": len(all_flags),
             "parse_errors": len(errors),
         },
-        "episodes": episode_results,
+        "batches": batch_results,
         "low_score_flags": all_flags,
         "errors": errors,
     }
@@ -288,9 +288,9 @@ def run_faithfulness(
     out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
 
     # --- print summary ---
-    scored = len(episode_results)
+    scored = len(batch_results)
     print(
-        f"[eval][faithfulness] Scored {scored}/{len(files)} episodes. "
+        f"[eval][faithfulness] Scored {scored}/{len(files)} batches. "
         f"{len(all_flags)} scene(s) flagged below threshold."
     )
     if all_flags:
@@ -301,7 +301,7 @@ def run_faithfulness(
                 parts.append(f"align={flag['alignscore']:.3f}")
             if flag["summac"] is not None:
                 parts.append(f"summac={flag['summac']:.3f}")
-            print(f"  {flag['episode_id']} / {flag['scene_id']}  {' '.join(parts)}")
+            print(f"  {flag['project_id']} / {flag['scene_id']}  {' '.join(parts)}")
         if len(all_flags) > 20:
             print(f"  … and {len(all_flags) - 20} more (see report)")
     if errors:

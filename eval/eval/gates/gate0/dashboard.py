@@ -33,10 +33,8 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 CSV_FIELDNAMES = [
-    "episode_id",
-    "episode_no",
-    "title",
     "project_id",
+    "title",
     "genre",
     "media_type",
     "schema_valid",
@@ -96,43 +94,43 @@ def _parse_schema(report: dict[str, Any]) -> dict[str, bool]:
 
 
 def _parse_faithfulness(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Return {episode_id: {alignscore_mean, summac_mean, n_scored}} ."""
+    """Return {project_id: {alignscore_mean, summac_mean, n_scored}} ."""
     idx: dict[str, dict[str, Any]] = {}
-    for ep in report.get("episodes", []):
-        idx[ep["episode_id"]] = {
-            "alignscore_mean": ep.get("alignscore_mean"),
-            "summac_mean": ep.get("summac_mean"),
-            "n_scored_faith": ep.get("n_scored", 0),
+    for batch in report.get("batches", []):
+        idx[batch["project_id"]] = {
+            "alignscore_mean": batch.get("alignscore_mean"),
+            "summac_mean": batch.get("summac_mean"),
+            "n_scored_faith": batch.get("n_scored", 0),
         }
     return idx
 
 
 def _parse_coverage(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Return {episode_id: {coverage_mean, n_scored}} ."""
+    """Return {project_id: {coverage_mean, n_scored}} ."""
     idx: dict[str, dict[str, Any]] = {}
-    for ep in report.get("episodes", []):
-        idx[ep["episode_id"]] = {
-            "coverage_mean": ep.get("coverage_mean"),
-            "n_scored_cov": ep.get("n_scored", 0),
+    for batch in report.get("batches", []):
+        idx[batch["project_id"]] = {
+            "coverage_mean": batch.get("coverage_mean"),
+            "n_scored_cov": batch.get("n_scored", 0),
         }
     return idx
 
 
 def _parse_review_queue(report: dict[str, Any]) -> dict[str, dict[str, int]]:
-    """Return {episode_id: {p1, p2, p3, total}} scene-flag counts."""
+    """Return {project_id: {p1, p2, p3, total}} scene-flag counts."""
     counts: dict[str, dict[str, int]] = {}
     for row in report.get("review_queue", []):
-        ep_id: str = row["episode_id"]
-        if ep_id not in counts:
-            counts[ep_id] = {"flagged_p1": 0, "flagged_p2": 0, "flagged_p3": 0, "total_flagged": 0}
+        proj_id: str = row["project_id"]
+        if proj_id not in counts:
+            counts[proj_id] = {"flagged_p1": 0, "flagged_p2": 0, "flagged_p3": 0, "total_flagged": 0}
         p = row.get("priority", "")
         if p == "P1-both":
-            counts[ep_id]["flagged_p1"] += 1
+            counts[proj_id]["flagged_p1"] += 1
         elif p == "P2-faithfulness":
-            counts[ep_id]["flagged_p2"] += 1
+            counts[proj_id]["flagged_p2"] += 1
         elif p == "P3-coverage":
-            counts[ep_id]["flagged_p3"] += 1
-        counts[ep_id]["total_flagged"] += 1
+            counts[proj_id]["flagged_p3"] += 1
+        counts[proj_id]["total_flagged"] += 1
     return counts
 
 
@@ -150,29 +148,28 @@ def _build_rows(
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
 
-    for ep_file in sorted(dataset_dir.glob("*.json")):
+    for batch_file in sorted(dataset_dir.glob("*.json")):
         try:
-            raw = _load_json(ep_file)
+            raw = _load_json(batch_file)
         except Exception as exc:
-            logger.warning("Skipping %s: %s", ep_file.name, exc)
+            logger.warning("Skipping %s: %s", batch_file.name, exc)
             continue
 
-        ep_id: str = raw.get("episode_id", ep_file.stem)
-        schema_valid = ep_id not in schema_failed
+        proj_id: str = raw.get("project_id", batch_file.stem)
+        # schema errors are keyed by filename stem (the validator records filenames)
+        schema_valid = batch_file.stem not in schema_failed
 
         translation_meta = raw.get("translation_meta") or {}
         spot_check_status = translation_meta.get("spot_check_status", "pending")
 
-        faith = faith_idx.get(ep_id, {})
-        cov = cov_idx.get(ep_id, {})
-        rq = rq_idx.get(ep_id, {"flagged_p1": 0, "flagged_p2": 0, "flagged_p3": 0, "total_flagged": 0})
+        faith = faith_idx.get(proj_id, {})
+        cov = cov_idx.get(proj_id, {})
+        rq = rq_idx.get(proj_id, {"flagged_p1": 0, "flagged_p2": 0, "flagged_p3": 0, "total_flagged": 0})
 
         rows.append(
             {
-                "episode_id": ep_id,
-                "episode_no": raw.get("episode_no"),
+                "project_id": proj_id,
                 "title": raw.get("title", ""),
-                "project_id": raw.get("project_id", ""),
                 "genre": raw.get("genre", ""),
                 "media_type": raw.get("media_type", ""),
                 "schema_valid": schema_valid,
@@ -190,7 +187,7 @@ def _build_rows(
             }
         )
 
-    rows.sort(key=lambda r: (r.get("episode_no") or 9999, r["episode_id"]))
+    rows.sort(key=lambda r: (r["project_id"],))
     return rows
 
 
@@ -221,7 +218,7 @@ def _write_json(
             "summac_dataset_mean": sum(summac_vals) / len(summac_vals) if summac_vals else None,
             "coverage_dataset_mean": sum(cov_vals) / len(cov_vals) if cov_vals else None,
         },
-        "episodes": rows,
+        "batches": rows,
     }
     path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
 
@@ -314,8 +311,7 @@ _HTML_TEMPLATE = """\
 <caption>Click a column header to sort. Scores shown as dataset means; — = not yet computed.</caption>
 <thead>
 <tr>
-  <th data-col="episode_no">#</th>
-  <th data-col="episode_id">Episode</th>
+  <th data-col="project_id">Project</th>
   <th data-col="title">Title</th>
   <th data-col="genre">Genre</th>
   <th data-col="schema_valid">Schema</th>
@@ -420,8 +416,7 @@ def _render_rows(rows: list[dict[str, Any]]) -> str:
 
         parts.append(
             f"<tr>"
-            f"<td>{row.get('episode_no') or '—'}</td>"
-            f"<td>{row['episode_id']}</td>"
+            f"<td>{row['project_id']}</td>"
             f"<td>{row['title']}</td>"
             f"<td>{row.get('genre') or '—'}</td>"
             f"<td data-sort=\"{'1' if row['schema_valid'] else '0'}\">{schema_pill}</td>"

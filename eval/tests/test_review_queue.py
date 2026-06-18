@@ -27,9 +27,9 @@ from eval.gates.gate0.review_queue import (
 
 FAITH_REPORT = {
     "run_at": "2026-06-18T00:00:00+00:00",
-    "episodes": [
+    "batches": [
         {
-            "episode_id": "ep01",
+            "project_id": "ep01",
             "title": "Episode 1",
             "n_scenes": 2,
             "n_scored": 2,
@@ -58,9 +58,9 @@ FAITH_REPORT = {
 
 COV_REPORT = {
     "run_at": "2026-06-18T00:00:00+00:00",
-    "episodes": [
+    "batches": [
         {
-            "episode_id": "ep01",
+            "project_id": "ep01",
             "title": "Episode 1",
             "n_scenes": 2,
             "n_scored": 2,
@@ -267,7 +267,7 @@ def test_run_review_queue_csv_content(tmp_path: Path) -> None:
 
     assert len(rows) == 1  # only ep01-s01 is flagged
     assert rows[0]["priority"] == _P1
-    assert rows[0]["episode_id"] == "ep01"
+    assert rows[0]["project_id"] == "ep01"
     assert rows[0]["scene_id"] == "ep01-s01"
 
 

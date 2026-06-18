@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from eval.gates.gate0.schema import EpisodeLabel
+from eval.gates.gate0.schema import SceneBatch
 
 
 def sample_pairs(
@@ -25,7 +25,7 @@ def sample_pairs(
 ) -> list[dict[str, Any]]:
     """Sample up to n translated scene pairs (source_text_ko + source_text_en) from the dataset.
 
-    Returns list of dicts with episode_id, scene_id, ko, en fields.
+    Returns list of dicts with project_id, scene_id, ko, en fields.
     Only includes scenes that have both ko and en text.
     """
     dataset_dir = Path(dataset_dir)
@@ -35,15 +35,15 @@ def sample_pairs(
     for fpath in sorted(dataset_dir.glob("*.json")):
         raw = json.loads(fpath.read_text(encoding="utf-8"))
         try:
-            episode = EpisodeLabel.model_validate(raw)
+            batch = SceneBatch.model_validate(raw)
         except Exception:
             continue
 
-        for scene in episode.scenes:
+        for scene in batch.scenes:
             if scene.source_text_ko and scene.source_text_en:
                 pool.append(
                     {
-                        "episode_id": episode.episode_id,
+                        "project_id": batch.project_id,
                         "scene_id": scene.scene_id,
                         "ko": scene.source_text_ko,
                         "en": scene.source_text_en,
@@ -88,7 +88,7 @@ def run_spot_check(
             "reads naturally. Mark the overall check 'passed' if translation quality "
             "is acceptable, or 'issues_filed' if errors were found (file a GitHub issue "
             "per problem, record issue numbers in reviewer_notes). "
-            "Update translation_meta.spot_check_status in the episode JSON files after review."
+            "Update translation_meta.spot_check_status in the scene batch JSON files after review."
         ),
         "reviewer_sign_off": {
             "status": "pending",

@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from eval.gates.gate0.schema import EpisodeLabel
+from eval.gates.gate0.schema import SceneBatch
 
 logger = logging.getLogger(__name__)
 
@@ -136,20 +136,20 @@ def _score_scene_coverage(
     }
 
 
-def _score_episode_coverage(
-    episode: EpisodeLabel,
+def _score_batch_coverage(
+    batch: SceneBatch,
     runner: SummaCCoverageRunner,
     threshold: float,
 ) -> dict[str, Any]:
     scoreable = [
-        s for s in episode.scenes if s.source_text_en and s.adapted_text
+        s for s in batch.scenes if s.source_text_en and s.adapted_text
     ]
 
     if not scoreable:
         return {
-            "episode_id": episode.episode_id,
-            "title": episode.title,
-            "n_scenes": len(episode.scenes),
+            "project_id": batch.project_id,
+            "title": batch.title,
+            "n_scenes": len(batch.scenes),
             "n_scored": 0,
             "coverage_mean": None,
             "scenes": [],
@@ -177,9 +177,9 @@ def _score_episode_coverage(
     )
 
     return {
-        "episode_id": episode.episode_id,
-        "title": episode.title,
-        "n_scenes": len(episode.scenes),
+        "project_id": batch.project_id,
+        "title": batch.title,
+        "n_scenes": len(batch.scenes),
         "n_scored": len(scoreable),
         "coverage_mean": coverage_mean,
         "scenes": scene_results,
@@ -214,27 +214,27 @@ def run_coverage(
         print(f"[eval][coverage] ERROR: {e}")
         sys.exit(1)
 
-    episode_results: list[dict[str, Any]] = []
+    batch_results: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
     all_omissions: list[dict[str, Any]] = []
 
     for fpath in files:
         try:
             raw = json.loads(fpath.read_text(encoding="utf-8"))
-            episode = EpisodeLabel.model_validate(raw)
+            batch = SceneBatch.model_validate(raw)
         except Exception as exc:
             errors.append({"file": fpath.name, "error": str(exc)})
             continue
 
-        logger.info("Coverage-scoring %s ...", episode.episode_id)
-        result = _score_episode_coverage(episode, runner, threshold)
-        episode_results.append(result)
+        logger.info("Coverage-scoring %s ...", batch.project_id)
+        result = _score_batch_coverage(batch, runner, threshold)
+        batch_results.append(result)
 
         for scene in result["scenes"]:
             for beat in scene.get("omitted_beats", []):
                 all_omissions.append(
                     {
-                        "episode_id": result["episode_id"],
+                        "project_id": result["project_id"],
                         "scene_id": scene["scene_id"],
                         "scene_order": scene["scene_order"],
                         "nli_score": beat["nli_score"],
@@ -254,12 +254,12 @@ def run_coverage(
             "Pair with faithfulness report to distinguish deliberate compression from problematic rewrites."
         ),
         "summary": {
-            "total_episodes": len(files),
-            "scored_episodes": len(episode_results),
+            "total_batches": len(files),
+            "scored_batches": len(batch_results),
             "total_omitted_beats": len(all_omissions),
             "parse_errors": len(errors),
         },
-        "episodes": episode_results,
+        "batches": batch_results,
         "omitted_beats": all_omissions,
         "errors": errors,
     }
@@ -267,9 +267,9 @@ def run_coverage(
     out_path = results_dir / f"coverage-{ts}.json"
     out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    scored = len(episode_results)
+    scored = len(batch_results)
     print(
-        f"[eval][coverage] Scored {scored}/{len(files)} episodes. "
+        f"[eval][coverage] Scored {scored}/{len(files)} batches. "
         f"{len(all_omissions)} likely-omitted beat(s) below threshold={threshold}."
     )
     if all_omissions:
@@ -277,7 +277,7 @@ def run_coverage(
         for entry in all_omissions[:5]:
             snippet = entry["sentence"][:80] + ("..." if len(entry["sentence"]) > 80 else "")
             print(
-                f"  {entry['episode_id']} / {entry['scene_id']}  "
+                f"  {entry['project_id']} / {entry['scene_id']}  "
                 f"nli={entry['nli_score']:.3f}  \"{snippet}\""
             )
     if errors:
