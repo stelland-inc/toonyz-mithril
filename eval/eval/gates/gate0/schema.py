@@ -1,6 +1,7 @@
 """Adaptation-label Pydantic schema for the Mithril evaluation harness."""
 from __future__ import annotations
 
+from datetime import datetime
 from enum import Enum
 from typing import Optional
 
@@ -153,11 +154,37 @@ class PDDecision(str, Enum):
     revision = "revision"
 
 
+class TranslationMeta(BaseModel):
+    """Records the translation path used for source-text reference chunks."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    translator_model: str = Field(
+        description="Model used for KO→EN translation, e.g. 'gemini-2.0-flash-001'"
+    )
+    translated_at: datetime = Field(
+        description="ISO-8601 timestamp of when translation was run"
+    )
+    spot_check_status: str = Field(
+        default="pending",
+        description="One of: pending | passed | issues_filed",
+    )
+    spot_check_note: Optional[str] = None
+
+
 class SceneLabel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     scene_id: str
     source_range: str
+    source_text_ko: Optional[str] = Field(
+        default=None,
+        description="Korean source text for this scene chunk (ground truth for faithfulness metrics)",
+    )
+    source_text_en: Optional[str] = Field(
+        default=None,
+        description="Machine-translated English of source_text_ko (metrics input)",
+    )
     scene_order: int
     scene_summary: str
     scene_purpose: ScenePurpose
@@ -172,6 +199,7 @@ class SceneLabel(BaseModel):
     viewer_question: str
     must_keep_element: str
     evidence: str
+    adapted_text: Optional[str] = None
     adaptation_action: AdaptationAction
     target_format: TargetFormat
     format_role: FormatRole
@@ -192,4 +220,8 @@ class EpisodeLabel(BaseModel):
     title: str
     media_type: MediaType
     genre: Genre
+    translation_meta: Optional[TranslationMeta] = Field(
+        default=None,
+        description="Translation metadata; set after running the translate command",
+    )
     scenes: list[SceneLabel] = Field(min_length=1)

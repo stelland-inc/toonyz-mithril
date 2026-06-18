@@ -35,6 +35,70 @@ This installs the `mithril-eval` package in editable mode along with `pytest`, `
 
 ---
 
+## Language Anchoring (Gate 0 — #308)
+
+The pipeline source is Korean; the English-backed metrics (AlignScore, SummaC, BERTScore) require English input. This section defines the authoritative translation path.
+
+### Decision
+
+| Scope | Language | Rationale |
+|---|---|---|
+| Automatic metrics (AlignScore, SummaC, BERTScore) | **English** | Models trained on English corpora; Korean input degrades scores |
+| Human rubric evaluation (#312) | **Korean original** | Korean reviewers use the source as ground truth; translation errors must not penalise human scores |
+
+### Translation path
+
+**Translator:** `gemini-2.0-flash-001` (single model, pinned version)
+
+All `source_text_ko` fields are translated to `source_text_en` by `eval/eval/translation.py`.
+**Never mix translators** — every episode must use this path so that translation errors are a consistent, measurable confounder rather than noise.
+
+### Setup
+
+```bash
+pip install google-generativeai
+export GEMINI_API_KEY=<your key>
+```
+
+### Running translation
+
+```bash
+cd eval
+
+# Translate all episodes that have source_text_ko (skips episodes with no Korean text)
+python -m eval translate
+
+# Force re-translation even if source_text_en already exists
+python -m eval translate --overwrite
+
+# Use a specific API key inline
+python -m eval translate --api-key sk-...
+```
+
+### Bilingual spot-check
+
+After translation, a Korean-reading reviewer must validate quality before any metric score is trusted:
+
+```bash
+# Generate a spot-check report (samples 20 KO/EN pairs by default)
+python -m eval spotcheck
+
+# Sample more pairs
+python -m eval spotcheck --n 40
+
+# Report is written to results/spotcheck-YYYYMMDDTHHMMSS.json
+```
+
+The reviewer reads the JSON report and:
+1. Validates translation accuracy, name/honorific preservation, and naturalness.
+2. Sets `reviewer_sign_off.status` to `"passed"` or `"issues_filed"`.
+3. Files a GitHub issue for each translation problem found, records issue numbers in `reviewer_notes`.
+4. Updates `translation_meta.spot_check_status` in the affected episode JSON files.
+
+**No metric scores should be trusted until spot-check status is `passed` or `issues_filed`.**
+
+---
+
 ## AlignScore Setup (Gate 0 Faithfulness — Manual Install)
 
 > **Only needed for issue #309.** The package installs and runs Gate 0 schema validation without AlignScore.
@@ -121,9 +185,16 @@ python -m eval schema
 
 # Run Gate 0 schema validation with explicit paths
 python -m eval schema --dataset-dir /path/to/episodes --results-dir /path/to/output
+
+# Translate source_text_ko → source_text_en (requires GEMINI_API_KEY)
+python -m eval translate
+
+# Generate bilingual spot-check report
+python -m eval spotcheck --n 20
 ```
 
 Exit codes: `0` = all passed (or no files found), `1` = one or more validation failures.
+Translation exit codes: `0` = all succeeded, `1` = one or more episodes failed.
 
 ---
 

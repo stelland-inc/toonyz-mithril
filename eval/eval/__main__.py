@@ -10,6 +10,7 @@ def main() -> None:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    # --- schema ---
     schema_p = subparsers.add_parser("schema", help="Validate episode label schema (Gate 0)")
     schema_p.add_argument(
         "--dataset-dir",
@@ -22,6 +23,62 @@ def main() -> None:
         help="Path to write per-run result files (default: results)",
     )
 
+    # --- translate ---
+    translate_p = subparsers.add_parser(
+        "translate",
+        help="Translate source_text_ko to source_text_en for all episodes (Gate 0 precondition)",
+    )
+    translate_p.add_argument(
+        "--dataset-dir",
+        default="data/episodes",
+        help="Path to directory of episode JSON files (default: data/episodes)",
+    )
+    translate_p.add_argument(
+        "--api-key",
+        default=None,
+        help="Gemini API key (default: $GEMINI_API_KEY env var)",
+    )
+    translate_p.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Re-translate scenes that already have source_text_en",
+    )
+    translate_p.add_argument(
+        "--sleep",
+        type=float,
+        default=0.3,
+        metavar="SECONDS",
+        help="Seconds to sleep between API calls to avoid rate limits (default: 0.3)",
+    )
+
+    # --- spotcheck ---
+    spotcheck_p = subparsers.add_parser(
+        "spotcheck",
+        help="Generate a bilingual KO/EN spot-check report for human review (Gate 0)",
+    )
+    spotcheck_p.add_argument(
+        "--dataset-dir",
+        default="data/episodes",
+        help="Path to directory of episode JSON files (default: data/episodes)",
+    )
+    spotcheck_p.add_argument(
+        "--results-dir",
+        default="results",
+        help="Path to write spot-check report (default: results)",
+    )
+    spotcheck_p.add_argument(
+        "--n",
+        type=int,
+        default=20,
+        help="Number of KO/EN pairs to sample (default: 20)",
+    )
+    spotcheck_p.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Random seed for reproducible sampling (default: 42)",
+    )
+
     args = parser.parse_args()
 
     if args.command == "schema":
@@ -31,6 +88,48 @@ def main() -> None:
             dataset_dir=args.dataset_dir,
             results_dir=args.results_dir,
         )
+
+    elif args.command == "translate":
+        import json
+        import logging
+
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+        from eval.translation import resolve_api_key, translate_dataset
+
+        api_key = resolve_api_key(args.api_key)
+        summary = translate_dataset(
+            dataset_dir=args.dataset_dir,
+            api_key=api_key,
+            overwrite=args.overwrite,
+        )
+        print(json.dumps(summary, indent=2))
+        if summary["errors"]:
+            sys.exit(1)
+
+    elif args.command == "spotcheck":
+        from eval.gates.gate0.spot_check import run_spot_check
+
+        out_path = run_spot_check(
+            dataset_dir=args.dataset_dir,
+            results_dir=args.results_dir,
+            n=args.n,
+            seed=args.seed,
+        )
+        if out_path.stat().st_size > 0:
+            import json
+
+            data = json.loads(out_path.read_text(encoding="utf-8"))
+            n_sampled = data["n_sampled"]
+            print(f"Spot-check report written: {out_path}")
+            print(f"Sampled {n_sampled} KO/EN pair(s).")
+            if n_sampled == 0:
+                print(
+                    "WARNING: No translated pairs found. "
+                    "Run 'python -m eval translate' first."
+                )
+        else:
+            print(f"Report written: {out_path}")
 
 
 if __name__ == "__main__":
