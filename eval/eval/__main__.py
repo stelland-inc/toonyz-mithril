@@ -190,6 +190,63 @@ def main() -> None:
         help="Skip writing the CSV output (JSON only).",
     )
 
+    # --- dashboard ---
+    dash_p = subparsers.add_parser(
+        "dashboard",
+        help=(
+            "Aggregate all Gate 0 metric outputs into a per-episode dashboard "
+            "(JSON + CSV + HTML static page). Issue #315."
+        ),
+    )
+    dash_p.add_argument(
+        "--dataset-dir",
+        default="data/episodes",
+        help="Path to directory of episode JSON files (default: data/episodes)",
+    )
+    dash_p.add_argument(
+        "--results-dir",
+        default="results",
+        help=(
+            "Directory containing metric reports and where dashboard files are written. "
+            "Latest schema-*, faithfulness-*, coverage-*, review-queue-* are auto-discovered. "
+            "(default: results)"
+        ),
+    )
+    dash_p.add_argument(
+        "--schema-report",
+        default=None,
+        metavar="PATH",
+        help="Explicit path to a schema report JSON (overrides auto-discovery).",
+    )
+    dash_p.add_argument(
+        "--faithfulness-report",
+        default=None,
+        metavar="PATH",
+        help="Explicit path to a faithfulness report JSON (overrides auto-discovery).",
+    )
+    dash_p.add_argument(
+        "--coverage-report",
+        default=None,
+        metavar="PATH",
+        help="Explicit path to a coverage report JSON (overrides auto-discovery).",
+    )
+    dash_p.add_argument(
+        "--review-queue-report",
+        default=None,
+        metavar="PATH",
+        help="Explicit path to a review-queue report JSON (overrides auto-discovery).",
+    )
+    dash_p.add_argument(
+        "--no-csv",
+        action="store_true",
+        help="Skip writing CSV output.",
+    )
+    dash_p.add_argument(
+        "--no-html",
+        action="store_true",
+        help="Skip writing HTML output.",
+    )
+
     args = parser.parse_args()
 
     if args.command == "schema":
@@ -285,6 +342,24 @@ def main() -> None:
             faithfulness_report=args.faithfulness_report,
             coverage_report=args.coverage_report,
             output_csv=not args.no_csv,
+        )
+
+    elif args.command == "dashboard":
+        import logging
+
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+        from eval.gates.gate0.dashboard import run_dashboard
+
+        run_dashboard(
+            dataset_dir=args.dataset_dir,
+            results_dir=args.results_dir,
+            schema_report=args.schema_report,
+            faithfulness_report=args.faithfulness_report,
+            coverage_report=args.coverage_report,
+            review_queue_report=args.review_queue_report,
+            output_csv=not args.no_csv,
+            output_html=not args.no_html,
         )
 
 

@@ -209,6 +209,56 @@ pass/fail counts. The `threshold_note` field in every output file records this.
 
 ---
 
+## Per-Episode Results Dashboard (Gate 0 — #315)
+
+Aggregates every Gate 0 metric output into a single per-episode view, re-runnable
+at any time from the latest metric reports.
+
+### What it produces
+
+| File | Format | Purpose |
+|---|---|---|
+| `results/dashboard-YYYYMMDDTHHMMSS.json` | JSON | Versioned snapshot — machine-readable, consumed by downstream tools |
+| `results/dashboard-YYYYMMDDTHHMMSS.csv` | CSV | Tabular — for reviewers working in spreadsheets |
+| `results/dashboard-YYYYMMDDTHHMMSS.html` | HTML | Colour-coded static page with a sortable table, no server required |
+| `results/dashboard-manifest.json` | JSON | Running index of all past dashboard snapshots for historical comparison |
+
+### Columns per episode
+
+`episode_no`, `episode_id`, `title`, `project_id`, `genre`, `media_type`,
+`schema_valid`, `spot_check_status`, `n_scenes`, `n_scored_faith`,
+`alignscore_mean`, `summac_mean`, `n_scored_cov`, `coverage_mean`,
+`flagged_p1`, `flagged_p2`, `flagged_p3`, `total_flagged`
+
+### Running the dashboard
+
+```bash
+# Auto-discovers the latest schema, faithfulness, coverage, review-queue reports:
+python -m eval dashboard
+
+# Explicit report paths (useful after running on a non-default results dir):
+python -m eval dashboard \
+  --schema-report        results/schema-20260618T120000.json \
+  --faithfulness-report  results/faithfulness-20260618T120100.json \
+  --coverage-report      results/coverage-20260618T120200.json \
+  --review-queue-report  results/review-queue-20260618T120300.json
+
+# JSON only:
+python -m eval dashboard --no-csv --no-html
+```
+
+The command prints a dataset-level summary to stdout immediately so you get
+a quick read without opening any file.
+
+### Versioning and historical comparison
+
+Every run writes its own timestamped snapshot — nothing is overwritten.
+`dashboard-manifest.json` accumulates one entry per run, recording the source
+reports used and the top-level summary numbers, so you can track how scores
+change across dataset revisions or model updates.
+
+---
+
 ## AlignScore Setup (Gate 0 Faithfulness — Manual Install)
 
 > **Only needed for issue #309.** The package installs and runs Gate 0 schema validation without AlignScore.
@@ -313,6 +363,10 @@ python -m eval coverage
 python -m eval review-queue
 python -m eval review-queue --faithfulness-report results/faith.json --coverage-report results/cov.json
 python -m eval review-queue --no-csv
+
+# Generate the per-episode results dashboard (JSON + CSV + HTML)
+python -m eval dashboard
+python -m eval dashboard --no-csv --no-html
 ```
 
 Exit codes: `0` = all passed (or no files found), `1` = one or more validation failures.
