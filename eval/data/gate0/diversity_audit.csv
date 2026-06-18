@@ -1,0 +1,26 @@
+episode_id,genre,tone,structure,note
+# Tag each episode. genre can be copied from the episode JSON; tone & structure
+# are your judgment. Suggested values:
+#   tone:      dark | light | bittersweet | tense | comedic
+#   structure: linear | flashback | nonlinear | parallel
+# After filling all 20, write 2-3 sentences in diversity_findings.md.
+EP_001,fantasy,,,
+EP_002,fantasy,,,
+EP_003,fantasy,,,
+EP_004,fantasy,,,
+EP_005,fantasy,,,
+EP_006,fantasy,,,
+EP_007,fantasy,,,
+EP_008,fantasy,,,
+EP_009,fantasy,,,
+EP_010,fantasy,,,
+EP_011,fantasy,,,
+EP_012,fantasy,,,
+EP_013,fantasy,,,
+EP_014,fantasy,,,
+EP_015,fantasy,,,
+EP_016,fantasy,,,
+EP_017,fantasy,,,
+EP_018,fantasy,,,
+EP_019,fantasy,,,
+EP_020,fantasy,,,

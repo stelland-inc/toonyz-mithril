@@ -1,0 +1,10 @@
+item_id,evaluator,event_selection,emotion,causality,visual_suitability,note
+# One row per (item, evaluator). 3 evaluators each score the SAME 30-50 items.
+# Scores are 1-5 (see rubric.md). Delete these comment lines before handing back.
+# Example rows (replace with real scores):
+EP_001_SC_003,alice,4,5,4,3,
+EP_001_SC_003,bob,4,4,5,3,
+EP_001_SC_003,carol,3,5,4,4,dropped a minor beat
+EP_002_SC_001,alice,2,3,2,4,
+EP_002_SC_001,bob,2,3,3,4,
+EP_002_SC_001,carol,3,2,2,3,causality unclear
