@@ -8,7 +8,7 @@ dependencies = [
     "jsonschema>=4.23.0,<5.0.0",
     # Heavier metrics — installed separately after scaffolding (see README):
     # "summac>=0.0.1"       # Gate 0 faithfulness (not on PyPI stable; clone + pip install -e)
-    # "bert-score>=0.3.13"  # Gate 1 — uncomment when #316 work begins
+    # "bert-score>=0.3.13"  # Gate 1 BERTScore — now in the [bertscore] extra (see below)
     # "krippendorff>=0.6.1" # Gate 0 IAA (#312)
 ]
 
@@ -27,6 +27,10 @@ translate = [
 # SummaC is available via pip:
 faithfulness = [
     "summac>=0.0.1",
+]
+# Install for the gate1-bertscore command (issue #335):
+bertscore = [
+    "bert-score>=0.3.13",
 ]
 
 [build-system]
