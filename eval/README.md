@@ -161,6 +161,54 @@ python -m eval coverage --threshold 0.45
 
 ---
 
+## Human-Review Queue (Gate 0 — #311)
+
+Combines the flags from the faithfulness (#309) and coverage (#310) reports into a single
+prioritised queue for human reviewers. The automatic metrics are a *triage layer*, not
+a verdict — low scores route scenes to people who make the final call.
+
+### Priority tiers
+
+| Priority | Condition | Meaning |
+|---|---|---|
+| P1-both | Both faithfulness AND coverage flagged | Highest urgency — review first |
+| P2-faithfulness | Faithfulness flagged only | Hallucination / contradiction risk |
+| P3-coverage | Coverage flagged only | Possible deliberate compression; confirm intent |
+
+### Running the review-queue command
+
+```bash
+# Auto-discovers the latest faithfulness-*.json and coverage-*.json in results/
+python -m eval review-queue
+
+# Explicit report paths (useful when reports are in non-default locations)
+python -m eval review-queue \
+  --faithfulness-report results/faithfulness-20260618T120000.json \
+  --coverage-report     results/coverage-20260618T120500.json
+
+# JSON only (skip CSV)
+python -m eval review-queue --no-csv
+```
+
+This produces two output files in `results/`:
+
+- `review-queue-YYYYMMDDTHHMMSS.json` — structured report consumed by dashboards (#315)
+- `review-queue-YYYYMMDDTHHMMSS.csv` — tabular, for reviewers working in spreadsheets
+
+**One command, all 20 episodes.** The command prints a summary of flagged scenes and
+the top items directly to stdout so reviewers get an instant triage view.
+
+### Thresholds
+
+Thresholds are applied by the upstream faithfulness and coverage reports, not here.
+To change them, re-run those commands with different `--align-threshold` /
+`--summac-threshold` / `--threshold` values, then re-run `review-queue`.
+
+All thresholds are **provisional** — recalibrate on your labeled data before trusting
+pass/fail counts. The `threshold_note` field in every output file records this.
+
+---
+
 ## AlignScore Setup (Gate 0 Faithfulness — Manual Install)
 
 > **Only needed for issue #309.** The package installs and runs Gate 0 schema validation without AlignScore.
@@ -260,6 +308,11 @@ python -m eval faithfulness --alignscore-ckpt /path/to/checkpoint.ckpt
 
 # Run coverage / omission check
 python -m eval coverage
+
+# Build the human-review queue from faithfulness + coverage reports
+python -m eval review-queue
+python -m eval review-queue --faithfulness-report results/faith.json --coverage-report results/cov.json
+python -m eval review-queue --no-csv
 ```
 
 Exit codes: `0` = all passed (or no files found), `1` = one or more validation failures.

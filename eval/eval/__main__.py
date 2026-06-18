@@ -156,6 +156,40 @@ def main() -> None:
         help="NLI score below this -> beat flagged as likely omitted (default: 0.50, provisional)",
     )
 
+    # --- review-queue ---
+    rq_p = subparsers.add_parser(
+        "review-queue",
+        help=(
+            "Combine faithfulness + coverage flags into a prioritised human-review "
+            "queue (Gate 0, issue #311)"
+        ),
+    )
+    rq_p.add_argument(
+        "--results-dir",
+        default="results",
+        help=(
+            "Directory that contains faithfulness-*.json and coverage-*.json reports. "
+            "The most recent of each is auto-discovered. (default: results)"
+        ),
+    )
+    rq_p.add_argument(
+        "--faithfulness-report",
+        default=None,
+        metavar="PATH",
+        help="Explicit path to a faithfulness report JSON (overrides auto-discovery).",
+    )
+    rq_p.add_argument(
+        "--coverage-report",
+        default=None,
+        metavar="PATH",
+        help="Explicit path to a coverage report JSON (overrides auto-discovery).",
+    )
+    rq_p.add_argument(
+        "--no-csv",
+        action="store_true",
+        help="Skip writing the CSV output (JSON only).",
+    )
+
     args = parser.parse_args()
 
     if args.command == "schema":
@@ -237,6 +271,20 @@ def main() -> None:
             results_dir=args.results_dir,
             device=args.device,
             threshold=args.threshold,
+        )
+
+    elif args.command == "review-queue":
+        import logging
+
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+        from eval.gates.gate0.review_queue import run_review_queue
+
+        run_review_queue(
+            results_dir=args.results_dir,
+            faithfulness_report=args.faithfulness_report,
+            coverage_report=args.coverage_report,
+            output_csv=not args.no_csv,
         )
 
 
