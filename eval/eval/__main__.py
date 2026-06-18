@@ -303,6 +303,65 @@ def main() -> None:
         help="Seconds before a job is declared timed-out (default: 300.0)",
     )
 
+    # --- gate1-faithfulness ---
+    g1f_p = subparsers.add_parser(
+        "gate1-faithfulness",
+        help="Run AlignScore + SummaC on Gate 1 model output",
+    )
+    g1f_p.add_argument(
+        "--runs-dir",
+        default="data/runs",
+        help="Path to data/runs/ (default: data/runs)",
+    )
+    g1f_p.add_argument(
+        "--episodes-dir",
+        default="data/episodes",
+        help="Path to data/episodes/ (default: data/episodes)",
+    )
+    g1f_p.add_argument(
+        "--results-dir",
+        default="results",
+        help="Path to write report (default: results)",
+    )
+    g1f_p.add_argument(
+        "--run-id",
+        default=None,
+        metavar="RUN_ID",
+        help="Only process this run_id (optional)",
+    )
+    g1f_p.add_argument(
+        "--alignscore-ckpt",
+        default=None,
+        metavar="PATH",
+        help="Path to AlignScore checkpoint file (.ckpt). Skipped if not provided.",
+    )
+    g1f_p.add_argument(
+        "--device",
+        default="cpu",
+        choices=["cpu", "cuda", "mps"],
+        help="Inference device (default: cpu)",
+    )
+    g1f_p.add_argument(
+        "--align-threshold",
+        type=float,
+        default=0.80,
+        metavar="FLOAT",
+        help="AlignScore below this -> flagged (default: 0.80, provisional)",
+    )
+    g1f_p.add_argument(
+        "--summac-threshold",
+        type=float,
+        default=0.50,
+        metavar="FLOAT",
+        help="SummaC below this -> flagged (default: 0.50, provisional)",
+    )
+    g1f_p.add_argument(
+        "--batch-size",
+        type=int,
+        default=8,
+        help="Batch size for AlignScore inference (default: 8)",
+    )
+
     args = parser.parse_args()
 
     if args.command == "schema":
@@ -461,6 +520,25 @@ def main() -> None:
         print(_json.dumps(manifest, indent=2))
         if manifest.get("fail_count", 0) > 0:
             sys.exit(1)
+
+    elif args.command == "gate1-faithfulness":
+        import logging
+
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+        from eval.gates.gate1.faithfulness import run_faithfulness_gate1
+
+        run_faithfulness_gate1(
+            runs_dir=args.runs_dir,
+            episodes_dir=args.episodes_dir,
+            results_dir=args.results_dir,
+            alignscore_ckpt=args.alignscore_ckpt,
+            device=args.device,
+            align_threshold=args.align_threshold,
+            summac_threshold=args.summac_threshold,
+            batch_size=args.batch_size,
+            run_id_filter=args.run_id,
+        )
 
 
 if __name__ == "__main__":
