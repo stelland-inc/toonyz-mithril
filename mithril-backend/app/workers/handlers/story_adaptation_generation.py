@@ -504,6 +504,7 @@ async def process_story_adaptation(
                 source_text=source_text[:600],
                 api_key=api_key,
                 n_results=5,
+                heldout_project_ids=settings.heldout_project_ids,
             )
             rag_context = _format_rag_context(examples)
             rag_skipped = False

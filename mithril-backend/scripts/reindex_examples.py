@@ -119,6 +119,7 @@ def reindex_one(
     add_example(
         example_id=example_id,
         genre=genre,
+        project_id=meta.get("project_id", ""),
         structure_slot=structure_slot,
         adaptation_action=meta.get("adaptation_action", ""),
         scene_summary=scene_summary,

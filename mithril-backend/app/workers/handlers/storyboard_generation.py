@@ -966,6 +966,7 @@ async def _generate_template_storyboard_with_gemini(
                 source_text[:300],
                 api_key,
                 genre=genre,
+                heldout_project_ids=settings.heldout_project_ids,
             )
         )
 
@@ -1742,6 +1743,7 @@ async def _generate_storyboard_with_gemini(
                 source_text[:300],
                 api_key,
                 genre=job.genre_hint or None,
+                heldout_project_ids=settings.heldout_project_ids,
             )
         )
         rag_storyboard_block = f"{_rag_raw}\n\n" if _rag_raw else ""
@@ -1901,6 +1903,7 @@ async def _generate_trailer_storyboard_with_gemini(
             source_text[:300],
             api_key,
             genre=job.genre_hint or None,
+            heldout_project_ids=settings.heldout_project_ids,
         )
     )
     rag_storyboard_block_trailer = f"{_rag_raw_trailer}\n\n" if _rag_raw_trailer else ""
