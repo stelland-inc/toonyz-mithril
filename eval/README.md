@@ -121,7 +121,7 @@ pip install -e ".[faithfulness]"   # installs SummaC
 python -m eval faithfulness
 
 # Both metrics:
-python -m eval faithfulness --alignscore-ckpt /path/to/AlignScore-1.3B.ckpt
+python -m eval faithfulness --alignscore-ckpt /path/to/AlignScore-large.ckpt
 
 # Custom thresholds:
 python -m eval faithfulness --align-threshold 0.75 --summac-threshold 0.45
