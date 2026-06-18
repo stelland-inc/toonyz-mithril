@@ -99,6 +99,40 @@ The reviewer reads the JSON report and:
 
 ---
 
+## Faithfulness Metrics (Gate 0 — #309)
+
+AlignScore and SummaC run on the English source/adaptation pairs produced by the translation step (#308). Both are required; each catches different failure modes.
+
+| Metric | Measures | Threshold (provisional) | Install |
+|---|---|---|---|
+| AlignScore | Factual alignment / hallucination | >= 0.80 | Manual (see below) |
+| SummaC (SummaCConv) | NLI entailment / contradiction | >= 0.50 | `pip install ".[faithfulness]"` |
+
+**Thresholds are provisional.** Recalibrate on your labeled data before trusting pass/fail counts. The `note` field in the report JSON records this.
+
+**Faithfulness is a floor, not a quality score.** Low score → human review queue (#311). High score may indicate under-adaptation (near-verbatim copy), not excellence.
+
+### Running faithfulness checks
+
+```bash
+pip install -e ".[faithfulness]"   # installs SummaC
+
+# SummaC only (no AlignScore checkpoint):
+python -m eval faithfulness
+
+# Both metrics:
+python -m eval faithfulness --alignscore-ckpt /path/to/AlignScore-1.3B.ckpt
+
+# Custom thresholds:
+python -m eval faithfulness --align-threshold 0.75 --summac-threshold 0.45
+
+# Report written to results/faithfulness-YYYYMMDDTHHMMSS.json
+```
+
+The command runs whichever metric libraries are installed and skips the rest with a warning. If neither is available it exits 1.
+
+---
+
 ## AlignScore Setup (Gate 0 Faithfulness — Manual Install)
 
 > **Only needed for issue #309.** The package installs and runs Gate 0 schema validation without AlignScore.
@@ -186,11 +220,15 @@ python -m eval schema
 # Run Gate 0 schema validation with explicit paths
 python -m eval schema --dataset-dir /path/to/episodes --results-dir /path/to/output
 
-# Translate source_text_ko → source_text_en (requires GEMINI_API_KEY)
+# Translate source_text_ko to source_text_en (requires GEMINI_API_KEY)
 python -m eval translate
 
 # Generate bilingual spot-check report
 python -m eval spotcheck --n 20
+
+# Run AlignScore + SummaC faithfulness metrics
+python -m eval faithfulness
+python -m eval faithfulness --alignscore-ckpt /path/to/checkpoint.ckpt
 ```
 
 Exit codes: `0` = all passed (or no files found), `1` = one or more validation failures.

@@ -22,6 +22,12 @@ dev = [
 translate = [
     "google-generativeai>=0.8.0",
 ]
+# Install for the faithfulness command (issue #309):
+# AlignScore requires a manual clone + pip install -e; see README.
+# SummaC is available via pip:
+faithfulness = [
+    "summac>=0.0.1",
+]
 
 [build-system]
 requires = ["hatchling"]
