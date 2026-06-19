@@ -155,6 +155,28 @@ export interface BubbleOverlay {
   scale: number;
 }
 
+/**
+ * A single detected bubble projected onto the original manga page, used by the
+ * read-only reference column. `bboxOnPage` is in the page's native pixel space;
+ * the UI converts it to percentages against the loaded image's natural size.
+ */
+export interface OriginalPageBubble {
+  id: string;
+  kind: 'speech' | 'thought' | 'narration';
+  text: string;
+  bboxOnPage: { x: number; y: number; w: number; h: number };
+}
+
+/**
+ * The original (pre-reframe) manga page shown beside the live preview as a
+ * placement reference. `src` is a CORS-safe proxy URL for the full page image.
+ */
+export interface OriginalPageReference {
+  pageIndex: number;
+  src: string;
+  bubbles: OriginalPageBubble[];
+}
+
 export type { WebtoonSliceManifestItem };
 
 export interface WebtoonComposerState {

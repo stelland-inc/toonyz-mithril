@@ -4,7 +4,13 @@ import React, { useState, useCallback, useRef, useMemo } from 'react';
 import { useWebtoonComposer } from './useWebtoonComposer';
 import { useMithril } from '../../MithrilContext';
 import { resolveS3Url } from '../../services/s3/images';
-import type { BubbleOverlay, ComposerPanel, SfxItem, SfxWarp } from './types';
+import type {
+  BubbleOverlay,
+  ComposerPanel,
+  OriginalPageReference,
+  SfxItem,
+  SfxWarp,
+} from './types';
 import { SFX_FONTS, createDefaultSfxItem } from './types';
 import { getSfxRaster, sfxRasterHash } from './sfxRenderer';
 
@@ -341,8 +347,6 @@ function PanelRow({
   onDrop: () => void;
   onDragEnd: () => void;
 }) {
-  const narrationCount = panel.bubbles.filter((b) => b.kind === 'narration').length;
-  const bubbleCount = panel.bubbles.length - narrationCount;
   return (
     <div
       draggable
@@ -350,33 +354,124 @@ function PanelRow({
       onDragOver={onDragOver}
       onDrop={onDrop}
       onDragEnd={onDragEnd}
-      className={`flex items-center gap-3 px-3 py-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg cursor-move select-none ${
+      className={`flex items-center gap-2 px-2 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md cursor-move select-none ${
         isDragging ? 'opacity-40 ring-2 ring-blue-500' : ''
       }`}
     >
-      <span className="text-gray-400 text-sm" aria-hidden>
+      <span className="text-gray-400 text-xs" aria-hidden>
         ⠿
       </span>
-      <span className="text-xs font-mono text-gray-500 dark:text-gray-400 w-8">
+      <span className="text-[11px] font-mono text-gray-400 dark:text-gray-500 w-5 text-right shrink-0">
         {position + 1}
       </span>
-      <div className="w-16 h-12 bg-gray-100 dark:bg-gray-900 rounded overflow-hidden flex items-center justify-center shrink-0">
+      <div className="flex-1 min-w-0 h-9 bg-gray-100 dark:bg-gray-900 rounded overflow-hidden flex items-center justify-center">
         <img
           src={panelThumbSrc(panel.imageRef)}
           alt={`Panel ${panel.panelIndex + 1}`}
           className="max-w-full max-h-full object-contain"
         />
       </div>
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
-          Panel {panel.panelIndex + 1}
-        </p>
-        <p className="text-[11px] text-gray-400">
-          page {panel.pageIndex + 1}
-          {bubbleCount > 0 && ` · ${bubbleCount} bubble(s)`}
-          {narrationCount > 0 && ` · ${narrationCount} narration`}
-        </p>
+    </div>
+  );
+}
+
+/** Solid kind colours for reference-overlay chips (matches KIND_OUTLINE hues). */
+const KIND_CHIP: Record<OriginalPageReference['bubbles'][number]['kind'], string> = {
+  speech: '#3b82f6',
+  thought: '#8b5cf6',
+  narration: '#f59e0b',
+};
+
+/**
+ * One original manga page rendered with its detected bubble boxes outlined, as a
+ * read-only placement reference. Bubble boxes are positioned as percentages of
+ * the image's natural size (captured on load), so they track any display width.
+ */
+function OriginalPageView({ page }: { page: OriginalPageReference }) {
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+
+  return (
+    <div className="rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800">
+      <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-gray-100 dark:border-gray-700/70">
+        <span className="text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+          Page {page.pageIndex + 1}
+        </span>
+        <span className="text-[10px] text-gray-400 dark:text-gray-500">
+          {page.bubbles.length > 0
+            ? `${page.bubbles.length} bubble${page.bubbles.length === 1 ? '' : 's'}`
+            : 'no bubbles'}
+        </span>
       </div>
+      <div className="relative bg-gray-100 dark:bg-gray-900">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={page.src}
+          alt={`Original manga page ${page.pageIndex + 1}`}
+          draggable={false}
+          onLoad={(e) =>
+            setNatural({
+              w: e.currentTarget.naturalWidth,
+              h: e.currentTarget.naturalHeight,
+            })
+          }
+          className="block w-full select-none"
+        />
+        {natural &&
+          page.bubbles.map((b, i) => {
+            const color = KIND_CHIP[b.kind];
+            const left = (b.bboxOnPage.x / natural.w) * 100;
+            const top = (b.bboxOnPage.y / natural.h) * 100;
+            const width = (b.bboxOnPage.w / natural.w) * 100;
+            const height = (b.bboxOnPage.h / natural.h) * 100;
+            return (
+              <div
+                key={b.id}
+                title={b.text || b.kind}
+                className="group absolute"
+                style={{
+                  left: `${left}%`,
+                  top: `${top}%`,
+                  width: `${width}%`,
+                  height: `${height}%`,
+                  outline: `2px solid ${color}`,
+                  outlineOffset: '-1px',
+                  borderRadius: 4,
+                  boxShadow: `0 0 0 1px rgba(0,0,0,0.35)`,
+                }}
+              >
+                <span
+                  className="absolute -top-1.5 -left-1.5 min-w-[14px] h-[14px] px-1 flex items-center justify-center rounded-full text-[9px] font-bold text-white leading-none shadow"
+                  style={{ backgroundColor: color }}
+                >
+                  {i + 1}
+                </span>
+                {b.text && (
+                  <span className="pointer-events-none absolute left-0 top-full mt-0.5 z-10 hidden group-hover:block max-w-[180px] px-1.5 py-0.5 rounded bg-gray-900/90 text-white text-[10px] leading-tight whitespace-pre-wrap shadow-lg">
+                    {b.text}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+      </div>
+    </div>
+  );
+}
+
+/** The read-only reference column listing every original page beside the preview. */
+function OriginalPageColumn({ pages }: { pages: OriginalPageReference[] }) {
+  if (pages.length === 0) {
+    return (
+      <p className="text-[11px] text-gray-400 dark:text-gray-500 text-center py-8">
+        Original pages unavailable.
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      {pages.map((page) => (
+        <OriginalPageView key={page.pageIndex} page={page} />
+      ))}
     </div>
   );
 }
@@ -825,6 +920,137 @@ function SfxEditor({
   );
 }
 
+/**
+ * SFX / onomatopoeia authoring rail. Docks directly beside the preview (its own
+ * scroll pane) so editing controls and the live result stay on screen together.
+ * SFX flow as compact chips up top; the selected one's editor renders below.
+ */
+function SfxSection({
+  sfxItems,
+  hiddenBubbleIds,
+  selectedSfxId,
+  setSelectedSfxId,
+  panels,
+  onClose,
+  onAdd,
+  onToggleHidden,
+  onDelete,
+  onUpdate,
+  onScheduleSave,
+}: {
+  sfxItems: SfxItem[];
+  hiddenBubbleIds: string[];
+  selectedSfxId: string | null;
+  setSelectedSfxId: (id: string | null) => void;
+  panels: ComposerPanel[];
+  onClose: () => void;
+  onAdd: () => void;
+  onToggleHidden: (id: string) => void;
+  onDelete: (id: string) => void;
+  onUpdate: (id: string, patch: Partial<Omit<SfxItem, 'id'>>) => void;
+  onScheduleSave: () => void;
+}) {
+  const selected = sfxItems.find((s) => s.id === selectedSfxId) ?? null;
+  const selectedHidden = selected ? hiddenBubbleIds.includes(selected.id) : false;
+
+  return (
+    <div className="lg:overflow-y-auto lg:pr-1">
+      <div className="flex items-center justify-between mb-2">
+        <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+          SFX
+          <span className="ml-2 text-[11px] font-normal text-gray-400">
+            edits show live in the preview →
+          </span>
+        </h3>
+        <button
+          onClick={onClose}
+          title="Close the SFX editor"
+          className="text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+        >
+          Close
+        </button>
+      </div>
+
+      {/* Chip row: add + selectable SFX. */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onAdd}
+          className="px-2 py-1 text-[11px] font-medium text-pink-700 dark:text-pink-300 bg-pink-50 dark:bg-pink-900/20 border border-pink-200 dark:border-pink-700 rounded-md hover:bg-pink-100 dark:hover:bg-pink-900/40"
+        >
+          + Add
+        </button>
+        {sfxItems.map((sfx) => {
+          const isHidden = hiddenBubbleIds.includes(sfx.id);
+          const isSelected = selectedSfxId === sfx.id;
+          return (
+            <button
+              key={sfx.id}
+              type="button"
+              onClick={() => setSelectedSfxId(isSelected ? null : sfx.id)}
+              title={sfx.text}
+              className={`max-w-[120px] truncate px-2 py-1 text-[11px] rounded-md border ${
+                isSelected
+                  ? 'bg-pink-500 text-white border-pink-500'
+                  : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-pink-300 dark:hover:border-pink-700'
+              } ${isHidden ? 'opacity-50 line-through' : ''}`}
+            >
+              {sfx.text || '(empty)'}
+            </button>
+          );
+        })}
+      </div>
+
+      {sfxItems.length === 0 && (
+        <p className="text-[11px] text-gray-400 text-center py-3">
+          No SFX yet. Click &quot;+ Add&quot; to add onomatopoeia text.
+        </p>
+      )}
+
+      {/* Editor for the selected SFX. */}
+      {selected && (
+        <div className="mt-3 border border-pink-200 dark:border-pink-800/60 rounded-lg overflow-hidden">
+          <div className="flex items-center gap-2 px-2 py-1.5 bg-pink-50 dark:bg-pink-900/20">
+            <span className="flex-1 truncate text-xs font-semibold text-pink-700 dark:text-pink-300">
+              {selected.text || '(empty)'}
+            </span>
+            <button
+              type="button"
+              title={selectedHidden ? 'Show in preview' : 'Hide from preview'}
+              onClick={() => onToggleHidden(selected.id)}
+              className={`text-[10px] px-1.5 py-0.5 rounded border ${
+                selectedHidden
+                  ? 'border-gray-300 dark:border-gray-600 text-gray-400 dark:text-gray-500'
+                  : 'border-pink-300 dark:border-pink-700 text-pink-600 dark:text-pink-400'
+              } hover:opacity-80`}
+            >
+              {selectedHidden ? 'show' : 'hide'}
+            </button>
+            <button
+              type="button"
+              title="Delete SFX"
+              onClick={() => {
+                onDelete(selected.id);
+                onScheduleSave();
+                setSelectedSfxId(null);
+              }}
+              className="text-[10px] px-1.5 py-0.5 rounded border border-red-300 dark:border-red-700 text-red-500 dark:text-red-400 hover:opacity-80"
+            >
+              delete
+            </button>
+          </div>
+          <SfxEditor
+            sfx={selected}
+            panels={panels}
+            onUpdate={(patch) => onUpdate(selected.id, patch)}
+            onScheduleSave={onScheduleSave}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function WebtoonComposer() {
   const { currentProjectId } = useMithril();
   const projectId = currentProjectId || '';
@@ -833,6 +1059,7 @@ export default function WebtoonComposer() {
     state,
     dispatch,
     orderedPanels,
+    originalPages,
     previewDataUrl,
     previewScale,
     sliceBoundaries,
@@ -875,6 +1102,8 @@ export default function WebtoonComposer() {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [selectedSfxId, setSelectedSfxId] = useState<string | null>(null);
   const [sfxOpen, setSfxOpen] = useState(false);
+  // Show/hide the read-only original-page reference column beside the preview.
+  const [showOriginal, setShowOriginal] = useState(true);
 
   const handleDrop = useCallback(
     (toIndex: number) => {
@@ -1070,6 +1299,19 @@ export default function WebtoonComposer() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSfxOpen((v) => !v)}
+            aria-expanded={sfxOpen}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md border flex items-center gap-1.5 ${
+              sfxOpen
+                ? 'text-pink-700 dark:text-pink-300 bg-pink-100 dark:bg-pink-900/40 border-pink-300 dark:border-pink-700'
+                : 'text-pink-700 dark:text-pink-300 bg-pink-50 dark:bg-pink-900/20 border-pink-200 dark:border-pink-700 hover:bg-pink-100 dark:hover:bg-pink-900/40'
+            }`}
+          >
+            SFX / Onomatopoeia ({sfxItems.length})
+            <span className="text-[9px]">{sfxOpen ? '▲' : '▼'}</span>
+          </button>
           {hasResults && (
             <button
               onClick={downloadZip}
@@ -1117,7 +1359,15 @@ export default function WebtoonComposer() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_3fr] gap-6 lg:h-[80vh]">
+        <div
+          className={`grid grid-cols-1 gap-6 lg:h-[80vh] ${
+            sfxOpen
+              ? 'lg:grid-cols-[170px_minmax(300px,1.6fr)_minmax(0,3fr)]'
+              : showOriginal
+                ? 'lg:grid-cols-[170px_minmax(0,2fr)_minmax(0,3fr)]'
+                : 'lg:grid-cols-[170px_minmax(0,3fr)]'
+          }`}
+        >
           {/* Panel list (drag to reorder) */}
           <div className="lg:overflow-y-auto lg:pr-1">
             <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
@@ -1140,94 +1390,43 @@ export default function WebtoonComposer() {
                 />
               ))}
             </div>
-
-            {/* SFX authoring section */}
-            <div className="mt-4 border border-pink-200 dark:border-pink-800/50 rounded-lg overflow-hidden">
-              <button
-                type="button"
-                onClick={() => setSfxOpen((v) => !v)}
-                className="w-full flex items-center justify-between px-3 py-2 bg-pink-50 dark:bg-pink-900/20 text-pink-700 dark:text-pink-300 text-xs font-semibold hover:bg-pink-100 dark:hover:bg-pink-900/30"
-              >
-                <span>SFX / Onomatopoeia ({sfxItems.length})</span>
-                <span>{sfxOpen ? '▲' : '▼'}</span>
-              </button>
-
-              {sfxOpen && (
-                <div className="p-3 space-y-2">
-                  <button
-                    type="button"
-                    onClick={handleAddSfx}
-                    className="w-full px-3 py-1.5 text-xs font-medium text-pink-700 dark:text-pink-300 bg-pink-50 dark:bg-pink-900/20 border border-pink-200 dark:border-pink-700 rounded-md hover:bg-pink-100 dark:hover:bg-pink-900/40"
-                  >
-                    + Add SFX
-                  </button>
-
-                  {sfxItems.length === 0 && (
-                    <p className="text-[11px] text-gray-400 text-center py-2">
-                      No SFX yet. Click &quot;+ Add SFX&quot; to add onomatopoeia text.
-                    </p>
-                  )}
-
-                  {sfxItems.map((sfx) => {
-                    const isHidden = hiddenBubbleIds.includes(sfx.id);
-                    const isSelected = selectedSfxId === sfx.id;
-                    return (
-                      <div key={sfx.id} className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
-                        <div className="flex items-center gap-2 px-2 py-1.5 bg-white dark:bg-gray-800">
-                          <span
-                            className="flex-1 truncate text-xs font-medium text-gray-700 dark:text-gray-300 cursor-pointer"
-                            onClick={() => setSelectedSfxId(isSelected ? null : sfx.id)}
-                          >
-                            {sfx.text}
-                          </span>
-                          <button
-                            type="button"
-                            title={isHidden ? 'Show' : 'Hide'}
-                            onClick={() => toggleBubbleHidden(sfx.id)}
-                            className={`text-[10px] px-1.5 py-0.5 rounded border ${
-                              isHidden
-                                ? 'border-gray-300 dark:border-gray-600 text-gray-400 dark:text-gray-500'
-                                : 'border-pink-300 dark:border-pink-700 text-pink-600 dark:text-pink-400'
-                            } hover:opacity-80`}
-                          >
-                            {isHidden ? 'show' : 'hide'}
-                          </button>
-                          <button
-                            type="button"
-                            title="Edit"
-                            onClick={() => setSelectedSfxId(isSelected ? null : sfx.id)}
-                            className="text-[10px] px-1.5 py-0.5 rounded border border-gray-300 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:opacity-80"
-                          >
-                            {isSelected ? 'close' : 'edit'}
-                          </button>
-                          <button
-                            type="button"
-                            title="Delete SFX"
-                            onClick={() => {
-                              deleteSfx(sfx.id);
-                              scheduleSfxSave();
-                              if (selectedSfxId === sfx.id) setSelectedSfxId(null);
-                            }}
-                            className="text-[10px] px-1.5 py-0.5 rounded border border-red-300 dark:border-red-700 text-red-500 dark:text-red-400 hover:opacity-80"
-                          >
-                            ×
-                          </button>
-                        </div>
-                        {isSelected && (
-                          <SfxEditor
-                            sfx={sfx}
-                            panels={orderedPanels}
-                            onUpdate={(patch) => updateSfx(sfx.id, patch)}
-                            onScheduleSave={scheduleSfxSave}
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
           </div>
+
+          {/* SFX authoring rail — docks beside the preview so edits show live. */}
+          {sfxOpen && (
+            <SfxSection
+              sfxItems={sfxItems}
+              hiddenBubbleIds={hiddenBubbleIds}
+              selectedSfxId={selectedSfxId}
+              setSelectedSfxId={setSelectedSfxId}
+              panels={orderedPanels}
+              onClose={() => setSfxOpen(false)}
+              onAdd={handleAddSfx}
+              onToggleHidden={toggleBubbleHidden}
+              onDelete={deleteSfx}
+              onUpdate={updateSfx}
+              onScheduleSave={scheduleSfxSave}
+            />
+          )}
+
+          {/* Original-page reference (read-only placement guide) */}
+          {showOriginal && !sfxOpen && (
+            <div className="lg:overflow-y-auto lg:pr-1">
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+                  Original
+                </h3>
+                <button
+                  onClick={() => setShowOriginal(false)}
+                  title="Hide the original-page reference"
+                  className="text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+                >
+                  Hide
+                </button>
+              </div>
+              <OriginalPageColumn pages={originalPages} />
+            </div>
+          )}
 
           {/* Live preview + draggable bubble overlay + slice boundaries */}
           <div className="lg:overflow-y-auto lg:scrollbar-hide">
@@ -1236,10 +1435,19 @@ export default function WebtoonComposer() {
                 Preview
                 {sliceBoundaries.length > 0 && (
                   <span className="ml-2 text-[11px] font-normal text-gray-400">
-                    {sliceBoundaries.length} slice boundaries shown
+                    {sliceBoundaries.length} panel(s)
                   </span>
                 )}
               </h3>
+              {!showOriginal && !sfxOpen && (
+                <button
+                  onClick={() => setShowOriginal(true)}
+                  title="Show the original-page reference"
+                  className="text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+                >
+                  Show original
+                </button>
+              )}
               {hasOverrides && (
                 <button
                   onClick={resetBubbleOverrides}
@@ -1259,14 +1467,6 @@ export default function WebtoonComposer() {
             </div>
             {bubbleOverlays.length > 0 && (
               <>
-                <p className="text-[11px] text-gray-400 mb-2">
-                  Drag a bubble or SFX to reposition it, or click × to hide it.
-                  Hover any bubble to reveal a corner handle — drag it to resize
-                  the bubble while keeping its proportion (the text scales with
-                  it). SFX also get a rotate handle (top). Double-click an SFX to
-                  edit its text inline (Enter to save, Esc to cancel). Positions
-                  and sizes are saved and used on export.
-                </p>
                 <div className="flex items-center gap-3 mb-2 text-[11px] text-gray-400">
                   <span className="flex items-center gap-1">
                     <span
@@ -1341,7 +1541,7 @@ export default function WebtoonComposer() {
             </div>
 
             {/* Slice manifest list */}
-            {sliceBoundaries.length > 0 && (
+            {/* {sliceBoundaries.length > 0 && (
               <div className="mt-3 space-y-1">
                 {sliceBoundaries.map((b) => (
                   <div
@@ -1355,7 +1555,7 @@ export default function WebtoonComposer() {
                   </div>
                 ))}
               </div>
-            )}
+            )} */}
           </div>
         </div>
       )}
