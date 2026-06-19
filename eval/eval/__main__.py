@@ -436,6 +436,16 @@ def main() -> None:
         help="Only process this run_id (optional)",
     )
 
+    # --- gate1-label-agreement ---
+    g1la_p = subparsers.add_parser(
+        "gate1-label-agreement",
+        help="Score categorical label agreement (hook_type / adaptation_action / scene_purpose) on aligned Gate 1 scenes (directional only, no threshold)",
+    )
+    g1la_p.add_argument("--runs-dir", default="data/runs", help="Path to data/runs/ (default: data/runs)")
+    g1la_p.add_argument("--episodes-dir", default="data/episodes", help="Path to data/episodes/ (default: data/episodes)")
+    g1la_p.add_argument("--results-dir", default="results", help="Path to write report (default: results)")
+    g1la_p.add_argument("--run-id", default=None, metavar="RUN_ID", help="Only process this run_id (optional)")
+
     args = parser.parse_args()
 
     if args.command == "schema":
@@ -655,6 +665,20 @@ def main() -> None:
 
         run_schema_validation_gate1(
             runs_dir=args.runs_dir,
+            results_dir=args.results_dir,
+            run_id_filter=args.run_id,
+        )
+
+    elif args.command == "gate1-label-agreement":
+        import logging
+
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+        from eval.gates.gate1.label_agreement import run_label_agreement_gate1
+
+        run_label_agreement_gate1(
+            runs_dir=args.runs_dir,
+            episodes_dir=args.episodes_dir,
             results_dir=args.results_dir,
             run_id_filter=args.run_id,
         )
