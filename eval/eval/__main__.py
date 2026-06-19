@@ -414,6 +414,28 @@ def main() -> None:
     g1b_p.add_argument("--bertscore-model", default="roberta-large", help="HuggingFace model for BERTScore (default: roberta-large)")
     g1b_p.add_argument("--device", default="cpu", choices=["cpu", "cuda", "mps"], help="Inference device (default: cpu)")
 
+    # --- gate1-schema ---
+    g1s_p = subparsers.add_parser(
+        "gate1-schema",
+        help="Validate captured Gate 1 model runs against the ModelRun schema (percent parsing cleanly)",
+    )
+    g1s_p.add_argument(
+        "--runs-dir",
+        default="data/runs",
+        help="Path to data/runs/ (default: data/runs)",
+    )
+    g1s_p.add_argument(
+        "--results-dir",
+        default="results",
+        help="Path to write report (default: results)",
+    )
+    g1s_p.add_argument(
+        "--run-id",
+        default=None,
+        metavar="RUN_ID",
+        help="Only process this run_id (optional)",
+    )
+
     args = parser.parse_args()
 
     if args.command == "schema":
@@ -621,6 +643,19 @@ def main() -> None:
             results_dir=args.results_dir,
             bertscore_model=args.bertscore_model,
             device=args.device,
+            run_id_filter=args.run_id,
+        )
+
+    elif args.command == "gate1-schema":
+        import logging
+
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+        from eval.gates.gate1.schema_validator import run_schema_validation_gate1
+
+        run_schema_validation_gate1(
+            runs_dir=args.runs_dir,
+            results_dir=args.results_dir,
             run_id_filter=args.run_id,
         )
 
