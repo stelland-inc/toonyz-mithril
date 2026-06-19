@@ -6,6 +6,7 @@ import type {
   BubblePositionOverride,
   BubbleRect,
   ComposerPanel,
+  OriginalPageReference,
   SfxItem,
   SliceBoundary,
   WebtoonSliceManifestItem,
@@ -13,6 +14,7 @@ import type {
 import type { BubbleItem, WebtoonPanelState, WebtoonPlacement } from '../WebtoonReframe/types';
 import { getWebtoonReframe } from '../../services/firestore/webtoonReframe';
 import { getWebtoonBubbles } from '../../services/firestore/webtoonBubbles';
+import { getMangaPages } from '../../services/firestore/imageSplitter';
 import {
   getWebtoonComposer,
   saveWebtoonComposer,
@@ -200,6 +202,11 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
 
   const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
+  // Original (pre-reframe) manga page image refs, loaded once for the read-only
+  // placement-reference column. Bubbles are joined in from state.bubblesByPage.
+  const [originalPageRefs, setOriginalPageRefs] = useState<
+    { pageIndex: number; imageRef: string }[]
+  >([]);
   const [sliceBoundaries, setSliceBoundaries] = useState<SliceBoundary[]>([]);
   // Display scale of the last-rendered preview (strip px → preview px).
   const [previewScale, setPreviewScale] = useState(1);
@@ -238,12 +245,20 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
 
     const load = async () => {
       try {
-        const [reframed, bubblesByPage, saved] = await Promise.all([
+        const [reframed, bubblesByPage, saved, mangaPages] = await Promise.all([
           getWebtoonReframe(projectId),
           getWebtoonBubbles(projectId),
           getWebtoonComposer(projectId),
+          getMangaPages(projectId),
         ]);
         if (cancelled) return;
+
+        // Keep the original full-page images for the placement-reference column.
+        setOriginalPageRefs(
+          mangaPages
+            .filter((p) => !!p.imageRef)
+            .map((p) => ({ pageIndex: p.pageIndex, imageRef: p.imageRef }))
+        );
 
         // Only panels with a reframed result are composable.
         const usable = reframed.filter(
@@ -1098,10 +1113,28 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
 
   const hasOverrides = Object.keys(state.bubbleOverrides).length > 0;
 
+  // Original manga pages joined with their detected bubbles, for the read-only
+  // reference column. Keyed/sorted by pageIndex; only pages with an image show.
+  const originalPages = useMemo<OriginalPageReference[]>(() => {
+    return [...originalPageRefs]
+      .sort((a, b) => a.pageIndex - b.pageIndex)
+      .map(({ pageIndex, imageRef }) => ({
+        pageIndex,
+        src: toProxyUrl(imageRef),
+        bubbles: (state.bubblesByPage[pageIndex] ?? []).map((b) => ({
+          id: b.id,
+          kind: b.kind ?? 'speech',
+          text: b.text,
+          bboxOnPage: b.bboxOnPage,
+        })),
+      }));
+  }, [originalPageRefs, state.bubblesByPage]);
+
   return {
     state,
     dispatch,
     orderedPanels,
+    originalPages,
     previewDataUrl,
     previewScale,
     sliceBoundaries,
