@@ -1,0 +1,13 @@
+{
+  "run_id": "control_fixture0001_20260101_000000",
+  "config": "control",
+  "model": "gemini-2.5-pro",
+  "git_sha": "fixture0001",
+  "captured_at": "2026-01-01T00:00:00+00:00",
+  "project_ids": [
+    "ep01",
+    "ep02"
+  ],
+  "success_count": 2,
+  "fail_count": 0
+}
