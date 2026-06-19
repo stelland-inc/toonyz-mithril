@@ -14,7 +14,9 @@ import type {
 import type { BubbleItem, WebtoonPanelState, WebtoonPlacement } from '../WebtoonReframe/types';
 import { getWebtoonReframe } from '../../services/firestore/webtoonReframe';
 import { getWebtoonBubbles } from '../../services/firestore/webtoonBubbles';
-import { getMangaPages } from '../../services/firestore/imageSplitter';
+import { getMangaPages, getMangaPanels } from '../../services/firestore/imageSplitter';
+import { getPanelColorizerPanels } from '../../services/firestore/panelColorizer';
+import type { MangaPanelDocument } from '../../services/firestore/types';
 import {
   getWebtoonComposer,
   saveWebtoonComposer,
@@ -46,6 +48,38 @@ function toProxyUrl(ref: string): string {
   return absolute.startsWith('http')
     ? `/api/mithril/s3/proxy?url=${encodeURIComponent(absolute)}`
     : absolute;
+}
+
+/**
+ * Reduce an image reference to its stable S3 key (path), so refs that point at
+ * the same object compare equal regardless of host. The same panel image is
+ * stored on manga panels as an S3-host URL but on colorizer panels as a
+ * CloudFront-host URL; both share the same `/{key}` pathname. Raw keys (no
+ * host) are returned with any leading slash stripped.
+ */
+function canonicalizeImageRef(ref: string): string {
+  if (!ref) return ref;
+  try {
+    const u = new URL(ref);
+    return decodeURIComponent(u.pathname.replace(/^\/+/, ''));
+  } catch {
+    return ref.replace(/^\/+/, '');
+  }
+}
+
+/**
+ * Stable per-panel join key shared by a manga-panel ref and its colorizer
+ * `originalImageRef`, which point at the same panel image but differ by host AND
+ * by a content-hash suffix the colorizer appends on re-upload, e.g.
+ *   manga:     mithril/{proj}/i2v/panels/0_0.webp
+ *   colorizer: mithril/{proj}/i2v/panels/0_0_f87dee12.webp
+ * Canonicalize to the host-less key, drop the extension, then strip a trailing
+ * `_<hex>` hash segment so both collapse to `mithril/{proj}/i2v/panels/0_0`.
+ */
+function panelJoinKey(ref: string): string {
+  return canonicalizeImageRef(ref)
+    .replace(/\.[^./]+$/, '')
+    .replace(/_[0-9a-f]{6,}$/i, '');
 }
 
 /** Trigger a browser download of a blob, always revoking the object URL. */
@@ -245,12 +279,28 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
 
     const load = async () => {
       try {
-        const [reframed, bubblesByPage, saved, mangaPages] = await Promise.all([
-          getWebtoonReframe(projectId),
-          getWebtoonBubbles(projectId),
-          getWebtoonComposer(projectId),
-          getMangaPages(projectId),
-        ]);
+        const [reframed, bubblesByPage, saved, mangaPages, colorizerPanels] =
+          await Promise.all([
+            getWebtoonReframe(projectId),
+            getWebtoonBubbles(projectId),
+            getWebtoonComposer(projectId),
+            getMangaPages(projectId),
+            getPanelColorizerPanels(projectId),
+          ]);
+        if (cancelled) return;
+
+        // Load manga panels per page so we can recover the manga panel's
+        // `imageRef` from a bubble's PAGE-LOCAL `ownerPanelIndex`. Keep the
+        // service return order (no re-sort) so it matches the `panel_bboxes`
+        // order that bubble detection indexed against (getPagePanelBboxes in
+        // useWebtoonReframe).
+        const panelsByPage = new Map<number, MangaPanelDocument[]>();
+        await Promise.all(
+          mangaPages.map(async (mp) => {
+            const pagePanels = await getMangaPanels(projectId, mp.pageIndex);
+            panelsByPage.set(mp.pageIndex, pagePanels);
+          })
+        );
         if (cancelled) return;
 
         // Keep the original full-page images for the placement-reference column.
@@ -267,14 +317,126 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             !!(p.imageUrl || p.reframedImageRef)
         );
 
-        // Flatten bubbles and group by ownerPanelIndex.
+        // Bubbles carry a PAGE-LOCAL `ownerPanelIndex` (0,1,2… within each page,
+        // matching the backend's `panelBboxes` order for that page). Resolving
+        // them to the composer's GLOBAL `panelIndex` differs by project type:
+        //
+        //  • Colorizer projects: every reframe doc carries `pageIndex 0` (the
+        //    panel set is the flat, fileName-sorted colorizer list — see
+        //    useWebtoonReframe), so the page-ordinal lookup below can't find
+        //    panels on pages 1+. Instead we recover the link through the manga
+        //    panel's `imageRef`: a colorizer panel's `originalImageRef` equals
+        //    the manga panel's `imageRef`, and the composer panelIndex equals
+        //    that colorizer panel's index within the fileName-sorted, ref-having
+        //    list. So map ownerPanelIndex → manga panel → imageRef → global idx.
+        //
+        //  • Non-colorizer multi-page projects: reframe docs carry the correct
+        //    per-page `pageIndex`, so the per-page ordered global-index list
+        //    resolves owners directly (the original, correct behaviour).
+        const refColorizerPanels = colorizerPanels.filter(
+          (cp) => !!cp.originalImageRef
+        );
+        const isColorizerProject = refColorizerPanels.length > 0;
+        const resolution: 'colorizer-ref' | 'page-ordinal' = isColorizerProject
+          ? 'colorizer-ref'
+          : 'page-ordinal';
+
+        // Replicates box2dToPanelBBox's null predicate AND getPagePanelBboxes's
+        // order/filter so `validMangaPanels[ownerPanelIndex]` aligns with the
+        // `panel_bboxes` array bubble detection indexed against.
+        const validMangaPanelsForPage = (pageIndex: number): MangaPanelDocument[] =>
+          (panelsByPage.get(pageIndex) ?? []).filter(
+            (mp) =>
+              Array.isArray(mp.box_2d) &&
+              mp.box_2d.length === 4 &&
+              mp.box_2d.every((v) => Number.isFinite(v))
+          );
+
+        // (Colorizer path) originalImageRef → composer global panelIndex. Keyed
+        // by the canonical S3 key so an S3-host manga ref matches a CDN-host
+        // colorizer ref for the same underlying image.
+        const refToGlobalIdx = new Map<string, number>();
+        refColorizerPanels.forEach((cp, idx) => {
+          refToGlobalIdx.set(panelJoinKey(cp.originalImageRef), idx);
+        });
+
+        // (Non-colorizer path) per-page ordered list of global panel indices.
+        const globalByPage = new Map<number, number[]>();
+        usable.forEach((p) => {
+          const arr = globalByPage.get(p.pageIndex) ?? [];
+          arr.push(p.panelIndex);
+          globalByPage.set(p.pageIndex, arr);
+        });
+        globalByPage.forEach((arr) => arr.sort((a, b) => a - b));
+
+        // Group bubbles by their resolved GLOBAL owner panel index. Iterate by
+        // page so each bubble's page-local ownerPanelIndex maps to the right page.
         const bubblesByOwner = new Map<number, BubbleItem[]>();
-        Object.values(bubblesByPage).forEach((list) => {
+        let unmatchedBubbles = 0;
+        // Why each unmatched bubble failed to resolve, so the UI/console can tell
+        // the user what to fix (re-detect vs colorize/reframe the missing panel).
+        const unmatchedReasons: Record<string, number> = {};
+        const note = (reason: string) => {
+          unmatchedBubbles += 1;
+          unmatchedReasons[reason] = (unmatchedReasons[reason] ?? 0) + 1;
+        };
+        // Capture a few failing manga-panel imageRefs so we can diff their string
+        // form against the colorizer originalImageRef keys when nothing matches.
+        const notColorizedRefSamples: string[] = [];
+        Object.entries(bubblesByPage).forEach(([pageKey, list]) => {
+          const pageIndex = Number(pageKey);
+          if (isColorizerProject) {
+            const validMangaPanels = validMangaPanelsForPage(pageIndex);
+            list.forEach((b) => {
+              const mp = validMangaPanels[b.ownerPanelIndex];
+              if (!mp) {
+                // ownerPanelIndex points past this page's detected panels — the
+                // manga panel set changed since detection ran (ordinal drift).
+                note('ownerIndexOutOfRange');
+                return;
+              }
+              if (!mp.imageRef) {
+                note('mangaPanelNoImageRef');
+                return;
+              }
+              const globalIdx = refToGlobalIdx.get(panelJoinKey(mp.imageRef));
+              if (globalIdx === undefined) {
+                // The owning manga panel was never colorized (no colorizer panel
+                // carries its imageRef), so it has no composer panel.
+                note('panelNotColorized');
+                if (notColorizedRefSamples.length < 5) {
+                  notColorizedRefSamples.push(mp.imageRef);
+                }
+                return;
+              }
+              const arr = bubblesByOwner.get(globalIdx) ?? [];
+              arr.push(b);
+              bubblesByOwner.set(globalIdx, arr);
+            });
+            return;
+          }
+          const pageGlobals = globalByPage.get(pageIndex) ?? [];
           list.forEach((b) => {
-            const arr = bubblesByOwner.get(b.ownerPanelIndex) ?? [];
+            const globalIdx = pageGlobals[b.ownerPanelIndex];
+            if (globalIdx === undefined) {
+              note('ownerIndexOutOfRange');
+              return;
+            }
+            const arr = bubblesByOwner.get(globalIdx) ?? [];
             arr.push(b);
-            bubblesByOwner.set(b.ownerPanelIndex, arr);
+            bubblesByOwner.set(globalIdx, arr);
           });
+        });
+
+        // Bubbles whose owner panel resolved but is NOT a usable (reframe-
+        // completed) panel get silently dropped by the `usable.map` below. Count
+        // them so the console can flag "owner panel not reframed yet".
+        const usablePanelIndices = new Set(usable.map((p) => p.panelIndex));
+        let droppedToNonReframedPanel = 0;
+        bubblesByOwner.forEach((arr, globalIdx) => {
+          if (!usablePanelIndices.has(globalIdx)) {
+            droppedToNonReframedPanel += arr.length;
+          }
         });
 
         const panels: ComposerPanel[] = usable.map((p) => ({
@@ -293,15 +455,32 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         const matchedBubbles = panels.reduce((n, p) => n + p.bubbles.length, 0);
         console.debug('[WebtoonComposer] bubble load', {
           projectId,
+          resolution,
           reframedDocs: reframed.length,
           usablePanels: usable.length,
+          colorizerPanels: refColorizerPanels.length,
           panelIndices: panels.map((p) => p.panelIndex),
           bubblePages: Object.keys(bubblesByPage).length,
           totalBubbles,
-          ownerPanelIndices: Array.from(bubblesByOwner.keys()).sort(
+          // (pageIndex → ordered global panel indices) used to resolve owners.
+          globalByPage: Object.fromEntries(globalByPage),
+          resolvedOwnerIndices: Array.from(bubblesByOwner.keys()).sort(
             (a, b) => a - b
           ),
           matchedBubbles,
+          unmatchedBubbles,
+          unmatchedReasons,
+          droppedToNonReframedPanel,
+          // Diff these two to spot a raw-key vs full-URL mismatch.
+          notColorizedRefSamples,
+          colorizerRefSamples: Array.from(refToGlobalIdx.keys()).slice(0, 5),
+          // Colorizer panels with fileName + canonical original ref, so we can
+          // see whether the join should use fileName (page{N}_panel{M}) instead.
+          colorizerPanelSamples: refColorizerPanels.slice(0, 5).map((cp) => ({
+            fileName: cp.fileName,
+            panelIndex: cp.panelIndex,
+            originalRef: canonicalizeImageRef(cp.originalImageRef),
+          })),
           perPanelBubbleCounts: panels.map((p) => ({
             panelIndex: p.panelIndex,
             pageIndex: p.pageIndex,
@@ -309,14 +488,21 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             hasImageRef: !!p.imageRef,
           })),
         });
-        if (totalBubbles > 0 && matchedBubbles === 0) {
+        if (unmatchedBubbles > 0 || droppedToNonReframedPanel > 0) {
           console.warn(
-            '[WebtoonComposer] bubbles detected but none matched a panel — ' +
-              'likely an ownerPanelIndex (page-local) vs panelIndex (global) ' +
-              'mismatch or empty bubble fields.',
+            `[WebtoonComposer] ${unmatchedBubbles}/${totalBubbles} bubble(s) ` +
+              `unmatched, ${droppedToNonReframedPanel} matched a panel that is ` +
+              'not reframed yet. Reasons: ' +
+              JSON.stringify(unmatchedReasons) +
+              '. → ownerIndexOutOfRange: re-run bubble detection (panels changed ' +
+              'since detection). → panelNotColorized / not-reframed: colorize & ' +
+              'reframe the missing panel so it exists in the strip.',
             {
-              ownerPanelIndices: Array.from(bubblesByOwner.keys()),
-              panelIndices: panels.map((p) => p.panelIndex),
+              resolution,
+              unmatchedReasons,
+              droppedToNonReframedPanel,
+              globalByPage: Object.fromEntries(globalByPage),
+              colorizerRefs: refColorizerPanels.length,
               sampleBubble: Object.values(bubblesByPage)[0]?.[0],
             }
           );
