@@ -473,6 +473,79 @@ def main() -> None:
         help="Restrict run-dir discovery to this run_id directory name (optional)",
     )
 
+    # --- gate1-dashboard ---
+    g1d_p = subparsers.add_parser(
+        "gate1-dashboard",
+        help=(
+            "Aggregate all Gate 1 metric outputs into a per-title rag_on-vs-control "
+            "delta dashboard (JSON + CSV + HTML). Issue #339."
+        ),
+    )
+    g1d_p.add_argument(
+        "--results-dir",
+        default="results",
+        help=(
+            "Directory containing gate1-* metric reports and where dashboard files "
+            "are written. Latest of each metric is auto-discovered. (default: results)"
+        ),
+    )
+    g1d_p.add_argument(
+        "--runs-dir",
+        default="data/runs",
+        help="Path to data/runs/ (for run_id-to-config mapping). (default: data/runs)",
+    )
+    g1d_p.add_argument(
+        "--episodes-dir",
+        default="data/episodes",
+        help="Path to data/episodes/ (for human titles). (default: data/episodes)",
+    )
+    g1d_p.add_argument(
+        "--faithfulness-report",
+        default=None,
+        metavar="PATH",
+        help="Explicit path to a gate1-faithfulness report JSON (overrides auto-discovery).",
+    )
+    g1d_p.add_argument(
+        "--coverage-report",
+        default=None,
+        metavar="PATH",
+        help="Explicit path to a gate1-coverage report JSON (overrides auto-discovery).",
+    )
+    g1d_p.add_argument(
+        "--bertscore-report",
+        default=None,
+        metavar="PATH",
+        help="Explicit path to a gate1-bertscore report JSON (overrides auto-discovery).",
+    )
+    g1d_p.add_argument(
+        "--label-agreement-report",
+        default=None,
+        metavar="PATH",
+        help="Explicit path to a gate1-label-agreement report JSON (overrides auto-discovery).",
+    )
+    g1d_p.add_argument(
+        "--schema-report",
+        default=None,
+        metavar="PATH",
+        help="Explicit path to a gate1-schema report JSON (overrides auto-discovery).",
+    )
+    g1d_p.add_argument(
+        "--judge-report",
+        default=None,
+        metavar="PATH",
+        help="Explicit path to a gate1-judge report JSON (overrides auto-discovery).",
+    )
+    g1d_p.add_argument(
+        "--no-csv",
+        action="store_true",
+        help="Skip writing CSV output.",
+    )
+    g1d_p.add_argument(
+        "--no-html",
+        action="store_true",
+        help="Skip writing HTML output.",
+    )
+
     args = parser.parse_args()
 
     if args.command == "schema":
@@ -724,6 +797,27 @@ def main() -> None:
             model=args.model,
             tolerance=args.tolerance,
             run_id_filter=args.run_id,
+        )
+
+    elif args.command == "gate1-dashboard":
+        import logging
+
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+        from eval.gates.gate1.dashboard import run_gate1_dashboard
+
+        run_gate1_dashboard(
+            results_dir=args.results_dir,
+            runs_dir=args.runs_dir,
+            episodes_dir=args.episodes_dir,
+            faithfulness_report=args.faithfulness_report,
+            coverage_report=args.coverage_report,
+            bertscore_report=args.bertscore_report,
+            label_agreement_report=args.label_agreement_report,
+            schema_report=args.schema_report,
+            judge_report=args.judge_report,
+            output_csv=not args.no_csv,
+            output_html=not args.no_html,
         )
 
 
