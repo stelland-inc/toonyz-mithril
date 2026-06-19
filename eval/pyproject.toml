@@ -32,6 +32,10 @@ faithfulness = [
 bertscore = [
     "bert-score>=0.3.13",
 ]
+# Install for the gate1-judge command (LLM-as-judge, issue #338):
+judge = [
+    "openai>=1.0.0",
+]
 
 [build-system]
 requires = ["hatchling"]

@@ -446,6 +446,33 @@ def main() -> None:
     g1la_p.add_argument("--results-dir", default="results", help="Path to write report (default: results)")
     g1la_p.add_argument("--run-id", default=None, metavar="RUN_ID", help="Only process this run_id (optional)")
 
+    # --- gate1-judge ---
+    g1j_p = subparsers.add_parser(
+        "gate1-judge",
+        help="Run LLM-as-judge A/B screening of rag_on vs control (win-rate, 5 bias controls; screening-only until #312 calibration)",
+    )
+    g1j_p.add_argument("--runs-dir", default="data/runs", help="Path to data/runs/ (default: data/runs)")
+    g1j_p.add_argument("--episodes-dir", default="data/episodes", help="Path to data/episodes/ (default: data/episodes)")
+    g1j_p.add_argument("--results-dir", default="results", help="Path to write report (default: results)")
+    g1j_p.add_argument(
+        "--model",
+        default="gpt-4o",
+        help="OpenAI judge model (default: gpt-4o; must NOT be a Gemini model)",
+    )
+    g1j_p.add_argument(
+        "--tolerance",
+        type=float,
+        default=0.15,
+        metavar="FLOAT",
+        help="Verbosity length-match tolerance (default: 0.15)",
+    )
+    g1j_p.add_argument(
+        "--run-id",
+        default=None,
+        metavar="RUN_ID",
+        help="Restrict run-dir discovery to this run_id directory name (optional)",
+    )
+
     args = parser.parse_args()
 
     if args.command == "schema":
@@ -680,6 +707,22 @@ def main() -> None:
             runs_dir=args.runs_dir,
             episodes_dir=args.episodes_dir,
             results_dir=args.results_dir,
+            run_id_filter=args.run_id,
+        )
+
+    elif args.command == "gate1-judge":
+        import logging
+
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+        from eval.gates.gate1.judge import run_judge_gate1
+
+        run_judge_gate1(
+            runs_dir=args.runs_dir,
+            episodes_dir=args.episodes_dir,
+            results_dir=args.results_dir,
+            model=args.model,
+            tolerance=args.tolerance,
             run_id_filter=args.run_id,
         )
 
