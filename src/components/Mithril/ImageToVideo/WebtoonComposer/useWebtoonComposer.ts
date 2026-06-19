@@ -380,9 +380,6 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           unmatchedBubbles += 1;
           unmatchedReasons[reason] = (unmatchedReasons[reason] ?? 0) + 1;
         };
-        // Capture a few failing manga-panel imageRefs so we can diff their string
-        // form against the colorizer originalImageRef keys when nothing matches.
-        const notColorizedRefSamples: string[] = [];
         Object.entries(bubblesByPage).forEach(([pageKey, list]) => {
           const pageIndex = Number(pageKey);
           if (isColorizerProject) {
@@ -404,9 +401,6 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
                 // The owning manga panel was never colorized (no colorizer panel
                 // carries its imageRef), so it has no composer panel.
                 note('panelNotColorized');
-                if (notColorizedRefSamples.length < 5) {
-                  notColorizedRefSamples.push(mp.imageRef);
-                }
                 return;
               }
               const arr = bubblesByOwner.get(globalIdx) ?? [];
@@ -447,64 +441,24 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           placement: p.placement,
         }));
 
-        // ── Debug: trace bubble flow load → group → per-panel match ──────
+        // ── Debug: one-line bubble match summary ─────────────────────────
         const totalBubbles = Object.values(bubblesByPage).reduce(
           (n, list) => n + list.length,
           0
         );
         const matchedBubbles = panels.reduce((n, p) => n + p.bubbles.length, 0);
-        console.debug('[WebtoonComposer] bubble load', {
-          projectId,
-          resolution,
-          reframedDocs: reframed.length,
-          usablePanels: usable.length,
-          colorizerPanels: refColorizerPanels.length,
-          panelIndices: panels.map((p) => p.panelIndex),
-          bubblePages: Object.keys(bubblesByPage).length,
-          totalBubbles,
-          // (pageIndex → ordered global panel indices) used to resolve owners.
-          globalByPage: Object.fromEntries(globalByPage),
-          resolvedOwnerIndices: Array.from(bubblesByOwner.keys()).sort(
-            (a, b) => a - b
-          ),
-          matchedBubbles,
-          unmatchedBubbles,
-          unmatchedReasons,
-          droppedToNonReframedPanel,
-          // Diff these two to spot a raw-key vs full-URL mismatch.
-          notColorizedRefSamples,
-          colorizerRefSamples: Array.from(refToGlobalIdx.keys()).slice(0, 5),
-          // Colorizer panels with fileName + canonical original ref, so we can
-          // see whether the join should use fileName (page{N}_panel{M}) instead.
-          colorizerPanelSamples: refColorizerPanels.slice(0, 5).map((cp) => ({
-            fileName: cp.fileName,
-            panelIndex: cp.panelIndex,
-            originalRef: canonicalizeImageRef(cp.originalImageRef),
-          })),
-          perPanelBubbleCounts: panels.map((p) => ({
-            panelIndex: p.panelIndex,
-            pageIndex: p.pageIndex,
-            bubbles: p.bubbles.length,
-            hasImageRef: !!p.imageRef,
-          })),
-        });
+        console.debug(
+          `[WebtoonComposer] bubbles ${matchedBubbles}/${totalBubbles} matched ` +
+            `(${resolution}, ${usable.length} panels)`
+        );
+        // Only warn — with actionable reasons — when some bubbles won't render.
         if (unmatchedBubbles > 0 || droppedToNonReframedPanel > 0) {
           console.warn(
             `[WebtoonComposer] ${unmatchedBubbles}/${totalBubbles} bubble(s) ` +
-              `unmatched, ${droppedToNonReframedPanel} matched a panel that is ` +
-              'not reframed yet. Reasons: ' +
-              JSON.stringify(unmatchedReasons) +
-              '. → ownerIndexOutOfRange: re-run bubble detection (panels changed ' +
-              'since detection). → panelNotColorized / not-reframed: colorize & ' +
-              'reframe the missing panel so it exists in the strip.',
-            {
-              resolution,
-              unmatchedReasons,
-              droppedToNonReframedPanel,
-              globalByPage: Object.fromEntries(globalByPage),
-              colorizerRefs: refColorizerPanels.length,
-              sampleBubble: Object.values(bubblesByPage)[0]?.[0],
-            }
+              `unmatched, ${droppedToNonReframedPanel} on a not-yet-reframed ` +
+              `panel. Reasons: ${JSON.stringify(unmatchedReasons)} ` +
+              '(ownerIndexOutOfRange → re-run bubble detection; panelNotColorized ' +
+              '/ not-reframed → colorize & reframe the missing panel).'
           );
         }
 
