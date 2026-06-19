@@ -291,6 +291,59 @@ def _compose_reframe_canvas(
         return panel_bytes, fallback_placement
 
 
+def _normalize_cleaned_to_orig(cleaned_bytes: bytes, orig_w: int, orig_h: int) -> bytes:
+    """
+    Resize the Gemini-cleaned panel back to the ORIGINAL source dimensions.
+
+    The cleanup pass is meant to reconstruct the same panel with text/bubbles
+    removed, but Gemini does not preserve the input aspect ratio — the cleaned
+    panel can come back at a different pw x ph than the source. Feeding that
+    aspect-drifted panel into `_compose_reframe_canvas` (which stores the ORIGINAL
+    dims in the placement) yields an internally inconsistent placement where
+    scaleX != scaleY, stretching bubble crops into ellipses downstream.
+
+    Undoing the drift here forces pw == orig_w and ph == orig_h, so the placement
+    naturally satisfies scaledWidth/origWidth == scaledHeight/origHeight.
+
+    Args:
+        cleaned_bytes: PNG bytes returned by the cleanup step.
+        orig_w: Width of the ORIGINAL source panel in pixels (0 if unknown).
+        orig_h: Height of the ORIGINAL source panel in pixels (0 if unknown).
+
+    Returns:
+        PNG bytes resized to exactly (orig_w, orig_h), or `cleaned_bytes`
+        unchanged when dims are unknown, already match, or any decode/resize
+        fails (never breaks the job for this normalization).
+    """
+    from PIL import Image
+
+    # Unknown source dims — preserve the existing fallback behavior, don't crash.
+    if orig_w <= 0 or orig_h <= 0:
+        return cleaned_bytes
+
+    try:
+        with Image.open(BytesIO(cleaned_bytes)) as img:
+            cleaned = img.convert("RGB")
+            cw, ch = cleaned.size
+            if (cw, ch) == (orig_w, orig_h):
+                return cleaned_bytes
+
+            logger.info(
+                f"[WEBTOON-REFRAME] Normalizing cleaned panel: Gemini aspect drift "
+                f"{cw}x{ch} -> {orig_w}x{orig_h} (resizing back to original dims)"
+            )
+            resized = cleaned.resize((orig_w, orig_h), Image.Resampling.LANCZOS)
+            buf = BytesIO()
+            resized.save(buf, format="PNG")
+            return buf.getvalue()
+    except Exception as exc:
+        logger.warning(
+            f"[WEBTOON-REFRAME] _normalize_cleaned_to_orig failed, using cleaned bytes "
+            f"unchanged: {exc!r}"
+        )
+        return cleaned_bytes
+
+
 def _build_nsfw_safety_settings() -> list:
     """Return a list of SafetySetting objects that disable all content filters."""
     from google.genai import types
@@ -540,6 +593,13 @@ async def process_webtoon_reframe_generation(
             raise classify_exception(e)
 
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1 done: cleaned image = {len(cleaned_bytes)} bytes")
+
+        # Gemini cleanup does not preserve the input aspect ratio. Normalize the
+        # cleaned panel back to the original source dims so the placement computed
+        # by _compose_reframe_canvas stays self-consistent (scaleX == scaleY) and
+        # bubble crops aren't stretched into ellipses downstream.
+        cleaned_bytes = _normalize_cleaned_to_orig(cleaned_bytes, orig_w, orig_h)
+
         await job_queue_service.update_job(job_id, progress=0.5)
 
         # === CHECKPOINT 3 ===

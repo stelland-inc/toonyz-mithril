@@ -94,6 +94,12 @@ export interface SliceBoundary {
   startPanel: number;
   /** Last panelIndex (in reading order position) included in the slice. */
   endPanel: number;
+  /**
+   * Actual number of panels in this slice. Derived from the loop's array
+   * index range (not startPanel/endPanel subtraction) because panelIndex
+   * values can have gaps and are not guaranteed contiguous.
+   */
+  panelCount: number;
 }
 
 /**
@@ -149,6 +155,28 @@ export interface BubbleOverlay {
   scale: number;
 }
 
+/**
+ * A single detected bubble projected onto the original manga page, used by the
+ * read-only reference column. `bboxOnPage` is in the page's native pixel space;
+ * the UI converts it to percentages against the loaded image's natural size.
+ */
+export interface OriginalPageBubble {
+  id: string;
+  kind: 'speech' | 'thought' | 'narration';
+  text: string;
+  bboxOnPage: { x: number; y: number; w: number; h: number };
+}
+
+/**
+ * The original (pre-reframe) manga page shown beside the live preview as a
+ * placement reference. `src` is a CORS-safe proxy URL for the full page image.
+ */
+export interface OriginalPageReference {
+  pageIndex: number;
+  src: string;
+  bubbles: OriginalPageBubble[];
+}
+
 export type { WebtoonSliceManifestItem };
 
 export interface WebtoonComposerState {
@@ -165,6 +193,8 @@ export interface WebtoonComposerState {
   perPanelPadding: number;
   webtoonWidth: number;
   maxSliceHeight: number;
+  /** Editorial soft target: max panels per exported slice/page (default 5). */
+  panelsPerPage: number;
 
   /**
    * Per-bubble manual position overrides, keyed by bubble id. Absent entries
