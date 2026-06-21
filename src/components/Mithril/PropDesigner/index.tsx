@@ -100,6 +100,45 @@ const parseCSV = (text: string): string[][] => {
   return result;
 };
 
+const areDetectedIdsEqual = (left: DetectedId[], right: DetectedId[]): boolean => {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+
+  for (let i = 0; i < left.length; i++) {
+    const leftItem = left[i];
+    const rightItem = right[i];
+
+    if (
+      leftItem.id !== rightItem.id ||
+      leftItem.category !== rightItem.category ||
+      leftItem.occurrences !== rightItem.occurrences
+    ) {
+      return false;
+    }
+
+    if (leftItem.clipIds.length !== rightItem.clipIds.length) return false;
+    for (let j = 0; j < leftItem.clipIds.length; j++) {
+      if (leftItem.clipIds[j] !== rightItem.clipIds[j]) return false;
+    }
+
+    if (leftItem.contexts.length !== rightItem.contexts.length) return false;
+    for (let j = 0; j < leftItem.contexts.length; j++) {
+      const leftContext = leftItem.contexts[j];
+      const rightContext = rightItem.contexts[j];
+
+      if (
+        leftContext.clipId !== rightContext.clipId ||
+        leftContext.text !== rightContext.text ||
+        leftContext.refFileName !== rightContext.refFileName
+      ) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+};
+
 export default function PropDesigner() {
   const { currentProjectId } = useProject();
   const {
@@ -163,6 +202,9 @@ export default function PropDesigner() {
     });
     return map;
   }, [sessions]);
+
+  // IDs manually added by the user (supplement IDConverter glossary)
+  const [manualIds, setManualIds] = useState<Array<{id: string; category: "character" | "object"}>>([]);
 
   // IDConverter glossary — authoritative entity source for detection
   const [idConverterGlossary, setIdConverterGlossary] = useState<IdConverterEntity[]>([]);
@@ -249,7 +291,6 @@ export default function PropDesigner() {
         bgmEn: getIdx(["BGM (En)"]),
         refFileName: getIdx(["Reference Filename", "Reference Image", "Ref Image", "참조 이미지"]),
       };
-
 
       const clips: CsvClip[] = [];
       for (let i = 1; i < rows.length; i++) {
@@ -428,10 +469,13 @@ export default function PropDesigner() {
 
     if (propDesignerGenerator.result) {
       const result = propDesignerGenerator.result;
+      const hasRestorableSessionData =
+        (result.sessions?.length ?? 0) > 0 || (result.props?.length ?? 0) > 0;
 
       setGenre(result.settings?.genre || "Modern");
       setStyleKeyword(result.settings?.styleKeyword || "anime 2d style");
       setDetectedIds(result.detectedIds || []);
+      setManualIds(result.manualIds || []);
 
       const loadedProps: Prop[] = result.props.map((p) => ({
         id: p.id,
@@ -441,7 +485,7 @@ export default function PropDesigner() {
         descriptionKo: p.descriptionKo,
         csvDescription: p.csvDescription,
         appearingClips: p.appearingClips || [],
-        contextPrompts: [],
+        contextPrompts: p.contextPrompts || [],
         designSheetPrompt: p.designSheetPrompt || "",
         designSheetImageUrl: p.designSheetImageRef,
         referenceImageUrl: p.referenceImageRef,
@@ -478,7 +522,7 @@ export default function PropDesigner() {
             descriptionKo: p.descriptionKo,
             csvDescription: p.csvDescription,
             appearingClips: p.appearingClips || [],
-            contextPrompts: [],
+            contextPrompts: p.contextPrompts || [],
             designSheetPrompt: p.designSheetPrompt || "",
             designSheetImageUrl: p.designSheetImageRef,
             referenceImageUrl: p.referenceImageRef,
@@ -537,9 +581,19 @@ export default function PropDesigner() {
         setCharacterSessionCount(charCount);
         setObjectSessionCount(objCount);
       }
-      hasRestoredFromContext.current = true;
+
+      if (hasRestorableSessionData) {
+        hasRestoredFromContext.current = true;
+      }
     }
   }, [propDesignerGenerator.result, hasImportedScenes]);
+
+  // Persist manualIds to context whenever the user adds/removes/toggles one
+  useEffect(() => {
+    if (!hasRestoredFromContext.current) return;
+    syncToContext(sessions);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [manualIds]);
 
   // Sync pushedToAssets from context into local sessions after pushPropsToAssets is called.
   // This prevents the next syncToContext call from wiping the pushed flag.
@@ -582,6 +636,11 @@ export default function PropDesigner() {
       }
     }
 
+    // Manual IDs added by the user supplement (and can override category of) glossary entries
+    for (const m of manualIds) {
+      knownIds.set(m.id, m.category);
+    }
+
     if (knownIds.size === 0) {
       setDetectedIds([]);
       return;
@@ -609,7 +668,6 @@ export default function PropDesigner() {
             clip.bgm || "",
             clip.bgmEn || "",
           ].join(" ");
-
           for (const id of knownIds.keys()) {
             if (!combinedText.includes(id)) continue;
             if (!idOccurrences.has(id)) {
@@ -642,8 +700,8 @@ export default function PropDesigner() {
       });
     }
 
-    setDetectedIds(allDetected);
-  }, [scenesForDetection, importVersion, idConverterGlossary]);
+    setDetectedIds((prev) => (areDetectedIdsEqual(prev, allDetected) ? prev : allDetected));
+  }, [scenesForDetection, importVersion, idConverterGlossary, manualIds]);
 
   // Toggle ID category
   const handleToggleCategory = useCallback((id: string) => {
@@ -654,11 +712,26 @@ export default function PropDesigner() {
           : d
       )
     );
+    // Keep manual entry in sync so the detection useEffect doesn't revert it
+    setManualIds((prev) =>
+      prev.map((m) =>
+        m.id === id ? { ...m, category: m.category === "character" ? "object" : "character" } : m
+      )
+    );
   }, []);
 
   // Remove ID from detection
   const handleRemoveId = useCallback((id: string) => {
     setDetectedIds((prev) => prev.filter((d) => d.id !== id));
+    setManualIds((prev) => prev.filter((m) => m.id !== id));
+  }, []);
+
+  // Add a new ID that was missed by IDConverter
+  const handleAddManualId = useCallback((id: string, category: "character" | "object") => {
+    setManualIds((prev) => {
+      if (prev.some((m) => m.id === id)) return prev;
+      return [...prev, { id, category }];
+    });
   }, []);
 
   // Helper to convert Prop to metadata for context persistence
@@ -670,6 +743,7 @@ export default function PropDesigner() {
     descriptionKo: p.descriptionKo,
     csvDescription: p.csvDescription,
     appearingClips: p.appearingClips,
+    contextPrompts: p.contextPrompts,
     designSheetPrompt: p.designSheetPrompt,
     designSheetImageRef: p.designSheetImageUrl || "",
     referenceImageRef: p.referenceImageUrl,
@@ -687,6 +761,63 @@ export default function PropDesigner() {
     pushedToAssets: p.pushedToAssets,
   }), []);
 
+  const persistPropDesignerSnapshot = useCallback(async (updatedSessions: DetectionSession[]) => {
+    if (!currentProjectId) return;
+
+    await savePropDesignerSettings(currentProjectId, {
+      styleKeyword,
+      propBasePrompt: "",
+      genre,
+    });
+
+    await saveDetectedIds(
+      currentProjectId,
+      detectedIds.map((d) => ({
+        id: d.id,
+        category: d.category,
+        clipIds: d.clipIds,
+        contexts: d.contexts,
+        occurrences: d.occurrences,
+      }))
+    );
+
+    const snapshotProps = updatedSessions.flatMap((s) => s.props);
+    for (const prop of snapshotProps) {
+      await saveProp(currentProjectId, {
+        id: prop.id,
+        name: prop.name,
+        category: prop.category,
+        description: prop.description,
+        descriptionKo: prop.descriptionKo,
+        csvDescription: prop.csvDescription,
+        appearingClips: prop.appearingClips,
+        contextPrompts: (prop.contextPrompts || []).map((ctx) => ({
+          clipId: ctx.clipId,
+          text: ctx.text,
+          ...(ctx.refFileName ? { refFileName: ctx.refFileName } : {}),
+        })),
+        designSheetPrompt: prop.designSheetPrompt,
+        designSheetImageRef: prop.designSheetImageUrl,
+        referenceImageRef: prop.referenceImageUrl,
+        referenceImageRefs: prop.referenceImages?.filter((img) =>
+          img.startsWith("http://") || img.startsWith("https://")
+        ),
+        age: prop.age,
+        gender: prop.gender,
+        hairColor: prop.hairColor,
+        hairStyle: prop.hairStyle,
+        eyeColor: prop.eyeColor,
+        dominantOutfitColor: prop.dominantOutfitColor,
+        expression: prop.expression,
+        personality: prop.personality,
+        role: prop.role,
+        isVariant: prop.isVariant,
+        variantDetails: prop.variantDetails,
+        variantVisuals: prop.variantVisuals,
+      });
+    }
+  }, [currentProjectId, detectedIds, genre, styleKeyword]);
+
   // Helper to sync all sessions to context
   const syncToContext = useCallback((updatedSessions: DetectionSession[]) => {
     const flatProps = updatedSessions.flatMap(s => s.props);
@@ -696,19 +827,12 @@ export default function PropDesigner() {
       const pushed = flatProps.filter(p => !!p.pushedToAssets).length;
       const charCount = flatProps.filter(p => p.category === "character").length;
       const objCount = flatProps.filter(p => p.category === "object").length;
-      console.log("[PropDesigner][syncToContext]", {
-        total: flatProps.length,
-        charCount,
-        objCount,
-        withUrl,
-        withBase64,
-        pushed,
-      });
     }
     setPropDesignerResult({
       settings: { styleKeyword, propBasePrompt: "", genre },
       props: flatProps.map(propToMetadata),
       detectedIds,
+      manualIds,
       sessions: updatedSessions.map(s => ({
         id: s.id,
         name: s.name,
@@ -717,7 +841,7 @@ export default function PropDesigner() {
         props: s.props.map(propToMetadata),
       })),
     });
-  }, [styleKeyword, genre, detectedIds, setPropDesignerResult, propToMetadata]);
+  }, [styleKeyword, genre, detectedIds, manualIds, setPropDesignerResult, propToMetadata]);
 
   // Handle real-time prop update from backend orchestrator (WaveSpeed job completed/failed)
   const handlePropOrchestratorUpdate = useCallback((update: PropUpdate) => {
@@ -816,66 +940,21 @@ export default function PropDesigner() {
         });
       }
 
-      // Save to Firestore
-      if (currentProjectId) {
-        await savePropDesignerSettings(currentProjectId, {
-          styleKeyword,
-          propBasePrompt: "",
-          genre,
-        });
-
-        await saveDetectedIds(
-          currentProjectId,
-          detectedIds.map((d) => ({
-            id: d.id,
-            category: d.category,
-            clipIds: d.clipIds,
-            contexts: d.contexts,
-            occurrences: d.occurrences,
-          }))
-        );
-
-        for (const prop of newProps) {
-          await saveProp(currentProjectId, {
-            id: prop.id,
-            name: prop.name,
-            category: prop.category,
-            description: prop.description,
-            descriptionKo: prop.descriptionKo,
-            csvDescription: prop.csvDescription,
-            appearingClips: prop.appearingClips,
-            contextPrompts: prop.contextPrompts,
-            designSheetPrompt: prop.designSheetPrompt,
-            designSheetImageRef: prop.designSheetImageUrl,
-            referenceImageRef: prop.referenceImageUrl,
-            referenceImageRefs: prop.referenceImages,
-            age: prop.age,
-            gender: prop.gender,
-            hairColor: prop.hairColor,
-            hairStyle: prop.hairStyle,
-            eyeColor: prop.eyeColor,
-            dominantOutfitColor: prop.dominantOutfitColor,
-            expression: prop.expression,
-            personality: prop.personality,
-            role: prop.role,
-            isVariant: prop.isVariant,
-            variantDetails: prop.variantDetails,
-            variantVisuals: prop.variantVisuals,
-          });
-        }
-      }
+      await persistPropDesignerSnapshot(updatedSessions);
 
       // Update context
       syncToContext(updatedSessions);
 
       return targetSession.id;
     },
-    [currentProjectId, detectedIds, genre, sessions, styleKeyword, characterSessionCount, objectSessionCount, syncToContext]
+    [sessions, characterSessionCount, objectSessionCount, syncToContext, persistPropDesignerSnapshot]
   );
 
   // Detect characters using AI
-  const handleDetectCharacters = useCallback(async () => {
-    const characterIds = detectedIds.filter((d) => d.category === "character").map((d) => d.id);
+  const handleDetectCharacters = useCallback(async (selectedIds?: string[]) => {
+    const characterIds = selectedIds && selectedIds.length > 0
+      ? selectedIds
+      : detectedIds.filter((d) => d.category === "character").map((d) => d.id);
 
     if (characterIds.length === 0) {
       setError("No character IDs to analyze.");
@@ -1138,8 +1217,10 @@ export default function PropDesigner() {
   ]);
 
   // Detect objects using AI
-  const handleDetectObjects = useCallback(async () => {
-    const objectIds = detectedIds.filter((d) => d.category === "object").map((d) => d.id);
+  const handleDetectObjects = useCallback(async (selectedIds?: string[]) => {
+    const objectIds = selectedIds && selectedIds.length > 0
+      ? selectedIds
+      : detectedIds.filter((d) => d.category === "object").map((d) => d.id);
 
     if (objectIds.length === 0) {
       setError("No object IDs to analyze.");
@@ -1224,6 +1305,7 @@ export default function PropDesigner() {
     customApiKey,
     allProps,
     createSessionFromDetection,
+    styleKeyword,
   ]);
 
   // Generate design sheet image for a prop via WaveSpeed backend orchestrator
@@ -1316,6 +1398,32 @@ export default function PropDesigner() {
       });
       if (currentProjectId) {
         await updateProp(currentProjectId, propId, { name: newName });
+      }
+    },
+    [syncToContext, currentProjectId]
+  );
+
+  // Delete a single prop from a session (removes from UI, Firestore, and S3)
+  const handleDeleteProp = useCallback(
+    async (sessionId: string, propId: string) => {
+      setSessions(prev => {
+        const updated = prev.map(s =>
+          s.id === sessionId
+            ? { ...s, props: s.props.filter(p => p.id !== propId) }
+            : s
+        );
+        setTimeout(() => syncToContext(updated), 0);
+        return updated;
+      });
+      if (currentProjectId) {
+        await Promise.all([
+          fetch("/api/mithril/s3/image", {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ projectId: currentProjectId, imageType: "prop", propId }),
+          }).catch(console.error),
+          deleteProp(currentProjectId, propId).catch(console.error),
+        ]);
       }
     },
     [syncToContext, currentProjectId]
@@ -1554,7 +1662,7 @@ export default function PropDesigner() {
       {/* Header */}
       <div className="flex justify-between items-center">
         <div>
-          <h2 className="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-[#DB2777] via-teal-400 to-cyan-500">
+          <h2 className="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-[#619CD1] via-teal-400 to-cyan-500">
             Character & Prop Designer
           </h2>
           <p className="text-sm text-gray-400 mt-1">
@@ -1676,17 +1784,25 @@ export default function PropDesigner() {
         </div>
       )}
 
-      {!hasImportedScenes && storyPartIndices.length > 1 && (
+      {storyPartIndices.length > 1 && (
         <div className="space-y-2">
           <p className="text-sm font-medium text-gray-300">Storyboard Parts</p>
           <div className="p-1 flex gap-1 flex-wrap items-center">
             {storyPartIndices.map((partIdx) => (
               <button
                 key={partIdx}
-                onClick={() => setSelectedPartIndex(partIdx)}
+                onClick={() => {
+                  if (hasImportedScenes) {
+                    setImportedScenes([]);
+                    setCsvGenre(null);
+                    setImportVersion(0);
+                    if (csvInputRef.current) csvInputRef.current.value = "";
+                  }
+                  setSelectedPartIndex(partIdx);
+                }}
                 className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                  selectedPartIndex === partIdx
-                    ? "bg-[#DB2777] text-white hover:bg-[#BE185D]"
+                  !hasImportedScenes && selectedPartIndex === partIdx
+                    ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
                     : "text-gray-400 hover:text-[#E8E8E8]"
                 }`}
               >
@@ -1788,6 +1904,7 @@ export default function PropDesigner() {
             onRemoveId={handleRemoveId}
             onDetectCharacters={handleDetectCharacters}
             onDetectObjects={handleDetectObjects}
+            onAddId={handleAddManualId}
             isAnalyzingCharacters={isAnalyzingCharacters}
             isAnalyzingObjects={isAnalyzingObjects}
             totalClips={totalClips}
@@ -1860,6 +1977,7 @@ export default function PropDesigner() {
               customTemplates={customTemplates}
               onAddToTemplates={handleAddToTemplates}
               onDeleteCustomTemplate={handleDeleteCustomTemplate}
+              onDeleteProp={(propId) => handleDeleteProp(session.id, propId)}
             />
           ))}
         </>

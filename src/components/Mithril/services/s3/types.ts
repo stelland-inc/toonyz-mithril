@@ -68,6 +68,7 @@ export interface UploadImageRequest {
   panelColorizerId?: string;
   // For csv-frame images
   csvFrameIndex?: number;
+  csvVariant?: 'A' | 'B' | 'C' | 'D';
   // Image data
   base64: string;
   mimeType?: string;
@@ -117,6 +118,7 @@ export interface DeleteImageRequest {
   panelColorizerId?: string;
   // For csv-frame images
   csvFrameIndex?: number;
+  csvVariant?: 'A' | 'B' | 'C' | 'D';
 }
 
 export interface DeleteImageResponse {
@@ -193,8 +195,9 @@ export function getStoryboardImageKey(projectId: string, sceneIndex: number, cli
   return `${S3_BASE_PATH}/${projectId}/storyboard/${sceneIndex}_${clipIndex}.webp`;
 }
 
-export function getCsvFrameImageKey(projectId: string, frameIndex: number): string {
-  return `${S3_BASE_PATH}/${projectId}/csv-frames/${frameIndex}.webp`;
+export function getCsvFrameImageKey(projectId: string, frameIndex: number, variant?: 'A' | 'B' | 'C' | 'D'): string {
+  const suffix = variant ? `_${variant}` : '';
+  return `${S3_BASE_PATH}/${projectId}/csv-frames/${frameIndex}${suffix}.webp`;
 }
 
 export function getVideoKey(projectId: string, clipId: string): string {
@@ -471,4 +474,12 @@ export function getImageGenReplacementsFolderPrefix(projectId: string): string {
  */
 export function getIdConverterTextKey(projectId: string): string {
   return `${S3_BASE_PATH}/${projectId}/id-converter/source.txt`;
+}
+
+/**
+ * Get S3 key for a D1 or D2 dataset JSON file
+ */
+export function getDatasetKey(projectId: string, type: "d1" | "d2", partIndex: number): string {
+  const timestamp = Date.now();
+  return `${S3_BASE_PATH}/${projectId}/datasets/${type}/part${partIndex}_${timestamp}.json`;
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getCurrentUser } from '@/lib/mithrilAuth';
+import { getUserById } from '@/components/Mithril/services/firestore/mithrilUsers';
 
 export async function GET() {
   try {
@@ -12,9 +13,20 @@ export async function GET() {
       });
     }
 
+    // Best-effort: attach persisted preferences (e.g. uiMode) for cross-device hydration.
+    let preferences = user.preferences;
+    try {
+      const fullUser = await getUserById(user.id);
+      if (fullUser?.preferences) {
+        preferences = fullUser.preferences;
+      }
+    } catch {
+      // ignore — preferences are non-critical
+    }
+
     return NextResponse.json({
       authenticated: true,
-      user,
+      user: { ...user, ...(preferences ? { preferences } : {}) },
     });
   } catch (error) {
     console.error('Session check error:', error);

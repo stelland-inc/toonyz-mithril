@@ -4,7 +4,22 @@ from datetime import datetime
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+
+
+def _to_camel(value: str) -> str:
+    """Convert snake_case field names to camelCase aliases."""
+    head, *tail = value.split("_")
+    return head + "".join(part.capitalize() for part in tail)
+
+
+class CamelCompatModel(BaseModel):
+    """Base model that accepts both snake_case and camelCase payloads."""
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        alias_generator=_to_camel,
+    )
 
 
 class JobType(str, Enum):
@@ -23,9 +38,12 @@ class JobType(str, Enum):
     I2V_STORYBOARD = "i2v_storyboard"
     STORYBOARD_EDITOR = "storyboard_editor"
     PANEL_COLORIZER = "panel_colorizer"
+    WEBTOON_PANEL = "webtoon_panel"
+    WEBTOON_BUBBLE_DETECT = "webtoon_bubble_detect"
     STYLE_CONVERTER = "style_converter"
     KREA_STYLE_CONVERTER = "krea_style_converter"
     MODELSLAB_STYLE_CONVERTER = "modelslab_style_converter"
+    VIDEO_INPAINT = "video_inpaint"
     STORY_ADAPTATION = "story_adaptation"
     DIRECTION_ANALYSIS = "direction_analysis"
 
@@ -78,6 +96,7 @@ class JobSubmitRequest(BaseModel):
     duration: int = Field(ge=4, le=240)
     aspect_ratio: Literal["16:9", "9:16"]
     api_key: str | None = None  # Custom API key (optional)
+    correlation_id: str | None = None  # End-to-end correlation ID for tracing
 
 
 class JobSubmitResponse(BaseModel):
@@ -172,6 +191,20 @@ class JobDocument(BaseModel):
     time_of_day: str | None = None  # Lighting: "Morning", "Daylight", "Evening", "Night"
     colorizer_mode: str | None = None  # "colorize" (default) or "remix" (no master prompt)
 
+    # Webtoon bubble detect-specific fields (for type=WEBTOON_BUBBLE_DETECT)
+    bubble_page_image_ref: str | None = None  # S3 key/URL of the full manga page
+    bubble_panel_bboxes: list[dict] | None = None  # [{x, y, w, h}] per panel
+    bubble_detect_result: list[dict] | None = None  # Serialized BubbleItem list
+
+    # Webtoon panel reframe-specific fields (for type=WEBTOON_PANEL)
+    webtoon_panel_image_ref: str | None = None  # S3 key of the colorized source panel
+    webtoon_target_width: int | None = None  # Target pixel width for webtoon format
+    webtoon_target_aspect_ratio: float | None = None  # Target height/width ratio
+    webtoon_reserved_regions: list[dict] | None = None  # Bubble bboxes [{x,y,w,h}] to protect
+    webtoon_previous_reframed_ref: str | None = None  # S3 key of a prior reframe for style consistency
+    webtoon_reframed_image_ref: str | None = None  # S3 key of the completed reframed output
+    webtoon_is_nsfw: bool | None = None  # True when project is NSFW; adjusts generation prompts
+
     # Style converter-specific fields (for type=STYLE_CONVERTER)
     pixai_prompts: str | None = None  # PixAI prompt text
     pixai_image_weight: float | None = None  # PixAI media weight
@@ -218,11 +251,17 @@ class JobDocument(BaseModel):
     remix_prompt: str | None = None  # For remix: modification instructions
     asset_image_urls: list[str] = []  # S3 URLs for color reference assets
 
+    # Video Inpaint-specific fields (for type=VIDEO_INPAINT)
+    video_gcs_uri: str | None = None   # gs:// URI of source video (set after S3→GCS transfer when s3_video_url used)
+    s3_video_url: str | None = None    # CloudFront/S3 URL of source video (alternative to video_gcs_uri)
+    mask_gcs_uri: str | None = None    # gs:// URI of binary mask PNG
+    negative_prompt: str | None = None
     # Story Adaptation-specific fields (for type=STORY_ADAPTATION)
     story_adaptation_text: str | None = None  # Source text for adaptation
     story_adaptation_text_s3_key: str | None = None  # S3 key for uploaded text
     genre_hint: str | None = None  # Genre hint for adaptation
     target_duration: str | None = None  # Target video duration
+    story_adaptation_mode: str | None = None  # "animation" or "trailer"
     story_adaptation_result: dict | None = None  # {adaptedScenes, genre, adaptationNotes, ...}
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
@@ -248,9 +287,14 @@ class JobDocument(BaseModel):
     image_prompt_qa: str | None = None  # Image guide package for A/B/C/D prompt generation
     selected_trailer_script: str | None = None  # JSON-stringified trailer script lines
     is_trailer_mode: bool = False  # True when submitted from WebnovelTrailerStoryboardGenerator
+    skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
+    persist_result: bool = True  # When False, worker skips writing canonical storyAdaptation/data doc (comparison run)
     detected_locations: list[dict] | None = None  # Location entities from ID Converter [{id, name, description}]
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from story adaptation job
+    prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
     storyboard_result: dict | None = None  # {scenes: [...], voicePrompts: [...]}
+    qa_report: dict | None = None  # Non-blocking sequence-QA harness report (#280)
+    prompt_engine_version: str | None = None  # Storyboard prompt-engine version, for A/B QA grouping (#281)
 
     # Status tracking
     status: JobStatus = JobStatus.PENDING
@@ -266,6 +310,7 @@ class JobDocument(BaseModel):
     error_code: str | None = None
     error_message: str | None = None
     error_retryable: bool | None = None
+    validation_stage: str | None = None
     retry_count: int = 0
     max_retries: int = 3
 
@@ -286,6 +331,7 @@ class JobDocument(BaseModel):
     user_id: str
     batch_id: str | None = None
     worker_id: str | None = None
+    correlation_id: str | None = None  # End-to-end correlation ID for tracing
 
 
 class BatchSubmitRequest(BaseModel):
@@ -323,6 +369,7 @@ class ImageJobSubmitRequest(BaseModel):
     reference_urls: list[str] = []  # Pre-uploaded S3 URLs for reference images
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     api_key: str | None = None  # Custom API key (optional)
+    correlation_id: str | None = None  # End-to-end correlation ID for tracing
 
 
 class ImageJobStatusResponse(BaseModel):
@@ -513,14 +560,14 @@ class PanelJobStatusResponse(BaseModel):
 # ============================================================================
 
 
-class PanelColorizerReferenceImage(BaseModel):
+class PanelColorizerReferenceImage(CamelCompatModel):
     """A single reference image for colorization (character sheet)."""
 
     base64: str  # Base64 encoded image data
     mime_type: str = "image/png"  # MIME type
 
 
-class PanelColorizerJobSubmitRequest(BaseModel):
+class PanelColorizerJobSubmitRequest(CamelCompatModel):
     """Request model for submitting a panel colorizer job."""
 
     project_id: str  # Project ID for S3 storage
@@ -529,19 +576,24 @@ class PanelColorizerJobSubmitRequest(BaseModel):
     file_name: str  # Original filename
     image_base64: str  # Base64 encoded source manga panel
     mime_type: str = "image/png"  # MIME type of source image
-    reference_images: list[PanelColorizerReferenceImage] = []  # Character sheets for color extraction
+    reference_images: list[PanelColorizerReferenceImage] = Field(default_factory=list)  # Character sheets for color extraction
     global_prompt: str = ""  # Scene description (lighting, atmosphere)
-    target_aspect_ratio: Literal["1:1", "16:9", "9:16", "4:3", "3:4"] = "16:9"
+    target_aspect_ratio: Literal["original", "1:1", "16:9", "9:16", "4:3", "3:4"] = "16:9"
     api_key: str | None = None  # Custom API key (optional)
-    provider: Literal["gemini", "gemini_flash", "grok", "z_image_turbo", "flux2_dev"] = "gemini"  # Image generation provider
+    provider: Literal["gemini", "gemini_flash", "grok", "z_image_turbo", "flux2_dev", "flux_klein"] = "flux_klein"  # Image generation provider
     time_of_day: str | None = None  # Lighting: "Morning", "Daylight", "Evening", "Night"
-    colorizer_mode: Literal["colorize", "remix", "inpaint"] = "colorize"  # colorize=default, remix=no master prompt, inpaint=region edit
+    colorizer_mode: Literal["colorize", "remix", "inpaint", "cleanup"] = Field(
+        default="colorize",
+        validation_alias=AliasChoices("colorizer_mode", "colorizerMode", "mode"),
+    )  # colorize=default, remix=no master prompt, inpaint=region edit, cleanup=remove text/bubbles
     inpaint_mask_base64: str | None = None  # Base64 PNG mask (white=edit, black=keep) for inpaint mode
     inpaint_prompt: str | None = None  # Prompt for inpaint region
     inpaint_source_url: str | None = None  # URL of colorized image to inpaint
     inpaint_strength: float | None = None  # Inpaint strength (0.0–1.0)
     inpaint_width: int | None = None  # Source image width in pixels
     inpaint_height: int | None = None  # Source image height in pixels
+    cascade_image_base64: str = ""  # Base64 of nearest preceding colorized panel for cascade color continuity
+    user_characters: list[dict] = Field(default_factory=list)  # Per-character color assignments [{name, description, reference_base64, reference_mime_type, colors: [{role, hex}]}]
 
 
 class PanelColorizerJobStatusResponse(BaseModel):
@@ -848,6 +900,7 @@ class StoryboardJobSubmitRequest(BaseModel):
     project_id: str
     source_text: str  # Source text for storyboard generation
     part_index: int = 0  # Part index from story splitter
+    skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
     target_time: str = "03:00"  # Legacy — prefer clip_count
     clip_count: int | None = None  # Exact number of clips to generate
     # Conditions
@@ -869,8 +922,11 @@ class StoryboardJobSubmitRequest(BaseModel):
     is_trailer_mode: bool = False  # True when submitted from WebnovelTrailerStoryboardGenerator
     detected_locations: list[dict] | None = None  # Location entities from ID Converter [{id, name, description}]
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from Stage 4a; fallback to raw source_text if absent
+    prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
+    genre_hint: str | None = None  # Genre (from Stage 4a adaptation); drives production-template selection
     # API key
     api_key: str | None = None
+    correlation_id: str | None = None  # End-to-end correlation ID for tracing
 
 
 class StoryboardClip(BaseModel):
@@ -891,6 +947,13 @@ class StoryboardClip(BaseModel):
     videoApi: str = "Grok"
     soraVideoPrompt: str
     veoVideoPrompt: str = ""
+    videoPromptA: str = ""
+    videoPromptB: str = ""
+    videoPromptC: str = ""
+    videoPromptD: str = ""
+    cameraTechnique: str = ""
+    emotionIntensity: int = 0
+    pixAiPrompt: str = ""
     backgroundPrompt: str
     backgroundId: str
     dialogue: str
@@ -948,6 +1011,8 @@ class StoryboardJobStatusResponse(BaseModel):
     genre: str | None = None
     scene_count: int | None = None
     clip_count: int | None = None
+    qa_report: dict | None = None  # Non-blocking sequence-QA harness report (#280)
+    prompt_engine_version: str | None = None  # Storyboard prompt-engine version, for A/B QA grouping (#281)
     # Error handling
     error: JobError | None = None
     created_at: datetime
@@ -1028,6 +1093,27 @@ class StoryboardEditorJobStatusResponse(BaseModel):
 
 
 # ============================================================================
+# Video Inpaint Job Models
+# ============================================================================
+
+
+class VideoInpaintSubmitRequest(BaseModel):
+    """Request model for submitting a video inpainting (object insertion) job."""
+
+    project_id: str
+    video_gcs_uri: str | None = None  # gs://bucket/path/to/video.mp4 (required if s3_video_url absent)
+    s3_video_url: str | None = None   # CloudFront/S3 URL alternative to video_gcs_uri
+    mask_gcs_uri: str         # gs://bucket/path/to/mask.png  (white = insert area)
+    prompt: str               # Text description of object to insert
+    aspect_ratio: Literal["16:9", "9:16"] = "16:9"
+    negative_prompt: str | None = None
+
+
+class VideoInpaintJobStatusResponse(BaseModel):
+    """Response model for video inpaint job status queries."""
+
+    video_url: str | None = None
+    s3_file_name: str | None = None
 # Story Adaptation Job Models
 # ============================================================================
 
@@ -1041,22 +1127,69 @@ class StoryAdaptationJobSubmitRequest(BaseModel):
     genre_hint: str = ""
     target_duration: str = "5분"
     custom_instruction: str = ""
+    adaptation_mode: str = "animation"  # "animation" or "trailer"
     location_entities: list[dict] = []  # [{id, name, description}] from ID Converter
+    skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
+    persist_result: bool = True  # When False, worker skips writing canonical storyAdaptation/data doc (comparison run)
     api_key: str | None = None
 
 
-class AdaptedScene(BaseModel):
+class AdaptedClip(CamelCompatModel):
+    clip_index: int
+    # Narrative
+    action: str
+    dialogue: str | None = None
+    internal_thought: str | None = None
+    emotional_beat: str
+    # Characters
+    characters_featured: list[str] = []
+    character_emotions: dict[str, str] = {}
+    focus_character: str | None = None
+    # Cinematics
+    shot_type: str
+    camera_movement: str
+    transition_out: str
+    # Visual direction
+    color_palette: list[str] = []
+    lighting_mood: str
+    atmosphere: str
+    # Production hints
+    estimated_duration_seconds: float
+    background_context: str | None = None
+    prop_notes: str | None = None
+    sound_design_hint: str | None = None
+
+
+class AdaptedScene(CamelCompatModel):
     """A single scene from story adaptation."""
 
     scene_title: str
     narrative_beat: str
     hook_type: str
-    estimated_clip_count: int
-    key_dialogue: str | None = None
+    adaptation_action: str | None = None
     characters_featured: list[str] = []
+    direction_archetype: str | None = None
+    direction_style_mood: str | None = None
+    cinematic_approach: str | None = None
+    follows_reference_index: int | None = None
+    clips: list[AdaptedClip] = []
 
 
-class StoryAdaptationResult(BaseModel):
+class RagReference(CamelCompatModel):
+    """RAG reference metadata for scene attribution. All fields optional since RAG metadata can be partial."""
+
+    structure_slot: str | None = None
+    adaptation_action: str | None = None
+    hook_strength: int | None = None
+    key_line: str | None = None
+    transition_note: str | None = None
+    mg_scene_type: str | None = None
+    mg_direction: str | None = None
+    hook_type_en: str | None = None
+    hook_definition: str | None = None
+
+
+class StoryAdaptationResult(CamelCompatModel):
     """Result of story adaptation."""
 
     adapted_scenes: list[AdaptedScene]
@@ -1064,6 +1197,9 @@ class StoryAdaptationResult(BaseModel):
     adaptation_notes: str
     estimated_total_duration: str
     character_summary: list[str]
+    total_clip_count: int | None = None
+    rag_references: list[RagReference] = []
+    rag_skipped: bool = False
 
 
 class StoryAdaptationJobStatusResponse(BaseModel):
@@ -1079,6 +1215,20 @@ class StoryAdaptationJobStatusResponse(BaseModel):
     completed_at: datetime | None = None
 
 
+class VideoInpaintSignedUrlRequest(BaseModel):
+    """Request model for generating a GCS signed upload URL."""
+
+    project_id: str
+    file_name: str        # e.g. "video.mp4" or "mask.png"
+    content_type: str     # e.g. "video/mp4" or "image/png"
+    file_type: Literal["video", "mask"]
+
+
+class VideoInpaintSignedUrlResponse(BaseModel):
+    """Response model with a signed GCS upload URL."""
+
+    signed_url: str
+    gcs_uri: str
 # ============================================================================
 # Direction Analysis Job Models
 # ============================================================================
@@ -1089,6 +1239,7 @@ class DirectionAnalysisJobSubmitRequest(BaseModel):
 
     project_id: str
     part_index: int | None = None  # Which storyboard part to analyze
+    skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
     api_key: str | None = None
 
 
@@ -1098,7 +1249,10 @@ class DirectionAnalysis(BaseModel):
     archetype_category: str  # 'action' | 'general' | 'dialogue'
     scene_archetype: str     # One of 9 archetypes
     style_mood: str
-    dynamic_description: str
+    dynamic_description_a: str
+    dynamic_description_b: str
+    dynamic_description_c: str
+    dynamic_description_d: str
     static_description: str
     audio_notes: str | None = None
 
@@ -1115,3 +1269,140 @@ class DirectionAnalysisJobStatusResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None = None
+
+
+# ============================================================================
+# Webtoon Bubble Detect Job Models
+# ============================================================================
+
+
+class WebtoonBubbleDetectRequest(BaseModel):
+    """Request model for submitting a webtoon bubble detection job."""
+
+    project_id: str
+    page_index: int
+    page_image_ref: str  # S3 key/URL of the full manga page
+    panel_bboxes: list[dict]  # [{x, y, w, h}] in page pixels, one per panel
+    session_id: str | None = None
+    api_key: str | None = None
+
+
+class WebtoonBubbleDetectResponse(BaseModel):
+    """Response model after submitting a webtoon bubble detect job."""
+
+    job_id: str
+    status: JobStatus
+
+
+class BubbleItem(BaseModel):
+    """A single detected speech/thought bubble on a manga page."""
+
+    id: str
+    owner_panel_index: int  # Index into panel_bboxes
+    bbox_on_page: dict      # {x, y, w, h} in page pixels
+    bbox_on_panel: dict     # {x, y, w, h} relative to panel origin
+    text: str               # OCR text inside bubble
+    image_ref: str          # S3 key of the cropped bubble PNG
+
+
+class WebtoonBubbleDetectResult(BaseModel):
+    """Result of a webtoon bubble detection job."""
+
+    bubbles: list[BubbleItem]
+
+
+class WebtoonBubbleDetectStatusResponse(BaseModel):
+    """Response model for webtoon bubble detect job status queries."""
+
+    job_id: str
+    page_index: int
+    status: JobStatus
+    progress: float = 0.0
+    result: WebtoonBubbleDetectResult | None = None
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+# ============================================================================
+# Webtoon Panel Reframe Job Models
+# ============================================================================
+
+
+class WebtoonPanelRequest(BaseModel):
+    """Request model for submitting a webtoon panel reframe job."""
+
+    project_id: str
+    panel_image_ref: str  # S3 key of the colorized panel image
+    page_index: int
+    panel_index: int
+    target_width: int  # Target pixel width for webtoon format (e.g. 800)
+    target_aspect_ratio: float  # Target height/width ratio (e.g. 0.75)
+    reserved_regions: list[dict] = []  # Bubble bboxes [{x, y, w, h}] from bubble detect job
+    style_prompt: str | None = None  # Optional style guidance for reframe
+    previous_reframed_ref: str | None = None  # S3 key of a prior reframe for style consistency
+    session_id: str | None = None
+    api_key: str | None = None
+    is_nsfw: bool = False
+
+
+class WebtoonPanelResponse(BaseModel):
+    """Response model after submitting a webtoon panel reframe job."""
+
+    job_id: str
+    status: JobStatus
+
+
+class WebtoonPanelResult(BaseModel):
+    """Result of a completed webtoon panel reframe job."""
+
+    reframed_image_ref: str  # S3 key of the output reframed image
+
+
+class WebtoonPanelStatusResponse(BaseModel):
+    """Response model for webtoon panel reframe job status queries."""
+
+    job_id: str
+    page_index: int
+    panel_index: int
+    status: JobStatus
+    progress: float = 0.0
+    reframed_image_ref: str | None = None  # S3 key of the completed output
+    image_url: str | None = None  # CloudFront URL of the completed output
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+# ============================================================================
+# Production Template Models
+# ============================================================================
+
+
+class TemplateSlot(BaseModel):
+    """A single beat/slot in a production template."""
+
+    order: int
+    structure_slot: str
+    mg_id: str
+    hook_id: str
+    target_hook_strength: int
+    shot_type: str
+    angle: str
+    movement: str
+    technique: str
+    color_hex: str
+    notes: str = ""
+
+
+class ProductionTemplate(BaseModel):
+    """Genre-specific episode skeleton stored in production_templates/{genre}."""
+
+    genre: str
+    version: int
+    updated_by: str = Field(alias="updatedBy", default="seed_import")
+    slots: list[TemplateSlot]
+
+    model_config = ConfigDict(populate_by_name=True)

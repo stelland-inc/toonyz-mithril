@@ -1,11 +1,9 @@
 """Story Splitter generation task handler."""
 
-import json
 import logging
 from datetime import datetime, timezone
 
 from google import genai
-from google.genai import types
 
 from app.config import get_settings
 from app.core.errors import (
@@ -15,14 +13,41 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.core.validators import validate_story_splitter_output
 from app.models.job import JobDocument, JobStatus
+from app.prompts.story_splitter import (
+    ACTIVE_STORY_SPLITTER_PASS1_PROMPT,
+    ACTIVE_STORY_SPLITTER_PASS2_PROMPT,
+    _BALANCE_MIN_RATIO,
+    _BALANCE_MAX_RATIO,
+)
 from app.services.firestore import get_job_queue_service
+from app.services.gemini import call_gemini
 from app.services import s3 as s3_service
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
 MODEL_NAME = "gemini-2.5-pro"
+
+# Concurrency cap for Pass-2 parallel analysis calls (one per part).
+# Keeps us safely under QPM rate limits on paid-tier Gemini keys.
+_ANALYSIS_CONCURRENCY = 10
+_analysis_semaphore: "asyncio.Semaphore | None" = None
+
+
+def _get_analysis_semaphore() -> "asyncio.Semaphore":
+    """Lazy-init so the semaphore binds to the correct running event loop."""
+    import asyncio
+    global _analysis_semaphore
+    if _analysis_semaphore is None:
+        _analysis_semaphore = asyncio.Semaphore(_ANALYSIS_CONCURRENCY)
+    return _analysis_semaphore
+
+
+# Balance thresholds — imported from app.prompts.story_splitter above.
+# Parts outside [avg * MIN, avg * MAX] trigger a corrective retry.
+_BALANCE_MAX_RETRIES = 2
 
 
 class CancellationRequested(Exception):
@@ -133,6 +158,7 @@ async def process_story_splitter(
             api_key
         )
         logger.info(f"[STORY-SPLITTER] {job_id} - Split into {len(parts)} parts")
+        validate_story_splitter_output(parts)
 
         try:
             from app.services.credits import get_credits_service, get_text_cost
@@ -194,6 +220,24 @@ async def process_story_splitter(
             "status": "cancelled",
         }
 
+    except VideoJobError as e:
+        logger.error(f"[STORY-SPLITTER] {job_id} - VideoJobError: {e.code.value} - {e.message}")
+        await job_queue_service.update_job_status(
+            job_id,
+            JobStatus.FAILED,
+            error_code=e.code.value,
+            error_message=e.message,
+            error_retryable=False,
+            validation_stage=getattr(e, "_stage", None),
+        )
+        return {
+            "job_id": job_id,
+            "status": "failed",
+            "error_code": e.code.value,
+            "error_message": e.message,
+            "retryable": False,
+        }
+
     except Exception as e:
         logger.exception(f"[STORY-SPLITTER] {job_id} - Error during processing: {e}")
 
@@ -223,189 +267,278 @@ async def _split_story_with_gemini(
     guidelines: str,
     num_parts: int,
     api_key: str,
-) -> list[dict]:
+) -> tuple[list[dict], object]:
     """
-    Call Gemini API to split story text into parts with cliffhanger analysis.
+    Two-pass Gemini approach for reliable large-scale splitting.
 
-    Args:
-        text: Full story text to split
-        guidelines: Genre-specific splitting guidelines
-        num_parts: Number of parts to split into
-        api_key: Gemini API key
+    Pass 1 (_get_split_sentences): sends full text, asks only for N-1 boundary
+    sentences (small output schema). Applies numeric size targets (Suggestion 1),
+    narrative transition rules (Suggestion 3), and retries with corrective
+    balance feedback when a part is too large or too small (Suggestion 2).
 
-    Returns:
-        List of part dictionaries with text and cliffhangers
+    Pass 2 (_analyze_part x N, concurrent): each part gets its own Gemini call
+    with only that part's text. Capped at _ANALYSIS_CONCURRENCY simultaneous
+    calls to avoid rate-limit 429s.
     """
+    import asyncio
+
     client = genai.Client(api_key=api_key)
 
-    system_instruction = f"""
-당신은 텍스트 분할 및 클리프행어 분석을 위한 AI 도구입니다. 당신의 임무는 두 가지입니다:
+    text_parts, split_usage = await _get_split_sentences(client, text, guidelines, num_parts)
+    logger.info(f"[STORY-SPLITTER] Pass 1 complete: {len(text_parts)} parts")
 
-**임무 1: 텍스트 분할**
-주어진 텍스트를 {num_parts}개의 파트로 나누기 위해, 각 파트(마지막 파트 제외)를 마무리할 **마지막 문장**을 찾아내세요.
+    sem = _get_analysis_semaphore()
 
-**임무 2: 클리프행어 분석**
-각 파트에서 3개의 핵심 클리프행어 포인트를 분석하세요:
-1. BEGINNING (도입부 훅) - 파트 초반에서 독자를 끌어들이는 문장
-2. MIDDLE (중반부) - 파트 중간에서 긴장감을 유지하는 문장
-3. ENDING (절단면) - 파트 끝에서 다음 파트로 이어지는 클리프행어 문장
+    async def _analyze_limited(part_text: str, idx: int) -> list[dict]:
+        async with sem:
+            return await _analyze_part(client, part_text, guidelines, idx, num_parts)
 
-**절대적인 규칙:**
-1. "cliffhangerSentences" 배열에는 **정확히 {num_parts - 1}개**의 문장이 포함되어야 합니다.
-2. "partAnalysis" 배열에는 **정확히 {num_parts}개**의 파트 분석이 포함되어야 합니다.
-3. 각 파트 분석에는 **정확히 3개**의 클리프행어가 포함되어야 합니다 (BEGINNING, MIDDLE, ENDING 순서).
-4. 모든 문장은 원본 텍스트에 있는 문장과 **정확히 일치**해야 합니다. 단어, 구두점, 띄어쓰기 등을 절대 변경하지 마십시오.
-5. 각 클리프행어의 "reason"은 왜 이 문장이 해당 위치에서 효과적인 클리프행어인지 한국어로 간결하게 설명해야 합니다.
+    analysis_results = await asyncio.gather(
+        *[_analyze_limited(part, i) for i, part in enumerate(text_parts)],
+        return_exceptions=True,
+    )
 
-**부차적인 목표:**
-1. 각 파트의 분량이 가능한 한 균등하도록 해주세요.
-2. 선택된 각 문장은 그 자체로 다음 내용에 대한 궁금증을 유발하는 훌륭한 클리프행어여야 합니다.
+    parts_with_analysis = []
+    for i, (part_text, result) in enumerate(zip(text_parts, analysis_results)):
+        if isinstance(result, Exception):
+            logger.warning(f"[STORY-SPLITTER] Pass 2 part {i + 1} analysis failed: {result}. Using empty cliffhangers.")
+            cliffhangers = []
+        else:
+            cliffhangers = result
+        parts_with_analysis.append({"text": part_text, "cliffhangers": cliffhangers})
 
-사용자 가이드라인: {guidelines or "추가 가이드라인 없음."}
-"""
+    logger.info(f"[STORY-SPLITTER] Pass 2 complete: {len(parts_with_analysis)} parts analyzed")
+    return parts_with_analysis, split_usage
 
-    # Define response schema
+
+async def _get_split_sentences(
+    client: genai.Client,
+    text: str,
+    guidelines: str,
+    num_parts: int,
+    balance_feedback: str = "",
+    _balance_attempt: int = 0,
+) -> tuple[list[str], object]:
+    """
+    Pass 1: ask Gemini only for the N-1 boundary sentences.
+
+    Injects numeric character-count targets and narrative transition rules.
+    After splitting, validates part sizes against [avg * MIN, avg * MAX].
+    If imbalanced, retries up to _BALANCE_MAX_RETRIES times with corrective
+    feedback; balance is re-checked after every retry (not just the first).
+    """
+    target_chars = len(text) // num_parts
+    min_chars = int(target_chars * _BALANCE_MIN_RATIO)
+    max_chars = int(target_chars * _BALANCE_MAX_RATIO)
+
+    system_instruction = ACTIVE_STORY_SPLITTER_PASS1_PROMPT.render(
+        text=text,
+        guidelines=guidelines,
+        num_parts=num_parts,
+        target_chars=target_chars,
+        min_chars=min_chars,
+        max_chars=max_chars,
+        balance_feedback=balance_feedback,
+    )
+
     response_schema = {
         "type": "OBJECT",
         "properties": {
             "cliffhangerSentences": {
                 "type": "ARRAY",
-                "description": f"An array of exactly {num_parts - 1} strings. Each string is the last sentence of a part and must be an exact quote from the source text.",
-                "items": {
-                    "type": "STRING",
-                },
-            },
-            "partAnalysis": {
-                "type": "ARRAY",
-                "description": f"An array of exactly {num_parts} part analyses. Each analysis contains 3 cliffhangers (BEGINNING, MIDDLE, ENDING).",
-                "items": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "cliffhangers": {
-                            "type": "ARRAY",
-                            "description": "Array of exactly 3 cliffhangers: BEGINNING, MIDDLE, ENDING in order.",
-                            "items": {
-                                "type": "OBJECT",
-                                "properties": {
-                                    "sentence": {
-                                        "type": "STRING",
-                                        "description": "The exact sentence from the source text.",
-                                    },
-                                    "reason": {
-                                        "type": "STRING",
-                                        "description": "Korean explanation of why this sentence is an effective cliffhanger at this position.",
-                                    },
-                                },
-                                "required": ["sentence", "reason"],
-                            },
-                        },
-                    },
-                    "required": ["cliffhangers"],
-                },
+                "description": f"Exactly {num_parts - 1} sentences. Each is the last sentence of a part and must be an exact quote from the source text.",
+                "items": {"type": "STRING"},
             },
         },
-        "required": ["cliffhangerSentences", "partAnalysis"],
+        "required": ["cliffhangerSentences"],
     }
 
-    prompt = f"다음 전체 스크립트를 {num_parts}개의 파트로 나누고, 각 파트의 클리프행어를 분석해주세요:\n\n---\n{text}\n---"
+    prompt = (
+        f"다음 전체 스크립트를 {num_parts}개의 파트로 나눌 "
+        f"분할 지점({num_parts - 1}개의 문장)을 찾아주세요:\n\n---\n{text}\n---"
+    )
 
-    import asyncio
-
-    # Outer loop: retry the full API call + validation when AI returns unlocatable sentences
-    max_validation_retries = 2
-    for validation_attempt in range(max_validation_retries + 1):
-        # Call Gemini with retry logic (handles transient 503s)
-        max_retries = 3
-        initial_delay = 2000
-        delay = initial_delay
-
-        for attempt in range(max_retries):
-            try:
-                response = await client.aio.models.generate_content(
-                    model=MODEL_NAME,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        system_instruction=system_instruction,
-                        response_mime_type="application/json",
-                        response_schema=response_schema,
-                    ),
-                )
-                break
-            except Exception as e:
-                error_msg = str(e)
-                if ("503" in error_msg or "overloaded" in error_msg or "UNAVAILABLE" in error_msg) and attempt < max_retries - 1:
-                    logger.warning(f"Attempt {attempt + 1} failed due to model overload. Retrying in {delay}ms...")
-                    await asyncio.sleep(delay / 1000)
-                    delay *= 2
-                else:
-                    raise
-
-        response_text = response.text.strip() if response.text else ""
-        if not response_text:
-            raise ValueError("Empty response from Gemini API")
-
-        result = json.loads(response_text)
+    max_sentence_retries = 2
+    for sentence_attempt in range(max_sentence_retries + 1):
+        result, response_usage = await call_gemini(
+            client,
+            prompt,
+            response_schema,
+            system_instruction=system_instruction,
+            meta={
+                "stage": "story_splitter_pass1",
+                "prompt_version": ACTIVE_STORY_SPLITTER_PASS1_PROMPT.version,
+            },
+        )
 
         cliffhanger_sentences = result.get("cliffhangerSentences", [])
-        part_analysis = result.get("partAnalysis", [])
 
-        if not isinstance(cliffhanger_sentences, list):
-            raise ValueError("AI returned invalid format for cliffhanger sentences")
-
-        if len(cliffhanger_sentences) != num_parts - 1:
+        if not isinstance(cliffhanger_sentences, list) or len(cliffhanger_sentences) != num_parts - 1:
             raise ValueError(
-                f"AI failed to generate requested number of cliffhanger sentences. "
-                f"Requested: {num_parts - 1}, Generated: {len(cliffhanger_sentences)}"
+                f"AI returned wrong number of split sentences. "
+                f"Expected: {num_parts - 1}, Got: {len(cliffhanger_sentences)}"
             )
 
-        # Split the text into parts
-        text_parts = []
+        # Locate each sentence in the text and build parts
+        text_parts: list[str] = []
         remaining_text = text
-        unlocatable_sentence = None
+        unlocatable: str | None = None
 
         for sentence in cliffhanger_sentences:
-            search_sentence = sentence.strip()
-            split_point = find_split_point(search_sentence, remaining_text)
-
+            s = sentence.strip()
+            split_point = find_split_point(s, remaining_text)
             if split_point == -1:
-                unlocatable_sentence = search_sentence
+                unlocatable = s
                 break
-
-            part = remaining_text[:split_point]
-            text_parts.append(part.strip())
+            text_parts.append(remaining_text[:split_point].strip())
             remaining_text = remaining_text[split_point:]
 
-        if unlocatable_sentence is not None:
-            if validation_attempt < max_validation_retries:
+        if unlocatable is not None:
+            if sentence_attempt < max_sentence_retries:
                 logger.warning(
-                    f"Validation attempt {validation_attempt + 1}: could not find cliffhanger "
-                    f"'{unlocatable_sentence[:60]}...' — retrying Gemini call"
+                    f"[STORY-SPLITTER] Pass 1 attempt {sentence_attempt + 1}: "
+                    f"could not locate '{unlocatable[:60]}...' — retrying"
                 )
                 continue
-            logger.error(f"Could not find cliffhanger: '{unlocatable_sentence[:50]}...' in remaining text")
             raise ValueError(
-                "AI returned a cliffhanger sentence that could not be found in the original script. "
+                "AI returned a split sentence that could not be found in the original script. "
                 "The AI may have altered the sentence."
             )
 
         text_parts.append(remaining_text.strip())
 
         if len(text_parts) != num_parts:
-            raise ValueError(
-                f"Final number of parts after splitting does not match expected count. "
-                f"Expected: {num_parts}, Actual: {len(text_parts)}"
-            )
+            raise ValueError(f"Part count mismatch: expected {num_parts}, got {len(text_parts)}")
 
-        # Combine text parts with analysis
-        parts_with_analysis = []
-        for i, text_part in enumerate(text_parts):
-            analysis = part_analysis[i] if i < len(part_analysis) else {}
-            parts_with_analysis.append({
-                "text": text_part,
-                "cliffhangers": analysis.get("cliffhangers", []),
-            })
+        # Balance validation — always runs; retries up to _BALANCE_MAX_RETRIES times.
+        if _balance_attempt < _BALANCE_MAX_RETRIES:
+            avg_len = sum(len(p) for p in text_parts) / num_parts
+            total_chars = len(text)
+            imbalanced = [
+                (i + 1, len(p))
+                for i, p in enumerate(text_parts)
+                if len(p) > avg_len * _BALANCE_MAX_RATIO or len(p) < avg_len * _BALANCE_MIN_RATIO
+            ]
+            if imbalanced:
+                # Compute cumulative positions of each split boundary so feedback
+                # can tell Gemini exactly where each split currently sits and where
+                # it should move — without imposing hard position targets upfront.
+                cumulative = 0
+                split_positions = []
+                for part in text_parts[:-1]:
+                    cumulative += len(part)
+                    split_positions.append(cumulative)
 
-        return parts_with_analysis, response.usage_metadata
+                feedback_lines = []
+                for part_num, part_len in imbalanced:
+                    is_last = part_num == num_parts
+                    target_cumulative = int(avg_len * part_num)
+                    if part_len > avg_len * _BALANCE_MAX_RATIO:
+                        if is_last:
+                            current_pos = split_positions[part_num - 2]
+                            current_pct = current_pos * 100 // total_chars
+                            target_pos = int(avg_len * (num_parts - 1))
+                            target_pct = target_pos * 100 // total_chars
+                            feedback_lines.append(
+                                f"- 파트 {part_num} (마지막 파트): {part_len:,}자 -> 너무 큽니다 (목표: ~{int(avg_len):,}자). "
+                                f"{num_parts - 1}번째 분할 문장이 현재 약 {current_pos:,}자 지점 (전체의 {current_pct}%)에 있습니다. "
+                                f"약 {target_pos:,}자 지점 (전체의 {target_pct}%) 근처에서 새로운 분할 문장을 찾아주세요."
+                            )
+                        else:
+                            current_pos = split_positions[part_num - 1]
+                            current_pct = current_pos * 100 // total_chars
+                            target_pct = target_cumulative * 100 // total_chars
+                            feedback_lines.append(
+                                f"- 파트 {part_num}: {part_len:,}자 -> 너무 큽니다 (목표: ~{int(avg_len):,}자). "
+                                f"{part_num}번째 분할 문장이 현재 약 {current_pos:,}자 지점 (전체의 {current_pct}%)에 있습니다. "
+                                f"약 {target_cumulative:,}자 지점 (전체의 {target_pct}%) 근처로 이동해주세요."
+                            )
+                    else:
+                        if not is_last:
+                            current_pos = split_positions[part_num - 1]
+                            current_pct = current_pos * 100 // total_chars
+                            target_pct = target_cumulative * 100 // total_chars
+                            feedback_lines.append(
+                                f"- 파트 {part_num}: {part_len:,}자 -> 너무 작습니다 (목표: ~{int(avg_len):,}자). "
+                                f"{part_num}번째 분할 문장이 현재 약 {current_pos:,}자 지점 (전체의 {current_pct}%)에 있습니다. "
+                                f"약 {target_cumulative:,}자 지점 (전체의 {target_pct}%) 근처로 이동해주세요."
+                            )
+                        else:
+                            feedback_lines.append(
+                                f"- 파트 {part_num} (마지막 파트): {part_len:,}자 -> 너무 작습니다 (목표: ~{int(avg_len):,}자). "
+                                f"앞 파트와의 경계를 앞쪽으로 당겨주세요."
+                            )
+                feedback = (
+                    "\n".join(feedback_lines)
+                    + f"\n목표 파트당 글자 수: 약 {int(avg_len):,}자"
+                )
+                logger.warning(
+                    f"[STORY-SPLITTER] Balance check failed (attempt {_balance_attempt + 1}) for parts "
+                    f"{[p for p, _ in imbalanced]} — retrying with corrective feedback"
+                )
+                return await _get_split_sentences(
+                    client, text, guidelines, num_parts,
+                    balance_feedback=feedback,
+                    _balance_attempt=_balance_attempt + 1,
+                )
+
+        return text_parts, response_usage
+
+    raise ValueError("Pass 1 failed to produce locatable split sentences after all retries.")
+
+
+async def _analyze_part(
+    client: genai.Client,
+    part_text: str,
+    guidelines: str,
+    part_index: int,
+    total_parts: int,
+) -> list[dict]:
+    """Pass 2: analyze 3 cliffhangers (BEGINNING, MIDDLE, ENDING) for a single part."""
+    system_instruction = ACTIVE_STORY_SPLITTER_PASS2_PROMPT.render(
+        guidelines=guidelines,
+        part_index=part_index,
+        total_parts=total_parts,
+    )
+
+    response_schema = {
+        "type": "OBJECT",
+        "properties": {
+            "cliffhangers": {
+                "type": "ARRAY",
+                "description": "Exactly 3 cliffhangers: BEGINNING, MIDDLE, ENDING in order.",
+                "items": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "sentence": {
+                            "type": "STRING",
+                            "description": "Exact sentence from the source text.",
+                        },
+                        "reason": {
+                            "type": "STRING",
+                            "description": "Korean explanation of why this is an effective cliffhanger.",
+                        },
+                    },
+                    "required": ["sentence", "reason"],
+                },
+            },
+        },
+        "required": ["cliffhangers"],
+    }
+
+    prompt = f"다음 파트({part_index + 1}/{total_parts})의 클리프행어를 분석해주세요:\n\n---\n{part_text}\n---"
+    result, _usage = await call_gemini(
+        client,
+        prompt,
+        response_schema,
+        system_instruction=system_instruction,
+        meta={
+            "stage": "story_splitter_pass2",
+            "prompt_version": ACTIVE_STORY_SPLITTER_PASS2_PROMPT.version,
+        },
+    )
+    return result.get("cliffhangers", [])
+
 
 
 async def _save_story_splits(
@@ -485,7 +618,7 @@ def find_split_point(sentence: str, text: str) -> int:
 def _fuzzy_find_split_point(norm_sentence: str, norm_text: str, index_map: list[int]) -> int:
     """
     Fuzzy fallback: anchor on the first 4 words OR last 4 words, then verify the
-    expected-length window has ≥82% similarity. Trying both ends handles cases where
+    expected-length window has >=82% similarity. Trying both ends handles cases where
     the AI rewrites the beginning but preserves the ending (or vice versa).
     """
     import difflib
@@ -568,16 +701,16 @@ def _build_normalized_mapping(text: str) -> tuple[str, list[int]]:
 def _normalize_char(char: str) -> str:
     if char == "\r":
         return ""
-    if char in {"\u200B", "\uFEFF"}:
+    if char in {"​", "﻿"}:
         return ""
-    if char in {"\u00A0", "\n", "\t", "\u2028", "\u2029"}:
+    if char in {" ", "\n", "\t", "", ""}:
         return " "
-    if char in {"\u201C", "\u201D"}:  # " "
+    if char in {"“", "”"}:  # " "
         return '"'
-    if char in {"\u2018", "\u2019"}:  # ' '
+    if char in {"‘", "’"}:  # ' '
         return "'"
-    if char in {"\u2014", "\u2013"}:  # — –
+    if char in {"—", "–"}:  # -- -
         return "-"
-    if char == "\u2026":  # …
+    if char == "…":  # ...
         return "..."
     return char

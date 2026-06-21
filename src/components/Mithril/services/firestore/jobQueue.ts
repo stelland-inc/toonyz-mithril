@@ -8,12 +8,12 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { DirectionAnalysis } from './types';
+import type { AdaptedClip, DirectionAnalysis, RagReference } from './types';
 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
  */
-export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'story_adaptation' | 'direction_analysis';
+export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint' | 'krea_style_converter' | 'modelslab_style_converter' | 'story_adaptation' | 'direction_analysis' | 'webtoon_bubble_detect' | 'webtoon_panel';
 
 /**
  * Job status from the orchestrator
@@ -131,11 +131,19 @@ export interface JobQueueDocument {
         imagePrompt: string;
         imagePromptEnd?: string;
         videoPrompt: string;
+        videoPromptA?: string;
+        videoPromptB?: string;
+        videoPromptC?: string;
+        videoPromptD?: string;
         videoApi?: string;
         soraVideoPrompt: string;
         veoVideoPrompt?: string;
         backgroundPrompt: string;
         backgroundId: string;
+        backgroundIdA?: string;
+        backgroundIdB?: string;
+        backgroundIdC?: string;
+        backgroundIdD?: string;
         dialogue: string;
         dialogueEn: string;
         narration?: string;
@@ -146,6 +154,8 @@ export interface JobQueueDocument {
         bgmEn: string;
         length: string;
         accumulatedTime: string;
+        trailerScriptKo?: string;
+        trailerScriptEn?: string;
         referenceImageIndex?: number;
         refFileName?: string;
         pixAiPrompt?: string;
@@ -161,6 +171,13 @@ export interface JobQueueDocument {
       description: string;
     }>;
     genre?: string;
+    adaptation_log?: Array<{
+      id: string;
+      original: string;
+      action: string;
+      reason: string;
+      output_cuts: string[];
+    }>;
   };
   // I2V Storyboard-specific fields
   panel_urls?: string[];
@@ -173,24 +190,35 @@ export interface JobQueueDocument {
   original_context?: string;
   remix_prompt?: string;
   asset_image_urls?: string[];
+  // Video Inpaint-specific fields
+  video_gcs_uri?: string;
+  mask_gcs_uri?: string;
+  negative_prompt?: string;
   // Story Adaptation-specific fields
   story_adaptation_result?: {
     adaptedScenes: Array<{
       sceneTitle: string;
       narrativeBeat: string;
       hookType: string;
-      estimatedClipCount: number;
-      keyDialogue?: string;
+      clips: AdaptedClip[];
       charactersFeatured: string[];
     }>;
     genre: string;
     adaptationNotes: string;
     estimatedTotalDuration: string;
     characterSummary: string[];
+    totalClipCount?: number;
+    ragReferences?: RagReference[];
+    ragSkipped?: boolean;
   };
+  // When false, this is a throwaway comparison run (without-RAG-context A/B side);
+  // the canonical orchestrator must ignore it so it never persists as the result.
+  persist_result?: boolean;
   // Direction Analysis-specific fields
   direction_analysis_clips_count?: number;
   direction_analysis_completed_count?: number;
+  // Validation error fields (written by backend worker on AI output validation failure)
+  validation_stage?: string;
 }
 
 /**
@@ -400,6 +428,8 @@ export interface FrameUpdate {
   imageUrl: string | null;
   s3FileName: string | null;
   error?: string;
+  errorCode?: string;
+  validationStage?: string;
   progress: number;
 }
 
@@ -482,6 +512,8 @@ export function mapImageJobToFrameUpdate(job: JobQueueDocument): FrameUpdate {
     imageUrl: job.image_url || null,  // Backend uses image_url for generated image result
     s3FileName: job.s3_file_name || null,
     error: job.error_message,
+    errorCode: job.error_code,
+    validationStage: job.validation_stage,
     progress: job.progress,
   };
 }
@@ -1132,6 +1164,8 @@ export interface IdConverterJobUpdate {
   chunksData?: Array<{ originalIndex: number; originalText: string; translatedText?: string }>;
   // Error info
   error?: string;
+  errorCode?: string;
+  validationStage?: string;
 }
 
 /**
@@ -1223,6 +1257,8 @@ export function mapIdConverterJobToUpdate(job: JobQueueDocument): IdConverterJob
       translatedText: chunk.translatedText,
     })),
     error: job.error_message,
+    errorCode: job.error_code,
+    validationStage: job.validation_stage,
   };
 }
 
@@ -1295,6 +1331,8 @@ export interface StorySplitterJobUpdate {
   partsCount?: number;
   // Error info
   error?: string;
+  errorCode?: string;
+  validationStage?: string;
 }
 
 /**
@@ -1364,6 +1402,8 @@ export function mapStorySplitterJobToUpdate(job: JobQueueDocument): StorySplitte
     status: mapJobStatusToStorySplitterStatus(job.status, job.retry_count),
     progress: job.progress,
     error: job.error_message,
+    errorCode: job.error_code,
+    validationStage: job.validation_stage,
   };
 }
 
@@ -1612,6 +1652,10 @@ export interface StoryboardScene {
     videoApi?: string;
     soraVideoPrompt: string;
     veoVideoPrompt?: string;
+    videoPromptA?: string;
+    videoPromptB?: string;
+    videoPromptC?: string;
+    videoPromptD?: string;
     backgroundPrompt: string;
     backgroundId: string;
     backgroundIdA?: string;
@@ -1659,10 +1703,13 @@ export interface StoryboardJobUpdate {
   voicePrompts?: StoryboardVoicePrompt[];
   characterIdSummary?: Array<{ characterId: string; description: string }>;
   genre?: string;
+  adaptation_log?: Array<{ id: string; original: string; action: string; reason: string; output_cuts: string[] }>;
   sceneCount?: number;
   clipCount?: number;
   // Error info
   error?: string;
+  errorCode?: string;
+  validationStage?: string;
 }
 
 /**
@@ -1767,9 +1814,12 @@ export function mapStoryboardJobToUpdate(job: JobQueueDocument): StoryboardJobUp
     voicePrompts: result?.voicePrompts,
     characterIdSummary: result?.characterIdSummary,
     genre: result?.genre,
+    adaptation_log: result?.adaptation_log,
     sceneCount: result?.scenes?.length,
     clipCount,
     error: job.error_message,
+    errorCode: job.error_code,
+    validationStage: job.validation_stage,
   };
 
 
@@ -2159,6 +2209,55 @@ export function mapStyleConverterJobToUpdate(job: JobQueueDocument): StyleConver
   };
 }
 
+// ============================================================================
+// Video Inpaint Jobs
+// ============================================================================
+
+/**
+ * Subscribe to all video inpaint jobs for a project (real-time)
+ */
+export function subscribeToProjectVideoInpaintJobs(
+  projectId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'video_inpaint')
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    const jobs = snapshot.docs.map((docSnapshot) => ({
+      ...docSnapshot.data(),
+      id: docSnapshot.id,
+    } as JobQueueDocument));
+    callback(jobs);
+  });
+}
+
+/**
+ * Get active (non-terminal) video inpaint jobs for a project (one-time fetch)
+ */
+export async function getActiveProjectVideoInpaintJobs(
+  projectId: string
+): Promise<JobQueueDocument[]> {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'video_inpaint')
+  );
+
+  const snapshot = await getDocs(jobsQuery);
+  const terminalStatuses: JobStatus[] = ['completed', 'failed', 'cancelled'];
+
+  return snapshot.docs
+    .map((docSnapshot) => ({
+      ...docSnapshot.data(),
+      id: docSnapshot.id,
+    } as JobQueueDocument))
+    .filter((job) => !terminalStatuses.includes(job.status));
+}
+
 /**
  * Map job status to style converter status
  */
@@ -2203,19 +2302,22 @@ export interface StoryAdaptationJobUpdate {
   jobId: string;
   status: StoryAdaptationJobStatus;
   progress: number;
+  partIndex?: number;
   result?: {
     adaptedScenes: Array<{
       sceneTitle: string;
       narrativeBeat: string;
       hookType: string;
-      estimatedClipCount: number;
-      keyDialogue?: string;
+      clips: AdaptedClip[];
       charactersFeatured: string[];
     }>;
     genre: string;
     adaptationNotes: string;
     estimatedTotalDuration: string;
     characterSummary: string[];
+    totalClipCount?: number;
+    ragReferences?: RagReference[];
+    ragSkipped?: boolean;
   };
   error?: string;
 }
@@ -2245,6 +2347,7 @@ export function mapStoryAdaptationJobToUpdate(job: JobQueueDocument): StoryAdapt
     jobId: job.id,
     status: mapJobStatusToStoryAdaptationStatus(job.status, job.retry_count),
     progress: job.progress,
+    partIndex: job.part_index,
     result: job.story_adaptation_result,
     error: job.error_message,
   };
@@ -2331,6 +2434,118 @@ function _mapJobStatusToDirectionAnalysisStatus(
       return retryCount > 0 ? 'retrying' : 'pending';
     case 'generating':
       return 'generating';
+    case 'completed':
+      return 'completed';
+    case 'failed':
+      return 'failed';
+    case 'cancelled':
+      return 'cancelled';
+    default:
+      return 'pending';
+  }
+}
+
+
+// ============================================================================
+// Webtoon Bubble Detect + Webtoon Panel (Reframe) Job Functions
+// ============================================================================
+
+/**
+ * Webtoon job status (shared by both webtoon_bubble_detect and webtoon_panel)
+ */
+export type WebtoonJobStatus =
+  | 'pending'
+  | 'preparing'
+  | 'generating'
+  | 'uploading'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'retrying';
+
+/**
+ * Subscribe to webtoon bubble-detect jobs for a project
+ */
+export function subscribeToProjectWebtoonBubbleDetectJobs(
+  projectId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'webtoon_bubble_detect')
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    const jobs = snapshot.docs.map((docSnapshot) => ({
+      ...docSnapshot.data(),
+      id: docSnapshot.id,
+    } as JobQueueDocument));
+    callback(jobs);
+  });
+}
+
+/**
+ * Subscribe to webtoon panel (reframe) jobs for a project
+ */
+export function subscribeToProjectWebtoonPanelJobs(
+  projectId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', 'in', ['webtoon_bubble_detect', 'webtoon_panel'])
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    const jobs = snapshot.docs.map((docSnapshot) => ({
+      ...docSnapshot.data(),
+      id: docSnapshot.id,
+    } as JobQueueDocument));
+    callback(jobs);
+  });
+}
+
+/**
+ * Get active (non-terminal) webtoon jobs (both types) for a project
+ */
+export async function getActiveProjectWebtoonJobs(
+  projectId: string
+): Promise<JobQueueDocument[]> {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', 'in', ['webtoon_bubble_detect', 'webtoon_panel'])
+  );
+
+  const snapshot = await getDocs(jobsQuery);
+  const terminalStatuses: JobStatus[] = ['completed', 'failed', 'cancelled'];
+
+  return snapshot.docs
+    .map((docSnapshot) => ({
+      ...docSnapshot.data(),
+      id: docSnapshot.id,
+    } as JobQueueDocument))
+    .filter((job) => !terminalStatuses.includes(job.status));
+}
+
+/**
+ * Map job status to WebtoonJobStatus
+ */
+export function mapJobStatusToWebtoonStatus(
+  jobStatus: JobStatus,
+  retryCount: number = 0
+): WebtoonJobStatus {
+  switch (jobStatus) {
+    case 'pending':
+      return retryCount > 0 ? 'retrying' : 'pending';
+    case 'preparing':
+      return 'preparing';
+    case 'generating':
+      return 'generating';
+    case 'uploading':
+      return 'uploading';
     case 'completed':
       return 'completed';
     case 'failed':

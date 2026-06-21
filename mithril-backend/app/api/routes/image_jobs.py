@@ -4,7 +4,7 @@ import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Header, HTTPException, Query, status
 
 from app.api.deps import AuthenticatedUser
 from app.models.job import (
@@ -30,6 +30,7 @@ router = APIRouter(prefix="/image-jobs", tags=["image-jobs"])
 async def submit_image_job(
     request: ImageJobSubmitRequest,
     user: AuthenticatedUser,
+    x_correlation_id: str | None = Header(default=None),
 ) -> JobSubmitResponse:
     """
     Submit a single image generation job.
@@ -37,6 +38,10 @@ async def submit_image_job(
     The job will be queued for processing by background workers.
     Use the returned job_id to check status.
     """
+    # Use header as fallback if correlation_id was not in the request body
+    if not request.correlation_id and x_correlation_id:
+        request.correlation_id = x_correlation_id
+
     logger.info(f"[IMAGE-API] ========== Received image job submission ==========")
     logger.info(f"[IMAGE-API] User: {user.uid}, Project: {request.project_id}")
     logger.info(f"[IMAGE-API] Frame: {request.frame_id}, Label: {request.frame_label}")
@@ -45,6 +50,7 @@ async def submit_image_job(
     logger.info(f"[IMAGE-API] Reference URLs: {len(request.reference_urls)} images")
     logger.info(f"[IMAGE-API] Aspect ratio: {request.aspect_ratio}")
     logger.info(f"[IMAGE-API] Has custom API key: {bool(request.api_key)}")
+    logger.info(f"[IMAGE-API] Correlation ID: {request.correlation_id}")
 
     job_queue_service = get_job_queue_service()
 

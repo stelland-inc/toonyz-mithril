@@ -15,29 +15,30 @@ interface RootLayoutProps {
 }
 
 export const metadata: Metadata = {
-    title: 'Mithril',
-    description: '웹소설 숏폼 애니메이션 글로벌 스토리 플랫폼',
+    title: '미스릴 Mithril',
+    description: ' Story IP → Short-form Animation',
+    icons: { icon: '/favicon.png' },
     manifest: '/manifest.json',
     openGraph: {
         type: 'website',
-        url: 'https://toonyz.com',
-        title: '투니즈 Toonyz',
-        description: '웹소설 숏폼 애니메이션 글로벌 스토리 플랫폼',
+        url: 'https://stella-mithril.vercel.app/',
+        title: '미스릴 Mithril',
+        description: ' Story IP → Short-form Animation',
         images: [
             {
-                url: 'https://toonyz.com/_next/image?url=%2Fstelli.png&w=256&q=75',
+                url: 'https://stella-mithril.vercel.app/MITHRIL_logo_color.png',
                 alt: '스텔리 Stelli'
             }
         ]
     },
     twitter: {
         card: 'summary_large_image',
-        title: '투니즈 toonyz',
-        description: '웹소설 숏폼 애니메이션 글로벌 스토리 플랫폼',
-        images: ['https://toonyz.com/_next/image?url=%2Fstelli.png&w=256&q=75'],
+        title: '미스릴 Mithril',
+        description: ' Story IP → Short-form Animation',
+        images: ['https://stella-mithril.vercel.app/MITHRIL_logo_color.png'],
     },
     alternates: {
-        canonical: 'https://toonyz.com/',
+        canonical: 'https://stella-mithril.vercel.app/',
     },
     verification: {
         google: 'mPCV_mpPVichrxpPAZwTfQKLDr3XF5JEPfi-W8kJiLU',

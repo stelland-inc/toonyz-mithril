@@ -1,7 +1,9 @@
 """Application configuration using Pydantic Settings."""
 
 from functools import lru_cache
+from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -41,10 +43,42 @@ class Settings(BaseSettings):
     wavespeed_api_key: str = ""  # WaveSpeed API key (GPT-Image-2-Edit)
     ark_api_key: str = ""        # ByteDance Ark API key (Seedance video generation)
 
+    # Chroma vector DB
+    chroma_persist_path: str = "./chroma_data"
+
+    @field_validator("chroma_persist_path", mode="after")
+    @classmethod
+    def resolve_chroma_path(cls, v: str) -> str:
+        p = Path(v)
+        if not p.is_absolute():
+            # Anchor relative paths to mithril-backend/ regardless of cwd
+            return str(Path(__file__).resolve().parent.parent / p)
+        return str(p)
+    # Vertex AI (video inpainting)
+    vertex_ai_project_id: str = ""
+    vertex_ai_location: str = "us-central1"
+    gcs_input_bucket: str = ""   # For video + mask uploads
+    gcs_output_bucket: str = ""  # For Vertex AI output
+    vertex_service_account_json: str = ""  # JSON string (service account credentials)
     # Application
     debug: bool = False
     log_level: str = "INFO"
     max_concurrent_jobs_per_project: int = 10
+
+    # Per-slot template validation (template-driven storyboard generation)
+    slot_validation_enabled: bool = True       # Gate generated shots against their slot contract
+    slot_validation_max_retries: int = 2       # Extra slot regenerations after the first attempt
+
+    # Story adaptation regen gate (soft, OFF by default).
+    # Enforces a minimum reorder/visualize share by regenerating weak-but-valid results.
+    story_adaptation_min_reorder_visualize_ratio: float = 0.0  # Threshold 0.0-1.0; 0.0 = gate disabled
+    story_adaptation_gate_max_attempts: int = 2                # Total generation attempts the gate may make (>= 1)
+
+    # Camera choreography regen gate (storyboard cameraTechnique distribution).
+    # Enforces a balanced camera-technique distribution across a clip sequence by
+    # regenerating valid-but-imbalanced results (e.g. every cut defaulting to "fixed").
+    camera_choreography_gate_enabled: bool = True
+    camera_choreography_gate_max_attempts: int = 2
 
     # Internal service auth (for Next.js proxy calls)
     internal_service_secret: str = ""

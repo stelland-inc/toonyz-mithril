@@ -21,6 +21,10 @@ import { getProviderConstraints, getDefaultProviderId } from "../../VideoGenerat
 import type { VideoClip, VideoResultMetadata } from "../../VideoGenerator/types";
 import { ASPECT_RATIOS } from "../../VideoGenerator/types";
 import type { AspectRatio } from "../../VideoGenerator/providers/types";
+import {
+  getProviderPrompt,
+  getProviderPromptSource,
+} from "../../VideoGenerator/utils/promptSelection";
 import type { Scene, Continuity } from "../StoryboardEditor/types";
 import {
   getI2VVideoMeta,
@@ -40,7 +44,7 @@ interface LoaderProps {
 
 const Loader: React.FC<LoaderProps> = ({ message }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
-    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#DB2777]"></div>
+    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
     <p className="text-sm text-gray-500 dark:text-gray-400">{message}</p>
   </div>
 );
@@ -360,7 +364,7 @@ export default function I2VVideoGenerator() {
                   sceneTitle: scene.sceneTitle || `Scene ${sceneIndex + 1}`,
                   videoPrompt: storyboardClip.videoPrompt || "",
                   soraVideoPrompt: storyboardClip.soraVideoPrompt || "",
-                  veoVideoPrompt: "",
+                  veoVideoPrompt: storyboardClip.veoVideoPrompt || "",
                   length: storyboardClip.length || "4초",
                   imageBase64: imageUrl,
                   imageEndBase64: imageEndUrl,
@@ -538,17 +542,22 @@ export default function I2VVideoGenerator() {
           );
         }
 
-        const providerPrompt = selectedProvider === "veo3"
-          ? (clip.veoVideoPrompt || clip.videoPrompt)
-          : (clip.soraVideoPrompt || clip.videoPrompt);
+        // `videoPrompt` is the Seedance/default baseline. Sora and Veo use
+        // provider-specific overrides when present.
+        const providerPrompt = getProviderPrompt(clip, selectedProvider);
         const promptToUse =
           customPrompt ||
           clip.customPrompt ||
           providerPrompt;
+        const promptSource = customPrompt
+          ? "custom(arg)"
+          : clip.customPrompt
+          ? "custom(saved)"
+          : getProviderPromptSource(clip, selectedProvider);
 
         console.log(`[I2VVideoGenerator] Scene ${sceneIndex + 1}, Clip ${clipIndex + 1}`, {
           provider: selectedProvider,
-          promptSource: customPrompt ? 'custom(arg)' : clip.customPrompt ? 'custom(saved)' : selectedProvider === 'veo3' ? 'veoVideoPrompt' : 'soraVideoPrompt',
+          promptSource,
           promptToUse: promptToUse?.substring(0, 120),
           allPrompts: {
             customArg: customPrompt?.substring(0, 60),
@@ -564,7 +573,7 @@ export default function I2VVideoGenerator() {
           projectId: currentProjectId,
           sceneIndex,
           clipIndex,
-          providerId: selectedProvider as "sora" | "veo3" | "grok_i2v" | "wan_i2v" | "wan22_i2v",
+          providerId: selectedProvider as Parameters<typeof submitJob>[0]["providerId"],
           prompt: promptToUse,
           imageUrl: clip.imageBase64 || undefined,
           imageEndUrl: clip.imageEndBase64 || undefined,
@@ -925,7 +934,7 @@ export default function I2VVideoGenerator() {
                 key={ratio.value}
                 className={`flex items-center gap-2 cursor-pointer px-4 py-2 rounded-lg border transition-all ${
                   aspectRatio === ratio.value
-                    ? "border-[#DB2777] bg-[#DB2777]/10 text-[#DB2777]"
+                    ? "border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1]"
                     : "border-gray-300 dark:border-gray-600 hover:border-gray-400"
                 } ${isGeneratingAll ? "opacity-50 cursor-not-allowed" : ""}`}
               >
@@ -938,7 +947,7 @@ export default function I2VVideoGenerator() {
                     setAspectRatio(e.target.value as AspectRatio)
                   }
                   disabled={isGeneratingAll}
-                  className="accent-[#DB2777]"
+                  className="accent-[#619CD1]"
                 />
                 <span className="text-sm font-medium">{ratio.label}</span>
               </label>
@@ -962,7 +971,7 @@ export default function I2VVideoGenerator() {
             <button
               onClick={handleGenerateAll}
               disabled={completedCount === totalCount}
-              className="flex items-center gap-2 px-4 py-2 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex items-center gap-2 px-4 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Sparkles size={18} />
               <span>{phrase(dictionary, "sora_generate_all", language)}</span>
@@ -983,8 +992,8 @@ export default function I2VVideoGenerator() {
               isSaved
                 ? "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400"
                 : isSaving
-                  ? "bg-[#DB2777]/70 text-white cursor-wait"
-                  : "bg-[#DB2777] hover:bg-[#BE185D] text-white"
+                  ? "bg-[#619CD1]/70 text-white cursor-wait"
+                  : "bg-[#619CD1] hover:bg-[#4A84BA] text-white"
             }`}
           >
             {isSaving ? (
@@ -1044,7 +1053,7 @@ export default function I2VVideoGenerator() {
       {isGeneratingAll && (
         <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
           <div
-            className="bg-[#DB2777] h-2 rounded-full transition-all duration-300"
+            className="bg-[#619CD1] h-2 rounded-full transition-all duration-300"
             style={{ width: `${(completedCount / totalCount) * 100}%` }}
           />
         </div>

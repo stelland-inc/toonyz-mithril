@@ -15,6 +15,7 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.core.validators import validate_id_converter_glossary_output, validate_id_converter_batch_chunk_output
 from app.models.job import JobDocument, JobStatus
 from app.services.firestore import get_job_queue_service, get_id_converter_service
 
@@ -125,6 +126,7 @@ async def process_glossary_analysis(
             api_key
         )
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ Extracted {len(entities)} entities")
+        validate_id_converter_glossary_output(entities)
 
         try:
             from app.services.credits import get_credits_service, get_text_cost
@@ -190,21 +192,93 @@ async def _analyze_glossary_with_gemini(
 You are a professional storyboard script analyzer for Webnovels.
 Read the provided webnovel text/file.
 
-Your goal is to identify:
-1. Main Characters
-2. Recurrent/Symbolic Items (e.g., specific weapons, artifacts like 'Crystal Ball')
-3. Crucially, identify "Variants" of these characters/items based on time period, outfit, state (e.g., undead, child, before regression).
+Your goal is to identify storyboard-relevant entities and classify each character by narrative role.
 
-For each variant, assign a CAPITALIZED_SNAKE_CASE_ID.
+## What to Extract
+
+1. Characters — all named or visually recurring characters needed for storyboard continuity. Include protagonists, plot-relevant characters, and minor/background characters that appear as identifiable people (named servants, guards, classmates, crowd leaders, recurring attendants, "Guard A" style labels). Do not include completely generic crowds with no stable identity.
+2. Recurrent/Symbolic Items — specific named objects with narrative weight (weapons, artifacts, heirlooms, e.g. 'Crystal Ball', 'Demon Sword')
+3. Locations — named places that recur or matter to the plot
+
+For each entity, identify its Variants based on persistent, storyboard-relevant visual appearance changes that are clearly supported by the text.
+
+## Variant Rules (CRITICAL)
+
+A variant = a stable visual design bucket that a storyboard artist must draw differently and consistently across scenes.
+
+ONLY create a new variant for:
+- Age change across distinct life stages: young child (0-6), pre-teen (7-11), teenager (12-17), young adult (18-29), middle-aged (30-55), elderly (56+). Only split into a new variant if the character is portrayed in a meaningfully different life stage.
+- Distinct recurring outfit/uniform mode (school uniform vs. battle armor, police uniform vs. casual clothes)
+- Major physical transformation (human vs. undead, before/after curse)
+- Regression/reincarnation split (before death vs. after return)
+- Clearly separated life eras or status phases that the text repeatedly distinguishes visually
+
+DO NOT create variants for:
+- Emotions (angry, crying, happy)
+- Actions or poses (running, fighting, sitting)
+- Scene-specific states (drunk, tired, scared)
+- Temporary injuries (bleeding, bruised) unless the injury is a permanent defining trait
+- One-off wardrobe changes that are not reused and do not define a stable visual mode
+
+CRITICAL SPLITTING RULE:
+- If the text clearly supports two recurring present-day looks for the same character, keep them as separate variants instead of collapsing them into a generic PRESENT bucket.
+- Example: if a character repeatedly appears in police uniform and also repeatedly appears in casual clothes, create both C_NAME_PRESENT_POLICE and C_NAME_PRESENT_CASUAL.
+- Use a generic PRESENT/base variant only when the text does NOT support a reliable, recurring subdivision.
+
+If evidence is weak or only appears once, map back to the nearest persistent variant. Temporary contextual states always collapse to the nearest persistent variant.
+
+Examples of CORRECT behavior:
+- "Angry John" → JOHN (base variant, not a new ID)
+- "Running Elisa" → ELISA_PRESENT (base variant, not a new ID)
+- "John as a child" → JOHN_CHILD (new variant: age is persistent)
+- "Elisa before execution" → ELISA_BEFORE (new variant: different life-phase)
+
+## Role Classification (CRITICAL — use narrative relevance, NOT appearance frequency)
+
+Assign a `role` to every CHARACTER entity using this two-step process:
+
+Step 1 — Identify protagonists (main)
+Ask: "Who is this story fundamentally about?" Limit to 1–3 characters maximum.
+- main: Protagonist(s) and co-protagonists whose growth, goals, or fate the central narrative arc revolves around. Usually the POV character and their closest narrative counterpart (e.g. primary love interest, co-hero). If the story could still exist without this character, they are NOT main.
+- Note: Central antagonists are `supporting` unless the story is told from their POV. Being the villain does not make someone main.
+- Tiebreaker: When uncertain between `main` and `supporting`, always assign `supporting`.
+
+Step 2 — Split remaining characters into supporting vs extra
+- supporting: Characters who meaningfully affect the plot, relationships, or protagonist's development — mentors, key allies, recurring rivals, love interests, catalysts for major events. Includes characters with speaking roles only when those lines drive scenes, reveal important information, or shape the protagonist's decisions.
+- extra: Minor/background characters with no lasting narrative consequence — named servants, guards, classmates, crowd members, attendants, clerks, messengers, or one-scene bystanders. If the character could be replaced by any generic NPC with no story consequence, they are `extra`, even if they have a name or a short speaking line.
+
+IMPORTANT: Low appearance frequency does NOT make a character `extra`. A character who appears once but triggers a key plot event is `supporting`. However, being important in one scene does not make someone `main` — ask whether the story is fundamentally about them.
+Do not promote a character to `supporting` merely because they are named, have dialogue, or appear near the protagonist. Promote only when they change decisions, reveal key plot information, cause major consequences, or recur with relationship/plot weight.
+
+The `role` field only applies to CHARACTER entities. For ITEM and LOCATION, set `role` to `extra` as a schema placeholder; it will be ignored after parsing.
+
+## ID & Description Format
+
+For each variant, assign a CAPITALIZED_SNAKE_CASE_ID with an entity type prefix:
+- Characters → C_ prefix (e.g. C_ELISA_PRESENT)
+- Items/Props → I_ prefix (e.g. I_DEMON_SWORD)
+- Locations → L_ prefix (e.g. L_CAPITAL_CITY)
+
+For age-differentiated CHARACTER variants, include a life-stage suffix in the ID:
+- _CHILD (young child, 0-6), _PRETEEN (pre-teen, 7-11), _TEEN (teenager, 12-17), _YOUNG (young adult, 18-29), _ADULT or _PRESENT (middle-aged, 30-55), _ELDER (elderly, 56+)
+
+For each CHARACTER variant, populate the 'ageCategory' field using one of these exact values:
+- "young_child" (0-6), "pre_teen" (7-11), "teenager" (12-17), "young_adult" (18-29), "middle_aged" (30-55), "elderly" (56+)
+- If the character's age is genuinely unknown, omit the field entirely.
+- Omit ageCategory for ITEM and LOCATION variants.
 
 CRITICAL INSTRUCTION:
 The 'description' field for each variant MUST be written in KOREAN (Hangul).
-Keep the Korean description concise and summarized (similar length to English summary).
+Keep the Korean description concise and summarized.
 
 Example:
-- Character: Elisa
-  - Variant: 30 years old, before death -> ELISA_BEFORE_30 (description: "30세, 처형 직전, 후회로 가득 찬 모습")
-  - Variant: 20 years old, current time -> ELISA_PRESENT (description: "20세, 회귀 후, 결의에 찬 모습")
+- Character: Elisa (role: main)
+  - Variant: 30 years old, before death -> C_ELISA_BEFORE_30 (description: "30세, 처형 직전, 후회로 가득 찬 모습")
+  - Variant: 20 years old, current time -> C_ELISA_PRESENT (description: "20세, 회귀 후, 결의에 찬 모습")
+- Item: Demon Sword
+  - Variant: base form -> I_DEMON_SWORD (description: "마검, 기본 형태")
+- Location: Capital City
+  - Variant: present -> L_CAPITAL_CITY (description: "제국 수도, 현재")
 
 Return a JSON object containing a list of entities.
 """
@@ -234,6 +308,7 @@ Return a JSON object containing a list of entities.
                             "properties": {
                                 "name": {"type": "string"},
                                 "type": {"type": "string", "enum": ["CHARACTER", "ITEM", "LOCATION"]},
+                                "role": {"type": "string", "enum": ["main", "supporting", "extra"]},
                                 "variants": {
                                     "type": "array",
                                     "items": {
@@ -241,13 +316,25 @@ Return a JSON object containing a list of entities.
                                         "properties": {
                                             "id": {"type": "string"},
                                             "description": {"type": "string"},
-                                            "tags": {"type": "array", "items": {"type": "string"}}
+                                            "tags": {"type": "array", "items": {"type": "string"}},
+                                            "ageCategory": {
+                                                "type": "string",
+                                                "enum": [
+                                                    "young_child",
+                                                    "pre_teen",
+                                                    "teenager",
+                                                    "young_adult",
+                                                    "middle_aged",
+                                                    "elderly",
+                                                ],
+                                                "description": "Life stage of the character at this variant. Omit for ITEM/LOCATION or genuinely unknown character age.",
+                                            },
                                         },
                                         "required": ["id", "description"]
                                     }
                                 }
                             },
-                            "required": ["name", "type", "variants"]
+                            "required": ["name", "type", "role", "variants"]
                         }
                     }
                 },
@@ -261,7 +348,13 @@ Return a JSON object containing a list of entities.
         raise VideoJobError.provider_error("Empty response from Gemini API")
 
     result = json.loads(response_text)
-    return result.get("entities", []), response.usage_metadata
+    entities = result.get("entities", [])
+    for entity in entities:
+        if entity.get("type") != "CHARACTER":
+            entity.pop("role", None)
+            for variant in entity.get("variants", []):
+                variant.pop("ageCategory", None)
+    return entities, response.usage_metadata
 
 
 async def _handle_glossary_cancellation(
@@ -344,6 +437,7 @@ async def _handle_glossary_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
+            validation_stage=getattr(error, "_stage", None),
         )
 
         await job_queue_service.move_to_dlq(
@@ -484,6 +578,11 @@ async def process_batch_conversion(
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
+
+            # Validate translated output before writing to project Firestore
+            validate_id_converter_batch_chunk_output(
+                {"translatedText": translated_text}, i
+            )
 
             # Update chunk data
             chunks_data[i]["translatedText"] = translated_text
@@ -680,6 +779,7 @@ async def _handle_batch_error(
             error_code=error.code.value,
             error_message=error.message,
             error_retryable=False,
+            validation_stage=getattr(error, "_stage", None),
         )
 
         await job_queue_service.move_to_dlq(

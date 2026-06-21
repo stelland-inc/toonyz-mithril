@@ -18,6 +18,7 @@ import Image from "next/image";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import type { VideoClip, ClipStatus } from "./types";
+import { getProviderPrompt } from "./utils/promptSelection";
 
 // Helper to check if string is a URL
 function isUrl(str: string): boolean {
@@ -111,10 +112,12 @@ export default function ClipCard({
     customDuration,
   } = clip;
 
-  // Use custom prompt if set, otherwise use provider-specific prompt
-  const providerPrompt = selectedProvider === "veo3"
-    ? (veoVideoPrompt || videoPrompt)
-    : (soraVideoPrompt || videoPrompt);
+  // Use custom prompt if set, otherwise use the selected provider's prompt.
+  // `videoPrompt` is the Seedance/default baseline.
+  const providerPrompt = getProviderPrompt(
+    { videoPrompt, soraVideoPrompt, veoVideoPrompt },
+    selectedProvider
+  );
   const currentPrompt = customPrompt || providerPrompt || "";
 
   const [isDownloading, setIsDownloading] = useState(false);
@@ -393,7 +396,7 @@ export default function ClipCard({
                   onClick={() => onUpdateDuration(clipIndex, sceneIndex, d)}
                   className={`px-1.5 py-0.5 text-[9px] font-medium rounded transition-colors ${
                     customDuration === d
-                      ? "bg-[#DB2777] text-white"
+                      ? "bg-[#619CD1] text-white"
                       : "bg-gray-200 dark:bg-gray-600 text-gray-600 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-500"
                   }`}
                 >
@@ -430,7 +433,7 @@ export default function ClipCard({
               value={editedPrompt}
               onChange={handlePromptChange}
               placeholder="Enter video generation prompt..."
-              className="w-full h-24 p-2 text-[10px] bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded resize-none focus:outline-none focus:ring-1 focus:ring-[#DB2777]"
+              className="w-full h-24 p-2 text-[10px] bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded resize-none focus:outline-none focus:ring-1 focus:ring-[#619CD1]"
             />
             <div className="flex gap-1">
               <button
@@ -451,7 +454,7 @@ export default function ClipCard({
                 <button
                   onClick={handleGenerateWithPrompt}
                   disabled={status === "generating" || status === "retrying" || isGeneratingAll || !editedPrompt.trim()}
-                  className="flex-1 py-1 px-2 bg-[#DB2777] hover:bg-[#BE185D] text-white text-[10px] font-medium rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex-1 py-1 px-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-[10px] font-medium rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {phrase(dictionary, "generateButton", language)}
                 </button>
@@ -490,7 +493,7 @@ export default function ClipCard({
               <button
                 onClick={() => onGenerate(clipIndex, sceneIndex)}
                 disabled={status === "generating" || status === "retrying" || isGeneratingAll}
-                className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 bg-[#DB2777] hover:bg-[#BE185D] text-white text-xs font-medium rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex-1 flex items-center justify-center gap-1 py-1.5 px-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-xs font-medium rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Play size={14} />
                 <span>{phrase(dictionary, "sora_clip_generate", language)}</span>

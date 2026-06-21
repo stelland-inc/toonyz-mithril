@@ -7,6 +7,8 @@ import {
   AspectRatio,
   ProcessingStatus,
   ReferenceImage,
+  CharacterPalette,
+  CharacterColorEntry,
 } from './types';
 import { usePanelColorizerOrchestrator, PanelColorizerUpdate } from './usePanelColorizerOrchestrator';
 import { useMithril } from '../../MithrilContext';
@@ -19,6 +21,7 @@ import {
   savePanelColorizerPanel,
   updatePanelColorizerPanelResult,
   updatePanelColorizerPanelStatus,
+  updatePanelColorizerPanelTags,
   deletePanelColorizerPanel,
   clearPanelColorizerData,
 } from '../../services/firestore/panelColorizer';
@@ -59,9 +62,9 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
 
   const { customApiKey } = useMithril();
 
-  const [provider, setProviderInternal] = useState<'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev'>('gemini');
+  const [provider, setProviderInternal] = useState<'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev' | 'flux_klein'>('flux_klein');
 
-  const setProvider = useCallback((p: 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev') => {
+  const setProvider = useCallback((p: 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev' | 'flux_klein') => {
     setProviderInternal(p);
     if (projectId && sessionIdRef.current) {
       savePanelColorizerMeta(projectId, {
@@ -71,6 +74,14 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         globalPrompt: stateRef.current.globalPrompt,
         referenceImageRefs: stateRef.current.referenceImages.map((r) => r.s3Url).filter(Boolean) as string[],
         totalPanels: stateRef.current.panels.length,
+        characterPalettes: stateRef.current.characters.map((c) => ({
+          id: c.id,
+          name: c.name,
+          description: c.description,
+          referenceS3Url: c.referenceS3Url,
+          referenceMimeType: c.referenceMimeType,
+          colors: c.colors.map((e) => ({ role: e.role, hex: e.hex })),
+        })),
       }).catch(console.error);
     }
   }, [projectId]);
@@ -85,10 +96,11 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
 
   // Cleanup on unmount
   useEffect(() => {
+    const activeJobs = activeJobsRef.current;
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      activeJobsRef.current.clear();
+      activeJobs.clear();
     };
   }, []);
 
@@ -118,7 +130,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
             dispatch({ type: 'SET_CONFIG', config: { targetAspectRatio: meta.targetAspectRatio as AspectRatio } });
           }
           if (meta.provider) {
-            setProvider(meta.provider as 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev');
+            setProvider(meta.provider as 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev' | 'flux_klein');
           }
           if (meta.globalPrompt) {
             dispatch({ type: 'SET_GLOBAL_PROMPT', prompt: meta.globalPrompt });
@@ -152,6 +164,39 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
               dispatch({ type: 'SET_REFERENCE_IMAGES', images: refs });
             }
           }
+          // Restore character palettes from Firestore and rehydrate referenceBase64
+          if (meta.characterPalettes?.length) {
+            const restoredCharacters: CharacterPalette[] = [];
+            for (const cp of meta.characterPalettes) {
+              if (cancelled) break;
+              let referenceBase64: string | undefined;
+              if (cp.referenceS3Url) {
+                try {
+                  const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(cp.referenceS3Url)}`;
+                  const res = await fetch(proxyUrl);
+                  if (res.ok) {
+                    const blob = await res.blob();
+                    const file = new File([blob], 'char-ref.jpg', { type: blob.type || 'image/jpeg' });
+                    referenceBase64 = await fileToBase64(file);
+                  }
+                } catch {
+                  // Skip if blob fetch fails
+                }
+              }
+              restoredCharacters.push({
+                id: cp.id,
+                name: cp.name,
+                description: cp.description,
+                referenceS3Url: cp.referenceS3Url,
+                referenceMimeType: cp.referenceMimeType,
+                referenceBase64,
+                colors: cp.colors.map((e) => ({ id: uuidv4(), role: e.role, hex: e.hex })),
+              });
+            }
+            if (restoredCharacters.length > 0 && !cancelled) {
+              dispatch({ type: 'SET_CHARACTERS', characters: restoredCharacters });
+            }
+          }
         } else {
           sid = uuidv4();
         }
@@ -161,6 +206,9 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         // Load saved panels
         const savedPanels = await getPanelColorizerPanels(projectId);
         if (cancelled) return;
+
+        // Always restore saved panels; track their S3 keys to avoid library duplication
+        const knownS3Keys = new Set<string>();
         if (savedPanels.length > 0) {
           const panels: PanelData[] = savedPanels
             .filter((saved) => !!saved.originalImageRef)
@@ -173,6 +221,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
               error: saved.error,
               timeOfDay: saved.timeOfDay,
               originalImageRef: saved.originalImageRef,
+              characterIds: saved.characterIds ?? [],
             }));
 
           if (panels.length > 0) {
@@ -180,48 +229,50 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
               panels.filter((p) => !!p.resultUrl).map((p) => p.id)
             );
             dispatch({ type: 'ADD_PANELS', panels });
+            panels.forEach((p) => { if (p.originalImageRef) knownS3Keys.add(p.originalImageRef); });
           }
-          setSessionId(sid);
-        } else {
-          // No saved panels — pre-populate from ImageSplitter
-          setIsLoadingSplitterPanels(true);
-          try {
-            const pages = await getMangaPages(projectId);
-            if (pages.length > 0 && !cancelled) {
-              const files: File[] = [];
-              const sortedPages = [...pages].sort((a, b) => a.pageIndex - b.pageIndex);
-              for (const page of sortedPages) {
-                if (cancelled) break;
-                const panels = await getMangaPanels(projectId, page.pageIndex);
-                const sortedPanels = [...panels].sort((a, b) => a.panelIndex - b.panelIndex);
-                for (const panel of sortedPanels) {
-                  if (!panel.imageRef) continue;
-                  try {
-                    const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.imageRef)}`;
-                    const res = await fetch(proxyUrl);
-                    if (!res.ok) continue;
-                    const blob = await res.blob();
-                    const mimeType = blob.type || 'image/jpeg';
-                    const ext = mimeType.split('/')[1] || 'jpg';
-                    const fileName = `page${page.pageIndex + 1}_panel${panel.panelIndex + 1}.${ext}`;
-                    const file = new File([blob], fileName, { type: mimeType });
-                    (file as File & { _s3Url?: string })._s3Url = panel.imageRef;
-                    files.push(file);
-                  } catch {
-                    // Skip panels that fail to load
-                  }
+        }
+
+        if (!cancelled) setSessionId(sid);
+
+        // Always merge new splitter output into the file library (dedup by S3 key)
+        if (cancelled) return;
+        setIsLoadingSplitterPanels(true);
+        try {
+          const pages = await getMangaPages(projectId);
+          if (pages.length > 0 && !cancelled) {
+            const files: File[] = [];
+            const sortedPages = [...pages].sort((a, b) => a.pageIndex - b.pageIndex);
+            for (const page of sortedPages) {
+              if (cancelled) break;
+              const panels = await getMangaPanels(projectId, page.pageIndex);
+              const sortedPanels = [...panels].sort((a, b) => a.panelIndex - b.panelIndex);
+              for (const panel of sortedPanels) {
+                if (!panel.imageRef || knownS3Keys.has(panel.imageRef)) continue;
+                try {
+                  const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.imageRef)}`;
+                  const res = await fetch(proxyUrl);
+                  if (!res.ok) continue;
+                  const blob = await res.blob();
+                  const mimeType = blob.type || 'image/jpeg';
+                  const ext = mimeType.split('/')[1] || 'jpg';
+                  const fileName = `page${page.pageIndex + 1}_panel${panel.panelIndex + 1}.${ext}`;
+                  const file = new File([blob], fileName, { type: mimeType });
+                  (file as File & { _s3Url?: string })._s3Url = panel.imageRef;
+                  files.push(file);
+                } catch {
+                  // Skip panels that fail to load
                 }
               }
-              if (files.length > 0 && !cancelled) {
-                dispatch({ type: 'ADD_FILES_TO_LIBRARY', files });
-              }
             }
-          } catch {
-            // Silently skip if no ImageSplitter data
-          } finally {
-            if (!cancelled) setIsLoadingSplitterPanels(false);
+            if (files.length > 0 && !cancelled) {
+              dispatch({ type: 'ADD_FILES_TO_LIBRARY', files });
+            }
           }
-          if (!cancelled) setSessionId(sid);
+        } catch {
+          // Silently skip if no ImageSplitter data
+        } finally {
+          if (!cancelled) setIsLoadingSplitterPanels(false);
         }
       } catch {
         if (cancelled) return;
@@ -236,11 +287,15 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
 
     load();
     return () => { cancelled = true; };
-  }, [projectId]);
+  }, [projectId, setProvider]);
 
   // ── Persist meta to Firestore ────────────────────────────────────────
   const persistMeta = useCallback(
-    (overrides?: { globalPrompt?: string; referenceImageRefs?: string[] }) => {
+    (overrides?: {
+      globalPrompt?: string;
+      referenceImageRefs?: string[];
+      characterPalettes?: { id: string; name: string; description?: string; referenceS3Url?: string; referenceMimeType?: string; colors: { role: string; hex: string }[] }[];
+    }) => {
       if (!projectId || !sessionIdRef.current) return;
       savePanelColorizerMeta(projectId, {
         sessionId: sessionIdRef.current,
@@ -250,6 +305,15 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         referenceImageRefs: overrides?.referenceImageRefs ??
           stateRef.current.referenceImages.map((r) => r.s3Url).filter(Boolean) as string[],
         totalPanels: stateRef.current.panels.length,
+        characterPalettes: overrides?.characterPalettes ??
+          stateRef.current.characters.map((c) => ({
+            id: c.id,
+            name: c.name,
+            description: c.description,
+            referenceS3Url: c.referenceS3Url,
+            referenceMimeType: c.referenceMimeType,
+            colors: c.colors.map((e) => ({ role: e.role, hex: e.hex })),
+          })),
       }).catch(console.error);
     },
     [projectId, provider]
@@ -271,6 +335,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         fileName: panel.fileName,
         originalImageRef,
         status: panel.status,
+        characterIds: panel.characterIds ?? [],
       });
       persistMeta();
     } catch (err) {
@@ -358,9 +423,15 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
 
   // ── Import all from library ──────────────────────────────────────────
   const importAllFromLibrary = useCallback(() => {
+    const existingS3Keys = new Set(
+      stateRef.current.panels.map((p) => p.originalImageRef).filter(Boolean) as string[]
+    );
     const existingFileNames = new Set(stateRef.current.panels.map((p) => p.fileName));
     const libraryFiles = (Object.values(state.fileLibrary) as (File & { _s3Url?: string })[])
-      .filter((file) => !existingFileNames.has(file.name));
+      .filter((file) => {
+        if (file._s3Url) return !existingS3Keys.has(file._s3Url);
+        return !existingFileNames.has(file.name);
+      });
     if (libraryFiles.length === 0) return;
     const newPanels: PanelData[] = libraryFiles.map((file) => ({
       id: uuidv4(),
@@ -431,6 +502,121 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     persistMeta({ referenceImageRefs: updatedRefs });
   }, [projectId, persistMeta]);
 
+  // ── Character palette helpers ─────────────────────────────────────────
+
+  const persistCharacters = useCallback((characters: CharacterPalette[]) => {
+    if (!projectId || !sessionIdRef.current) return;
+    persistMeta({
+      characterPalettes: characters.map((c) => ({
+        id: c.id,
+        name: c.name,
+        description: c.description,
+        referenceS3Url: c.referenceS3Url,
+        referenceMimeType: c.referenceMimeType,
+        colors: c.colors.map((e) => ({ role: e.role, hex: e.hex })),
+      })),
+    });
+  }, [projectId, persistMeta]);
+
+  const addCharacter = useCallback((name: string, description?: string) => {
+    const character: CharacterPalette = {
+      id: uuidv4(),
+      name,
+      description,
+      colors: [],
+    };
+    dispatch({ type: 'ADD_CHARACTER', character });
+    persistCharacters([...stateRef.current.characters, character]);
+  }, [persistCharacters]);
+
+  const removeCharacter = useCallback(async (id: string) => {
+    const character = stateRef.current.characters.find((c) => c.id === id);
+    if (character?.referenceS3Url) {
+      deleteI2VPanelColorizerRefImage(projectId, `char-${id}`).catch(console.error);
+    }
+    dispatch({ type: 'REMOVE_CHARACTER', id });
+    persistCharacters(stateRef.current.characters.filter((c) => c.id !== id));
+
+    // Prune the dead character id from every panel that referenced it, so a
+    // deleted character can never leave a panel tagged with a stale id (which
+    // would otherwise narrow the cast to a wrong/empty set).
+    const affected = stateRef.current.panels.filter((p) => (p.characterIds ?? []).includes(id));
+    affected.forEach((p) => {
+      const next = (p.characterIds ?? []).filter((cid) => cid !== id);
+      dispatch({ type: 'SET_PANEL_CHARACTERS', id: p.id, characterIds: next });
+      if (projectId) {
+        updatePanelColorizerPanelTags(projectId, p.id, next).catch(console.error);
+      }
+    });
+  }, [projectId, persistCharacters]);
+
+  const updateCharacter = useCallback((id: string, patch: Partial<Pick<CharacterPalette, 'name' | 'description'>>) => {
+    dispatch({ type: 'UPDATE_CHARACTER', id, patch });
+    const updated = stateRef.current.characters.map((c) => c.id === id ? { ...c, ...patch } : c);
+    persistCharacters(updated);
+  }, [persistCharacters]);
+
+  const setCharacterReference = useCallback(async (id: string, file: File) => {
+    const base64 = await fileToBase64(file);
+    const mimeType = file.type || 'image/jpeg';
+    let referenceS3Url: string | undefined;
+    try {
+      referenceS3Url = await uploadI2VPanelColorizerRefImage(projectId, `char-${id}`, base64, mimeType);
+    } catch (err) {
+      console.error('Failed to upload character reference to S3:', err);
+    }
+    const patch: Partial<CharacterPalette> = {
+      referenceBase64: base64,
+      referenceMimeType: mimeType,
+      referenceS3Url,
+    };
+    dispatch({ type: 'UPDATE_CHARACTER', id, patch });
+    const updated = stateRef.current.characters.map((c) => c.id === id ? { ...c, ...patch } : c);
+    persistCharacters(updated);
+  }, [projectId, persistCharacters]);
+
+  const removeCharacterReference = useCallback(async (id: string) => {
+    const character = stateRef.current.characters.find((c) => c.id === id);
+    if (character?.referenceS3Url) {
+      deleteI2VPanelColorizerRefImage(projectId, `char-${id}`).catch(console.error);
+    }
+    const patch: Partial<CharacterPalette> = {
+      referenceBase64: undefined,
+      referenceMimeType: undefined,
+      referenceS3Url: undefined,
+    };
+    dispatch({ type: 'UPDATE_CHARACTER', id, patch });
+    const updated = stateRef.current.characters.map((c) => c.id === id ? { ...c, ...patch } : c);
+    persistCharacters(updated);
+  }, [projectId, persistCharacters]);
+
+  const addCharacterColor = useCallback((characterId: string, role: string, hex: string) => {
+    const color: CharacterColorEntry = { id: uuidv4(), role, hex };
+    dispatch({ type: 'ADD_CHARACTER_COLOR', characterId, color });
+    const updated = stateRef.current.characters.map((c) =>
+      c.id === characterId ? { ...c, colors: [...c.colors, color] } : c
+    );
+    persistCharacters(updated);
+  }, [persistCharacters]);
+
+  const updateCharacterColor = useCallback((characterId: string, colorId: string, patch: Partial<Pick<CharacterColorEntry, 'role' | 'hex'>>) => {
+    dispatch({ type: 'UPDATE_CHARACTER_COLOR', characterId, colorId, patch });
+    const updated = stateRef.current.characters.map((c) =>
+      c.id === characterId
+        ? { ...c, colors: c.colors.map((e) => e.id === colorId ? { ...e, ...patch } : e) }
+        : c
+    );
+    persistCharacters(updated);
+  }, [persistCharacters]);
+
+  const removeCharacterColor = useCallback((characterId: string, colorId: string) => {
+    dispatch({ type: 'REMOVE_CHARACTER_COLOR', characterId, colorId });
+    const updated = stateRef.current.characters.map((c) =>
+      c.id === characterId ? { ...c, colors: c.colors.filter((e) => e.id !== colorId) } : c
+    );
+    persistCharacters(updated);
+  }, [persistCharacters]);
+
   // ── Set global prompt ────────────────────────────────────────────────
   const setGlobalPrompt = useCallback((prompt: string) => {
     dispatch({ type: 'SET_GLOBAL_PROMPT', prompt });
@@ -451,15 +637,56 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     }
   }, [cancelJob, projectId]);
 
+  // ── Tag a panel with a subset of characters (opt-in cast filter) ─────
+  const tagPanel = useCallback((id: string, characterIds: string[]) => {
+    dispatch({ type: 'SET_PANEL_CHARACTERS', id, characterIds });
+    if (projectId) {
+      updatePanelColorizerPanelTags(projectId, id, characterIds).catch(console.error);
+    }
+  }, [projectId]);
+
+  // ── Bulk-tag many panels with the SAME cast (batch tagging) ──────────
+  const tagPanels = useCallback((ids: string[], characterIds: string[]) => {
+    if (ids.length === 0) return;
+    dispatch({ type: 'SET_PANELS_CHARACTERS', ids, characterIds });
+    if (projectId) {
+      ids.forEach((id) =>
+        updatePanelColorizerPanelTags(projectId, id, characterIds).catch(console.error)
+      );
+    }
+  }, [projectId]);
+
   // ── Update config ────────────────────────────────────────────────────
   const updateConfig = useCallback((config: Partial<PanelColorizerConfig>) => {
     dispatch({ type: 'SET_CONFIG', config });
     persistMeta();
   }, [persistMeta]);
 
+  const fetchImageAsBase64 = useCallback(async (url: string): Promise<string> => {
+    const fetchUrl = url.startsWith('http')
+      ? `/api/mithril/s3/proxy?url=${encodeURIComponent(url)}`
+      : url;
+    const response = await fetch(fetchUrl);
+    if (!response.ok) throw new Error('Failed to fetch image');
+    const blob = await response.blob();
+    const file = new File([blob], 'image.jpg', { type: blob.type || 'image/jpeg' });
+    return compressImage(file, 1500, 0.8);
+  }, []);
+
+  const waitForPanelCompletion = useCallback(async (id: string): Promise<void> => {
+    while (isMountedRef.current && !cancelProcessingRef.current) {
+      const panel = stateRef.current.panels.find((p) => p.id === id);
+      if (!panel) return;
+      if (panel.status === ProcessingStatus.Success || panel.status === ProcessingStatus.Error) {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+  }, []);
+
   // ── Process single panel via orchestrator ────────────────────────────
   const processSinglePanel = useCallback(
-    async (id: string) => {
+    async (id: string, waitForCompletion = false) => {
       const panel = stateRef.current.panels.find((p) => p.id === id);
       if (!panel) return;
 
@@ -493,6 +720,38 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
           mimeType: ref.mimeType,
         }));
 
+        // Cascade: find the nearest preceding completed panel's result as a separate cascade image
+        const panels = stateRef.current.panels;
+        const panelIndex = panels.findIndex((p) => p.id === id);
+        const cascadePanel = panels
+          .slice(0, panelIndex)
+          .reverse()
+          .find((p) => p.status === ProcessingStatus.Success && p.resultUrl);
+
+        let cascadeImageBase64: string | undefined;
+        if (cascadePanel?.resultUrl) {
+          try {
+            cascadeImageBase64 = await fetchImageAsBase64(cascadePanel.resultUrl);
+          } catch {
+            // skip silently — don't block colorization if cascade fetch fails
+          }
+        }
+
+        // Assemble user characters (exclude characters with zero colors).
+        // Opt-in per-panel filter: an untagged panel sends the full cast (legacy
+        // behavior); a tagged panel narrows the cast to only its tagged ids.
+        const tagged = panel.characterIds ?? [];
+        const userCharacters = stateRef.current.characters
+          .filter((c) => c.colors.length > 0)
+          .filter((c) => tagged.length === 0 || tagged.includes(c.id))
+          .map((c) => ({
+            name: c.name,
+            description: c.description ?? '',
+            referenceBase64: c.referenceBase64,
+            referenceMimeType: c.referenceMimeType ?? 'image/jpeg',
+            colors: c.colors.map((e) => ({ role: e.role, hex: e.hex })),
+          }));
+
         const response = await submitJob({
           projectId,
           sessionId: sessionIdRef.current,
@@ -505,9 +764,14 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
           targetAspectRatio: stateRef.current.config.targetAspectRatio,
           apiKey: customApiKey || undefined,
           provider,
+          cascadeImageBase64,
+          userCharacters,
         });
 
         activeJobsRef.current.set(id, response.jobId);
+        if (waitForCompletion) {
+          await waitForPanelCompletion(id);
+        }
       } catch (error: unknown) {
         if (!isMountedRef.current) return;
 
@@ -526,7 +790,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         });
       }
     },
-    [projectId, customApiKey, provider, submitJob, cancelJob]
+    [projectId, customApiKey, provider, submitJob, cancelJob, fetchImageAsBase64, waitForPanelCompletion]
   );
 
   // ── Process all panels ───────────────────────────────────────────────
@@ -538,7 +802,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
       (p) => p.status === ProcessingStatus.Idle || p.status === ProcessingStatus.Error
     );
 
-    const concurrency = 2;
+    const concurrency = 1;
     const queue = [...pendingPanels];
 
     const worker = async () => {
@@ -547,7 +811,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         const panel = queue.shift();
         if (panel) {
           if (cancelProcessingRef.current) break;
-          await processSinglePanel(panel.id);
+          await processSinglePanel(panel.id, true);
           await new Promise((resolve) => setTimeout(resolve, 500));
         }
       }
@@ -591,16 +855,6 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
   const retryPanel = useCallback((id: string) => { processSinglePanel(id); }, [processSinglePanel]);
 
   // ── Helper: fetch an image URL and return compressed base64 ──────────
-  const fetchImageAsBase64 = useCallback(async (url: string): Promise<string> => {
-    const fetchUrl = url.startsWith('http')
-      ? `/api/mithril/s3/proxy?url=${encodeURIComponent(url)}`
-      : url;
-    const response = await fetch(fetchUrl);
-    if (!response.ok) throw new Error('Failed to fetch image');
-    const blob = await response.blob();
-    const file = new File([blob], 'image.jpg', { type: blob.type || 'image/jpeg' });
-    return compressImage(file, 1500, 0.8);
-  }, []);
 
   // ── Remix panel ──────────────────────────────────────────────────────
   const remixPanel = useCallback(
@@ -650,6 +904,94 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     },
     [projectId, customApiKey, provider, submitJob, cancelJob, fetchImageAsBase64]
   );
+
+  // ── Cleanup panel (remove text/bubbles) ─────────────────────────────
+  const cleanupPanel = useCallback(
+    async (id: string) => {
+      const panel = stateRef.current.panels.find((p) => p.id === id);
+      if (!panel?.resultUrl) return;
+
+      const existingJobId = activeJobsRef.current.get(id);
+      if (existingJobId) {
+        try { await cancelJob({ jobId: existingJobId }); } catch { /* ignore */ }
+        activeJobsRef.current.delete(id);
+      }
+
+      restoredWithResultRef.current.delete(id);
+      dispatch({ type: 'UPDATE_PANEL', id, updates: { status: ProcessingStatus.Pending, error: undefined } });
+
+      try {
+        const imageBase64 = await fetchImageAsBase64(panel.resultUrl);
+
+        const response = await submitJob({
+          projectId,
+          sessionId: sessionIdRef.current,
+          panelId: id,
+          fileName: panel.fileName,
+          imageBase64,
+          mimeType: 'image/jpeg',
+          referenceImages: [],
+          globalPrompt: '',
+          targetAspectRatio: stateRef.current.config.targetAspectRatio,
+          apiKey: customApiKey || undefined,
+          provider,
+          mode: 'cleanup',
+        });
+
+        activeJobsRef.current.set(id, response.jobId);
+      } catch (error: unknown) {
+        if (!isMountedRef.current) return;
+        dispatch({
+          type: 'UPDATE_PANEL',
+          id,
+          updates: {
+            status: ProcessingStatus.Error,
+            error: error instanceof Error ? error.message : 'Cleanup failed',
+          },
+        });
+      }
+    },
+    [projectId, customApiKey, provider, submitJob, cancelJob, fetchImageAsBase64]
+  );
+
+  // ── Cleanup all panels ───────────────────────────────────────────────
+  const cleanupAllPanels = useCallback(async () => {
+    cancelProcessingRef.current = false;
+    dispatch({ type: 'SET_PROCESSING', isProcessing: true });
+
+    const readyPanels = stateRef.current.panels.filter(
+      (p) => p.status === ProcessingStatus.Success && p.resultUrl
+    );
+
+    const concurrency = 2;
+    const queue = [...readyPanels];
+
+    const worker = async () => {
+      while (queue.length > 0) {
+        if (cancelProcessingRef.current) break;
+        const panel = queue.shift();
+        if (panel) {
+          if (cancelProcessingRef.current) break;
+          await cleanupPanel(panel.id);
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+      }
+    };
+
+    const workers = Array(concurrency).fill(null).map(() => worker());
+    await Promise.all(workers);
+
+    if (cancelProcessingRef.current) {
+      stateRef.current.panels.forEach((p) => {
+        if (p.status === ProcessingStatus.Pending) {
+          dispatch({ type: 'UPDATE_PANEL', id: p.id, updates: { status: ProcessingStatus.Success } });
+        }
+      });
+    }
+
+    dispatch({ type: 'SET_PROCESSING', isProcessing: false });
+    cancelProcessingRef.current = false;
+  }, [cleanupPanel]);
 
   // ── Convert time of day ──────────────────────────────────────────────
   const convertTimeOfDay = useCallback(
@@ -769,6 +1111,33 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     [projectId, customApiKey, provider, submitJob, cancelJob]
   );
 
+  // ── Color-replace: apply a locally-edited PNG back to the panel ──────
+  const colorReplacePanel = useCallback(
+    async (id: string, dataUrl: string) => {
+      if (!projectId) return;
+
+      // Immediate optimistic update with the data URL
+      dispatch({ type: 'UPDATE_PANEL', id, updates: { resultUrl: dataUrl } });
+
+      try {
+        // Strip the data URL prefix to get raw base64
+        const base64 = dataUrl.split(',')[1];
+
+        // Upload to S3 using the same helper as other panel results
+        const s3Url = await uploadI2VPanelColorizerImage(projectId, id, base64, 'image/png');
+
+        // Keep the data URL in memory so subsequent opens always load the latest
+        // local edit (avoids stale CloudFront cache on the same deterministic S3 key).
+        // Persist the S3 URL to Firestore for recovery on reload.
+        await updatePanelColorizerPanelResult(projectId, id, s3Url, ProcessingStatus.Success);
+      } catch (err) {
+        console.error('colorReplacePanel: failed to upload or persist', err);
+        // Leave the optimistic data URL in place — user can save via ZIP
+      }
+    },
+    [projectId]
+  );
+
   // ── Clear all panels ─────────────────────────────────────────────────
   const clearPanels = useCallback(async () => {
     const panelsToDelete = [...stateRef.current.panels];
@@ -807,8 +1176,18 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     addPanels,
     addReferenceImages,
     removeReferenceImage,
+    addCharacter,
+    removeCharacter,
+    updateCharacter,
+    setCharacterReference,
+    removeCharacterReference,
+    addCharacterColor,
+    updateCharacterColor,
+    removeCharacterColor,
     setGlobalPrompt,
     removePanel,
+    tagPanel,
+    tagPanels,
     updateConfig,
     processSinglePanel,
     processAllPanels,
@@ -816,7 +1195,10 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     retryPanel,
     remixPanel,
     inpaintPanel,
+    cleanupPanel,
+    cleanupAllPanels,
     convertTimeOfDay,
+    colorReplacePanel,
     clearPanels,
     provider,
     setProvider,

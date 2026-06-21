@@ -106,6 +106,7 @@ export interface PropMetadata {
   descriptionKo: string;
   csvDescription?: string;
   appearingClips: string[];
+  contextPrompts?: PropContext[];
   designSheetPrompt: string;
   designSheetImageRef: string; // S3 URL
   referenceImageRef?: string; // S3 URL (legacy single)
@@ -152,6 +153,7 @@ export interface PropDesignerResultMetadata {
   props: PropMetadata[];
   settings: PropDesignerSettings;
   detectedIds: DetectedId[];
+  manualIds?: Array<{id: string; category: PropCategory}>;
   sessions?: DetectionSessionMetadata[];
 }
 

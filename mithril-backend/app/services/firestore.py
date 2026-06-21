@@ -36,7 +36,10 @@ from app.models.job import (
     ModelsLabStyleConverterJobSubmitRequest,
     StoryAdaptationJobSubmitRequest,
     DirectionAnalysisJobSubmitRequest,
+    WebtoonBubbleDetectRequest,
+    WebtoonPanelRequest,
 )
+from app.prompts.storyboard import STORYBOARD_PROMPT_ENGINE_VERSION
 from app.services.s3 import get_story_splitter_input_key, upload_text_object
 
 logger = logging.getLogger(__name__)
@@ -101,6 +104,16 @@ def hash_api_key(api_key: str | None) -> str | None:
     return hashlib.sha256(api_key.encode()).hexdigest()[:16]
 
 
+def normalize_genre(genre: str | None) -> str:
+    """Canonicalize a genre string for use as a production_templates document id.
+
+    Lower-cases, trims, and collapses internal whitespace so model-produced variants
+    ("Epic Fantasy", "epic  fantasy", " epic fantasy ") resolve to one template.
+    Must be applied identically on both write (seeding/building) and read (lookup).
+    """
+    return " ".join((genre or "").split()).lower()
+
+
 class JobQueueService:
     """Service for managing jobs in Firestore."""
 
@@ -151,6 +164,7 @@ class JobQueueService:
             updated_at=now,
             user_id=user_id,
             batch_id=batch_id,
+            correlation_id=request.correlation_id,
         )
 
         # Store in Firestore
@@ -200,6 +214,7 @@ class JobQueueService:
             frame_id=request.frame_id,
             frame_label=request.frame_label,
             max_retries=2,  # Fewer retries for images
+            correlation_id=request.correlation_id,
         )
 
         # Store in Firestore
@@ -860,8 +875,14 @@ class JobQueueService:
             image_prompt_qa=request.image_prompt_qa,
             selected_trailer_script=request.selected_trailer_script,
             is_trailer_mode=request.is_trailer_mode,
+            detected_locations=request.detected_locations,
             adapted_scenes=request.adapted_scenes,
+            prev_part_context=request.prev_part_context,
+            genre_hint=request.genre_hint,
+            skip_rag=request.skip_rag,
             max_retries=3,
+            correlation_id=request.correlation_id,
+            prompt_engine_version=STORYBOARD_PROMPT_ENGINE_VERSION,
         )
 
         # Store in Firestore
@@ -978,6 +999,307 @@ class JobQueueService:
             f"frame={request.frame_type}, op={request.operation})"
         )
         return job
+
+    async def create_video_inpaint_job(
+        self,
+        request,  # VideoInpaintSubmitRequest — imported lazily to avoid circular deps
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new video inpainting job in the queue.
+
+        Args:
+            request: VideoInpaintSubmitRequest
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.VIDEO_INPAINT,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="vertex_inpaint",
+            prompt=request.prompt,
+            aspect_ratio=request.aspect_ratio,
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Inpaint-specific fields
+            video_gcs_uri=request.video_gcs_uri,
+            s3_video_url=request.s3_video_url,
+            mask_gcs_uri=request.mask_gcs_uri,
+            negative_prompt=request.negative_prompt,
+            max_retries=1,  # Video inpainting is expensive; limit retries
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created video inpaint job {job_id} for project {request.project_id}"
+        )
+        return job
+
+    async def create_webtoon_bubble_detect_job(
+        self,
+        request: WebtoonBubbleDetectRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new webtoon bubble detect job in the queue.
+
+        Args:
+            request: Webtoon bubble detect job submission request
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.WEBTOON_BUBBLE_DETECT,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="gemini",
+            prompt="",  # Prompt is built in the handler
+            aspect_ratio="",  # Not applicable
+            api_key_hash=hash_api_key(request.api_key),
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Bubble detect-specific fields
+            session_id=request.session_id,
+            page_index=request.page_index,
+            bubble_page_image_ref=request.page_image_ref,
+            bubble_panel_bboxes=request.panel_bboxes,
+            max_retries=3,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created webtoon bubble detect job {job_id} "
+            f"for project {request.project_id}, page {request.page_index}"
+        )
+        return job
+
+    async def update_webtoon_bubble_detect_job(
+        self,
+        job_id: str,
+        project_id: str,
+        page_index: int,
+        status: JobStatus,
+        bubble_items: list[dict] | None = None,
+        error: str | None = None,
+    ) -> None:
+        """
+        Update a webtoon bubble detect job with its result.
+
+        Also writes bubble metadata to the project's webtoon/bubbles subcollection
+        at ``projects/{project_id}/webtoon/bubbles/pages/page_{page_index}``.
+
+        Args:
+            job_id: The job ID
+            project_id: The project ID (for subcollection write)
+            page_index: The page index (for subcollection document name)
+            status: New job status
+            bubble_items: Serialized list of BubbleItem dicts (written on completion)
+            error: Error message (written on failure)
+        """
+        job_updates: dict = {"status": status.value}
+
+        if bubble_items is not None:
+            job_updates["bubble_detect_result"] = bubble_items
+
+        if error is not None:
+            job_updates["error_message"] = error
+
+        if status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
+            job_updates["completed_at"] = datetime.now(timezone.utc).isoformat()
+
+        if status == JobStatus.COMPLETED:
+            job_updates["progress"] = 1.0
+
+        await self.update_job(job_id, **job_updates)
+
+        # Write bubble metadata to project subcollection on completion
+        if status == JobStatus.COMPLETED and bubble_items is not None:
+            try:
+                doc_id = f"page_{page_index}"
+                ref = (
+                    self.db.collection("projects")
+                    .document(project_id)
+                    .collection("webtoon")
+                    .document("bubbles")
+                    .collection("pages")
+                    .document(doc_id)
+                )
+                await ref.set(
+                    {
+                        "job_id": job_id,
+                        "page_index": page_index,
+                        "bubbles": bubble_items,
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                    merge=True,
+                )
+                logger.info(
+                    f"Wrote {len(bubble_items)} bubbles to projects/{project_id}/webtoon/bubbles/pages/{doc_id}"
+                )
+            except Exception:
+                logger.warning(
+                    f"Failed to write bubble metadata to project subcollection for job {job_id}",
+                    exc_info=True,
+                )
+
+    async def create_webtoon_panel_job(
+        self,
+        request: WebtoonPanelRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new webtoon panel reframe job in the queue.
+
+        The source image (panel_image_ref) is an S3 key stored on the job document
+        and downloaded by the handler; it is not passed through the task queue.
+
+        Args:
+            request: WebtoonPanelRequest
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.WEBTOON_PANEL,
+            project_id=request.project_id,
+            scene_index=0,       # Not used for this job type
+            clip_index=request.panel_index,  # Repurposed: stores panel_index for retrieval
+            provider_id="gemini",
+            prompt="",           # Prompts are built in the handler
+            aspect_ratio="",     # Not used (target_aspect_ratio is stored separately)
+            api_key_hash=hash_api_key(request.api_key),
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Webtoon panel reframe-specific fields
+            session_id=request.session_id,
+            page_index=request.page_index,
+            webtoon_panel_image_ref=request.panel_image_ref,
+            webtoon_target_width=request.target_width,
+            webtoon_target_aspect_ratio=request.target_aspect_ratio,
+            webtoon_reserved_regions=request.reserved_regions or [],
+            style_prompt=request.style_prompt,
+            webtoon_previous_reframed_ref=request.previous_reframed_ref,
+            webtoon_is_nsfw=request.is_nsfw,
+            max_retries=2,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created webtoon panel job {job_id} for project {request.project_id}, "
+            f"page {request.page_index}, panel {request.panel_index}"
+        )
+        return job
+
+    async def update_webtoon_panel_job(
+        self,
+        job_id: str,
+        project_id: str,
+        page_index: int,
+        panel_index: int,
+        status: JobStatus,
+        reframed_image_ref: str | None = None,
+        image_url: str | None = None,
+        error: str | None = None,
+        placement: dict | None = None,
+    ) -> None:
+        """
+        Update a webtoon panel reframe job with its result.
+
+        On completion also writes the result to the project subcollection at:
+        ``projects/{project_id}/webtoonReframe/panel_{page_index}_{panel_index}``
+
+        Args:
+            job_id: The job ID
+            project_id: The project ID (for subcollection write)
+            page_index: The page index
+            panel_index: The panel index within the page
+            status: New job status
+            reframed_image_ref: S3 key of the completed reframed image
+            image_url: CloudFront URL of the completed reframed image
+            error: Error message (written on failure)
+            placement: Canvas placement dict (camelCase keys: targetWidth, targetHeight,
+                       offsetX, offsetY, scaledWidth, scaledHeight, origWidth, origHeight).
+                       Written verbatim to the subcollection doc when status is COMPLETED.
+        """
+        job_updates: dict = {"status": status.value}
+
+        if reframed_image_ref is not None:
+            job_updates["webtoon_reframed_image_ref"] = reframed_image_ref
+        if image_url is not None:
+            job_updates["image_url"] = image_url
+        if error is not None:
+            job_updates["error_message"] = error
+        if status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
+            job_updates["completed_at"] = datetime.now(timezone.utc).isoformat()
+        if status == JobStatus.COMPLETED:
+            job_updates["progress"] = 1.0
+
+        await self.update_job(job_id, **job_updates)
+
+        # Write result metadata to project subcollection on completion
+        if status == JobStatus.COMPLETED and reframed_image_ref is not None:
+            try:
+                doc_id = f"panel_{page_index}_{panel_index}"
+                ref = (
+                    self.db.collection("projects")
+                    .document(project_id)
+                    .collection("webtoonReframe")
+                    .document(doc_id)
+                )
+                # Field names are camelCase to match the frontend reader
+                # (getWebtoonReframe / WebtoonReframeDocument). merge=True keeps
+                # the sourceImageRef/reframeJobId the frontend wrote at submit
+                # time while flipping the status to completed.
+                subcol_doc: dict = {
+                    "reframeJobId": job_id,
+                    "pageIndex": page_index,
+                    "panelIndex": panel_index,
+                    "reframeStatus": "completed",
+                    "reframedImageRef": reframed_image_ref,
+                    "imageUrl": image_url,
+                    "updatedAt": datetime.now(timezone.utc).isoformat(),
+                }
+                if placement is not None:
+                    subcol_doc["placement"] = placement
+                await ref.set(subcol_doc, merge=True)
+                logger.info(
+                    f"Wrote webtoon reframe result to "
+                    f"projects/{project_id}/webtoonReframe/{doc_id}"
+                )
+            except Exception:
+                logger.warning(
+                    f"Failed to write webtoon reframe result to project subcollection for job {job_id}",
+                    exc_info=True,
+                )
 
     async def get_job(self, job_id: str) -> JobDocument | None:
         """
@@ -1179,6 +1501,9 @@ class JobQueueService:
             genre_hint=request.genre_hint,
             target_duration=request.target_duration,
             custom_instruction=request.custom_instruction,
+            story_adaptation_mode=request.adaptation_mode,
+            skip_rag=request.skip_rag,
+            persist_result=request.persist_result,
             max_retries=3,
         )
 
@@ -1221,6 +1546,7 @@ class JobQueueService:
             updated_at=now,
             user_id=user_id,
             part_index=request.part_index,
+            skip_rag=request.skip_rag,
             max_retries=3,
         )
 
@@ -1242,6 +1568,49 @@ class JobQueueService:
             "progress": progress,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         })
+
+    async def get_production_template(self, genre: str) -> "ProductionTemplate | None":
+        """
+        Load and validate the production template for a genre from Firestore.
+
+        Returns the parsed ProductionTemplate or None if the document is absent.
+        Unknown mg_id/hook_id values are logged as warnings but are not fatal.
+        """
+        from app.models.job import ProductionTemplate
+        from app.services.datasets.taxonomy import HOOK_TAXONOMY, MG_TAXONOMY
+
+        genre = normalize_genre(genre)
+
+        try:
+            doc = await self.db.collection("production_templates").document(genre).get()
+        except Exception:
+            logger.exception(f"Failed to read production_templates/{genre}")
+            return None
+
+        if not doc.exists:
+            logger.debug(f"No production template found for genre '{genre}'")
+            return None
+
+        data = doc.to_dict()
+        try:
+            template = ProductionTemplate.model_validate(data)
+        except Exception:
+            logger.exception(f"Invalid production template schema for genre '{genre}'")
+            return None
+
+        for slot in template.slots:
+            if slot.mg_id not in MG_TAXONOMY:
+                logger.warning(
+                    f"production_templates/{genre} slot {slot.order}: "
+                    f"unknown mg_id '{slot.mg_id}'"
+                )
+            if slot.hook_id not in HOOK_TAXONOMY:
+                logger.warning(
+                    f"production_templates/{genre} slot {slot.order}: "
+                    f"unknown hook_id '{slot.hook_id}'"
+                )
+
+        return template
 
 
 class VideoClipService:
@@ -1795,7 +2164,10 @@ class StoryboardService:
                     "videoPrompt": clip.get("videoPrompt", ""),
                     "soraVideoPrompt": clip.get("soraVideoPrompt", ""),
                     "veoVideoPrompt": clip.get("veoVideoPrompt", ""),
-                    "pixAiPrompt": clip.get("pixAiPrompt", ""),
+                    "videoPromptA": clip.get("videoPromptA", ""),
+                    "videoPromptB": clip.get("videoPromptB", ""),
+                    "videoPromptC": clip.get("videoPromptC", ""),
+                    "videoPromptD": clip.get("videoPromptD", ""),
                     "backgroundPrompt": clip.get("backgroundPrompt", ""),
                     "backgroundId": clip.get("backgroundId", ""),
                     "backgroundIdA": clip.get("backgroundIdA", ""),
@@ -1923,11 +2295,13 @@ class StoryboardService:
         scene_index: int,
         clip_index: int,
         direction_analysis: dict,
-        sora_video_prompt: str,
-        veo_video_prompt: str,
+        video_prompt_a: str,
+        video_prompt_b: str,
+        video_prompt_c: str,
+        video_prompt_d: str,
         part_index: int | None = None,
     ) -> None:
-        """Write direction analysis and final video prompts back to a clip.
+        """Write direction analysis and per-variant video prompts back to a clip.
 
         Writes to the flat path always (backward compat). When part_index is
         provided, also writes to the per-part path which is the primary path
@@ -1935,12 +2309,15 @@ class StoryboardService:
         """
         update_payload = {
             "directionAnalysis": direction_analysis,
-            "soraVideoPrompt": sora_video_prompt,
-            "veoVideoPrompt": veo_video_prompt,
+            "videoPrompt": video_prompt_a,
+            "videoPromptA": video_prompt_a,
+            "videoPromptB": video_prompt_b,
+            "videoPromptC": video_prompt_c,
+            "videoPromptD": video_prompt_d,
         }
         await self._clip_ref(project_id, scene_index, clip_index).update(update_payload)
         if part_index is not None:
-            await self._part_clip_ref(project_id, part_index, scene_index, clip_index).update(update_payload)
+            await self._part_clip_ref(project_id, part_index, scene_index, clip_index).set(update_payload, merge=True)
 
 
 class I2VScriptService:

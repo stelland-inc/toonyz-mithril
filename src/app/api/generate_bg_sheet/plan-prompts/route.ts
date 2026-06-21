@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Type } from "@google/genai";
+import { Type } from "@google/genai";
+import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 
 interface PlanPromptsRequest {
   imageBase64: string;
@@ -41,8 +42,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const ai = new GoogleGenAI({ apiKey });
-
     const masterPrompt = `First, look at the background image uploaded as master reference. Please generate a list of 9 prompts (N-1 to N-9). The prompts that get called in should work like below, don't add anything or reword.
 
 For N-1: Make a slight closeup of the background.
@@ -63,21 +62,25 @@ Background Description: ${backgroundDesc}
 
 Output ONLY a JSON array of exactly 9 prompt strings, in order from N-1 to N-9. Replace all bracket placeholders with actual objects/materials detected from the image.`;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: [
-        {
-          inlineData: {
-            mimeType: "image/jpeg",
-            data: imageBase64,
+    const response = await callGeminiText({
+      apiKey,
+      params: {
+        model: "gemini-2.5-flash",
+        contents: [
+          {
+            inlineData: {
+              mimeType: "image/jpeg",
+              data: imageBase64,
+            },
           },
+          { text: masterPrompt },
+        ],
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: promptListSchema,
         },
-        { text: masterPrompt },
-      ],
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: promptListSchema,
       },
+      meta: { stage: 'bg-plan-prompts', routeKind: 'direct' },
     });
 
     const text = response.text;
@@ -95,13 +98,8 @@ Output ONLY a JSON array of exactly 9 prompt strings, in order from N-1 to N-9. 
     return NextResponse.json({ prompts });
   } catch (error: unknown) {
     console.error("Error in generate_bg_sheet/plan-prompts API:", error);
-
-    if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
     return NextResponse.json(
-      { error: "An unexpected error occurred" },
+      { error: normalizeGeminiError(error) },
       { status: 500 }
     );
   }

@@ -24,6 +24,7 @@ import type { Scene, Continuity } from "../StoryboardGenerator/types";
 import type { BgSheetResultMetadata } from "../BgSheetGenerator/types";
 import type {
   ImageGenFrame,
+  ImageGenFrameMetadata,
   ImageGenSettings,
   ImageGenAspectRatio,
   CharacterAssetRef,
@@ -61,8 +62,34 @@ import {
   type JobQueueDocument,
 } from "../services/firestore/jobQueue";
 import { InpaintModal } from "../ImageToVideo/PanelEditor/InpaintModal";
+import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
 
 const ID_CANDIDATE_REGEX = /(?:^|[^A-Z0-9_-])([A-Z][A-Z0-9_-]{2,})(?=$|[^A-Z0-9_-])/g;
+const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match ? Number(match[1]) : fallbackIndex + 1;
+};
+const getBackgroundLocationKeyFromName = (backgroundName: string): string => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match?.[1] ?? "";
+};
+const getBackgroundLocationKeyFromId = (backgroundId: string): string => {
+  const match = backgroundId.match(/^(\d+)-(\d+)$/);
+  return match?.[1] ?? "";
+};
+const getBackgroundCandidatesForLocation = (
+  backgrounds: BackgroundAssetRef[],
+  locationKey: string,
+  preferredPartIndex: number
+): BackgroundAssetRef[] =>
+  backgrounds
+    .filter((bg) => getBackgroundLocationKeyFromName(bg.name) === locationKey)
+    .sort((a, b) => {
+      const aPriority = (a.partIndex ?? 0) === preferredPartIndex ? 0 : 1;
+      const bPriority = (b.partIndex ?? 0) === preferredPartIndex ? 0 : 1;
+      if (aPriority !== bPriority) return aPriority - bPriority;
+      return (a.partIndex ?? 0) - (b.partIndex ?? 0);
+    });
 function extractIdCandidates(prompt: string): string[] {
   const upper = prompt.toUpperCase();
   const matches: string[] = [];
@@ -214,6 +241,68 @@ const { language, dictionary } = useLanguage();
     }
   }, [storyPartIndices, generatedPartIndices, selectedPartIndex]);
 
+  const getFrameMetadataKey = useCallback((frame: Pick<ImageGenFrameMetadata, "id" | "sceneIndex" | "clipIndex" | "partIndex" | "frameLabel">) => {
+    return frame.id || `${frame.partIndex ?? 0}:${frame.sceneIndex}:${frame.clipIndex}:${frame.frameLabel}`;
+  }, []);
+
+  const frameToMetadata = useCallback((
+    frame: ImageGenFrame,
+    overrides: Partial<ImageGenFrame> = {}
+  ): ImageGenFrameMetadata => {
+    const merged = { ...frame, ...overrides };
+    return {
+      id: merged.id,
+      sceneIndex: merged.sceneIndex,
+      clipIndex: merged.clipIndex,
+      partIndex: merged.partIndex ?? 0,
+      frameLabel: merged.frameLabel,
+      frameNumber: merged.frameNumber,
+      shotGroup: merged.shotGroup,
+      prompt: merged.prompt,
+      backgroundId: merged.backgroundId,
+      refFrame: merged.refFrame,
+      attentionLabel: merged.attentionLabel,
+      imageRef: merged.imageUrl || "",
+      status: merged.status,
+      remixPrompt: merged.remixPrompt || "",
+      remixImageRef: merged.remixImageUrl || null,
+      editedImageRef: merged.editedImageUrl || null,
+      inpaintImageRef: merged.inpaintedImageUrl || null,
+    };
+  }, []);
+
+  const buildStageResult = useCallback((
+    sourceFrames: ImageGenFrame[],
+    frameOverrides: Record<string, Partial<ImageGenFrame>> = {}
+  ) => {
+    const existingResult = getStageResult(7) as { frames?: ImageGenFrameMetadata[] } | null;
+    const byFrame = new Map<string, ImageGenFrameMetadata>();
+
+    existingResult?.frames?.forEach((frame) => {
+      byFrame.set(getFrameMetadataKey(frame), frame);
+    });
+
+    sourceFrames.forEach((frame) => {
+      byFrame.set(getFrameMetadataKey(frame), frameToMetadata(frame, frameOverrides[frame.id]));
+    });
+
+    const mergedFrames = Array.from(byFrame.values()).sort((a, b) => {
+      const partDiff = (a.partIndex ?? 0) - (b.partIndex ?? 0);
+      if (partDiff !== 0) return partDiff;
+      const sceneDiff = a.sceneIndex - b.sceneIndex;
+      if (sceneDiff !== 0) return sceneDiff;
+      const clipDiff = a.clipIndex - b.clipIndex;
+      if (clipDiff !== 0) return clipDiff;
+      return a.frameLabel.localeCompare(b.frameLabel, undefined, { numeric: true });
+    });
+
+    return {
+      settings,
+      frames: mergedFrames,
+      createdAt: Date.now(),
+    };
+  }, [getFrameMetadataKey, frameToMetadata, getStageResult, settings]);
+
   // Save a single completed frame to Firestore (called from onFrameUpdate)
   const saveCompletedFrame = useCallback(
     async (frame: ImageGenFrame, imageUrl: string) => {
@@ -224,6 +313,7 @@ const { language, dictionary } = useLanguage();
         await saveImageGenFrame(projectId, frame.id, {
           sceneIndex: frame.sceneIndex,
           clipIndex: frame.clipIndex,
+          partIndex: frame.partIndex ?? 0,
           frameLabel: frame.frameLabel,
           frameNumber: frame.frameNumber,
           shotGroup: frame.shotGroup,
@@ -241,23 +331,14 @@ const { language, dictionary } = useLanguage();
 
         // Update stage result with latest frames
         const latestFrames = framesRef.current;
-        setStageResult(7, {
-          settings,
-          frames: latestFrames.map((f) => ({
-            id: f.id,
-            sceneIndex: f.sceneIndex,
-            clipIndex: f.clipIndex,
-            frameLabel: f.frameLabel,
-            imageRef: f.id === frame.id ? imageUrl : f.imageUrl,
-            status: f.id === frame.id ? "completed" : f.status,
-          })),
-          createdAt: Date.now(),
-        });
+        setStageResult(7, buildStageResult(latestFrames, {
+          [frame.id]: { imageUrl, status: "completed", isLoading: false },
+        }));
       } catch (err) {
         console.error(`[ImageGenOrchestrator] Error saving frame ${frame.frameLabel}:`, err);
       }
     },
-    [settings, setStageResult]
+    [buildStageResult, setStageResult]
   );
 
   // Orchestrator hook with real-time Firestore updates
@@ -280,14 +361,22 @@ const { language, dictionary } = useLanguage();
         const currentFrames = framesRef.current;
         const frameForSave =
           currentFrames.find((f) => f.id === update.frameId) ||
-          currentFrames.find((f) => f.sceneIndex === update.sceneIndex && f.clipIndex === update.clipIndex) ||
+          currentFrames.find((f) =>
+            f.sceneIndex === update.sceneIndex &&
+            f.clipIndex === update.clipIndex &&
+            f.frameLabel === update.frameLabel
+          ) ||
           null;
 
         setFrames((prev) => {
           const targetIndex =
             prev.findIndex((f) => f.id === update.frameId) !== -1
               ? prev.findIndex((f) => f.id === update.frameId)
-              : prev.findIndex((f) => f.sceneIndex === update.sceneIndex && f.clipIndex === update.clipIndex);
+              : prev.findIndex((f) =>
+                  f.sceneIndex === update.sceneIndex &&
+                  f.clipIndex === update.clipIndex &&
+                  f.frameLabel === update.frameLabel
+                );
 
           if (targetIndex === -1) return prev;
 
@@ -331,9 +420,12 @@ const { language, dictionary } = useLanguage();
           activeJobsRef.current.delete(update.jobId);
           frameToJobMap.current.delete(update.frameId);
         } else if (update.status === "failed" && wasTracked && !shouldStopRef.current) {
+          const errorMessage = update.errorCode === 'validation_error'
+            ? `AI output validation failed (${update.validationStage ?? 'unknown stage'}): ${update.error ?? ''}`
+            : update.error ?? 'Image generation failed';
           toast({
             title: "Generation Failed",
-            description: update.error || "Image generation failed",
+            description: errorMessage,
             variant: "destructive",
           });
           activeJobsRef.current.delete(update.jobId);
@@ -422,6 +514,8 @@ const { language, dictionary } = useLanguage();
         bgResult.backgrounds.map((bg) => ({
           id: bg.id,
           name: bg.name,
+          description: bg.description,
+          referenceAnalysis: bg.referenceAnalysis,
           partIndex: bg.partIndex,
           angles: bg.images.map((img) => ({
             angle: img.angle,
@@ -574,6 +668,7 @@ const { language, dictionary } = useLanguage();
               id: sf.id,
               sceneIndex: sf.sceneIndex,
               clipIndex: sf.clipIndex,
+              partIndex: sf.partIndex ?? 0,
               frameLabel: sf.frameLabel,
               frameNumber: sf.frameNumber,
               shotGroup: sf.shotGroup,
@@ -690,6 +785,7 @@ const { language, dictionary } = useLanguage();
                       fbFrames.push({
                         id: uuidv4(),
                         sceneIndex, clipIndex,
+                        partIndex: 0,
                         frameLabel: `${shotGroup}${v.suffix}`,
                         frameNumber: `${frameNumber}${v.suffix}`,
                         shotGroup, prompt: v.prompt!,
@@ -707,10 +803,10 @@ const { language, dictionary } = useLanguage();
                 });
 
                 const savedFrameMap = new Map<string, typeof savedFrames[0]>();
-                savedFrames.forEach((f) => savedFrameMap.set(f.frameLabel, f));
+                savedFrames.forEach((f) => savedFrameMap.set(`${f.partIndex ?? 0}_${f.frameLabel}`, f));
 
                 mergedFrames = fbFrames.map((fbFrame) => {
-                  const savedFrame = savedFrameMap.get(fbFrame.frameLabel);
+                  const savedFrame = savedFrameMap.get(`${fbFrame.partIndex ?? 0}_${fbFrame.frameLabel}`);
                   if (savedFrame) {
                     return {
                       ...fbFrame,
@@ -736,6 +832,7 @@ const { language, dictionary } = useLanguage();
               } else {
                 mergedFrames = savedFrames.map((sf) => ({
                   id: sf.id, sceneIndex: sf.sceneIndex, clipIndex: sf.clipIndex,
+                  partIndex: sf.partIndex ?? 0,
                   frameLabel: sf.frameLabel, frameNumber: sf.frameNumber, shotGroup: sf.shotGroup,
                   prompt: sf.prompt, backgroundId: sf.backgroundId, refFrame: sf.refFrame,
                   attentionLabel: sf.attentionLabel,
@@ -757,7 +854,13 @@ const { language, dictionary } = useLanguage();
 
             activeJobs.forEach((job) => {
               const frameIdx = mergedFrames.findIndex(
-                (f) => f.id === job.frame_id || (f.sceneIndex === job.scene_index && f.clipIndex === job.clip_index)
+                (f) =>
+                  f.id === job.frame_id ||
+                  (
+                    f.sceneIndex === job.scene_index &&
+                    f.clipIndex === job.clip_index &&
+                    f.frameLabel === job.frame_label
+                  )
               );
               if (frameIdx !== -1) {
                 const update = mapImageJobToFrameUpdate(job);
@@ -782,18 +885,7 @@ const { language, dictionary } = useLanguage();
 
           setFrames(mergedFrames);
 
-          setStageResult(7, {
-            settings,
-            frames: mergedFrames.map((f) => ({
-              id: f.id,
-              sceneIndex: f.sceneIndex,
-              clipIndex: f.clipIndex,
-              frameLabel: f.frameLabel,
-              imageRef: f.imageUrl,
-              status: f.status,
-            })),
-            createdAt: Date.now(),
-          });
+          setStageResult(7, buildStageResult(mergedFrames));
         } else {
           // No saved frames — show empty state, user can apply from storyboard or import via CSV
           setFrames([]);
@@ -810,7 +902,7 @@ const { language, dictionary } = useLanguage();
     };
 
     loadData();
-  }, [currentStage, currentProjectId, isContextLoading, hasLoaded, loadAssets, loadFramesFromStoryboard, setStageResult]);
+  }, [currentStage, currentProjectId, isContextLoading, hasLoaded, loadAssets, loadFramesFromStoryboard, setStageResult, buildStageResult]);
 
   // All available part indices — prefer StorySplitter result, then storyboard context, then frames
   const allPartIndices = useMemo(() => {
@@ -830,14 +922,89 @@ const { language, dictionary } = useLanguage();
     [frames, allPartIndices.length, selectedPartIndex]
   );
 
-  // Background assets filtered to the selected part (when multi-part)
+  // Background assets relevant to the selected part.
+  // Keep the current part's own backgrounds, plus reusable backgrounds from
+  // earlier parts whose location numbers are referenced by the selected part.
   const filteredBackgroundAssets = useMemo(
-    () =>
-      allPartIndices.length > 1
-        ? backgroundAssets.filter((bg) => (bg.partIndex ?? 0) === selectedPartIndex)
-        : backgroundAssets,
-    [backgroundAssets, allPartIndices.length, selectedPartIndex]
+    () => {
+      if (allPartIndices.length <= 1) return backgroundAssets;
+
+      const referencedLocationKeys = new Set<string>();
+      const scenes = getScenesForPart(selectedPartIndex);
+      for (const scene of scenes) {
+        for (const clip of scene.clips) {
+          [clip.backgroundId, clip.backgroundIdA, clip.backgroundIdB, clip.backgroundIdC, clip.backgroundIdD]
+            .filter((value): value is string => !!value)
+            .forEach((bgId) => {
+              const locationKey = getBackgroundLocationKeyFromId(bgId);
+              if (locationKey) referencedLocationKeys.add(locationKey);
+            });
+        }
+      }
+
+      return backgroundAssets.filter((bg) => {
+        if ((bg.partIndex ?? 0) === selectedPartIndex) return true;
+        const locationKey = getBackgroundLocationKeyFromName(bg.name);
+        return locationKey !== "" && referencedLocationKeys.has(locationKey);
+      });
+    },
+    [backgroundAssets, allPartIndices.length, getScenesForPart, selectedPartIndex]
   );
+
+  const thumbnailClips = useMemo(() => {
+    const scenes = getScenesForPart(selectedPartIndex);
+    if (scenes.length === 0) return [];
+
+    const attentionPriority: Record<string, number> = {
+      Expression: 4,
+      Action: 3,
+      Mood: 2,
+      Device: 1,
+    };
+    const bestFrameByClip = new Map<string, ImageGenFrame>();
+
+    displayedFrames.forEach((frame) => {
+      const key = `${frame.sceneIndex}-${frame.clipIndex}`;
+      if (!frame.imageBase64 && !frame.imageUrl) return;
+
+      const existing = bestFrameByClip.get(key);
+      if (!existing) {
+        bestFrameByClip.set(key, frame);
+        return;
+      }
+
+      const existingPriority = attentionPriority[existing.attentionLabel || ""] ?? 0;
+      const nextPriority = attentionPriority[frame.attentionLabel || ""] ?? 0;
+
+      if (nextPriority > existingPriority) {
+        bestFrameByClip.set(key, frame);
+      }
+    });
+
+    return scenes.flatMap((scene, sceneIndex) =>
+      scene.clips
+        .map((clip, clipIndex) => {
+          const bestFrame = bestFrameByClip.get(`${sceneIndex}-${clipIndex}`);
+          const contextParts = [
+            scene.sceneTitle ? `Scene Title: ${scene.sceneTitle}` : "",
+            clip.story ? `Story Beat: ${clip.story}` : "",
+            clip.videoPrompt ? `Video Prompt: ${clip.videoPrompt}` : "",
+            bestFrame?.prompt ? `Reference Frame Prompt: ${bestFrame.prompt}` : "",
+            bestFrame?.attentionLabel ? `Reference Focus: ${bestFrame.attentionLabel}` : "",
+          ].filter(Boolean);
+
+          return {
+            sceneIndex,
+            clipIndex,
+            sceneTitle: scene.sceneTitle,
+            videoPrompt: contextParts.join("\n"),
+            imageBase64: bestFrame?.imageBase64 ?? null,
+            imageUrl: bestFrame?.imageUrl ?? null,
+          };
+        })
+        .filter((clip) => clip.videoPrompt.trim().length > 0)
+    );
+  }, [displayedFrames, getScenesForPart, selectedPartIndex]);
 
   // Group frames by shotGroup for display
   const groupedFrames = useMemo(() => {
@@ -849,6 +1016,57 @@ const { language, dictionary } = useLanguage();
     });
     return Object.entries(groups).sort((a, b) => Number(a[0]) - Number(b[0]));
   }, [displayedFrames]);
+
+  // Build a text description of the background to inject into the image prompt
+  const buildBackgroundDescription = useCallback(
+    (frame: ImageGenFrame): string => {
+      if (!frame.backgroundId) return "";
+
+      // Local uploaded backgrounds don't have structured metadata
+      const isLocal = localAssets.some(
+        (a) => a.category === "background" && a.id === frame.backgroundId
+      );
+      if (isLocal) return "";
+
+      let matchedBg: (typeof backgroundAssets)[0] | undefined;
+      const slotParts = frame.backgroundId.match(/^(\d+)-(\d+)$/);
+      if (slotParts) {
+        const locationKey = slotParts[1];
+        matchedBg = getBackgroundCandidatesForLocation(
+          backgroundAssets,
+          locationKey,
+          frame.partIndex ?? 0
+        )[0];
+      } else {
+        matchedBg = backgroundAssets.find((bg) =>
+          bg.angles.some((a) => a.angle === frame.backgroundId)
+        );
+      }
+
+      if (!matchedBg) return "";
+
+      const parts: string[] = [];
+      if (matchedBg.description) parts.push(matchedBg.description);
+
+      const ra = matchedBg.referenceAnalysis;
+      if (ra) {
+        const elements = [
+          ra.floorType,
+          ra.rearObject,
+          ra.leftObject,
+          ra.rightObject,
+          ra.ceilingObject,
+          ra.topLeftObject,
+          ra.topRightObject,
+        ].filter(Boolean).join(", ");
+        if (elements) parts.push(`Environment elements (maintain consistency): ${elements}`);
+      }
+
+      if (parts.length === 0) return "";
+      return `BACKGROUND SETTING (use reference image for visual style):\n${parts.join("\n")}`;
+    },
+    [localAssets, backgroundAssets]
+  );
 
   // Collect reference URLs for a frame (backgrounds + characters)
   const collectReferenceUrls = useCallback(
@@ -864,18 +1082,22 @@ const { language, dictionary } = useLanguage();
         if (localBg?.imageUrl) {
           referenceUrls.push(localBg.imageUrl);
         } else {
-          // Check Stage 6 backgrounds
-          // backgroundId is in "N-M" slot format (e.g. "1-3" = 1st bg sorted by name, 3rd angle)
-          // which matches the slot labels shown in the asset panel.
+          // Check Stage 6 backgrounds using the actual location number in N-M.
           let matchedImageRef = "";
           const slotParts = frame.backgroundId.match(/^(\d+)-(\d+)$/);
           if (slotParts) {
-            const bgIndex = parseInt(slotParts[1]) - 1;
+            const locationKey = slotParts[1];
             const angleIndex = parseInt(slotParts[2]) - 1;
-            const sortedBgs = [...backgroundAssets].sort((a, b) =>
-              a.name.localeCompare(b.name, undefined, { numeric: true })
-            );
-            const matchedBg = sortedBgs[bgIndex];
+            const matchedBg = getBackgroundCandidatesForLocation(
+              backgroundAssets,
+              locationKey,
+              frame.partIndex ?? 0
+            ).find((bg) => !!bg.angles[angleIndex]?.imageRef)
+              ?? getBackgroundCandidatesForLocation(
+                backgroundAssets,
+                locationKey,
+                frame.partIndex ?? 0
+              )[0];
             matchedImageRef = matchedBg?.angles[angleIndex]?.imageRef || "";
           } else {
             // Fallback: backgroundId is a raw angle name (e.g. manually typed "Front View")
@@ -928,7 +1150,12 @@ const { language, dictionary } = useLanguage();
 
       // 3. Add reference frame if specified
       if (frame.refFrame) {
-        const refFrame = framesRef.current.find((f) => f.frameLabel === frame.refFrame.trim());
+        const framePartIndex = frame.partIndex ?? 0;
+        const refFrame = framesRef.current.find(
+          (f) =>
+            (f.partIndex ?? 0) === framePartIndex &&
+            f.frameLabel === frame.refFrame.trim()
+        );
         if (refFrame?.imageUrl) {
           referenceUrls.push(refFrame.imageUrl);
         }
@@ -936,7 +1163,7 @@ const { language, dictionary } = useLanguage();
 
       return referenceUrls;
     },
-    [localAssets, backgroundAssets, characterAssets]  // use full backgroundAssets (filtered by frame.partIndex inside)
+    [localAssets, backgroundAssets, characterAssets]
   );
 
   // Generate image for a single frame using orchestrator
@@ -979,6 +1206,12 @@ const { language, dictionary } = useLanguage();
         // Collect reference URLs
         const referenceUrls = await collectReferenceUrls(frame);
 
+        // Prepend background spatial description to anchor the model to the reference image
+        const backgroundDescription = buildBackgroundDescription(frame);
+        const finalPrompt = backgroundDescription
+          ? `${backgroundDescription}\n\n${frame.prompt}`
+          : frame.prompt;
+
         // Submit to orchestrator
         const response = await submitJob({
           projectId: currentProjectId,
@@ -986,7 +1219,7 @@ const { language, dictionary } = useLanguage();
           sceneIndex: frame.sceneIndex,
           clipIndex: frame.clipIndex,
           frameLabel: frame.frameLabel,
-          prompt: frame.prompt,
+          prompt: finalPrompt,
           stylePrompt: settings.stylePrompt,
           referenceUrls,
           aspectRatio: settings.aspectRatio,
@@ -1048,7 +1281,7 @@ const { language, dictionary } = useLanguage();
   // Batch generate frames
   const handleBatchGenerate = useCallback(async () => {
     const ranges = parseRangeString(batchRange);
-    const framesToProcess = frames.filter(
+    const framesToProcess = displayedFrames.filter(
       (f) => !f.imageUrl && isFrameInRanges(f.frameNumber, ranges)
     );
 
@@ -1089,7 +1322,7 @@ const { language, dictionary } = useLanguage();
       description: `Submitted ${framesToProcess.length} image generation jobs.`,
       variant: "default",
     });
-  }, [frames, batchRange, generateFrame, toast]);
+  }, [displayedFrames, batchRange, generateFrame, toast]);
 
   // Stop batch generation
   const handleStopBatch = useCallback(async () => {
@@ -1197,6 +1430,7 @@ const { language, dictionary } = useLanguage();
         input: {
           sceneIndex: f.sceneIndex,
           clipIndex: f.clipIndex,
+          partIndex: f.partIndex ?? 0,
           frameLabel: f.frameLabel,
           frameNumber: f.frameNumber,
           shotGroup: f.shotGroup,
@@ -1213,18 +1447,7 @@ const { language, dictionary } = useLanguage();
       }));
       await saveImageGenFrames(currentProjectId, frameInputs);
 
-      setStageResult(7, {
-        settings,
-        frames: frames.map((f) => ({
-          id: f.id,
-          sceneIndex: f.sceneIndex,
-          clipIndex: f.clipIndex,
-          frameLabel: f.frameLabel,
-          imageRef: f.imageUrl,
-          status: f.status,
-        })),
-        createdAt: Date.now(),
-      });
+      setStageResult(7, buildStageResult(frames));
 
       toast({
         title: "Saved",
@@ -1239,7 +1462,7 @@ const { language, dictionary } = useLanguage();
         variant: "destructive",
       });
     }
-  }, [currentProjectId, settings, frames, localAssets, setStageResult, toast]);
+  }, [currentProjectId, settings, frames, localAssets, setStageResult, toast, buildStageResult]);
 
   // Clear all data
   const handleClear = useCallback(async () => {
@@ -1284,10 +1507,11 @@ const { language, dictionary } = useLanguage();
     }));
 
     // Replace only this part's frames, keeping other parts intact
-    setFrames((prev) => [
-      ...prev.filter((f) => (f.partIndex ?? 0) !== selectedPartIndex),
+    const nextFrames = [
+      ...framesRef.current.filter((f) => (f.partIndex ?? 0) !== selectedPartIndex),
       ...freshFrames,
-    ]);
+    ];
+    setFrames(nextFrames);
     setError(null);
 
     if (currentProjectId) {
@@ -1317,19 +1541,7 @@ const { language, dictionary } = useLanguage();
         await saveImageGenFrames(currentProjectId, frameInputs);
         await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'storyboard');
 
-        setStageResult(7, {
-          settings,
-          frames: freshFrames.map((f) => ({
-            id: f.id,
-            sceneIndex: f.sceneIndex,
-            clipIndex: f.clipIndex,
-            partIndex: selectedPartIndex,
-            frameLabel: f.frameLabel,
-            imageRef: null,
-            status: f.status,
-          })),
-          createdAt: Date.now(),
-        });
+        setStageResult(7, buildStageResult(nextFrames));
       } catch (err) {
         console.error("Failed to save imported frames to Firestore:", err);
       }
@@ -1340,7 +1552,7 @@ const { language, dictionary } = useLanguage();
       description: `Loaded ${freshFrames.length} frames from Part ${selectedPartIndex + 1}.`,
       variant: "default",
     });
-  }, [currentProjectId, loadFramesFromStoryboard, selectedPartIndex, settings, setStageResult, toast]);
+  }, [currentProjectId, loadFramesFromStoryboard, selectedPartIndex, settings, setStageResult, toast, buildStageResult]);
 
   // Frame handlers
   const handlePromptChange = useCallback((id: string, value: string) => {
@@ -1433,6 +1645,7 @@ const { language, dictionary } = useLanguage();
       await saveImageGenFrame(currentProjectId, frame.id, {
         sceneIndex: frame.sceneIndex,
         clipIndex: frame.clipIndex,
+        partIndex: frame.partIndex ?? 0,
         frameLabel: frame.frameLabel,
         frameNumber: frame.frameNumber,
         shotGroup: frame.shotGroup,
@@ -1527,6 +1740,7 @@ const { language, dictionary } = useLanguage();
       await saveImageGenFrame(currentProjectId, frameId, {
         sceneIndex: frame.sceneIndex,
         clipIndex: frame.clipIndex,
+        partIndex: frame.partIndex ?? 0,
         frameLabel: frame.frameLabel,
         frameNumber: frame.frameNumber,
         shotGroup: frame.shotGroup,
@@ -1620,14 +1834,18 @@ const { language, dictionary } = useLanguage();
   const handleApplyBulkBg = useCallback(() => {
     if (!bulkBackgroundId.trim()) return;
     setFrames((prev) =>
-      prev.map((f) => ({ ...f, backgroundId: bulkBackgroundId }))
+      prev.map((f) =>
+        (f.partIndex ?? 0) === selectedPartIndex
+          ? { ...f, backgroundId: bulkBackgroundId }
+          : f
+      )
     );
     toast({
       title: "Applied",
-      description: `Background ID "${bulkBackgroundId}" applied to all frames.`,
+      description: `Background ID "${bulkBackgroundId}" applied to Part ${selectedPartIndex + 1}.`,
       variant: "default",
     });
-  }, [bulkBackgroundId, toast]);
+  }, [bulkBackgroundId, selectedPartIndex, toast]);
 
   // Handle CSV file upload
   const handleCsvFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1747,6 +1965,7 @@ const { language, dictionary } = useLanguage();
       const baseFrame = {
         sceneIndex: 0,
         clipIndex: index,
+        partIndex: selectedPartIndex,
         backgroundId: "",
         refFrame: "",
         imageUrl: null,
@@ -1830,21 +2049,27 @@ const { language, dictionary } = useLanguage();
       return;
     }
 
-    setFrames(newFrames);
+    // Replace only this part's frames, keeping other parts intact
+    const nextFrames = [
+      ...framesRef.current.filter((f) => (f.partIndex ?? 0) !== selectedPartIndex),
+      ...newFrames,
+    ];
+    setFrames(nextFrames);
     setIsCsvPanelOpen(false);
     setError(null);
 
     // Persist CSV-imported frames to Firestore so they survive refresh
     if (currentProjectId) {
       try {
-        // Clear existing frames first (CSV replaces everything)
-        await clearImageGen(currentProjectId);
+        // Clear only this part's frames (CSV replaces this part only)
+        await deleteImageGenFramesByPart(currentProjectId, selectedPartIndex);
 
         const frameInputs = newFrames.map((f) => ({
           id: f.id,
           input: {
             sceneIndex: f.sceneIndex,
             clipIndex: f.clipIndex,
+            partIndex: selectedPartIndex,
             frameLabel: f.frameLabel,
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
@@ -1864,18 +2089,7 @@ const { language, dictionary } = useLanguage();
         // Also save settings with csv flag so the meta document exists
         await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'csv');
 
-        setStageResult(7, {
-          settings,
-          frames: newFrames.map((f) => ({
-            id: f.id,
-            sceneIndex: f.sceneIndex,
-            clipIndex: f.clipIndex,
-            frameLabel: f.frameLabel,
-            imageRef: null,
-            status: f.status,
-          })),
-          createdAt: Date.now(),
-        });
+        setStageResult(7, buildStageResult(nextFrames));
 
       } catch (err) {
         console.error("[ImageGen] Failed to persist CSV frames to Firestore:", err);
@@ -1887,7 +2101,7 @@ const { language, dictionary } = useLanguage();
       description: `Created ${newFrames.length} frames from CSV.`,
       variant: "default",
     });
-  }, [parsedCsvData, csvHeaders, csvPromptStart, csvPromptEnd, csvEndFrameCol, csvBgIdCol, toast, currentProjectId, settings, setStageResult]);
+  }, [parsedCsvData, csvHeaders, csvPromptStart, csvPromptEnd, csvEndFrameCol, csvBgIdCol, toast, currentProjectId, selectedPartIndex, settings, setStageResult, buildStageResult]);
 
   // Handle asset file upload - immediately upload to S3 so URLs are available for orchestrator
   const handleAssetUpload = useCallback(
@@ -2188,7 +2402,6 @@ const { language, dictionary } = useLanguage();
       for (const candidate of candidates) {
         const matched = propDesignerIdsSet.has(candidate);
         if (matched) ids.add(candidate);
-        else console.log(`[ImageGen] candidate "${candidate}" not in propDesignerIdsSet`);
       }
     }
 
@@ -2551,7 +2764,7 @@ const { language, dictionary } = useLanguage();
         <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30">
           <div className="flex justify-between items-center mb-3">
             <h3 className="text-[10px] font-black text-cyan-400 uppercase">
-              Backgrounds ({backgroundAssets.reduce((acc, bg) => acc + (bg.angles || []).filter((a) => !isAssetRemoved(a.angle)).length, 0) + localBackgroundAssets.length})
+              Backgrounds ({filteredBackgroundAssets.reduce((acc, bg) => acc + (bg.angles || []).filter((a) => !isAssetRemoved(a.angle)).length, 0) + localBackgroundAssets.length})
             </h3>
             <label className="cursor-pointer bg-cyan-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-cyan-400 transition-colors">
               UPLOAD
@@ -2584,7 +2797,7 @@ const { language, dictionary } = useLanguage();
                 return allEntries.filter(({ angle }) => !isAssetRemoved(angle.angle)).map(({ bg, bgSortedIndex, angle }, angleIndex) => {
                   const standardAngleIndex = BACKGROUND_ANGLES.indexOf(angle.angle);
                   const slotLabel = standardAngleIndex >= 0
-                    ? `${bgSortedIndex + 1}-${standardAngleIndex + 1}`
+                    ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
                     : angle.angle;
                   const angleId = angle.angle;
                   const replaced = isAssetReplaced(angleId);
@@ -2788,8 +3001,11 @@ const { language, dictionary } = useLanguage();
         )}
       </div>
 
-      {/* Right Side - Storyboard */}
-      <div className="flex-1 min-w-0 bg-slate-900/40 rounded-2xl border border-slate-700/50 shadow-inner h-[calc(100vh-6rem)] flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col gap-4">
+        
+
+        {/* Right Side - Storyboard */}
+        <div className="bg-slate-900/40 rounded-2xl border border-slate-700/50 shadow-inner h-[calc(100vh-6rem)] flex flex-col">
         {/* Sticky Header */}
         <div className="flex-shrink-0 bg-slate-900/95 backdrop-blur-md border-b border-slate-700/50 p-4">
           {/* Part selector - visible when at least one storyboard part exists */}
@@ -2802,7 +3018,7 @@ const { language, dictionary } = useLanguage();
                   onClick={() => setSelectedPartIndex(partIdx)}
                   className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
                     selectedPartIndex === partIdx
-                      ? "bg-[#DB2777] text-white hover:bg-[#BE185D]"
+                      ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
                       : "text-gray-400 hover:text-[#E8E8E8]"
                   }`}
                 >
@@ -2867,7 +3083,7 @@ const { language, dictionary } = useLanguage();
               <button
                 onClick={handleApplyFromStoryboard}
                 disabled={getScenesForPart(selectedPartIndex).length === 0}
-                className="mt-6 px-8 py-3 bg-[#DB2777] hover:bg-[#BE185D] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
+                className="mt-6 px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
               >
                 <Sparkles className="w-5 h-5" />
                 Apply From Storyboard
@@ -2917,7 +3133,20 @@ const { language, dictionary } = useLanguage();
               </div>
             ))
           )}
+
+          </div>
         </div>
+
+        {currentProjectId && thumbnailClips.length > 0 && (
+          <div className="flex-shrink-0">
+            <ThumbnailCreator
+              projectId={currentProjectId}
+              apiKey={customApiKey || undefined}
+              aspectRatio={settings.aspectRatio === "1:1" ? undefined : settings.aspectRatio}
+              clips={thumbnailClips}
+            />
+          </div>
+        )}
       </div>
 
       {/* Image Modal */}

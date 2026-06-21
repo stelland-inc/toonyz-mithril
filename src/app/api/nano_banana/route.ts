@@ -1,5 +1,8 @@
 import { GoogleGenAI, Part } from "@google/genai";
 import { NextRequest, NextResponse } from "next/server";
+import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
+import { validateImageOutput } from '@/lib/ai/validators/image';
+import { AIOutputError } from '@/lib/ai/errors';
 
 export interface ImageReference {
   base64: string;
@@ -16,28 +19,6 @@ interface RequestBody {
   references?: ImageReferencesPayload;
   aspectRatio: string;
   customApiKey?: string;
-}
-
-function handleCommonErrors(error: any) {
-  let errorMessage = error.message || "Unknown error";
-
-  if (errorMessage.startsWith("{")) {
-    try {
-      const apiError = JSON.parse(errorMessage);
-      errorMessage = apiError.error?.message || errorMessage;
-    } catch (e) {
-      /* ignore */
-    }
-  }
-
-  if (errorMessage.includes("INVALID_ARGUMENT")) {
-    throw new Error("The API rejected the request. Check prompt or image format.");
-  }
-  if (errorMessage.includes("Internal error") || errorMessage.includes("500")) {
-    throw new Error("Google AI Service Internal Error. Please try again later.");
-  }
-
-  throw new Error(`Generation failed: ${errorMessage}`);
 }
 
 /**
@@ -97,16 +78,20 @@ async function generateImage(
   try {
     // Primary attempt: gemini-2.5-flash-image (Nano Banana)
     // This model supports both text-to-image and image-to-image (editing).
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash-image",
-      contents: {
-        parts: parts,
-      },
-      config: {
-        imageConfig: {
-          aspectRatio: aspectRatio,
+    const response = await callGeminiImage({
+      apiKey,
+      params: {
+        model: "gemini-2.5-flash-image",
+        contents: {
+          parts: parts,
+        },
+        config: {
+          imageConfig: {
+            aspectRatio: aspectRatio,
+          },
         },
       },
+      meta: { stage: 'nano-banana-primary', routeKind: 'direct' },
     });
 
     const candidate = response.candidates?.[0];
@@ -127,16 +112,17 @@ async function generateImage(
       throw new Error(`Model returned text instead of image: ${response.text}`);
     }
     throw new Error("No image returned from gemini-2.5-flash-image.");
-  } catch (error: any) {
+  } catch (error: unknown) {
     // Parse API error code
-    let errorCode = error.status || error.code;
-    if (error.message) {
+    const errObj = error as { status?: number; code?: number; message?: string };
+    let errorCode = errObj.status ?? errObj.code;
+    if (errObj.message) {
       if (
-        error.message.includes("403") ||
-        error.message.includes("PERMISSION_DENIED")
+        errObj.message.includes("403") ||
+        errObj.message.includes("PERMISSION_DENIED")
       )
         errorCode = 403;
-      if (error.message.includes("404") || error.message.includes("NOT_FOUND"))
+      if (errObj.message.includes("404") || errObj.message.includes("NOT_FOUND"))
         errorCode = 404;
     }
 
@@ -174,17 +160,17 @@ async function generateImage(
           return base64Image;
         }
         throw new Error("Fallback model (Imagen 3) did not return an image.");
-      } catch (fallbackError: any) {
+      } catch (fallbackError: unknown) {
         console.error("Fallback failed:", fallbackError);
+        const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
         throw new Error(
-          `Failed to generate image. Primary model denied access, and fallback model failed: ${fallbackError.message}`
+          `Failed to generate image. Primary model denied access, and fallback model failed: ${fallbackMessage}`
         );
       }
     }
 
     // Re-throw other errors (e.g., 500, safety blocks)
-    handleCommonErrors(error);
-    throw error;
+    throw new Error(normalizeGeminiError(error));
   }
 }
 
@@ -220,11 +206,25 @@ export async function POST(request: NextRequest) {
       customApiKey
     );
 
+    try {
+      validateImageOutput({ imageBase64 });
+    } catch (err) {
+      if (err instanceof AIOutputError) {
+        console.error('[nano_banana] validation failed:', err.rawOutput);
+        return NextResponse.json(
+          { error: 'validation_error', stage: err.stage, reason: err.reason, fieldErrors: err.fieldErrors },
+          { status: 422 }
+        );
+      }
+      throw err;
+    }
+
     return NextResponse.json({ imageBase64 });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("NanoBanana API Error:", error);
+    const message = error instanceof Error ? error.message : "Failed to generate image";
     return NextResponse.json(
-      { error: error.message || "Failed to generate image" },
+      { error: message },
       { status: 500 }
     );
   }

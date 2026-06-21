@@ -21,6 +21,7 @@ import type {
 import { AnalysisView } from "./IdConverter/AnalysisView";
 import { ProcessingView } from "./IdConverter/ProcessingView";
 import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./IdConverter/hooks/useIdConverterOrchestrator";
+import { joinConvertedText } from "./IdConverter/idConverterChunks";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
@@ -208,7 +209,10 @@ export default function IdConverter() {
         // Reload with expectGlossary=true to retry until data is ready
         reloadData(0, true, true);
       } else if (update.status === "failed") {
-        setError(update.error || "Glossary analysis failed");
+        const errorMessage = update.errorCode === 'validation_error'
+          ? `AI output validation failed (${update.validationStage ?? 'unknown stage'}): ${update.error ?? ''}`
+          : update.error ?? 'Glossary analysis failed';
+        setError(errorMessage);
         setIsLoading(false);
         setLoadingStatus("");
         glossaryJobIdRef.current = null;
@@ -633,10 +637,7 @@ export default function IdConverter() {
       const { saveChapter } = await import("./services/firestore/chapter");
 
       // Combine all converted chunks into a single text
-      const convertedText = state.chunks
-        .filter(chunk => chunk.status === "completed" && chunk.translatedText)
-        .map(chunk => chunk.translatedText)
-        .join("\n\n");
+      const convertedText = joinConvertedText(state.chunks);
 
       if (convertedText) {
         await saveChapter(currentProjectId, {
@@ -725,7 +726,7 @@ export default function IdConverter() {
   if (isInitialLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-[#DB2777]"></div>
+        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-[#619CD1]"></div>
       </div>
     );
   }
@@ -741,11 +742,11 @@ export default function IdConverter() {
       {/* Upload Section - Always visible */}
       <div>
         <h2 className="text-2xl font-bold text-center mb-4">
-          {phrase(dictionary, "id_converter_title", language) || "Webnovel ID Converter"}
+          {phrase(dictionary, "id_converter_title", language) || "ID Converter"}
         </h2>
         <p className="text-gray-500 dark:text-gray-400 text-center mb-6">
           {phrase(dictionary, "id_converter_subtitle", language) ||
-            "Convert webnovels to storyboard scripts with character IDs"}
+            "Convert original source to storyboard scripts with character IDs"}
         </p>
 
         <div className="space-y-6">
@@ -759,8 +760,8 @@ export default function IdConverter() {
                 onClick={() => handleUploadTypeChange('novel')}
                 className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border-2 transition-all duration-200 ${
                   uploadType === 'novel'
-                    ? 'border-[#DB2777] bg-[#DB2777]/10 text-[#DB2777]'
-                    : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-[#DB2777]/50'
+                    ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1]'
+                    : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-[#619CD1]/50'
                 }`}
               >
                 <BookOpen className="w-5 h-5" />
@@ -773,8 +774,8 @@ export default function IdConverter() {
                 onClick={() => handleUploadTypeChange('chapter')}
                 className={`flex items-center gap-2 px-4 py-2.5 rounded-lg border-2 transition-all duration-200 ${
                   uploadType === 'chapter'
-                    ? 'border-[#DB2777] bg-[#DB2777]/10 text-[#DB2777]'
-                    : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-[#DB2777]/50'
+                    ? 'border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1]'
+                    : 'border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-[#619CD1]/50'
                 }`}
               >
                 <FileText className="w-5 h-5" />
@@ -795,20 +796,20 @@ export default function IdConverter() {
             onClick={() => fileInputRef.current?.click()}
             className={`border-2 border-dashed rounded-lg p-8 text-center cursor-pointer transition-all duration-200 ${
               dragActive
-                ? "border-[#DB2777] bg-[#DB2777]/5"
-                : "border-gray-300 dark:border-gray-600 hover:border-[#DB2777] hover:bg-gray-50 dark:hover:bg-gray-800/50"
+                ? "border-[#619CD1] bg-[#619CD1]/5"
+                : "border-gray-300 dark:border-gray-600 hover:border-[#619CD1] hover:bg-gray-50 dark:hover:bg-gray-800/50"
             }`}
           >
             {isLoading ? (
               <div className="flex flex-col items-center justify-center py-4 space-y-4">
-                <Loader2 className="w-10 h-10 text-[#DB2777] animate-spin" />
-                <p className="text-[#DB2777] animate-pulse">{loadingStatus}</p>
+                <Loader2 className="w-10 h-10 text-[#619CD1] animate-spin" />
+                <p className="text-[#619CD1] animate-pulse">{loadingStatus}</p>
               </div>
             ) : (
               <>
                 <Upload
                   className={`w-10 h-10 mx-auto mb-3 transition-colors ${
-                    dragActive ? "text-[#DB2777]" : "text-gray-400"
+                    dragActive ? "text-[#619CD1]" : "text-gray-400"
                   }`}
                 />
                 <p className="mb-2 text-sm text-gray-500 dark:text-gray-400">
@@ -817,7 +818,7 @@ export default function IdConverter() {
                   <span
                     className={`font-semibold transition-colors ${
                       dragActive
-                        ? "text-[#DB2777]"
+                        ? "text-[#619CD1]"
                         : "text-gray-700 dark:text-gray-300"
                     }`}
                   >
@@ -829,7 +830,7 @@ export default function IdConverter() {
                   .txt (Korean Novel) or .json (Saved Project)
                 </p>
                 {state.fileName && (
-                  <p className="mt-2 text-sm text-[#DB2777] font-medium">
+                  <p className="mt-2 text-sm text-[#619CD1] font-medium">
                     Current: {state.fileName}
                   </p>
                 )}
@@ -871,8 +872,8 @@ export default function IdConverter() {
                   disabled={isLoading}
                   className={`relative group rounded-lg overflow-hidden border-2 transition-all duration-200 ${
                     selectedFile === file.path
-                      ? "border-[#DB2777] ring-2 ring-[#DB2777] ring-opacity-50"
-                      : "border-gray-200 dark:border-gray-700 hover:border-[#DB2777]"
+                      ? "border-[#619CD1] ring-2 ring-[#619CD1] ring-opacity-50"
+                      : "border-gray-200 dark:border-gray-700 hover:border-[#619CD1]"
                   } disabled:opacity-50 disabled:cursor-not-allowed`}
                 >
                   <div className="aspect-[3/4] relative">
@@ -884,8 +885,8 @@ export default function IdConverter() {
                       sizes="(max-width: 640px) 50vw, (max-width: 768px) 33vw, (max-width: 1024px) 25vw, 20vw"
                     />
                     {selectedFile === file.path && (
-                      <div className="absolute inset-0 bg-[#DB2777] bg-opacity-20 flex items-center justify-center">
-                        <div className="bg-[#DB2777] rounded-full p-2">
+                      <div className="absolute inset-0 bg-[#619CD1] bg-opacity-20 flex items-center justify-center">
+                        <div className="bg-[#619CD1] rounded-full p-2">
                           <svg
                             className="w-6 h-6 text-white"
                             fill="currentColor"
@@ -926,10 +927,10 @@ export default function IdConverter() {
           {/* Divider */}
           <div className="relative">
             <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t-2 border-[#DB2777]/30"></div>
+              <div className="w-full border-t-2 border-[#619CD1]/30"></div>
             </div>
             <div className="relative flex justify-center">
-              <span className="px-4 bg-white dark:bg-gray-800 text-[#DB2777] font-medium">
+              <span className="px-4 bg-white dark:bg-gray-800 text-[#619CD1] font-medium">
                 {state.currentStep === "analysis" ? "Entity Analysis" : "Processing"}
               </span>
             </div>
@@ -966,7 +967,7 @@ export default function IdConverter() {
               <div className="fixed bottom-6 right-6 flex gap-2 z-50">
                 <button
                   onClick={saveProject}
-                  className="bg-gray-800 hover:bg-gray-700 text-[#DB2777] p-3 rounded-full shadow-lg border border-gray-700"
+                  className="bg-gray-800 hover:bg-gray-700 text-[#619CD1] p-3 rounded-full shadow-lg border border-gray-700"
                   title="Save Project JSON"
                 >
                   <Save size={24} />

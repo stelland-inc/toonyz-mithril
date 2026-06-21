@@ -9,7 +9,17 @@ import { useProject } from "@/contexts/ProjectContext";
 import { getChapter, getIdConverter } from "./services/firestore";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
-import { Download, Trash2, Upload, FileText } from "lucide-react";
+import { Download, Trash2, Upload, FileText, AlertTriangle, AlertCircle } from "lucide-react";
+
+const CHAR_WARN = 100_000;
+const CHAR_DANGER = 250_000;
+const CHAR_RECOMMENDED_MAX = 340_000;
+
+function getCharCountStatus(len: number): "safe" | "warn" | "danger" {
+  if (len >= CHAR_DANGER) return "danger";
+  if (len >= CHAR_WARN) return "warn";
+  return "safe";
+}
 
 const GENRE_PRESETS: Record<string, string> = {
   fantasy: `[Core Principles]
@@ -109,7 +119,7 @@ interface LoaderProps {
 
 const Loader: React.FC<LoaderProps> = ({ dictionary, language }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
-    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#DB2777]"></div>
+    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
     <p className="text-sm text-gray-500 dark:text-gray-400">
       {phrase(dictionary, "storysplitter_ai_analyzing", language)}
     </p>
@@ -266,7 +276,7 @@ export default function StorySplitter() {
   if (isInitialLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-[#DB2777]"></div>
+        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-[#619CD1]"></div>
       </div>
     );
   }
@@ -287,7 +297,7 @@ export default function StorySplitter() {
           </p>
           <button
             onClick={goToNextStage}
-            className="px-6 py-2 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-all duration-200"
+            className="px-6 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200"
           >
             {phrase(dictionary, "storysplitter_go_to_next_stage", language)}
           </button>
@@ -314,9 +324,24 @@ export default function StorySplitter() {
               <FileText className="w-4 h-4 inline mr-1" />
               {fileName}
             </span>
-            <span className="text-xs text-gray-500 dark:text-gray-400">
-              {originalText.length.toLocaleString()} {phrase(dictionary, "chars", language)}
-            </span>
+            {(() => {
+              const status = getCharCountStatus(originalText.length);
+              const pct = Math.min(100, Math.round((originalText.length / CHAR_RECOMMENDED_MAX) * 100));
+              const badgeClass =
+                status === "danger"
+                  ? "bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-400"
+                  : status === "warn"
+                  ? "bg-yellow-100 dark:bg-yellow-900/40 text-yellow-700 dark:text-yellow-400"
+                  : "bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-400";
+              return (
+                <div className="flex items-center gap-2">
+                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${badgeClass}`}>
+                    {originalText.length.toLocaleString()} {phrase(dictionary, "chars", language)}
+                    {" "}/ {CHAR_RECOMMENDED_MAX.toLocaleString()} 권장 한도 ({pct}%)
+                  </span>
+                </div>
+              );
+            })()}
           </div>
           <div className="max-h-24 overflow-y-auto scrollbar-hide">
             <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
@@ -333,6 +358,43 @@ export default function StorySplitter() {
         </div>
       )}
 
+      {/* Large-input warning banner */}
+      {originalText && getCharCountStatus(originalText.length) !== "safe" && (
+        <div
+          className={`flex gap-3 items-start p-4 rounded-lg border text-sm ${
+            getCharCountStatus(originalText.length) === "danger"
+              ? "bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-700 dark:text-red-400"
+              : "bg-yellow-50 dark:bg-yellow-900/20 border-yellow-200 dark:border-yellow-800 text-yellow-700 dark:text-yellow-400"
+          }`}
+        >
+          {getCharCountStatus(originalText.length) === "danger" ? (
+            <AlertCircle className="w-5 h-5 mt-0.5 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-5 h-5 mt-0.5 shrink-0" />
+          )}
+          <div className="space-y-1">
+            {getCharCountStatus(originalText.length) === "danger" ? (
+              <>
+                <p className="font-semibold">대용량 입력 — 처리 시간이 길어질 수 있습니다</p>
+                <p>
+                  현재 입력({originalText.length.toLocaleString()}자)이 권장 한도({CHAR_DANGER.toLocaleString()}자)를 초과합니다.
+                  처리는 가능하지만 AI 분석 단계를 병렬로 나누어 실행하므로 완료까지 수 분이 소요될 수 있습니다.
+                  안정적인 처리를 위해 에피소드당 8,000자 기준으로 분량을 확인해 주세요.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="font-semibold">대용량 입력 — 처리 가능하나 주의 필요</p>
+                <p>
+                  현재 입력({originalText.length.toLocaleString()}자)이 {CHAR_WARN.toLocaleString()}자를 초과합니다.
+                  분할 및 분석은 정상적으로 진행되며, 파트 수를 늘릴수록 더 정확한 분석이 가능합니다.
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Direct TXT Upload Section */}
       <div className="border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg p-6">
         <div className="text-center">
@@ -346,13 +408,13 @@ export default function StorySplitter() {
           <div
             onDrop={handleDrop}
             onDragOver={handleDragOver}
-            className="border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg p-8 hover:border-[#DB2777] transition-colors cursor-pointer"
+            className="border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg p-8 hover:border-[#619CD1] transition-colors cursor-pointer"
             onClick={() => fileInputRef.current?.click()}
           >
             <p className="text-sm text-gray-600 dark:text-gray-400">
               {isUploading ? (
                 <span className="flex items-center justify-center gap-2">
-                  <div className="animate-spin rounded-full h-4 w-4 border-t-2 border-b-2 border-[#DB2777]"></div>
+                  <div className="animate-spin rounded-full h-4 w-4 border-t-2 border-b-2 border-[#619CD1]"></div>
                   {phrase(dictionary, "upload_loading", language) || "파일 불러오는 중..."}
                 </span>
               ) : (
@@ -390,7 +452,7 @@ export default function StorySplitter() {
             max={50}
             value={numParts}
             onChange={(e) => setNumParts(Math.max(1, Math.min(50, parseInt(e.target.value) || 1)))}
-            className="w-24 p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+            className="w-24 p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
           />
         </div>
         <div>
@@ -410,7 +472,7 @@ export default function StorySplitter() {
                 onClick={() => handleGenreChange(genre)}
                 className={`px-3 py-1.5 text-sm font-medium rounded-full transition-all duration-200 ${
                   selectedGenre === genre
-                    ? "bg-[#DB2777] text-white shadow-lg"
+                    ? "bg-[#619CD1] text-white shadow-lg"
                     : "bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-500"
                 }`}
               >
@@ -429,7 +491,7 @@ export default function StorySplitter() {
                 setSelectedGenre("custom");
               }
             }}
-            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none scrollbar-hide"
+            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none scrollbar-hide"
             placeholder={phrase(dictionary, "storysplitter_guidelines_placeholder", language)}
           />
         </div>
@@ -440,7 +502,7 @@ export default function StorySplitter() {
         <button
           onClick={handleGenerate}
           disabled={isLoading || !originalText}
-          className="px-8 py-3 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isLoading ? phrase(dictionary, "storysplitter_analyzing", language) : phrase(dictionary, "storysplitter_split_story", language)}
         </button>
@@ -493,7 +555,7 @@ export default function StorySplitter() {
               >
                 {/* Part Header */}
                 <div className="p-4 bg-gray-200 dark:bg-gray-900 border-b border-gray-300 dark:border-gray-700 flex justify-between items-center">
-                  <h4 className="font-bold text-xl text-[#DB2777]">
+                  <h4 className="font-bold text-xl text-[#619CD1]">
                     {phrase(dictionary, "storysplitter_part", language)} {index + 1}
                   </h4>
                   <div className="text-xs text-gray-500 dark:text-gray-400 bg-gray-300 dark:bg-gray-700 px-3 py-1 rounded-full">

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Key, Eye, EyeOff, Clock, Download, RotateCcw } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import MithrilHeader from "./MithrilHeader";
+import GuidedFlow from "./GuidedFlow";
 import { TYPE_CATEGORY_MAP } from "@/components/Mithril/ProjectListPage";
 import UploadManager from "./UploadManager";
 import IdConverter from "./IdConverter";
@@ -20,6 +21,8 @@ import ImageSplitter from "./ImageToVideo/ImageSplitter";
 import ImageToScriptWriter from "./ImageToVideo/ImageToScriptWriter";
 import PanelEditor from "./ImageToVideo/PanelEditor";
 import PanelColorizer from "./ImageToVideo/PanelColorizer";
+import WebtoonReframe from "./ImageToVideo/WebtoonReframe";
+import WebtoonComposer from "./ImageToVideo/WebtoonComposer";
 import StoryboardEditor from "./ImageToVideo/StoryboardEditor";
 import I2VVideoGenerator from "./ImageToVideo/VideoGenerator";
 import CsvVideoGenerator from "./ImageToVideo/CsvVideoGenerator";
@@ -61,6 +64,8 @@ const STAGE_COMPONENTS: Record<string, ComponentType> = {
   'ImageToScriptWriter': ImageToScriptWriter,
   'PanelEditor': PanelEditor,
   'PanelColorizer': PanelColorizer,
+  'WebtoonReframe': WebtoonReframe,
+  'WebtoonComposer': WebtoonComposer,
   'StoryboardEditor': StoryboardEditor,
   'I2VVideoGenerator': I2VVideoGenerator,
   'CsvVideoGenerator': CsvVideoGenerator,
@@ -169,7 +174,7 @@ function ApiKeyInput({ label, value, onChange, show, onToggleShow, placeholder }
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 pr-10 text-gray-700 dark:text-gray-300 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none text-sm"
+          className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 pr-10 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm"
         />
         <button
           type="button"
@@ -214,8 +219,8 @@ function PrevNextButtons({ currentStage, lastStageId, onPrev, onNext, onFinish, 
         onClick={isLastStage ? onFinish : onNext}
         className={`px-6 py-2 rounded-md font-medium transition-all duration-200 ${stacked ? "w-full" : ""} ${
           isLastStage
-            ? "bg-[#DB2777] text-white hover:bg-[#BE185D]"
-            : "bg-[#DB2777] text-white hover:bg-[#BE185D]"
+            ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
+            : "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
         }`}
       >
         {isLastStage ? finishLabel : nextLabel}
@@ -299,6 +304,8 @@ function MithrilContent() {
   const ASSET_SECTION_TYPES = ['text-to-video', 'text-to-video-nsfw', 'webnovel-trailer', 'webnovel-trailer-nsfw'] as const;
   const showAssetSection = (ASSET_SECTION_TYPES as readonly string[]).includes(projectType);
 
+  const hideSidebar = projectType === 'manga-to-webtoon' || projectType === 'manga-to-webtoon-nsfw';
+
   const isVideoStageComponent = currentStageConfig?.component === 'I2VVideoGenerator'
     || currentStageConfig?.component === 'CsvVideoGenerator'
     || currentStageConfig?.component === 'NsfwVideoGenerator';
@@ -317,14 +324,15 @@ function MithrilContent() {
   const finishLabel = phrase(dictionary, "mithril_finish", language);
   const pipelineLabel = projectTypeConfig ? phrase(dictionary, projectTypeConfig.labelKey, language) : "Pipeline";
   const settingsLabel = phrase(dictionary, "mithril_settings", language) || "Settings";
+  const currentStageIndex = stages.findIndex((stage) => stage.id === currentStage);
 
   // Stepper grid — 2-column tile cards for desktop right panel
   const stepperGrid = (
     <div className="grid grid-cols-2 gap-2">
-      {stages.map((stage) => {
+      {stages.map((stage, index) => {
         const skipped = isStageSkipped(stage.id);
         const isActive = stage.id === currentStage;
-        const isCompleted = stage.id < currentStage;
+        const isCompleted = index < currentStageIndex;
         return (
           <button
             key={stage.id}
@@ -388,7 +396,7 @@ function MithrilContent() {
       <div className="hidden md:flex fixed top-14 left-0 right-0 bottom-0 gap-3 p-3 bg-[#f0f4f9] dark:bg-[#111]">
 
         {/* Left panel: Settings */}
-        <PanelCard title={settingsLabel} className="w-[280px] shrink-0">
+        {!hideSidebar && <PanelCard title={settingsLabel} className="w-[280px] shrink-0">
           <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
             {needsImageApiKey && (
               <ApiKeyInput
@@ -426,7 +434,7 @@ function MithrilContent() {
               stacked
             />
           </div>
-        </PanelCard>
+        </PanelCard>}
 
         {/* Center panel: Stage content */}
         <PanelCard title={currentStageConfig?.label ?? ""} className="flex-1 min-w-0">
@@ -456,6 +464,8 @@ function MithrilContent() {
           <div className="flex items-center justify-center min-w-max px-4">
             {stages.map((stage, index) => {
               const skipped = isStageSkipped(stage.id);
+              const isActive = stage.id === currentStage;
+              const isCompleted = index < currentStageIndex;
               return (
                 <div key={stage.id} className="flex items-center">
                   <button
@@ -469,9 +479,9 @@ function MithrilContent() {
                       transition-all duration-200
                       ${skipped
                         ? "bg-gray-300 dark:bg-gray-600 text-gray-400 dark:text-gray-500 line-through cursor-not-allowed"
-                        : stage.id === currentStage
+                        : isActive
                         ? `${stage.color.bg} text-white ring-4 ${stage.color.ring} cursor-pointer`
-                        : stage.id < currentStage
+                        : isCompleted
                         ? `${stage.color.bg} text-white cursor-pointer`
                         : "bg-gray-200 dark:bg-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-300 dark:hover:bg-gray-600 cursor-pointer"
                       }
@@ -482,8 +492,8 @@ function MithrilContent() {
                       mt-2 text-xs font-medium whitespace-nowrap
                       ${skipped
                         ? "text-gray-400 dark:text-gray-500 line-through"
-                        : stage.id === currentStage ? stage.color.text
-                        : stage.id < currentStage ? stage.color.text
+                        : isActive ? stage.color.text
+                        : isCompleted ? stage.color.text
                         : "text-gray-500 dark:text-gray-400"
                       }
                     `}>
@@ -491,7 +501,7 @@ function MithrilContent() {
                     </span>
                   </button>
                   {index < stages.length - 1 && (
-                    <div className={`w-12 h-1 mx-2 self-start mt-5 ${stage.id < currentStage ? "bg-gray-400 dark:bg-gray-500" : "bg-gray-200 dark:bg-gray-700"}`} />
+                    <div className={`w-12 h-1 mx-2 self-start mt-5 ${index < currentStageIndex ? "bg-gray-400 dark:bg-gray-500" : "bg-gray-200 dark:bg-gray-700"}`} />
                   )}
                 </div>
               );
@@ -557,12 +567,39 @@ function MithrilContent() {
   );
 }
 
+// Switches between the guided (simple) flow and the full pipeline stepper (expert).
+// Lives inside MithrilProvider so both branches share the same project context.
+function MithrilModeSwitch() {
+  const { uiMode, uiModeHydrated } = useMithril();
+
+  // Wait for localStorage hydration before choosing a branch. Otherwise the
+  // transient default ("simple") briefly mounts the guided placeholder, whose
+  // redirect to /studio fires before uiMode promotes to its stored value —
+  // causing a /mithril ⇄ /studio ping-pong flicker.
+  if (!uiModeHydrated) {
+    return <div className="min-h-screen bg-[#f0f4f9] dark:bg-[#111]" />;
+  }
+
+  if (uiMode === "simple") {
+    return (
+      <div className="min-h-screen bg-[#f0f4f9] dark:bg-[#111]">
+        <MithrilHeader />
+        <div className="pt-14">
+          <GuidedFlow />
+        </div>
+      </div>
+    );
+  }
+
+  return <MithrilContent />;
+}
+
 export default function Mithril() {
   return (
     <CostProvider>
       <StageSidebarProvider>
         <MithrilProvider>
-          <MithrilContent />
+          <MithrilModeSwitch />
         </MithrilProvider>
       </StageSidebarProvider>
     </CostProvider>

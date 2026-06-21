@@ -50,6 +50,8 @@ interface OrchestratorSubmitRequest {
   duration: number;
   aspectRatio: "16:9" | "9:16";
   apiKey?: string;
+  // Correlation ID for end-to-end tracing (optional)
+  correlationId?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -75,6 +77,18 @@ export async function POST(request: NextRequest) {
       : undefined;
 
     // Forward to orchestrator backend
+    const correlationId = body.correlationId ?? "";
+
+    if (process.env.NODE_ENV === 'development') {
+      console.log(JSON.stringify({
+        type: 'proxy_submission',
+        route: 'video/orchestrator/submit',
+        correlationId,
+        projectId: body.projectId,
+      }));
+    }
+
+    // Backend contract: mithril-backend preserves X-Correlation-ID in worker logs and job metadata
 
     const response = await fetch(`${ORCHESTRATOR_URL}/api/v1/jobs/submit`, {
       method: "POST",
@@ -83,6 +97,7 @@ export async function POST(request: NextRequest) {
         "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
         "X-User-Id": session.userId,
         "X-User-Email": session.email || "",
+        "X-Correlation-ID": correlationId,
       },
       body: JSON.stringify({
         project_id: body.projectId,
@@ -95,6 +110,8 @@ export async function POST(request: NextRequest) {
         duration: body.duration,
         aspect_ratio: body.aspectRatio,
         api_key: body.apiKey,
+        // Correlation ID forwarded for end-to-end tracing
+        correlation_id: correlationId,
       }),
     });
 

@@ -1,9 +1,28 @@
 import { Timestamp } from 'firebase/firestore';
-import type { ProjectType } from '../../config/projectTypes';
+import type { ProjectType, UiMode } from '../../config/projectTypes';
 
 // ============================================
 // Project Metadata
 // ============================================
+
+/**
+ * Selections captured in the guided flow's "Type & Genre" step (PR4, §4.2).
+ * Persisted on the project doc so they survive reload/navigation and so later
+ * guided steps (PR5/PR6) can map them onto adaptation/storyboard params
+ * (`targetDuration`/`targetTime`, `genreHint`/`genre`) without re-deriving.
+ * Note: adaptation mode itself is NOT stored — it's derived from `projectType`.
+ */
+export interface GuidedSettings {
+  outputType: 'trailer' | 'short-animation';
+  durationSeconds: number;
+  genre?: string;
+  /** Guided "Style & Design" preset key, e.g. "anime-2d" (PR6, §4.4). */
+  styleId?: string;
+  /** Resolved internal Mithril style-prompt string for the chosen preset (PR6). */
+  stylePrompt?: string;
+  /** Output aspect ratio (#257). Absent ⇒ treat as '16:9' (backward-compatible). */
+  aspectRatio?: '16:9' | '9:16';
+}
 
 export interface ProjectMetadata {
   id: string;
@@ -13,6 +32,9 @@ export interface ProjectMetadata {
   updatedAt: Timestamp;
   currentStage: number;
   ownerId: string; // User ID who owns this project
+  thumbnailRef?: string;      // S3 URL of the selected thumbnail
+  thumbnailOptions?: string[]; // S3 URLs of all generated thumbnail candidates
+  guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
 }
 
 export interface CreateProjectInput {
@@ -24,6 +46,10 @@ export interface CreateProjectInput {
 export interface UpdateProjectInput {
   name?: string;
   currentStage?: number;
+  thumbnailRef?: string;
+  thumbnailOptions?: string[];
+  projectType?: ProjectType; // Updated by the guided Type & Genre step (PR4)
+  guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
 }
 
 // ============================================
@@ -64,13 +90,65 @@ export interface StorySplitsDocument {
 // Story Adaptation (Stage 4a)
 // ============================================
 
+export type ShotType =
+  | 'extreme_close_up' | 'close_up' | 'medium_close_up' | 'medium'
+  | 'medium_wide' | 'wide' | 'extreme_wide' | 'over_shoulder' | 'pov';
+
+export type CameraMovement =
+  | 'static' | 'pan' | 'tilt' | 'zoom_in' | 'zoom_out' | 'dolly' | 'tracking' | 'handheld';
+
+export type TransitionType =
+  | 'cut' | 'smash_cut' | 'fade' | 'match_cut' | 'whip_pan' | 'dissolve';
+
+export interface RagReference {
+  structureSlot?: string;
+  adaptationAction?: string;
+  hookStrength?: number;
+  keyLine?: string;
+  transitionNote?: string;
+  mgSceneType?: string;
+  mgDirection?: string;
+  hookTypeEn?: string;
+  hookDefinition?: string;
+}
+
+export interface AdaptedClip {
+  clipIndex: number;
+  // Narrative
+  action: string;
+  dialogue?: string;
+  internalThought?: string;
+  emotionalBeat: string;
+  // Characters
+  charactersFeatured: string[];
+  characterEmotions: Record<string, string>;
+  focusCharacter?: string;
+  // Cinematics
+  shotType: ShotType;
+  cameraMovement: CameraMovement;
+  transitionOut: TransitionType;
+  // Visual direction
+  colorPalette: string[];
+  lightingMood: string;
+  atmosphere: string;
+  // Production hints
+  estimatedDurationSeconds: number;
+  backgroundContext?: string;
+  propNotes?: string;
+  soundDesignHint?: string;
+}
+
 export interface AdaptedScene {
   sceneTitle: string;
   narrativeBeat: string;
   hookType: 'opening_hook' | 'escalation' | 'cliffhanger' | 'reveal' | 'climax' | 'resolution';
-  estimatedClipCount: number;
-  keyDialogue?: string;
+  adaptationAction?: 'keep' | 'reorder' | 'visualize' | 'compress' | 'omit';
+  clips: AdaptedClip[];
   charactersFeatured: string[];
+  directionArchetype?: 'pursuit' | 'duel' | 'impact' | 'journey' | 'atmosphere' | 'reveal' | 'confrontation' | 'interrogation' | 'negotiation';
+  directionStyleMood?: string;
+  cinematicApproach?: string;
+  followsReferenceIndex?: number;
 }
 
 export interface StoryAdaptationDocument {
@@ -81,6 +159,9 @@ export interface StoryAdaptationDocument {
   adaptationNotes: string;
   estimatedTotalDuration: string;
   characterSummary: string[];
+  totalClipCount?: number;
+  ragReferences?: RagReference[];
+  ragSkipped?: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   jobId?: string;
@@ -142,6 +223,11 @@ export interface CharacterDocument {
   // Legacy fields for backward compatibility
   imageRef: string; // S3 URL - maps to masterSheetImageRef
   imagePrompt: string; // maps to masterSheetImagePrompt
+
+  // Canonical IDs from IDConverter glossary (e.g. ["C_HANYEOREUM_ORIGINAL_YOUNG"]).
+  // Used by collectCharacterRefs to match storyboard imagePrompts that reference
+  // the ID form instead of the human name.
+  canonicalIds?: string[];
 }
 
 // ============================================
@@ -220,6 +306,7 @@ export interface PropDesignerDocument {
 export interface PropContextDocument {
   clipId: string;
   text: string;
+  refFileName?: string;
 }
 
 export interface PropDocument {
@@ -345,9 +432,16 @@ export interface DirectionAnalysis {
   archetypeCategory: 'action' | 'general' | 'dialogue';
   sceneArchetype: SceneArchetype;
   styleMood: string;
-  dynamicDescription: string;
+  dynamicDescriptionA: string;
+  dynamicDescriptionB: string;
+  dynamicDescriptionC: string;
+  dynamicDescriptionD: string;
   staticDescription: string;
+  lightingNotes: string;
+  negativeConstraints: string;
   audioNotes?: string;
+  /** @deprecated use dynamicDescriptionA */
+  dynamicDescription?: string;
 }
 
 // ============================================
@@ -400,6 +494,10 @@ export interface ClipDocument {
   videoPrompt: string;
   soraVideoPrompt: string;
   veoVideoPrompt: string;
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
   pixAiPrompt?: string;
   backgroundPrompt: string;
   backgroundId: string;
@@ -542,6 +640,8 @@ export interface VideoClipDocument {
   status: VideoStatus;
   error?: string;
   providerId?: string; // Video provider used for this clip
+  audioS3FileName?: string | null; // TTS audio file for this clip
+  muxedVideoS3FileName?: string | null; // Muxed video+audio file for this clip
 }
 
 // ============================================
@@ -624,6 +724,9 @@ export interface UpdateCharacterInput {
   // Legacy fields
   imageRef?: string;
   imagePrompt?: string;
+
+  // Guided-flow: canonical IDs from IDConverter glossary variants
+  canonicalIds?: string[];
 }
 
 export interface SaveModeInput {
@@ -687,6 +790,10 @@ export interface SaveClipInput {
   videoPrompt: string;
   soraVideoPrompt: string;
   veoVideoPrompt: string;
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
   pixAiPrompt?: string;
   backgroundPrompt: string;
   backgroundId: string;
@@ -728,6 +835,10 @@ export interface UpdateClipInput {
   videoPrompt?: string;
   soraVideoPrompt?: string;
   veoVideoPrompt?: string;
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
   pixAiPrompt?: string;
   backgroundPrompt?: string;
   backgroundId?: string;
@@ -780,6 +891,12 @@ export interface UpdateVideoClipInput {
 
 export type MithrilUserRole = 'admin' | 'user';
 
+export type MithrilApprovalStatus = 'pending' | 'approved' | 'rejected';
+
+export interface MithrilUserPreferences {
+  uiMode?: UiMode;
+}
+
 export interface MithrilUser {
   id: string;
   email: string;
@@ -790,6 +907,8 @@ export interface MithrilUser {
   createdBy: string;
   lastLoginAt: Timestamp | null;
   isActive: boolean;
+  approvalStatus: MithrilApprovalStatus;
+  preferences?: MithrilUserPreferences;
 }
 
 export interface MithrilSession {
@@ -807,10 +926,12 @@ export interface MithrilUserPublic {
   email: string;
   role: MithrilUserRole;
   displayName: string;
+  preferences?: MithrilUserPreferences;
 }
 
 export interface MithrilUserAdmin extends MithrilUserPublic {
   isActive: boolean;
+  approvalStatus: MithrilApprovalStatus;
   createdAt: string | null;
   lastLoginAt: string | null;
 }
@@ -987,18 +1108,29 @@ export interface SaveI2VClipInput {
 // ============================================
 
 export type IdConverterEntityType = 'CHARACTER' | 'ITEM' | 'LOCATION';
+export type IdConverterEntityRole = 'main' | 'supporting' | 'extra';
 export type IdConverterStep = 'upload' | 'analysis' | 'processing' | 'completed';
 export type IdConverterChunkStatus = 'pending' | 'processing' | 'completed' | 'error';
+
+export type AgeCategory =
+  | 'young_child'   // 0–6
+  | 'pre_teen'      // 7–11
+  | 'teenager'      // 12–17
+  | 'young_adult'   // 18–29
+  | 'middle_aged'   // 30–55
+  | 'elderly';      // 56+
 
 export interface IdConverterVariant {
   id: string;           // e.g., "ELISA_BEFORE_30"
   description: string;  // Korean description
   tags: string[];
+  ageCategory?: AgeCategory;
 }
 
 export interface IdConverterEntity {
   name: string;
   type: IdConverterEntityType;
+  role?: IdConverterEntityRole; // only relevant for CHARACTER entities
   variants: IdConverterVariant[];
 }
 
@@ -1138,4 +1270,29 @@ export interface SaveI2VStoryboardAssetInput {
   tags: string;
   imageUrl: string; // S3 URL
   type: 'character' | 'background';
+}
+
+// ============================================
+// Audio / Voice Config (#256)
+// ============================================
+
+export interface CharacterVoiceAssignment {
+  characterId: string;
+  characterName: string;
+  voiceId: string; // 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer'
+}
+
+export interface ProjectVoiceConfig {
+  voiceAssignments: CharacterVoiceAssignment[];
+  narratorVoiceId: string;
+  ttsProvider: 'openai';
+  updatedAt: Timestamp;
+}
+
+export interface SfxEntry {
+  id: string;
+  label: string;
+  tags: string[];
+  s3Key: string;
+  durationSeconds: number;
 }

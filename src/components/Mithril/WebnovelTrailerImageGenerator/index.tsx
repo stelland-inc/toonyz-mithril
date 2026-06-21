@@ -72,6 +72,11 @@ const BACKGROUND_ANGLES = [
   "Floor Close-up",
 ];
 
+const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
+  const match = backgroundName.match(/background\s+(\d+)/i);
+  return match ? Number(match[1]) : fallbackIndex + 1;
+};
+
 export default function ImageGenerator() {
   const {
     currentStage,
@@ -1971,7 +1976,7 @@ export default function ImageGenerator() {
                 return allEntries.map(({ bg, bgSortedIndex, angle }, angleIndex) => {
                   const standardAngleIndex = BACKGROUND_ANGLES.indexOf(angle.angle);
                   const slotLabel = standardAngleIndex >= 0
-                    ? `${bgSortedIndex + 1}-${standardAngleIndex + 1}`
+                    ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
                     : angle.angle;
                   const angleId = angle.angle;
                   const replaced = isAssetReplaced(angleId);
@@ -2191,7 +2196,7 @@ export default function ImageGenerator() {
               <button
                 onClick={handleApplyFromStoryboard}
                 disabled={!getStageResult(4)}
-                className="mt-6 px-8 py-3 bg-[#DB2777] hover:bg-[#BE185D] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
+                className="mt-6 px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
               >
                 <Sparkles className="w-5 h-5" />
                 Apply From Storyboard

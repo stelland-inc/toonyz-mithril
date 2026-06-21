@@ -35,11 +35,11 @@ export default function MannequinTemplatesPanel({
     <div className="flex flex-col bg-gray-800 border border-gray-700 rounded-xl shadow-2xl overflow-hidden h-full w-48 shrink-0">
       {/* Header */}
       <div className="px-3 py-2.5 border-b border-gray-700 flex items-center justify-between bg-gray-800/80">
-        <span className="text-[9px] font-black text-[#DB2777] uppercase tracking-widest leading-none">
+        <span className="text-[9px] font-black text-[#619CD1] uppercase tracking-widest leading-none">
           Templates
         </span>
         {customTemplates.length > 0 && (
-          <span className="text-[8px] font-bold text-[#DB2777] bg-[#DB2777]/10 px-1.5 py-0.5 rounded border border-[#DB2777]/30">
+          <span className="text-[8px] font-bold text-[#619CD1] bg-[#619CD1]/10 px-1.5 py-0.5 rounded border border-[#619CD1]/30">
             +{customTemplates.length}
           </span>
         )}
@@ -61,7 +61,7 @@ export default function MannequinTemplatesPanel({
         {customTemplates.length > 0 && (
           <>
             <div className="px-1 pt-1 pb-0.5">
-              <span className="text-[8px] font-black text-[#DB2777] uppercase tracking-widest">
+              <span className="text-[8px] font-black text-[#619CD1] uppercase tracking-widest">
                 Custom
               </span>
             </div>
@@ -74,7 +74,7 @@ export default function MannequinTemplatesPanel({
                     className={`w-full rounded-lg border transition-all overflow-hidden text-left ${
                       isSelected
                         ? "border-green-500 bg-green-950/30"
-                        : "border-[#DB2777]/40 bg-gray-900/50 hover:border-[#DB2777]/70"
+                        : "border-[#619CD1]/40 bg-gray-900/50 hover:border-[#619CD1]/70"
                     }`}
                   >
                     <div className="relative w-full aspect-[3/4] bg-gray-900 flex items-center justify-center">
@@ -100,7 +100,7 @@ export default function MannequinTemplatesPanel({
                         )}
                       </div>
                     </div>
-                    <div className={`px-2 py-1.5 text-[9px] font-bold uppercase tracking-wide transition-colors ${isSelected ? "text-green-400" : "text-[#DB2777]/80"}`}>
+                    <div className={`px-2 py-1.5 text-[9px] font-bold uppercase tracking-wide transition-colors ${isSelected ? "text-green-400" : "text-[#619CD1]/80"}`}>
                       {template.label}
                     </div>
                   </button>

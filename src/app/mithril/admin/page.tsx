@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import CreditsPage from '@/components/Mithril/CreditsPage';
 import DatabaseUsagePage from '@/components/Mithril/DatabaseUsagePage';
+import ProductionTemplateEditor from '@/components/Mithril/ProductionTemplateEditor';
 import {
   Card,
   CardContent,
@@ -46,11 +47,12 @@ import {
   User as UserIcon,
   CreditCard,
   Database,
+  LayoutTemplate,
 } from 'lucide-react';
 import { AdminAuthGate } from '@/components/Mithril/auth';
 import { useMithrilAuth } from '@/components/Mithril/auth';
 import MithrilHeader from '@/components/Mithril/MithrilHeader';
-import type { MithrilUserRole } from '@/components/Mithril/services/firestore/types';
+import type { MithrilUserRole, MithrilApprovalStatus } from '@/components/Mithril/services/firestore/types';
 
 interface AdminUser {
   id: string;
@@ -58,6 +60,7 @@ interface AdminUser {
   role: MithrilUserRole;
   displayName: string;
   isActive: boolean;
+  approvalStatus: MithrilApprovalStatus;
   createdAt: string | null;
   lastLoginAt: string | null;
 }
@@ -67,7 +70,7 @@ function formatDate(isoString: string | null): string {
   return new Date(isoString).toLocaleDateString();
 }
 
-type AdminTab = 'users' | 'credits' | 'database';
+type AdminTab = 'users' | 'credits' | 'database' | 'templates';
 
 export default function AdminPage() {
   return (
@@ -89,7 +92,7 @@ function AdminContent() {
             onClick={() => setActiveTab('users')}
             className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
               activeTab === 'users'
-                ? 'border-[#DB2777] text-[#DB2777]'
+                ? 'border-[#619CD1] text-[#619CD1]'
                 : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
             }`}
           >
@@ -100,7 +103,7 @@ function AdminContent() {
             onClick={() => setActiveTab('credits')}
             className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
               activeTab === 'credits'
-                ? 'border-[#DB2777] text-[#DB2777]'
+                ? 'border-[#619CD1] text-[#619CD1]'
                 : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
             }`}
           >
@@ -111,12 +114,23 @@ function AdminContent() {
             onClick={() => setActiveTab('database')}
             className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
               activeTab === 'database'
-                ? 'border-[#DB2777] text-[#DB2777]'
+                ? 'border-[#619CD1] text-[#619CD1]'
                 : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
             }`}
           >
             <Database className="w-4 h-4" />
             Usage
+          </button>
+          <button
+            onClick={() => setActiveTab('templates')}
+            className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-colors -mb-px ${
+              activeTab === 'templates'
+                ? 'border-[#619CD1] text-[#619CD1]'
+                : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+            }`}
+          >
+            <LayoutTemplate className="w-4 h-4" />
+            Templates
           </button>
         </div>
       </div>
@@ -128,6 +142,8 @@ function AdminContent() {
         <Suspense fallback={<div className="p-8 text-gray-400">Loading...</div>}>
           <CreditsPage hideHeader adminMode />
         </Suspense>
+      ) : activeTab === 'templates' ? (
+        <ProductionTemplateEditor />
       ) : (
         <Suspense fallback={<div className="p-8 text-gray-400">Loading...</div>}>
           <DatabaseUsagePage />
@@ -281,11 +297,17 @@ function UserManagementContent() {
   }
 
   async function handleToggleActive(user: AdminUser) {
+    const activating = !user.isActive;
+    const body: Record<string, unknown> = { isActive: activating };
+    if (activating && user.approvalStatus === 'pending') {
+      body.approvalStatus = 'approved';
+    }
+
     try {
       const response = await fetch(`/api/mithril/admin/users/${user.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isActive: !user.isActive }),
+        body: JSON.stringify(body),
       });
 
       const data = await response.json();
@@ -349,7 +371,7 @@ function UserManagementContent() {
             <div className="flex justify-between items-center">
               <div>
                 <CardTitle className="text-2xl flex items-center gap-2">
-                  <Shield className="w-6 h-6 text-[#DB2777]" />
+                  <Shield className="w-6 h-6 text-[#619CD1]" />
                   User Management
                 </CardTitle>
                 <CardDescription>
@@ -362,7 +384,7 @@ function UserManagementContent() {
                   setCreateError(null);
                   setIsCreateOpen(true);
                 }}
-                className="bg-[#DB2777] hover:bg-[#BE185D]"
+                className="bg-[#619CD1] hover:bg-[#4A84BA]"
               >
                 <UserPlus className="w-4 h-4 mr-2" />
                 Create User
@@ -378,7 +400,7 @@ function UserManagementContent() {
 
             {loading ? (
               <div className="flex justify-center py-8">
-                <div className="w-8 h-8 border-4 border-[#DB2777] border-t-transparent rounded-full animate-spin" />
+                <div className="w-8 h-8 border-4 border-[#619CD1] border-t-transparent rounded-full animate-spin" />
               </div>
             ) : (
               <Table>
@@ -406,7 +428,7 @@ function UserManagementContent() {
                         <Badge
                           variant={user.role === 'admin' ? 'default' : 'secondary'}
                           className={
-                            user.role === 'admin' ? 'bg-[#DB2777]' : ''
+                            user.role === 'admin' ? 'bg-[#619CD1]' : ''
                           }
                         >
                           {user.role === 'admin' ? (
@@ -421,12 +443,15 @@ function UserManagementContent() {
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        <Badge
-                          variant={user.isActive ? 'default' : 'destructive'}
-                          className={user.isActive ? 'bg-green-600' : ''}
-                        >
-                          {user.isActive ? 'Active' : 'Inactive'}
-                        </Badge>
+                        {user.isActive ? (
+                          <Badge variant="default" className="bg-green-600">Active</Badge>
+                        ) : user.approvalStatus === 'pending' ? (
+                          <Badge variant="outline" className="border-yellow-500 text-yellow-500">Pending Approval</Badge>
+                        ) : user.approvalStatus === 'rejected' ? (
+                          <Badge variant="destructive">Rejected</Badge>
+                        ) : (
+                          <Badge variant="destructive">Inactive</Badge>
+                        )}
                       </TableCell>
                       <TableCell className="text-gray-500">
                         {formatDate(user.lastLoginAt)}
@@ -455,8 +480,9 @@ function UserManagementContent() {
                                 variant="outline"
                                 size="sm"
                                 onClick={() => handleToggleActive(user)}
+                                className={!user.isActive && user.approvalStatus === 'pending' ? 'border-yellow-500 text-yellow-600 hover:bg-yellow-50 dark:hover:bg-yellow-900/20' : ''}
                               >
-                                {user.isActive ? 'Deactivate' : 'Activate'}
+                                {user.isActive ? 'Deactivate' : user.approvalStatus === 'pending' ? 'Approve' : 'Activate'}
                               </Button>
                               <Button
                                 variant="destructive"
@@ -565,7 +591,7 @@ function UserManagementContent() {
               <Button
                 type="submit"
                 disabled={createLoading}
-                className="bg-[#DB2777] hover:bg-[#BE185D]"
+                className="bg-[#619CD1] hover:bg-[#4A84BA]"
               >
                 {createLoading ? 'Creating...' : 'Create User'}
               </Button>
@@ -630,7 +656,7 @@ function UserManagementContent() {
               <Button
                 type="submit"
                 disabled={editLoading}
-                className="bg-[#DB2777] hover:bg-[#BE185D]"
+                className="bg-[#619CD1] hover:bg-[#4A84BA]"
               >
                 {editLoading ? 'Saving...' : 'Save Changes'}
               </Button>
@@ -679,7 +705,7 @@ function UserManagementContent() {
               <Button
                 type="submit"
                 disabled={resetLoading}
-                className="bg-[#DB2777] hover:bg-[#BE185D]"
+                className="bg-[#619CD1] hover:bg-[#4A84BA]"
               >
                 {resetLoading ? 'Resetting...' : 'Reset Password'}
               </Button>

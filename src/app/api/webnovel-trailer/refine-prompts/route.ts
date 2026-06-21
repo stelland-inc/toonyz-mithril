@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import { fetchImageAsBase64 } from "@/utils/fetchImage";
 
 interface ClipInput {
@@ -66,7 +66,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "GEMINI_API_KEY not configured" }, { status: 500 });
     }
 
-    const ai = new GoogleGenAI({ apiKey });
     const results: RefineResult[] = [];
 
     for (const clip of clips) {
@@ -88,20 +87,24 @@ export async function POST(req: NextRequest) {
           ({ base64, mimeType } = await fetchImageAsBase64(clip.imageUrl!));
         }
 
-        const response = await ai.models.generateContent({
-          model: "gemini-2.5-pro",
-          config: { systemInstruction },
-          contents: [
-            {
-              role: "user",
-              parts: [
-                { inlineData: { mimeType, data: base64 } },
-                {
-                  text: `Current video prompt:\n"${clip.currentPrompt}"\n\nAnalyze the reference image above and determine if the prompt's main subject matches what is actually shown. If mismatched, rewrite the prompt to align with the image while preserving mood and camera movement.`,
-                },
-              ],
-            },
-          ],
+        const response = await callGeminiText({
+          apiKey,
+          params: {
+            model: "gemini-2.5-pro",
+            config: { systemInstruction },
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  { inlineData: { mimeType, data: base64 } },
+                  {
+                    text: `Current video prompt:\n"${clip.currentPrompt}"\n\nAnalyze the reference image above and determine if the prompt's main subject matches what is actually shown. If mismatched, rewrite the prompt to align with the image while preserving mood and camera movement.`,
+                  },
+                ],
+              },
+            ],
+          },
+          meta: { stage: 'webnovel-trailer-refine-prompts', routeKind: 'direct' },
         });
 
         const raw = (response.candidates?.[0]?.content?.parts?.[0]?.text ?? "")
@@ -117,21 +120,22 @@ export async function POST(req: NextRequest) {
           refinedPrompt: parsed.refinedPrompt || clip.currentPrompt,
           reason: parsed.reason || "",
         });
-      } catch (clipErr: any) {
-        console.error(`[refine-prompts] clip ${clip.clipId}:`, clipErr.message);
+      } catch (clipErr: unknown) {
+        const clipErrMsg = clipErr instanceof Error ? clipErr.message : String(clipErr);
+        console.error(`[refine-prompts] clip ${clip.clipId}:`, clipErrMsg);
         results.push({
           clipId: clip.clipId,
           action: "kept",
           originalPrompt: clip.currentPrompt,
           refinedPrompt: clip.currentPrompt,
-          reason: `Error: ${clipErr.message}`,
+          reason: `Error: ${clipErrMsg}`,
         });
       }
     }
 
     return NextResponse.json({ results });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("[refine-prompts]", err);
-    return NextResponse.json({ error: err.message || "Internal error" }, { status: 500 });
+    return NextResponse.json({ error: normalizeGeminiError(err) }, { status: 500 });
   }
 }

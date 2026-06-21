@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Sparkles, X, ChevronRight, Loader2, Download } from "lucide-react";
@@ -103,12 +103,13 @@ export default function DirectionAnalysis() {
       "Attention Device", "Attention Action", "Attention Expression", "Attention Mood",
       "Image Prompt (Start)", "Image Prompt (End)",
       "Image Prompt A", "Image Prompt B", "Image Prompt C", "Image Prompt D",
-      "Video Prompt", "Sora Video Prompt", "Veo Video Prompt",
+      "Video Prompt", "Video Prompt A", "Video Prompt B", "Video Prompt C", "Video Prompt D",
       "Dialogue (Ko)", "Dialogue (En)", "Narration (Ko)", "Narration (En)",
       "SFX (Ko)", "SFX (En)", "BGM (Ko)", "BGM (En)",
       // Direction analysis columns
       "Archetype Category", "Scene Archetype", "Style / Mood",
-      "Dynamic Description", "Static Description", "Audio Notes",
+      "Dynamic Description A", "Dynamic Description B", "Dynamic Description C", "Dynamic Description D",
+      "Static Description", "Audio Notes",
     ];
 
     const rows = scenes.flatMap((scene, si) =>
@@ -137,8 +138,10 @@ export default function DirectionAnalysis() {
           q(clip.imagePromptC || ""),
           q(clip.imagePromptD || ""),
           q(clip.videoPrompt),
-          q(clip.soraVideoPrompt),
-          q(clip.veoVideoPrompt),
+          q(clip.videoPromptA || ""),
+          q(clip.videoPromptB || ""),
+          q(clip.videoPromptC || ""),
+          q(clip.videoPromptD || ""),
           q(clip.dialogue),
           q(clip.dialogueEn),
           q(clip.narration || ""),
@@ -151,7 +154,10 @@ export default function DirectionAnalysis() {
           da ? q(da.archetypeCategory) : "",
           da ? q(da.sceneArchetype) : "",
           da ? q(da.styleMood) : "",
-          da ? q(da.dynamicDescription) : "",
+          da ? q(da.dynamicDescriptionA || da.dynamicDescription || "") : "",
+          da ? q(da.dynamicDescriptionB || "") : "",
+          da ? q(da.dynamicDescriptionC || "") : "",
+          da ? q(da.dynamicDescriptionD || "") : "",
           da ? q(da.staticDescription) : "",
           da ? q(da.audioNotes || "") : "",
         ].join(",");
@@ -194,7 +200,7 @@ export default function DirectionAnalysis() {
 
       <div className="flex flex-wrap items-center gap-3">
         <button
-          className="inline-flex items-center gap-2 rounded-md bg-[#DB2777] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#BE185D] disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-md bg-[#619CD1] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#4A84BA] disabled:cursor-not-allowed disabled:opacity-50"
           onClick={handleGenerate}
           disabled={isGenerating || storyboardGenerator.scenes.length === 0}
         >
@@ -229,13 +235,13 @@ export default function DirectionAnalysis() {
 
       {isGenerating && progress && (
         <div className="flex items-center gap-3 text-sm">
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#DB2777]" />
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#619CD1]" />
           <span className="text-gray-700 dark:text-gray-300">
             Analyzing clips... {progress.completed}/{progress.total}
           </span>
           <div className="h-2 w-full max-w-xs overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800">
             <div
-              className="h-full bg-[#DB2777] transition-all"
+              className="h-full bg-[#619CD1] transition-all"
               style={{ width: `${Math.min(100, (progress.completed / Math.max(1, progress.total)) * 100)}%` }}
             />
           </div>

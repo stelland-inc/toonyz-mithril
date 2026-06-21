@@ -22,6 +22,10 @@ import { ASPECT_RATIOS } from "./types";
 import type { AspectRatio } from "./providers/types";
 import type { Scene } from "../StoryboardGenerator/types";
 import {
+  getProviderPrompt,
+  getProviderPromptSource,
+} from "./utils/promptSelection";
+import {
   getVideoMeta,
   getVideoClips,
   saveVideoMeta,
@@ -36,7 +40,7 @@ interface LoaderProps {
 
 const Loader: React.FC<LoaderProps> = ({ message }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
-    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#DB2777]"></div>
+    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
     <p className="text-sm text-gray-500 dark:text-gray-400">{message}</p>
   </div>
 );
@@ -461,15 +465,19 @@ export default function VideoGenerator() {
             : prev
         );
 
-        // 1. Submit job - use custom prompt if provided, otherwise use provider-specific prompt
-        const providerPrompt = selectedProvider === "veo3"
-          ? (clip.veoVideoPrompt || clip.videoPrompt)
-          : (clip.soraVideoPrompt || clip.videoPrompt);
+        // 1. Submit job - use custom prompt if provided, otherwise use provider-specific prompt.
+        // `videoPrompt` is the Seedance/default baseline.
+        const providerPrompt = getProviderPrompt(clip, selectedProvider);
         const promptToUse = customPrompt || clip.customPrompt || providerPrompt;
+        const promptSource = customPrompt
+          ? "custom(arg)"
+          : clip.customPrompt
+          ? "custom(saved)"
+          : getProviderPromptSource(clip, selectedProvider);
 
         console.log(`[VideoGenerator] Scene ${sceneIndex + 1}, Clip ${clipIndex + 1}`, {
           provider: selectedProvider,
-          promptSource: customPrompt ? 'custom(arg)' : clip.customPrompt ? 'custom(saved)' : selectedProvider === 'veo3' ? 'veoVideoPrompt' : 'soraVideoPrompt',
+          promptSource,
           promptToUse: promptToUse?.substring(0, 120),
           allPrompts: {
             customArg: customPrompt?.substring(0, 60),
@@ -925,7 +933,7 @@ export default function VideoGenerator() {
                 key={ratio.value}
                 className={`flex items-center gap-2 cursor-pointer px-4 py-2 rounded-lg border transition-all ${
                   aspectRatio === ratio.value
-                    ? "border-[#DB2777] bg-[#DB2777]/10 text-[#DB2777]"
+                    ? "border-[#619CD1] bg-[#619CD1]/10 text-[#619CD1]"
                     : "border-gray-300 dark:border-gray-600 hover:border-gray-400"
                 } ${isGeneratingAll ? "opacity-50 cursor-not-allowed" : ""}`}
               >
@@ -938,7 +946,7 @@ export default function VideoGenerator() {
                     setAspectRatio(e.target.value as AspectRatio)
                   }
                   disabled={isGeneratingAll}
-                  className="accent-[#DB2777]"
+                  className="accent-[#619CD1]"
                 />
                 <span className="text-sm font-medium">{ratio.label}</span>
               </label>
@@ -962,7 +970,7 @@ export default function VideoGenerator() {
             <button
               onClick={handleGenerateAll}
               disabled={completedCount === totalCount}
-              className="flex items-center gap-2 px-4 py-2 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex items-center gap-2 px-4 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Sparkles size={18} />
               <span>{phrase(dictionary, "sora_generate_all", language)}</span>
@@ -983,8 +991,8 @@ export default function VideoGenerator() {
               isSaved
                 ? "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400"
                 : isSaving
-                  ? "bg-[#DB2777]/70 text-white cursor-wait"
-                  : "bg-[#DB2777] hover:bg-[#BE185D] text-white"
+                  ? "bg-[#619CD1]/70 text-white cursor-wait"
+                  : "bg-[#619CD1] hover:bg-[#4A84BA] text-white"
             }`}
           >
             {isSaving ? (
@@ -1046,7 +1054,7 @@ export default function VideoGenerator() {
       {isGeneratingAll && (
         <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
           <div
-            className="bg-[#DB2777] h-2 rounded-full transition-all duration-300"
+            className="bg-[#619CD1] h-2 rounded-full transition-all duration-300"
             style={{ width: `${(completedCount / totalCount) * 100}%` }}
           />
         </div>

@@ -47,6 +47,7 @@ import {
 
 const IMAGE_API_URL = '/api/mithril/s3/image';
 const VIDEO_API_URL = '/api/mithril/s3/video';
+const TEXT_API_URL = '/api/mithril/s3/text';
 const CLEAR_PROJECT_API_URL = '/api/mithril/s3/clear-project';
 const COPY_PROJECT_API_URL = '/api/mithril/s3/copy-project';
 
@@ -1767,3 +1768,142 @@ export {
   getI2VPanelColorizerKey,
   getI2VPanelColorizerRefKey,
 };
+
+// ============================================================================
+// Thumbnail
+// ============================================================================
+
+/**
+ * Upload a thumbnail image to S3 using a timestamped raw key.
+ * @returns S3 URL for the uploaded thumbnail
+ */
+export async function uploadThumbnailImage(
+  projectId: string,
+  base64: string,
+  mimeType = 'image/webp'
+): Promise<string> {
+  const timestamp = Date.now();
+  const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/jpeg' ? 'jpg' : 'webp';
+  const request: UploadImageRequest = {
+    projectId,
+    imageType: 'raw',
+    rawKey: `mithril/${projectId}/thumbnail/${timestamp}.${ext}`,
+    base64,
+    mimeType,
+  };
+
+  const response = await fetch(IMAGE_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+
+  const result: UploadImageResponse = await response.json();
+  if (!result.success) throw new Error(result.error || 'Failed to upload thumbnail');
+  return result.url;
+}
+
+// ============================================================================
+// Key → URL Resolution
+// ============================================================================
+
+const PICTURES_CDN_HOST = process.env.NEXT_PUBLIC_PICTURES_S3 || '';
+
+/**
+ * Resolve a stored image reference to a loadable http(s) URL.
+ * - Already-absolute http(s) URLs are returned untouched.
+ * - Raw S3 keys (e.g. "mithril/{projectId}/...") are prefixed with the
+ *   public CloudFront/S3 host (NEXT_PUBLIC_PICTURES_S3), matching the
+ *   `https://${PICTURES_S3}/${key}` convention used across the app.
+ */
+export function resolveS3Url(ref: string): string {
+  if (!ref) return ref;
+  if (ref.startsWith('http://') || ref.startsWith('https://')) return ref;
+  const key = ref.startsWith('/') ? ref.slice(1) : ref;
+  if (!PICTURES_CDN_HOST) return ref;
+  return `https://${PICTURES_CDN_HOST}/${key}`;
+}
+
+// ============================================================================
+// Webtoon Composer Slices
+// ============================================================================
+
+/**
+ * S3 key for a composed webtoon slice.
+ *   mithril/{projectId}/webtoon/slices/slice_{index}.{ext}
+ */
+export function getWebtoonSliceKey(
+  projectId: string,
+  sliceIndex: number,
+  ext: 'png' | 'webp' = 'png'
+): string {
+  return `mithril/${projectId}/webtoon/slices/slice_${sliceIndex}.${ext}`;
+}
+
+/**
+ * Upload a composed webtoon slice to S3.
+ *
+ * Webtoon slices can be very tall/large (up to several MB each), so this uses
+ * the presigned PUT route to bypass the ~4 MB Next.js body limit — mirroring
+ * the uploadI2VPageImage pattern.
+ *
+ * @returns S3/CloudFront URL for the uploaded slice
+ */
+export async function uploadWebtoonSliceImage(
+  projectId: string,
+  sliceIndex: number,
+  blob: Blob,
+  mimeType: 'image/png' | 'image/webp' = 'image/png'
+): Promise<{ url: string; key: string }> {
+  const ext = mimeType === 'image/webp' ? 'webp' : 'png';
+  const key = getWebtoonSliceKey(projectId, sliceIndex, ext);
+
+  const presignRes = await fetch('/api/mithril/s3/presign', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, contentType: mimeType }),
+  });
+
+  const presignData = await presignRes.json();
+  if (!presignRes.ok) {
+    throw new Error(presignData.error || 'Failed to get presigned upload URL');
+  }
+
+  const uploadRes = await fetch(presignData.presignedUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': mimeType },
+    body: blob,
+  });
+
+  if (!uploadRes.ok) {
+    throw new Error('Failed to upload webtoon slice to S3');
+  }
+
+  return { url: presignData.fileUrl as string, key };
+}
+
+// ============================================================================
+// Dataset Upload
+// ============================================================================
+
+export async function uploadDataset(
+  projectId: string,
+  type: "d1" | "d2",
+  partIndex: number,
+  data: object,
+): Promise<string> {
+  const response = await fetch(TEXT_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      projectId,
+      text: JSON.stringify(data, null, 2),
+      textType: `dataset-${type}`,
+      partIndex,
+    }),
+  });
+
+  const result = await response.json();
+  if (!result.success) throw new Error(result.error || `Failed to upload ${type} dataset`);
+  return result.url;
+}

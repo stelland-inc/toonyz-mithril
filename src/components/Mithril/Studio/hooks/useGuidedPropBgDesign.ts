@@ -1,0 +1,550 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMithril } from "../../MithrilContext";
+import { useProject } from "@/contexts/ProjectContext";
+import { getIdConverter } from "../../services/firestore/idConverter";
+import {
+  getProps,
+  saveProp,
+  updatePropDesignSheetImage,
+  savePropDesignerSettings,
+} from "../../services/firestore/propDesigner";
+import {
+  getBackgrounds,
+  saveBackground,
+  updateBackgroundAngleImage,
+  saveBgSheetSettings,
+} from "../../services/firestore/bgSheet";
+import {
+  uploadPropDesignSheetImage,
+  uploadBackgroundImage,
+} from "../../services/s3";
+import { resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
+
+export type GuidedPropBgPhase =
+  | "idle"
+  | "detecting"
+  | "generating"
+  | "done"
+  | "error";
+
+export interface GuidedPropBgItem {
+  kind: "prop" | "background";
+  id: string;
+  name: string;
+  status: "pending" | "generating" | "completed" | "failed";
+  imageUrl: string | null;
+  prompt: string;
+  error?: string;
+}
+
+export interface UseGuidedPropBgDesign {
+  phase: GuidedPropBgPhase;
+  error: string | null;
+  propItems: GuidedPropBgItem[];
+  bgItems: GuidedPropBgItem[];
+  hydrating: boolean;
+  run: () => Promise<void>;
+  regenerateProp: (item: GuidedPropBgItem) => Promise<void>;
+  regenerateBg: (item: GuidedPropBgItem) => Promise<void>;
+  reset: () => void;
+}
+
+const PROP_CONCURRENCY = 2;
+const BG_CONCURRENCY = 2;
+const BG_ANGLE = "medium";
+
+/** Short, readable tile label derived from a background description. */
+function deriveBgName(description: string, index: number): string {
+  const firstClause = description.split(/[.,;\n]/)[0]?.trim() ?? "";
+  if (!firstClause) return `Background ${index + 1}`;
+  return firstClause.length <= 60
+    ? firstClause
+    : `${firstClause.slice(0, 57).trimEnd()}…`;
+}
+
+/**
+ * Build a background image prompt that keeps the chosen visual style dominant.
+ * The style is anchored at BOTH ends of the prompt because the z-image model
+ * weights leading and trailing tokens heavily — without the trailing anchor an
+ * animation style tends to drift to a photoreal render.
+ */
+function buildBgImagePrompt(stylePrompt: string, description: string): string {
+  return `${stylePrompt}. Background art, environment only, no characters or people. ${description}. Wide establishing shot. Art style: ${stylePrompt}.`;
+}
+
+/**
+ * Negative prompt that suppresses photo-realism for every non-live-action
+ * style. Deliberately omits "3d render"/"cgi" so stylized-3D presets (Pixar,
+ * 3D Anime) aren't fought. Empty for the live-action preset, which wants
+ * realism.
+ */
+function buildBgNegativePrompt(styleId: string | undefined): string {
+  if (styleId === "live-action") return "";
+  return "photorealistic, photograph, photo, realistic photograph, hyperrealistic, dslr, stock photo, live action footage";
+}
+
+export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
+  const {
+    storyboardGenerator,
+    customApiKey,
+    isLoading: projectLoading,
+  } = useMithril();
+  const { currentProject, currentProjectId } = useProject();
+
+  // Style-aware negatives are stable per project run; recompute only on change.
+  const bgNegativePrompt = useMemo(
+    () => buildBgNegativePrompt(currentProject?.guidedSettings?.styleId),
+    [currentProject?.guidedSettings?.styleId],
+  );
+
+  const [phase, setPhase] = useState<GuidedPropBgPhase>("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [propItems, setPropItems] = useState<GuidedPropBgItem[]>([]);
+  const [bgItems, setBgItems] = useState<GuidedPropBgItem[]>([]);
+  const [hydrating, setHydrating] = useState(true);
+
+  const runningRef = useRef(false);
+  const hydratedRef = useRef(false);
+  const stylePromptRef = useRef<string>("");
+
+  const resetRefs = useCallback(() => {
+    runningRef.current = false;
+  }, []);
+
+  const reset = useCallback(() => {
+    resetRefs();
+    setPhase("idle");
+    setError(null);
+    setPropItems([]);
+    setBgItems([]);
+  }, [resetRefs]);
+
+  // Reset on project change and re-arm resume hydration.
+  useEffect(() => {
+    resetRefs();
+    hydratedRef.current = false;
+    setHydrating(true);
+    setPhase("idle");
+    setError(null);
+    setPropItems([]);
+    setBgItems([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentProjectId]);
+
+  // Mount-time resume: rehydrate from Firestore if sheets were already generated.
+  useEffect(() => {
+    if (hydratedRef.current) return;
+    if (projectLoading) return;
+    const projectId = currentProjectId;
+    if (!projectId) return;
+    // Nothing to resume if storyboard isn't available yet.
+    if (storyboardGenerator.scenes.length === 0) {
+      setHydrating(false);
+      return;
+    }
+
+    hydratedRef.current = true;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const [savedProps, savedBgs] = await Promise.all([
+          getProps(projectId),
+          getBackgrounds(projectId),
+        ]);
+
+        const hydratedProps: GuidedPropBgItem[] = savedProps
+          .filter((p) => p.category === "object")
+          .map((p) => ({
+            kind: "prop" as const,
+            id: p.id,
+            name: p.name,
+            status: p.designSheetImageRef
+              ? ("completed" as const)
+              : ("pending" as const),
+            imageUrl: p.designSheetImageRef
+              ? `${p.designSheetImageRef}?t=${Date.now()}`
+              : null,
+            prompt: p.designSheetPrompt || "",
+          }));
+
+        const hydratedBgs: GuidedPropBgItem[] = savedBgs.map((bg) => {
+          const mediumAngle = bg.angles.find(
+            (a) => a.angle === BG_ANGLE && a.imageRef,
+          );
+          return {
+            kind: "background" as const,
+            id: bg.id,
+            name: bg.name,
+            status: mediumAngle ? ("completed" as const) : ("pending" as const),
+            imageUrl: mediumAngle
+              ? `${mediumAngle.imageRef}?t=${Date.now()}`
+              : null,
+            prompt:
+              mediumAngle?.prompt ||
+              bg.description ||
+              "",
+          };
+        });
+
+        if (cancelled) return;
+        const anyCompleted =
+          hydratedProps.some((it) => it.status === "completed") ||
+          hydratedBgs.some((it) => it.status === "completed");
+        setPropItems(hydratedProps);
+        setBgItems(hydratedBgs);
+        if (anyCompleted) {
+          setPhase("done");
+        }
+      } catch {
+        // Leave idle — run() will re-detect.
+      } finally {
+        // Always clear the hydrating flag — even when this run was cancelled by
+        // a dep change (projectLoading / scenes.length). hydratedRef stays true,
+        // so a superseding effect run early-returns without re-hydrating; if we
+        // gated this on !cancelled, nothing else would turn the flag off and
+        // pbHydrating would stay stuck at true forever.
+        setHydrating(false);
+      }
+    })();
+
+    return () => {
+      // NOTE: do NOT reset hydratedRef here. This effect must hydrate at most
+      // once per project. run() toggles MithrilContext.isLoading and the
+      // storyboard subscription re-pushes scenes during generation, both of
+      // which re-fire this effect's deps. Re-hydrating then re-reads Firestore
+      // (where in-flight items are still `pending`) and clobbers the live
+      // generating/completed state, leaving the design tiles stuck loading.
+      // Project changes are handled by the [currentProjectId] reset effect.
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectLoading, currentProjectId, storyboardGenerator.scenes.length]);
+
+  const patchPropItem = useCallback(
+    (id: string, patch: Partial<GuidedPropBgItem>) => {
+      setPropItems((prev) =>
+        prev.map((it) => (it.id === id ? { ...it, ...patch } : it)),
+      );
+    },
+    [],
+  );
+
+  const patchBgItem = useCallback(
+    (id: string, patch: Partial<GuidedPropBgItem>) => {
+      setBgItems((prev) =>
+        prev.map((it) => (it.id === id ? { ...it, ...patch } : it)),
+      );
+    },
+    [],
+  );
+
+  const generatePropItem = useCallback(
+    async (projectId: string, item: GuidedPropBgItem) => {
+      patchPropItem(item.id, { status: "generating", imageUrl: null, error: undefined });
+      try {
+        const res = await fetch("/api/generate_prop_sheet/generate-image", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt: item.prompt,
+            aspectRatio: "16:9",
+            customApiKey: customApiKey || undefined,
+          }),
+        });
+        const data = await res.json() as { error?: string; imageBase64?: string };
+        if (!res.ok) throw new Error(data?.error || "Prop image generation failed.");
+        if (!data.imageBase64) throw new Error("No image was generated.");
+        const url = await uploadPropDesignSheetImage(
+          projectId,
+          item.id,
+          data.imageBase64,
+        );
+        await updatePropDesignSheetImage(projectId, item.id, url, item.prompt);
+        patchPropItem(item.id, {
+          status: "completed",
+          imageUrl: `${url}?t=${Date.now()}`,
+        });
+      } catch (err) {
+        patchPropItem(item.id, {
+          status: "failed",
+          error: err instanceof Error ? err.message : "Unknown error",
+        });
+      }
+    },
+    [customApiKey, patchPropItem],
+  );
+
+  const generateBgItem = useCallback(
+    async (projectId: string, item: GuidedPropBgItem) => {
+      patchBgItem(item.id, { status: "generating", imageUrl: null, error: undefined });
+      try {
+        const res = await fetch("/api/generate_bg_sheet/generate-image", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt: item.prompt,
+            aspectRatio: "16:9",
+            negativePrompt: bgNegativePrompt || undefined,
+          }),
+        });
+        const data = await res.json() as { error?: string; imageBase64?: string };
+        if (!res.ok) throw new Error(data?.error || "Background image generation failed.");
+        if (!data.imageBase64) throw new Error("No image was generated.");
+        const url = await uploadBackgroundImage(
+          projectId,
+          item.id,
+          BG_ANGLE,
+          data.imageBase64,
+        );
+        await updateBackgroundAngleImage(
+          projectId,
+          item.id,
+          BG_ANGLE,
+          url,
+          item.prompt,
+          item.name,
+          "",
+        );
+        patchBgItem(item.id, {
+          status: "completed",
+          imageUrl: `${url}?t=${Date.now()}`,
+        });
+      } catch (err) {
+        patchBgItem(item.id, {
+          status: "failed",
+          error: err instanceof Error ? err.message : "Unknown error",
+        });
+      }
+    },
+    [patchBgItem, bgNegativePrompt],
+  );
+
+  const run = useCallback(async () => {
+    if (runningRef.current) return;
+    const projectId = currentProjectId;
+    if (!projectId || !currentProject) {
+      setError("No project selected.");
+      setPhase("error");
+      return;
+    }
+    if (storyboardGenerator.scenes.length === 0) {
+      setError("Generate the storyboard first.");
+      setPhase("error");
+      return;
+    }
+
+    const stylePrompt =
+      currentProject.guidedSettings?.stylePrompt ??
+      resolveStylePrompt(
+        (currentProject.guidedSettings?.styleId as GuidedStyleId) ?? "anime-2d",
+      );
+    stylePromptRef.current = stylePrompt;
+    const genre = currentProject.guidedSettings?.genre?.trim() ?? "";
+    const scenes = storyboardGenerator.scenes;
+
+    runningRef.current = true;
+    setPhase("detecting");
+    setError(null);
+    setPropItems([]);
+    setBgItems([]);
+
+    try {
+      // Persist settings before generation so data is linked even if interrupted.
+      await Promise.all([
+        savePropDesignerSettings(projectId, {
+          styleKeyword: stylePrompt,
+          propBasePrompt: "",
+          genre,
+        }),
+        saveBgSheetSettings(projectId, {
+          styleKeyword: stylePrompt,
+          backgroundBasePrompt: "",
+        }),
+      ]);
+    } catch {
+      // Non-fatal: continue even if settings write fails.
+    }
+
+    // ── Prop detection ────────────────────────────────────────────────────────
+    let seededProps: GuidedPropBgItem[] = [];
+    try {
+      const idConverterDoc = await getIdConverter(projectId);
+      const objectIds = (idConverterDoc?.glossary ?? [])
+        .filter((e) => e.type === "ITEM")
+        .flatMap((e) => e.variants.map((v) => v.id));
+
+      if (objectIds.length > 0) {
+        const detectRes = await fetch("/api/generate_prop_sheet/detect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            scenes,
+            objectIds,
+            genre,
+            customApiKey: customApiKey || undefined,
+          }),
+        });
+        const detectData = await detectRes.json() as { objects?: Array<{ name: string; description?: string; descriptionKo?: string; appearingClips?: string[]; contextPrompts?: Array<{ clipId: string; text: string; refFileName?: string }>; productSheetPrompt?: string }> };
+        if (detectRes.ok && Array.isArray(detectData.objects)) {
+          for (const obj of detectData.objects) {
+            const prompt = obj.productSheetPrompt
+              ? `${obj.productSheetPrompt}, ${stylePrompt}`
+              : `Prop design sheet: ${obj.name}, ${stylePrompt}`;
+            const propId = await saveProp(projectId, {
+              name: obj.name,
+              category: "object",
+              description: obj.description || "",
+              descriptionKo: obj.descriptionKo || "",
+              appearingClips: obj.appearingClips || [],
+              contextPrompts: obj.contextPrompts || [],
+              designSheetPrompt: prompt,
+            });
+            seededProps.push({
+              kind: "prop",
+              id: propId,
+              name: obj.name,
+              status: "pending",
+              imageUrl: null,
+              prompt,
+            });
+          }
+        }
+      }
+    } catch {
+      // Non-fatal: prop detection failure doesn't abort bg.
+    }
+    setPropItems(seededProps);
+
+    // ── Background derivation (aligned with the storyboard) ────────────────────
+    // Single source of truth: the storyboard's own per-clip background data — NOT
+    // a re-analysis of the raw prose (which drifts from what was actually boarded
+    // and can hallucinate locations). We group clips by their location key
+    // (backgroundId is "<locationKey>-<angle>") and use the clip's backgroundPrompt
+    // as the description, mirroring MithrilContext.buildPrevPartContext. First clip
+    // seen for a location wins, preserving storyboard order.
+    const bgRegistry = new Map<string, string>(); // locationKey -> backgroundPrompt
+    for (const scene of scenes) {
+      for (const clip of scene.clips) {
+        const description = clip.backgroundPrompt?.trim();
+        if (!description) continue;
+        // Fall back to the description as the key when a clip lacks a backgroundId,
+        // so a background is never dropped (identical descriptions still dedupe).
+        const locationKey =
+          clip.backgroundId?.split("-", 1)[0]?.trim() || description;
+        if (!bgRegistry.has(locationKey)) {
+          bgRegistry.set(locationKey, description);
+        }
+      }
+    }
+
+    let seededBgs: GuidedPropBgItem[] = [];
+    let bgIndex = 0;
+    for (const description of bgRegistry.values()) {
+      const name = deriveBgName(description, bgIndex);
+      const prompt = buildBgImagePrompt(stylePrompt, description);
+      try {
+        const bgId = await saveBackground(projectId, {
+          name,
+          description,
+          angles: [],
+        });
+        seededBgs.push({
+          kind: "background",
+          id: bgId,
+          name,
+          status: "pending",
+          imageUrl: null,
+          prompt,
+        });
+      } catch {
+        // Non-fatal: skip this background, keep the rest.
+      }
+      bgIndex++;
+    }
+    setBgItems(seededBgs);
+
+    if (seededProps.length === 0 && seededBgs.length === 0) {
+      runningRef.current = false;
+      setPhase("done");
+      return;
+    }
+
+    setPhase("generating");
+
+    // ── Batch generation (props + bgs in parallel) ────────────────────────────
+    const propQueue = [...seededProps];
+    const bgQueue = [...seededBgs];
+
+    const propWorker = async () => {
+      for (;;) {
+        const item = propQueue.shift();
+        if (!item) break;
+        await generatePropItem(projectId, item);
+      }
+    };
+    const bgWorker = async () => {
+      for (;;) {
+        const item = bgQueue.shift();
+        if (!item) break;
+        await generateBgItem(projectId, item);
+      }
+    };
+
+    await Promise.all([
+      ...Array.from(
+        { length: Math.min(PROP_CONCURRENCY, Math.max(1, seededProps.length)) },
+        () => propWorker(),
+      ),
+      ...Array.from(
+        { length: Math.min(BG_CONCURRENCY, Math.max(1, seededBgs.length)) },
+        () => bgWorker(),
+      ),
+    ]);
+
+    runningRef.current = false;
+    setPhase("done");
+  }, [
+    currentProjectId,
+    currentProject,
+    storyboardGenerator.scenes,
+    customApiKey,
+    generatePropItem,
+    generateBgItem,
+  ]);
+
+  const regenerateProp = useCallback(
+    async (item: GuidedPropBgItem) => {
+      const projectId = currentProjectId;
+      if (!projectId || item.kind !== "prop") return;
+      const prompt =
+        item.prompt ||
+        `Prop design sheet: ${item.name}, ${stylePromptRef.current}`;
+      await generatePropItem(projectId, { ...item, prompt });
+    },
+    [currentProjectId, generatePropItem],
+  );
+
+  const regenerateBg = useCallback(
+    async (item: GuidedPropBgItem) => {
+      const projectId = currentProjectId;
+      if (!projectId || item.kind !== "background") return;
+      await generateBgItem(projectId, item);
+    },
+    [currentProjectId, generateBgItem],
+  );
+
+  return {
+    phase,
+    error,
+    propItems,
+    bgItems,
+    hydrating,
+    run,
+    regenerateProp,
+    regenerateBg,
+    reset,
+  };
+}

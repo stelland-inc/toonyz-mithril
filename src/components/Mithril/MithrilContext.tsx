@@ -7,23 +7,12 @@ import type { BgSheetResultMetadata } from "./BgSheetGenerator/types";
 import type { CharacterSheetResultMetadata, Character } from "./CharacterSheetGenerator/types";
 import type { PropDesignerResultMetadata, Prop, DetectedId, PropDesignerSettings } from "./PropDesigner/types";
 import { useProject } from "@/contexts/ProjectContext";
-import { ProjectType, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, isPipelineStage, getStageConfig } from "./config/projectTypes";
+import { ProjectType, UiMode, getTotalStages, isValidStage, getDefaultProjectType, getPipelineStages, isPipelineStage, getStageConfig } from "./config/projectTypes";
+import { useUiMode } from "./hooks/useUiMode";
 
-// Story Splitter orchestrator
-import {
-  subscribeToProjectStorySplitterJobs,
-  mapStorySplitterJobToUpdate,
-  JobQueueDocument,
-  StorySplitterJobUpdate,
-  // Storyboard orchestrator
-  subscribeToProjectStoryboardJobs,
-  mapStoryboardJobToUpdate,
-  StoryboardJobUpdate,
-} from "./services/firestore/jobQueue";
 
 // Story Adaptation Firestore service
 import {
-  getStoryAdaptation,
   saveStoryAdaptation,
   deleteStoryAdaptation,
   type AdaptedScene,
@@ -38,12 +27,9 @@ import {
   saveStorySplits,
   deleteStorySplits,
   updateStorySplitsJobId,
-  getCharacterSheetSettings,
-  getCharacters,
   saveCharacterSheetSettings,
   saveCharacter,
   clearCharacterSheet,
-  getBgSheetSettings,
   getBackgrounds,
   saveBgSheetSettings,
   saveBackground,
@@ -56,24 +42,15 @@ import {
   saveScene,
   saveClip,
   saveVoicePrompts,
+  updateStoryboardJobId,
   updateClipField as updateClipFieldFirestore,
   clearStoryboard,
   // Part-namespaced storyboard functions
   getAvailablePartIndices,
   loadStoryboardPart,
-  savePartMeta,
-  savePartVoicePrompts,
-  savePartScene,
-  savePartClip,
   updatePartClipField as updatePartClipFieldFirestore,
   clearStoryboardPart,
-  // ImageGen (Stage 7)
-  getImageGenMeta,
-  getImageGenFrames,
   // PropDesigner (Stage 5)
-  getPropDesignerSettings,
-  getProps,
-  getDetectedIds,
   savePropDesignerSettings,
   saveProp,
   updateProp,
@@ -82,35 +59,49 @@ import {
   clearPropDesigner,
   pushPropsToAssets as pushPropsToAssetsFirestore,
   pushBgsToAssets as pushBgsToAssetsFirestore,
-  // Image-to-Video: Stage 1 - ImageSplitter
-  getImageSplitterMeta,
-  getMangaPages,
-  getMangaPanels,
 } from "./services/firestore";
 import type { UploadType, StoryAdaptationDocument } from "./services/firestore/types";
-import { deleteAllBackgroundImages } from "./services/s3";
+import { deleteAllBackgroundImages, uploadDataset } from "./services/s3";
+import type { PendingDataset } from "./services/datasets/types";
+import { extractExamplesFromD1, approveExample } from "./services/examples";
+import {
+  loadCharacterSheet,
+  loadBgSheet,
+  loadStoryAdaptation,
+  loadPropDesigner,
+  loadImageGen,
+  loadImageSplitter,
+  loadStoryboard,
+} from "./loaders/stageLoaders";
+import type { StoryboardPartData } from "./loaders/types";
+import { normalizeClip } from "./utils/normalizeClip";
+import type { RawClip } from "./utils/normalizeClip";
+import { sortPendingDatasets } from "./utils/sortPendingDatasets";
+import { useDirectionAnalysisSubscription } from "./hooks/useDirectionAnalysisSubscription";
+import { useStorySplitterSubscription } from "./hooks/useStorySplitterSubscription";
+import { useStoryboardSubscription } from "./hooks/useStoryboardSubscription";
 
 const TOTAL_STAGES = 8;
 
 // Editable clip field type (shared across components)
-export type EditableClipField = 'imagePrompt' | 'imagePromptEnd' | 'imagePromptA' | 'imagePromptB' | 'imagePromptC' | 'imagePromptD' | 'attentionDevice' | 'attentionAction' | 'attentionExpression' | 'attentionMood' | 'videoPrompt' | 'dialogue' | 'dialogueEn' | 'sfx' | 'sfxEn' | 'bgm' | 'bgmEn' | 'story' | 'soraVideoPrompt' | 'veoVideoPrompt' | 'pixAiPrompt' | 'narration' | 'narrationEn' | 'trailerScriptKo' | 'trailerScriptEn' | 'backgroundId' | 'backgroundPrompt' | 'backgroundIdA' | 'backgroundIdB' | 'backgroundIdC' | 'backgroundIdD';
+export type EditableClipField = 'imagePrompt' | 'imagePromptEnd' | 'imagePromptA' | 'imagePromptB' | 'imagePromptC' | 'imagePromptD' | 'attentionDevice' | 'attentionAction' | 'attentionExpression' | 'attentionMood' | 'videoPrompt' | 'videoPromptA' | 'videoPromptB' | 'videoPromptC' | 'videoPromptD' | 'dialogue' | 'dialogueEn' | 'sfx' | 'sfxEn' | 'bgm' | 'bgmEn' | 'story' | 'soraVideoPrompt' | 'veoVideoPrompt' | 'pixAiPrompt' | 'narration' | 'narrationEn' | 'trailerScriptKo' | 'trailerScriptEn' | 'backgroundId' | 'backgroundPrompt' | 'backgroundIdA' | 'backgroundIdB' | 'backgroundIdC' | 'backgroundIdD';
 
 // Types for Story Splitter
-interface Cliffhanger {
+export interface Cliffhanger {
   sentence: string;
   reason: string;
 }
 
-interface PartWithAnalysis {
+export interface PartWithAnalysis {
   text: string;
   cliffhangers: Cliffhanger[];
 }
 
-interface SplitResult {
+export interface SplitResult {
   parts: PartWithAnalysis[];
 }
 
-interface StorySplitterState {
+export interface StorySplitterState {
   isLoading: boolean;
   error: string | null;
   result: SplitResult | null;
@@ -122,17 +113,10 @@ interface StoryAdaptationState {
   error: string | null;
   result: StoryAdaptationDocument | null;
   activePartIndex: number;
+  parts: Record<number, StoryAdaptationDocument>;
 }
 
-// Types for Storyboard Generator
-type StoryboardPartData = {
-  scenes: Scene[];
-  voicePrompts: VoicePrompt[];
-  characterIdSummary?: CharacterIdSummary[];
-  genre?: string;
-};
-
-interface StoryboardGeneratorState {
+export interface StoryboardGeneratorState {
   isGenerating: boolean;
   error: string | null;
   // Convenience accessors — always reflect parts[activePartIndex]
@@ -217,6 +201,11 @@ interface GenerateStoryboardParams {
   detectedLocations?: Array<{ id: string; name: string; description: string }>;
   // Story Adaptation (Stage 4a) output
   adaptedScenes?: AdaptedScene[];
+  // Genre (from Stage 4a adaptation) — drives production-template selection on the backend
+  genre?: string;
+  skipRag?: boolean;
+  // Adaptation version — 'v2' when clip-level specs are present (Story Adaptation V2)
+  adaptationVersion?: 'v2';
 }
 
 // Types for shared state
@@ -230,6 +219,13 @@ interface MithrilContextProps {
   // Project type
   projectType: ProjectType;
   totalStages: number;
+
+  // UI mode (simple guided flow vs expert pipeline stepper)
+  uiMode: UiMode;
+  setUiMode: (mode: UiMode) => void;
+  /** False until uiMode has been read from localStorage. Gate any
+   *  uiMode-driven routing/redirects on this to avoid pre-hydration flicker. */
+  uiModeHydrated: boolean;
 
   // Navigation
   currentStage: number;
@@ -264,8 +260,9 @@ interface MithrilContextProps {
   // Story Adaptation (Stage 4a)
   storyAdaptation: StoryAdaptationState;
   saveStoryAdaptationResult: (data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>) => Promise<void>;
-  clearStoryAdaptation: () => Promise<void>;
+  clearStoryAdaptation: (partIndex?: number) => Promise<void>;
   setStoryAdaptationGenerating: (isGenerating: boolean, error?: string | null) => void;
+  setStoryAdaptationActivePartIndex: (partIndex: number) => void;
 
   // Storyboard Generator (Stage 5)
   storyboardGenerator: StoryboardGeneratorState;
@@ -273,6 +270,8 @@ interface MithrilContextProps {
   splitStartEndFrames: () => Promise<void>;
   importStoryboard: (scenes: Scene[], voicePrompts: VoicePrompt[], characterIdSummary?: CharacterIdSummary[], genre?: string, partIndex?: number) => Promise<void>;
   clearStoryboardGeneration: (partIndex?: number) => Promise<void>;
+  clearStoryboardError: () => void;
+  cancelStoryboardGeneration: () => Promise<void>;
   updateClipPrompt: (sceneIndex: number, clipIndex: number, field: EditableClipField, value: string) => void;
   updateClipImageRef: (sceneIndex: number, clipIndex: number, imageRef: string) => void;
   getOriginalClipPrompt: (sceneIndex: number, clipIndex: number, field: EditableClipField) => string | null;
@@ -318,6 +317,12 @@ interface MithrilContextProps {
   // PanelEditor listens and refreshes the affected workspace panel in-place.
   splitterCropUpdates: Array<{ pageIndex: number; panelIndex: number; s3Url: string; ts: number }>;
   notifySplitterCropSaved: (pageIndex: number, panelIndex: number, s3Url: string) => void;
+
+  // Dataset (D1/D2) — built after each storyboard generation, pending user review
+  pendingDataset: PendingDataset | null;
+  pendingDatasets: PendingDataset[];
+  approveDataset: (partIndex?: number) => Promise<void>;
+  rejectDataset: (partIndex?: number) => void;
 }
 
 const MithrilContext = createContext<MithrilContextProps | undefined>(undefined);
@@ -332,6 +337,22 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Project type state (loaded from project metadata)
   const [projectType, setProjectType] = useState<ProjectType>(getDefaultProjectType());
+
+  // UI mode (simple guided flow vs expert pipeline stepper).
+  // Authoritative client persistence lives in localStorage (see useUiMode);
+  // Firestore user prefs are a best-effort cross-device fallback written below.
+  const { uiMode, setUiMode: setUiModeLocal, hydrated: uiModeHydrated } = useUiMode();
+  const setUiMode = useCallback((mode: UiMode) => {
+    setUiModeLocal(mode);
+    // Fire-and-forget Firestore write-through. Must never block UI or throw.
+    void fetch("/api/mithril/user/preferences", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ uiMode: mode }),
+    }).catch(() => {
+      // ignore — localStorage already persisted the change
+    });
+  }, [setUiModeLocal]);
 
   // Calculate total stages based on project type
   const totalStages = useMemo(() => getTotalStages(projectType), [projectType]);
@@ -431,6 +452,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     error: null,
     result: null,
     activePartIndex: 0,
+    parts: {},
   });
 
   // Storyboard Generator state (Stage 5)
@@ -445,10 +467,48 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     parts: {},
   });
   const [storyboardJobId, setStoryboardJobId] = useState<string | null>(null);
+  const [pendingDatasets, setPendingDatasets] = useState<PendingDataset[]>([]);
+  const pendingDatasetProjectRef = useRef<string | null>(null);
+
+  // Restore pendingDataset from sessionStorage when project loads
+  useEffect(() => {
+    if (!currentProjectId) return;
+    if (pendingDatasetProjectRef.current === currentProjectId) return;
+    pendingDatasetProjectRef.current = currentProjectId;
+    try {
+      const raw = sessionStorage.getItem(`mithril_pending_dataset_${currentProjectId}`);
+      if (!raw) {
+        setPendingDatasets([]);
+        return;
+      }
+
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        setPendingDatasets(sortPendingDatasets(parsed as PendingDataset[]));
+      } else if (parsed && typeof parsed === "object") {
+        setPendingDatasets(sortPendingDatasets([parsed as PendingDataset]));
+      } else {
+        setPendingDatasets([]);
+      }
+    } catch {
+      // ignore malformed session data
+      setPendingDatasets([]);
+    }
+  }, [currentProjectId]);
+
+  // Persist pendingDatasets to sessionStorage whenever it changes
+  useEffect(() => {
+    if (!currentProjectId) return;
+    const key = `mithril_pending_dataset_${currentProjectId}`;
+    if (pendingDatasets.length > 0) {
+      try { sessionStorage.setItem(key, JSON.stringify(pendingDatasets)); } catch { /* quota exceeded */ }
+    } else {
+      sessionStorage.removeItem(key);
+    }
+  }, [pendingDatasets, currentProjectId]);
+
   const storyboardJobIdRef = useRef<string | null>(null);
   const storyboardPartIndexRef = useRef<number>(0);
-  const storyboardInitialSnapshotRef = useRef(true);
-  const storyboardProcessedJobIdsRef = useRef<Set<string>>(new Set());
 
   // Original storyboard for reset functionality
   const [originalStoryboard, setOriginalStoryboard] = useState<{ scenes: Scene[]; voicePrompts: VoicePrompt[]; characterIdSummary?: CharacterIdSummary[]; genre?: string } | null>(null);
@@ -507,268 +567,135 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     setIsLoading(true);
 
     try {
-      // Load project metadata (currentStage, customApiKey)
+      // Sequential: metadata + chapter + story splitter (order-dependent)
       const metadata = await getMetadata(currentProjectId);
       if (metadata) {
-        // Only set stage from Firestore if URL didn't specify one
         if (!initializedFromUrl.current) {
-          // Normalize tool-only stages (e.g., stage 3 → 5)
           const normalized = normalizeStageForPipeline(metadata.currentStage || 1);
           setCurrentStageState(normalized);
         }
-        // API keys are intentionally not loaded from Firestore (kept in-memory only)
       }
 
-      // Load chapter data (including uploadType)
       const chapterData = await getChapter(currentProjectId);
       if (chapterData) {
-        // Load uploadType from chapter document (defaults to 'novel' for backward compatibility)
         setUploadTypeState(chapterData.uploadType || 'novel');
       }
 
-      // Load story splitter data
+      // Story splitter data + active-job restoration (stays inline — touches refs)
       const storySplitsData = await getStorySplits(currentProjectId);
       if (storySplitsData && storySplitsData.parts) {
-        // Handle backward compatibility: old format was string[], new format is PartWithAnalysis[]
-        // Cast to unknown first to handle both formats
         const rawParts = storySplitsData.parts as unknown as (string | PartWithAnalysis)[];
         const normalizedParts = rawParts.map((part) => {
-          // If part is a string (old format), convert to new format
-          if (typeof part === 'string') {
-            return { text: part, cliffhangers: [] };
-          }
-          // If part is already in new format, ensure cliffhangers array exists
-          return {
-            text: part.text || '',
-            cliffhangers: part.cliffhangers || [],
-          };
+          if (typeof part === 'string') return { text: part, cliffhangers: [] };
+          return { text: part.text || '', cliffhangers: part.cliffhangers || [] };
         });
         const splitResult = { parts: normalizedParts };
-        setStorySplitter(prev => ({
-          ...prev,
-          result: splitResult,
-        }));
-        // Also set stageResult for components that read from it
+        setStorySplitter(prev => ({ ...prev, result: splitResult }));
         setStageResults(prev => ({ ...prev, 2: splitResult }));
       } else if (storySplitsData?.jobId) {
-        // No results yet but there's an active job - restore tracking state
         storySplitterJobIdRef.current = storySplitsData.jobId;
         setStorySplitterJobId(storySplitsData.jobId);
-        setStorySplitter(prev => ({
-          ...prev,
-          isLoading: true,
-          error: null,
-        }));
-
-        // Manually fetch job status to handle the race condition where
-        // the Firestore subscription fired before we restored the jobId
+        setStorySplitter(prev => ({ ...prev, isLoading: true, error: null }));
         try {
           const response = await fetch(`/api/story-splitter/orchestrator/status?jobId=${storySplitsData.jobId}`);
-
           if (!response.ok) {
-            // Job no longer exists in the backend (404, etc.) - clear loading state
             storySplitterJobIdRef.current = null;
             setStorySplitterJobId(null);
             setStorySplitter(prev => ({ ...prev, isLoading: false, error: null }));
           } else {
             const jobStatus = await response.json();
-
             if (jobStatus.status === "completed" && jobStatus.parts) {
-              // Job completed while we were away - update state with results
               storySplitterJobIdRef.current = null;
               setStorySplitterJobId(null);
-              setStorySplitter({
-                isLoading: false,
-                error: null,
-                result: { parts: jobStatus.parts },
-              });
+              setStorySplitter({ isLoading: false, error: null, result: { parts: jobStatus.parts } });
               setStageResults(prev => ({ ...prev, 2: { parts: jobStatus.parts } }));
             } else if (jobStatus.status === "failed") {
-              // Job failed while we were away
               storySplitterJobIdRef.current = null;
               setStorySplitterJobId(null);
-              setStorySplitter(prev => ({
-                ...prev,
-                isLoading: false,
-                error: jobStatus.error || "Story splitting failed",
-              }));
+              setStorySplitter(prev => ({ ...prev, isLoading: false, error: jobStatus.error || "Story splitting failed" }));
             } else if (jobStatus.status === "pending") {
-              // Still pending — check if it's been sitting in queue too long
               const createdAt = jobStatus.createdAt ? new Date(jobStatus.createdAt).getTime() : 0;
               const ageMs = Date.now() - createdAt;
               if (ageMs > 45_000) {
-                // Stale job from a previous session — cancel and clear
-                try {
-                  await fetch(`/api/story-splitter/orchestrator/cancel?jobId=${storySplitsData.jobId}`, { method: "POST" });
-                } catch { /* best effort */ }
+                try { await fetch(`/api/story-splitter/orchestrator/cancel?jobId=${storySplitsData.jobId}`, { method: "POST" }); } catch { /* best effort */ }
                 storySplitterJobIdRef.current = null;
                 setStorySplitterJobId(null);
-                setStorySplitter(prev => ({
-                  ...prev,
-                  isLoading: false,
-                  error: "A previous job timed out in queue. The backend worker may be unavailable. Please try again.",
-                }));
+                setStorySplitter(prev => ({ ...prev, isLoading: false, error: "A previous job timed out in queue. The backend worker may be unavailable. Please try again." }));
               }
-              // If fresh, keep loading state — subscription will handle updates
             }
-            // If status is generating, keep loading state - subscription will handle updates
           }
         } catch (statusErr) {
           console.error("[MithrilContext] Error fetching story splitter job status:", statusErr);
-          // Job might not exist anymore - clear loading state
           storySplitterJobIdRef.current = null;
           setStorySplitterJobId(null);
-          setStorySplitter(prev => ({
-            ...prev,
-            isLoading: false,
-            error: null,
-          }));
+          setStorySplitter(prev => ({ ...prev, isLoading: false, error: null }));
         }
       }
 
-      // Load story adaptation data (Stage 4a)
-      const adaptationData = await getStoryAdaptation(currentProjectId);
-      if (adaptationData) {
-        setStoryAdaptation(prev => ({ ...prev, result: adaptationData }));
+      // Parallel: all independent stage loaders
+      const [charResult, bgResult, adaptResult, propResult, imageGenResult, imageSplitterResult, storyboardResult] =
+        await Promise.all([
+          loadCharacterSheet(currentProjectId),
+          loadBgSheet(currentProjectId),
+          loadStoryAdaptation(currentProjectId),
+          loadPropDesigner(currentProjectId),
+          loadImageGen(currentProjectId),
+          loadImageSplitter(currentProjectId),
+          loadStoryboard(currentProjectId),
+        ]);
+
+      // Apply character sheet result
+      if (charResult) {
+        setCharacterSheetGenerator(prev => ({ ...prev, result: charResult }));
+        setStageResults(prev => ({ ...prev, 3: charResult }));
       }
 
-      // Load character sheet data
-      const charSettings = await getCharacterSheetSettings(currentProjectId);
-      const characters = await getCharacters(currentProjectId);
-      if (charSettings || characters.length > 0) {
-        const metadata: CharacterSheetResultMetadata = {
-          styleKeyword: charSettings?.styleKeyword || "",
-          characterBasePrompt: charSettings?.characterBasePrompt || "",
-          genre: charSettings?.genre || "fantasy",
-          styleSlots: charSettings?.styleSlots?.map(slot => ({
-            id: slot.id,
-            name: slot.name,
-            imageBase64: "",
-            imageUrl: slot.imageRef,
-          })) || [],
-          activeStyleIndex: charSettings?.activeStyleIndex ?? null,
-          characters: characters.map(char => ({
-            id: char.id,
-            name: char.name,
-            role: char.role || "unknown",
-            isProtagonist: char.isProtagonist || false,
-            age: char.age || "",
-            gender: char.gender || "",
-            traits: char.traits || "",
-            appearance: char.appearance,
-            clothing: char.clothing,
-            personality: char.personality,
-            backgroundStory: char.backgroundStory,
-            profileImageId: char.profileImageRef || "",
-            profileImagePrompt: char.profileImagePrompt || "",
-            masterSheetImageId: char.masterSheetImageRef || char.imageRef || "",
-            masterSheetImagePrompt: char.masterSheetImagePrompt || char.imagePrompt || "",
-            imageId: char.imageRef, // Use imageRef as imageId for compatibility
-            imagePrompt: char.imagePrompt,
-          })),
-        };
-        setCharacterSheetGenerator(prev => ({ ...prev, result: metadata }));
-        // Also set stageResult for components that read from it (e.g., useReferenceImages)
-        setStageResults(prev => ({ ...prev, 3: metadata }));
+      // Apply background sheet result
+      if (bgResult) {
+        setBgSheetGenerator(prev => ({ ...prev, result: bgResult }));
+        setStageResults(prev => ({ ...prev, 6: bgResult }));
       }
 
-      // Load background sheet data
-      const bgSettings = await getBgSheetSettings(currentProjectId);
-      const backgrounds = await getBackgrounds(currentProjectId);
-      if (bgSettings || backgrounds.length > 0) {
-        const metadata: BgSheetResultMetadata = {
-          styleKeyword: bgSettings?.styleKeyword || "",
-          backgroundBasePrompt: bgSettings?.backgroundBasePrompt || "",
-          backgrounds: backgrounds.map(bg => ({
-            id: bg.id,
-            name: bg.name,
-            description: bg.description,
-            partIndex: bg.partIndex,
-            pushedToAssets: bg.pushedToAssets,
-            pushedAngles: bg.pushedAngles,
-            images: bg.angles.map(angle => ({
-              angle: angle.angle,
-              prompt: angle.prompt,
-              imageId: angle.imageRef, // Use imageRef as imageId for compatibility
-            })),
-          })),
-        };
-        setBgSheetGenerator(prev => ({ ...prev, result: metadata }));
-        // Also set stageResult for components that read from it (e.g., useReferenceImages)
-        setStageResults(prev => ({ ...prev, 6: metadata }));
-      }
-
-      // Load storyboard data — try per-part path first, fall back to flat path
-      const storyboardMeta = await getStoryboardMeta(currentProjectId);
-      const availablePartIndices = await getAvailablePartIndices(currentProjectId);
-
-      const normalizeClipsFromFirestore = (clips: Awaited<ReturnType<typeof loadStoryboardPart>>['clips'][number]): Scene['clips'][number][] => {
-        return clips.map(clip => ({
-          story: clip.story,
-          attentionDevice: clip.attentionDevice || "",
-          attentionAction: clip.attentionAction || "",
-          attentionExpression: clip.attentionExpression || "",
-          attentionMood: clip.attentionMood || "",
-          imagePromptA: clip.imagePromptA || "",
-          imagePromptB: clip.imagePromptB || "",
-          imagePromptC: clip.imagePromptC || "",
-          imagePromptD: clip.imagePromptD || "",
-          imagePrompt: clip.imagePrompt,
-          imagePromptEnd: clip.imagePromptEnd,
-          videoPrompt: clip.videoPrompt,
-          soraVideoPrompt: clip.soraVideoPrompt,
-          veoVideoPrompt: clip.veoVideoPrompt || "",
-          pixAiPrompt: clip.pixAiPrompt || "",
-          backgroundPrompt: clip.backgroundPrompt,
-          backgroundId: clip.backgroundId,
-          backgroundIdA: clip.backgroundIdA || "",
-          backgroundIdB: clip.backgroundIdB || "",
-          backgroundIdC: clip.backgroundIdC || "",
-          backgroundIdD: clip.backgroundIdD || "",
-          characterInfo: clip.characterInfo,
-          dialogue: clip.dialogue,
-          dialogueEn: clip.dialogueEn,
-          narration: clip.narration || "",
-          narrationEn: clip.narrationEn || "",
-          sfx: clip.sfx,
-          sfxEn: clip.sfxEn,
-          bgm: clip.bgm,
-          bgmEn: clip.bgmEn,
-          length: clip.length,
-          accumulatedTime: clip.accumulatedTime,
-          imageRef: clip.imageRef || "",
-          trailerScriptKo: clip.trailerScriptKo || "",
-          trailerScriptEn: clip.trailerScriptEn || "",
-          directionAnalysis: clip.directionAnalysis || undefined,
+      // Apply story adaptation result
+      if (adaptResult) {
+        const { parts: adaptParts, activePartIndex: adaptActiveIdx } = adaptResult;
+        setStoryAdaptation(prev => ({
+          ...prev,
+          activePartIndex: adaptParts[prev.activePartIndex] ? prev.activePartIndex : adaptActiveIdx,
+          parts: adaptParts,
+          result: adaptParts[adaptParts[prev.activePartIndex] ? prev.activePartIndex : adaptActiveIdx] ?? null,
         }));
-      };
+      } else {
+        setStoryAdaptation(prev => ({ ...prev, result: null, parts: {} }));
+      }
 
-      if (availablePartIndices.length > 0) {
-        // Per-part data exists — load all parts into the cache
-        const loadedParts: Record<number, StoryboardPartData> = {};
-        for (const partIdx of availablePartIndices) {
-          const partData = await loadStoryboardPart(currentProjectId, partIdx);
-          if (partData.scenes.length > 0) {
-            loadedParts[partIdx] = {
-              scenes: partData.scenes.map((scene, si) => ({
-                sceneTitle: scene.sceneTitle,
-                clips: normalizeClipsFromFirestore(partData.clips[si] || []),
-              })),
-              voicePrompts: partData.voicePrompts.map(vp => ({
-                promptKo: vp.promptKo,
-                promptEn: vp.promptEn,
-              })),
-              characterIdSummary: partData.meta?.characterIdSummary || storyboardMeta?.characterIdSummary || [],
-              genre: partData.meta?.genre || storyboardMeta?.genre || undefined,
-            };
-          }
-        }
+      // Apply prop designer result
+      if (propResult) {
+        setPropDesignerGenerator(prev => ({ ...prev, result: propResult }));
+      }
 
-        const firstPartIdx = availablePartIndices[0];
-        const firstPart = loadedParts[firstPartIdx];
-        if (firstPart) {
+      // Apply image gen result
+      if (imageGenResult) {
+        setStageResults(prev => ({ ...prev, 7: imageGenResult }));
+      }
+
+      // Apply image splitter result
+      if (imageSplitterResult) {
+        const completedPages = imageSplitterResult.pages.filter((p) => p.status === 'completed');
+        setStageResults(prev => ({ ...prev, 1: { pages: completedPages } }));
+      }
+
+      // Apply storyboard result — with inline active-job restoration for both paths
+      if (storyboardResult) {
+        const { parts: loadedParts, firstPartIdx, storyboardMeta } = storyboardResult;
+
+        if (firstPartIdx !== null && loadedParts[firstPartIdx]) {
+          // Per-part data loaded successfully
+          const firstPart = loadedParts[firstPartIdx];
           setStoryboardGenerator(prev => ({
             ...prev,
+            isGenerating: false,
+            error: null,
             scenes: firstPart.scenes,
             voicePrompts: firstPart.voicePrompts,
             characterIdSummary: firstPart.characterIdSummary || [],
@@ -778,307 +705,97 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           }));
           setStageResults(prev => ({ ...prev, 4: { scenes: firstPart.scenes, voicePrompts: firstPart.voicePrompts, characterIdSummary: firstPart.characterIdSummary, genre: firstPart.genre } }));
           setOriginalStoryboard({ scenes: firstPart.scenes, voicePrompts: firstPart.voicePrompts, characterIdSummary: firstPart.characterIdSummary, genre: firstPart.genre });
-        }
-      } else if (storyboardMeta) {
-        const scenes = await getScenes(currentProjectId);
-        const voicePrompts = await getVoicePrompts(currentProjectId);
+        } else if (storyboardMeta) {
+          // Flat-path: load scenes/clips inline
+          const scenes = await getScenes(currentProjectId);
+          const voicePrompts = await getVoicePrompts(currentProjectId);
 
-        // Check if there are existing results or an active job
-        if (scenes.length > 0) {
-          // Load clips for each scene
-          const scenesWithClips: Scene[] = await Promise.all(
-            scenes.map(async (scene) => {
-              const clips = await getClips(currentProjectId, scene.sceneIndex);
-              return {
-                sceneTitle: scene.sceneTitle,
-                clips: clips.map(clip => ({
-                  story: clip.story,
-                  attentionDevice: clip.attentionDevice || "",
-                  attentionAction: clip.attentionAction || "",
-                  attentionExpression: clip.attentionExpression || "",
-                  attentionMood: clip.attentionMood || "",
-                  imagePromptA: clip.imagePromptA || "",
-                  imagePromptB: clip.imagePromptB || "",
-                  imagePromptC: clip.imagePromptC || "",
-                  imagePromptD: clip.imagePromptD || "",
-                  imagePrompt: clip.imagePrompt,
-                  imagePromptEnd: clip.imagePromptEnd,
-                  videoPrompt: clip.videoPrompt,
-                  soraVideoPrompt: clip.soraVideoPrompt,
-                  veoVideoPrompt: clip.veoVideoPrompt || "",
-                  pixAiPrompt: clip.pixAiPrompt || "",
-                  backgroundPrompt: clip.backgroundPrompt,
-                  backgroundId: clip.backgroundId,
-                  backgroundIdA: clip.backgroundIdA || "",
-                  backgroundIdB: clip.backgroundIdB || "",
-                  backgroundIdC: clip.backgroundIdC || "",
-                  backgroundIdD: clip.backgroundIdD || "",
-                  characterInfo: clip.characterInfo,
-                  dialogue: clip.dialogue,
-                  dialogueEn: clip.dialogueEn,
-                  narration: clip.narration || "",
-                  narrationEn: clip.narrationEn || "",
-                  sfx: clip.sfx,
-                  sfxEn: clip.sfxEn,
-                  bgm: clip.bgm,
-                  bgmEn: clip.bgmEn,
-                  length: clip.length,
-                  accumulatedTime: clip.accumulatedTime,
-                  imageRef: clip.imageRef, // S3 URL for storyboard image
-                  trailerScriptKo: clip.trailerScriptKo || "",
-                  trailerScriptEn: clip.trailerScriptEn || "",
-                  directionAnalysis: clip.directionAnalysis || undefined,
-                })),
-              };
-            })
-          );
+          if (scenes.length > 0) {
+            const scenesWithClips: Scene[] = await Promise.all(
+              scenes.map(async (scene) => {
+                const clips = await getClips(currentProjectId, scene.sceneIndex);
+                return {
+                  sceneTitle: scene.sceneTitle,
+                  clips: clips.map(clip => normalizeClip(clip)),
+                };
+              })
+            );
 
-          const storyboardData = {
-            scenes: scenesWithClips,
-            voicePrompts: voicePrompts.map(vp => ({
-              promptKo: vp.promptKo,
-              promptEn: vp.promptEn,
-            })),
-          };
+            const storyboardData = {
+              scenes: scenesWithClips,
+              voicePrompts: voicePrompts.map(vp => ({ promptKo: vp.promptKo, promptEn: vp.promptEn })),
+            };
 
-          setStoryboardGenerator(prev => ({
-            ...prev,
-            scenes: scenesWithClips,
-            voicePrompts: storyboardData.voicePrompts,
-            characterIdSummary: storyboardMeta.characterIdSummary || [],
-            genre: storyboardMeta.genre || undefined,
-            // Populate parts[0] so getGeneratedPartIndices() returns [0] for legacy single-part projects
-            parts: { ...prev.parts, 0: { scenes: scenesWithClips, voicePrompts: storyboardData.voicePrompts, characterIdSummary: storyboardMeta.characterIdSummary || [], genre: storyboardMeta.genre || undefined } },
-          }));
-
-          // Also set stageResult for components that read from it (e.g., SoraVideoGenerator)
-          setStageResults(prev => ({ ...prev, 4: { ...storyboardData, characterIdSummary: storyboardMeta.characterIdSummary, genre: storyboardMeta.genre } }));
-
-          // Store original for reset functionality
-          setOriginalStoryboard(storyboardData);
-        } else if (storyboardMeta.jobId) {
-          // No results yet but there's an active job - restore tracking state
-          storyboardJobIdRef.current = storyboardMeta.jobId;
-          setStoryboardJobId(storyboardMeta.jobId);
-
-          setStoryboardGenerator(prev => ({
-            ...prev,
-            isGenerating: true,
-            error: null,
-          }));
-
-          // Manually fetch job status to handle the race condition where
-          // the Firestore subscription fired before we restored the jobId
-          try {
-            const response = await fetch(`/api/storyboard/orchestrator/status?jobId=${storyboardMeta.jobId}`);
-            const jobStatus = await response.json();
-
-            if (jobStatus.status === "completed" && jobStatus.scenes) {
-              // Job completed while we were away - update state with results
-              storyboardJobIdRef.current = null;
-              setStoryboardJobId(null);
-
-              // Normalize scenes to ensure optional fields have default values
-              const normalizedScenes: Scene[] = jobStatus.scenes.map((scene: { sceneTitle: string; clips: Array<{ story: string; attentionDevice?: string; attentionAction?: string; attentionExpression?: string; attentionMood?: string; imagePromptA?: string; imagePromptB?: string; imagePromptC?: string; imagePromptD?: string; imagePrompt: string; imagePromptEnd?: string; videoPrompt: string; soraVideoPrompt: string; veoVideoPrompt?: string; pixAiPrompt?: string; backgroundPrompt: string; backgroundId: string; backgroundIdA?: string; backgroundIdB?: string; backgroundIdC?: string; backgroundIdD?: string; dialogue: string; dialogueEn: string; narration?: string; narrationEn?: string; sfx: string; sfxEn: string; bgm: string; bgmEn: string; length: string; accumulatedTime: string; trailerScriptKo?: string; trailerScriptEn?: string; directionAnalysis?: { archetypeCategory: string; sceneArchetype: string; styleMood: string; dynamicDescription: string; staticDescription: string; audioNotes?: string; }; }> }) => ({
-                sceneTitle: scene.sceneTitle,
-                clips: scene.clips.map(clip => ({
-                  story: clip.story,
-                  attentionDevice: clip.attentionDevice || "",
-                  attentionAction: clip.attentionAction || "",
-                  attentionExpression: clip.attentionExpression || "",
-                  attentionMood: clip.attentionMood || "",
-                  imagePromptA: clip.imagePromptA || "",
-                  imagePromptB: clip.imagePromptB || "",
-                  imagePromptC: clip.imagePromptC || "",
-                  imagePromptD: clip.imagePromptD || "",
-                  imagePrompt: clip.imagePrompt,
-                  imagePromptEnd: clip.imagePromptEnd,
-                  videoPrompt: clip.videoPrompt,
-                  soraVideoPrompt: clip.soraVideoPrompt,
-                  veoVideoPrompt: clip.veoVideoPrompt || "",
-                  pixAiPrompt: clip.pixAiPrompt || "",
-                  backgroundPrompt: clip.backgroundPrompt,
-                  backgroundId: clip.backgroundId,
-                  backgroundIdA: clip.backgroundIdA || "",
-                  backgroundIdB: clip.backgroundIdB || "",
-                  backgroundIdC: clip.backgroundIdC || "",
-                  backgroundIdD: clip.backgroundIdD || "",
-                  dialogue: clip.dialogue,
-                  dialogueEn: clip.dialogueEn,
-                  narration: clip.narration || "",
-                  narrationEn: clip.narrationEn || "",
-                  sfx: clip.sfx,
-                  sfxEn: clip.sfxEn,
-                  bgm: clip.bgm,
-                  bgmEn: clip.bgmEn,
-                  length: clip.length,
-                  accumulatedTime: clip.accumulatedTime,
-                  trailerScriptKo: clip.trailerScriptKo || "",
-                  trailerScriptEn: clip.trailerScriptEn || "",
-                  directionAnalysis: clip.directionAnalysis || undefined,
-                })),
-              }));
-
-              const normalizedVoicePrompts: VoicePrompt[] = (jobStatus.voicePrompts || []).map((vp: { promptKo: string; promptEn: string }) => ({
-                promptKo: vp.promptKo,
-                promptEn: vp.promptEn,
-              }));
-
-              const restoredCharacterIdSummary = (jobStatus.characterIdSummary || []).map((c: { characterId: string; description: string }) => ({
-                characterId: c.characterId,
-                description: c.description,
-              }));
-              const restoredGenre = jobStatus.genre || undefined;
-
-              const result = { scenes: normalizedScenes, voicePrompts: normalizedVoicePrompts, characterIdSummary: restoredCharacterIdSummary, genre: restoredGenre };
-              setOriginalStoryboard(result);
-
-              // Use part_index from job status when available; fall back to ref
-              const partIdx = (typeof jobStatus.part_index === 'number' ? jobStatus.part_index : null) ?? storyboardPartIndexRef.current;
-              setStoryboardGenerator(prev => ({
-                isGenerating: false,
-                error: null,
-                scenes: normalizedScenes,
-                voicePrompts: normalizedVoicePrompts,
-                characterIdSummary: restoredCharacterIdSummary,
-                genre: restoredGenre,
-                activePartIndex: partIdx,
-                parts: { ...prev.parts, [partIdx]: { scenes: normalizedScenes, voicePrompts: normalizedVoicePrompts, characterIdSummary: restoredCharacterIdSummary, genre: restoredGenre } },
-              }));
-              setStageResults(prev => ({ ...prev, 4: result }));
-            } else if (jobStatus.status === "failed") {
-              // Job failed while we were away
-              storyboardJobIdRef.current = null;
-              setStoryboardJobId(null);
-              setStoryboardGenerator(prev => ({
-                ...prev,
-                isGenerating: false,
-                error: jobStatus.error || "Storyboard generation failed",
-              }));
-            }
-            // If status is pending/generating, keep loading state - subscription will handle updates
-          } catch (statusErr) {
-            console.error("[MithrilContext] Error fetching storyboard job status:", statusErr);
-            // Job might not exist anymore - clear loading state
-            storyboardJobIdRef.current = null;
-            setStoryboardJobId(null);
             setStoryboardGenerator(prev => ({
               ...prev,
               isGenerating: false,
               error: null,
+              scenes: scenesWithClips,
+              voicePrompts: storyboardData.voicePrompts,
+              characterIdSummary: storyboardMeta.characterIdSummary || [],
+              genre: storyboardMeta.genre || undefined,
+              parts: { ...prev.parts, 0: { scenes: scenesWithClips, voicePrompts: storyboardData.voicePrompts, characterIdSummary: storyboardMeta.characterIdSummary || [], genre: storyboardMeta.genre || undefined } },
             }));
+            setStageResults(prev => ({ ...prev, 4: { ...storyboardData, characterIdSummary: storyboardMeta.characterIdSummary, genre: storyboardMeta.genre } }));
+            setOriginalStoryboard(storyboardData);
+          } else if (storyboardMeta.jobId) {
+            // Active job restoration (storyboard)
+            storyboardJobIdRef.current = storyboardMeta.jobId;
+            setStoryboardJobId(storyboardMeta.jobId);
+            setStoryboardGenerator(prev => ({ ...prev, isGenerating: true, error: null }));
+
+            try {
+              const response = await fetch(`/api/storyboard/orchestrator/status?jobId=${storyboardMeta.jobId}`);
+              const jobStatus = await response.json();
+
+              if (jobStatus.status === "completed" && jobStatus.scenes) {
+                storyboardJobIdRef.current = null;
+                setStoryboardJobId(null);
+                await updateStoryboardJobId(currentProjectId, null);
+
+                const normalizedScenes: Scene[] = jobStatus.scenes.map((scene: { sceneTitle: string; clips: RawClip[] }) => ({
+                  sceneTitle: scene.sceneTitle,
+                  clips: scene.clips.map((clip: RawClip) => normalizeClip(clip)),
+                }));
+
+                const normalizedVoicePrompts: VoicePrompt[] = (jobStatus.voicePrompts || []).map((vp: { promptKo: string; promptEn: string }) => ({
+                  promptKo: vp.promptKo,
+                  promptEn: vp.promptEn,
+                }));
+
+                const restoredCharacterIdSummary = (jobStatus.characterIdSummary || []).map((c: { characterId: string; description: string }) => ({
+                  characterId: c.characterId,
+                  description: c.description,
+                }));
+                const restoredGenre = jobStatus.genre || undefined;
+                const result = { scenes: normalizedScenes, voicePrompts: normalizedVoicePrompts, characterIdSummary: restoredCharacterIdSummary, genre: restoredGenre };
+                setOriginalStoryboard(result);
+
+                const partIdx = (typeof jobStatus.part_index === 'number' ? jobStatus.part_index : null) ?? storyboardPartIndexRef.current;
+                setStoryboardGenerator(prev => ({
+                  isGenerating: false,
+                  error: null,
+                  scenes: normalizedScenes,
+                  voicePrompts: normalizedVoicePrompts,
+                  characterIdSummary: restoredCharacterIdSummary,
+                  genre: restoredGenre,
+                  activePartIndex: partIdx,
+                  parts: { ...prev.parts, [partIdx]: { scenes: normalizedScenes, voicePrompts: normalizedVoicePrompts, characterIdSummary: restoredCharacterIdSummary, genre: restoredGenre } },
+                }));
+                setStageResults(prev => ({ ...prev, 4: result }));
+              } else if (jobStatus.status === "failed") {
+                storyboardJobIdRef.current = null;
+                setStoryboardJobId(null);
+                await updateStoryboardJobId(currentProjectId, null);
+                setStoryboardGenerator(prev => ({ ...prev, isGenerating: false, error: jobStatus.error || "Storyboard generation failed" }));
+              }
+            } catch (statusErr) {
+              console.error("[MithrilContext] Error fetching storyboard job status:", statusErr);
+              storyboardJobIdRef.current = null;
+              setStoryboardJobId(null);
+              setStoryboardGenerator(prev => ({ ...prev, isGenerating: false, error: null }));
+            }
           }
-        }
-      }
-
-      // Load PropDesigner data (Stage 5)
-      const propSettings = await getPropDesignerSettings(currentProjectId);
-      const props = await getProps(currentProjectId);
-      const detectedIds = await getDetectedIds(currentProjectId);
-      if (propSettings || props.length > 0) {
-        const propMetadata: PropDesignerResultMetadata = {
-          settings: {
-            styleKeyword: propSettings?.styleKeyword || "",
-            propBasePrompt: propSettings?.propBasePrompt || "",
-            genre: propSettings?.genre || "Modern",
-          },
-          props: props.map(prop => ({
-            id: prop.id,
-            name: prop.name,
-            category: prop.category,
-            description: prop.description,
-            descriptionKo: prop.descriptionKo,
-            csvDescription: prop.csvDescription,
-            appearingClips: prop.appearingClips,
-            designSheetPrompt: prop.designSheetPrompt,
-            designSheetImageRef: prop.designSheetImageRef,
-            referenceImageRef: prop.referenceImageRef,
-            referenceImageRefs: prop.referenceImageRefs,
-            age: prop.age,
-            gender: prop.gender,
-            hairColor: prop.hairColor,
-            hairStyle: prop.hairStyle,
-            eyeColor: prop.eyeColor,
-            personality: prop.personality,
-            role: prop.role,
-            isVariant: prop.isVariant,
-            variantDetails: prop.variantDetails,
-            variantVisuals: prop.variantVisuals,
-            pushedToAssets: prop.pushedToAssets,
-          })),
-          detectedIds: detectedIds.map(d => ({
-            id: d.id,
-            category: d.category,
-            clipIds: d.clipIds,
-            contexts: d.contexts,
-            occurrences: d.occurrences,
-          })),
-        };
-        setPropDesignerGenerator(prev => ({ ...prev, result: propMetadata }));
-      }
-
-      // Load ImageGen data (Stage 7)
-      const imageGenMeta = await getImageGenMeta(currentProjectId);
-      const imageGenFrames = await getImageGenFrames(currentProjectId);
-      // Load if meta exists OR frames exist (frames can be saved without meta)
-      if (imageGenMeta || imageGenFrames.length > 0) {
-        const imageGenData = {
-          settings: {
-            stylePrompt: imageGenMeta?.stylePrompt || "",
-            aspectRatio: imageGenMeta?.aspectRatio || "16:9",
-          },
-          frames: imageGenFrames.map(frame => ({
-            id: frame.id,
-            sceneIndex: frame.sceneIndex,
-            clipIndex: frame.clipIndex,
-            frameLabel: frame.frameLabel,
-            frameNumber: frame.frameNumber,
-            shotGroup: frame.shotGroup,
-            prompt: frame.prompt,
-            backgroundId: frame.backgroundId,
-            refFrame: frame.refFrame,
-            imageRef: frame.imageRef,
-            status: frame.status,
-            remixPrompt: frame.remixPrompt,
-            remixImageRef: frame.remixImageRef,
-            editedImageRef: frame.editedImageRef,
-          })),
-          createdAt: imageGenMeta?.generatedAt?.toMillis() || Date.now(),
-        };
-        setStageResults(prev => ({ ...prev, 7: imageGenData }));
-      }
-
-      // Load ImageSplitter data (Image-to-Video Stage 1)
-      // This is separate from the Text-to-Video pipeline stages
-      const imageSplitterMeta = await getImageSplitterMeta(currentProjectId);
-      if (imageSplitterMeta) {
-        const firestorePages = await getMangaPages(currentProjectId);
-        const loadedPages = [];
-
-        for (const page of firestorePages) {
-          const firestorePanels = await getMangaPanels(currentProjectId, page.pageIndex);
-          const panels = firestorePanels.map((p) => ({
-            id: p.id,
-            box_2d: p.box_2d,
-            label: p.label,
-            imageUrl: p.imageRef || '', // S3 URL
-          }));
-
-          loadedPages.push({
-            id: page.originalPageId || page.id,
-            pageIndex: page.pageIndex,
-            previewUrl: page.imageRef,
-            fileName: page.fileName,
-            panels,
-            status: page.status,
-            readingDirection: page.readingDirection,
-          });
-        }
-
-        if (loadedPages.length > 0) {
-          // Set stage result for completed pages (for ImageToScriptWriter to consume)
-          const completedPages = loadedPages.filter((p) => p.status === 'completed');
-          setStageResults(prev => ({ ...prev, 1: { pages: completedPages } }));
         }
       }
     } catch (error) {
@@ -1136,342 +853,31 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   }, []);
 
   // Story Splitter job subscription
-  useEffect(() => {
-    if (!currentProjectId) return;
+  useStorySplitterSubscription({
+    currentProjectId,
+    storySplitterJobIdRef,
+    storySplitterPendingTimeoutRef,
+    setStorySplitter,
+    setStorySplitterJobId,
+    setStageResults,
+  });
 
-    const unsubscribe = subscribeToProjectStorySplitterJobs(currentProjectId, (jobs: JobQueueDocument[]) => {
-      jobs.forEach((job) => {
-        const update = mapStorySplitterJobToUpdate(job);
-        const currentJobId = storySplitterJobIdRef.current;
+  // Storyboard job subscription — extracted to hook
+  useStoryboardSubscription({
+    currentProjectId,
+    projectName: currentProject?.name,
+    storySplitterResult: storySplitter.result,
+    storyAdaptationParts: storyAdaptation.parts,
+    storyboardJobIdRef,
+    storyboardPartIndexRef,
+    setStoryboardJobId,
+    setStoryboardGenerator,
+    setOriginalStoryboard,
+    setPendingDatasets,
+  });
 
-        // Only process updates for the current job
-        if (!currentJobId || update.jobId !== currentJobId) {
-          return;
-        }
-
-
-        if (update.status === "completed") {
-          // Job completed — clear the pending timeout and read results
-          if (storySplitterPendingTimeoutRef.current) {
-            clearTimeout(storySplitterPendingTimeoutRef.current);
-            storySplitterPendingTimeoutRef.current = null;
-          }
-          storySplitterJobIdRef.current = null;
-          setStorySplitterJobId(null);
-          getStorySplits(job.project_id).then((storySplitsData) => {
-            const parts = storySplitsData?.parts ?? [];
-            const result = { parts };
-            setStorySplitter({ isLoading: false, error: null, result });
-            setStageResults(prev => ({ ...prev, 2: result }));
-          }).catch(() => {
-            setStorySplitter(prev => ({ ...prev, isLoading: false }));
-          });
-        } else if (update.status === "failed") {
-          // Job failed — clear timeout
-          if (storySplitterPendingTimeoutRef.current) {
-            clearTimeout(storySplitterPendingTimeoutRef.current);
-            storySplitterPendingTimeoutRef.current = null;
-          }
-          storySplitterJobIdRef.current = null;
-          setStorySplitterJobId(null);
-          setStorySplitter(prev => ({
-            ...prev,
-            isLoading: false,
-            error: update.error || "Story splitting failed",
-          }));
-        } else if (update.status === "generating") {
-          // Job picked up by worker — clear the pending timeout
-          if (storySplitterPendingTimeoutRef.current) {
-            clearTimeout(storySplitterPendingTimeoutRef.current);
-            storySplitterPendingTimeoutRef.current = null;
-          }
-          setStorySplitter(prev => ({
-            ...prev,
-            isLoading: true,
-            error: null,
-          }));
-        } else if (update.status === "pending" || update.status === "retrying") {
-          // Still waiting in queue — keep loading state
-          setStorySplitter(prev => ({ ...prev, isLoading: true, error: null }));
-        }
-      });
-    });
-
-    return () => unsubscribe();
-  }, [currentProjectId]);
-
-  // Storyboard job subscription
-  useEffect(() => {
-    if (!currentProjectId) return;
-
-    // Reset initial snapshot tracking on project change
-    storyboardInitialSnapshotRef.current = true;
-    storyboardProcessedJobIdsRef.current = new Set();
-
-
-    const processStoryboardUpdate = (update: ReturnType<typeof mapStoryboardJobToUpdate>, isInitialSnapshot: boolean = false) => {
-      // Skip already-processed jobs
-      if (storyboardProcessedJobIdsRef.current.has(update.jobId)) return;
-
-      if (update.status === "completed" && update.scenes) {
-
-        storyboardProcessedJobIdsRef.current.add(update.jobId);
-
-        // Job completed - update state with results
-        storyboardJobIdRef.current = null;
-        setStoryboardJobId(null);
-
-        // Normalize scenes to ensure optional fields have default values
-        const normalizedScenes: Scene[] = update.scenes.map(scene => ({
-          sceneTitle: scene.sceneTitle,
-          clips: scene.clips.map(clip => ({
-            story: clip.story,
-            attentionDevice: clip.attentionDevice || "",
-            attentionAction: clip.attentionAction || "",
-            attentionExpression: clip.attentionExpression || "",
-            attentionMood: clip.attentionMood || "",
-            imagePromptA: clip.imagePromptA || "",
-            imagePromptB: clip.imagePromptB || "",
-            imagePromptC: clip.imagePromptC || "",
-            imagePromptD: clip.imagePromptD || "",
-            imagePrompt: clip.imagePrompt,
-            imagePromptEnd: clip.imagePromptEnd,
-            videoPrompt: clip.videoPrompt,
-            soraVideoPrompt: clip.soraVideoPrompt,
-            veoVideoPrompt: clip.veoVideoPrompt || "",
-            pixAiPrompt: clip.pixAiPrompt || "",
-            backgroundPrompt: clip.backgroundPrompt,
-            backgroundId: clip.backgroundId,
-            backgroundIdA: clip.backgroundIdA || "",
-            backgroundIdB: clip.backgroundIdB || "",
-            backgroundIdC: clip.backgroundIdC || "",
-            backgroundIdD: clip.backgroundIdD || "",
-            dialogue: clip.dialogue,
-            dialogueEn: clip.dialogueEn,
-            narration: clip.narration || "",
-            narrationEn: clip.narrationEn || "",
-            sfx: clip.sfx,
-            sfxEn: clip.sfxEn,
-            bgm: clip.bgm,
-            bgmEn: clip.bgmEn,
-            length: clip.length,
-            accumulatedTime: clip.accumulatedTime,
-            trailerScriptKo: clip.trailerScriptKo || "",
-            trailerScriptEn: clip.trailerScriptEn || "",
-            directionAnalysis: clip.directionAnalysis || undefined,
-          })),
-        }));
-
-        const normalizedVoicePrompts: VoicePrompt[] = (update.voicePrompts || []).map(vp => ({
-          promptKo: vp.promptKo,
-          promptEn: vp.promptEn,
-        }));
-
-        const normalizedCharacterIdSummary = (update.characterIdSummary || []).map(c => ({
-          characterId: c.characterId,
-          description: c.description,
-        }));
-        const normalizedGenre = update.genre || undefined;
-
-        const result = { scenes: normalizedScenes, voicePrompts: normalizedVoicePrompts, characterIdSummary: normalizedCharacterIdSummary, genre: normalizedGenre };
-
-        // Store original for reset functionality
-        setOriginalStoryboard(result);
-
-        // Prefer part_index from the job document; fall back to the ref (set when generation starts)
-        const partIdx = update.partIndex ?? storyboardPartIndexRef.current;
-        setStoryboardGenerator(prev => ({
-          isGenerating: false,
-          error: null,
-          scenes: normalizedScenes,
-          voicePrompts: normalizedVoicePrompts,
-          characterIdSummary: normalizedCharacterIdSummary,
-          genre: normalizedGenre,
-          activePartIndex: partIdx,
-          parts: { ...prev.parts, [partIdx]: { scenes: normalizedScenes, voicePrompts: normalizedVoicePrompts, characterIdSummary: normalizedCharacterIdSummary, genre: normalizedGenre } },
-        }));
-
-        // Save to Firestore only for NEW completions, not initial snapshot replays.
-        // On page refresh, the initial snapshot replays already-completed jobs. If we
-        // re-save here, clearStoryboard() races against loadFromFirestore and
-        // ImageGenerator's direct Firestore reads, causing them to find 0 scenes.
-        if (!isInitialSnapshot) {
-          (async () => {
-            try {
-              // Save to per-part path (primary storage)
-              await clearStoryboardPart(currentProjectId, partIdx);
-              await savePartMeta(currentProjectId, partIdx, {
-                partIndex: partIdx,
-                characterIdSummary: normalizedCharacterIdSummary,
-                genre: normalizedGenre,
-              });
-              await savePartVoicePrompts(currentProjectId, partIdx, update.voicePrompts || []);
-
-              for (let sceneIndex = 0; sceneIndex < update.scenes!.length; sceneIndex++) {
-                const scene = update.scenes![sceneIndex];
-                await savePartScene(currentProjectId, partIdx, sceneIndex, { sceneTitle: scene.sceneTitle });
-
-                for (let clipIndex = 0; clipIndex < scene.clips.length; clipIndex++) {
-                  const clip = scene.clips[clipIndex];
-                  await savePartClip(currentProjectId, partIdx, sceneIndex, clipIndex, {
-                    story: clip.story || "",
-                    attentionDevice: clip.attentionDevice || "",
-                    attentionAction: clip.attentionAction || "",
-                    attentionExpression: clip.attentionExpression || "",
-                    attentionMood: clip.attentionMood || "",
-                    imagePromptA: clip.imagePromptA || "",
-                    imagePromptB: clip.imagePromptB || "",
-                    imagePromptC: clip.imagePromptC || "",
-                    imagePromptD: clip.imagePromptD || "",
-                    imagePrompt: clip.imagePrompt || "",
-                    imagePromptEnd: clip.imagePromptEnd || "",
-                    videoPrompt: clip.videoPrompt || "",
-                    soraVideoPrompt: clip.soraVideoPrompt || "",
-                    veoVideoPrompt: clip.veoVideoPrompt || "",
-                    pixAiPrompt: clip.pixAiPrompt || "",
-                    backgroundPrompt: clip.backgroundPrompt || "",
-                    backgroundId: clip.backgroundId || "",
-                    backgroundIdA: clip.backgroundIdA || "",
-                    backgroundIdB: clip.backgroundIdB || "",
-                    backgroundIdC: clip.backgroundIdC || "",
-                    backgroundIdD: clip.backgroundIdD || "",
-                    dialogue: clip.dialogue || "",
-                    dialogueEn: clip.dialogueEn || "",
-                    narration: clip.narration || "",
-                    narrationEn: clip.narrationEn || "",
-                    sfx: clip.sfx || "",
-                    sfxEn: clip.sfxEn || "",
-                    bgm: clip.bgm || "",
-                    bgmEn: clip.bgmEn || "",
-                    length: clip.length || "",
-                    accumulatedTime: clip.accumulatedTime || "",
-                    trailerScriptKo: clip.trailerScriptKo || "",
-                    trailerScriptEn: clip.trailerScriptEn || "",
-                  });
-                }
-              }
-
-              // Also save to flat path (for backwards compat with ImageGenerator reads)
-              await clearStoryboard(currentProjectId);
-              await saveStoryboardMeta(currentProjectId, undefined, undefined, normalizedCharacterIdSummary, normalizedGenre);
-              await saveVoicePrompts(currentProjectId, update.voicePrompts || []);
-              for (let sceneIndex = 0; sceneIndex < update.scenes!.length; sceneIndex++) {
-                const scene = update.scenes![sceneIndex];
-                await saveScene(currentProjectId, sceneIndex, { sceneTitle: scene.sceneTitle });
-                for (let clipIndex = 0; clipIndex < scene.clips.length; clipIndex++) {
-                  const clip = scene.clips[clipIndex];
-                  await saveClip(currentProjectId, sceneIndex, clipIndex, {
-                    story: clip.story || "",
-                    attentionDevice: clip.attentionDevice || "",
-                    attentionAction: clip.attentionAction || "",
-                    attentionExpression: clip.attentionExpression || "",
-                    attentionMood: clip.attentionMood || "",
-                    imagePromptA: clip.imagePromptA || "",
-                    imagePromptB: clip.imagePromptB || "",
-                    imagePromptC: clip.imagePromptC || "",
-                    imagePromptD: clip.imagePromptD || "",
-                    imagePrompt: clip.imagePrompt || "",
-                    imagePromptEnd: clip.imagePromptEnd || "",
-                    videoPrompt: clip.videoPrompt || "",
-                    soraVideoPrompt: clip.soraVideoPrompt || "",
-                    veoVideoPrompt: clip.veoVideoPrompt || "",
-                    pixAiPrompt: clip.pixAiPrompt || "",
-                    backgroundPrompt: clip.backgroundPrompt || "",
-                    backgroundId: clip.backgroundId || "",
-                    backgroundIdA: clip.backgroundIdA || "",
-                    backgroundIdB: clip.backgroundIdB || "",
-                    backgroundIdC: clip.backgroundIdC || "",
-                    backgroundIdD: clip.backgroundIdD || "",
-                    dialogue: clip.dialogue || "",
-                    dialogueEn: clip.dialogueEn || "",
-                    narration: clip.narration || "",
-                    narrationEn: clip.narrationEn || "",
-                    sfx: clip.sfx || "",
-                    sfxEn: clip.sfxEn || "",
-                    bgm: clip.bgm || "",
-                    bgmEn: clip.bgmEn || "",
-                    length: clip.length || "",
-                    accumulatedTime: clip.accumulatedTime || "",
-                    trailerScriptKo: clip.trailerScriptKo || "",
-                    trailerScriptEn: clip.trailerScriptEn || "",
-                  });
-                }
-              }
-            } catch (saveErr) {
-              console.error("[MithrilContext:StoryboardSave] ERROR saving storyboard:", saveErr);
-            }
-          })();
-        }
-      } else if (update.status === "failed") {
-        storyboardProcessedJobIdsRef.current.add(update.jobId);
-        storyboardJobIdRef.current = null;
-        setStoryboardJobId(null);
-        setStoryboardGenerator(prev => ({
-          ...prev,
-          isGenerating: false,
-          error: update.error || "Storyboard generation failed",
-        }));
-      } else if (update.status === "generating") {
-        // Job is processing - only update if this is our tracked job
-        const currentJobId = storyboardJobIdRef.current;
-        if (currentJobId && update.jobId === currentJobId) {
-          setStoryboardGenerator(prev => ({
-            ...prev,
-            isGenerating: true,
-            error: null,
-          }));
-        }
-      }
-    };
-
-    const unsubscribe = subscribeToProjectStoryboardJobs(currentProjectId, (jobs: JobQueueDocument[]) => {
-      const currentJobId = storyboardJobIdRef.current;
-      const isInitial = storyboardInitialSnapshotRef.current;
-      storyboardInitialSnapshotRef.current = false;
-
-
-      if (isInitial && !currentJobId) {
-        // Initial snapshot fired before loadFromFirestore restored the jobId.
-        // Re-track any in-flight jobs and queue completed ones.
-        jobs.forEach((job) => {
-          const update = mapStoryboardJobToUpdate(job);
-          const isInFlight = update.status === "generating" || update.status === "pending";
-          const isTerminal = update.status === "completed" || update.status === "failed";
-
-          if (isInFlight) {
-            // Re-track the in-flight job
-            storyboardJobIdRef.current = update.jobId;
-            setStoryboardJobId(update.jobId);
-            setStoryboardGenerator(prev => ({
-              ...prev,
-              isGenerating: true,
-              error: null,
-            }));
-          } else if (isTerminal) {
-            // Queue terminal job for processing — loadFromFirestore will handle it
-            // via the status API, but process it here too as a fallback
-            processStoryboardUpdate(update, true);
-          }
-        });
-        return;
-      }
-
-      jobs.forEach((job) => {
-        const update = mapStoryboardJobToUpdate(job);
-
-        // Only process updates for the current tracked job
-        if (!currentJobId || update.jobId !== currentJobId) {
-          return;
-        }
-
-        processStoryboardUpdate(update);
-      });
-    });
-
-    return () => {
-      unsubscribe();
-    };
-  }, [currentProjectId]);
+  // Direction analysis job subscription — reloads clip data when the chained job completes
+  useDirectionAnalysisSubscription(currentProjectId, loadFromFirestore);
 
   // Story Splitter methods
   const startStorySplit = useCallback(async (text: string, guidelines: string, numParts: number) => {
@@ -1614,28 +1020,47 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   ) => {
     if (!currentProjectId) return;
     try {
-      await saveStoryAdaptation(currentProjectId, data);
+      const partIndex = data.partIndex ?? storyAdaptation.activePartIndex ?? 0;
+      const normalizedData = { ...data, partIndex };
+      await saveStoryAdaptation(currentProjectId, normalizedData);
       setStoryAdaptation(prev => ({
         ...prev,
-        result: { ...data, projectId: currentProjectId } as StoryAdaptationDocument,
+        result: prev.activePartIndex === partIndex
+          ? { ...normalizedData, projectId: currentProjectId } as StoryAdaptationDocument
+          : prev.result,
+        parts: {
+          ...prev.parts,
+          [partIndex]: { ...normalizedData, projectId: currentProjectId } as StoryAdaptationDocument,
+        },
         isGenerating: false,
         error: null,
       }));
     } catch (error) {
       console.error("Error saving story adaptation:", error);
     }
-  }, [currentProjectId]);
+  }, [currentProjectId, storyAdaptation.activePartIndex]);
 
-  const clearStoryAdaptation = useCallback(async () => {
-    setStoryAdaptation({ isGenerating: false, error: null, result: null, activePartIndex: 0 });
+  const clearStoryAdaptation = useCallback(async (partIndex?: number) => {
+    const targetPartIndex = partIndex ?? storyAdaptation.activePartIndex;
+    setStoryAdaptation(prev => {
+      const nextParts = { ...prev.parts };
+      delete nextParts[targetPartIndex];
+      return {
+        ...prev,
+        isGenerating: false,
+        error: null,
+        result: targetPartIndex === prev.activePartIndex ? null : prev.result,
+        parts: nextParts,
+      };
+    });
     if (currentProjectId) {
       try {
-        await deleteStoryAdaptation(currentProjectId);
+        await deleteStoryAdaptation(currentProjectId, targetPartIndex);
       } catch (error) {
         console.error("Error deleting story adaptation from Firestore:", error);
       }
     }
-  }, [currentProjectId]);
+  }, [currentProjectId, storyAdaptation.activePartIndex]);
 
   const setStoryAdaptationGenerating = useCallback((isGenerating: boolean, error?: string | null) => {
     setStoryAdaptation(prev => ({
@@ -1643,6 +1068,54 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       isGenerating,
       error: error !== undefined ? error ?? null : prev.error,
     }));
+  }, []);
+
+  const setStoryAdaptationActivePartIndex = useCallback((partIndex: number) => {
+    setStoryAdaptation(prev => ({
+      ...prev,
+      activePartIndex: partIndex,
+      result: prev.parts[partIndex] ?? null,
+    }));
+  }, []);
+
+  const buildPrevPartContext = useCallback((prevParts: (StoryboardPartData | null | undefined)[]) => {
+    const validParts = prevParts.filter((p): p is StoryboardPartData => !!p && p.scenes.length > 0);
+    if (validParts.length === 0) return null;
+
+    // Registry merges across ALL previous parts — first seen wins (earliest part takes precedence)
+    const registry: Record<string, string> = {};
+    let totalSceneCount = 0;
+    for (const part of validParts) {
+      for (const scene of part.scenes) {
+        for (const clip of scene.clips) {
+          const locationKey = clip.backgroundId?.split("-", 1)[0]?.trim();
+          if (locationKey && clip.backgroundPrompt && !(locationKey in registry)) {
+            registry[locationKey] = clip.backgroundPrompt;
+          }
+        }
+      }
+      totalSceneCount += part.scenes.length;
+    }
+
+    // Continuation state (last_background_id, time, scene title) comes from the most recent part only
+    const lastPart = validParts.at(-1)!;
+    let lastBgId = "";
+    let lastAccTime = "00:00";
+    for (const scene of lastPart.scenes) {
+      for (const clip of scene.clips) {
+        if (clip.backgroundId) lastBgId = clip.backgroundId;
+        if (clip.accumulatedTime) lastAccTime = clip.accumulatedTime;
+      }
+    }
+
+    return {
+      background_registry: registry,
+      last_background_id: lastBgId,
+      last_accumulated_time: lastAccTime,
+      last_scene_title: lastPart.scenes.at(-1)?.sceneTitle ?? "",
+      scene_count: totalSceneCount,
+      character_id_summary: lastPart.characterIdSummary ?? [],
+    };
   }, []);
 
   // Storyboard Generator methods
@@ -1676,6 +1149,62 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       activePartIndex: partIndex,
     }));
 
+    // Build cross-part background registry from ALL previous parts
+    let prevPartContext: Record<string, unknown> | null = null;
+    if (partIndex > 0 && currentProjectId) {
+      const allPrevParts: StoryboardPartData[] = [];
+      const partsToCache: Record<number, StoryboardPartData> = {};
+
+      for (let i = 0; i < partIndex; i++) {
+        let part = storyboardGenerator.parts[i];
+
+        if (!part) {
+          try {
+            const partData = await loadStoryboardPart(currentProjectId, i);
+            if (partData.scenes.length > 0) {
+              part = {
+                scenes: partData.scenes.map((scene, si) => ({
+                  sceneTitle: scene.sceneTitle,
+                  clips: (partData.clips[si] || []).map(clip => normalizeClip(clip)),
+                })),
+                voicePrompts: partData.voicePrompts.map(vp => ({
+                  promptKo: vp.promptKo,
+                  promptEn: vp.promptEn,
+                })),
+                characterIdSummary: partData.meta?.characterIdSummary || [],
+                genre: partData.meta?.genre || undefined,
+              };
+              partsToCache[i] = part;
+            }
+          } catch (error) {
+            console.error(`[StoryboardSubmit] Failed to load part ${i} from Firestore:`, error);
+          }
+        }
+
+        if (part) allPrevParts.push(part);
+      }
+
+      if (Object.keys(partsToCache).length > 0) {
+        setStoryboardGenerator(prev => ({
+          ...prev,
+          parts: { ...prev.parts, ...partsToCache },
+        }));
+      }
+
+      prevPartContext = buildPrevPartContext(allPrevParts);
+    }
+
+    console.log("[StoryboardSubmit] prevPartContext", {
+      partIndex,
+      availableStoryboardParts: Object.keys(storyboardGenerator.parts),
+      hasPrevPartContext: !!prevPartContext,
+      prevPartContextKeys: prevPartContext ? Object.keys(prevPartContext) : [],
+      backgroundRegistrySize:
+        prevPartContext && typeof prevPartContext.background_registry === "object" && prevPartContext.background_registry
+          ? Object.keys(prevPartContext.background_registry as Record<string, unknown>).length
+          : 0,
+    });
+
     try {
       // Submit job to orchestrator
       const response = await fetch("/api/storyboard/orchestrator/submit", {
@@ -1707,6 +1236,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           isTrailerMode: params.isTrailerMode ?? false,
           detectedLocations: params.detectedLocations ?? null,
           adaptedScenes: params.adaptedScenes ?? null,
+          genre: params.genre,
+          prevPartContext,
+          skipRag: params.skipRag ?? false,
+          adaptationVersion: params.adaptationVersion,
           // API key
           apiKey: customApiKey,
         }),
@@ -1735,7 +1268,93 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         error: errorMessage,
       }));
     }
-  }, [currentProjectId, customApiKey]);
+  }, [buildPrevPartContext, currentProjectId, customApiKey, storyboardGenerator.parts]);
+
+  const cancelStoryboardGeneration = useCallback(async () => {
+    const activeJobId = storyboardJobIdRef.current || storyboardJobId;
+
+    if (!activeJobId) {
+      setStoryboardGenerator(prev => ({
+        ...prev,
+        isGenerating: false,
+      }));
+      return;
+    }
+
+    try {
+      const response = await fetch("/api/storyboard/orchestrator/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jobId: activeJobId }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Failed to cancel storyboard generation.");
+
+      if (currentProjectId) {
+        await updateStoryboardJobId(currentProjectId, null);
+      }
+
+      setStoryboardGenerator(prev => ({
+        ...prev,
+        isGenerating: false,
+        error: null,
+      }));
+    } catch (err: unknown) {
+      const errorMessage = err instanceof Error ? err.message : "An unknown error occurred.";
+      setStoryboardGenerator(prev => ({
+        ...prev,
+        isGenerating: false,
+        error: errorMessage,
+      }));
+      throw err instanceof Error ? err : new Error(errorMessage);
+    } finally {
+      storyboardJobIdRef.current = null;
+      setStoryboardJobId(null);
+    }
+  }, [currentProjectId, storyboardJobId]);
+
+  const clearStoryboardError = useCallback(() => {
+    setStoryboardGenerator(prev => ({
+      ...prev,
+      error: null,
+    }));
+  }, []);
+
+  const pendingDataset = pendingDatasets[0] ?? null;
+
+  const approveDataset = useCallback(async (partIndex?: number) => {
+    if (!currentProjectId) return;
+    const target = typeof partIndex === "number"
+      ? pendingDatasets.find(dataset => dataset.partIndex === partIndex)
+      : pendingDatasets[0];
+    if (!target) return;
+
+    const { d1, d2 } = target;
+    const targetPartIndex = target.partIndex;
+
+    await uploadDataset(currentProjectId, "d1", targetPartIndex, d1);
+    await uploadDataset(currentProjectId, "d2", targetPartIndex, d2);
+    setPendingDatasets(prev => prev.filter(dataset => dataset.partIndex !== targetPartIndex));
+
+    // Fire-and-forget RAG example upsert — must never block or surface errors
+    const examples = extractExamplesFromD1(d1, customApiKey || undefined);
+    Promise.allSettled(examples.map(approveExample)).then((results) => {
+      const failed = results.filter((r) => r.status === "rejected").length;
+      if (failed > 0) {
+        console.warn(`[RAG] ${failed}/${examples.length} example upserts failed`);
+      }
+    });
+  }, [pendingDatasets, currentProjectId, customApiKey]);
+
+  const rejectDataset = useCallback((partIndex?: number) => {
+    if (typeof partIndex === "number") {
+      setPendingDatasets(prev => prev.filter(dataset => dataset.partIndex !== partIndex));
+      return;
+    }
+
+    setPendingDatasets(prev => prev.slice(1));
+  }, []);
 
   // Split image prompts into Start/End frames for Vidu video AI
   const splitStartEndFrames = useCallback(async () => {
@@ -1836,6 +1455,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
               imagePrompt: clip.imagePrompt || "",
               imagePromptEnd: clip.imagePromptEnd || "",
               videoPrompt: clip.videoPrompt || "",
+              videoPromptA: clip.videoPromptA || "",
+              videoPromptB: clip.videoPromptB || "",
+              videoPromptC: clip.videoPromptC || "",
+              videoPromptD: clip.videoPromptD || "",
               soraVideoPrompt: clip.soraVideoPrompt || "",
               veoVideoPrompt: clip.veoVideoPrompt || "",
               pixAiPrompt: clip.pixAiPrompt || "",
@@ -2575,6 +2198,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         // Project type
         projectType,
         totalStages,
+        // UI mode
+        uiMode,
+        setUiMode,
+        uiModeHydrated,
         // Navigation
         currentStage,
         setCurrentStage,
@@ -2604,12 +2231,15 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         saveStoryAdaptationResult,
         clearStoryAdaptation,
         setStoryAdaptationGenerating,
+        setStoryAdaptationActivePartIndex,
         // Storyboard Generator
         storyboardGenerator,
         startStoryboardGeneration,
         splitStartEndFrames,
         importStoryboard,
         clearStoryboardGeneration,
+        clearStoryboardError,
+        cancelStoryboardGeneration,
         updateClipPrompt,
         updateClipImageRef,
         getOriginalClipPrompt,
@@ -2647,6 +2277,11 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         // Splitter crop event bus
         splitterCropUpdates,
         notifySplitterCropSaved,
+        // Dataset review
+        pendingDataset,
+        pendingDatasets,
+        approveDataset,
+        rejectDataset,
       }}
     >
       {children}

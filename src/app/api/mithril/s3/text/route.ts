@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { s3Client } from "@/utils/s3";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
-import { getIdConverterTextKey } from "@/components/Mithril/services/s3/types";
+import { getIdConverterTextKey, getDatasetKey } from "@/components/Mithril/services/s3/types";
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +11,8 @@ const PICTURES_S3 = process.env.NEXT_PUBLIC_PICTURES_S3;
 interface UploadTextRequest {
   projectId: string;
   text: string;
+  textType?: "id-converter" | "dataset-d1" | "dataset-d2";
+  partIndex?: number;
 }
 
 interface UploadTextResponse {
@@ -33,7 +35,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadTex
     }
 
     const body: UploadTextRequest = await request.json();
-    const { projectId, text } = body;
+    const { projectId, text, textType = "id-converter", partIndex } = body;
 
     if (!projectId || !text) {
       return NextResponse.json(
@@ -42,7 +44,24 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadTex
       );
     }
 
-    const s3Key = getIdConverterTextKey(projectId);
+    let s3Key: string;
+    let contentType = "text/plain; charset=utf-8";
+
+    if (textType === "dataset-d1") {
+      if (partIndex === undefined) {
+        return NextResponse.json({ success: false, url: "", error: "partIndex required for dataset uploads" }, { status: 400 });
+      }
+      s3Key = getDatasetKey(projectId, "d1", partIndex);
+      contentType = "application/json";
+    } else if (textType === "dataset-d2") {
+      if (partIndex === undefined) {
+        return NextResponse.json({ success: false, url: "", error: "partIndex required for dataset uploads" }, { status: 400 });
+      }
+      s3Key = getDatasetKey(projectId, "d2", partIndex);
+      contentType = "application/json";
+    } else {
+      s3Key = getIdConverterTextKey(projectId);
+    }
 
     // Upload to S3
     await s3Client.send(
@@ -50,7 +69,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadTex
         Bucket: BUCKET_NAME,
         Key: s3Key,
         Body: text,
-        ContentType: "text/plain; charset=utf-8",
+        ContentType: contentType,
       })
     );
 

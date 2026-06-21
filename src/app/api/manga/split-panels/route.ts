@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
 Detect scenery, characters, and action as separate panels. Return [ymin, xmin, ymax, xmax] in 0-1000 scale.`;
 
     const response = await ai.models.generateContent({
-      model: "gemini-3-pro-preview",
+      model: "gemini-3.1-pro-preview",
       contents: {
         parts: [
           {

@@ -1,0 +1,222 @@
+import type { BubbleItem, WebtoonPlacement } from '../WebtoonReframe/types';
+import type { WebtoonSliceManifestItem } from '../../services/firestore/webtoonComposer';
+
+export interface SfxGradient { enabled: boolean; from: string; to: string; angle: number; }
+export interface SfxOuterGlow { enabled: boolean; color: string; blur: number; opacity: number; }
+export interface SfxMotionBlur { enabled: boolean; angle: number; distance: number; opacity: number; }
+export interface SfxExtrude { enabled: boolean; color: string; depth: number; angle: number; }
+export interface SfxWarp { type: 'none' | 'arc' | 'bulge' | 'wave' | 'ripple'; amount: number; frequency?: number; }
+
+/** A user-authored SFX / onomatopoeia text overlay anchored to a panel. */
+export interface SfxItem {
+  id: string;
+  ownerPanelIndex: number;
+  text: string;
+  fontFamily: string;
+  fontSize: number;
+  color: string;
+  strokeColor: string;
+  strokeWidth: number;
+  rotation: number;
+  skewX: number;
+  gradient: SfxGradient;
+  outerGlow: SfxOuterGlow;
+  motionBlur: SfxMotionBlur;
+  warp: SfxWarp;
+  extrude?: SfxExtrude;
+  /** Warped-raster box size (composed-strip px). Only set when warped. */
+  width?: number;
+  height?: number;
+}
+
+export const DEFAULT_SFX_GRADIENT: SfxGradient = { enabled: false, from: '#ffffff', to: '#000000', angle: 0 };
+export const DEFAULT_SFX_OUTER_GLOW: SfxOuterGlow = { enabled: false, color: '#000000', blur: 8, opacity: 0.6 };
+export const DEFAULT_SFX_MOTION_BLUR: SfxMotionBlur = { enabled: false, angle: 0, distance: 8, opacity: 0.5 };
+export const DEFAULT_SFX_EXTRUDE: SfxExtrude = { enabled: false, color: '#000000', depth: 6, angle: 45 };
+export const DEFAULT_SFX_WARP: SfxWarp = { type: 'none', amount: 0 };
+
+/** Build a fully-defaulted editable SFX item. Callers supply id + ownerPanelIndex. */
+export function createDefaultSfxItem(
+  init: Pick<SfxItem, 'id' | 'ownerPanelIndex'> & Partial<SfxItem>
+): SfxItem {
+  return {
+    text: '쾅',
+    fontFamily: 'Black Han Sans',
+    fontSize: 48,
+    color: '#ffffff',
+    strokeColor: '#000000',
+    strokeWidth: 4,
+    rotation: -15,
+    skewX: 0,
+    gradient: { ...DEFAULT_SFX_GRADIENT },
+    outerGlow: { ...DEFAULT_SFX_OUTER_GLOW },
+    motionBlur: { ...DEFAULT_SFX_MOTION_BLUR },
+    warp: { ...DEFAULT_SFX_WARP },
+    extrude: { ...DEFAULT_SFX_EXTRUDE },
+    ...init,
+  };
+}
+
+/** Available SFX fonts (Korean + Latin impact fonts). */
+export const SFX_FONTS: { label: string; value: string }[] = [
+  { label: 'Black Han Sans', value: 'Black Han Sans' },
+  { label: 'Do Hyeon', value: 'Do Hyeon' },
+  { label: 'Jua', value: 'Jua' },
+  { label: 'Bangers', value: 'Bangers' },
+  { label: 'Luckiest Guy', value: 'Luckiest Guy' },
+];
+
+/** A reframed panel ready to be composed into the webtoon strip. */
+export interface ComposerPanel {
+  panelIndex: number;
+  pageIndex: number;
+  /** Reframed result S3 url/key (preferred drawing source). */
+  imageRef: string;
+  /** Bubbles whose ownerPanelIndex points at this panel. */
+  bubbles: BubbleItem[];
+  /**
+   * Placement transform from the backend reframe job. Present on panels
+   * completed after the placement-aware backend is deployed; absent on older data.
+   * Used to map `bboxOnPanel` (original-panel-local pixels) into reframed-image
+   * output coordinates for accurate initial bubble seeding.
+   */
+  placement?: WebtoonPlacement;
+}
+
+/** A computed slice boundary over the composed strip. */
+export interface SliceBoundary {
+  index: number;
+  /** Y offset (in composed strip px) where this slice starts. */
+  startY: number;
+  /** Height of this slice in composed strip px. */
+  height: number;
+  /** First panelIndex (in reading order position) included in the slice. */
+  startPanel: number;
+  /** Last panelIndex (in reading order position) included in the slice. */
+  endPanel: number;
+  /**
+   * Actual number of panels in this slice. Derived from the loop's array
+   * index range (not startPanel/endPanel subtraction) because panelIndex
+   * values can have gaps and are not guaranteed contiguous.
+   */
+  panelCount: number;
+}
+
+/**
+ * A user-defined position override for a single bubble, keyed by bubble id.
+ *
+ * Coordinate space: ABSOLUTE composed-strip pixels (webtoon-output space).
+ * `x`/`y` are the bubble's top-left corner measured from the top-left of the
+ * full composed strip (the same space `PanelLayout.artX`/`artY` live in).
+ * Position and a uniform `scale` are user-controlled; the base draw size still
+ * comes from `bboxOnPanel.w/h` scaled into the panel art, then multiplied by
+ * `scale` (preserving aspect ratio, so the baked-in bubble text scales too).
+ */
+export interface BubblePositionOverride {
+  x: number;
+  y: number;
+  /**
+   * Uniform scale multiplier applied to the auto-computed draw size (w/h).
+   * Defaults to 1 when absent. Aspect ratio is always preserved.
+   */
+  scale?: number;
+}
+
+/** A bubble's resolved draw rectangle in absolute composed-strip pixels. */
+export interface BubbleRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * A draggable bubble overlay item for the interactive preview. Positions are in
+ * PREVIEW (display) pixels = strip px × previewScale. `stripRect` carries the
+ * underlying absolute strip-space rect so drag math can convert back.
+ */
+export interface BubbleOverlay {
+  bubbleId: string;
+  /** CORS-safe proxy URL for the bubble image. */
+  src: string;
+  /** Display rect in preview pixels. */
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** Whether this bubble has a manual override applied. */
+  hasOverride: boolean;
+  /** Overlay kind, drives outline colour. Defaults to 'speech'. */
+  kind: 'speech' | 'thought' | 'narration' | 'sfx';
+  /**
+   * Current uniform scale of this overlay (1 = auto size). Drives the
+   * resize-handle math so a drag is relative to the size at drag start.
+   */
+  scale: number;
+}
+
+/**
+ * A single detected bubble projected onto the original manga page, used by the
+ * read-only reference column. `bboxOnPage` is in the page's native pixel space;
+ * the UI converts it to percentages against the loaded image's natural size.
+ */
+export interface OriginalPageBubble {
+  id: string;
+  kind: 'speech' | 'thought' | 'narration';
+  text: string;
+  bboxOnPage: { x: number; y: number; w: number; h: number };
+}
+
+/**
+ * The original (pre-reframe) manga page shown beside the live preview as a
+ * placement reference. `src` is a CORS-safe proxy URL for the full page image.
+ */
+export interface OriginalPageReference {
+  pageIndex: number;
+  src: string;
+  bubbles: OriginalPageBubble[];
+}
+
+export type { WebtoonSliceManifestItem };
+
+export interface WebtoonComposerState {
+  /** Available reframed panels keyed by their natural panelIndex. */
+  panels: ComposerPanel[];
+  /** Reading order as a list of panelIndex values. */
+  panelOrder: number[];
+  /** Bubbles keyed by pageIndex (raw from Firestore). */
+  bubblesByPage: Record<number, BubbleItem[]>;
+
+  // ── Settings ──────────────────────────────────────────────────────────
+  gutterPx: number;
+  backgroundColor: string;
+  perPanelPadding: number;
+  webtoonWidth: number;
+  maxSliceHeight: number;
+  /** Editorial soft target: max panels per exported slice/page (default 5). */
+  panelsPerPage: number;
+
+  /**
+   * Per-bubble manual position overrides, keyed by bubble id. Absent entries
+   * fall back to the auto-computed bboxOnPanel-scaled position.
+   */
+  bubbleOverrides: Record<string, BubblePositionOverride>;
+
+  /**
+   * Ids of bubbles the user has hidden (dropped from the composed/exported
+   * strip). Useful for pruning noisy auto-detected narration boxes.
+   */
+  hiddenBubbleIds: string[];
+
+  /** User-authored SFX / onomatopoeia text overlays. */
+  sfxItems: SfxItem[];
+
+  // ── Results ───────────────────────────────────────────────────────────
+  slices: WebtoonSliceManifestItem[];
+
+  // ── UI / progress ─────────────────────────────────────────────────────
+  isLoading: boolean;
+  isStitching: boolean;
+  isExporting: boolean;
+  statusMessage: string;
+}

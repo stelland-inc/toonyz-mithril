@@ -1,17 +1,14 @@
 'use client'
 
-import { motion, useInView, useScroll, useTransform } from 'framer-motion'
+import { motion, AnimatePresence, useInView, useScroll, useTransform } from 'framer-motion'
 import Link from 'next/link'
 import Image from 'next/image'
 import { useRef, useState, useEffect } from 'react'
-import { Cinzel, Cormorant_Garamond } from 'next/font/google'
+import { Cinzel, DM_Sans, Exo_2 } from 'next/font/google'
 
 const cinzel = Cinzel({ subsets: ['latin'], weight: ['400', '700', '900'] })
-const cormorant = Cormorant_Garamond({
-  subsets: ['latin'],
-  weight: ['300', '400', '600', '700'],
-  style: ['normal', 'italic'],
-})
+const dmSans = DM_Sans({ subsets: ['latin'], weight: ['300', '400', '500'] })
+const exo2 = Exo_2({ subsets: ['latin'], weight: ['700', '800'] })
 
 // ── Cover art infinite scroll columns ──────────────────────────────────────
 
@@ -36,6 +33,10 @@ const COLS: number[][] = [
 ]
 const DURATIONS = [28, 22, 32, 25]
 const ITEM_H = 192
+
+// Marketing assets served from the public videos CloudFront distribution
+const VIDEOS_CDN = process.env.NEXT_PUBLIC_VIDEOS_CLOUDFRONT || 'd3uvbun1kv4j3g.cloudfront.net'
+const HOW_IT_WORKS_VIDEO = `https://${VIDEOS_CDN}/marketing/how-it-works/${encodeURIComponent('미스릴 가이드 영상.mp4')}`
 
 function ScrollColumn({ indices, duration, reversed }: { indices: number[]; duration: number; reversed?: boolean }) {
   const totalH = indices.length * (ITEM_H + 8)
@@ -91,9 +92,15 @@ const FEATURES = [
         <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" />
       </svg>
     ),
-    accent: '#DB2777',
-    glow: 'rgba(219,39,119,0.2)',
+    accent: '#619CD1',
+    glow: 'rgba(97,156,209,0.2)',
     formats: ['Characters', 'Props', 'Scenes', 'Backgrounds'],
+    previewImages: [
+      '/samples/features/source-structuring/01.webp',
+      '/samples/features/source-structuring/02.webp',
+      '/samples/features/source-structuring/03.webp',
+      '/samples/features/source-structuring/04.webp',
+    ],
   },
   {
     title: 'Scene Script Pipeline',
@@ -106,6 +113,11 @@ const FEATURES = [
     accent: '#7C3AED',
     glow: 'rgba(124,58,237,0.2)',
     formats: ['Story', 'Shot Config', 'Dialogue', 'Prompts'],
+    previewImages: [
+      '/samples/features/scene-script/01.webp',
+      '/samples/features/scene-script/02.webp',
+      '/samples/features/scene-script/03.webp',
+    ],
   },
   {
     title: 'Draft Animation Output',
@@ -118,6 +130,15 @@ const FEATURES = [
     accent: '#0EA5E9',
     glow: 'rgba(14,165,233,0.2)',
     formats: ['Character Sheets', 'Backgrounds', 'Frame Images', 'Video Draft'],
+    previewImages: [
+      '/samples/features/draft-output/01.webp',
+      '/samples/features/draft-output/02.webp',
+      '/samples/features/draft-output/03.webp',
+      '/samples/features/draft-output/04.webp',
+      '/samples/features/draft-output/05.webp',
+      '/samples/features/draft-output/06.webp',
+      '/samples/features/draft-output/07.webp',
+    ],
   },
 ]
 
@@ -175,6 +196,11 @@ export default function HomePage() {
   const heroOpacity = useTransform(scrollYProgress, [0, 0.8], [1, 0])
   const heroY = useTransform(scrollYProgress, [0, 1], [0, 60])
   const [mounted, setMounted] = useState(false)
+  // Active feature card whose preview slider is revealed (hover on desktop, tap on mobile)
+  const [activeFeature, setActiveFeature] = useState<number | null>(null)
+  const sliderRef = useRef<HTMLDivElement>(null)
+  const scrollSlider = (dir: number) =>
+    sliderRef.current?.scrollBy({ left: dir * 460, behavior: 'smooth' })
 
   useEffect(() => setMounted(true), [])
 
@@ -198,28 +224,28 @@ export default function HomePage() {
           to{transform:translateX(-50%)}
         }
         .marquee-track { animation: marquee 36s linear infinite; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
         html { scroll-behavior: smooth; }
       `}</style>
 
       {/* ── Navbar ── */}
       <header className="fixed top-0 left-0 right-0 z-50" style={{ background: 'linear-gradient(to bottom, rgba(8,8,8,0.96) 0%, transparent 100%)' }}>
         <div className="max-w-7xl mx-auto px-6 md:px-10 h-16 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5">
-            {/* <Image src="/favicon.svg" alt="Mithril" width={26} height={26} className="rounded" /> */}
-            {/* <span className={`${cinzel.className} text-[14px] font-bold tracking-[0.14em] text-white`}>Rivell</span> */}
-            <span className="font-semibold text-lg text-gray-800 dark:text-gray-100">Mithril</span>
-            <span className="text-[11px] font-medium tracking-[0.18em] text-[#DB2777] border border-[#DB277740] px-1.5 py-0.5 rounded uppercase">Studio</span>
+          <Link href="/" className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
+            <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
+            <span className="text-[11px] font-medium tracking-[0.18em] text-[#619CD1] border border-[#619CD140] px-1.5 py-0.5 rounded uppercase">Studio</span>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-8 text-[14px] text-[#7A7672]">
-            <a href="#features" className="text-[#9A9490] font-medium tracking-[0.06em] hover:text-white transition-colors duration-200">Features</a>
-            <a href="#how-it-works" className="text-[#9A9490] font-medium tracking-[0.06em] hover:text-white transition-colors duration-200">How it works</a>
-            <a href="#for-who" className="text-[#9A9490] font-medium tracking-[0.06em] hover:text-white transition-colors duration-200">Who it&apos;s for</a>
+          <nav className="hidden md:flex items-center gap-8 text-[15px] text-[#7A7672]">
+            <a href="#features" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">Features</a>
+            <a href="#how-it-works" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">How it works</a>
+            <a href="#for-who" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">Who it&apos;s for</a>
           </nav>
 
           <Link
             href="/mithril"
-            className="text-[14px] font-semibold px-4 py-2 rounded-lg bg-[#DB2777] hover:bg-[#BE185D] text-white transition-all duration-200 hover:shadow-[0_0_20px_rgba(219,39,119,0.4)]"
+            className="text-[15px] font-semibold px-4 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white transition-all duration-200 hover:shadow-[0_0_20px_rgba(97,156,209,0.4)]"
           >
             Get Started
           </Link>
@@ -227,7 +253,7 @@ export default function HomePage() {
       </header>
 
       {/* ── Hero ── */}
-      <section ref={heroRef} className="relative min-h-screen flex items-center justify-center overflow-hidden">
+      <section ref={heroRef} className="relative min-h-[82vh] flex items-center justify-center overflow-hidden">
 
         {/* Scrolling cover art columns */}
         {mounted && (
@@ -246,7 +272,7 @@ export default function HomePage() {
         <div
           className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[500px] rounded-full pointer-events-none"
           style={{
-            background: 'radial-gradient(ellipse, rgba(219,39,119,0.14) 0%, transparent 68%)',
+            background: 'radial-gradient(ellipse, rgba(97,156,209,0.14) 0%, transparent 68%)',
             animation: 'glow-pulse 7s ease-in-out infinite',
           }}
         />
@@ -270,9 +296,9 @@ export default function HomePage() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.7, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-            className="inline-flex items-center gap-2 text-[10px] tracking-[0.28em] uppercase text-[#DB2777] border border-[#DB277728] rounded-full px-4 py-1.5 mb-8 bg-[#DB27770D]"
+            className="inline-flex items-center gap-2 text-[10px] tracking-[0.28em] uppercase text-[#619CD1] border border-[#619CD128] rounded-full px-4 py-1.5 mb-8 bg-[#619CD10D]"
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-[#DB2777] animate-pulse" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#619CD1] animate-pulse" />
             Pre-Production Workflow
           </motion.div>
 
@@ -280,18 +306,18 @@ export default function HomePage() {
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 1, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className={`${cormorant.className} leading-[0.92] font-light text-white mb-6`}
-            style={{ fontSize: 'clamp(56px, 10vw, 108px)' }}
+            className={`${exo2.className} leading-[0.92] font-extrabold text-white mb-6`}
+            style={{ fontSize: 'clamp(56px, 10vw, 108px)', letterSpacing: '-0.03em' }}
           >
             Original to draft,<br />
-            <em style={{ color: '#DB2777', fontStyle: 'italic' }}>in hours.</em>
+            <em style={{ color: '#619CD1', fontStyle: 'italic' }}>in hours.</em>
           </motion.h1>
 
           <motion.p
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.38, ease: [0.16, 1, 0.3, 1] }}
-            className="text-[17px] md:text-[19px] text-[#8A8480] max-w-xl mx-auto mb-10 leading-relaxed font-light"
+            className={`${dmSans.className} text-[17px] md:text-[19px] text-[#8A8480] max-w-xl mx-auto mb-10 leading-[1.3] font-light`}
           >
             An internal workflow that converts webnovels, webtoons, and manga into structured short animation drafts — ready for the next stage of production.
           </motion.p>
@@ -304,7 +330,7 @@ export default function HomePage() {
           >
             <Link
               href="/mithril"
-              className="group flex items-center gap-2.5 px-7 py-3.5 bg-[#DB2777] hover:bg-[#BE185D] text-white rounded-xl text-[14px] font-semibold transition-all duration-200 hover:shadow-[0_0_32px_rgba(219,39,119,0.45)] hover:-translate-y-0.5"
+              className="group flex items-center gap-2.5 px-7 py-3.5 bg-[#619CD1] hover:bg-[#4A85BA] text-white rounded-xl text-[14px] font-semibold transition-all duration-200 hover:shadow-[0_0_32px_rgba(97,156,209,0.45)] hover:-translate-y-0.5"
             >
               Get Started
               <svg className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -330,70 +356,13 @@ export default function HomePage() {
           <motion.div
             animate={{ y: [0, 7, 0] }}
             transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
-            className="w-px h-10 bg-gradient-to-b from-[#DB277740] to-transparent"
+            className="w-px h-10 bg-gradient-to-b from-[#619CD140] to-transparent"
           />
         </motion.div>
       </section>
 
-
-      {/* ── Features ── */}
-      <section id="features" className="py-32 px-6 md:px-10">
-        <div className="max-w-6xl mx-auto">
-          <FadeIn className="mb-16 max-w-2xl">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#DB2777] mb-4">What it does</p>
-            <h2 className={`${cormorant.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)' }}>
-              A complete pipeline,<br />
-              <em>from source to draft.</em>
-            </h2>
-          </FadeIn>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {FEATURES.map((f, i) => (
-              <FadeIn key={f.title} delay={i * 0.1}>
-                <div
-                  className="group relative rounded-2xl border border-white/[0.07] p-7 h-full overflow-hidden transition-all duration-300 hover:border-white/[0.13]"
-                  style={{ background: '#0F0E0E' }}
-                >
-                  {/* Hover glow */}
-                  <div
-                    className="absolute -top-16 -right-16 w-48 h-48 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none"
-                    style={{ background: `radial-gradient(circle, ${f.glow} 0%, transparent 70%)` }}
-                  />
-
-                  <div className="relative z-10">
-                    {/* Icon */}
-                    <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center mb-6"
-                      style={{ background: `${f.accent}18`, color: f.accent }}
-                    >
-                      {f.icon}
-                    </div>
-
-                    <h3 className="text-[17px] font-semibold text-white mb-3 leading-snug">{f.title}</h3>
-                    <p className="text-[15px] text-[#7E7B78] leading-relaxed mb-6">{f.desc}</p>
-
-                    {/* Format pills */}
-                    <div className="flex flex-wrap gap-1.5">
-                      {f.formats.map((tag) => (
-                        <span
-                          key={tag}
-                          className="text-[10px] tracking-[0.15em] uppercase px-2.5 py-1 rounded-full font-medium"
-                          style={{ background: `${f.accent}12`, color: f.accent }}
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </FadeIn>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* ── Cover art marquee (visual break) ── */}
-      <div className="py-8 overflow-hidden">
+      <div className="py-4 overflow-hidden">
         <div className="flex gap-3 marquee-track w-max">
           {[...Array(4)].flatMap((_, r) =>
             THUMBNAILS.map((src, i) => (
@@ -409,43 +378,261 @@ export default function HomePage() {
             ))
           )}
         </div>
-      </div>
+      </div>    
+
+      {/* ── Features ── */}
+      <section id="features" className="pt-12 pb-32 px-6 md:px-10">
+        <div className="max-w-6xl mx-auto">
+          <FadeIn className="mb-16 max-w-2xl">
+            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">What it does</p>
+            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(20px, 2.4vw, 36px)', letterSpacing: '-0.03em' }}>
+              A complete pipeline, <em>from source to draft.</em>
+            </h2>
+          </FadeIn>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {FEATURES.map((f, i) => {
+              const isActive = activeFeature === i
+              return (
+              <FadeIn key={f.title} delay={i * 0.1}>
+                <button
+                  type="button"
+                  aria-expanded={isActive}
+                  onMouseEnter={() => setActiveFeature(i)}
+                  onMouseLeave={() => setActiveFeature((prev) => (prev === i ? null : prev))}
+                  onClick={() => setActiveFeature((prev) => (prev === i ? null : i))}
+                  onFocus={() => setActiveFeature(i)}
+                  className={`group relative w-full text-left rounded-2xl border p-7 h-full overflow-hidden transition-all duration-300 cursor-pointer ${
+                    isActive ? '' : 'border-white/[0.07] hover:border-white/[0.13]'
+                  }`}
+                  style={{
+                    background: '#0F0E0E',
+                    borderColor: isActive ? `${f.accent}66` : undefined,
+                    boxShadow: isActive ? `0 0 0 1px ${f.accent}40, 0 20px 60px -30px ${f.accent}` : undefined,
+                  }}
+                >
+                  {/* Hover glow */}
+                  <div
+                    className={`absolute -top-16 -right-16 w-48 h-48 rounded-full transition-opacity duration-500 pointer-events-none ${
+                      isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                    }`}
+                    style={{ background: `radial-gradient(circle, ${f.glow} 0%, transparent 70%)` }}
+                  />
+
+                  <div className="relative z-10">
+                    {/* Icon */}
+                    <div
+                      className="w-9 h-9 rounded-xl flex items-center justify-center mb-6"
+                      style={{ background: `${f.accent}18`, color: f.accent }}
+                    >
+                      {f.icon}
+                    </div>
+
+                    <h3 className="text-[17px] font-semibold text-white mb-3 leading-snug">{f.title}</h3>
+                    <p className={`${dmSans.className} text-[16px] text-[#7E7B78] leading-[1.3] mb-6`}>{f.desc}</p>
+
+                    {/* Format pills */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {f.formats.map((tag) => (
+                        <span
+                          key={tag}
+                          className="text-[10px] tracking-[0.15em] uppercase px-2.5 py-1 rounded-full font-medium"
+                          style={{ background: `${f.accent}12`, color: f.accent }}
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </button>
+              </FadeIn>
+              )
+            })}
+          </div>
+
+          {/* Preview projection strip — hidden until a card is hovered (desktop) or tapped (mobile) */}
+          <AnimatePresence initial={false} mode="wait">
+            {activeFeature !== null && FEATURES[activeFeature].previewImages.length > 0 && (() => {
+              const af = FEATURES[activeFeature]
+              return (
+              <motion.div
+                key={activeFeature}
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+                className="overflow-hidden"
+                onMouseEnter={() => setActiveFeature(activeFeature)}
+                onMouseLeave={() => setActiveFeature(null)}
+              >
+                <div className="relative pt-5">
+                  {/* Caret pointing up to the active card (desktop 3-col only) */}
+                  <div
+                    className="hidden md:block absolute -top-0.5 w-3 h-3 rotate-45 border-l border-t transition-[left] duration-500 ease-out"
+                    style={{
+                      left: `calc(${((activeFeature + 0.5) / FEATURES.length) * 100}% - 6px)`,
+                      background: '#0C0B0B',
+                      borderColor: `${af.accent}66`,
+                    }}
+                  />
+
+                  <motion.div
+                    initial={{ y: -8 }}
+                    animate={{ y: 0 }}
+                    transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+                    className="relative rounded-2xl border overflow-hidden"
+                    style={{
+                      borderColor: `${af.accent}33`,
+                      background:
+                        `radial-gradient(120% 140% at 50% -20%, ${af.glow} 0%, transparent 55%), #0C0B0B`,
+                      boxShadow: `inset 0 1px 0 0 ${af.accent}1f`,
+                    }}
+                  >
+                    {/* Header */}
+                    <div className="flex items-center justify-between px-5 pt-4 pb-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="relative flex h-1.5 w-1.5 flex-shrink-0">
+                          <span className="absolute inline-flex h-full w-full rounded-full opacity-60 animate-ping" style={{ background: af.accent }} />
+                          <span className="relative inline-flex h-1.5 w-1.5 rounded-full" style={{ background: af.accent }} />
+                        </span>
+                        <span className="text-[10px] tracking-[0.28em] uppercase font-medium truncate" style={{ color: af.accent }}>
+                          Preview — {af.title}
+                        </span>
+                      </div>
+                      {/* Scroll controls (desktop) */}
+                      <div className="hidden sm:flex items-center gap-1.5">
+                        {[-1, 1].map((dir) => (
+                          <button
+                            key={dir}
+                            type="button"
+                            aria-label={dir < 0 ? 'Scroll left' : 'Scroll right'}
+                            onClick={() => scrollSlider(dir)}
+                            className="w-7 h-7 rounded-full flex items-center justify-center border border-white/10 text-white/60 hover:text-white hover:border-white/25 transition-colors"
+                          >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={`w-3.5 h-3.5 ${dir < 0 ? '' : 'rotate-180'}`}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                            </svg>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Film strip */}
+                    <div className="relative">
+                      {/* Edge fades — also signal horizontal scroll */}
+                      <div className="pointer-events-none absolute inset-y-0 left-0 w-12 z-10" style={{ background: 'linear-gradient(90deg, #0C0B0B, transparent)' }} />
+                      <div className="pointer-events-none absolute inset-y-0 right-0 w-12 z-10" style={{ background: 'linear-gradient(270deg, #0C0B0B, transparent)' }} />
+
+                      <div ref={sliderRef} className="no-scrollbar flex gap-4 overflow-x-auto snap-x snap-mandatory px-5 pb-5">
+                        {af.previewImages.map((src, idx) => (
+                          <motion.div
+                            key={src}
+                            initial={{ opacity: 0, y: 16, scale: 0.98 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            transition={{ duration: 0.45, delay: 0.08 + idx * 0.07, ease: [0.16, 1, 0.3, 1] }}
+                            className="group/frame relative flex-shrink-0 snap-start rounded-xl overflow-hidden w-[78vw] sm:w-[440px]"
+                            style={{ aspectRatio: '16 / 10', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06)' }}
+                          >
+                            <Image
+                              src={src}
+                              alt={`${af.title} preview ${idx + 1}`}
+                              fill
+                              sizes="(max-width: 640px) 78vw, 440px"
+                              className="object-cover transition-transform duration-[1.2s] ease-out group-hover/frame:scale-[1.04]"
+                            />
+                            {/* Accent ring on hover */}
+                            <div
+                              className="pointer-events-none absolute inset-0 rounded-xl opacity-0 group-hover/frame:opacity-100 transition-opacity duration-300"
+                              style={{ boxShadow: `inset 0 0 0 1px ${af.accent}80` }}
+                            />
+                          </motion.div>
+                        ))}
+                      </div>
+                    </div>
+                  </motion.div>
+                </div>
+              </motion.div>
+              )
+            })()}
+          </AnimatePresence>
+        </div>
+      </section>
 
       {/* ── How it works ── */}
       <section id="how-it-works" className="py-32 px-6 md:px-10 border-t border-white/[0.06]">
         <div className="max-w-6xl mx-auto">
-          <FadeIn className="mb-20 text-center">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#DB2777] mb-4">The Process</p>
-            <h2 className={`${cormorant.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)' }}>
+          <FadeIn className="mb-16 max-w-2xl">
+            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">The Process</p>
+            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
               Simple steps to<br />
               <em>your animated story.</em>
             </h2>
           </FadeIn>
 
-          <div className="max-w-2xl mx-auto md:mx-0">
-            {STEPS.map((step, i) => (
-              <FadeIn key={step.n} delay={i * 0.1}>
-                <div className="flex gap-6 pb-10 last:pb-0">
-                  {/* Step indicator + connector */}
-                  <div className="flex flex-col items-center flex-shrink-0">
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center border border-[#DB277730] bg-[#DB27770D] flex-shrink-0"
-                    >
-                      <span className={`${cinzel.className} text-[11px] font-bold text-[#DB2777]`}>{step.n}</span>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-12 lg:gap-16 items-start">
+            {/* Steps */}
+            <div className="max-w-2xl">
+              {STEPS.map((step, i) => (
+                <FadeIn key={step.n} delay={i * 0.1}>
+                  <div className="flex gap-6 pb-10 last:pb-0">
+                    {/* Step indicator + connector */}
+                    <div className="flex flex-col items-center flex-shrink-0">
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center border border-[#619CD130] bg-[#619CD10D] flex-shrink-0"
+                      >
+                        <span className={`${cinzel.className} text-[11px] font-bold text-[#619CD1]`}>{step.n}</span>
+                      </div>
+                      {i < STEPS.length - 1 && (
+                        <div className="w-px flex-1 mt-2" style={{ background: 'linear-gradient(to bottom, #619CD128, transparent)' }} />
+                      )}
                     </div>
-                    {i < STEPS.length - 1 && (
-                      <div className="w-px flex-1 mt-2" style={{ background: 'linear-gradient(to bottom, #DB277728, transparent)' }} />
-                    )}
-                  </div>
 
-                  {/* Content */}
-                  <div className="pt-1.5 pb-2">
-                    <h3 className="text-[17px] font-semibold text-white mb-2">{step.title}</h3>
-                    <p className="text-[15px] text-[#8A8480] leading-relaxed">{step.desc}</p>
+                    {/* Content */}
+                    <div className="pt-1.5 pb-2">
+                      <h3 className="text-[17px] font-semibold text-white mb-2">{step.title}</h3>
+                      <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{step.desc}</p>
+                    </div>
                   </div>
+                </FadeIn>
+              ))}
+            </div>
+
+            {/* Demo video — sticky alongside the steps */}
+            <FadeIn delay={0.15} className="md:sticky md:top-24">
+              <div
+                className="relative rounded-2xl border overflow-hidden"
+                style={{
+                  borderColor: '#619CD133',
+                  background: 'radial-gradient(120% 140% at 50% -20%, rgba(97,156,209,0.18) 0%, transparent 55%), #0C0B0B',
+                  boxShadow: 'inset 0 1px 0 0 rgba(97,156,209,0.12)',
+                }}
+              >
+                {/* Header */}
+                <div className="flex items-center gap-2.5 px-5 pt-4 pb-3">
+                  <span className="relative flex h-1.5 w-1.5 flex-shrink-0">
+                    <span className="absolute inline-flex h-full w-full rounded-full opacity-60 animate-ping bg-[#619CD1]" />
+                    <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#619CD1]" />
+                  </span>
+                  <span className="text-[10px] tracking-[0.28em] uppercase font-medium text-[#619CD1]">
+                    Watch the pipeline
+                  </span>
                 </div>
-              </FadeIn>
-            ))}
+
+                {/* Video frame */}
+                <div className="relative mx-5 mb-5 rounded-xl overflow-hidden" style={{ aspectRatio: '16 / 9', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.06)' }}>
+                  <video
+                    className="absolute inset-0 w-full h-full object-contain"
+                    autoPlay
+                    muted
+                    loop
+                    playsInline
+                    preload="metadata"
+                  >
+                    <source src={HOW_IT_WORKS_VIDEO} type="video/mp4" />
+                  </video>
+                </div>
+              </div>
+            </FadeIn>
           </div>
         </div>
       </section>
@@ -454,8 +641,8 @@ export default function HomePage() {
       <section id="for-who" className="py-32 px-6 md:px-10">
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 text-center">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#DB2777] mb-4">Who it&apos;s for</p>
-            <h2 className={`${cormorant.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)' }}>
+            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">Who it&apos;s for</p>
+            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
               Built for every<br />
               <em>kind of storyteller.</em>
             </h2>
@@ -468,9 +655,9 @@ export default function HomePage() {
                   className="rounded-2xl border border-white/[0.07] p-8 h-full transition-all duration-300 hover:border-white/[0.12]"
                   style={{ background: '#0F0E0E' }}
                 >
-                  <span className="text-[#DB2777] text-lg mb-5 block">✦</span>
-                  <h3 className={`${cormorant.className} text-[28px] font-semibold text-white mb-3`}>{a.label}</h3>
-                  <p className="text-[15px] text-[#8A8480] leading-relaxed">{a.desc}</p>
+                  <span className="text-[#619CD1] text-lg mb-5 block">✦</span>
+                  <h3 className={`${exo2.className} text-[28px] font-semibold text-white mb-3`}>{a.label}</h3>
+                  <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{a.desc}</p>
                 </div>
               </FadeIn>
             ))}
@@ -488,7 +675,7 @@ export default function HomePage() {
             {/* Radial glow */}
             <div
               className="absolute inset-0 pointer-events-none"
-              style={{ background: 'radial-gradient(ellipse at 50% 0%, rgba(219,39,119,0.18) 0%, transparent 60%)' }}
+              style={{ background: 'radial-gradient(ellipse at 50% 0%, rgba(97,156,209,0.18) 0%, transparent 60%)' }}
             />
 
             {/* Flanking cover arts */}
@@ -500,20 +687,20 @@ export default function HomePage() {
             </div>
 
             <div className="relative z-10">
-              <p className="text-[11px] tracking-[0.28em] uppercase text-[#DB2777] mb-5">Get Started Today</p>
+              <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-5">Get Started Today</p>
               <h2
-                className={`${cormorant.className} font-light text-white leading-tight mb-6`}
-                style={{ fontSize: 'clamp(40px, 7vw, 72px)' }}
+                className={`${exo2.className} font-light text-white leading-tight mb-6`}
+                style={{ fontSize: 'clamp(40px, 7vw, 72px)', letterSpacing: '-0.03em' }}
               >
                 Start your<br />
                 <em>first draft.</em>
               </h2>
-              <p className="text-[#6A6663] text-[16px] mb-10 max-w-sm mx-auto leading-relaxed">
+              <p className={`${dmSans.className} text-[#6A6663] text-[16px] mb-10 max-w-sm mx-auto leading-[1.3]`}>
                 Turn your original into a structured short animation draft — faster than any traditional pre-production pipeline.
               </p>
               <Link
                 href="/mithril"
-                className="inline-flex items-center gap-2.5 px-8 py-4 bg-[#DB2777] hover:bg-[#BE185D] text-white rounded-xl text-[14px] font-semibold transition-all duration-200 hover:shadow-[0_0_40px_rgba(219,39,119,0.5)] hover:-translate-y-0.5"
+                className="inline-flex items-center gap-2.5 px-8 py-4 bg-[#619CD1] hover:bg-[#4A85BA] text-white rounded-xl text-[14px] font-semibold transition-all duration-200 hover:shadow-[0_0_40px_rgba(97,156,209,0.5)] hover:-translate-y-0.5"
               >
                 Get Started
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -529,7 +716,7 @@ export default function HomePage() {
       <footer className="border-t border-white/[0.06] py-10 px-6 md:px-10">
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-5">
           <div className="flex items-center gap-2.5">
-            <Image src="/favicon.svg" alt="Rivell" width={20} height={20} className="rounded opacity-50" />
+            <Image src="/favicon.png" alt="Rivell" width={20} height={20} className="rounded opacity-50" />
             <span className={`${cinzel.className} text-[11px] font-bold tracking-[0.18em] text-[#3A3835]`}>
               MITHRIL ANIMATION STUDIO
             </span>

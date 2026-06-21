@@ -17,6 +17,11 @@ import type {
   IdConverterChunk,
 } from "../services/firestore/types";
 import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./hooks/useIdConverterOrchestrator";
+import {
+  createChunks,
+  glossaryForSubmission,
+  chunksForSubmission,
+} from "./idConverterChunks";
 
 interface ProcessingViewProps {
   projectId: string;
@@ -30,34 +35,6 @@ interface ProcessingViewProps {
   onComplete: () => void;
   apiKey?: string;
 }
-
-const CHUNK_SIZE = 5000;
-
-const createChunks = (text: string): IdConverterChunk[] => {
-  const chunks: IdConverterChunk[] = [];
-  let currentIndex = 0;
-
-  while (currentIndex < text.length) {
-    let end = Math.min(currentIndex + CHUNK_SIZE, text.length);
-
-    // Try to find the nearest newline to break cleanly
-    if (end < text.length) {
-      const lastNewLine = text.lastIndexOf("\n", end);
-      if (lastNewLine > currentIndex) {
-        end = lastNewLine + 1;
-      }
-    }
-
-    chunks.push({
-      originalIndex: chunks.length,
-      originalText: text.substring(currentIndex, end),
-      translatedText: "",
-      status: "pending",
-    });
-    currentIndex = end;
-  }
-  return chunks;
-};
 
 export function ProcessingView({
   projectId,
@@ -167,7 +144,10 @@ export function ProcessingView({
     } else if (update.status === "failed") {
       setIsProcessing(false);
       setIsCancelling(false);
-      setJobError(update.error || "Batch processing failed");
+      const errorMessage = update.errorCode === 'validation_error'
+        ? `AI output validation failed (${update.validationStage ?? 'unknown stage'}): ${update.error ?? ''}`
+        : update.error ?? 'Batch processing failed';
+      setJobError(errorMessage);
     } else if (update.status === "cancelled") {
       setIsProcessing(false);
       setIsCancelling(false);
@@ -229,26 +209,9 @@ export function ProcessingView({
     setJobError(null);
 
     try {
-      // Prepare glossary for submission
-      const glossaryForSubmission = glossary.map((entity) => ({
-        name: entity.name,
-        type: entity.type,
-        variants: entity.variants.map((v) => ({
-          id: v.id,
-          description: v.description,
-          tags: v.tags,
-        })),
-      }));
-
-      // Prepare chunks for submission
-      const chunksForSubmission = chunks.map((chunk) => ({
-        originalIndex: chunk.originalIndex,
-        originalText: chunk.originalText,
-      }));
-
       const result = await submitBatchJob({
-        glossary: glossaryForSubmission,
-        chunks: chunksForSubmission,
+        glossary: glossaryForSubmission(glossary),
+        chunks: chunksForSubmission(chunks),
       });
 
       if (!result.success) {
@@ -337,7 +300,7 @@ export function ProcessingView({
             "ring-2",
             "ring-white",
             "scale-110",
-            "bg-[#DB2777]",
+            "bg-[#619CD1]",
             "text-white"
           )
         );
@@ -345,7 +308,7 @@ export function ProcessingView({
           "ring-2",
           "ring-white",
           "scale-110",
-          "bg-[#DB2777]",
+          "bg-[#619CD1]",
           "text-white"
         );
       }
@@ -377,7 +340,7 @@ export function ProcessingView({
                 "ring-2",
                 "ring-white",
                 "scale-110",
-                "bg-[#DB2777]",
+                "bg-[#619CD1]",
                 "text-white"
               )
             );
@@ -385,7 +348,7 @@ export function ProcessingView({
             "ring-2",
             "ring-white",
             "scale-110",
-            "bg-[#DB2777]",
+            "bg-[#619CD1]",
             "text-white"
           );
         }
@@ -456,7 +419,7 @@ export function ProcessingView({
                 data-entity-id={part}
                 className={`entity-occurrence font-mono text-sm px-1 rounded border mx-1 select-all transition-all duration-300 inline-block cursor-pointer ${
                   isKnownEntity
-                    ? "bg-[#DB2777]/30 text-[#DB2777] border-[#DB2777]/50 hover:bg-[#DB2777]/50"
+                    ? "bg-[#619CD1]/30 text-[#619CD1] border-[#619CD1]/50 hover:bg-[#619CD1]/50"
                     : "bg-gray-800 text-gray-400 border-gray-700"
                 }`}
                 onClick={(e) => {
@@ -479,7 +442,7 @@ export function ProcessingView({
       {/* Header / Controls */}
       <div className="bg-gray-900 border-b border-gray-800 p-4 flex items-center justify-between shadow-md z-20 relative">
         <div className="flex items-center gap-4">
-          <h1 className="font-bold text-xl text-[#DB2777] font-mono hidden md:block">
+          <h1 className="font-bold text-xl text-[#619CD1] font-mono hidden md:block">
             STORYBOARD_MODE
           </h1>
           <div className="h-6 w-px bg-gray-700 mx-2"></div>
@@ -505,7 +468,7 @@ export function ProcessingView({
           <div className="flex flex-col w-48 md:w-64 gap-1">
             <div className="w-full bg-gray-800 h-2 rounded-full overflow-hidden">
               <div
-                className="bg-[#DB2777] h-full transition-all duration-300"
+                className="bg-[#619CD1] h-full transition-all duration-300"
                 style={{ width: `${progressPercent}%` }}
               ></div>
             </div>
@@ -535,7 +498,7 @@ export function ProcessingView({
           ) : (
             <button
               onClick={startProcessing}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition-all bg-[#DB2777] text-white hover:bg-[#DB2777]/80"
+              className="flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition-all bg-[#619CD1] text-white hover:bg-[#619CD1]/80"
               disabled={progressPercent === 100 || chunks.length === 0}
             >
               <Play size={18} /> {completedCount > 0 ? "Resume" : "Start"}
@@ -580,13 +543,13 @@ export function ProcessingView({
                       onClick={() => handleTagClick(id)}
                       className={`px-3 py-1 rounded-full text-xs font-mono border transition-all flex items-center gap-2 ${
                         isActive
-                          ? "bg-[#DB2777] text-white border-[#DB2777] shadow-lg"
-                          : "bg-gray-800 text-gray-400 border-gray-700 hover:border-[#DB2777]/50 hover:text-[#DB2777]"
+                          ? "bg-[#619CD1] text-white border-[#619CD1] shadow-lg"
+                          : "bg-gray-800 text-gray-400 border-gray-700 hover:border-[#619CD1]/50 hover:text-[#619CD1]"
                       }`}
                     >
                       {id}
                       {isActive && totalMatches > 0 && (
-                        <span className="bg-[#DB2777]/50 px-1.5 py-0.5 rounded text-[10px] font-bold min-w-[30px] text-center">
+                        <span className="bg-[#619CD1]/50 px-1.5 py-0.5 rounded text-[10px] font-bold min-w-[30px] text-center">
                           {currentMatchIndex + 1} / {totalMatches}
                         </span>
                       )}
@@ -632,7 +595,7 @@ export function ProcessingView({
                 key={chunk.originalIndex}
                 className={`mb-6 p-2 rounded transition-colors ${
                   chunk.status === "processing"
-                    ? "bg-[#DB2777]/20 border-l-2 border-[#DB2777]"
+                    ? "bg-[#619CD1]/20 border-l-2 border-[#619CD1]"
                     : chunk.status === "completed"
                       ? "opacity-50 hover:opacity-100"
                       : ""
@@ -650,7 +613,7 @@ export function ProcessingView({
         {/* Right: Output */}
         <div className="flex-[2] flex flex-col bg-gray-950 relative">
           <div className="p-3 bg-gray-950 border-b border-gray-800 flex justify-between items-center">
-            <span className="text-xs text-[#DB2777] uppercase font-bold tracking-widest">
+            <span className="text-xs text-[#619CD1] uppercase font-bold tracking-widest">
               Storyboard Output
             </span>
             <div className="flex gap-2">
@@ -732,7 +695,7 @@ export function ProcessingView({
 
                 {/* Loading Indicator */}
                 {chunk.status === "processing" && (
-                  <div className="flex gap-2 items-center text-[#DB2777] animate-pulse mt-4 bg-[#DB2777]/10 p-4 rounded border border-[#DB2777]/30">
+                  <div className="flex gap-2 items-center text-[#619CD1] animate-pulse mt-4 bg-[#619CD1]/10 p-4 rounded border border-[#619CD1]/30">
                     <RefreshCw className="animate-spin" size={16} />
                     <span className="text-sm font-mono">
                       Translating chunk #{chunk.originalIndex + 1}...

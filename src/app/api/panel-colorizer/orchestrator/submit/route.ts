@@ -15,17 +15,25 @@ interface PanelColorizerJobSubmitRequest {
   mimeType: string;
   referenceImages: Array<{ base64: string; mimeType: string }>;
   globalPrompt: string;
-  targetAspectRatio: "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
+  targetAspectRatio: "original" | "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
   apiKey?: string;
-  provider?: "gemini" | "gemini_flash" | "grok" | "z_image_turbo" | "flux2_dev";
+  provider?: "gemini" | "gemini_flash" | "grok" | "z_image_turbo" | "flux2_dev" | "flux_klein";
   timeOfDay?: string;
-  mode?: "colorize" | "remix" | "inpaint";
+  mode?: "colorize" | "remix" | "inpaint" | "cleanup";
   inpaintMaskBase64?: string;
   inpaintPrompt?: string;
   inpaintStrength?: number;
   inpaintWidth?: number;
   inpaintHeight?: number;
   inpaintSourceUrl?: string;
+  cascadeImageBase64?: string;
+  userCharacters?: {
+    name: string;
+    description?: string;
+    referenceBase64?: string;
+    referenceMimeType?: string;
+    colors: { role: string; hex: string }[];
+  }[];
 }
 
 export async function POST(request: NextRequest) {
@@ -87,7 +95,7 @@ export async function POST(request: NextRequest) {
         global_prompt: body.globalPrompt || "",
         target_aspect_ratio: body.targetAspectRatio,
         api_key: body.apiKey,
-        provider: body.provider ?? "gemini",
+        provider: body.provider ?? "flux_klein",
         time_of_day: body.timeOfDay ?? null,
         colorizer_mode: body.mode ?? "colorize",
         inpaint_mask_base64: body.inpaintMaskBase64,
@@ -96,6 +104,14 @@ export async function POST(request: NextRequest) {
         inpaint_width: body.inpaintWidth,
         inpaint_height: body.inpaintHeight,
         inpaint_source_url: body.inpaintSourceUrl,
+        cascade_image_base64: body.cascadeImageBase64 ?? '',
+        user_characters: (body.userCharacters ?? []).map((c) => ({
+          name: c.name,
+          description: c.description ?? '',
+          reference_base64: c.referenceBase64 ?? null,
+          reference_mime_type: c.referenceMimeType ?? 'image/jpeg',
+          colors: c.colors,
+        })),
       }),
     });
 

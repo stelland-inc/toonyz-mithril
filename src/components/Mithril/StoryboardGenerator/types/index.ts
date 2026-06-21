@@ -14,7 +14,11 @@ export interface Continuity {
   videoPrompt: string;
   soraVideoPrompt: string;
   veoVideoPrompt: string;
-  pixAiPrompt: string;
+  videoPromptA?: string;
+  videoPromptB?: string;
+  videoPromptC?: string;
+  videoPromptD?: string;
+  pixAiPrompt?: string;
   dialogue: string;
   dialogueEn: string;
   narration: string; // Narration text (Korean) - for clips without dialogue
@@ -70,11 +74,20 @@ export interface Scene {
   clips: Continuity[];
 }
 
+export interface AdaptationLogEntry {
+  id: string;
+  original: string;
+  action: "keep" | "compress" | "transform" | "remove";
+  reason: string;
+  output_cuts: string[];
+}
+
 export interface GenerationResult {
   scenes: Scene[];
   voicePrompts: VoicePrompt[];
   characterIdSummary?: CharacterIdSummary[]; // Summary of all character IDs with relationships
   genre?: string; // Story genre (e.g., "Western Fantasy", "Wuxia", "Modern Romance")
+  adaptation_log?: AdaptationLogEntry[];
 }
 
 export interface SplitResult {

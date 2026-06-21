@@ -45,6 +45,7 @@ import {
 } from "../services/s3/images";
 import FrameCard from "./FrameCard";
 import ImageModal from "./ImageModal";
+import ThumbnailCreator from "../VideoGenerator/ThumbnailCreator";
 import { parseCsvData, colLetterToIndex } from "@/utils/csvHelper";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
@@ -690,6 +691,62 @@ export default function NsfwImageGeneratorOrchestrator() {
 
     loadData();
   }, [currentStage, currentProjectId, isContextLoading, hasLoaded, loadAssets, loadFramesFromStoryboard, setStageResult, settings]);
+
+  const thumbnailClips = useMemo(() => {
+    const storyboardData = getStageResult(4) as { scenes: Scene[] } | null;
+    const scenes = storyboardData?.scenes ?? [];
+    if (scenes.length === 0) return [];
+
+    const attentionPriority: Record<string, number> = {
+      Expression: 4,
+      Action: 3,
+      Mood: 2,
+      Device: 1,
+    };
+    const bestFrameByClip = new Map<string, ImageGenFrame>();
+
+    frames.forEach((frame) => {
+      const key = `${frame.sceneIndex}-${frame.clipIndex}`;
+      if (!frame.imageBase64 && !frame.imageUrl) return;
+
+      const existing = bestFrameByClip.get(key);
+      if (!existing) {
+        bestFrameByClip.set(key, frame);
+        return;
+      }
+
+      const existingPriority = attentionPriority[existing.attentionLabel || ""] ?? 0;
+      const nextPriority = attentionPriority[frame.attentionLabel || ""] ?? 0;
+
+      if (nextPriority > existingPriority) {
+        bestFrameByClip.set(key, frame);
+      }
+    });
+
+    return scenes.flatMap((scene, sceneIndex) =>
+      scene.clips
+        .map((clip, clipIndex) => {
+          const bestFrame = bestFrameByClip.get(`${sceneIndex}-${clipIndex}`);
+          const contextParts = [
+            scene.sceneTitle ? `Scene Title: ${scene.sceneTitle}` : "",
+            clip.story ? `Story Beat: ${clip.story}` : "",
+            clip.videoPrompt ? `Video Prompt: ${clip.videoPrompt}` : "",
+            bestFrame?.prompt ? `Reference Frame Prompt: ${bestFrame.prompt}` : "",
+            bestFrame?.attentionLabel ? `Reference Focus: ${bestFrame.attentionLabel}` : "",
+          ].filter(Boolean);
+
+          return {
+            sceneIndex,
+            clipIndex,
+            sceneTitle: scene.sceneTitle,
+            videoPrompt: contextParts.join("\n"),
+            imageBase64: bestFrame?.imageBase64 ?? null,
+            imageUrl: bestFrame?.imageUrl ?? null,
+          };
+        })
+        .filter((clip) => clip.videoPrompt.trim().length > 0)
+    );
+  }, [frames, getStageResult]);
 
   // Group frames by shotGroup for display
   const groupedFrames = useMemo(() => {
@@ -2391,7 +2448,7 @@ export default function NsfwImageGeneratorOrchestrator() {
               <button
                 onClick={handleApplyFromStoryboard}
                 disabled={!getStageResult(4)}
-                className="mt-6 px-8 py-3 bg-[#DB2777] hover:bg-[#BE185D] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
+                className="mt-6 px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
               >
                 <Sparkles className="w-5 h-5" />
                 Apply From Storyboard
@@ -2447,6 +2504,17 @@ export default function NsfwImageGeneratorOrchestrator() {
           )}
         </div>
       </div>
+
+      {currentProjectId && thumbnailClips.length > 0 && (
+        <div className="flex-shrink-0">
+          <ThumbnailCreator
+            projectId={currentProjectId}
+            apiKey={customApiKey || undefined}
+            aspectRatio={settings.aspectRatio === "1:1" ? undefined : settings.aspectRatio}
+            clips={thumbnailClips}
+          />
+        </div>
+      )}
 
       {/* Image Modal */}
       {selectedImageUrl && (

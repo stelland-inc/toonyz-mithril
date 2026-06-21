@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import type { MithrilUserPublic } from '@/components/Mithril/services/firestore/types';
+import { hasStoredUiMode, writeUiMode } from '@/components/Mithril/hooks/useUiMode';
 
 interface MithrilAuthContextProps {
   user: MithrilUserPublic | null;
@@ -9,7 +10,7 @@ interface MithrilAuthContextProps {
   isLoading: boolean;
   isAdmin: boolean;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  register: (email: string, password: string, displayName: string) => Promise<{ success: boolean; error?: string }>;
+  register: (email: string, password: string, displayName: string) => Promise<{ success: boolean; pendingApproval?: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<void>;
 }
@@ -46,6 +47,16 @@ export const MithrilAuthProvider: React.FC<MithrilAuthProviderProps> = ({ childr
     refreshSession();
   }, [refreshSession]);
 
+  // Cross-device fallback: if Firestore prefs carry a uiMode and there is no
+  // local value yet, hydrate localStorage from it. localStorage wins when present
+  // for immediacy, so this only fills the gap on a fresh device/browser.
+  useEffect(() => {
+    const remoteUiMode = user?.preferences?.uiMode;
+    if (remoteUiMode && !hasStoredUiMode()) {
+      writeUiMode(remoteUiMode);
+    }
+  }, [user]);
+
   const login = async (email: string, password: string): Promise<{ success: boolean; error?: string }> => {
     try {
       const response = await fetch('/api/mithril/auth/login', {
@@ -74,7 +85,7 @@ export const MithrilAuthProvider: React.FC<MithrilAuthProviderProps> = ({ childr
     }
   };
 
-  const register = async (email: string, password: string, displayName: string): Promise<{ success: boolean; error?: string }> => {
+  const register = async (email: string, password: string, displayName: string): Promise<{ success: boolean; pendingApproval?: boolean; error?: string }> => {
     try {
       const response = await fetch('/api/mithril/auth/register', {
         method: 'POST',
@@ -90,9 +101,8 @@ export const MithrilAuthProvider: React.FC<MithrilAuthProviderProps> = ({ childr
         return { success: false, error: data.error || 'Registration failed' };
       }
 
-      if (data.success && data.user) {
-        setUser(data.user);
-        return { success: true };
+      if (data.success && data.pendingApproval) {
+        return { success: true, pendingApproval: true };
       }
 
       return { success: false, error: 'Registration failed' };

@@ -45,6 +45,7 @@ next-env.d.ts
 
 # claude code
 CLAUDE.md
+.claude/
 
 #codex
 AGENTS.md
@@ -59,4 +60,7 @@ venv/
 ENV/
 env/
 
+docs/
 public/references
+.gstack/
+public/samples/thumbnails.zip

@@ -6,12 +6,13 @@ const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
 export const maxDuration = 30;
 
+import type { AdaptedClip } from '@/components/Mithril/services/firestore/types';
+
 interface AdaptedScene {
   sceneTitle: string;
   narrativeBeat: string;
   hookType: string;
-  estimatedClipCount: number;
-  keyDialogue?: string;
+  clips: AdaptedClip[];
   charactersFeatured: string[];
 }
 
@@ -45,6 +46,15 @@ interface StoryboardSubmitRequest {
   detectedLocations?: Array<{ id: string; name: string; description: string }>;
   // Story adaptation data (Stage 4a output)
   adaptedScenes?: AdaptedScene[];
+  // Genre (from Stage 4a adaptation) — drives production-template selection on the backend
+  genre?: string;
+  // Background registry from previous part for cross-part continuity
+  prevPartContext?: Record<string, unknown> | null;
+  // Correlation ID for end-to-end tracing (optional)
+  correlationId?: string;
+  skipRag?: boolean;
+  // Adaptation version — 'v2' when clip-level specs are present (Story Adaptation V2)
+  adaptationVersion?: 'v2';
 }
 
 export async function POST(request: NextRequest) {
@@ -60,6 +70,18 @@ export async function POST(request: NextRequest) {
 
     const body: StoryboardSubmitRequest = await request.json();
 
+    console.log("[storyboard/orchestrator/submit] prevPartContext", {
+      partIndex: body.partIndex ?? 0,
+      hasPrevPartContext: !!body.prevPartContext,
+      prevPartContextKeys: body.prevPartContext ? Object.keys(body.prevPartContext) : [],
+      backgroundRegistrySize:
+        body.prevPartContext &&
+        typeof body.prevPartContext.background_registry === "object" &&
+        body.prevPartContext.background_registry
+          ? Object.keys(body.prevPartContext.background_registry as Record<string, unknown>).length
+          : 0,
+    });
+
     if (!body.sourceText) {
       return NextResponse.json(
         { error: "sourceText is required" },
@@ -69,6 +91,7 @@ export async function POST(request: NextRequest) {
 
     // const endpoint = `${ORCHESTRATOR_URL}/api/v1/storyboard-jobs/submit-reference`;
     const endpoint = `${ORCHESTRATOR_URL}/api/v1/storyboard-jobs/submit`;
+    const correlationId = body.correlationId ?? "";
     const payload = {
       project_id: body.projectId,
       source_text: body.sourceText,
@@ -97,8 +120,25 @@ export async function POST(request: NextRequest) {
       is_trailer_mode: body.isTrailerMode ?? false,
       detected_locations: body.detectedLocations ?? null,
       adapted_scenes: body.adaptedScenes ?? null,
+      prev_part_context: body.prevPartContext ?? null,
+      genre_hint: body.genre ?? null,
+      // Correlation ID forwarded for end-to-end tracing
+      correlation_id: correlationId,
+      skip_rag: body.skipRag ?? false,
+      // Adaptation version — forwarded so the backend handler can activate clip-level processing
+      adaptation_version: body.adaptationVersion ?? null,
     };
 
+    if (process.env.NODE_ENV === 'development') {
+      console.log(JSON.stringify({
+        type: 'proxy_submission',
+        route: 'storyboard/orchestrator/submit',
+        correlationId,
+        projectId: body.projectId,
+      }));
+    }
+
+    // Backend contract: mithril-backend preserves X-Correlation-ID in worker logs and job metadata
 
     const response = await fetch(endpoint, {
       method: "POST",
@@ -107,6 +147,7 @@ export async function POST(request: NextRequest) {
         "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
         "X-User-Id": session.userId,
         "X-User-Email": session.email || "",
+        "X-Correlation-ID": correlationId,
       },
       body: JSON.stringify(payload),
     });

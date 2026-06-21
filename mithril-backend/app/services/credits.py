@@ -48,6 +48,7 @@ IMAGE_COST_TABLE: dict[tuple[str, str], float] = {
     ("prop_design_sheet", "gemini"): 0.039,
     ("panel", "gemini"): 0.134,
     ("panel_colorizer", "gemini"): 0.134,
+    ("panel_colorizer", "gemini_flash"): 0.134,
     ("storyboard_editor", "gemini"): 0.039,
     # xAI Grok image
     ("panel", "grok"): 0.02,
@@ -57,6 +58,7 @@ IMAGE_COST_TABLE: dict[tuple[str, str], float] = {
     ("panel_colorizer", "z_image_turbo"): 0.0,
     ("panel", "flux2_dev"): 0.0,
     ("panel_colorizer", "flux2_dev"): 0.0,
+    ("panel_colorizer", "flux_klein"): 0.0,
     # WaveSpeed GPT-Image-2-Edit (medium quality, 2k resolution)
     ("prop_design_sheet", "wavespeed_gpt_image_2"): 0.06,
     # PixAI style converter
@@ -69,7 +71,7 @@ IMAGE_COST_TABLE: dict[tuple[str, str], float] = {
 TOKEN_PRICING: dict[str, tuple[float, float]] = {
     "gemini-2.5-pro": (1.25, 10.00),
     "gemini-2.5-flash": (0.30, 2.50),
-    "gemini-3-pro-preview": (2.00, 12.00),
+    "gemini-3.1-pro-preview": (2.00, 12.00),
 }
 
 # Seedance token-based pricing: USD per 1M tokens

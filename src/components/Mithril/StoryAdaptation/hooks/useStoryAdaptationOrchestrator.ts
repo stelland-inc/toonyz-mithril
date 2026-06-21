@@ -17,7 +17,9 @@ interface SubmitJobParams {
   genreHint?: string;
   targetDuration?: string;
   customInstruction?: string;
+  adaptationMode?: "animation" | "trailer";
   locationEntities?: Array<{ id: string; name: string; description: string }>;
+  skipRag?: boolean;
 }
 
 interface SubmitJobResponse {
@@ -70,7 +72,11 @@ export function useStoryAdaptationOrchestrator({
       return;
     }
 
-    const unsubscribe = subscribeToProjectStoryAdaptationJobs(projectId, (jobs: JobQueueDocument[]) => {
+    const unsubscribe = subscribeToProjectStoryAdaptationJobs(projectId, (allJobs: JobQueueDocument[]) => {
+      // Ignore throwaway comparison runs (without-RAG-context A/B side, persist_result === false).
+      // They must never be recovered/tracked here, or the orchestrator would persist the
+      // without-context result as the canonical adaptation.
+      const jobs = allJobs.filter((job) => job.persist_result !== false);
       const isInitial = initialSnapshotRef.current;
 
       if (isInitial) {
@@ -138,7 +144,9 @@ export function useStoryAdaptationOrchestrator({
           genreHint: params.genreHint,
           targetDuration: params.targetDuration,
           customInstruction: params.customInstruction,
+          adaptationMode: params.adaptationMode,
           locationEntities: params.locationEntities,
+          skipRag: params.skipRag ?? false,
           apiKey: customApiKey,
         }),
       });

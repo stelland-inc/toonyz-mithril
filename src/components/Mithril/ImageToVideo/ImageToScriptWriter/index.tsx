@@ -183,7 +183,7 @@ export default function ImageToScriptWriter() {
             <p className="text-sm text-gray-600 dark:text-gray-400">
               {mangaImages.length > 0 ? "Imported Panels" : "Panels from Stage 1"}
             </p>
-            <p className="text-2xl font-bold text-[#DB2777]">{totalPanels} panels</p>
+            <p className="text-2xl font-bold text-[#619CD1]">{totalPanels} panels</p>
           </div>
           <div>
             <p className="text-sm text-gray-600 dark:text-gray-400">
@@ -538,7 +538,7 @@ export default function ImageToScriptWriter() {
         <button
           onClick={handleGenerate}
           disabled={processing.isGenerating || (totalPanels === 0 && !config.sourceText)}
-          className="px-8 py-3 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+          className="px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
         >
           {processing.isGenerating ? (
             <>

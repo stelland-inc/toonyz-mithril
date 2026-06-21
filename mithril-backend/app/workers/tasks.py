@@ -975,6 +975,8 @@ async def process_panel_colorizer_job(
     reference_images: list[dict] | None = None,
     api_key: str | None = None,
     inpaint_mask_base64: str = "",
+    cascade_image_base64: str = "",
+    user_characters: list[dict] | None = None,
 ) -> dict:
     """
     Main panel colorizer generation task.
@@ -987,6 +989,8 @@ async def process_panel_colorizer_job(
         reference_images: List of {base64, mime_type} dicts for color references
         api_key: Optional custom API key
         inpaint_mask_base64: Base64 PNG mask for inpaint mode (white=edit, black=keep)
+        cascade_image_base64: Base64 of nearest preceding colorized panel (pixelated before Gemini)
+        user_characters: Per-character colour assignments [{name, description, reference_base64, reference_mime_type, colors: [{role, hex}]}]
 
     Returns:
         dict with status and result information
@@ -998,7 +1002,8 @@ async def process_panel_colorizer_job(
 
     try:
         result = await process_panel_colorizer_generation(
-            job_id, image_base64, reference_images or [], worker_id, api_key, inpaint_mask_base64
+            job_id, image_base64, reference_images or [], worker_id, api_key,
+            inpaint_mask_base64, cascade_image_base64, user_characters or [],
         )
         logger.info(f"[{worker_id}] Panel colorizer job {job_id} finished: {result.get('status')}")
         return result
@@ -1020,6 +1025,8 @@ async def retry_failed_panel_colorizer_job(
     reference_images: list[dict] | None = None,
     api_key: str | None = None,
     inpaint_mask_base64: str = "",
+    cascade_image_base64: str = "",
+    user_characters: list[dict] | None = None,
 ) -> dict:
     """Retry a failed panel colorizer job after a delay."""
     import asyncio
@@ -1028,7 +1035,10 @@ async def retry_failed_panel_colorizer_job(
         logger.info(f"Waiting {delay_seconds}s before retrying panel colorizer job {job_id}")
         await asyncio.sleep(delay_seconds)
 
-    return await process_panel_colorizer_job(job_id, image_base64, reference_images, api_key, inpaint_mask_base64)
+    return await process_panel_colorizer_job(
+        job_id, image_base64, reference_images, api_key,
+        inpaint_mask_base64, cascade_image_base64, user_characters,
+    )
 
 
 # ============================================================================
@@ -1092,9 +1102,54 @@ async def retry_failed_storyboard_editor_job(
 
 
 # ============================================================================
+# Video Inpaint Tasks
+
+@broker.task
+async def process_video_inpaint_job(job_id: str) -> dict:
+    """
+    Video inpainting (object insertion) task using Vertex AI Veo 2.
+
+    Pipeline:
+    1. PENDING → SUBMITTED: Submit to Vertex AI predictLongRunning
+    2. SUBMITTED → POLLING: Poll fetchPredictOperation for completion
+    3. POLLING → UPLOADING: Download output video from GCS
+    4. UPLOADING → COMPLETED: Upload to S3, update Firestore
+
+    Args:
+        job_id: The job ID in Firestore job_queue collection
+
+    Returns:
+        dict with status and result information
+    """
+    from app.workers.handlers.video_inpaint_generation import process_video_inpaint_generation
+
+    worker_id = get_worker_id()
+    logger.info(f"[{worker_id}] Processing video inpaint job: {job_id}")
+
+    try:
+        result = await process_video_inpaint_generation(job_id, worker_id)
+        logger.info(f"[{worker_id}] Video inpaint job {job_id} finished: {result.get('status')}")
+        return result
+
+    except Exception as e:
+        logger.exception(f"[{worker_id}] Unhandled error in video inpaint job {job_id}")
+
+@broker.task
+async def retry_failed_video_inpaint_job(
+    job_id: str,
+    delay_seconds: float = 0,
+) -> dict:
+    """Retry a failed video inpaint job after a delay."""
+    import asyncio
+
+    if delay_seconds > 0:
+        logger.info(f"Waiting {delay_seconds}s before retrying video inpaint job {job_id}")
+        await asyncio.sleep(delay_seconds)
+
+    return await process_video_inpaint_job(job_id)
+
 # Story Adaptation Tasks
 # ============================================================================
-
 
 @broker.task
 async def process_story_adaptation_job(job_id: str, api_key: str | None = None) -> dict:
@@ -1110,7 +1165,6 @@ async def process_story_adaptation_job(job_id: str, api_key: str | None = None) 
     except Exception as e:
         logger.exception(f"[STORY-ADAPTATION-TASK] Job {job_id} failed with exception: {e}")
         return {"job_id": job_id, "status": "error", "error": str(e)}
-
 
 @broker.task
 async def retry_failed_story_adaptation_job(
@@ -1161,6 +1215,127 @@ async def retry_failed_direction_analysis_job(
         await asyncio.sleep(delay_seconds)
 
     return await process_direction_analysis_job(job_id, api_key)
+
+
+# ============================================================================
+# Webtoon Bubble Detect Tasks
+# ============================================================================
+
+
+@broker.task
+async def process_webtoon_bubble_detect_job(
+    job_id: str,
+    api_key: str | None = None,
+) -> dict:
+    """
+    Main webtoon bubble detect task.
+
+    Detects speech/thought bubbles on a full manga page, assigns each bubble to an
+    owner panel by max-overlap, crops and uploads each bubble to S3, and writes the
+    result metadata to Firestore.
+
+    Args:
+        job_id: The job ID in Firestore job_queue collection
+        api_key: Optional custom Gemini API key (passed through task queue, not stored)
+
+    Returns:
+        dict with status and result information
+    """
+    from app.workers.handlers.webtoon_bubble_detect_generation import process_webtoon_bubble_detect
+
+    worker_id = get_worker_id()
+    logger.info(f"[{worker_id}] Processing bubble detect job: {job_id} (custom_key: {bool(api_key)})")
+
+    try:
+        result = await process_webtoon_bubble_detect(job_id, api_key, worker_id)
+        logger.info(f"[{worker_id}] Bubble detect job {job_id} finished: {result.get('status')}")
+        return result
+
+    except Exception as e:
+        logger.exception(f"[{worker_id}] Unhandled error in bubble detect job {job_id}")
+        return {
+            "job_id": job_id,
+            "status": "error",
+            "error": str(e),
+        }
+
+
+@broker.task
+async def retry_webtoon_bubble_detect_job(
+    job_id: str,
+    delay_seconds: float = 0,
+    api_key: str | None = None,
+) -> dict:
+    """Retry a failed webtoon bubble detect job after a delay."""
+    import asyncio
+
+    if delay_seconds > 0:
+        logger.info(f"Waiting {delay_seconds}s before retrying bubble detect job {job_id}")
+        await asyncio.sleep(delay_seconds)
+
+    return await process_webtoon_bubble_detect_job(job_id, api_key)
+
+
+# ============================================================================
+# Webtoon Reframe Tasks
+# ============================================================================
+
+
+@broker.task
+async def process_webtoon_reframe_job(
+    job_id: str,
+    api_key: str | None = None,
+) -> dict:
+    """
+    Main webtoon panel reframe task.
+
+    Two-step pipeline:
+    1. PENDING -> PREPARING: Download source colorized panel from S3
+    2. PREPARING -> GENERATING: Step 1 clean (remove text/bubbles) via Gemini,
+                                Step 2 reframe (outpaint to webtoon dimensions) via Gemini
+    3. GENERATING -> UPLOADING: Upload result to S3
+    4. UPLOADING -> COMPLETED: Write result S3 key to Firestore + project subcollection
+
+    Args:
+        job_id: The job ID in Firestore job_queue collection
+        api_key: Optional custom Gemini API key (passed through task queue, not stored)
+
+    Returns:
+        dict with status and result information
+    """
+    from app.workers.handlers.webtoon_reframe_generation import process_webtoon_reframe_generation
+
+    worker_id = get_worker_id()
+    logger.info(f"[{worker_id}] Processing webtoon reframe job: {job_id} (custom_key: {bool(api_key)})")
+
+    try:
+        result = await process_webtoon_reframe_generation(job_id, worker_id, api_key)
+        logger.info(f"[{worker_id}] Webtoon reframe job {job_id} finished: {result.get('status')}")
+        return result
+
+    except Exception as e:
+        logger.exception(f"[{worker_id}] Unhandled error in webtoon reframe job {job_id}")
+        return {
+            "job_id": job_id,
+            "status": "error",
+            "error": str(e),
+        }
+
+
+@broker.task
+async def retry_webtoon_reframe_job(
+    job_id: str,
+    delay_seconds: float = 0,
+    api_key: str | None = None,
+) -> dict:
+    """Retry a failed webtoon reframe job after a delay."""
+    import asyncio
+
+    if delay_seconds > 0:
+        logger.info(f"Waiting {delay_seconds}s before retrying webtoon reframe job {job_id}")
+        await asyncio.sleep(delay_seconds)
+
+    return await process_webtoon_reframe_job(job_id, api_key)
 
 
 # ============================================================================

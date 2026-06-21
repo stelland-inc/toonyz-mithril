@@ -5,14 +5,16 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useToast } from "@/hooks/use-toast";
 import { Pencil, Download, Upload, Sparkles } from "lucide-react";
 import type { TrailerOption } from "../../StoryboardGenerator/types";
+import type { AdaptedScene } from "@/components/Mithril/services/firestore/types";
 
 interface TrailerSurveyProps {
   onStart: (text: string, option: TrailerOption) => void;
   initialSourceText?: string;
   initialFileName?: string;
+  adaptedScenes?: AdaptedScene[];
 }
 
-export default function TrailerSurvey({ onStart, initialSourceText, initialFileName }: TrailerSurveyProps) {
+export default function TrailerSurvey({ onStart, initialSourceText, initialFileName, adaptedScenes }: TrailerSurveyProps) {
   const { currentProjectId } = useProject();
   const { toast } = useToast();
 
@@ -60,7 +62,7 @@ export default function TrailerSurvey({ onStart, initialSourceText, initialFileN
       const res = await fetch("/api/storyboard/trailer-options", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sourceText, projectId: currentProjectId }),
+        body: JSON.stringify({ sourceText, projectId: currentProjectId, adaptedScenes: adaptedScenes || [] }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to generate trailer options");
@@ -166,7 +168,7 @@ export default function TrailerSurvey({ onStart, initialSourceText, initialFileN
           <button
             onClick={handleGenerate}
             disabled={isLoading || !sourceText.trim()}
-            className="flex items-center gap-2 px-6 py-2.5 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+            className="flex items-center gap-2 px-6 py-2.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed text-sm"
           >
             <Sparkles className="w-4 h-4" />
             {isLoading ? "생성 중..." : "트레일러 옵션 생성"}
@@ -185,7 +187,7 @@ export default function TrailerSurvey({ onStart, initialSourceText, initialFileN
       {/* Loading spinner */}
       {isLoading && (
         <div className="flex items-center justify-center py-12">
-          <div className="animate-spin rounded-full h-10 w-10 border-t-4 border-b-4 border-[#DB2777]" />
+          <div className="animate-spin rounded-full h-10 w-10 border-t-4 border-b-4 border-[#619CD1]" />
         </div>
       )}
 
@@ -205,8 +207,8 @@ export default function TrailerSurvey({ onStart, initialSourceText, initialFileN
                   onClick={() => setSelectedId(option.id)}
                   className={`rounded-xl border cursor-pointer transition-all ${
                     isSelected
-                      ? "border-[#DB2777] bg-gray-50 dark:bg-gray-800"
-                      : "border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-[#DB2777]/50"
+                      ? "border-[#619CD1] bg-gray-50 dark:bg-gray-800"
+                      : "border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-[#619CD1]/50"
                   }`}
                 >
                   {/* Card Header */}
@@ -222,7 +224,7 @@ export default function TrailerSurvey({ onStart, initialSourceText, initialFileN
 
                   {/* Script (editable) */}
                   <textarea
-                    className="mx-3 mb-3 w-[calc(100%-1.5rem)] h-56 bg-gray-100 dark:bg-gray-700 rounded-lg px-3 py-3 text-xs text-gray-600 dark:text-gray-300 leading-relaxed resize-none focus:outline-none focus:ring-2 focus:ring-[#DB2777]"
+                    className="mx-3 mb-3 w-[calc(100%-1.5rem)] h-56 bg-gray-100 dark:bg-gray-700 rounded-lg px-3 py-3 text-xs text-gray-600 dark:text-gray-300 leading-relaxed resize-none focus:outline-none focus:ring-2 focus:ring-[#619CD1]"
                     value={editedScripts[option.id] || ""}
                     onChange={(e) =>
                       setEditedScripts({ ...editedScripts, [option.id]: e.target.value })
@@ -246,7 +248,7 @@ export default function TrailerSurvey({ onStart, initialSourceText, initialFileN
             <button
               onClick={handleConfirm}
               disabled={selectedId === null}
-              className="flex items-center gap-2 px-8 py-3 bg-[#DB2777] hover:bg-[#BE185D] text-white font-semibold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+              className="flex items-center gap-2 px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-semibold rounded-lg transition-all disabled:opacity-50 disabled:cursor-not-allowed text-sm"
             >
               선택한 옵션으로 콘텐티 생성 시작
             </button>

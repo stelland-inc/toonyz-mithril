@@ -1,6 +1,7 @@
 # Web framework
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
+anyio>=4.0.0
 
 # Task queue
 taskiq>=0.11.0
@@ -40,5 +41,12 @@ imageio>=2.14.1
 pyglet>=2.0.0
 # pyrender installed via Dockerfile with --no-deps to avoid PyOpenGL downgrade
 
+# Vector database
+chromadb>=0.6.0
+
 # Settings management
 pydantic-settings>=2.5.0
+
+# Google Cloud (Vertex AI inpainting)
+google-auth>=2.29.0
+google-cloud-storage>=2.18.0

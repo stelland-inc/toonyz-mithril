@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 
 interface AnalyzeConsistencyRequest {
   imageBase64: string;
@@ -25,8 +25,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const ai = new GoogleGenAI({ apiKey });
-
     const prompt = `
       Analyze this background image for the purpose of 3D reconstruction and consistency.
       List the FIXED physical elements that must remain identical in other angles.
@@ -40,17 +38,21 @@ export async function POST(request: NextRequest) {
       Do NOT describe the camera angle. Only describe the static physical reality of the room.
     `;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: [
-        {
-          inlineData: {
-            mimeType: "image/jpeg",
-            data: imageBase64,
+    const response = await callGeminiText({
+      apiKey,
+      params: {
+        model: "gemini-2.5-flash",
+        contents: [
+          {
+            inlineData: {
+              mimeType: "image/jpeg",
+              data: imageBase64,
+            },
           },
-        },
-        { text: prompt },
-      ],
+          { text: prompt },
+        ],
+      },
+      meta: { stage: 'bg-analyze-consistency', routeKind: 'direct' },
     });
 
     const analysis = response.text || "";
@@ -61,13 +63,8 @@ export async function POST(request: NextRequest) {
       "Error in generate_bg_sheet/analyze-consistency API:",
       error
     );
-
-    if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
     return NextResponse.json(
-      { error: "An unexpected error occurred" },
+      { error: normalizeGeminiError(error) },
       { status: 500 }
     );
   }

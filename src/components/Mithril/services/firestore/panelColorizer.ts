@@ -18,6 +18,14 @@ export interface PanelColorizerDocument {
   referenceImageRefs: string[]; // S3 URLs for reference (character sheet) images
   totalPanels: number;
   updatedAt: Timestamp;
+  characterPalettes?: {
+    id: string;
+    name: string;
+    description?: string;
+    referenceS3Url?: string;
+    referenceMimeType?: string;
+    colors: { role: string; hex: string }[];
+  }[];
 }
 
 export interface PanelColorizerPanelDocument {
@@ -29,6 +37,7 @@ export interface PanelColorizerPanelDocument {
   status: string;
   error?: string;
   timeOfDay?: string;
+  characterIds?: string[]; // opt-in per-panel cast filter; never sent to backend
 }
 
 const getPanelColorizerRef = (projectId: string) =>
@@ -100,6 +109,14 @@ export async function updatePanelColorizerPanelStatus(
     { status, ...(error !== undefined ? { error } : {}) },
     { merge: true }
   );
+}
+
+export async function updatePanelColorizerPanelTags(
+  projectId: string,
+  panelId: string,
+  characterIds: string[]
+): Promise<void> {
+  await setDoc(getPanelRef(projectId, panelId), { characterIds }, { merge: true });
 }
 
 export async function deletePanelColorizerPanel(

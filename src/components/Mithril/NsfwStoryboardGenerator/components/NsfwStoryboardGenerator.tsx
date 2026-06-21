@@ -128,7 +128,19 @@ Example:
 (1) Extreme close-up of ELISA_PAST's eyes widening in fear, as tears start flowing. Background is rendered black.
 (2) Low angle close-up of ELISA_PAST's face turning pale as her eyes widen. Her eyes have no highlights. Background is rendered red.
 Use image prompt C if the clip elaborates on the extreme peak of a character's expression.
-(3) Extreme close-up of ELISA_PAST's eyes widening in fear, as tears start flowing. Background is rendered black.`;
+(3) Extreme close-up of ELISA_PAST's eyes widening in fear, as tears start flowing. Background is rendered black.
+
+**Emotion → concrete expression vocabulary (for Prompt C):**
+When the source text states an abstract emotion, do NOT write the abstract word.
+Translate it into specific facial-muscle and gaze description using this map:
+
+- sadness/despair → red-rimmed unfocused eyes, inner brow-ends raised, lower lip bitten, gaze downcast ~45°
+- anger/hostility → narrowed eyes, sharply lowered inner brows, clenched jaw with visible tension, unblinking direct gaze
+- fear/anxiety    → wide eyes with visible whites, raised brows + vertical crease, parted gasping lips, restless darting gaze
+- shock/confusion → fully widened frozen eyes, brows lifted high, jaw dropped into an "O", gaze locked on the trigger
+- joy/relief      → outer eye-corners curved down, under-eye softly raised, mouth corners pulled up, warm steady gaze
+
+Keep using CHARACTER_ID and a solid-color background; never describe clothing.`;
 
 /**
  * Parse CSV text into a 2D array, handling quoted fields properly
@@ -179,7 +191,7 @@ interface LoaderProps {
 
 const Loader: React.FC<LoaderProps> = ({ dictionary, language }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
-    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#DB2777]"></div>
+    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
     <p className="text-sm text-gray-500 dark:text-gray-400">
       {phrase(dictionary, "storyboard_ai_generating", language)}
     </p>
@@ -192,10 +204,12 @@ export default function NsfwStoryboardGenerator() {
     getStageResult,
     storyboardGenerator,
     startStoryboardGeneration,
+    cancelStoryboardGeneration,
     splitStartEndFrames,
     importStoryboard,
     clearStoryboardGeneration,
     isStageSkipped,
+    storyAdaptation,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre } = storyboardGenerator;
   const { toast } = useToast();
@@ -345,6 +359,9 @@ export default function NsfwStoryboardGenerator() {
       videoInstruction,
       imageInstruction,
       clipCount,
+      adaptedScenes: storyAdaptation.result?.adaptedScenes ?? undefined,
+      // Genre from Stage 4a adaptation — selects the production template on the backend
+      genre: storyAdaptation.result?.genre ?? undefined,
     }, selectedPartIndex);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
@@ -369,6 +386,7 @@ export default function NsfwStoryboardGenerator() {
     videoInstruction,
     imageInstruction,
     clipCount,
+    storyAdaptation,
     startStoryboardGeneration,
     storyboardGenerator,
     toast,
@@ -389,6 +407,10 @@ export default function NsfwStoryboardGenerator() {
       "Story",
       "Image Prompt (Start)",
       "Image Prompt (End)",
+      "Video Prompt A",
+      "Video Prompt B",
+      "Video Prompt C",
+      "Video Prompt D",
       "Video Prompt",
       "Sora Video Prompt",
       "Veo Video Prompt",
@@ -414,6 +436,10 @@ export default function NsfwStoryboardGenerator() {
           `"${clip.story.replace(/"/g, '""')}"`,
           `"${clip.imagePrompt.replace(/"/g, '""')}"`,
           `"${(clip.imagePromptEnd || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptA || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptB || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptC || "").replace(/"/g, '""')}"`,
+          `"${(clip.videoPromptD || "").replace(/"/g, '""')}"`,
           `"${clip.videoPrompt.replace(/"/g, '""')}"`,
           `"${clip.soraVideoPrompt.replace(/"/g, '""')}"`,
           `"${clip.veoVideoPrompt.replace(/"/g, '""')}"`,
@@ -758,7 +784,7 @@ export default function NsfwStoryboardGenerator() {
                 onClick={() => setSelectedPartIndex(index)}
                 className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
                   selectedPartIndex === index
-                    ? "bg-[#DB2777] text-white"
+                    ? "bg-[#619CD1] text-white"
                     : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
                 }`}
               >
@@ -845,7 +871,7 @@ export default function NsfwStoryboardGenerator() {
                 rows={4}
                 value={storyCondition}
                 onChange={(e) => setStoryCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
             <div>
@@ -856,7 +882,7 @@ export default function NsfwStoryboardGenerator() {
                 rows={4}
                 value={imageCondition}
                 onChange={(e) => setImageCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
             <div>
@@ -867,7 +893,7 @@ export default function NsfwStoryboardGenerator() {
                 rows={4}
                 value={videoCondition}
                 onChange={(e) => setVideoCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
             <div>
@@ -878,7 +904,7 @@ export default function NsfwStoryboardGenerator() {
                 rows={4}
                 value={soundCondition}
                 onChange={(e) => setSoundCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
 
@@ -894,7 +920,7 @@ export default function NsfwStoryboardGenerator() {
                   type="text"
                   value={imageGuide}
                   onChange={(e) => setImageGuide(e.target.value)}
-                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
                   placeholder={phrase(dictionary, "storyboard_image_guide_placeholder", language)}
                 />
               </div>
@@ -906,7 +932,7 @@ export default function NsfwStoryboardGenerator() {
                   type="text"
                   value={videoGuide}
                   onChange={(e) => setVideoGuide(e.target.value)}
-                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
                   placeholder={phrase(dictionary, "storyboard_video_guide_placeholder", language)}
                 />
               </div>
@@ -918,7 +944,7 @@ export default function NsfwStoryboardGenerator() {
       {/* Configuration Section — now second */}
       <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4 bg-white dark:bg-gray-800 space-y-4">
         <h3 className="font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-          <Settings className="w-5 h-5 text-[#DB2777]" />
+          <Settings className="w-5 h-5 text-[#619CD1]" />
           {phrase(dictionary, "storyboard_config_title", language) || "Generation Configuration"}
         </h3>
 
@@ -926,7 +952,7 @@ export default function NsfwStoryboardGenerator() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-              <Hash className="w-4 h-4 text-[#DB2777]" />
+              <Hash className="w-4 h-4 text-[#619CD1]" />
               총 컷 갯수
             </label>
             <input
@@ -935,7 +961,7 @@ export default function NsfwStoryboardGenerator() {
               value={clipCount}
               onChange={(e) => setClipCount(e.target.value)}
               placeholder="95"
-              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
             />
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
               누적 시간에 관계없이 정확히 이 수만큼 클립을 생성합니다
@@ -946,7 +972,7 @@ export default function NsfwStoryboardGenerator() {
         {/* Story Guide */}
         <div>
           <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-            <BookOpen className="w-4 h-4 text-[#DB2777]" />
+            <BookOpen className="w-4 h-4 text-[#619CD1]" />
             {phrase(dictionary, "storyboard_story_guide", language) || "Story Guide"}
           </label>
           <textarea
@@ -954,7 +980,7 @@ export default function NsfwStoryboardGenerator() {
             value={customInstruction}
             onChange={(e) => setCustomInstruction(e.target.value)}
             placeholder={phrase(dictionary, "storyboard_story_guide_placeholder", language) || "What to emphasize, what to omit, what narrative to extend..."}
-            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
           />
         </div>
 
@@ -1103,10 +1129,32 @@ export default function NsfwStoryboardGenerator() {
         <button
           onClick={handleGenerate}
           disabled={isGenerating || splitParts.length === 0}
-          className="flex items-center gap-2 px-6 py-3 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="flex items-center gap-2 px-6 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Sparkles className="w-5 h-5" />
           {isGenerating ? phrase(dictionary, "storyboard_generating", language) : phrase(dictionary, "storyboard_generate", language)}
+        </button>
+        <button
+          onClick={async () => {
+            try {
+              await cancelStoryboardGeneration();
+              toast({
+                variant: "success",
+                title: "Storyboard generation cancelled",
+              });
+            } catch (err: unknown) {
+              toast({
+                variant: "destructive",
+                title: "Failed to cancel storyboard generation",
+                description: err instanceof Error ? err.message : "An unknown error occurred.",
+              });
+            }
+          }}
+          disabled={!isGenerating}
+          className="flex items-center gap-2 px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Ban className="w-5 h-5" />
+          Cancel Generation
         </button>
 
         <input
@@ -1183,21 +1231,6 @@ export default function NsfwStoryboardGenerator() {
               >
                 <FileJson className="w-4 h-4" />
                 {phrase(dictionary, "storyboard_json_download", language)}
-              </button>
-              <button
-                onClick={async () => {
-                  await splitStartEndFrames();
-                  toast({
-                    variant: "success",
-                    title: phrase(dictionary, "storyboard_split_complete", language),
-                    description: phrase(dictionary, "storyboard_split_description", language),
-                  });
-                }}
-                disabled={isGenerating}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <SplitSquareHorizontal className="w-4 h-4" />
-                {phrase(dictionary, "storyboard_split_frames", language)}
               </button>
               {scenes.length > 0 && (
                 <button

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 
 interface AnalyzeBackRequest {
   frontImageBase64: string;
@@ -39,8 +39,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const ai = new GoogleGenAI({ apiKey });
-
     let promptText = `
     You are an expert 3D environment artist.
     I will provide an image of the "Front View" of a scene and its description.
@@ -63,19 +61,23 @@ export async function POST(request: NextRequest) {
     Output ONLY the raw prompt text for the Back View. Do not include "Here is the prompt" or quotes.
   `;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
-      contents: {
-        parts: [
-          {
-            inlineData: {
-              data: frontImageBase64,
-              mimeType: "image/png",
+    const response = await callGeminiText({
+      apiKey,
+      params: {
+        model: "gemini-3-flash-preview",
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                data: frontImageBase64,
+                mimeType: "image/png",
+              },
             },
-          },
-          { text: promptText },
-        ],
+            { text: promptText },
+          ],
+        },
       },
+      meta: { stage: 'tools-bg-analyze', routeKind: 'direct' },
     });
 
     const description = response.text?.trim() || "";
@@ -87,28 +89,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ description });
   } catch (error: unknown) {
     console.error("Error in tools/bg-generator/analyze-back API:", error);
-
-    const errorMessage = String(error);
-    if (
-      errorMessage.includes("503") ||
-      errorMessage.includes("overloaded") ||
-      errorMessage.includes("UNAVAILABLE")
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "The AI model is currently overloaded. Please try again in a few moments.",
-        },
-        { status: 503 }
-      );
-    }
-
-    if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
     return NextResponse.json(
-      { error: "An unexpected error occurred" },
+      { error: normalizeGeminiError(error) },
       { status: 500 }
     );
   }

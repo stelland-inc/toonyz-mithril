@@ -211,7 +211,7 @@ export default function BgSheetImageEditor({
       <div className="flex flex-col md:flex-row w-full max-w-6xl h-[90vh] rounded-2xl overflow-hidden shadow-2xl border border-gray-700 bg-gray-900">
         {/* Sidebar */}
         <div className="w-full md:w-72 bg-gray-800 flex flex-col p-4 shrink-0 border-b md:border-b-0 md:border-r border-gray-700 overflow-y-auto" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
-          <h3 className="text-[#DB2777] font-bold text-xl mb-4">
+          <h3 className="text-[#619CD1] font-bold text-xl mb-4">
             {phrase(dictionary, "editor_drawing_tools", language)}
           </h3>
 
@@ -262,7 +262,7 @@ export default function BgSheetImageEditor({
               max="50"
               value={brushSize}
               onChange={(e) => setBrushSize(parseInt(e.target.value))}
-              className="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-[#DB2777]"
+              className="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-[#619CD1]"
             />
           </div>
 
@@ -285,7 +285,7 @@ export default function BgSheetImageEditor({
                 onClick={() => setTool("brush")}
                 className={`flex-1 py-2 text-xs rounded flex items-center justify-center gap-1 ${
                   tool === "brush"
-                    ? "bg-[#DB2777] text-white font-bold"
+                    ? "bg-[#619CD1] text-white font-bold"
                     : "bg-gray-700 text-gray-400"
                 }`}
               >
@@ -295,7 +295,7 @@ export default function BgSheetImageEditor({
                 onClick={() => setTool("eraser")}
                 className={`flex-1 py-2 text-xs rounded flex items-center justify-center gap-1 ${
                   tool === "eraser"
-                    ? "bg-[#DB2777] text-white font-bold"
+                    ? "bg-[#619CD1] text-white font-bold"
                     : "bg-gray-700 text-gray-400"
                 }`}
               >
@@ -353,7 +353,7 @@ export default function BgSheetImageEditor({
             <button
               onClick={handleSave}
               disabled={isSaving}
-              className="w-full py-3 bg-[#DB2777] hover:bg-[#BE185D] disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed text-white font-bold rounded-lg shadow-lg flex items-center justify-center gap-2 transition-transform active:scale-95"
+              className="w-full py-3 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed text-white font-bold rounded-lg shadow-lg flex items-center justify-center gap-2 transition-transform active:scale-95"
             >
               {isSaving ? <LoadingSpinner /> : <ImageIcon className="w-5 h-5" />}
               {isSaving ? phrase(dictionary, "editor_processing", language) : phrase(dictionary, "editor_apply_to_frame", language)}

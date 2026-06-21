@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
+import { validateCharacterSheetOutput } from '@/lib/ai/validators/characterSheet';
+import { AIOutputError } from '@/lib/ai/errors';
+import { characterFromSketchV1 } from "@/lib/ai/prompts/character-sheet";
 
 interface GenerateFromSketchRequest {
   sketchBase64: string;
@@ -39,8 +42,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const ai = new GoogleGenAI({ apiKey });
-
     const parts: Part[] = [
       {
         inlineData: {
@@ -62,39 +63,26 @@ export async function POST(request: NextRequest) {
       });
 
       // Strict prompt engineering for style transfer
-      finalPrompt = `
-        [SYSTEM INSTRUCTION]
-        You are an expert digital artist.
-
-        INPUTS:
-        - Image 1 (First image provided): Content/Structure Reference. Maintain the pose, composition, and objects from this image exactly.
-        - Image 2 (Second image provided): Style Reference. Use the color palette, art style, lighting, and texture from this image.
-
-        TASK:
-        Redraw Image 1 using the art style of Image 2.
-
-        RULES:
-        1. **IGNORE Image 2's Content**: Do NOT copy the background, characters, or scene details from Image 2. Only copy the *aesthetic*.
-        2. **PRESERVE Image 1's Layout**: The output must look like Image 1 in terms of composition.
-        3. **Sketch Cleanup**: If Image 1 contains rough sketch lines, refine them into finished art.
-
-        User Description: ${prompt}
-      `;
+      finalPrompt = characterFromSketchV1.render({ prompt });
     }
 
     parts.push({ text: finalPrompt });
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3-pro-image-preview",
-      contents: {
-        parts: parts,
-      },
-      config: {
-        imageConfig: {
-          aspectRatio: "16:9",
-          imageSize: "2K",
+    const response = await callGeminiImage({
+      apiKey,
+      params: {
+        model: "gemini-3-pro-image-preview",
+        contents: {
+          parts: parts,
+        },
+        config: {
+          imageConfig: {
+            aspectRatio: "16:9",
+            imageSize: "2K",
+          },
         },
       },
+      meta: { stage: 'character-generate-from-sketch', routeKind: 'direct' },
     });
 
     // Extract image from response
@@ -102,9 +90,19 @@ export async function POST(request: NextRequest) {
       if (!candidate.content?.parts) continue;
       for (const part of candidate.content.parts) {
         if (part.inlineData && part.inlineData.data) {
-          return NextResponse.json({ imageBase64: part.inlineData.data });
-        }
-        if (part.text) {
+          const imageBase64 = part.inlineData.data;
+          try {
+            validateCharacterSheetOutput({ imageBase64 });
+          } catch (err) {
+            if (err instanceof AIOutputError) {
+              return NextResponse.json(
+                { error: err.reason, stage: err.stage },
+                { status: 422 }
+              );
+            }
+            throw err;
+          }
+          return NextResponse.json({ imageBase64 });
         }
       }
     }
@@ -115,28 +113,8 @@ export async function POST(request: NextRequest) {
       "Error in generate_character_sheet/generate-from-sketch API:",
       error
     );
-
-    const errorMessage = String(error);
-    if (
-      errorMessage.includes("503") ||
-      errorMessage.includes("overloaded") ||
-      errorMessage.includes("UNAVAILABLE")
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "The AI model is currently overloaded. Please try again in a few moments.",
-        },
-        { status: 503 }
-      );
-    }
-
-    if (error instanceof Error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
     return NextResponse.json(
-      { error: "An unexpected error occurred" },
+      { error: normalizeGeminiError(error) },
       { status: 500 }
     );
   }

@@ -66,6 +66,7 @@ interface PropListViewProps {
   customTemplates?: CustomMannequinTemplate[];
   onAddToTemplates?: (prop: Prop) => void;
   onDeleteCustomTemplate?: (id: string) => void;
+  onDeleteProp?: (propId: string) => void;
 }
 
 export default function PropListView({
@@ -91,6 +92,7 @@ export default function PropListView({
   customTemplates,
   onAddToTemplates,
   onDeleteCustomTemplate,
+  onDeleteProp,
 }: PropListViewProps) {
   // Sort props: Protagonist first, then other defaults, then variants
   const sortedProps = useMemo(() => {
@@ -139,6 +141,7 @@ export default function PropListView({
 
   // Active prop for mannequin template panel
   const [activePropId, setActivePropId] = useState<string | null>(null);
+  const [dismissedAutoReferences, setDismissedAutoReferences] = useState<Record<string, string[]>>({});
 
   // Per-prop selected template paths (for mannequin panel)
   // Pre-populate with top 2 suggestions; user can adjust via MannequinTemplatesPanel
@@ -181,6 +184,7 @@ export default function PropListView({
       for (const base of baseCharacters) {
         const baseUrl = base.designSheetImageUrl!;
         if (variant.referenceImages?.includes(baseUrl)) continue;
+        if (dismissedAutoReferences[variant.id]?.includes(baseUrl)) continue;
 
         const baseName = base.name.toLowerCase();
         const baseId = base.name.toUpperCase();
@@ -197,7 +201,7 @@ export default function PropListView({
         }
       }
     });
-  }, [props, onSetReferenceImages]);
+  }, [props, onSetReferenceImages, dismissedAutoReferences]);
 
   // Job statuses from orchestrator (real-time updates)
   const [jobStatuses, setJobStatuses] = useState<Record<string, PropJobStatus>>({});
@@ -279,6 +283,31 @@ export default function PropListView({
     });
     return initial;
   });
+
+  useEffect(() => {
+    setEditablePrompts((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      const currentIds = new Set(sortedProps.map((prop) => prop.id));
+
+      sortedProps.forEach((prop) => {
+        if (next[prop.id] !== undefined) return;
+        const desc = prop.description ? ` ${prop.description}` : "";
+        next[prop.id] = prop.designSheetPrompt.includes(prop.description)
+          ? prop.designSheetPrompt
+          : `${prop.designSheetPrompt}${desc}`;
+        changed = true;
+      });
+
+      Object.keys(next).forEach((propId) => {
+        if (currentIds.has(propId)) return;
+        delete next[propId];
+        changed = true;
+      });
+
+      return changed ? next : prev;
+    });
+  }, [sortedProps]);
 
   // Track which prop is currently generating
   const [activeLoadingId, setActiveLoadingId] = useState<string | null>(null);
@@ -435,8 +464,14 @@ export default function PropListView({
   const removeReference = useCallback(
     (propId: string, refIdx: number) => {
       const prop = props.find((p) => p.id === propId);
-      const currentRefs = [...(prop?.referenceImages || [])];
-      currentRefs.splice(refIdx, 1);
+      const removedRef = prop?.referenceImages?.[refIdx];
+      const currentRefs = (prop?.referenceImages || []).filter((_, idx) => idx !== refIdx);
+      if (removedRef) {
+        setDismissedAutoReferences((prev) => ({
+          ...prev,
+          [propId]: [...new Set([...(prev[propId] || []), removedRef])],
+        }));
+      }
       onSetReferenceImages(propId, currentRefs);
     },
     [props, onSetReferenceImages]
@@ -713,7 +748,7 @@ export default function PropListView({
       <div className="fixed z-[100] right-4" style={{ bottom: `${16 + minimizedIndex * 48}px` }}>
         <button
           onClick={() => toggleMinimize()}
-          className={`px-4 py-2 ${accentColor === "purple" ? "bg-[#DB2777] hover:bg-[#BE185D]" : "bg-cyan-700 hover:bg-cyan-600"} text-white rounded-lg shadow-lg flex items-center gap-2 text-sm font-bold transition-colors`}
+          className={`px-4 py-2 ${accentColor === "purple" ? "bg-[#619CD1] hover:bg-[#4A84BA]" : "bg-cyan-700 hover:bg-cyan-600"} text-white rounded-lg shadow-lg flex items-center gap-2 text-sm font-bold transition-colors`}
         >
           {accentColor === "purple" ? (
             <svg
@@ -771,7 +806,7 @@ export default function PropListView({
         {/* Modal Header */}
         <div className="p-4 border-b border-gray-700 flex justify-between items-center bg-gray-800/50">
           <div>
-            <h2 className={`text-xl font-bold ${accentColor === "purple" ? "text-[#DB2777]" : "text-cyan-400"}`}>
+            <h2 className={`text-xl font-bold ${accentColor === "purple" ? "text-[#619CD1]" : "text-cyan-400"}`}>
               {title}
             </h2>
             <p className="text-[10px] text-gray-400 mt-0.5 uppercase tracking-wider">
@@ -809,7 +844,7 @@ export default function PropListView({
                 disabled={isBatchGenerating || props.every((p) => p.designSheetImageUrl || p.designSheetImageBase64)}
                 className={`px-3 py-1.5 ${
                   accentColor === "purple"
-                    ? "bg-[#DB2777] hover:bg-[#BE185D] disabled:bg-[#DB2777]/30"
+                    ? "bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-[#619CD1]/30"
                     : "bg-cyan-700 hover:bg-cyan-600 disabled:bg-cyan-900/50"
                 } text-white text-[10px] font-bold rounded transition-colors flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-50`}
                 title="Generate all missing design sheets"
@@ -957,12 +992,12 @@ export default function PropListView({
                     <h3 className="text-base font-bold text-gray-100 flex items-center gap-2 truncate">
                       <span
                         className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                          isCharacter ? "bg-[#DB2777]" : "bg-cyan-500"
+                          isCharacter ? "bg-[#619CD1]" : "bg-cyan-500"
                         }`}
                       />
                       <span className="truncate">{prop.name}</span>
                       {prop.isVariant && (
-                        <span className="text-[8px] bg-[#DB2777]/10 text-[#DB2777]/80 px-1 rounded border border-[#DB2777]/40">
+                        <span className="text-[8px] bg-[#619CD1]/10 text-[#619CD1]/80 px-1 rounded border border-[#619CD1]/40">
                           VARIANT
                         </span>
                       )}
@@ -974,7 +1009,7 @@ export default function PropListView({
                       <span
                         className={`text-[8px] px-1 rounded border uppercase ${
                           isCharacter
-                            ? "bg-[#DB2777]/10 text-[#DB2777] border-[#DB2777]/50"
+                            ? "bg-[#619CD1]/10 text-[#619CD1] border-[#619CD1]/50"
                             : "bg-teal-900/30 text-teal-400 border-teal-800"
                         }`}
                       >
@@ -1081,14 +1116,14 @@ export default function PropListView({
 
                 {/* Variant Details Display */}
                 {isCharacter && prop.isVariant && (prop.variantDetails || prop.variantVisuals || variantBaseMap.has(prop.id)) && (
-                  <div className="bg-[#DB2777]/5 border border-[#DB2777]/30 rounded p-2 text-[9px] space-y-1">
-                    <span className="text-[8px] font-black text-[#DB2777] uppercase tracking-widest">
+                  <div className="bg-[#619CD1]/5 border border-[#619CD1]/30 rounded p-2 text-[9px] space-y-1">
+                    <span className="text-[8px] font-black text-[#619CD1] uppercase tracking-widest">
                       Variant Information
                     </span>
                     {variantBaseMap.has(prop.id) && (() => {
                       const base = variantBaseMap.get(prop.id)!;
                       return (
-                        <p className="text-[#DB2777]/80 flex items-center gap-1">
+                        <p className="text-[#619CD1]/80 flex items-center gap-1">
                           <b>Based on:</b> {base.name}
                           {base.designSheetImageUrl && (
                             <span className="text-green-500 font-bold">✓ ref linked</span>
@@ -1100,12 +1135,12 @@ export default function PropListView({
                       );
                     })()}
                     {prop.variantDetails && (
-                      <p className="text-[#DB2777]/70">
+                      <p className="text-[#619CD1]/70">
                         <b>Type:</b> {prop.variantDetails}
                       </p>
                     )}
                     {prop.variantVisuals && (
-                      <p className="text-[#DB2777]/50 italic">
+                      <p className="text-[#619CD1]/50 italic">
                         <b>Visual Changes:</b> {prop.variantVisuals}
                       </p>
                     )}
@@ -1234,7 +1269,7 @@ export default function PropListView({
                         isEasyMode && isCharacter
                           ? "bg-green-700 hover:bg-green-600"
                           : isCharacter
-                          ? "bg-[#DB2777] hover:bg-[#BE185D]"
+                          ? "bg-[#619CD1] hover:bg-[#4A84BA]"
                           : "bg-cyan-600 hover:bg-cyan-500"
                       }`}
                     >
@@ -1283,7 +1318,7 @@ export default function PropListView({
                   {isCharacter && prop.designSheetImageUrl && onAddToTemplates && (
                     <button
                       onClick={(e) => { e.stopPropagation(); onAddToTemplates(prop); }}
-                      className="px-2 py-1.5 bg-[#DB2777]/20 hover:bg-[#DB2777]/40 text-[#DB2777] text-[10px] font-bold rounded transition-colors flex items-center gap-1 shrink-0"
+                      className="px-2 py-1.5 bg-[#619CD1]/20 hover:bg-[#619CD1]/40 text-[#619CD1] text-[10px] font-bold rounded transition-colors flex items-center gap-1 shrink-0"
                       title="Add to Templates"
                     >
                       <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
@@ -1344,6 +1379,20 @@ export default function PropListView({
                         />
                       </svg>
                       <span>DL</span>
+                    </button>
+                  )}
+                  {onDeleteProp && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (confirm(`Delete "${prop.name}"?`)) onDeleteProp(prop.id);
+                      }}
+                      className="px-2 py-1.5 bg-red-900/30 hover:bg-red-900/60 text-red-400 text-[10px] font-bold rounded transition-colors flex items-center gap-1 shrink-0"
+                      title="Delete prop"
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" />
+                      </svg>
                     </button>
                   )}
                 </div>
@@ -1453,8 +1502,14 @@ export default function PropListView({
                             className="w-full h-full object-cover"
                           />
                           <button
-                            onClick={() => removeReference(prop.id, rIdx)}
+                            type="button"
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              removeReference(prop.id, rIdx);
+                            }}
                             className="absolute top-0 right-0 p-1 bg-red-900/80 text-white rounded-bl opacity-0 group-hover:opacity-100 transition-opacity"
+                            aria-label={`Remove reference ${rIdx + 1}`}
                           >
                             <svg
                               xmlns="http://www.w3.org/2000/svg"

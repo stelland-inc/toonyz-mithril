@@ -4,8 +4,9 @@ import React, { useCallback, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import JSZip from 'jszip';
 import { usePanelColorizer } from './usePanelColorizer';
+import { ColorReplaceModal } from './ColorReplaceModal';
 import { useMithril } from '../../MithrilContext';
-import { ProcessingStatus, PanelData, AspectRatio } from './types';
+import { ProcessingStatus, PanelData, AspectRatio, CharacterPalette, CharacterColorEntry } from './types';
 import { InpaintModal } from '../PanelEditor/InpaintModal';
 import {
   Select,
@@ -25,12 +26,37 @@ const fileToBase64Full = (file: File): Promise<string> => {
   });
 };
 
-type ViewMode = 'upload' | 'editor';
+type ViewMode = 'upload' | 'editor' | 'character-review';
+
+// Review filter: 'all' | 'untagged' | 'failed' | a specific character id (prefixed)
+type ReviewFilter = { kind: 'all' } | { kind: 'untagged' } | { kind: 'failed' } | { kind: 'character'; characterId: string };
+
+// Single source of truth for which panels a filter shows. Used both by the
+// `displayedPanels` memo and by `applyFilter` so the two can never diverge.
+function filterPanels(panels: PanelData[], filter: ReviewFilter): PanelData[] {
+  switch (filter.kind) {
+    case 'untagged':
+      return panels.filter((p) => (p.characterIds ?? []).length === 0);
+    case 'failed':
+      return panels.filter((p) => p.status === ProcessingStatus.Error);
+    case 'character':
+      return panels.filter((p) => (p.characterIds ?? []).includes(filter.characterId));
+    case 'all':
+    default:
+      return panels;
+  }
+}
 
 export default function PanelColorizer() {
   const { currentProjectId } = useMithril();
   const referenceInputRef = useRef<HTMLInputElement>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('upload');
+
+  // Ephemeral review state (not persisted, not in reducer)
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const lastClickedIdRef = useRef<string | null>(null);
+  const [filter, setFilter] = useState<ReviewFilter>({ kind: 'all' });
+  const [applyToNextN, setApplyToNextN] = useState<number>(5);
 
   const {
     state,
@@ -40,8 +66,18 @@ export default function PanelColorizer() {
     addPanels,
     addReferenceImages,
     removeReferenceImage,
+    addCharacter,
+    removeCharacter,
+    updateCharacter,
+    setCharacterReference,
+    removeCharacterReference,
+    addCharacterColor,
+    updateCharacterColor,
+    removeCharacterColor,
     setGlobalPrompt,
     removePanel,
+    tagPanel,
+    tagPanels,
     updateConfig,
     processSinglePanel,
     processAllPanels,
@@ -49,13 +85,16 @@ export default function PanelColorizer() {
     retryPanel,
     remixPanel,
     inpaintPanel,
+    cleanupPanel,
+    cleanupAllPanels,
     convertTimeOfDay,
+    colorReplacePanel,
     provider,
     setProvider,
     successCount,
   } = usePanelColorizer({ projectId: currentProjectId || '' });
 
-  const { fileLibrary, panels, referenceImages, globalPrompt, config, isProcessing } = state;
+  const { fileLibrary, panels, referenceImages, characters, globalPrompt, config, isProcessing } = state;
 
   // Handle file drop/select for panels
   const handlePanelDrop = useCallback(
@@ -143,6 +182,129 @@ export default function PanelColorizer() {
     }
   }, [panels]);
 
+  // ── Filtered panels (drives the grid + range/select-all order) ───────
+  const displayedPanels = React.useMemo(() => filterPanels(panels, filter), [panels, filter]);
+
+  // Change the filter and prune the selection to only panels visible under the
+  // new filter, so batch actions never touch hidden panels and the toolbar
+  // "{n} selected" count always matches the grid.
+  const applyFilter = useCallback((next: ReviewFilter) => {
+    setFilter(next);
+    const nextVisibleIds = new Set(filterPanels(panels, next).map((p) => p.id));
+    setSelected((prev) => {
+      const pruned = new Set([...prev].filter((id) => nextVisibleIds.has(id)));
+      return pruned.size === prev.size ? prev : pruned;
+    });
+    if (lastClickedIdRef.current && !nextVisibleIds.has(lastClickedIdRef.current)) {
+      lastClickedIdRef.current = null;
+    }
+  }, [panels]);
+
+  const clearSelection = useCallback(() => {
+    setSelected(new Set());
+    lastClickedIdRef.current = null;
+  }, []);
+
+  // Checkbox toggle on a card, with shift-click range over the displayed order
+  const handleToggleSelect = useCallback(
+    (id: string, shiftKey: boolean) => {
+      setSelected((prev) => {
+        const next = new Set(prev);
+        const anchor = lastClickedIdRef.current;
+        if (shiftKey && anchor && anchor !== id) {
+          const order = displayedPanels.map((p) => p.id);
+          const a = order.indexOf(anchor);
+          const b = order.indexOf(id);
+          if (a !== -1 && b !== -1) {
+            const [lo, hi] = a < b ? [a, b] : [b, a];
+            for (let i = lo; i <= hi; i++) next.add(order[i]);
+            return next;
+          }
+        }
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+      lastClickedIdRef.current = id;
+    },
+    [displayedPanels]
+  );
+
+  const selectAllVisible = useCallback(() => {
+    setSelected(new Set(displayedPanels.map((p) => p.id)));
+  }, [displayedPanels]);
+
+  const selectedIdsInOrder = useCallback(
+    () => panels.filter((p) => selected.has(p.id)).map((p) => p.id),
+    [panels, selected]
+  );
+
+  // ── Batch toolbar actions ────────────────────────────────────────────
+
+  // Add a character to every selected panel's tags (union, per-panel).
+  const batchAddCharacter = useCallback(
+    (characterId: string) => {
+      panels.forEach((p) => {
+        if (!selected.has(p.id)) return;
+        const current = p.characterIds ?? [];
+        if (current.includes(characterId)) return;
+        tagPanel(p.id, [...current, characterId]);
+      });
+    },
+    [panels, selected, tagPanel]
+  );
+
+  // Remove a character from every selected panel's tags.
+  const batchRemoveCharacter = useCallback(
+    (characterId: string) => {
+      panels.forEach((p) => {
+        if (!selected.has(p.id)) return;
+        const current = p.characterIds ?? [];
+        if (!current.includes(characterId)) return;
+        tagPanel(p.id, current.filter((cid) => cid !== characterId));
+      });
+    },
+    [panels, selected, tagPanel]
+  );
+
+  // Copy tags from the immediately-preceding panel (full order) into each selected panel.
+  const batchCopyFromPrevious = useCallback(() => {
+    panels.forEach((p, idx) => {
+      if (!selected.has(p.id)) return;
+      if (idx === 0) return;
+      const prevTags = panels[idx - 1].characterIds ?? [];
+      tagPanel(p.id, [...prevTags]);
+    });
+  }, [panels, selected, tagPanel]);
+
+  // From the anchor (last-clicked, or first selected) copy its tags to the next N panels in full order.
+  const batchApplyToNext = useCallback(() => {
+    const anchorId = lastClickedIdRef.current && selected.has(lastClickedIdRef.current)
+      ? lastClickedIdRef.current
+      : selectedIdsInOrder()[0];
+    if (!anchorId) return;
+    const anchorIdx = panels.findIndex((p) => p.id === anchorId);
+    if (anchorIdx === -1) return;
+    const sourceTags = panels[anchorIdx].characterIds ?? [];
+    const targetIds = panels
+      .slice(anchorIdx + 1, anchorIdx + 1 + Math.max(0, applyToNextN))
+      .map((p) => p.id);
+    if (targetIds.length > 0) tagPanels(targetIds, [...sourceTags]);
+  }, [panels, selected, applyToNextN, selectedIdsInOrder, tagPanels]);
+
+  const batchClearTags = useCallback(() => {
+    tagPanels(selectedIdsInOrder(), []);
+  }, [selectedIdsInOrder, tagPanels]);
+
+  const batchRetry = useCallback(() => {
+    panels.forEach((p) => {
+      if (!selected.has(p.id)) return;
+      if (p.status === ProcessingStatus.Error || p.status === ProcessingStatus.Success) {
+        retryPanel(p.id);
+      }
+    });
+  }, [panels, selected, retryPanel]);
+
   if (viewMode === 'editor') {
     return (
       <PanelEditor
@@ -152,7 +314,20 @@ export default function PanelColorizer() {
         onRegenerate={retryPanel}
         onRemix={remixPanel}
         onInpaint={inpaintPanel}
+        onCleanup={cleanupPanel}
         onConvertTimeOfDay={convertTimeOfDay}
+      />
+    );
+  }
+
+  if (viewMode === 'character-review') {
+    return (
+      <CharacterReview
+        panels={panels}
+        characters={characters}
+        onBack={() => setViewMode('upload')}
+        onRetry={retryPanel}
+        onRemix={remixPanel}
       />
     );
   }
@@ -183,6 +358,7 @@ export default function PanelColorizer() {
               <SelectValue placeholder="Select ratio" />
             </SelectTrigger>
             <SelectContent className="bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600">
+              <SelectItem value="original" className="cursor-pointer">Original</SelectItem>
               <SelectItem value="16:9" className="cursor-pointer">16:9 (Landscape)</SelectItem>
               <SelectItem value="9:16" className="cursor-pointer">9:16 (Portrait)</SelectItem>
               <SelectItem value="1:1" className="cursor-pointer">1:1 (Square)</SelectItem>
@@ -199,7 +375,7 @@ export default function PanelColorizer() {
           </label>
           <Select
             value={provider}
-            onValueChange={(v) => setProvider(v as 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev')}
+            onValueChange={(v) => setProvider(v as 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev' | 'flux_klein')}
             disabled={isProcessing}
           >
             <SelectTrigger className="w-full bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600">
@@ -236,11 +412,17 @@ export default function PanelColorizer() {
                   <span className="text-xs text-gray-500 dark:text-gray-400">ModelsLab — Flux2 image-to-image (no reference images)</span>
                 </div>
               </SelectItem>
+              <SelectItem value="flux_klein" className="cursor-pointer">
+                <div className="flex flex-col">
+                  <span className="font-medium">Flux Klein <span className="text-gray-500 dark:text-gray-400 font-normal">(flux-klein)</span></span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">ModelsLab — flat colorization, preserves line art, supports reference images</span>
+                </div>
+              </SelectItem>
             </SelectContent>
           </Select>
           {(provider === 'grok' || provider === 'z_image_turbo' || provider === 'flux2_dev') && (
             <p className="text-xs text-gray-400 dark:text-gray-500 mt-1.5">
-              Enter your {provider === 'grok' ? 'xAI' : 'ModelsLab'} API key in the field above. Reference images will not be used with this provider.
+              Enter your {provider === 'grok' ? 'xAI' : 'ModelsLab'} API key in the field above. Reference images are not supported with this provider.
             </p>
           )}
         </div>
@@ -271,7 +453,7 @@ export default function PanelColorizer() {
             ))}
             <button
               onClick={() => referenceInputRef.current?.click()}
-              className="w-16 h-16 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded flex items-center justify-center text-gray-400 hover:border-[#DB2777] hover:text-[#DB2777] transition-colors"
+              className="w-16 h-16 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded flex items-center justify-center text-gray-400 hover:border-[#619CD1] hover:text-[#619CD1] transition-colors"
               disabled={isProcessing}
             >
               <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -289,6 +471,20 @@ export default function PanelColorizer() {
           />
         </div>
 
+        {/* Character Palette Builder */}
+        <CharacterPaletteBuilder
+          characters={characters}
+          isProcessing={isProcessing}
+          onAddCharacter={addCharacter}
+          onRemoveCharacter={removeCharacter}
+          onUpdateCharacter={updateCharacter}
+          onSetCharacterReference={setCharacterReference}
+          onRemoveCharacterReference={removeCharacterReference}
+          onAddCharacterColor={addCharacterColor}
+          onUpdateCharacterColor={updateCharacterColor}
+          onRemoveCharacterColor={removeCharacterColor}
+        />
+
         {/* Global Prompt */}
         <div>
           <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
@@ -298,7 +494,7 @@ export default function PanelColorizer() {
             value={globalPrompt}
             onChange={(e) => setGlobalPrompt(e.target.value)}
             placeholder="Describe lighting, atmosphere, time of day, color palette... (e.g., 'warm sunset lighting, golden hour, soft shadows')"
-            className="w-full px-3 py-2 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#DB2777]"
+            className="w-full px-3 py-2 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#619CD1]"
             rows={2}
             disabled={isProcessing}
           />
@@ -326,12 +522,29 @@ export default function PanelColorizer() {
               Download ZIP
             </button>
           )}
+          {characters.length > 0 && (
+            <button
+              onClick={() => setViewMode('character-review')}
+              className="px-3 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/40"
+              title="Review every panel for one character side by side to spot color drift"
+            >
+              Review by character →
+            </button>
+          )}
           {successCount > 0 && (
             <button
               onClick={() => setViewMode('editor')}
-              className="px-3 py-1.5 text-xs font-medium text-[#DB2777] dark:text-pink-400 bg-pink-50 dark:bg-pink-900/20 border border-pink-200 dark:border-pink-800 rounded-md hover:bg-pink-100 dark:hover:bg-pink-900/40"
+              className="px-3 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/40"
             >
               Go to Editor →
+            </button>
+          )}
+          {successCount > 0 && !isProcessing && (
+            <button
+              onClick={cleanupAllPanels}
+              className="px-4 py-1.5 text-xs font-medium text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800 rounded-md hover:bg-teal-100 dark:hover:bg-teal-900/40"
+            >
+              ✂ Clean Up All
             </button>
           )}
           {isProcessing ? (
@@ -345,13 +558,101 @@ export default function PanelColorizer() {
             <button
               onClick={processAllPanels}
               disabled={panels.length === 0}
-              className="px-4 py-1.5 text-xs font-medium text-white bg-[#DB2777] hover:bg-[#BE185D] rounded-md disabled:opacity-50 disabled:cursor-not-allowed"
+              className="px-4 py-1.5 text-xs font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded-md disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Colorize All
             </button>
           )}
         </div>
       </div>
+
+      {/* Batch Toolbar — only when something is selected */}
+      {selected.size > 0 && (
+        <div className="sticky top-0 z-20 p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded-lg space-y-2">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-[#619CD1] dark:text-blue-300">
+                {selected.size} selected
+              </span>
+              <button
+                onClick={clearSelection}
+                className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 underline"
+              >
+                Clear selection
+              </button>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                onClick={batchCopyFromPrevious}
+                className="px-3 py-1.5 text-xs font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded-md"
+                title="For each selected panel, inherit the tags of the panel immediately before it"
+              >
+                Copy tags from previous
+              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={batchApplyToNext}
+                  className="px-3 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-300 bg-white dark:bg-gray-700 border border-blue-200 dark:border-blue-700 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/40"
+                  title="Copy the anchor panel's tags to the next N panels"
+                >
+                  Apply to next
+                </button>
+                <input
+                  type="number"
+                  min={1}
+                  value={applyToNextN}
+                  onChange={(e) => setApplyToNextN(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                  className="w-14 px-2 py-1.5 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-[#619CD1]"
+                />
+              </div>
+              <button
+                onClick={batchClearTags}
+                className="px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600"
+                title="Remove all tags from selected panels (revert to full cast)"
+              >
+                Clear tags
+              </button>
+              <button
+                onClick={batchRetry}
+                className="px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-md hover:bg-amber-100 dark:hover:bg-amber-900/40"
+                title="Retry colorization for selected panels (only Error/Colorized panels)"
+              >
+                Retry selected
+              </button>
+            </div>
+          </div>
+
+          {/* Character chips: click to add, x to remove across selected */}
+          {characters.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-blue-200/60 dark:border-blue-700/60">
+              <span className="text-[10px] uppercase tracking-wider font-semibold text-gray-400 dark:text-gray-500 mr-1">
+                Tag selected
+              </span>
+              {characters.map((character) => (
+                <span
+                  key={character.id}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 text-xs rounded-full border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-700 dark:text-gray-300"
+                >
+                  <button
+                    onClick={() => batchAddCharacter(character.id)}
+                    className="hover:text-[#619CD1]"
+                    title={`Add ${character.name} to all selected panels`}
+                  >
+                    {character.name}
+                  </button>
+                  <button
+                    onClick={() => batchRemoveCharacter(character.id)}
+                    className="text-gray-400 hover:text-red-500 dark:hover:text-red-400"
+                    title={`Remove ${character.name} from all selected panels`}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* File Library */}
       <div className="space-y-3">
@@ -361,7 +662,7 @@ export default function PanelColorizer() {
             {Object.keys(fileLibrary).length} files
           </span>
           {isLoadingSplitterPanels && (
-            <span className="text-xs text-[#DB2777]">Loading from ImageSplitter...</span>
+            <span className="text-xs text-[#619CD1]">Loading from ImageSplitter...</span>
           )}
         </div>
 
@@ -369,7 +670,7 @@ export default function PanelColorizer() {
         <div
           onDragOver={(e) => e.preventDefault()}
           onDrop={handlePanelDrop}
-          className="border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg p-6 text-center cursor-pointer hover:border-[#DB2777] dark:hover:border-[#DB2777] transition-colors"
+          className="border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg p-6 text-center cursor-pointer hover:border-[#619CD1] dark:hover:border-[#619CD1] transition-colors"
           onClick={() => {
             const input = document.createElement('input');
             input.type = 'file';
@@ -402,7 +703,7 @@ export default function PanelColorizer() {
             </div>
             <button
               onClick={importAllFromLibrary}
-              className="px-3 py-1.5 text-xs font-medium text-[#DB2777] dark:text-pink-400 bg-pink-50 dark:bg-pink-900/20 border border-pink-200 dark:border-pink-800 rounded-md hover:bg-pink-100 dark:hover:bg-pink-900/40 whitespace-nowrap ml-2"
+              className="px-3 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/40 whitespace-nowrap ml-2"
             >
               Import All
             </button>
@@ -419,21 +720,95 @@ export default function PanelColorizer() {
           </span>
         </div>
 
+        {/* Filter bar */}
+        {panels.length > 0 && (
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-1">
+              {([
+                { kind: 'all', label: 'All' },
+                { kind: 'untagged', label: 'Untagged' },
+                { kind: 'failed', label: 'Failed' },
+              ] as const).map((opt) => {
+                const active = filter.kind === opt.kind;
+                return (
+                  <button
+                    key={opt.kind}
+                    onClick={() => applyFilter({ kind: opt.kind })}
+                    className={`px-3 py-1 text-xs rounded-md border transition-colors ${
+                      active
+                        ? 'bg-[#619CD1] border-[#619CD1] text-white'
+                        : 'bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:border-[#619CD1] hover:text-[#619CD1]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+              {characters.length > 0 && (
+                <Select
+                  value={filter.kind === 'character' ? filter.characterId : ''}
+                  onValueChange={(v) => applyFilter(v ? { kind: 'character', characterId: v } : { kind: 'all' })}
+                >
+                  <SelectTrigger
+                    className={`h-[30px] w-[160px] text-xs border ${
+                      filter.kind === 'character'
+                        ? 'bg-[#619CD1] border-[#619CD1] text-white'
+                        : 'bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600'
+                    }`}
+                  >
+                    <SelectValue placeholder="Character…" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600">
+                    {characters.map((c) => (
+                      <SelectItem key={c.id} value={c.id} className="cursor-pointer text-xs">
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                {displayedPanels.length} shown
+              </span>
+              {displayedPanels.length > 0 && (
+                <button
+                  onClick={selectAllVisible}
+                  className="text-xs text-[#619CD1] dark:text-blue-400 hover:text-[#4A84BA] underline"
+                >
+                  Select all visible
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {panels.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-gray-500 dark:text-gray-400">
             <p className="text-lg">
               Upload manga panels and add to workspace to begin colorization
             </p>
           </div>
+        ) : displayedPanels.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-12 text-gray-500 dark:text-gray-400">
+            <p className="text-sm">No panels match this filter.</p>
+          </div>
         ) : (
           <div className="grid grid-cols-1 gap-6">
-            {panels.map((panel) => (
+            {displayedPanels.map((panel) => (
               <PanelCard
                 key={panel.id}
                 panel={panel}
+                characters={characters}
+                selected={selected.has(panel.id)}
+                onToggleSelect={handleToggleSelect}
                 onRemove={removePanel}
                 onRetry={retryPanel}
                 onColorize={processSinglePanel}
+                onCleanup={cleanupPanel}
+                onColorReplace={colorReplacePanel}
+                onTag={tagPanel}
               />
             ))}
           </div>
@@ -443,18 +818,228 @@ export default function PanelColorizer() {
   );
 }
 
+// ─── Character Palette Builder ────────────────────────────────────────────────
+
+function CharacterPaletteBuilder({
+  characters,
+  isProcessing,
+  onAddCharacter,
+  onRemoveCharacter,
+  onUpdateCharacter,
+  onSetCharacterReference,
+  onRemoveCharacterReference,
+  onAddCharacterColor,
+  onUpdateCharacterColor,
+  onRemoveCharacterColor,
+}: {
+  characters: CharacterPalette[];
+  isProcessing: boolean;
+  onAddCharacter: (name: string, description?: string) => void;
+  onRemoveCharacter: (id: string) => void;
+  onUpdateCharacter: (id: string, patch: Partial<Pick<CharacterPalette, 'name' | 'description'>>) => void;
+  onSetCharacterReference: (id: string, file: File) => Promise<void>;
+  onRemoveCharacterReference: (id: string) => Promise<void>;
+  onAddCharacterColor: (characterId: string, role: string, hex: string) => void;
+  onUpdateCharacterColor: (characterId: string, colorId: string, patch: Partial<Pick<CharacterColorEntry, 'role' | 'hex'>>) => void;
+  onRemoveCharacterColor: (characterId: string, colorId: string) => void;
+}) {
+  const charRefInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-1.5">
+        <div>
+          <label className="block text-xs font-medium text-gray-600 dark:text-gray-400">
+            Character Palettes
+          </label>
+          <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
+            Define character colors to guide the AI colorization for each character
+          </p>
+        </div>
+        <button
+          onClick={() => onAddCharacter('Character')}
+          disabled={isProcessing}
+          className="px-2.5 py-1 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded hover:bg-blue-100 dark:hover:bg-blue-900/40 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+        >
+          + Add Character
+        </button>
+      </div>
+
+      {characters.length > 0 && (
+        <div className="space-y-3 mt-2">
+          {characters.map((character) => (
+            <div
+              key={character.id}
+              className="border border-gray-200 dark:border-gray-600 rounded-lg p-3 bg-white dark:bg-gray-700/50"
+            >
+              {/* Character header */}
+              <div className="flex items-start gap-3">
+                {/* Reference thumbnail */}
+                <div className="relative flex-shrink-0">
+                  <div
+                    className="w-12 h-12 rounded border border-gray-300 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 flex items-center justify-center overflow-hidden cursor-pointer group"
+                    onClick={() => {
+                      if (!isProcessing) charRefInputRefs.current[character.id]?.click();
+                    }}
+                    title="Click to upload reference image"
+                  >
+                    {character.referenceBase64 ? (
+                      <>
+                        <img
+                          src={`data:${character.referenceMimeType || 'image/jpeg'};base64,${character.referenceBase64}`}
+                          alt={character.name}
+                          className="w-full h-full object-cover"
+                        />
+                        {!isProcessing && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRemoveCharacterReference(character.id);
+                            }}
+                            className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs rounded"
+                            title="Remove reference image"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <svg className="w-6 h-6 text-gray-400 dark:text-gray-500 group-hover:text-[#619CD1] transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                      </svg>
+                    )}
+                  </div>
+                  <input
+                    ref={(el) => { charRefInputRefs.current[character.id] = el; }}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) onSetCharacterReference(character.id, file);
+                      e.target.value = '';
+                    }}
+                    disabled={isProcessing}
+                  />
+                </div>
+
+                {/* Name + description */}
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <input
+                    type="text"
+                    value={character.name}
+                    onChange={(e) => onUpdateCharacter(character.id, { name: e.target.value })}
+                    disabled={isProcessing}
+                    placeholder="Character name"
+                    className="w-full px-2 py-1 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded text-gray-800 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#619CD1] disabled:opacity-60"
+                  />
+                  <input
+                    type="text"
+                    value={character.description ?? ''}
+                    onChange={(e) => onUpdateCharacter(character.id, { description: e.target.value })}
+                    disabled={isProcessing}
+                    placeholder="Physical traits to help AI identify in panel"
+                    className="w-full px-2 py-1 text-xs bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded text-gray-800 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#619CD1] disabled:opacity-60"
+                  />
+                </div>
+
+                {/* Remove character */}
+                <button
+                  onClick={() => onRemoveCharacter(character.id)}
+                  disabled={isProcessing}
+                  className="flex-shrink-0 w-5 h-5 flex items-center justify-center text-gray-400 hover:text-red-500 dark:hover:text-red-400 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  title="Remove character"
+                >
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              {/* Color swatches */}
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {character.colors.map((colorEntry) => (
+                  <div key={colorEntry.id} className="flex items-center gap-1 bg-gray-100 dark:bg-gray-800 rounded px-1.5 py-1">
+                    <input
+                      type="color"
+                      value={colorEntry.hex}
+                      onChange={(e) => onUpdateCharacterColor(character.id, colorEntry.id, { hex: e.target.value })}
+                      disabled={isProcessing}
+                      className="w-5 h-5 rounded cursor-pointer border-0 p-0 bg-transparent disabled:cursor-not-allowed"
+                      title={colorEntry.hex}
+                    />
+                    <input
+                      type="text"
+                      value={colorEntry.role}
+                      onChange={(e) => onUpdateCharacterColor(character.id, colorEntry.id, { role: e.target.value })}
+                      disabled={isProcessing}
+                      className="w-16 text-xs bg-transparent border-0 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-0 disabled:opacity-60"
+                      placeholder="Role"
+                    />
+                    <button
+                      onClick={() => onRemoveCharacterColor(character.id, colorEntry.id)}
+                      disabled={isProcessing}
+                      className="text-gray-400 hover:text-red-500 dark:hover:text-red-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      title="Remove color"
+                    >
+                      <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </div>
+                ))}
+                <button
+                  onClick={() => onAddCharacterColor(character.id, 'Hair', '#000000')}
+                  disabled={isProcessing}
+                  className="text-xs text-[#619CD1] dark:text-blue-400 hover:text-[#4A84BA] dark:hover:text-blue-300 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  + Add Color
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Panel Card Component
 function PanelCard({
   panel,
+  characters,
+  selected,
+  onToggleSelect,
   onRemove,
   onRetry,
   onColorize,
+  onCleanup,
+  onColorReplace,
+  onTag,
 }: {
   panel: PanelData;
+  characters: CharacterPalette[];
+  selected: boolean;
+  onToggleSelect: (id: string, shiftKey: boolean) => void;
   onRemove: (id: string) => void;
   onRetry: (id: string) => void;
   onColorize: (id: string) => void;
+  onCleanup: (id: string) => void;
+  onColorReplace: (id: string, dataUrl: string) => void;
+  onTag: (id: string, characterIds: string[]) => void;
 }) {
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const [isColorReplaceOpen, setIsColorReplaceOpen] = useState(false);
+  const tagged = panel.characterIds ?? [];
+  const usesFullCast = tagged.length === 0;
+
+  const toggleTag = (characterId: string) => {
+    const next = tagged.includes(characterId)
+      ? tagged.filter((id) => id !== characterId)
+      : [...tagged, characterId];
+    onTag(panel.id, next);
+  };
+
   const statusLabel = (() => {
     switch (panel.status) {
       case ProcessingStatus.Idle:
@@ -485,20 +1070,63 @@ function PanelCard({
     : panel.resultUrl;
 
   return (
-    <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
+    <div className={`bg-white dark:bg-gray-800 border rounded-lg overflow-hidden ${
+      selected ? 'border-[#619CD1] ring-1 ring-[#619CD1]' : 'border-gray-200 dark:border-gray-700'
+    }`}>
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-2 bg-gray-50 dark:bg-gray-800/80 border-b border-gray-200 dark:border-gray-700">
         <div className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={selected}
+            onClick={(e) => onToggleSelect(panel.id, (e as React.MouseEvent).shiftKey)}
+            onChange={() => { /* handled in onClick to capture shiftKey */ }}
+            className="w-4 h-4 accent-[#619CD1] cursor-pointer"
+            title="Select panel (shift-click to select a range)"
+          />
           <span className="text-sm font-medium text-gray-700 dark:text-gray-300 truncate max-w-[200px]">
             {panel.fileName}
           </span>
           {statusLabel}
         </div>
         <div className="flex items-center gap-1">
+          {characters.length > 0 && (
+            <>
+              {usesFullCast ? (
+                <span
+                  className="px-1.5 py-0.5 text-[10px] text-gray-400 dark:text-gray-500 italic"
+                  title="No characters tagged — this panel sends every defined character palette to the colorizer"
+                >
+                  Uses full cast
+                </span>
+              ) : (
+                <span
+                  className="px-1.5 py-0.5 text-[10px] font-medium text-[#619CD1] dark:text-blue-400"
+                  title={`Only these characters are sent for this panel: ${characters
+                    .filter((c) => tagged.includes(c.id))
+                    .map((c) => c.name)
+                    .join(', ')}`}
+                >
+                  {tagged.length} tagged
+                </span>
+              )}
+              <button
+                onClick={() => setTagsOpen((v) => !v)}
+                className={`px-2 py-1 text-xs rounded transition-colors ${
+                  tagsOpen
+                    ? 'text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20'
+                    : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700'
+                }`}
+                title="Tag the characters in this panel"
+              >
+                Characters
+              </button>
+            </>
+          )}
           {panel.status === ProcessingStatus.Idle && (
             <button
               onClick={() => onColorize(panel.id)}
-              className="px-2 py-1 text-xs text-[#DB2777] dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-900/20 rounded"
+              className="px-2 py-1 text-xs text-[#619CD1] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded"
               title="Colorize this panel"
             >
               Colorize
@@ -507,10 +1135,28 @@ function PanelCard({
           {(panel.status === ProcessingStatus.Error || panel.status === ProcessingStatus.Success) && (
             <button
               onClick={() => onRetry(panel.id)}
-              className="px-2 py-1 text-xs text-[#DB2777] dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-900/20 rounded"
+              className="px-2 py-1 text-xs text-[#619CD1] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded"
               title="Retry colorization"
             >
               Retry
+            </button>
+          )}
+          {panel.status === ProcessingStatus.Success && panel.resultUrl && (
+            <button
+              onClick={() => onCleanup(panel.id)}
+              className="px-2 py-1 text-xs text-teal-600 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-900/20 rounded"
+              title="Remove text, speech bubbles, and panel borders"
+            >
+              ✂ Clean Up
+            </button>
+          )}
+          {panel.status === ProcessingStatus.Success && panel.resultUrl && (
+            <button
+              onClick={() => setIsColorReplaceOpen(true)}
+              className="px-2 py-1 text-xs text-violet-600 dark:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/20 rounded"
+              title="Replace colors by clicking on a region"
+            >
+              Edit Colors
             </button>
           )}
           <button
@@ -522,6 +1168,38 @@ function PanelCard({
           </button>
         </div>
       </div>
+
+      {/* Quiet, on-demand character tagging chips */}
+      {tagsOpen && characters.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 px-4 py-2 bg-gray-50/60 dark:bg-gray-800/40 border-b border-gray-200 dark:border-gray-700">
+          {characters.map((character) => {
+            const isTagged = tagged.includes(character.id);
+            return (
+              <button
+                key={character.id}
+                onClick={() => toggleTag(character.id)}
+                className={`px-2 py-0.5 text-xs rounded-full border transition-colors ${
+                  isTagged
+                    ? 'bg-[#619CD1] border-[#619CD1] text-white hover:bg-[#4A84BA]'
+                    : 'bg-transparent border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:border-[#619CD1] hover:text-[#619CD1]'
+                }`}
+                title={isTagged ? `Remove ${character.name} from this panel` : `Tag ${character.name} in this panel`}
+              >
+                {character.name}
+              </button>
+            );
+          })}
+          {!usesFullCast && (
+            <button
+              onClick={() => onTag(panel.id, [])}
+              className="px-2 py-0.5 text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300"
+              title="Clear tags — revert to sending the full cast"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Content: Side by side comparison */}
       <div className="grid grid-cols-2 gap-0">
@@ -547,7 +1225,7 @@ function PanelCard({
           <div className="aspect-video bg-gray-100 dark:bg-gray-900 flex items-center justify-center">
             {panel.status === ProcessingStatus.Pending ? (
               <div className="flex flex-col items-center gap-2">
-                <div className="w-8 h-8 border-2 border-[#DB2777] border-t-transparent rounded-full animate-spin" />
+                <div className="w-8 h-8 border-2 border-[#619CD1] border-t-transparent rounded-full animate-spin" />
                 <span className="text-xs text-gray-400">Processing...</span>
               </div>
             ) : panel.status === ProcessingStatus.Success && resultSrc ? (
@@ -594,6 +1272,301 @@ function PanelCard({
           </div>
         </div>
       </div>
+
+      {/* Color Replace Modal */}
+      {isColorReplaceOpen && panel.resultUrl && (
+        <ColorReplaceModal
+          imageUrl={panel.resultUrl}
+          onSubmit={(dataUrl) => {
+            onColorReplace(panel.id, dataUrl);
+            setIsColorReplaceOpen(false);
+          }}
+          onClose={() => setIsColorReplaceOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ─── Character Review View ────────────────────────────────────────────────────
+//
+// "Is this character's color consistent across the chapter?" answered at a glance:
+// pick a character, see every panel tagged with them (colorized result) side by
+// side, with their reference swatches pinned so drift is obvious. Fix inline via
+// Retry / Remix without leaving the view.
+
+function CharacterReview({
+  panels,
+  characters,
+  onBack,
+  onRetry,
+  onRemix,
+}: {
+  panels: PanelData[];
+  characters: CharacterPalette[];
+  onBack: () => void;
+  onRetry: (id: string) => void;
+  onRemix: (id: string, prompt: string) => void;
+}) {
+  // Count of tagged panels per character (drives the selector labels).
+  const countByCharacter = React.useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const c of characters) counts[c.id] = 0;
+    for (const p of panels) {
+      for (const cid of p.characterIds ?? []) {
+        if (cid in counts) counts[cid] += 1;
+      }
+    }
+    return counts;
+  }, [panels, characters]);
+
+  // Default to the first character that actually has tagged panels, else the first.
+  const [selectedId, setSelectedId] = useState<string>(() => {
+    const withPanels = characters.find((c) => (countByCharacter[c.id] ?? 0) > 0);
+    return withPanels?.id ?? characters[0]?.id ?? '';
+  });
+
+  const selectedCharacter = characters.find((c) => c.id === selectedId) ?? null;
+
+  // Self-heal the selection: if the selected character was deleted while the
+  // view is open, `selectedId` would point at nothing and the grid would be
+  // stuck empty with no active selector button. Re-sync to the first character
+  // that has tagged panels (else the first), mirroring the initializer above.
+  React.useEffect(() => {
+    if (selectedId && characters.some((c) => c.id === selectedId)) return;
+    const withPanels = characters.find((c) => (countByCharacter[c.id] ?? 0) > 0);
+    const next = withPanels?.id ?? characters[0]?.id ?? '';
+    if (next !== selectedId) setSelectedId(next);
+  }, [characters, selectedId, countByCharacter]);
+
+  const characterPanels = React.useMemo(
+    () =>
+      selectedId
+        ? panels.filter((p) => (p.characterIds ?? []).includes(selectedId))
+        : [],
+    [panels, selectedId]
+  );
+
+  // No characters at all — nothing to review.
+  if (characters.length === 0) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-lg">
+          <div>
+            <h3 className="text-lg font-bold text-gray-800 dark:text-gray-200">Review by Character</h3>
+          </div>
+          <button
+            onClick={onBack}
+            className="px-3 py-1.5 text-xs font-medium text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+          >
+            ← Back to Upload
+          </button>
+        </div>
+        <div className="py-16 text-center text-gray-500 dark:text-gray-400">
+          <p>Define characters in the palette builder, then tag panels to review them here.</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-lg sticky top-0 z-10">
+        <div>
+          <h3 className="text-lg font-bold text-gray-800 dark:text-gray-200">Review by Character</h3>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Compare a character&apos;s colors across every tagged panel to catch drift
+          </p>
+        </div>
+        <button
+          onClick={onBack}
+          className="px-3 py-1.5 text-xs font-medium text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+        >
+          ← Back to Upload
+        </button>
+      </div>
+
+      {/* Character selector */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {characters.map((character) => {
+          const count = countByCharacter[character.id] ?? 0;
+          const active = character.id === selectedId;
+          return (
+            <button
+              key={character.id}
+              onClick={() => setSelectedId(character.id)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md border transition-colors ${
+                active
+                  ? 'bg-[#619CD1] border-[#619CD1] text-white'
+                  : 'bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:border-[#619CD1] hover:text-[#619CD1]'
+              }`}
+              title={`${count} panel${count === 1 ? '' : 's'} tagged with ${character.name}`}
+            >
+              <span className="font-medium">{character.name}</span>
+              <span
+                className={`px-1.5 py-0.5 text-[10px] rounded-full ${
+                  active
+                    ? 'bg-white/25 text-white'
+                    : 'bg-gray-200 dark:bg-gray-600 text-gray-600 dark:text-gray-300'
+                }`}
+              >
+                {count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Reference swatches for the selected character */}
+      {selectedCharacter && (
+        <div className="flex flex-wrap items-center gap-2 p-3 bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-lg">
+          <span className="text-[10px] uppercase tracking-wider font-semibold text-gray-400 dark:text-gray-500 mr-1">
+            Reference colors
+          </span>
+          {selectedCharacter.colors.length > 0 ? (
+            selectedCharacter.colors.map((c) => (
+              <div
+                key={c.id}
+                className="flex items-center gap-1.5 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded px-2 py-1"
+                title={`${c.role}: ${c.hex}`}
+              >
+                <span
+                  className="w-4 h-4 rounded border border-gray-300 dark:border-gray-500"
+                  style={{ backgroundColor: c.hex }}
+                />
+                <span className="text-xs text-gray-600 dark:text-gray-300">{c.role}</span>
+              </div>
+            ))
+          ) : (
+            <span className="text-xs text-gray-400 dark:text-gray-500 italic">
+              No reference colors defined for this character
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Grid of this character's panels */}
+      {characterPanels.length === 0 ? (
+        <div className="py-16 text-center text-gray-500 dark:text-gray-400">
+          <p className="text-sm">No panels tagged with this character yet.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+          {characterPanels.map((panel) => (
+            <CharacterReviewCard
+              key={panel.id}
+              panel={panel}
+              onRetry={onRetry}
+              onRemix={onRemix}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CharacterReviewCard({
+  panel,
+  onRetry,
+  onRemix,
+}: {
+  panel: PanelData;
+  onRetry: (id: string) => void;
+  onRemix: (id: string, prompt: string) => void;
+}) {
+  const [remixOpen, setRemixOpen] = useState(false);
+  const [remixPrompt, setRemixPrompt] = useState('');
+
+  const resultSrc = panel.resultUrl?.startsWith('http')
+    ? `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.resultUrl)}`
+    : panel.resultUrl;
+
+  const isProcessing = panel.status === ProcessingStatus.Pending;
+  const hasResult = panel.status === ProcessingStatus.Success && !!resultSrc;
+
+  const handleRemixSubmit = () => {
+    if (!remixPrompt.trim()) return;
+    onRemix(panel.id, remixPrompt);
+    setRemixOpen(false);
+    setRemixPrompt('');
+  };
+
+  return (
+    <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden flex flex-col">
+      {/* Result thumbnail — uniform size for at-a-glance comparison */}
+      <div className="relative aspect-square bg-gray-100 dark:bg-gray-900 flex items-center justify-center flex-shrink-0">
+        {hasResult ? (
+          <img src={resultSrc!} alt={panel.fileName} className="w-full h-full object-contain" />
+        ) : (
+          <span className="text-xs text-gray-400 dark:text-gray-500">
+            {isProcessing ? 'Processing...' : 'No result'}
+          </span>
+        )}
+        {isProcessing && (
+          <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+            <div className="w-7 h-7 border-2 border-[#619CD1] border-t-transparent rounded-full animate-spin" />
+          </div>
+        )}
+        {panel.status === ProcessingStatus.Error && (
+          <div className="absolute top-1 right-1 text-[10px] bg-red-500/90 text-white px-1.5 py-0.5 rounded">
+            Error
+          </div>
+        )}
+      </div>
+
+      {/* Inline fix actions */}
+      <div className="p-2 flex flex-col gap-1.5 flex-1">
+        <span className="text-[10px] font-mono text-gray-500 dark:text-gray-400 truncate" title={panel.fileName}>
+          {panel.fileName}
+        </span>
+        {remixOpen ? (
+          <div className="space-y-1.5">
+            <textarea
+              className="w-full px-2 py-1.5 text-xs bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-gray-800 dark:text-gray-200 placeholder-gray-400 resize-none focus:outline-none focus:ring-1 focus:ring-[#619CD1]"
+              placeholder="e.g. match hair color to reference..."
+              rows={2}
+              value={remixPrompt}
+              onChange={(e) => setRemixPrompt(e.target.value)}
+            />
+            <div className="flex gap-1.5">
+              <button
+                onClick={handleRemixSubmit}
+                disabled={!remixPrompt.trim()}
+                className="flex-1 px-2 py-1 text-[11px] font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded disabled:opacity-50"
+              >
+                Remix
+              </button>
+              <button
+                onClick={() => setRemixOpen(false)}
+                className="px-2 py-1 text-[11px] font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 rounded"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex gap-1.5">
+            <button
+              onClick={() => onRetry(panel.id)}
+              disabled={isProcessing}
+              className="flex-1 px-2 py-1 text-[11px] font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600 disabled:opacity-50"
+              title="Re-run colorization for this panel"
+            >
+              🔄 Retry
+            </button>
+            <button
+              onClick={() => { setRemixOpen(true); setRemixPrompt(''); }}
+              disabled={isProcessing || !hasResult}
+              className="flex-1 px-2 py-1 text-[11px] font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded hover:bg-blue-100 dark:hover:bg-blue-900/40 disabled:opacity-50"
+              title="Remix this panel with a correction prompt"
+            >
+              🎨 Remix
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -609,6 +1582,7 @@ function PanelEditor({
   onRegenerate,
   onRemix,
   onInpaint,
+  onCleanup,
   onConvertTimeOfDay,
 }: {
   panels: PanelData[];
@@ -617,6 +1591,7 @@ function PanelEditor({
   onRegenerate: (id: string) => void;
   onRemix: (id: string, prompt: string) => void;
   onInpaint: (id: string, maskDataUrl: string, prompt: string, strength: number, width: number, height: number) => void;
+  onCleanup: (id: string) => void;
   onConvertTimeOfDay: (id: string, time: string) => void;
 }) {
   const completedPanels = panels.filter((p) => p.status === ProcessingStatus.Success && p.resultUrl);
@@ -657,6 +1632,7 @@ function PanelEditor({
             onRegenerate={onRegenerate}
             onRemix={onRemix}
             onInpaint={onInpaint}
+            onCleanup={onCleanup}
             onConvertTimeOfDay={onConvertTimeOfDay}
           />
         ))}
@@ -677,6 +1653,7 @@ function EditorPanelCard({
   onRegenerate,
   onRemix,
   onInpaint,
+  onCleanup,
   onConvertTimeOfDay,
 }: {
   panel: PanelData;
@@ -684,6 +1661,7 @@ function EditorPanelCard({
   onRegenerate: (id: string) => void;
   onRemix: (id: string, prompt: string) => void;
   onInpaint: (id: string, maskDataUrl: string, prompt: string, strength: number, width: number, height: number) => void;
+  onCleanup: (id: string) => void;
   onConvertTimeOfDay: (id: string, time: string) => void;
 }) {
   const [remixOpen, setRemixOpen] = useState(false);
@@ -717,7 +1695,7 @@ function EditorPanelCard({
         )}
         {isProcessing && (
           <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-            <div className="w-8 h-8 border-2 border-[#DB2777] border-t-transparent rounded-full animate-spin" />
+            <div className="w-8 h-8 border-2 border-[#619CD1] border-t-transparent rounded-full animate-spin" />
           </div>
         )}
       </div>
@@ -740,7 +1718,7 @@ function EditorPanelCard({
 
         {/* Regenerate / Remix / Inpaint buttons */}
         {hasResult && !remixOpen && (
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap">
             <button
               onClick={() => onRegenerate(panel.id)}
               disabled={isProcessing}
@@ -751,7 +1729,7 @@ function EditorPanelCard({
             <button
               onClick={() => { setRemixOpen(true); setRemixPrompt(''); }}
               disabled={isProcessing}
-              className="flex-1 px-2 py-1.5 text-xs font-medium text-[#DB2777] dark:text-pink-400 bg-pink-50 dark:bg-pink-900/20 border border-pink-200 dark:border-pink-800 rounded hover:bg-pink-100 dark:hover:bg-pink-900/40 disabled:opacity-50"
+              className="flex-1 px-2 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded hover:bg-blue-100 dark:hover:bg-blue-900/40 disabled:opacity-50"
             >
               🎨 Remix
             </button>
@@ -761,6 +1739,14 @@ function EditorPanelCard({
               className="flex-1 px-2 py-1.5 text-xs font-medium text-orange-600 dark:text-orange-400 bg-orange-50 dark:bg-orange-900/20 border border-orange-200 dark:border-orange-800 rounded hover:bg-orange-100 dark:hover:bg-orange-900/40 disabled:opacity-50"
             >
               🖌️ Inpaint
+            </button>
+            <button
+              onClick={() => onCleanup(panel.id)}
+              disabled={isProcessing}
+              className="flex-1 px-2 py-1.5 text-xs font-medium text-teal-600 dark:text-teal-400 bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800 rounded hover:bg-teal-100 dark:hover:bg-teal-900/40 disabled:opacity-50"
+              title="Remove text, speech bubbles, SFX, and panel borders"
+            >
+              ✂ Clean Up
             </button>
           </div>
         )}
@@ -781,7 +1767,7 @@ function EditorPanelCard({
         {remixOpen && (
           <div className="space-y-2">
             <textarea
-              className="w-full px-2 py-1.5 text-xs bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-gray-800 dark:text-gray-200 placeholder-gray-400 resize-none focus:outline-none focus:ring-1 focus:ring-[#DB2777]"
+              className="w-full px-2 py-1.5 text-xs bg-gray-50 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-gray-800 dark:text-gray-200 placeholder-gray-400 resize-none focus:outline-none focus:ring-1 focus:ring-[#619CD1]"
               placeholder="e.g. make it rainy, add dramatic lighting..."
               rows={2}
               value={remixPrompt}
@@ -791,7 +1777,7 @@ function EditorPanelCard({
               <button
                 onClick={handleRemixSubmit}
                 disabled={!remixPrompt.trim()}
-                className="flex-1 px-2 py-1.5 text-xs font-medium text-white bg-[#DB2777] hover:bg-[#BE185D] rounded disabled:opacity-50"
+                className="flex-1 px-2 py-1.5 text-xs font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded disabled:opacity-50"
               >
                 Generate Remix
               </button>

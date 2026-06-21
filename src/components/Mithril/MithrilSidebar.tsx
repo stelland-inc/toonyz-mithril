@@ -87,7 +87,7 @@ function SidebarItem({ icon, text, active, href }: {
       <li className={`relative flex items-center py-2 px-6 my-1 font-medium
                     rounded-md cursor-pointer transition-colors group whitespace-nowrap
                     ${active
-                      ? "bg-gradient-to-tr from-pink-100 to-pink-100 text-[#DE2B74]"
+                      ? "bg-gradient-to-tr from-blue-100 to-blue-100 text-[#619CD1]"
                       : "text-gray-400 hover:bg-gray-50 dark:hover:bg-black/50"
                     }`}>
         <div className={`flex items-center ${expanded ? "" : "justify-center w-full"}`}>

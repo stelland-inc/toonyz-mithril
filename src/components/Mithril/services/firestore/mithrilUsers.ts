@@ -18,6 +18,8 @@ import {
   MithrilUserPublic,
   MithrilUserAdmin,
   CreateMithrilUserInput,
+  MithrilApprovalStatus,
+  MithrilUserPreferences,
 } from './types';
 import bcrypt from 'bcryptjs';
 
@@ -94,6 +96,7 @@ export function toPublicUser(user: MithrilUser): MithrilUserPublic {
     email: user.email,
     role: user.role,
     displayName: user.displayName,
+    ...(user.preferences ? { preferences: user.preferences } : {}),
   };
 }
 
@@ -107,6 +110,7 @@ export function toAdminUser(user: MithrilUser): MithrilUserAdmin {
     role: user.role,
     displayName: user.displayName,
     isActive: user.isActive,
+    approvalStatus: user.approvalStatus ?? 'approved',
     createdAt: user.createdAt ? user.createdAt.toDate().toISOString() : null,
     lastLoginAt: user.lastLoginAt ? user.lastLoginAt.toDate().toISOString() : null,
   };
@@ -125,6 +129,8 @@ export async function createUser(input: CreateMithrilUserInput): Promise<string>
 
   const now = Timestamp.now();
   const passwordHash = bcrypt.hashSync(input.password, BCRYPT_ROUNDS);
+  const isSelfRegistered = input.createdBy === 'self';
+  const approvalStatus: MithrilApprovalStatus = isSelfRegistered ? 'pending' : 'approved';
 
   const userData = {
     email: normalizedEmail,
@@ -134,7 +140,8 @@ export async function createUser(input: CreateMithrilUserInput): Promise<string>
     createdAt: now,
     createdBy: input.createdBy,
     lastLoginAt: null,
-    isActive: true,
+    isActive: !isSelfRegistered,
+    approvalStatus,
   };
 
   const docRef = await addDoc(collection(db, USERS_COLLECTION), userData);
@@ -165,6 +172,7 @@ export async function updateUser(
     displayName?: string;
     role?: string;
     isActive?: boolean;
+    approvalStatus?: MithrilApprovalStatus;
     password?: string;
   }
 ): Promise<void> {
@@ -184,9 +192,33 @@ export async function updateUser(
     updateData.isActive = updates.isActive;
   }
 
+  if (updates.approvalStatus !== undefined) {
+    updateData.approvalStatus = updates.approvalStatus;
+  }
+
   if (updates.password) {
     updateData.passwordHash = bcrypt.hashSync(updates.password, BCRYPT_ROUNDS);
   }
+
+  await updateDoc(docRef, updateData);
+}
+
+/**
+ * Merge values into a user's `preferences` map field.
+ * Used for best-effort write-through of client UI preferences (e.g. uiMode).
+ */
+export async function updateUserPreferences(
+  userId: string,
+  prefs: MithrilUserPreferences
+): Promise<void> {
+  const docRef = doc(db, USERS_COLLECTION, userId);
+
+  const updateData: { [key: string]: string } = {};
+  if (prefs.uiMode !== undefined) {
+    updateData['preferences.uiMode'] = prefs.uiMode;
+  }
+
+  if (Object.keys(updateData).length === 0) return;
 
   await updateDoc(docRef, updateData);
 }

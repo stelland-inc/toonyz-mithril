@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI } from "@google/genai";
+import { callGeminiText, isRetryableGeminiError } from '@/lib/ai/gemini';
+import { validateConvertChunkOutput } from '@/lib/ai/validators/idConverter';
+import { AIOutputError } from '@/lib/ai/errors';
 
 interface Variant {
   id: string;
@@ -22,50 +24,12 @@ interface ConvertChunkRequest {
 
 const MODEL_NAME = 'gemini-2.5-flash';
 
-async function generateContentWithRetry(
-  ai: GoogleGenAI,
-  params: Parameters<GoogleGenAI["models"]["generateContent"]>[0],
-  maxRetries = 3,
-  initialDelay = 2000
-): Promise<Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>>> {
-  let lastError: unknown;
-  let delay = initialDelay;
-
-  for (let i = 0; i < maxRetries; i++) {
-    try {
-      return await ai.models.generateContent(params);
-    } catch (error: unknown) {
-      lastError = error;
-      const errorMessage = String(error);
-      if (
-        errorMessage.includes("503") ||
-        errorMessage.includes("overloaded") ||
-        errorMessage.includes("UNAVAILABLE")
-      ) {
-        if (i < maxRetries - 1) {
-          console.warn(
-            `Attempt ${i + 1} failed due to model overload. Retrying in ${delay}ms...`
-          );
-          await new Promise((resolve) => setTimeout(resolve, delay));
-          delay *= 2;
-        }
-      } else {
-        throw error;
-      }
-    }
-  }
-  console.error("All retry attempts failed.");
-  throw lastError;
-}
-
 async function convertTextChunk(
   textChunk: string,
   glossary: Entity[],
   previousContext: string,
   apiKey: string
 ): Promise<string> {
-  const ai = new GoogleGenAI({ apiKey });
-
   const glossaryString = glossary.map(entity => {
     return `Entity: ${entity.name}\nVariants:\n` + entity.variants.map(v => `- ${v.id}: ${v.description}`).join('\n');
   }).join('\n---\n');
@@ -99,7 +63,9 @@ EXAMPLES OF CORRECT VS INCORRECT:
 
 CRITICAL INSTRUCTION - ID REPLACEMENT:
 1. In narrative descriptions, stage directions, and action lines, you MUST replace names, pronouns (where unambiguous), and references to specific items with their corresponding IDs from the glossary below.
-2. Infer the correct Variant ID based on the narrative context (time, appearance, mood).
+2. Infer the correct Variant ID based on the narrative context (time period, persistent appearance).
+3. ONLY use IDs that already exist in the glossary above. Never invent a new ID.
+4. If no variant perfectly matches the current scene (e.g., character is angry, running, or scared), use the character's base/present variant — transient states do NOT create a new ID.
 
 CRITICAL INSTRUCTION - DIALOGUE PROTECTION:
 1. **DO NOT** replace names or terms inside spoken dialogue (text within quotation marks).
@@ -115,17 +81,21 @@ PREVIOUS CONTEXT (for continuity):
 ${previousContext}
 `;
 
-  const response = await generateContentWithRetry(ai, {
-    model: MODEL_NAME,
-    contents: [
-      {
-        role: 'user',
-        parts: [
-          { text: systemInstruction },
-          { text: `TEXT TO TRANSLATE:\n${textChunk}` }
-        ]
-      }
-    ]
+  const response = await callGeminiText({
+    apiKey,
+    params: {
+      model: MODEL_NAME,
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: systemInstruction },
+            { text: `TEXT TO TRANSLATE:\n${textChunk}` }
+          ]
+        }
+      ],
+    },
+    meta: { stage: 'id-converter-convert-chunk', routeKind: 'direct' },
   });
 
   return response.text || "";
@@ -165,16 +135,24 @@ export async function POST(request: NextRequest) {
       effectiveApiKey
     );
 
+    try {
+      validateConvertChunkOutput({ translatedText });
+    } catch (err) {
+      if (err instanceof AIOutputError) {
+        console.error('[convert-chunk] validation failed:', err.rawOutput);
+        return NextResponse.json(
+          { error: 'validation_error', stage: err.stage, reason: err.reason, fieldErrors: err.fieldErrors },
+          { status: 422 }
+        );
+      }
+      throw err;
+    }
+
     return NextResponse.json({ translatedText });
   } catch (error: unknown) {
     console.error("Error in convert-chunk API:", error);
 
-    const errorMessage = String(error);
-    if (
-      errorMessage.includes("503") ||
-      errorMessage.includes("overloaded") ||
-      errorMessage.includes("UNAVAILABLE")
-    ) {
+    if (isRetryableGeminiError(error)) {
       return NextResponse.json(
         { error: "The AI model is currently overloaded. Please try again later." },
         { status: 503 }

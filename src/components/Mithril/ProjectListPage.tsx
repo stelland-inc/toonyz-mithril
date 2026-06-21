@@ -7,15 +7,15 @@ import { Plus, Folder, Trash2, Pencil, Palette, Copy, BookText, ArrowLeft, Layou
 import MithrilHeader from './MithrilHeader';
 import { listProjects, deleteProject, copyProject, ProjectMetadata } from './services/firestore';
 import { clearAllProjectFiles, copyAllProjectFiles } from './services/s3';
-import CreateProjectModal from './CreateProjectModal';
 import RenameProjectModal from './RenameProjectModal';
 import CopyProjectModal from './CopyProjectModal';
 import { useProject } from '@/contexts/ProjectContext';
 import { useMithrilAuth } from './auth/MithrilAuthContext';
 import { ProjectType, getStageConfig } from './config/projectTypes';
+import { useUiMode } from './hooks/useUiMode';
 import { useToast } from '@/hooks/use-toast';
 
-export type TypeCategory = 'novel-to-video' | 'manga-to-video' | 'webtoon-to-video' | 'webnovel-trailer';
+export type TypeCategory = 'novel-to-video' | 'manga-to-video' | 'webtoon-to-video' | 'webnovel-trailer' | 'manga-to-webtoon';
 type ViewMode = 'list' | 'grid';
 const VIEW_MODE_KEY = 'mithril_projects_view_mode';
 
@@ -31,6 +31,8 @@ export const TYPE_CATEGORY_MAP: Partial<Record<ProjectType, TypeCategory>> = {
   'webtoon-to-video-nsfw': 'webtoon-to-video',
   'webnovel-trailer': 'webnovel-trailer',
   'webnovel-trailer-nsfw': 'webnovel-trailer',
+  'manga-to-webtoon': 'manga-to-webtoon',
+  'manga-to-webtoon-nsfw': 'manga-to-webtoon',
 };
 
 interface CategoryConfig {
@@ -65,9 +67,15 @@ export const CATEGORY_CONFIG: Record<TypeCategory, CategoryConfig> = {
     accent: 'text-teal-400',
     iconBg: 'bg-teal-500/10',
   },
+  'manga-to-webtoon': {
+    label: 'Manga to Webtoon (M2W)',
+    icon: <ScrollText className="w-8 h-8" />,
+    accent: 'text-rose-400',
+    iconBg: 'bg-rose-500/10',
+  },
 };
 
-const CATEGORY_ORDER: TypeCategory[] = ['novel-to-video', 'manga-to-video', 'webtoon-to-video', 'webnovel-trailer'];
+const CATEGORY_ORDER: TypeCategory[] = ['novel-to-video', 'manga-to-video', 'webtoon-to-video', 'webnovel-trailer', 'manga-to-webtoon'];
 
 const STAGE_ICON_MAP: Record<string, React.ReactNode> = {
   'mithril_stage_id_converter': <Hash className="w-6 h-6" />,
@@ -86,6 +94,8 @@ const STAGE_ICON_MAP: Record<string, React.ReactNode> = {
   'mithril_i2v_stage4':                   <Clapperboard className="w-6 h-6" />,
   'mithril_i2v_stage_style_converter':    <Wand2 className="w-6 h-6" />,
   'mithril_i2v_stage5':                   <Video className="w-6 h-6" />,
+  'mithril_i2v_stage_webtoon_reframe':    <ScrollText className="w-6 h-6" />,
+  'mithril_i2v_stage_webtoon_composer':   <Layers className="w-6 h-6" />,
 };
 
 export default function ProjectListPage() {
@@ -93,6 +103,7 @@ export default function ProjectListPage() {
   const searchParams = useSearchParams();
   const { setCurrentProject } = useProject();
   const { user } = useMithrilAuth();
+  const { uiMode } = useUiMode();
   const { toast } = useToast();
   const parseCategory = (value: string | null): TypeCategory | null =>
     value && value in CATEGORY_CONFIG ? (value as TypeCategory) : null;
@@ -110,7 +121,6 @@ export default function ProjectListPage() {
     setSelectedCategory(cat);
     router.replace(cat ? `/projects?category=${cat}` : '/projects');
   }
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isRenameModalOpen, setIsRenameModalOpen] = useState(false);
   const [isCopyModalOpen, setIsCopyModalOpen] = useState(false);
   const [projectToRename, setProjectToRename] = useState<ProjectMetadata | null>(null);
@@ -154,6 +164,7 @@ export default function ProjectListPage() {
       'manga-to-video': 0,
       'webtoon-to-video': 0,
       'webnovel-trailer': 0,
+      'manga-to-webtoon': 0,
     };
     projects.forEach((p) => {
       const cat = TYPE_CATEGORY_MAP[p.projectType];
@@ -167,10 +178,23 @@ export default function ProjectListPage() {
     return projects.filter((p) => TYPE_CATEGORY_MAP[p.projectType] === selectedCategory);
   }, [projects, selectedCategory]);
 
+  // In simple (guided) mode the create entry point is the guided Home at
+  // /mithril/studio; in expert mode it's the full category/variant picker.
+  function handleNewProject() {
+    router.push(uiMode === 'simple' ? '/mithril/studio' : '/mithril/new-project');
+  }
+
   function handleProjectClick(project: ProjectMetadata) {
     setCurrentProject(project);
     const stage = project.currentStage || 1;
-    router.push(`/mithril?project=${project.id}&stage=${stage}`);
+    // Simple mode runs the guided studio flow; expert mode runs the stepper.
+    // (/mithril also redirects simple-mode users to /studio, but routing
+    // directly avoids the extra hop/flicker.)
+    if (uiMode === 'simple') {
+      router.push(`/mithril/studio?project=${project.id}`);
+    } else {
+      router.push(`/mithril?project=${project.id}&stage=${stage}`);
+    }
   }
 
   async function handleDeleteProject(e: React.MouseEvent, projectId: string) {
@@ -198,7 +222,6 @@ export default function ProjectListPage() {
 
   function handleProjectCreated(newProject: ProjectMetadata) {
     setProjects((prev) => [newProject, ...prev]);
-    setIsCreateModalOpen(false);
     const cat = TYPE_CATEGORY_MAP[newProject.projectType];
     if (cat) handleCategorySelect(cat);
   }
@@ -278,6 +301,8 @@ export default function ProjectListPage() {
       'mithril_i2v_stage4': 'Storyboard Editor',
       'mithril_i2v_stage_style_converter': 'Style Converter',
       'mithril_i2v_stage5': 'Video Generation',
+      'mithril_i2v_stage_webtoon_reframe': 'Webtoon Reframe',
+      'mithril_i2v_stage_webtoon_composer': 'Webtoon Composer',
     };
     return labelMap[stageConfig.labelKey] || `Stage ${stageId}`;
   }
@@ -310,7 +335,7 @@ export default function ProjectListPage() {
             <button
               key={cat}
               onClick={() => handleCategorySelect(cat)}
-              className="flex flex-col items-start gap-4 p-6 bg-[#211F21] border border-[#272727] rounded-xl hover:border-[#DB2777] transition-colors text-left group"
+              className="flex flex-col items-start gap-4 p-6 bg-[#211F21] border border-[#272727] rounded-xl hover:border-[#619CD1] transition-colors text-left group"
             >
               <div className={`p-3 rounded-lg ${config.iconBg} ${config.accent}`}>
                 {config.icon}
@@ -352,7 +377,7 @@ export default function ProjectListPage() {
         <div className="flex flex-col items-center gap-4 py-20 bg-[#211F21] border border-[#272727] rounded-xl">
           <Folder className="w-12 h-12 text-gray-600" />
           <p className="text-gray-500 text-sm">No projects in this category</p>
-          <Button onClick={() => setIsCreateModalOpen(true)} className="gap-2 bg-[#DB2777] hover:bg-[#BE185D] text-white mt-2">
+          <Button onClick={handleNewProject} className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white mt-2">
             <Plus className="w-6 h-6" />
             New Project
           </Button>
@@ -435,7 +460,7 @@ export default function ProjectListPage() {
         <div className="flex flex-col items-center gap-4 py-20 bg-[#211F21] border border-[#272727] rounded-xl">
           <Folder className="w-12 h-12 text-gray-600" />
           <p className="text-gray-500 text-sm">No projects in this category</p>
-          <Button onClick={() => setIsCreateModalOpen(true)} className="gap-2 bg-[#DB2777] hover:bg-[#BE185D] text-white mt-2">
+          <Button onClick={handleNewProject} className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white mt-2">
             <Plus className="w-6 h-6" />
             New Project
           </Button>
@@ -452,7 +477,7 @@ export default function ProjectListPage() {
             <div
               key={project.id}
               onClick={() => handleProjectClick(project)}
-              className="relative flex flex-col gap-3 p-5 bg-[#211F21] border border-[#272727] rounded-xl cursor-pointer hover:border-[#DB2777] transition-colors group"
+              className="relative flex flex-col gap-3 p-5 bg-[#211F21] border border-[#272727] rounded-xl cursor-pointer hover:border-[#619CD1] transition-colors group"
             >
               <div className={`p-2 rounded-lg w-fit ${config?.iconBg ?? 'bg-gray-500/10'} ${config?.accent ?? 'text-gray-400'}`}>
                 {getStageIcon(project.projectType, project.currentStage)}
@@ -541,8 +566,8 @@ export default function ProjectListPage() {
               </div>
             )}
             <Button
-              onClick={() => setIsCreateModalOpen(true)}
-              className="gap-2 bg-[#DB2777] hover:bg-[#BE185D] text-white"
+              onClick={handleNewProject}
+              className="gap-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white"
             >
               <Plus className="w-4 h-4" />
               New Project
@@ -557,11 +582,6 @@ export default function ProjectListPage() {
 
       </div>
 
-      <CreateProjectModal
-        open={isCreateModalOpen}
-        onOpenChange={setIsCreateModalOpen}
-        onProjectCreated={handleProjectCreated}
-      />
       <RenameProjectModal
         open={isRenameModalOpen}
         onOpenChange={setIsRenameModalOpen}

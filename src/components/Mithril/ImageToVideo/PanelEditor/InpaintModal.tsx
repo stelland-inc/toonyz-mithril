@@ -230,8 +230,8 @@ export const InpaintModal: React.FC<InpaintModalProps> = ({ imageUrl, onSubmit, 
                   onClick={() => setIsEraser(false)}
                   className={`flex-1 py-2 text-xs font-medium rounded-lg border transition-colors ${
                     !isEraser
-                      ? 'bg-[#DB2777] text-white border-[#DB2777]'
-                      : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-gray-300 dark:border-gray-600 hover:border-[#DB2777]'
+                      ? 'bg-[#619CD1] text-white border-[#619CD1]'
+                      : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 border-gray-300 dark:border-gray-600 hover:border-[#619CD1]'
                   }`}
                 >
                   Brush
@@ -258,7 +258,7 @@ export const InpaintModal: React.FC<InpaintModalProps> = ({ imageUrl, onSubmit, 
                 max={100}
                 value={brushSize}
                 onChange={(e) => setBrushSize(Number(e.target.value))}
-                className="w-full accent-[#DB2777]"
+                className="w-full accent-[#619CD1]"
               />
 
               {/* Clear */}
@@ -282,7 +282,7 @@ export const InpaintModal: React.FC<InpaintModalProps> = ({ imageUrl, onSubmit, 
                 step={0.05}
                 value={strength}
                 onChange={(e) => setStrength(Number(e.target.value))}
-                className="w-full accent-[#DB2777]"
+                className="w-full accent-[#619CD1]"
               />
               <p className="text-[10px] text-gray-400 dark:text-gray-500 mt-1">
                 Higher = more creative, lower = closer to original.
@@ -299,7 +299,7 @@ export const InpaintModal: React.FC<InpaintModalProps> = ({ imageUrl, onSubmit, 
                 onChange={(e) => { setPrompt(e.target.value); setError(''); }}
                 placeholder="Describe what to paint in the masked area..."
                 rows={4}
-                className="w-full text-sm px-3 py-2 bg-white dark:bg-gray-800 text-gray-900 dark:text-white border border-gray-300 dark:border-gray-600 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-[#DB2777]/50 focus:border-[#DB2777]"
+                className="w-full text-sm px-3 py-2 bg-white dark:bg-gray-800 text-gray-900 dark:text-white border border-gray-300 dark:border-gray-600 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-[#619CD1]/50 focus:border-[#619CD1]"
               />
             </div>
 
@@ -307,7 +307,7 @@ export const InpaintModal: React.FC<InpaintModalProps> = ({ imageUrl, onSubmit, 
             <button
               onClick={handleSubmit}
               disabled={!imageLoaded || isLoading}
-              className="w-full py-3 text-sm font-semibold text-white bg-[#DB2777] hover:bg-[#be185d] disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-colors flex items-center justify-center gap-2"
+              className="w-full py-3 text-sm font-semibold text-white bg-[#619CD1] hover:bg-[#be185d] disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-colors flex items-center justify-center gap-2"
             >
               {isLoading ? (
                 <>

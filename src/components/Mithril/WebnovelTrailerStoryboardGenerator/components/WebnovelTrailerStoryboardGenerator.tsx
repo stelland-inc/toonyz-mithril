@@ -34,6 +34,7 @@ import DriveSettings from "../../StoryboardGenerator/components/DriveSettings";
 import { getChapter } from "../../services/firestore";
 import { useProject } from "@/contexts/ProjectContext";
 import type { Scene, Continuity, TrailerOption } from "../../StoryboardGenerator/types";
+import type { AdaptedScene } from "../../services/firestore/types";
 import TrailerSurvey from "./TrailerSurvey";
 
 // Default file instruction contents (from 02_작업에 필요한 파일)
@@ -130,6 +131,17 @@ Example:
 Use image prompt C if the clip elaborates on the extreme peak of a character's expression.
 (3) Extreme close-up of ELISA_PAST's eyes widening in fear, as tears start flowing. Background is rendered black.
 
+**Emotion → concrete expression vocabulary (for Prompt C):**
+When the source text states an abstract emotion, do NOT write the abstract word.
+Translate it into specific facial-muscle and gaze description using this map:
+
+- sadness/despair → red-rimmed unfocused eyes, inner brow-ends raised, lower lip bitten, gaze downcast ~45°
+- anger/hostility → narrowed eyes, sharply lowered inner brows, clenched jaw with visible tension, unblinking direct gaze
+- fear/anxiety    → wide eyes with visible whites, raised brows + vertical crease, parted gasping lips, restless darting gaze
+- shock/confusion → fully widened frozen eyes, brows lifted high, jaw dropped into an "O", gaze locked on the trigger
+- joy/relief      → outer eye-corners curved down, under-eye softly raised, mouth corners pulled up, warm steady gaze
+
+Keep using CHARACTER_ID and a solid-color background; never describe clothing.
 
 Image Prompt D should be centered around the emotional effect exaggerated via attention_mood. Use method by all means to achieve exaggerated effect of a certain emotion, the point is to add dynamic, provocative, shocking clips to intensify a scene. Below are examples for Prompt D, attention_device being 'despair'
 Example:
@@ -169,6 +181,18 @@ Examples:
 (C3) Extreme close-up of a single tear rolling down ELISA_PAST's cheek. Background is rendered dark grey.
 (C4) Side close-up of ELISA_PAST's trembling lips, eyes downcast. Background is rendered deep blue.
 (C5) Extreme close-up of ELISA_PAST's pupil reflecting a broken phone. Background is rendered black.
+
+**Emotion → concrete expression vocabulary (for Prompt C):**
+When the source text states an abstract emotion, do NOT write the abstract word.
+Translate it into specific facial-muscle and gaze description using this map:
+
+- sadness/despair → red-rimmed unfocused eyes, inner brow-ends raised, lower lip bitten, gaze downcast ~45°
+- anger/hostility → narrowed eyes, sharply lowered inner brows, clenched jaw with visible tension, unblinking direct gaze
+- fear/anxiety    → wide eyes with visible whites, raised brows + vertical crease, parted gasping lips, restless darting gaze
+- shock/confusion → fully widened frozen eyes, brows lifted high, jaw dropped into an "O", gaze locked on the trigger
+- joy/relief      → outer eye-corners curved down, under-eye softly raised, mouth corners pulled up, warm steady gaze
+
+Keep using CHARACTER_ID and a solid-color background; never describe clothing.
 
 **Image Prompt D (attention_mood)** — centered around the overall atmosphere/tone of the scene. Environment, lighting, color grading, weather as emotional device.
 Examples:
@@ -227,7 +251,7 @@ interface LoaderProps {
 
 const Loader: React.FC<LoaderProps> = ({ dictionary, language }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
-    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#DB2777]"></div>
+    <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
     <p className="text-sm text-gray-500 dark:text-gray-400">
       {phrase(dictionary, "storyboard_ai_generating", language)}
     </p>
@@ -240,21 +264,60 @@ export default function WebnovelTrailerStoryboardGenerator() {
     storyboardGenerator,
     storyAdaptation,
     startStoryboardGeneration,
+    cancelStoryboardGeneration,
     splitStartEndFrames,
     importStoryboard,
     clearStoryboardGeneration,
     setActiveStoryboardPartIndex,
     getGeneratedPartIndices,
     isStageSkipped,
+    saveStoryAdaptationResult,
+    setCurrentStage,
+    pendingDataset,
+    pendingDatasets,
+    approveDataset,
+    rejectDataset,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre, activePartIndex } = storyboardGenerator;
+  const trailerAdaptation = storyAdaptation.parts[0] ?? null;
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
   const { currentProjectId } = useProject();
 
+  const [datasetPreviewOpen, setDatasetPreviewOpen] = useState(false);
+  const [datasetPreviewTab, setDatasetPreviewTab] = useState<"d1" | "d2">("d1");
+  const [datasetApproving, setDatasetApproving] = useState(false);
+  const [selectedPendingDatasetPartIndex, setSelectedPendingDatasetPartIndex] = useState<number | null>(null);
+
+  const selectedPendingDatasetPartIndexRef = useRef(selectedPendingDatasetPartIndex);
+  selectedPendingDatasetPartIndexRef.current = selectedPendingDatasetPartIndex;
+
+  useEffect(() => {
+    if (pendingDatasets.length === 0) {
+      setSelectedPendingDatasetPartIndex(null);
+      return;
+    }
+
+    const current = selectedPendingDatasetPartIndexRef.current;
+    const hasDatasetForActivePart = pendingDatasets.some(dataset => dataset.partIndex === activePartIndex);
+    const currentSelectionStillValid = pendingDatasets.some(dataset => dataset.partIndex === current);
+
+    if (hasDatasetForActivePart) {
+      setSelectedPendingDatasetPartIndex(activePartIndex ?? null);
+    } else if (!currentSelectionStillValid) {
+      setSelectedPendingDatasetPartIndex(pendingDatasets[0].partIndex);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDatasets, activePartIndex]);
+
+  const activePendingDataset = pendingDatasets.find(
+    dataset => dataset.partIndex === selectedPendingDatasetPartIndex
+  ) ?? pendingDataset;
+
   // File input refs for imports
   const fileInputRef = useRef<HTMLInputElement>(null);
   const csvFileInputRef = useRef<HTMLInputElement>(null);
+  const adaptationFileInputRef = useRef<HTMLInputElement>(null);
 
   // File input refs for configuration file uploads
   const bgInstructionFileRef = useRef<HTMLInputElement>(null);
@@ -327,6 +390,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
   const [negativeInstruction, setNegativeInstruction] = useState(DEFAULT_NEGATIVE_INSTRUCTION);
   const [videoInstruction, setVideoInstruction] = useState(DEFAULT_VIDEO_INSTRUCTION);
   const [imageInstruction, setImageInstruction] = useState(DEFAULT_IMAGE_INSTRUCTION);
+  const [skipRag, setSkipRag] = useState(false);
 
   // UI state
   const [showDriveSettings, setShowDriveSettings] = useState(false);
@@ -350,6 +414,35 @@ export default function WebnovelTrailerStoryboardGenerator() {
     loadParts();
   }, [currentProjectId]);
 
+  const handleImportAdaptation = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      try {
+        const raw = JSON.parse(ev.target?.result as string);
+        const adaptedScenes: AdaptedScene[] = Array.isArray(raw.adaptedScenes) ? raw.adaptedScenes : [];
+        if (adaptedScenes.length === 0) {
+          toast({ variant: "destructive", title: "Invalid file", description: "No adaptedScenes found in the imported JSON." });
+          return;
+        }
+        await saveStoryAdaptationResult({
+          partIndex: 0,
+          adaptedScenes,
+          genre: raw.genre ?? "",
+          adaptationNotes: raw.adaptationNotes ?? "",
+          estimatedTotalDuration: raw.estimatedTotalDuration ?? "",
+          characterSummary: Array.isArray(raw.characterSummary) ? raw.characterSummary : [],
+        });
+        toast({ variant: "success", title: "Story Adaptation imported", description: `${adaptedScenes.length} scenes loaded.` });
+      } catch {
+        toast({ variant: "destructive", title: "Import failed", description: "Could not parse the JSON file." });
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  }, [saveStoryAdaptationResult, toast]);
+
   const handleGenerate = useCallback(async () => {
     const sourceText = trailerSourceText || splitParts[0];
     if (!sourceText) {
@@ -360,6 +453,9 @@ export default function WebnovelTrailerStoryboardGenerator() {
       });
       return;
     }
+
+    // Detect V2: any scene has a non-empty clips array
+    const isV2 = trailerAdaptation?.adaptedScenes?.some((scene) => scene.clips && scene.clips.length > 0) ?? false;
 
     await startStoryboardGeneration({
       sourceText,
@@ -380,7 +476,12 @@ export default function WebnovelTrailerStoryboardGenerator() {
         ? JSON.stringify(selectedTrailerScript.script)
         : "",
       isTrailerMode: true,
-      adaptedScenes: storyAdaptation.result?.adaptedScenes ?? undefined,
+      adaptedScenes: trailerAdaptation?.adaptedScenes ?? undefined,
+      // Genre from Stage 4a adaptation — feeds trailer-path RAG (template path is skipped in trailer mode)
+      genre: trailerAdaptation?.genre ?? undefined,
+      skipRag,
+      // Signal V2 clip-level processing when clip specs are present
+      adaptationVersion: isV2 ? 'v2' : undefined,
     }, 0);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
@@ -413,6 +514,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
     toast,
     dictionary,
     language,
+    skipRag,
   ]);
 
   const handleDownloadCSV = useCallback(() => {
@@ -438,10 +540,13 @@ export default function WebnovelTrailerStoryboardGenerator() {
       "Image Prompt B",
       "Image Prompt C",
       "Image Prompt D",
+      "Video Prompt A",
+      "Video Prompt B",
+      "Video Prompt C",
+      "Video Prompt D",
       "Video Prompt",
       "Sora Video Prompt",
       "Veo Video Prompt",
-      "PixAI Prompt",
       "Dialogue (Ko)",
       "Dialogue (En)",
       "Narration (Ko)",
@@ -478,10 +583,13 @@ export default function WebnovelTrailerStoryboardGenerator() {
           q(clip.imagePromptB || ""),
           q(clip.imagePromptC || ""),
           q(clip.imagePromptD || ""),
+          q(clip.videoPromptA || ""),
+          q(clip.videoPromptB || ""),
+          q(clip.videoPromptC || ""),
+          q(clip.videoPromptD || ""),
           q(clip.videoPrompt),
           q(clip.soraVideoPrompt),
           q(clip.veoVideoPrompt),
-          q(clip.pixAiPrompt || ""),
           q(clip.dialogue),
           q(clip.dialogueEn),
           q(clip.narration || ""),
@@ -543,10 +651,13 @@ export default function WebnovelTrailerStoryboardGenerator() {
       "Image Prompt B",
       "Image Prompt C",
       "Image Prompt D",
+      "Video Prompt A",
+      "Video Prompt B",
+      "Video Prompt C",
+      "Video Prompt D",
       "Video Prompt",
       "Sora Video Prompt",
       "Veo Video Prompt",
-      "PixAI Prompt",
       "Dialogue (Ko)",
       "Dialogue (En)",
       "Narration (Ko)",
@@ -580,10 +691,13 @@ export default function WebnovelTrailerStoryboardGenerator() {
         clip.imagePromptB || "",
         clip.imagePromptC || "",
         clip.imagePromptD || "",
+        clip.videoPromptA || "",
+        clip.videoPromptB || "",
+        clip.videoPromptC || "",
+        clip.videoPromptD || "",
         clip.videoPrompt,
         clip.soraVideoPrompt,
         clip.veoVideoPrompt,
-        clip.pixAiPrompt || "",
         clip.dialogue,
         clip.dialogueEn,
         clip.narration || "",
@@ -961,8 +1075,8 @@ export default function WebnovelTrailerStoryboardGenerator() {
           onClick={() => setCurrentView('survey')}
           className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
             currentView === 'survey'
-              ? 'bg-[#DB2777] text-white'
-              : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 hover:text-[#DB2777]'
+              ? 'bg-[#619CD1] text-white'
+              : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 hover:text-[#619CD1]'
           }`}
         >
           <Sparkles className="w-4 h-4" />
@@ -972,15 +1086,15 @@ export default function WebnovelTrailerStoryboardGenerator() {
           onClick={() => setCurrentView('editor')}
           className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
             currentView === 'editor'
-              ? 'bg-[#DB2777] text-white'
-              : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 hover:text-[#DB2777]'
+              ? 'bg-[#619CD1] text-white'
+              : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 hover:text-[#619CD1]'
           }`}
         >
           <Settings className="w-4 h-4" />
           스토리보드 편집기
         </button>
         {currentView === 'editor' && selectedTrailerScript && (
-          <span className="text-xs text-[#DB2777] font-medium">
+          <span className="text-xs text-[#619CD1] font-medium">
             ✓ Option {selectedTrailerScript.id}: {selectedTrailerScript.title}
           </span>
         )}
@@ -991,6 +1105,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
         <TrailerSurvey
           initialSourceText={splitParts[0]}
           initialFileName={chapterFileName}
+          adaptedScenes={trailerAdaptation?.adaptedScenes}
           onStart={(text, option) => {
             setTrailerSourceText(text);
             setSelectedTrailerScript(option);
@@ -1005,7 +1120,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
         {/* Back to survey button */}
         <button
           onClick={() => setCurrentView('survey')}
-          className="flex items-center gap-1 text-sm text-gray-500 hover:text-[#DB2777] transition-colors"
+          className="flex items-center gap-1 text-sm text-gray-500 hover:text-[#619CD1] transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
           트레일러 서베이로 돌아가기
@@ -1066,7 +1181,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
                 rows={4}
                 value={storyCondition}
                 onChange={(e) => setStoryCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
             <div>
@@ -1077,7 +1192,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
                 rows={4}
                 value={imageCondition}
                 onChange={(e) => setImageCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
             <div>
@@ -1088,7 +1203,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
                 rows={4}
                 value={videoCondition}
                 onChange={(e) => setVideoCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
             <div>
@@ -1099,7 +1214,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
                 rows={4}
                 value={soundCondition}
                 onChange={(e) => setSoundCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
               />
             </div>
 
@@ -1115,7 +1230,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
                   type="text"
                   value={imageGuide}
                   onChange={(e) => setImageGuide(e.target.value)}
-                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
                   placeholder={phrase(dictionary, "storyboard_image_guide_placeholder", language)}
                 />
               </div>
@@ -1127,7 +1242,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
                   type="text"
                   value={videoGuide}
                   onChange={(e) => setVideoGuide(e.target.value)}
-                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
                   placeholder={phrase(dictionary, "storyboard_video_guide_placeholder", language)}
                 />
               </div>
@@ -1139,7 +1254,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
       {/* Configuration Section — now second */}
       <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4 bg-white dark:bg-gray-800 space-y-4">
         <h3 className="font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-2">
-          <Settings className="w-5 h-5 text-[#DB2777]" />
+          <Settings className="w-5 h-5 text-[#619CD1]" />
           {phrase(dictionary, "storyboard_config_title", language) || "Generation Configuration"}
         </h3>
 
@@ -1147,7 +1262,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-              <Hash className="w-4 h-4 text-[#DB2777]" />
+              <Hash className="w-4 h-4 text-[#619CD1]" />
               총 컷 갯수
             </label>
             <input
@@ -1156,7 +1271,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
               value={clipCount}
               onChange={(e) => setClipCount(e.target.value)}
               placeholder="95"
-              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
             />
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
               누적 시간에 관계없이 정확히 이 수만큼 클립을 생성합니다
@@ -1167,7 +1282,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
         {/* Story Guide */}
         <div>
           <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-            <BookOpen className="w-4 h-4 text-[#DB2777]" />
+            <BookOpen className="w-4 h-4 text-[#619CD1]" />
             {phrase(dictionary, "storyboard_story_guide", language) || "Story Guide"}
           </label>
           <textarea
@@ -1175,8 +1290,23 @@ export default function WebnovelTrailerStoryboardGenerator() {
             value={customInstruction}
             onChange={(e) => setCustomInstruction(e.target.value)}
             placeholder={phrase(dictionary, "storyboard_story_guide_placeholder", language) || "What to emphasize, what to omit, what narrative to extend..."}
-            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none resize-none"
+            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
           />
+        </div>
+
+        {/* Evaluation */}
+        <div className="border-t border-dashed border-gray-200 dark:border-gray-700 pt-3">
+          <label className="flex items-center gap-2.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={skipRag}
+              onChange={(e) => setSkipRag(e.target.checked)}
+              className="h-4 w-4 rounded border-gray-300 text-[#619CD1] focus:ring-[#619CD1]"
+            />
+            <span className="text-sm text-gray-600 dark:text-gray-400">
+              No Dataset context <span className="text-xs text-gray-400 dark:text-gray-500">(A/B evaluation — disables example injection)</span>
+            </span>
+          </label>
         </div>
 
         {/* File Uploads — 5 slots */}
@@ -1353,15 +1483,117 @@ export default function WebnovelTrailerStoryboardGenerator() {
         </div>
       </div>
 
+      {/* Story Adaptation status */}
+      {trailerAdaptation?.adaptedScenes ? (
+        (() => {
+          const adaptedScenesArr = trailerAdaptation.adaptedScenes;
+          const isV2Active = adaptedScenesArr.some((scene) => scene.clips && scene.clips.length > 0);
+          const allClipsEmpty = !isV2Active;
+          const totalClipCount = adaptedScenesArr.reduce((acc, scene) => acc + (scene.clips?.length ?? 0), 0);
+          return (
+            <>
+              <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2.5 dark:border-green-800 dark:bg-green-950/40">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <CheckCircle className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
+                  {isV2Active ? (
+                    <span className="font-medium text-green-800 dark:text-green-300">Translation mode</span>
+                  ) : (
+                    <span className="font-medium text-green-800 dark:text-green-300">Story Adaptation active</span>
+                  )}
+                  {trailerAdaptation.genre && (
+                    <>
+                      <span className="text-green-400 dark:text-green-600">·</span>
+                      <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{trailerAdaptation.genre}</span>
+                    </>
+                  )}
+                  <span className="text-green-400 dark:text-green-600">·</span>
+                  {isV2Active ? (
+                    <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{adaptedScenesArr.length} scenes · {totalClipCount} clips</span>
+                  ) : (
+                    <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{adaptedScenesArr.length} scenes</span>
+                  )}
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {adaptedScenesArr.slice(0, 4).map((scene, i) => (
+                    <span key={i} className="rounded border border-green-200 bg-white px-2 py-0.5 text-xs text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{scene.sceneTitle}</span>
+                  ))}
+                  {adaptedScenesArr.length > 4 && (
+                    <span className="text-xs text-green-600 dark:text-green-400">+{adaptedScenesArr.length - 4} more</span>
+                  )}
+                </div>
+              </div>
+              {allClipsEmpty && (
+                <div className="rounded-lg border border-yellow-200 bg-yellow-50 px-3 py-2 dark:border-yellow-800 dark:bg-yellow-950/40">
+                  <p className="text-xs text-yellow-700 dark:text-yellow-400">
+                    Clip specs missing — storyboard AI will generate clip content freely.
+                  </p>
+                </div>
+              )}
+            </>
+          );
+        })()
+      ) : (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 dark:border-red-800 dark:bg-red-950/40">
+          <p className="mb-2.5 text-sm font-medium text-red-800 dark:text-red-300">
+            Story Adaptation is required before generating the storyboard.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => setCurrentStage(35)}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#619CD1] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#4A84BA]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Go to Story Adaptation
+            </button>
+            <button
+              onClick={() => adaptationFileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-50 dark:border-red-700 dark:bg-red-950 dark:text-red-300 dark:hover:bg-red-900/60"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Import JSON
+            </button>
+          </div>
+          <input
+            ref={adaptationFileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={handleImportAdaptation}
+          />
+        </div>
+      )}
+
       {/* Action Buttons */}
       <div className="flex flex-wrap items-center gap-3">
         <button
           onClick={handleGenerate}
-          disabled={isGenerating}
-          className="flex items-center gap-2 px-6 py-3 bg-[#DB2777] hover:bg-[#BE185D] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          disabled={isGenerating || !trailerAdaptation?.adaptedScenes?.length}
+          className="flex items-center gap-2 px-6 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Sparkles className="w-5 h-5" />
           {isGenerating ? phrase(dictionary, "storyboard_generating", language) : phrase(dictionary, "storyboard_generate", language)}
+        </button>
+        <button
+          onClick={async () => {
+            try {
+              await cancelStoryboardGeneration();
+              toast({
+                variant: "success",
+                title: "Storyboard generation cancelled",
+              });
+            } catch (err: unknown) {
+              toast({
+                variant: "destructive",
+                title: "Failed to cancel storyboard generation",
+                description: err instanceof Error ? err.message : "An unknown error occurred.",
+              });
+            }
+          }}
+          disabled={!isGenerating}
+          className="flex items-center gap-2 px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Ban className="w-5 h-5" />
+          Cancel Generation
         </button>
 
         <input
@@ -1420,10 +1652,12 @@ export default function WebnovelTrailerStoryboardGenerator() {
       {scenes.length > 0 && !isGenerating && (
         <div className="space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-3">
-            <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
-              {phrase(dictionary, "storyboard_generated", language)} ({scenes.length} {phrase(dictionary, "storyboard_scenes", language)},{" "}
-              {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
-            </h3>
+            <div>
+              <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
+                {phrase(dictionary, "storyboard_generated", language)} ({scenes.length} {phrase(dictionary, "storyboard_scenes", language)},{" "}
+                {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
+              </h3>
+            </div>
             <div className="flex gap-2">
               <button
                 onClick={handleDownloadCSV}
@@ -1448,25 +1682,10 @@ export default function WebnovelTrailerStoryboardGenerator() {
               </button>
               <button
                 onClick={() => clearStoryboardGeneration(activePartIndex)}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors"
+                className="flex items-center gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors"
               >
                 <Trash2 className="w-4 h-4" />
                 Clear This Part
-              </button>
-              <button
-                onClick={async () => {
-                  await splitStartEndFrames();
-                  toast({
-                    variant: "success",
-                    title: phrase(dictionary, "storyboard_split_complete", language),
-                    description: phrase(dictionary, "storyboard_split_description", language),
-                  });
-                }}
-                disabled={isGenerating}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <SplitSquareHorizontal className="w-4 h-4" />
-                {phrase(dictionary, "storyboard_split_frames", language)}
               </button>
               {scenes.length > 0 && (
                 <button
@@ -1489,7 +1708,7 @@ export default function WebnovelTrailerStoryboardGenerator() {
               value={findText}
               onChange={(e) => setFindText(e.target.value)}
               placeholder="찾기..."
-              className="flex-1 px-3 py-1.5 text-sm bg-[#0F0F0F] border border-[#272727] rounded-lg text-[#E8E8E8] focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+              className="flex-1 px-3 py-1.5 text-sm bg-[#0F0F0F] border border-[#272727] rounded-lg text-[#E8E8E8] focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
             />
             <span className="text-gray-500 text-sm shrink-0">→</span>
             <input
@@ -1497,12 +1716,12 @@ export default function WebnovelTrailerStoryboardGenerator() {
               value={replaceText}
               onChange={(e) => setReplaceText(e.target.value)}
               placeholder="바꾸기..."
-              className="flex-1 px-3 py-1.5 text-sm bg-[#0F0F0F] border border-[#272727] rounded-lg text-[#E8E8E8] focus:ring-[#DB2777] focus:border-[#DB2777] focus:outline-none"
+              className="flex-1 px-3 py-1.5 text-sm bg-[#0F0F0F] border border-[#272727] rounded-lg text-[#E8E8E8] focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
             />
             <button
               onClick={handleFindAndReplace}
               disabled={!findText}
-              className="px-3 py-1.5 text-sm bg-[#DB2777] hover:bg-[#BE185D] text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+              className="px-3 py-1.5 text-sm bg-[#619CD1] hover:bg-[#4A84BA] text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
             >
               모두 바꾸기
             </button>
@@ -1518,6 +1737,92 @@ export default function WebnovelTrailerStoryboardGenerator() {
         </div>
       )}
         </>
+      )}
+
+      {/* Dataset Review Panel */}
+      {activePendingDataset && (
+        <div className="mt-6 border border-indigo-300 dark:border-indigo-700 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-semibold text-indigo-900 dark:text-indigo-200">
+                {pendingDatasets.length > 1 ? `Datasets Ready for Review (${pendingDatasets.length})` : "Dataset Ready for Review"}
+              </h3>
+              <p className="text-sm text-indigo-700 dark:text-indigo-400 mt-0.5">
+                {activePendingDataset.d1.shots.length} shots &middot;{" "}
+                {activePendingDataset.d1.adaptation_log.length} adaptation entries &middot;{" "}
+                {activePendingDataset.d1.characters.length} characters &middot;{" "}
+                Part {activePendingDataset.partIndex + 1}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                onClick={async () => {
+                  const reviewPartIndex = activePendingDataset.partIndex;
+                  setDatasetApproving(true);
+                  try {
+                    await approveDataset(reviewPartIndex);
+                    toast({ title: "Dataset saved to S3", description: `D1 + D2 for Part ${reviewPartIndex + 1}` });
+                  } catch {
+                    toast({ title: "Save failed", description: "Could not upload dataset to S3", variant: "destructive" });
+                  } finally {
+                    setDatasetApproving(false);
+                  }
+                }}
+                disabled={datasetApproving}
+                className="px-4 py-2 text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors disabled:opacity-50"
+              >
+                {datasetApproving ? "Saving…" : "Save Dataset"}
+              </button>
+              <button
+                onClick={() => rejectDataset(activePendingDataset.partIndex)}
+                disabled={datasetApproving}
+                className="px-4 py-2 text-sm font-medium bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg transition-colors disabled:opacity-50"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+
+          {pendingDatasets.length > 1 && (
+            <div className="flex flex-wrap gap-2">
+              {pendingDatasets.map(dataset => (
+                <button
+                  key={dataset.partIndex}
+                  onClick={() => setSelectedPendingDatasetPartIndex(dataset.partIndex)}
+                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${dataset.partIndex === activePendingDataset.partIndex ? "bg-indigo-600 text-white" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
+                >
+                  Part {dataset.partIndex + 1}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <button
+            onClick={() => setDatasetPreviewOpen(v => !v)}
+            className="flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+          >
+            {datasetPreviewOpen ? "▲" : "▼"} {datasetPreviewOpen ? "Hide" : "Preview"} JSON
+          </button>
+
+          {datasetPreviewOpen && (
+            <div className="space-y-2">
+              <div className="flex gap-1">
+                {(["d1", "d2"] as const).map(tab => (
+                  <button
+                    key={tab}
+                    onClick={() => setDatasetPreviewTab(tab)}
+                    className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${datasetPreviewTab === tab ? "bg-indigo-600 text-white" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
+                  >
+                    {tab.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <pre className="text-xs bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg p-4 overflow-auto max-h-72 text-gray-700 dark:text-gray-300">
+                {JSON.stringify(activePendingDataset[datasetPreviewTab], null, 2)}
+              </pre>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

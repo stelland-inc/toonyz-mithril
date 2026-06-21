@@ -100,7 +100,7 @@ export const ModeManager: React.FC<ModeManagerProps> = ({
           <button
             onClick={() => setIsAddingMode(true)}
             disabled={disabled}
-            className="flex items-center gap-1 px-2 py-1 text-xs bg-[#DB2777] text-white rounded hover:bg-[#BE185D] disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex items-center gap-1 px-2 py-1 text-xs bg-[#619CD1] text-white rounded hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Plus className="w-3 h-3" />
             Add Mode
@@ -120,7 +120,7 @@ export const ModeManager: React.FC<ModeManagerProps> = ({
               value={newModeName}
               onChange={(e) => setNewModeName(e.target.value)}
               placeholder="Enter mode name..."
-              className="w-full px-2 py-1 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded focus:ring-[#DB2777] focus:border-[#DB2777]"
+              className="w-full px-2 py-1 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded focus:ring-[#619CD1] focus:border-[#619CD1]"
             />
           </div>
           <div>
@@ -132,7 +132,7 @@ export const ModeManager: React.FC<ModeManagerProps> = ({
               onChange={(e) => setNewModeDescription(e.target.value)}
               placeholder="Describe the outfit, pose, or situation..."
               rows={2}
-              className="w-full px-2 py-1 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded focus:ring-[#DB2777] focus:border-[#DB2777]"
+              className="w-full px-2 py-1 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded focus:ring-[#619CD1] focus:border-[#619CD1]"
             />
           </div>
           <div className="flex justify-end gap-2">
@@ -145,7 +145,7 @@ export const ModeManager: React.FC<ModeManagerProps> = ({
             <button
               onClick={handleAddMode}
               disabled={!newModeName.trim() || !newModeDescription.trim()}
-              className="px-3 py-1 text-xs bg-[#DB2777] text-white rounded hover:bg-[#BE185D] disabled:opacity-50 disabled:cursor-not-allowed"
+              className="px-3 py-1 text-xs bg-[#619CD1] text-white rounded hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Add
             </button>
@@ -175,7 +175,7 @@ export const ModeManager: React.FC<ModeManagerProps> = ({
                 <div className="relative aspect-video bg-gray-200 dark:bg-gray-700">
                   {mode.isGenerating ? (
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <Loader2 className="w-6 h-6 text-[#DB2777] animate-spin" />
+                      <Loader2 className="w-6 h-6 text-[#619CD1] animate-spin" />
                     </div>
                   ) : imageSrc ? (
                     <img
@@ -205,7 +205,7 @@ export const ModeManager: React.FC<ModeManagerProps> = ({
                     <button
                       onClick={() => onGenerateMode(mode.id)}
                       disabled={disabled || mode.isGenerating || !canGenerateMode}
-                      className="flex items-center gap-1 px-2 py-1 text-xs bg-[#DB2777] text-white rounded hover:bg-[#BE185D] disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="flex items-center gap-1 px-2 py-1 text-xs bg-[#619CD1] text-white rounded hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed"
                       title={
                         !canGenerateMode
                           ? "Generate master sheet first"

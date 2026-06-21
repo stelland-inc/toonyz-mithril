@@ -1,0 +1,112 @@
+/**
+ * Single source of truth for the guided flow's "Style & Design" step (PR6, §4.4).
+ *
+ * Each preset maps a user-facing visual style to a resolved internal Mithril
+ * `stylePrompt` string. That string is injected — frontend-only — into every
+ * downstream generator's existing free-text style slot:
+ *   - Image generation (Stage 7): persisted via `saveImageGenMeta(stylePrompt, …)`.
+ *   - Props: passed as `styleKeyword` to the prop orchestrator (the proxy route
+ *     prepends `Style: <styleKeyword>` into the prompt).
+ *   - Backgrounds: merged into the bg `prompt` string.
+ *   - Characters: merged into the character prompt string (synchronous Gemini call).
+ *
+ * The `stylePrompt` phrasings are derived from already-proven in-app defaults
+ * (the image-gen default "2D Anime, High Quality, Cinematic Lighting", the
+ * character-sheet default "2020 Japanese Anime Style, Pastel Color", and the
+ * prop-designer "anime 2d style") — no exotic/unvalidated vocabulary is invented.
+ */
+
+export type GuidedStyleId =
+  | 'anime-2d'
+  | 'anime-3d'
+  | 'disney'
+  | 'pixar'
+  | 'japanese-anime'
+  | 'theatrical'
+  | 'live-action'
+  | 'korean-webtoon';
+
+export interface GuidedStyleConfig {
+  /** Preset key. */
+  id: GuidedStyleId;
+  /** User-facing label. */
+  label: string;
+  /** Short helper line shown under the card. */
+  description: string;
+  /** Resolved internal Mithril style-prompt string injected into generators. */
+  stylePrompt: string;
+}
+
+export const GUIDED_STYLES: Record<GuidedStyleId, GuidedStyleConfig> = {
+  'anime-2d': {
+    id: 'anime-2d',
+    label: '2D Anime',
+    description: 'Clean cel-shaded 2D anime with cinematic lighting.',
+    // Matches today's image-gen default verbatim.
+    stylePrompt: '2D Anime, High Quality, Cinematic Lighting',
+  },
+  'anime-3d': {
+    id: 'anime-3d',
+    label: '3D Anime',
+    description: 'Stylized 3D anime render with soft shading.',
+    stylePrompt: '3D Anime, Stylized Render, High Quality, Cinematic Lighting',
+  },
+  disney: {
+    id: 'disney',
+    label: 'Disney',
+    description: 'Classic Disney-style 2D animation, warm and expressive.',
+    stylePrompt: 'Disney Animation Style, 2D, Expressive, High Quality, Cinematic Lighting',
+  },
+  pixar: {
+    id: 'pixar',
+    label: 'Pixar',
+    description: 'Polished Pixar-style 3D animation with rich detail.',
+    stylePrompt: 'Pixar Animation Style, 3D Render, High Quality, Cinematic Lighting',
+  },
+  'japanese-anime': {
+    id: 'japanese-anime',
+    label: 'Japanese Anime',
+    description: 'Modern Japanese anime with pastel color grading.',
+    // Matches the character-sheet generator default verbatim.
+    stylePrompt: '2020 Japanese Anime Style, Pastel Color, High Quality, Cinematic Lighting',
+  },
+  theatrical: {
+    id: 'theatrical',
+    label: 'Theatrical',
+    description: 'Dramatic theatrical poster look, high contrast.',
+    stylePrompt: 'Theatrical Cinematic Style, Dramatic Lighting, High Contrast, High Quality',
+  },
+  'live-action': {
+    id: 'live-action',
+    label: 'Live Action',
+    description: 'Photorealistic live-action cinematic film look.',
+    stylePrompt: 'Photorealistic, Live Action Film, Cinematic Lighting, High Quality',
+  },
+  'korean-webtoon': {
+    id: 'korean-webtoon',
+    label: 'Korean Webtoon',
+    description: 'Clean Korean webtoon line art with vivid color.',
+    stylePrompt: 'Korean Webtoon Style, Clean Line Art, Vivid Color, High Quality',
+  },
+};
+
+/** Ordered list of style presets for rendering the selector grid. */
+export const GUIDED_STYLE_ORDER: GuidedStyleId[] = [
+  'anime-2d',
+  'anime-3d',
+  'disney',
+  'pixar',
+  'japanese-anime',
+  'theatrical',
+  'live-action',
+  'korean-webtoon',
+];
+
+/**
+ * Resolve a preset key to its internal Mithril style-prompt string.
+ * Falls back to the 2D-anime default for unknown/legacy ids.
+ */
+export function resolveStylePrompt(id: string): string {
+  const preset = GUIDED_STYLES[id as GuidedStyleId];
+  return preset ? preset.stylePrompt : GUIDED_STYLES['anime-2d'].stylePrompt;
+}
