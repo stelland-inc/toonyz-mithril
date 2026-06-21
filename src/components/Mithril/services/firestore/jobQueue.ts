@@ -76,6 +76,22 @@ export interface JobQueueDocument {
   prop_id?: string;
   prop_name?: string;
   prop_category?: string;  // "character" or "object"
+  // Style consistency fields (prop_design_sheet type only)
+  run_id?: string;
+  style_score?: number;
+  style_pass?: boolean;
+  style_drift?: string;
+  style_reason?: string;
+  style_attempt?: number;
+  style_anchors_used?: string[];
+  style_attempts?: Array<{
+    attempt_number: number;
+    prompt: string;
+    output_url: string;
+    style_score: number;
+    style_pass: boolean;
+    drift_description: string;
+  }>;
   // Panel editor-specific fields
   panel_id?: string;
   session_id?: string;
@@ -692,6 +708,15 @@ export type PropStatus =
 /**
  * Prop update object for PropDesigner
  */
+export interface StyleAttemptRecord {
+  attempt_number: number;
+  prompt: string;
+  output_url: string;
+  style_score: number;
+  style_pass: boolean;
+  drift_description: string;
+}
+
 export interface PropUpdate {
   propId: string;
   propName: string;
@@ -702,6 +727,15 @@ export interface PropUpdate {
   s3FileName: string | null;
   error?: string;
   progress: number;
+  // Style consistency fields
+  runId?: string;
+  styleScore?: number;
+  stylePass?: boolean;
+  styleDrift?: string;
+  styleReason?: string;
+  styleAttempt?: number;
+  styleAnchorsUsed?: string[];
+  styleAttempts?: StyleAttemptRecord[];
 }
 
 /**
@@ -782,6 +816,14 @@ export function mapPropJobToPropUpdate(job: JobQueueDocument): PropUpdate {
     s3FileName: job.s3_file_name || null,
     error: job.error_message,
     progress: job.progress,
+    runId: job.run_id,
+    styleScore: job.style_score,
+    stylePass: job.style_pass,
+    styleDrift: job.style_drift,
+    styleReason: job.style_reason,
+    styleAttempt: job.style_attempt,
+    styleAnchorsUsed: job.style_anchors_used,
+    styleAttempts: job.style_attempts,
   };
 }
 

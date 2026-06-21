@@ -301,11 +301,20 @@ export interface BackgroundDocument {
 // Prop Designer (Stage 5)
 // ============================================
 
+export interface StyleProfile {
+  anchors: string[];       // 2–4 S3 URLs — project-level style exemplars
+  styleRules: string;      // e.g. "flat fills, thick outlines, no gradients"
+  styleKeyword: string;    // synced from PropDesignerDocument.styleKeyword
+  version: number;         // increments on every save
+  updatedAt: Timestamp;
+}
+
 export interface PropDesignerDocument {
   styleKeyword: string;
   propBasePrompt: string;
   genre: string;
   generatedAt: Timestamp;
+  styleProfile?: StyleProfile;
 }
 
 export interface PropContextDocument {

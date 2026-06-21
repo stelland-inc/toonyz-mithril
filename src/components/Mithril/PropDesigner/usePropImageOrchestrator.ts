@@ -19,6 +19,7 @@ interface SubmitPropDesignJobParams {
   styleKeyword?: string;
   referenceImages?: string[];
   aspectRatio?: '16:9' | '9:16' | '1:1';
+  runId?: string;
 }
 
 interface SubmitBatchParams {

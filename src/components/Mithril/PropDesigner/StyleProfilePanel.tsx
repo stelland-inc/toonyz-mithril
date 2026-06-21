@@ -1,0 +1,239 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import type { StyleProfile } from "../services/firestore/types";
+
+interface StyleProfilePanelProps {
+  projectId: string;
+  profile: StyleProfile | null;
+  onSave: (anchors: string[], styleRules: string) => Promise<void>;
+}
+
+const MAX_ANCHORS = 4;
+
+export default function StyleProfilePanel({
+  projectId,
+  profile,
+  onSave,
+}: StyleProfilePanelProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [anchors, setAnchors] = useState<string[]>(profile?.anchors ?? []);
+  const [styleRules, setStyleRules] = useState(profile?.styleRules ?? "");
+  const [isSaving, setIsSaving] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Sync when profile prop changes (e.g. after initial load)
+  useEffect(() => {
+    setAnchors(profile?.anchors ?? []);
+    setStyleRules(profile?.styleRules ?? "");
+  }, [profile]);
+
+  const save = useCallback(
+    async (nextAnchors: string[], nextRules: string) => {
+      setIsSaving(true);
+      setError(null);
+      try {
+        await onSave(nextAnchors, nextRules);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Save failed");
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [onSave]
+  );
+
+  const handleRulesChange = (value: string) => {
+    setStyleRules(value);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => save(anchors, value), 500);
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    const remaining = MAX_ANCHORS - anchors.length;
+    const toUpload = files.slice(0, remaining);
+    setIsUploading(true);
+    setError(null);
+
+    try {
+      const uploaded: string[] = [];
+      for (const file of toUpload) {
+        const base64 = await toBase64(file);
+        const res = await fetch("/api/prop-design/style-anchors/upload", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ projectId, image: base64 }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || `Upload failed (${res.status})`);
+        }
+        const data = await res.json();
+        uploaded.push(data.url);
+      }
+      const nextAnchors = [...anchors, ...uploaded];
+      setAnchors(nextAnchors);
+      await save(nextAnchors, styleRules);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Upload failed");
+    } finally {
+      setIsUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  };
+
+  const removeAnchor = async (index: number) => {
+    const nextAnchors = anchors.filter((_, i) => i !== index);
+    setAnchors(nextAnchors);
+    await save(nextAnchors, styleRules);
+  };
+
+  const anchorCount = anchors.length;
+
+  return (
+    <div className="border border-gray-700 rounded-lg bg-gray-900/60">
+      {/* Header — always visible */}
+      <button
+        onClick={() => setIsOpen((v) => !v)}
+        className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-gray-800/40 transition-colors rounded-lg"
+      >
+        <div className="flex items-center gap-2">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            className="w-4 h-4 text-pink-400"
+            fill="none"
+            viewBox="0 0 24 24"
+            strokeWidth={1.5}
+            stroke="currentColor"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M9.53 16.122a3 3 0 0 0-5.78 1.128 2.25 2.25 0 0 1-2.4 2.245 4.5 4.5 0 0 0 8.4-2.245c0-.399-.078-.78-.22-1.128Zm0 0a15.998 15.998 0 0 0 3.388-1.62m-5.043-.025a15.994 15.994 0 0 1 1.622-3.395m3.42 3.42a15.995 15.995 0 0 0 4.764-4.648l3.876-5.814a1.151 1.151 0 0 0-1.597-1.597L14.146 6.32a15.996 15.996 0 0 0-4.649 4.763m3.42 3.42a6.776 6.776 0 0 0-3.42-3.42"
+            />
+          </svg>
+          <span className="text-sm font-bold text-gray-200">Style Profile</span>
+          {anchorCount > 0 && (
+            <span className="text-[10px] px-1.5 py-0.5 bg-pink-900/50 text-pink-300 border border-pink-700/50 rounded font-bold">
+              {anchorCount} anchor{anchorCount !== 1 ? "s" : ""}
+            </span>
+          )}
+          {profile && (
+            <span
+              className="text-[10px] text-gray-500 font-mono"
+              title={`Updated ${new Date((profile.updatedAt as unknown as { seconds: number }).seconds * 1000).toLocaleString()}`}
+            >
+              v{profile.version}
+            </span>
+          )}
+          {isSaving && (
+            <span className="text-[10px] text-gray-500 animate-pulse">saving…</span>
+          )}
+        </div>
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          className={`w-4 h-4 text-gray-400 transition-transform ${isOpen ? "rotate-180" : ""}`}
+          fill="none"
+          viewBox="0 0 24 24"
+          strokeWidth={2}
+          stroke="currentColor"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="m19 9-7 7-7-7" />
+        </svg>
+      </button>
+
+      {/* Expanded content */}
+      {isOpen && (
+        <div className="px-4 pb-4 space-y-4 border-t border-gray-700/60">
+          <p className="text-xs text-gray-400 pt-3">
+            Upload 2–4 reference images that define the project&apos;s visual style. These anchors
+            are prepended to every prop generation and scored against after generation.
+          </p>
+
+          {/* Anchor thumbnails */}
+          <div className="flex flex-wrap gap-2">
+            {anchors.map((url, i) => (
+              <div key={url} className="relative group w-16 h-16">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={url}
+                  alt={`Anchor ${i + 1}`}
+                  className="w-16 h-16 object-cover rounded border border-gray-600"
+                />
+                <button
+                  onClick={() => removeAnchor(i)}
+                  className="absolute -top-1.5 -right-1.5 w-4 h-4 bg-red-600 hover:bg-red-500 text-white rounded-full text-[10px] leading-none hidden group-hover:flex items-center justify-center"
+                  title="Remove anchor"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+
+            {anchorCount < MAX_ANCHORS && (
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isUploading}
+                className="w-16 h-16 border-2 border-dashed border-gray-600 hover:border-pink-500 rounded flex flex-col items-center justify-center gap-1 text-gray-500 hover:text-pink-400 transition-colors disabled:opacity-50"
+                title="Add anchor image"
+              >
+                {isUploading ? (
+                  <svg className="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+                  </svg>
+                ) : (
+                  <>
+                    <svg xmlns="http://www.w3.org/2000/svg" className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+                    </svg>
+                    <span className="text-[9px] font-bold">Add</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            className="hidden"
+            onChange={handleFileChange}
+          />
+
+          {/* Style rules */}
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-gray-300">Style Rules</label>
+            <textarea
+              value={styleRules}
+              onChange={(e) => handleRulesChange(e.target.value)}
+              placeholder="e.g. flat fills, thick black outlines, no gradients, cel-shaded"
+              rows={2}
+              className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-pink-500 resize-none"
+            />
+          </div>
+
+          {error && (
+            <p className="text-xs text-red-400">{error}</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function toBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
