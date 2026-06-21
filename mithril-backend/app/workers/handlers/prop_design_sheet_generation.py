@@ -1,5 +1,6 @@
 """Prop design sheet generation task handler."""
 
+import asyncio
 import logging
 from datetime import datetime, timezone
 
@@ -11,6 +12,7 @@ from app.core.errors import (
 )
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
+from app.core.style_scorer import StyleScore, score_style_consistency
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
@@ -105,13 +107,13 @@ async def process_prop_design_sheet_generation(
         api_key = _get_api_key(job, custom_api_key)
 
         # === Stage 1: Prepare - fetch reference images ===
-        reference_images = await _stage_prepare(job, state_machine)
+        anchor_images, reference_images, negative_reference_images = await _stage_prepare(job, state_machine)
 
         # === CHECKPOINT 2: Before generating ===
         await check_cancellation(job_id)
 
         # === Stage 2: Generate image ===
-        image_bytes = await _stage_generate(job, reference_images, api_key, state_machine)
+        image_bytes = await _stage_generate(job, anchor_images, reference_images, negative_reference_images, api_key, state_machine)
 
         # === CHECKPOINT 3: Before upload ===
         await check_cancellation(job_id)
@@ -119,12 +121,39 @@ async def process_prop_design_sheet_generation(
         # === Stage 3: Upload to S3 ===
         result = await _stage_upload(job, image_bytes, state_machine)
 
+        # === Stage 3.5: Score style consistency ===
+        style_score = await _stage_score(job, image_bytes, api_key)
+
+        # === Phase 4: Auto-correction retry ===
+        if not style_score.pass_ and job.style_retry_count < job.max_style_retries:
+            corrective_prompt = _build_corrective_prompt(job.prompt, style_score.drift_description)
+            await _record_style_attempt(job, result, style_score)
+            await _queue_style_retry(job, corrective_prompt, style_score, api_key)
+            logger.info(
+                f"[PROP-GEN] {job_id} - Style retry queued "
+                f"(attempt {job.style_attempt + 1}/{job.max_style_retries}, score={style_score.score:.2f})"
+            )
+            return {
+                "job_id": job_id,
+                "status": "style_retry_queued",
+                "attempt": job.style_attempt + 1,
+                "score": style_score.score,
+            }
+
+        if not style_score.pass_ and job.style_retry_count >= job.max_style_retries:
+            await _record_style_attempt(job, result, style_score)
+            raise VideoJobError(
+                ErrorCode.STYLE_DRIFT,
+                f"Style drift after {job.max_style_retries} retries: {style_score.drift_description}",
+            )
+
         # === Stage 4: Complete ===
-        await _stage_complete(job, result, state_machine)
+        await _stage_complete(job, result, state_machine, style_score)
 
         logger.info(f"[PROP-GEN] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
         logger.info(f"[PROP-GEN] {job_id} - Image URL: {result['image_url']}")
         logger.info(f"[PROP-GEN] {job_id} - S3 File: {result['s3_file_name']}")
+        logger.info(f"[PROP-GEN] {job_id} - Style score: {style_score.score:.2f} (pass={style_score.pass_})")
         return {
             "job_id": job_id,
             "status": "completed",
@@ -170,40 +199,73 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
 async def _stage_prepare(
     job: JobDocument,
     state_machine: JobStateMachine,
-) -> list[bytes]:
-    """Stage 1: Fetch reference images from S3."""
+) -> tuple[list[bytes], list[bytes], list[bytes]]:
+    """Stage 1: Fetch reference images from S3.
+
+    Returns:
+        (anchor_images, prop_reference_images, negative_reference_images)
+        - anchor_images: style exemplars from the project StyleProfile
+        - prop_reference_images: prop-specific references (mannequin, sketch, etc.)
+        - negative_reference_images: outputs from previous failed style attempts (Gemini only)
+    """
     job_queue_service = get_job_queue_service()
 
     logger.info(f"[PROP-GEN] {job.id} - Stage 1: PREPARING (fetching reference images)")
 
     state_machine.transition_to(JobStatus.PREPARING)
     await job_queue_service.update_job_status(job.id, JobStatus.PREPARING, progress=0.1)
-    logger.debug(f"[PROP-GEN] {job.id} - Status updated to PREPARING in Firestore")
 
-    reference_images: list[bytes] = []
+    anchor_urls = set(job.style_anchors_used or [])
+    all_reference_urls = job.reference_urls or []
 
-    if job.reference_urls:
-        logger.info(f"[PROP-GEN] {job.id} - Fetching {len(job.reference_urls)} reference images from S3")
-        for i, url in enumerate(job.reference_urls):
-            logger.debug(f"[PROP-GEN] {job.id} - Fetching reference {i+1}/{len(job.reference_urls)}: {url}")
-            try:
-                img_bytes = await download_image(url)
-                reference_images.append(img_bytes)
-                logger.info(f"[PROP-GEN] {job.id} - ✓ Fetched reference {i+1}: {len(img_bytes)} bytes")
-            except Exception as e:
-                logger.warning(f"[PROP-GEN] {job.id} - ✗ Failed to fetch reference image {url}: {e}")
-                # Continue without this reference
-    else:
-        logger.info(f"[PROP-GEN] {job.id} - No reference images to fetch")
+    # Split into style anchors vs prop-specific references
+    anchor_image_urls = [u for u in all_reference_urls if u in anchor_urls]
+    prop_reference_urls = [u for u in all_reference_urls if u not in anchor_urls]
+
+    logger.info(
+        f"[PROP-GEN] {job.id} - References: {len(anchor_image_urls)} anchors, "
+        f"{len(prop_reference_urls)} prop refs"
+    )
+
+    async def _fetch(url: str, label: str) -> bytes | None:
+        try:
+            data = await download_image(url)
+            logger.info(f"[PROP-GEN] {job.id} - ✓ Fetched {label}: {len(data)} bytes")
+            return data
+        except Exception as e:
+            logger.warning(f"[PROP-GEN] {job.id} - ✗ Failed to fetch {label} {url}: {e}")
+            return None
+
+    anchor_results = await asyncio.gather(*[_fetch(u, "anchor") for u in anchor_image_urls])
+    anchor_images = [b for b in anchor_results if b is not None]
+
+    prop_results = await asyncio.gather(*[_fetch(u, "prop-ref") for u in prop_reference_urls])
+    reference_images = [b for b in prop_results if b is not None]
+
+    # Fetch previous failed attempt outputs as negative references (Gemini path only)
+    negative_reference_images: list[bytes] = []
+    provider_id = job.provider_id or "wavespeed_gpt_image_2"
+    if provider_id == "gemini" and job.style_attempts:
+        failed_urls = [a["output_url"] for a in job.style_attempts if a.get("output_url")]
+        if failed_urls:
+            logger.info(f"[PROP-GEN] {job.id} - Fetching {len(failed_urls)} negative reference(s) from failed attempts")
+            neg_results = await asyncio.gather(*[_fetch(u, "negative-ref") for u in failed_urls])
+            negative_reference_images = [b for b in neg_results if b is not None]
 
     await job_queue_service.update_job(job.id, progress=0.2)
-    logger.info(f"[PROP-GEN] {job.id} - Stage 1 complete: {len(reference_images)} references loaded")
-    return reference_images
+    logger.info(
+        f"[PROP-GEN] {job.id} - Stage 1 complete: "
+        f"{len(anchor_images)} anchors, {len(reference_images)} prop refs, "
+        f"{len(negative_reference_images)} negative refs"
+    )
+    return anchor_images, reference_images, negative_reference_images
 
 
 async def _stage_generate(
     job: JobDocument,
+    anchor_images: list[bytes],
     reference_images: list[bytes],
+    negative_reference_images: list[bytes],
     api_key: str,
     state_machine: JobStateMachine,
 ) -> bytes:
@@ -220,7 +282,7 @@ async def _stage_generate(
     if provider_id == "wavespeed_gpt_image_2":
         image_bytes = await _generate_with_wavespeed(job)
     else:
-        image_bytes = await _generate_with_gemini(job, reference_images, api_key)
+        image_bytes = await _generate_with_gemini(job, anchor_images, reference_images, negative_reference_images, api_key)
 
     try:
         from app.services.credits import get_credit_cost, get_credits_service
@@ -261,12 +323,20 @@ async def _generate_with_wavespeed(job: JobDocument) -> bytes:
         raise classify_exception(e)
 
 
-async def _generate_with_gemini(job: JobDocument, reference_images: list[bytes], api_key: str) -> bytes:
+async def _generate_with_gemini(
+    job: JobDocument,
+    anchor_images: list[bytes],
+    reference_images: list[bytes],
+    negative_reference_images: list[bytes],
+    api_key: str,
+) -> bytes:
     """Generate image using Gemini."""
     request = ImageGenerateRequest(
         prompt=job.prompt,
         style_prompt=None,
+        anchor_images=anchor_images,
         reference_images=reference_images,
+        negative_reference_images=negative_reference_images,
         aspect_ratio=job.aspect_ratio,
     )
     validation_error = gemini_image_provider.validate_request(request)
@@ -317,10 +387,82 @@ async def _stage_upload(
     }
 
 
+async def _stage_score(
+    job: JobDocument,
+    image_bytes: bytes,
+    api_key: str,
+) -> StyleScore:
+    """Stage 3.5: Score generated image against style anchors."""
+    if not job.style_anchors_used:
+        return StyleScore(score=1.0, pass_=True, reason="no_anchors", drift_description="")
+
+    # WaveSpeed jobs don't carry a Gemini key — fall back to settings
+    scoring_key = api_key or settings.gemini_api_key or ""
+    logger.info(f"[PROP-GEN] {job.id} - Stage 3.5: Scoring style consistency ({len(job.style_anchors_used)} anchors)")
+    result = await score_style_consistency(
+        image_bytes,
+        job.style_anchors_used,
+        job.style_rules or "",
+        scoring_key,
+    )
+    logger.info(f"[PROP-GEN] {job.id} - Style score: {result.score:.2f}, pass={result.pass_}, reason={result.reason!r}")
+    return result
+
+
+def _build_corrective_prompt(original_prompt: str, drift_description: str) -> str:
+    return original_prompt + (
+        f"\n\nSTYLE CORRECTION: Previous attempt drifted — {drift_description}. "
+        "Strictly adhere to the style anchors. Do not repeat this drift."
+    )
+
+
+async def _record_style_attempt(
+    job: JobDocument,
+    result: dict,
+    style_score: StyleScore,
+) -> None:
+    job_queue_service = get_job_queue_service()
+    attempt_entry = {
+        "attempt_number": job.style_attempt,
+        "prompt": job.prompt,
+        "output_url": result["image_url"],
+        "style_score": style_score.score,
+        "style_pass": style_score.pass_,
+        "drift_description": style_score.drift_description,
+    }
+    updated_attempts = list(job.style_attempts or []) + [attempt_entry]
+    await job_queue_service.update_job(job.id, style_attempts=updated_attempts)
+    logger.info(f"[PROP-GEN] {job.id} - Recorded style attempt {job.style_attempt} (score={style_score.score:.2f})")
+
+
+async def _queue_style_retry(
+    job: JobDocument,
+    corrective_prompt: str,
+    style_score: StyleScore,
+    api_key: str | None,
+) -> None:
+    from app.workers.tasks import retry_style_prop_design_sheet_job
+
+    job_queue_service = get_job_queue_service()
+    await job_queue_service.update_job(
+        job.id,
+        status="pending",
+        prompt=corrective_prompt,
+        style_retry_count=job.style_retry_count + 1,
+        style_attempt=job.style_attempt + 1,
+    )
+    logger.info(
+        f"[PROP-GEN] {job.id} - Queuing style retry task "
+        f"(run_id={job.run_id}, retry={job.style_retry_count + 1}/{job.max_style_retries})"
+    )
+    await retry_style_prop_design_sheet_job.kiq(job.id, api_key)
+
+
 async def _stage_complete(
     job: JobDocument,
     result: dict,
     state_machine: JobStateMachine,
+    style_score: StyleScore | None = None,
 ) -> None:
     """Stage 4: Update Firestore and mark complete."""
     job_queue_service = get_job_queue_service()
@@ -330,6 +472,17 @@ async def _stage_complete(
 
     state_machine.transition_to(JobStatus.COMPLETED)
 
+    # Build style fields for job update
+    style_updates: dict = {}
+    if style_score is not None:
+        style_updates = {
+            "style_score": style_score.score,
+            "style_pass": style_score.pass_,
+            "style_drift": style_score.drift_description or None,
+            "style_reason": style_score.reason,
+            "style_attempt": job.style_attempt,
+        }
+
     # Update job queue
     logger.debug(f"[PROP-GEN] {job.id} - Updating job_queue status to COMPLETED")
     await job_queue_service.update_job_status(
@@ -338,6 +491,7 @@ async def _stage_complete(
         image_url=result["image_url"],
         s3_file_name=result["s3_file_name"],
         progress=1.0,
+        **style_updates,
     )
     logger.info(f"[PROP-GEN] {job.id} - ✓ Job queue updated")
 

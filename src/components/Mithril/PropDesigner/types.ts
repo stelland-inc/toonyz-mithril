@@ -68,6 +68,23 @@ export interface Prop {
 
   // Asset approval
   pushedToAssets?: boolean;
+
+  // Style consistency — runtime-only (from job doc, not written to PropDocument)
+  runId?: string;
+  styleScore?: number;
+  stylePass?: boolean;
+  styleDrift?: string;
+  styleReason?: string;
+  styleAttempt?: number;
+  styleAnchorsUsed?: string[];
+  styleAttempts?: Array<{
+    attempt_number: number;
+    prompt: string;
+    output_url: string;
+    style_score: number;
+    style_pass: boolean;
+    drift_description: string;
+  }>;
 }
 
 // Detection session - each detection creates a new session

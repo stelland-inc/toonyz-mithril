@@ -1,7 +1,6 @@
 """Gemini image generation provider using google-genai SDK."""
 
 import asyncio
-import base64
 import logging
 import time
 from typing import Any
@@ -117,31 +116,48 @@ class GeminiImageProvider(ImageProvider):
         parts.append(types.Part.from_text(text=full_prompt))
         logger.debug(f"[GEMINI-IMAGE] Added text prompt part")
 
-        # Add reference images
+        # Add style anchor images — define the target visual style
+        if request.anchor_images:
+            logger.info(f"[GEMINI-IMAGE] Adding {len(request.anchor_images)} style anchor(s)")
+            parts.append(types.Part.from_text(
+                text="STYLE ANCHORS — these images define the target visual style. "
+                     "Match their line weight, color palette, shading treatment, and overall aesthetic:"
+            ))
+            for i, img_bytes in enumerate(request.anchor_images):
+                mime_type = _detect_mime_type(img_bytes)
+                parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
+                logger.info(f"[GEMINI-IMAGE] ✓ Added style anchor {i+1}/{len(request.anchor_images)}: {mime_type}, {len(img_bytes)} bytes")
+
+        # Add negative reference images (previous failed style attempts) — labeled so the
+        # model understands these show what NOT to produce
+        if request.negative_reference_images:
+            logger.info(f"[GEMINI-IMAGE] Adding {len(request.negative_reference_images)} negative reference(s) (failed style attempts)")
+            parts.append(types.Part.from_text(
+                text="PREVIOUS FAILED ATTEMPT(S) — the style of these images is WRONG. "
+                     "Do NOT reproduce their visual style, line weight, shading, or color treatment:"
+            ))
+            for i, img_bytes in enumerate(request.negative_reference_images):
+                mime_type = _detect_mime_type(img_bytes)
+                parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
+                logger.info(f"[GEMINI-IMAGE] ✓ Added negative reference {i+1}: {mime_type}, {len(img_bytes)} bytes")
+
+        # Add prop-specific reference images — define the subject (shape, design, form)
         has_reference_images = len(request.reference_images) > 0
         if has_reference_images:
-            logger.info(f"[GEMINI-IMAGE] Processing {len(request.reference_images)} reference images...")
+            logger.info(f"[GEMINI-IMAGE] Adding {len(request.reference_images)} prop reference(s)")
+            parts.append(types.Part.from_text(
+                text="PROP REFERENCE IMAGES — these define the subject (shape, design, and form of the prop). "
+                     "Reproduce the subject faithfully while applying the style from the STYLE ANCHORS above:"
+            ))
+            for i, img_bytes in enumerate(request.reference_images):
+                mime_type = _detect_mime_type(img_bytes)
+                parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
+                logger.info(f"[GEMINI-IMAGE] ✓ Added prop reference {i+1}/{len(request.reference_images)}: {mime_type}, {len(img_bytes)} bytes")
 
-        for i, img_bytes in enumerate(request.reference_images):
-            # Determine MIME type (assume JPEG for now, could be improved)
-            mime_type = "image/jpeg"
-            if img_bytes[:8] == b'\x89PNG\r\n\x1a\n':
-                mime_type = "image/png"
-            elif img_bytes[:4] == b'RIFF' and img_bytes[8:12] == b'WEBP':
-                mime_type = "image/webp"
-
-            # Convert bytes to base64 for inline data
-            img_base64 = base64.b64encode(img_bytes).decode("utf-8")
-
-            parts.append(
-                types.Part.from_bytes(
-                    data=img_bytes,
-                    mime_type=mime_type,
-                )
-            )
-            logger.info(f"[GEMINI-IMAGE] ✓ Added reference image {i+1}/{len(request.reference_images)}: {mime_type}, {len(img_bytes)} bytes")
-
-        logger.info(f"[GEMINI-IMAGE] Total parts built: {len(parts)} (1 text + {len(request.reference_images)} images)")
+        logger.info(
+            f"[GEMINI-IMAGE] Total parts built: {len(parts)} "
+            f"(1 text + {len(request.anchor_images)} anchors + {len(request.negative_reference_images)} negative + {len(request.reference_images)} prop refs)"
+        )
 
         try:
             # Primary attempt: gemini-3-pro-image-preview
@@ -271,6 +287,14 @@ class GeminiImageProvider(ImageProvider):
             # Re-throw other errors
             _handle_common_errors(e)
             raise
+
+
+def _detect_mime_type(image_bytes: bytes) -> str:
+    if image_bytes[:8] == b'\x89PNG\r\n\x1a\n':
+        return "image/png"
+    if image_bytes[:4] == b'RIFF' and image_bytes[8:12] == b'WEBP':
+        return "image/webp"
+    return "image/jpeg"
 
 
 # Create singleton instance

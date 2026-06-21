@@ -19,7 +19,9 @@ class ImageGenerateRequest(BaseModel):
 
     prompt: str
     style_prompt: str | None = None
-    reference_images: list[bytes] = []  # Raw image bytes
+    anchor_images: list[bytes] = []       # Style anchors — define target visual style (Gemini: labeled separately)
+    reference_images: list[bytes] = []    # Prop-specific references — define the subject
+    negative_reference_images: list[bytes] = []  # Previous failed outputs (Gemini only)
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     stage: str = "image_generation"  # Used for structured AI call logging
 

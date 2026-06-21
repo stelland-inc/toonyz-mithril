@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { getStyleProfile } from "@/components/Mithril/services/firestore/propDesigner";
 
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
@@ -95,6 +96,9 @@ export async function POST(request: NextRequest) {
 
     const body: PropDesignBatchSubmitRequest = await request.json();
 
+    const styleProfile = await getStyleProfile(body.projectId);
+    const anchorUrls: string[] = styleProfile?.anchors ?? [];
+    const styleRules: string = styleProfile?.styleRules ?? "";
 
     // Upload reference images for each job and build full prompts
     const processedJobs = await Promise.all(
@@ -135,7 +139,11 @@ export async function POST(request: NextRequest) {
           prop_name: job.propName,
           category: job.category,
           prompt: fullPrompt,
-          reference_urls: referenceUrls,
+          reference_urls: [...anchorUrls, ...referenceUrls],
+          run_id: crypto.randomUUID(),
+          style_anchor_urls: anchorUrls,
+          style_rules: styleRules,
+          max_style_retries: 2,
           aspect_ratio: job.aspectRatio || "1:1",
         };
       })
