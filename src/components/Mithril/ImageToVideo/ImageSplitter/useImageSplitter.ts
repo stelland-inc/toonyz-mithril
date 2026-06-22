@@ -186,7 +186,7 @@ function normalizePanels(panels: MangaPanel[]): MangaPanel[] {
 }
 
 export function useImageSplitter() {
-  const { setStageResult, currentProjectId, customApiKey, projectType, notifySplitterCropSaved } = useMithril();
+  const { setStageResult, currentProjectId, customApiKey, projectType, notifySplitterCropSaved, uiMode, uiModeHydrated } = useMithril();
   const isNsfw = projectType ? (projectType as string).includes('nsfw') : false;
   const { toast } = useToast();
   const [state, dispatch] = useReducer(imageSplitterReducer, initialState);
@@ -202,6 +202,17 @@ export function useImageSplitter() {
   // Auto-transcription state
   const [isAnalyzingScript, setIsAnalyzingScript] = useState(false);
   const [scriptProgress, setScriptProgress] = useState('');
+  // Per-panel re-transcribe in-flight tracking (panelId or null)
+  const [retranscribingPanelId, setRetranscribingPanelId] = useState<string | null>(null);
+
+  // Auto-pipeline (uiMode-derived) — wire upload → detect → transcribe.
+  // `autoDetectArmed` is set true by `upload()` when a fresh batch lands; an
+  // effect fires detection once the page list/PDF-parse/processing settle. It
+  // is NOT armed by Firestore loads, so prior-session pending pages are left
+  // alone. When detection runs, `autoTranscribeArmedRef` is armed so the
+  // completion effect can auto-transcribe in simple (guided) mode only.
+  const [autoDetectArmed, setAutoDetectArmed] = useState(false);
+  const autoTranscribeArmedRef = useRef(false);
 
   // Panel padding state (in 0-1000 scale units, ~50 units ≈ 5% of image)
   const [panelPadding, setPanelPadding] = useState(50);
@@ -397,8 +408,21 @@ export function useImageSplitter() {
 
       processingStartTimeRef.current = null;
       submittedPageCountRef.current = 0;
+
+      // Auto-transcribe after detection completes — simple (guided) mode only
+      // (Option B). Expert mode leaves transcription as a manual/after-review
+      // step (Option A). Fires once per detected batch; analyzeScriptAll
+      // self-guards on isAnalyzingScript and skips pages without panels.
+      if (autoTranscribeArmedRef.current) {
+        autoTranscribeArmedRef.current = false;
+        if (uiModeHydrated && uiMode === 'simple' && totalPanels > 0) {
+          // Incremental: only transcribe pages still missing scripts, so a
+          // re-upload never re-pays Gemini for already-transcribed pages.
+          void analyzeScriptAllRef.current?.({ skipTranscribed: true });
+        }
+      }
     }
-  }, [state.isProcessing, state.pages, state.readingDirection, currentProjectId, setStageResult]);
+  }, [state.isProcessing, state.pages, state.readingDirection, currentProjectId, setStageResult, uiMode, uiModeHydrated]);
 
   // Initialize orchestrator (subscription controlled by subscriptionEnabled to prevent race condition)
   const { submitBatch, cancelAllJobs, pendingUpdates, clearPendingUpdates } = usePanelSplitterOrchestrator({
@@ -838,6 +862,10 @@ export function useImageSplitter() {
         } else {
           console.log('[ImageSplitter:upload] No projectId — skipping persist.');
         }
+
+        // Arm uiMode-derived auto-detect for this freshly uploaded batch.
+        // The effect below fires detection once parsing/processing settle.
+        setAutoDetectArmed(true);
       }
     },
     [state.readingDirection, extractImagesFromZip, currentProjectId]
@@ -974,6 +1002,38 @@ export function useImageSplitter() {
 
     // Processing will complete via Firestore updates handled by handlePageUpdate
   }, [submitBatch, currentProjectId]);
+
+  // Auto-detect on upload (uiMode-derived). Fires `process()` for a freshly
+  // uploaded batch once preconditions clear. Runs in both modes — detection is
+  // automatic on upload regardless of simple/expert; only post-detection
+  // transcription differs by mode (handled in the completion effect below).
+  useEffect(() => {
+    if (!autoDetectArmed) return;
+    if (!uiModeHydrated) return;       // wait until the mode is known
+    if (pdfParseProgress) return;       // let any in-flight PDF parse finish first
+    if (state.isProcessing || isAnalyzingScript) return; // don't stack runs
+
+    const hasPending = state.pages.some(
+      (p) => p.status === 'pending' || p.status === 'error'
+    );
+
+    // Disarm now that preconditions are met; bail if nothing to detect.
+    setAutoDetectArmed(false);
+    if (!hasPending) return;
+
+    // Arm post-detection auto-transcribe; the completion effect gates it on
+    // simple (guided) mode before actually transcribing.
+    autoTranscribeArmedRef.current = true;
+    void process();
+  }, [
+    autoDetectArmed,
+    uiModeHydrated,
+    pdfParseProgress,
+    state.isProcessing,
+    state.pages,
+    isAnalyzingScript,
+    process,
+  ]);
 
   // Cancel ongoing processing via orchestrator
   const cancelProcessing = useCallback(async () => {
@@ -1709,21 +1769,31 @@ export function useImageSplitter() {
     });
   }, []);
 
-  // Analyze all pages with storyboard transcription
-  const analyzeScriptAll = useCallback(async () => {
+  // Analyze all pages with storyboard transcription.
+  // `skipTranscribed` (used by the auto-pipeline) limits the pass to pages that
+  // still have at least one un-transcribed panel, so re-uploading a batch never
+  // re-pays Gemini for pages already scripted. The manual button passes no opts
+  // and re-transcribes every completed page (explicit redo).
+  const analyzeScriptAll = useCallback(async (opts?: { skipTranscribed?: boolean }) => {
     if (isAnalyzingScript || stateRef.current.pages.length === 0) return;
 
-    // Only analyze completed pages with panels
+    // Only analyze completed pages with panels (optionally skipping fully-transcribed ones)
     const pagesWithPanels = stateRef.current.pages.filter(
-      (p) => p.status === 'completed' && p.panels.length > 0
+      (p) =>
+        p.status === 'completed' &&
+        p.panels.length > 0 &&
+        (!opts?.skipTranscribed || p.panels.some((panel) => !panel.storyboard?.text))
     );
 
     if (pagesWithPanels.length === 0) {
-      toast({
-        variant: 'destructive',
-        title: 'No panels to analyze',
-        description: 'Please detect panels first using Auto-Detect.',
-      });
+      // On the auto path, "nothing left to transcribe" is the success case — stay silent.
+      if (!opts?.skipTranscribed) {
+        toast({
+          variant: 'destructive',
+          title: 'No panels to analyze',
+          description: 'Please detect panels first using Auto-Detect.',
+        });
+      }
       return;
     }
 
@@ -1848,6 +1918,144 @@ export function useImageSplitter() {
     });
   }, [isAnalyzingScript, createAnnotatedImage, customApiKey, currentProjectId, toast]);
 
+  // Stable ref to analyzeScriptAll so the completion effect (declared earlier)
+  // can auto-transcribe without listing analyzeScriptAll as a dependency, which
+  // would hit a temporal-dead-zone error in that effect's dep array.
+  const analyzeScriptAllRef = useRef(analyzeScriptAll);
+  useEffect(() => {
+    analyzeScriptAllRef.current = analyzeScriptAll;
+  }, [analyzeScriptAll]);
+
+  // Re-transcribe a single panel. Factored from analyzeScriptAll but with
+  // exactly one entry in `panels`/`panelCrops`. The crop and the panels entry
+  // share the same numeric label — that panel's 1-based index within the page —
+  // so the API response maps back to this exact panel (analyzeScriptAll keys
+  // panels by position, not by panel.label).
+  const analyzeScriptForPanel = useCallback(async (pageId: string, panelId: string) => {
+    // Don't overlap a full-page transcription pass.
+    if (isAnalyzingScript || retranscribingPanelId) return;
+
+    const page = stateRef.current.pages.find((p) => p.id === pageId);
+    if (!page) return;
+
+    const panelIndex = page.panels.findIndex((p) => p.id === panelId);
+    if (panelIndex === -1) return;
+    const panel = page.panels[panelIndex];
+
+    if (!page.width || !page.height || !page.previewUrl) {
+      toast({
+        variant: 'destructive',
+        title: 'Cannot transcribe panel',
+        description: 'This page is missing image dimensions. Re-detect panels first.',
+      });
+      return;
+    }
+
+    setRetranscribingPanelId(panelId);
+
+    try {
+      // Annotated whole-page image (the route keys off the crop + label).
+      const annotatedImageBase64 = await createAnnotatedImage(page);
+      if (!annotatedImageBase64) {
+        throw new Error('Failed to create annotated image');
+      }
+      const base64Data = annotatedImageBase64.includes(',')
+        ? annotatedImageBase64.split(',')[1]
+        : annotatedImageBase64;
+
+      // Use the panel's 1-based position as the label for both the crop and the
+      // panels entry so the response maps back correctly.
+      const label = String(panelIndex + 1);
+
+      const croppedPanelBase64 = await cropPanelFromSource(
+        page.previewUrl,
+        panel.box_2d,
+        page.width,
+        page.height
+      );
+      const panelCrops = [
+        {
+          label,
+          image: croppedPanelBase64.includes(',')
+            ? croppedPanelBase64.split(',')[1]
+            : croppedPanelBase64,
+        },
+      ];
+
+      const response = await fetch('/api/manga/analyze-storyboard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          image: base64Data,
+          panels: [{ label }],
+          panelCrops,
+          apiKey: customApiKey,
+          isNsfw,
+        }),
+      });
+
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        console.error('Single-panel storyboard analysis failed:', error);
+        throw new Error('Storyboard analysis failed');
+      }
+
+      const result = await response.json();
+      if (!result.success || !result.panels) {
+        throw new Error('Storyboard analysis returned no panels');
+      }
+
+      const match = (result.panels as { label: string; script: string }[]).find(
+        (p) => p.label === label
+      );
+      const script = match?.script;
+      if (!script) {
+        throw new Error('No script returned for this panel');
+      }
+
+      // Dispatch the storyboard update for this specific page (do not rely on
+      // activePageId).
+      dispatch({ type: 'UPDATE_PANEL_STORYBOARD', pageId, panelId, text: script });
+
+      // Persist to Firestore if the page has a pageIndex.
+      if (currentProjectId && page.pageIndex !== undefined) {
+        try {
+          await saveMangaPanel(currentProjectId, page.pageIndex, panelIndex, {
+            box_2d: panel.box_2d,
+            label: panel.label || '',
+            imageRef: panel.imageUrl || '',
+            storyboard: { text: script },
+          });
+        } catch (error) {
+          console.error('Failed to persist re-transcribed panel to Firestore:', error);
+        }
+      }
+
+      toast({
+        title: 'Panel re-transcribed',
+        description: `Updated transcription for panel ${label}.`,
+      });
+    } catch (error) {
+      console.error(`Error re-transcribing panel ${panelId}:`, error);
+      toast({
+        variant: 'destructive',
+        title: 'Re-transcribe failed',
+        description: error instanceof Error ? error.message : 'Unknown error.',
+      });
+    } finally {
+      setRetranscribingPanelId(null);
+    }
+  }, [
+    isAnalyzingScript,
+    retranscribingPanelId,
+    createAnnotatedImage,
+    cropPanelFromSource,
+    customApiKey,
+    isNsfw,
+    currentProjectId,
+    toast,
+  ]);
+
   // Derived state
   const hasResults = state.pages.some((p) => p.panels.length > 0);
   const pendingCount = state.pages.filter((p) => p.status === 'pending').length;
@@ -1865,6 +2073,7 @@ export function useImageSplitter() {
     // Transcription state
     isAnalyzingScript,
     scriptProgress,
+    retranscribingPanelId,
 
     // PDF parsing state
     pdfParseProgress,
@@ -1893,5 +2102,6 @@ export function useImageSplitter() {
     exportJSON,
     saveToStageResult,
     analyzeScriptAll,
+    analyzeScriptForPanel,
   };
 }

@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useRef, useEffect, useState, useMemo, MouseEvent } from "react";
-import { Upload, Check, Download, Trash2, X, ZoomIn, ZoomOut } from "lucide-react";
+import { Upload, Check, Download, Trash2, X, ZoomIn, ZoomOut, AlertTriangle, RefreshCw } from "lucide-react";
 import { useImageSplitter } from "./useImageSplitter";
+import { analyzeBatchQuality } from "./triage";
 import type { MangaPanel } from "./types";
 
 // Re-export types for external consumers
@@ -49,6 +50,8 @@ export default function ImageSplitter() {
     activePage,
     isAnalyzingScript,
     scriptProgress,
+    retranscribingPanelId,
+    analyzeScriptForPanel,
     upload,
     process,
     remove,
@@ -69,6 +72,17 @@ export default function ImageSplitter() {
   } = useImageSplitter();
 
   const { pages, isProcessing, readingDirection, processingStats } = state;
+
+  // Heuristic per-page review triage (pure geometry — detection has no
+  // confidence score). Only completed pages are considered.
+  const batchQuality = useMemo(() => {
+    const completed = pages.filter((p) => p.status === 'completed');
+    return analyzeBatchQuality(completed.map((p) => ({ id: p.id, panels: p.panels })));
+  }, [pages]);
+  const pagesNeedingReview = useMemo(
+    () => Object.values(batchQuality).filter((q) => q.needsReview).length,
+    [batchQuality]
+  );
 
   // Interaction State
   const [dragMode, setDragMode] = useState<DragMode | null>(null);
@@ -374,7 +388,10 @@ export default function ImageSplitter() {
     setCurrentRect(null);
     setActivePanelId(null);
 
-    // Auto-save after resize/move (debounced)
+    // Auto-save after resize/move (debounced).
+    // Future hook point: this is where an automatic re-transcribe could be
+    // triggered once a panel box settles (call analyzeScriptForPanel here).
+    // Kept manual for now to avoid surprise Gemini cost.
     if (wasResizeOrMove && panelToSave) {
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
       autoSaveTimerRef.current = setTimeout(async () => {
@@ -490,7 +507,17 @@ export default function ImageSplitter() {
             </button>
           </div>
         </div>
-        
+
+        {/* Review triage summary */}
+        {pagesNeedingReview > 0 && (
+          <div className="mx-2 mt-2 flex items-center gap-2 px-2 py-1.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[11px]">
+            <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+            <span>
+              {pagesNeedingReview} of {Object.keys(batchQuality).length} pages need review
+            </span>
+          </div>
+        )}
+
         <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2" style={{ scrollbarWidth: 'thin', scrollbarColor: '#4B5563 #1F2937' }}>
           {pages.map((page) => (
             <div 
@@ -522,9 +549,20 @@ export default function ImageSplitter() {
               </div>
               <div className="ml-3 overflow-hidden flex-1">
                 <p className="text-xs font-medium text-gray-200 truncate" title={page.fileName}>{page.fileName}</p>
-                <span className="text-[10px] text-gray-400 mt-1 block bg-gray-900 w-max px-1.5 py-0.5 rounded">
-                  {page.panels.length} Panels
-                </span>
+                <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                  <span className="text-[10px] text-gray-400 bg-gray-900 w-max px-1.5 py-0.5 rounded">
+                    {page.panels.length} Panels
+                  </span>
+                  {batchQuality[page.id]?.needsReview && (
+                    <span
+                      className="inline-flex items-center gap-1 text-[10px] text-amber-400 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded"
+                      title={batchQuality[page.id].flags.map((f) => f.message).join('\n')}
+                    >
+                      <AlertTriangle className="w-2.5 h-2.5" />
+                      Review
+                    </span>
+                  )}
+                </div>
               </div>
               <button 
                 onClick={(e) => {
@@ -541,7 +579,7 @@ export default function ImageSplitter() {
 
         <div className="p-4 border-t border-gray-700 bg-gray-800 space-y-2 flex-shrink-0">
           <button
-            onClick={analyzeScriptAll}
+            onClick={() => analyzeScriptAll()}
             disabled={!hasResults || isAnalyzingScript}
             className="w-full flex items-center justify-center bg-purple-600 hover:bg-purple-700 disabled:bg-gray-700 disabled:text-gray-500 text-white py-2 rounded font-bold shadow transition-colors text-sm"
           >
@@ -771,22 +809,52 @@ export default function ImageSplitter() {
                           {panelNumber}
                         </div>
 
-                        {/* Delete Button */}
-                        <button
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                          }}
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            deletePanel(panel.id);
-                          }}
-                          title={`Delete panel ${panelNumber}`}
-                          className={`absolute -top-3.5 -right-3.5 bg-red-500 text-white w-7 h-7 rounded-full flex items-center justify-center shadow border-2 border-white transition-all z-30 cursor-pointer ${isInteracting ? 'opacity-100 scale-100' : 'opacity-80 group-hover:opacity-100 hover:bg-red-600 hover:scale-105'}`}
+                        {/* Action Toolbar — sits just above the top-right edge so it
+                            never overlaps the corner/edge resize handles below. z-50
+                            keeps it clickable above the z-40 handles. */}
+                        <div
+                          onMouseDown={(e) => e.stopPropagation()}
+                          className={`absolute bottom-full right-0 mb-1 flex items-center gap-1 z-50 transition-opacity ${isInteracting ? 'opacity-100' : 'opacity-80 group-hover:opacity-100'}`}
                         >
-                          <X className="w-3 h-3" />
-                        </button>
+                          {/* Re-transcribe Button — re-runs script analysis for this panel only */}
+                          <button
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                            }}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              analyzeScriptForPanel(activePage.id, panel.id);
+                            }}
+                            disabled={isAnalyzingScript || retranscribingPanelId !== null}
+                            title={`Re-transcribe panel ${panelNumber}`}
+                            className="bg-purple-600 text-white w-7 h-7 rounded-full flex items-center justify-center shadow border-2 border-white transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 hover:bg-purple-700 hover:scale-105"
+                          >
+                            {retranscribingPanelId === panel.id ? (
+                              <SpinnerIcon className="w-3 h-3" />
+                            ) : (
+                              <RefreshCw className="w-3 h-3" />
+                            )}
+                          </button>
+
+                          {/* Delete Button */}
+                          <button
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                            }}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              deletePanel(panel.id);
+                            }}
+                            title={`Delete panel ${panelNumber}`}
+                            className="bg-red-500 text-white w-7 h-7 rounded-full flex items-center justify-center shadow border-2 border-white transition-all cursor-pointer hover:bg-red-600 hover:scale-105"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
 
                         {/* Resize Handles */}
                         <div className="opacity-0 group-hover:opacity-100 transition-opacity">
