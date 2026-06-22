@@ -84,6 +84,10 @@ export default function ImageSplitter() {
   const [zoom, setZoom] = useState(DEFAULT_ZOOM);
   const [isWorkspaceFocused, setIsWorkspaceFocused] = useState(false);
 
+  // File drag-and-drop state
+  const [isDragging, setIsDragging] = useState(false);
+  const dragCounterRef = useRef(0);
+
   // Save results when processing completes
   useEffect(() => {
     if (!isProcessing && hasResults) {
@@ -143,6 +147,63 @@ export default function ImageSplitter() {
     }
     event.target.value = "";
   };
+
+  // -- File Drag-and-Drop --
+  // Mirror the accept list (image/*,.zip,.pdf) and the hook's own type checks.
+  const acceptsFile = (file: File): boolean => {
+    if (file.type.startsWith('image/')) return true;
+    const name = file.name.toLowerCase();
+    if (
+      file.type === 'application/zip' ||
+      file.type === 'application/x-zip-compressed' ||
+      name.endsWith('.zip')
+    ) {
+      return true;
+    }
+    if (file.type === 'application/pdf' || name.endsWith('.pdf')) return true;
+    return false;
+  };
+
+  const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    dragCounterRef.current += 1;
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    dragCounterRef.current -= 1;
+    if (dragCounterRef.current <= 0) {
+      dragCounterRef.current = 0;
+      setIsDragging(false);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    dragCounterRef.current = 0;
+    setIsDragging(false);
+    if (pdfParseProgress) return;
+    const files = Array.from(e.dataTransfer.files).filter(acceptsFile);
+    if (files.length > 0) upload(files);
+  };
+
+  // Prevent the browser from navigating to / opening a file dropped outside
+  // the drop targets.
+  useEffect(() => {
+    const preventDefault = (e: DragEvent) => e.preventDefault();
+    window.addEventListener('dragover', preventDefault);
+    window.addEventListener('drop', preventDefault);
+    return () => {
+      window.removeEventListener('dragover', preventDefault);
+      window.removeEventListener('drop', preventDefault);
+    };
+  }, []);
 
   // -- Coordinate Helpers --
   const getRelativeCoords = (e: MouseEvent) => {
@@ -548,7 +609,35 @@ export default function ImageSplitter() {
       )}
 
       {/* -- Main Workspace -- */}
-      <div className="flex-1 bg-gray-900 flex flex-col overflow-hidden relative select-none">
+      <div
+        className="flex-1 bg-gray-900 flex flex-col overflow-hidden relative select-none"
+        onDragEnter={handleDragEnter}
+        onDragLeave={handleDragLeave}
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
+      >
+        {/* Whole-workspace drop overlay (only when a page is open; the
+            empty state has its own dropzone CTA) */}
+        {isDragging && activePage && (
+          <div
+            className={`absolute inset-0 z-[70] flex items-center justify-center backdrop-blur-sm pointer-events-none ${
+              pdfParseProgress ? 'bg-gray-900/70' : 'bg-[#619CD1]/15'
+            }`}
+          >
+            <div
+              className={`flex flex-col items-center gap-2 rounded-xl border-2 border-dashed px-10 py-8 ${
+                pdfParseProgress
+                  ? 'border-gray-600 text-gray-400'
+                  : 'border-[#619CD1] text-blue-100'
+              }`}
+            >
+              <Upload className="w-10 h-10" />
+              <p className="text-lg font-bold">
+                {pdfParseProgress ? 'Reading PDF…' : 'Drop to add pages'}
+              </p>
+            </div>
+          </div>
+        )}
         {activePage ? (
           <div 
             ref={workspaceRef}
@@ -768,10 +857,21 @@ export default function ImageSplitter() {
             </div>
           </div>
         ) : (
-          <div className="flex-1 flex flex-col items-center justify-center text-gray-500">
-            <Upload className="w-16 h-16 mb-4 text-gray-600" />
-            <p className="text-lg">Select a page to start</p>
-            <p className="text-sm mt-2 opacity-50">Drag background to crop • Drag boxes to move/resize</p>
+          <div className="flex-1 flex items-center justify-center p-8">
+            <button
+              type="button"
+              onClick={() => !pdfParseProgress && fileInputRef.current?.click()}
+              disabled={!!pdfParseProgress}
+              className={`flex flex-col items-center justify-center w-full max-w-md rounded-xl border-2 border-dashed px-8 py-12 text-center transition-colors ${
+                isDragging
+                  ? 'border-[#619CD1] bg-[#619CD1]/15 text-blue-100'
+                  : 'border-gray-600 text-gray-500 hover:border-[#619CD1] hover:text-gray-300'
+              } ${pdfParseProgress ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+            >
+              <Upload className={`w-16 h-16 mb-4 ${isDragging ? 'text-[#619CD1]' : 'text-gray-600'}`} />
+              <p className="text-lg font-semibold text-gray-200">Drop files here or click to upload</p>
+              <p className="text-sm mt-2 opacity-60">Images, .zip, or .pdf</p>
+            </button>
           </div>
         )}
 
