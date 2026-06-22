@@ -22,6 +22,7 @@ from app.core.errors import (
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
+from app.services.credits import get_credits_service, get_credit_cost
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import get_webtoon_reframe_key, upload_image, download_image
 
@@ -593,6 +594,11 @@ async def process_webtoon_reframe_generation(
             raise classify_exception(e)
 
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1 done: cleaned image = {len(cleaned_bytes)} bytes")
+        await get_credits_service().record_credit(
+            user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+            job_type=job.type.value, provider_id="gemini",
+            cost_usd=get_credit_cost(job.type.value, "gemini"),
+        )
 
         # Gemini cleanup does not preserve the input aspect ratio. Normalize the
         # cleaned panel back to the original source dims so the placement computed
@@ -708,6 +714,11 @@ async def process_webtoon_reframe_generation(
             raise classify_exception(e)
 
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 2 done: reframed image = {len(reframed_bytes)} bytes")
+        await get_credits_service().record_credit(
+            user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+            job_type=job.type.value, provider_id="gemini",
+            cost_usd=get_credit_cost(job.type.value, "gemini"),
+        )
 
         # Per #218: the reframe result is uploaded as produced by Gemini (the
         # cleaned/outpainted canvas). Reserved bubble regions are NO LONGER blanked

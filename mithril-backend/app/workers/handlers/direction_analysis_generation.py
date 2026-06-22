@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
+from app.services.credits import get_credits_service, get_text_cost
 from app.services.examples import query_direction_examples
 from app.services.firestore import get_db, get_job_queue_service, get_storyboard_service
 
@@ -307,6 +308,12 @@ async def process_direction_analysis(
                 ),
             )
 
+            _u = response.usage_metadata
+            await get_credits_service().record_credit(
+                user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+                job_type=job.type.value, provider_id="gemini_text",
+                cost_usd=get_text_cost(MODEL_NAME, _u.prompt_token_count or 0, _u.candidates_token_count or 0),
+            )
             raw_text = response.text or ""
             logger.info(f"[DIRECTION-ANALYSIS] Raw Gemini response:\n{raw_text}")
             results: list[dict] = json.loads(raw_text)

@@ -20,6 +20,7 @@ from app.core.errors import (
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
+from app.services.credits import get_credits_service, get_text_cost
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import (
     download_image,
@@ -239,12 +240,14 @@ def _box2d_to_pixel_bbox(box_2d: list, width: int, height: int) -> dict | None:
 async def _detect_bubbles_gemini(
     image_bytes: bytes,
     api_key: str,
-) -> list[dict]:
+) -> tuple[list[dict], object]:
     """
     Call Gemini vision to detect bubbles on the page.
 
-    Returns the raw list of {"box_2d": [ymin,xmin,ymax,xmax], "text": str, "kind": str}
-    dicts (normalized 0-1000 coords — caller converts to pixels using the page size).
+    Returns a tuple of:
+    - the raw list of {"box_2d": [ymin,xmin,ymax,xmax], "text": str, "kind": str}
+      dicts (normalized 0-1000 coords — caller converts to pixels using the page size).
+    - the response usage_metadata (for credit recording by the caller).
     """
     from google import genai
     from google.genai import types
@@ -264,22 +267,24 @@ async def _detect_bubbles_gemini(
         ),
     )
 
+    usage = response.usage_metadata
+
     raw_text = response.text.strip() if response.text else ""
     if not raw_text:
         logger.warning("[BUBBLE-DETECT] Gemini returned empty response")
-        return []
+        return [], usage
 
     try:
         result = json.loads(raw_text)
     except json.JSONDecodeError as exc:
         logger.error(f"[BUBBLE-DETECT] Failed to parse Gemini response: {exc}\n{raw_text[:500]}")
-        return []
+        return [], usage
 
     bubbles = result.get("bubbles", []) if isinstance(result, dict) else []
     if not isinstance(bubbles, list):
         logger.warning("[BUBBLE-DETECT] Gemini 'bubbles' is not an array")
-        return []
-    return bubbles
+        return [], usage
+    return bubbles, usage
 
 
 # ---------------------------------------------------------------------------
@@ -568,8 +573,13 @@ async def _stage_generate(
     await job_queue_service.update_job_status(job.id, JobStatus.GENERATING, progress=0.2)
 
     try:
-        raw_bubbles = await _detect_bubbles_gemini(image_bytes, api_key)
+        raw_bubbles, _usage = await _detect_bubbles_gemini(image_bytes, api_key)
         logger.info(f"[BUBBLE-DETECT] {job.id} - Gemini detected {len(raw_bubbles)} bubble(s)")
+        await get_credits_service().record_credit(
+            user_id=job.user_id, project_id=job.project_id, job_id=job.id,
+            job_type=job.type.value, provider_id="gemini_text",
+            cost_usd=get_text_cost(_DETECT_MODEL, _usage.prompt_token_count or 0, _usage.candidates_token_count or 0),
+        )
     except Exception as e:
         logger.error(f"[BUBBLE-DETECT] {job.id} - Gemini detection failed: {type(e).__name__}: {e}")
         raise classify_exception(e)

@@ -70,6 +70,7 @@ async def run_eval_for_job(
         return
 
     openai_api_key = settings.live_eval_openai_api_key or ""
+    # Internal eval judge — not user-billable; cost intentionally not recorded to credit ledger.
     judge_model = "gpt-4o"
 
     # Schema check

@@ -50,6 +50,7 @@ IMAGE_COST_TABLE: dict[tuple[str, str], float] = {
     ("panel_colorizer", "gemini"): 0.134,
     ("panel_colorizer", "gemini_flash"): 0.134,
     ("storyboard_editor", "gemini"): 0.039,
+    ("webtoon_panel", "gemini"): 0.039,
     # xAI Grok image
     ("panel", "grok"): 0.02,
     ("panel_colorizer", "grok"): 0.02,
