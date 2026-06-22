@@ -724,7 +724,7 @@ async def process_webtoon_reframe_generation(
 
         page_index = job.page_index or 0
         panel_index = job.clip_index or 0  # clip_index repurposed for panel_index
-        s3_key = get_webtoon_reframe_key(job.project_id, page_index, panel_index)
+        s3_key = get_webtoon_reframe_key(job.project_id, page_index, panel_index, job_id)
 
         try:
             image_url = await upload_image(reframed_bytes, s3_key, "image/png")

@@ -1229,13 +1229,17 @@ function PanelCard({
                 <span className="text-xs text-gray-400">Processing...</span>
               </div>
             ) : panel.status === ProcessingStatus.Success && resultSrc ? (
-              <div className="relative group/img w-full h-full flex items-center justify-center">
+              <div
+                className="relative group/img w-full h-full flex items-center justify-center cursor-pointer"
+                onDoubleClick={() => setIsColorReplaceOpen(true)}
+                title="Double-click to edit colors"
+              >
                 <img
                   src={resultSrc}
                   alt="Colorized"
                   className="max-w-full max-h-full object-contain"
                 />
-                <div className="absolute bottom-2 right-2 opacity-0 group-hover/img:opacity-100 transition-opacity">
+                <div className="absolute bottom-2 right-2 opacity-0 group-hover/img:opacity-100 transition-opacity flex gap-2">
                   <button
                     onClick={async () => {
                       try {
