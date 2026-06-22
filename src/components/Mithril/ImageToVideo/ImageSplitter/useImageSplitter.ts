@@ -6,6 +6,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import { useToast } from '@/hooks/use-toast';
 import { useMithril } from '../../MithrilContext';
 import { imageSplitterReducer, initialState } from './reducer';
+import { analyzeBatchQuality } from './triage';
 import type { ImageSplitterState, MangaPage, MangaPanel, ReadingDirection, ProcessingStatus } from './types';
 import {
   getImageSplitterMeta,
@@ -409,16 +410,25 @@ export function useImageSplitter() {
       processingStartTimeRef.current = null;
       submittedPageCountRef.current = 0;
 
-      // Auto-transcribe after detection completes — simple (guided) mode only
-      // (Option B). Expert mode leaves transcription as a manual/after-review
-      // step (Option A). Fires once per detected batch; analyzeScriptAll
-      // self-guards on isAnalyzingScript and skips pages without panels.
+      // Auto-transcribe after detection completes. Simple (guided) mode always
+      // proceeds (Option B). Expert mode proceeds only when triage finds no
+      // page needing review — the "auto once no flags remain" gate (Option A);
+      // if any page is flagged, transcription stays manual so the user reviews
+      // first. Fires once per detected batch; analyzeScriptAll self-guards on
+      // isAnalyzingScript and skips pages without panels.
       if (autoTranscribeArmedRef.current) {
         autoTranscribeArmedRef.current = false;
-        if (uiModeHydrated && uiMode === 'simple' && totalPanels > 0) {
-          // Incremental: only transcribe pages still missing scripts, so a
-          // re-upload never re-pays Gemini for already-transcribed pages.
-          void analyzeScriptAllRef.current?.({ skipTranscribed: true });
+        if (uiModeHydrated && totalPanels > 0) {
+          const quality = analyzeBatchQuality(
+            completedPages.map((p) => ({ id: p.id, panels: p.panels }))
+          );
+          const anyNeedsReview = Object.values(quality).some((q) => q.needsReview);
+          const shouldAutoTranscribe = uiMode === 'simple' || !anyNeedsReview;
+          if (shouldAutoTranscribe) {
+            // Incremental: only transcribe pages still missing scripts, so a
+            // re-upload never re-pays Gemini for already-transcribed pages.
+            void analyzeScriptAllRef.current?.({ skipTranscribed: true });
+          }
         }
       }
     }
@@ -876,6 +886,12 @@ export function useImageSplitter() {
     const pendingPages = stateRef.current.pages.filter((p) => p.status === 'pending' || p.status === 'error');
     if (pendingPages.length === 0) return;
 
+    // Any detection run (manual button or upload auto-detect) arms the
+    // post-detection transcribe gate. The completion effect decides whether to
+    // actually transcribe: always in simple mode, and in expert mode only when
+    // triage finds no page needing review ("auto once no flags remain").
+    autoTranscribeArmedRef.current = true;
+
     // Reset error pages to pending before processing
     pendingPages
       .filter((p) => p.status === 'error')
@@ -1021,9 +1037,7 @@ export function useImageSplitter() {
     setAutoDetectArmed(false);
     if (!hasPending) return;
 
-    // Arm post-detection auto-transcribe; the completion effect gates it on
-    // simple (guided) mode before actually transcribing.
-    autoTranscribeArmedRef.current = true;
+    // process() arms the post-detection transcribe gate itself.
     void process();
   }, [
     autoDetectArmed,
