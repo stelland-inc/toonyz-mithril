@@ -68,7 +68,7 @@ class RagReference(BaseModel):
 class StoryAdaptationDocument(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    projectId: str
+    projectId: Optional[str] = None
     partIndex: Optional[int] = None
     adaptedScenes: list[AdaptedScene]
     genre: str
