@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
+import { recordTextCredit } from "@/lib/ai/recordCredit";
 
 interface RepairRequest {
   sourceText: string;
@@ -80,6 +81,12 @@ Return corrected want and need for each character.`;
         responseMimeType: "application/json",
         responseSchema,
       },
+    });
+
+    await recordTextCredit({
+      model: "gemini-2.5-pro",
+      usageMetadata: response.usageMetadata,
+      jobType: "dataset_repair",
     });
 
     const text = response.text?.trim();

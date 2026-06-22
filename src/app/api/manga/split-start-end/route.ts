@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { recordTextCredit } from '@/lib/ai/recordCredit';
 
 interface Clip {
   story: string;
@@ -132,6 +133,12 @@ export async function POST(request: NextRequest) {
             },
           },
           meta: { stage: 'manga-split-start-end', routeKind: 'direct' },
+        });
+
+        await recordTextCredit({
+          model: "gemini-3-flash-preview",
+          usageMetadata: response.usageMetadata,
+          jobType: "i2v_split_start_end",
         });
 
         const responseText = response.text?.trim();

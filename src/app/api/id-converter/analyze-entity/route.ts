@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, isRetryableGeminiError } from '@/lib/ai/gemini';
+import { recordTextCredit } from '@/lib/ai/recordCredit';
 import { validateAnalyzeEntityOutput } from '@/lib/ai/validators/idConverter';
 import { AIOutputError } from '@/lib/ai/errors';
 
@@ -116,6 +117,12 @@ If the entity is not found in the text at all, return null for the entity field.
       },
     },
     meta: { stage: 'id-converter-analyze-entity', routeKind: 'direct' },
+  });
+
+  await recordTextCredit({
+    model: MODEL_NAME,
+    usageMetadata: response.usageMetadata,
+    jobType: "id_converter_analyze_entity",
   });
 
   const responseText = response.text?.trim();

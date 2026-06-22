@@ -72,6 +72,7 @@ TOKEN_PRICING: dict[str, tuple[float, float]] = {
     "gemini-2.5-pro": (1.25, 10.00),
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-3.1-pro-preview": (2.00, 12.00),
+    "gemini-3-flash-preview": (0.30, 2.50),  # TODO: confirm official rate
 }
 
 # Seedance token-based pricing: USD per 1M tokens
@@ -134,6 +135,7 @@ class CreditsService:
         job_type: str,
         provider_id: str,
         cost_usd: float,
+        update_job_doc: bool = True,
     ) -> None:
         """
         Record a credit transaction for a successful provider API call.
@@ -194,8 +196,9 @@ class CreditsService:
         await batch.commit()
 
         # 3. Update job document with cost (outside batch — job_queue is separate)
-        job_ref = self.db.collection("job_queue").document(job_id)
-        await job_ref.update({"cost_usd": firestore.Increment(cost_usd)})
+        if update_job_doc:
+            job_ref = self.db.collection("job_queue").document(job_id)
+            await job_ref.update({"cost_usd": firestore.Increment(cost_usd)})
 
         logger.debug(
             f"Recorded credit: user={user_id} job={job_id} "
