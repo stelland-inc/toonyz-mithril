@@ -53,14 +53,18 @@ async def run_eval_for_job(
     Safe to call from any handler — never raises.
     """
     settings = get_settings()
+    logger.info("[EVAL] run_eval_for_job called: job_id=%s job_type=%s live_eval_enabled=%s",
+                job_id, job_type, settings.live_eval_enabled)
 
     if not settings.live_eval_enabled:
-        logger.debug("[EVAL] live_eval_enabled=False, skipping eval for job %s", job_id)
+        logger.info("[EVAL] live_eval_enabled=False, skipping eval for job %s", job_id)
         return
 
     # Import eval adapter — may be absent in production Docker images.
+    logger.info("[EVAL] sys.path for import: %s", sys.path[:5])
     try:
         from eval.live_eval import run_judge_check, run_schema_check  # type: ignore[import]
+        logger.info("[EVAL] eval.live_eval imported successfully")
     except ImportError as exc:
         logger.warning("[EVAL] eval package not available, skipping: %s", exc)
         return
@@ -69,27 +73,33 @@ async def run_eval_for_job(
     judge_model = "gpt-4o"
 
     # Schema check
+    logger.info("[EVAL] running schema check for job %s (job_type=%s)", job_id, job_type)
     try:
         schema_score = run_schema_check(job_type, result_dict)
+        logger.info("[EVAL] schema check result: %s", schema_score)
     except Exception as exc:  # noqa: BLE001
         logger.warning("[EVAL] run_schema_check raised for job %s: %s", job_id, exc)
         schema_score = _fallback_schema_error(job_type, exc)
 
     # Judge check
+    logger.info("[EVAL] running judge check for job %s", job_id)
     try:
         judge_score = run_judge_check(
             job_type,
             openai_api_key=openai_api_key,
             judge_model=judge_model,
         )
+        logger.info("[EVAL] judge check result: %s", judge_score)
     except Exception as exc:  # noqa: BLE001
         logger.warning("[EVAL] run_judge_check raised for job %s: %s", job_id, exc)
         judge_score = _fallback_judge_skipped(job_type, exc)
 
     # Persist to Firestore
+    logger.info("[EVAL] writing eval scores to Firestore for job %s", job_id)
     try:
         from app.services.firestore import get_job_queue_service
         job_queue_service = get_job_queue_service()
         await job_queue_service.write_eval_scores(job_id, schema_score, judge_score)
+        logger.info("[EVAL] eval scores written successfully for job %s", job_id)
     except Exception as exc:  # noqa: BLE001
         logger.warning("[EVAL] write_eval_scores failed for job %s: %s", job_id, exc)
