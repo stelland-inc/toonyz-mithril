@@ -1511,6 +1511,15 @@ async def process_storyboard(
         except Exception as da_exc:
             logger.warning(f"[STORYBOARD] {job_id} - Failed to chain direction analysis: {da_exc}")
 
+        try:
+            from app.config import get_settings as _get_settings
+            if _get_settings().live_eval_enabled:
+                from app.workers.tasks import run_live_eval_job
+                await run_live_eval_job.kiq(job_id, job.type.value, result)
+                logger.info(f"[STORYBOARD] Dispatched live eval task for job {job_id}")
+        except Exception as _eval_exc:
+            logger.warning(f"[STORYBOARD] Failed to dispatch live eval task for job {job_id}: {_eval_exc}")
+
         return {
             "job_id": job_id,
             "status": "completed",

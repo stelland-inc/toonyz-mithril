@@ -202,11 +202,18 @@ async def process_story_splitter(
             await s3_service.delete_object(story_text_s3_key)
 
         logger.info(f"[STORY-SPLITTER] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
-        return {
-            "job_id": job_id,
-            "status": "completed",
-            "parts_count": len(parts),
-        }
+
+        result = {"job_id": job_id, "status": "completed", "parts_count": len(parts)}
+        try:
+            from app.config import get_settings as _get_settings
+            if _get_settings().live_eval_enabled:
+                from app.workers.tasks import run_live_eval_job
+                await run_live_eval_job.kiq(job_id, job.type.value, result)
+                logger.info(f"[STORY-SPLITTER] Dispatched live eval task for job {job_id}")
+        except Exception as _eval_exc:
+            logger.warning(f"[STORY-SPLITTER] Failed to dispatch live eval task for job {job_id}: {_eval_exc}")
+
+        return result
 
     except CancellationRequested:
         logger.info(f"[STORY-SPLITTER] {job_id} - Job was cancelled")
