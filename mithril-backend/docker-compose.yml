@@ -31,8 +31,10 @@ services:
       - .env
     environment:
       - REDIS_URL=redis://redis:6379
+      - PYTHONPATH=/app
     volumes:
       - chroma_data:/app/chroma_data
+      - ../eval:/app/eval:ro
     depends_on:
       redis:
         condition: service_healthy
