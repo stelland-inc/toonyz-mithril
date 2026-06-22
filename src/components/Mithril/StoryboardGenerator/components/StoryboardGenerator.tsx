@@ -29,6 +29,8 @@ import {
 } from "lucide-react";
 import StoryboardTable from "./StoryboardTable";
 import DriveSettings from "./DriveSettings";
+import { useEvalScores } from "../../shared/useEvalScores";
+import { EvalBadge } from "../../shared/EvalBadge";
 import GenrePresets, { type GenrePreset } from "./GenrePresets";
 import { useGenrePresets } from "../hooks/useGenrePresets";
 import { uploadFileToDrive } from "../services";
@@ -115,8 +117,10 @@ export default function StoryboardGenerator() {
     pendingDatasets,
     approveDataset,
     rejectDataset,
+    lastStoryboardJobId,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre } = storyboardGenerator;
+  const { schemaScore } = useEvalScores(lastStoryboardJobId);
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
   const { currentProjectId } = useProject();
@@ -1685,10 +1689,13 @@ export default function StoryboardGenerator() {
         <div className="space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-3">
             <div>
-              <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
-                {phrase(dictionary, "storyboard_generated", language)} ({scenes.length} {phrase(dictionary, "storyboard_scenes", language)},{" "}
-                {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
-              </h3>
+              <div className="flex items-center gap-2">
+                <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
+                  {phrase(dictionary, "storyboard_generated", language)} ({scenes.length} {phrase(dictionary, "storyboard_scenes", language)},{" "}
+                  {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
+                </h3>
+                <EvalBadge schemaScore={schemaScore} />
+              </div>
               {activeAdaptation?.adaptedScenes && (() => {
                 const isV2Results = activeAdaptation.adaptedScenes.some((scene) => scene.clips && scene.clips.length > 0);
                 if (isV2Results) {
