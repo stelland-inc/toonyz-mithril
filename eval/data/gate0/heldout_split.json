@@ -1,0 +1,10 @@
+{
+  "_instructions": "Decide which titles (project_ids) are EXAM-ONLY (held out). Move their project_ids into 'heldout_project_ids' and the rest into 'train_project_ids'. Aim for a genre-balanced held-out set (use diversity_audit.csv). Update 'version' to today's date and write one line in 'rationale'. Delete this _instructions field when done. Every project_id must appear in exactly one of the two lists. All scene batch files that share a project_id travel together — never split a title across train and eval.",
+  "version": "REPLACE_WITH_DATE",
+  "rationale": "REPLACE: why these titles were chosen as the exam set (e.g. 'held out 1 title per genre to preserve distribution')",
+  "heldout_project_ids": [],
+  "train_project_ids": [
+    "IP_001",
+    "IP_002"
+  ]
+}

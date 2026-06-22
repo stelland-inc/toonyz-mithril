@@ -103,6 +103,7 @@ def add_example(
     hook_strength: int,
     approved_by: str,
     api_key: str,
+    project_id: str = "",
     mg_scene_type: str = "",
     mg_direction: str = "",
     hook_type_en: str = "",
@@ -127,6 +128,8 @@ def add_example(
         "hook_strength": str(hook_strength),
         "approved_by": approved_by,
     }
+    if project_id:
+        metadata["project_id"] = project_id
     for key, val in [
         ("mg_scene_type", mg_scene_type),
         ("mg_direction", mg_direction),
@@ -152,6 +155,7 @@ def _base_query(
     n_results: int,
     mg_scene_type: str | None = None,
     hook_type_en: str | None = None,
+    heldout_project_ids: frozenset[str] | None = None,
 ) -> list[dict]:
     col = get_collection(COLLECTION, api_key)
     query_text = f"{genre} {source_text[:600]}" if genre else source_text[:600]
@@ -174,10 +178,16 @@ def _base_query(
     else:
         where = None
 
-    results = query(col, query_text, n_results=n_results, where=where)
+    # Request extra rows so post-filter has enough candidates
+    fetch = n_results * 2 if heldout_project_ids else n_results
+    results = query(col, query_text, n_results=fetch, where=where)
     examples = []
     for doc, meta in zip(results.get("documents", [[]])[0], results.get("metadatas", [[]])[0]):
+        pid = meta.get("project_id", "")
+        if heldout_project_ids and pid and pid in heldout_project_ids:
+            continue
         examples.append({
+            "project_id": pid,
             "structure_slot": meta.get("structure_slot"),
             "adaptation_action": meta.get("adaptation_action"),
             "key_line": meta.get("key_line"),
@@ -195,7 +205,7 @@ def _base_query(
             "sound": meta.get("sound", ""),
             "color_hex": meta.get("color_hex", ""),
         })
-    return examples
+    return examples[:n_results]
 
 
 def format_storyboard_rag_context(examples: list[dict]) -> str:
@@ -262,11 +272,16 @@ def format_direction_rag_context(examples: list[dict]) -> str:
 
 
 def query_storyboard_examples(
-    source_text: str, api_key: str, genre: str | None = None, n_results: int = 5
+    source_text: str,
+    api_key: str,
+    genre: str | None = None,
+    n_results: int = 5,
+    heldout_project_ids: frozenset[str] | None = None,
 ) -> str:
     """Return a formatted RAG context string for storyboard prompt injection."""
     try:
-        examples = _base_query(genre, source_text, api_key, n_results)
+        examples = _base_query(genre, source_text, api_key, n_results,
+                               heldout_project_ids=heldout_project_ids)
         return format_storyboard_rag_context(examples)
     except Exception as exc:
         logger.warning("[EXAMPLES] query_storyboard_examples failed: %s", exc)
@@ -274,11 +289,16 @@ def query_storyboard_examples(
 
 
 def query_direction_examples(
-    source_text: str, api_key: str, genre: str | None = None, n_results: int = 5
+    source_text: str,
+    api_key: str,
+    genre: str | None = None,
+    n_results: int = 5,
+    heldout_project_ids: frozenset[str] | None = None,
 ) -> str:
     """Return a formatted RAG context string for direction analysis prompt injection."""
     try:
-        examples = _base_query(genre, source_text, api_key, n_results)
+        examples = _base_query(genre, source_text, api_key, n_results,
+                               heldout_project_ids=heldout_project_ids)
         return format_direction_rag_context(examples)
     except Exception as exc:
         logger.warning("[EXAMPLES] query_direction_examples failed: %s", exc)
@@ -290,8 +310,10 @@ def query_examples(
     source_text: str,
     api_key: str,
     n_results: int = 5,
+    heldout_project_ids: frozenset[str] | None = None,
 ) -> list[dict]:
-    return _base_query(genre, source_text, api_key, n_results)
+    return _base_query(genre, source_text, api_key, n_results,
+                       heldout_project_ids=heldout_project_ids)
 
 
 def format_template_context(
@@ -348,6 +370,7 @@ def query_slot_examples(
     api_key: str,
     genre: str | None = None,
     n_results: int = 5,
+    heldout_project_ids: frozenset[str] | None = None,
 ) -> str:
     """Return slot-scoped RAG exemplars formatted for storyboard prompt injection.
 
@@ -355,9 +378,15 @@ def query_slot_examples(
     taxonomy dicts and passes them to _base_query for filtered retrieval.  Falls back
     to an unfiltered storyboard query when the slot is None, the filtered query raises,
     or the filtered query returns no results.
+
+    Pass heldout_project_ids to enforce the Gate 1 retrieval guard: documents whose
+    project_id is in the held-out set are stripped from the result.
     """
     if template_slot is None:
-        return query_storyboard_examples(source_text, api_key, genre=genre, n_results=n_results)
+        return query_storyboard_examples(
+            source_text, api_key, genre=genre, n_results=n_results,
+            heldout_project_ids=heldout_project_ids,
+        )
 
     mg = MG_TAXONOMY.get(template_slot.mg_id, {})
     hook = HOOK_TAXONOMY.get(template_slot.hook_id, {})
@@ -372,6 +401,7 @@ def query_slot_examples(
             n_results,
             mg_scene_type=slot_mg_scene_type,
             hook_type_en=slot_hook_type_en,
+            heldout_project_ids=heldout_project_ids,
         )
         if examples:
             return format_storyboard_rag_context(examples)
@@ -387,4 +417,7 @@ def query_slot_examples(
         logger.warning("[EXAMPLES] query_slot_examples filtered query failed: %s", exc)
 
     # Fallback: unfiltered storyboard query
-    return query_storyboard_examples(source_text, api_key, genre=genre, n_results=n_results)
+    return query_storyboard_examples(
+        source_text, api_key, genre=genre, n_results=n_results,
+        heldout_project_ids=heldout_project_ids,
+    )

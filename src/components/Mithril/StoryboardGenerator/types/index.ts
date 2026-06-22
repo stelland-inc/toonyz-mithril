@@ -44,10 +44,21 @@ export interface Continuity {
   directionAnalysis?: import('../../services/firestore/types').DirectionAnalysis;
 }
 
+export interface RubricScores {
+  scene_description_free: number;
+  copywriting_style: number;
+  dialogue_fidelity: number;
+  no_repetition: number;
+  critique: string;
+}
+
 export interface TrailerOption {
   id: number;
   title: string;
   script: string[];
+  rubric_scores?: RubricScores;
+  rubric_avg?: number;
+  flagged?: boolean;
 }
 
 // Scene image generation state per clip

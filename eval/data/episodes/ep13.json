@@ -1,0 +1,33 @@
+{
+  "project_id": "IP_002",
+  "title": "surgeon2_01-010",
+  "media_type": "webnovel",
+  "genre": "fantasy",
+  "scenes": [
+    {
+      "scene_id": "IP_002_EP_013_SC_001",
+      "source_range": "char:1-500",
+      "scene_order": 1,
+      "scene_summary": "Placeholder scene summary for episode 13.",
+      "scene_purpose": "intro",
+      "main_emotion": "desire",
+      "hook_strength_score": 3,
+      "visual_potential_score": 3,
+      "hook_type": "H08",
+      "cliffhanger_type": "none",
+      "media_grammar": "MG_N01",
+      "shortform_bracket": "15s:0-3s",
+      "viewer_question": "What happens next?",
+      "must_keep_element": "Protagonist goal",
+      "evidence": "Placeholder evidence text.",
+      "adaptation_action": "keep",
+      "target_format": "15s",
+      "format_role": "hook",
+      "adaptation_priority": "high",
+      "spoiler_level": "none",
+      "ai_confidence": 4,
+      "labeler_status": "ai_draft",
+      "pd_decision": "pending"
+    }
+  ]
+}

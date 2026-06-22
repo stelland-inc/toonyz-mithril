@@ -278,7 +278,12 @@ async def process_direction_analysis(
             for c in clips[:5]
         )
         rag_context = await anyio.to_thread.run_sync(
-            functools.partial(query_direction_examples, clip_query_text[:400], api_key)
+            functools.partial(
+                query_direction_examples,
+                clip_query_text[:400],
+                api_key,
+                heldout_project_ids=settings.heldout_project_ids,
+            )
         )
 
     prompt = _build_prompt(clips, adapted_scenes_by_index or None, rag_context=rag_context)

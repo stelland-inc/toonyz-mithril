@@ -156,16 +156,76 @@ def evaluate_background_continuity_qa(clips: list[dict]) -> QARubricItem:
 # ============================================================================
 
 
-def build_split_reconciliation_placeholder() -> dict:
-    """Placeholder for future transformation-split reconciliation (#298)."""
+# Keywords mirroring _TRANSFORMATION_KEYWORDS in storyboard_generation.py (#298).
+_TRANSFORMATION_KEYWORDS_QA: frozenset[str] = frozenset([
+    "transform", "morph", "teleport", "metamorphos", "scale change",
+    "environment shift", "state change", "sudden shift", "instant change",
+    "before and after", "변신", "텔레포트", "순간이동", "변형", "환경 전환",
+])
+
+
+def _is_transformation_scene_qa(scene: dict) -> bool:
+    """Mirror of storyboard_generation._is_transformation_scene for QA use."""
+    fields = (
+        str(scene.get("narrativeBeat") or scene.get("narrative_beat") or ""),
+        str(scene.get("cinematicApproach") or scene.get("cinematic_approach") or ""),
+        str(scene.get("directionArchetype") or scene.get("direction_archetype") or ""),
+        str(scene.get("sceneTitle") or scene.get("scene_title") or ""),
+    )
+    haystack = " ".join(fields).lower()
+    return any(kw in haystack for kw in _TRANSFORMATION_KEYWORDS_QA)
+
+
+def build_split_reconciliation(
+    output_scenes: list[dict],
+    adapted_scenes: list[dict],
+) -> dict:
+    """Check that each transformation scene in adapted_scenes produced ≥ 2 output clips (#298).
+
+    Uses positional correlation: adapted_scenes[i] -> output_scenes[i].
+    Returns a dict embedded in the clip_count_pacing QA metrics.
+    """
+    if not adapted_scenes:
+        return {
+            "feature_implemented": True,
+            "transformation_scenes_found": 0,
+            "splits_verified": 0,
+            "splits_missing": 0,
+            "violations": [],
+            "note": "No adapted_scenes provided; transformation split check skipped.",
+        }
+
+    violations: list[dict] = []
+    transformation_count = 0
+
+    for idx, adapted_scene in enumerate(adapted_scenes):
+        if not _is_transformation_scene_qa(adapted_scene):
+            continue
+        transformation_count += 1
+        if idx >= len(output_scenes):
+            violations.append({
+                "adapted_index": idx,
+                "scene_title": adapted_scene.get("sceneTitle") or adapted_scene.get("scene_title") or "",
+                "reason": "no corresponding output scene at this index",
+                "output_clip_count": 0,
+            })
+            continue
+        output_clip_count = len(output_scenes[idx].get("clips") or [])
+        if output_clip_count < 2:
+            violations.append({
+                "adapted_index": idx,
+                "scene_title": adapted_scene.get("sceneTitle") or adapted_scene.get("scene_title") or "",
+                "reason": f"only {output_clip_count} clip(s) produced; expected >= 2 (before + after)",
+                "output_clip_count": output_clip_count,
+            })
+
+    splits_verified = transformation_count - len(violations)
     return {
-        "feature_implemented": False,
-        "pre_split_clip_count": None,
-        "post_split_clip_count": None,
-        "note": (
-            "Transformation-split reconciliation (#298) not yet implemented; "
-            "placeholder for future wiring."
-        ),
+        "feature_implemented": True,
+        "transformation_scenes_found": transformation_count,
+        "splits_verified": splits_verified,
+        "splits_missing": len(violations),
+        "violations": violations,
     }
 
 
@@ -173,6 +233,7 @@ def evaluate_clip_count_qa(
     clips: list[dict],
     exact_clip_count: int | None,
     scenes: list[dict],
+    adapted_scenes: list[dict] | None = None,
 ) -> QARubricItem:
     """Check actual clip count against the requested exact_clip_count, plus pacing regularity."""
     actual_count = len(clips)
@@ -193,6 +254,8 @@ def evaluate_clip_count_qa(
             stdev = statistics.pstdev(clips_per_scene)
             pacing_regularity_cv = stdev / mean
 
+    split_reconciliation = build_split_reconciliation(scenes, adapted_scenes or [])
+
     return QARubricItem(
         item="clip_count_pacing",
         label="Clip count accuracy and scene pacing regularity",
@@ -202,7 +265,7 @@ def evaluate_clip_count_qa(
             "expected_count": exact_clip_count,
             "clips_per_scene": clips_per_scene,
             "pacing_regularity_cv": pacing_regularity_cv,
-            "split_reconciliation": build_split_reconciliation_placeholder(),
+            "split_reconciliation": split_reconciliation,
         },
         detail=detail,
     )
@@ -394,6 +457,24 @@ def evaluate_prohibited_and_vfx_qa(clips: list[dict]) -> QARubricItem:
 _BG_BLOCK_RE = re.compile(r'BG\[([^\]]*)\]')
 _BG_FIELDS_REQUIRED = 5
 
+_CHARACTER_SHEET_ANCHOR_RE = re.compile(
+    r'\[Character sheet:\s*[^\]]+\]', re.IGNORECASE
+)
+_EXPRESSION_ANCHOR_RE = re.compile(
+    r'\[Concrete expression:\s*[^\]]+\]', re.IGNORECASE
+)
+_VARIANT_CAMERA_PATTERN: dict[str, re.Pattern] = {
+    "A": re.compile(r"push.in", re.IGNORECASE),
+    "B": re.compile(r"tracking", re.IGNORECASE),
+    "C": re.compile(r"fixed|locked.off", re.IGNORECASE),
+    "D": re.compile(r"pull.out", re.IGNORECASE),
+}
+_PROMPT_REQUIRED_FIELDS = (
+    "imagePromptC", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
+    "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD", "backgroundPrompt",
+)
+_CHARACTER_ANCHOR_FIELDS = ("imagePromptC", "videoPrompt")
+
 
 def evaluate_background_descriptor_qa(clips: list[dict]) -> QARubricItem:
     """Check that every videoPrompt contains a BG[...] block with all five fields.
@@ -447,6 +528,158 @@ def evaluate_background_descriptor_qa(clips: list[dict]) -> QARubricItem:
 
 
 # ============================================================================
+# 7. Prompt integrity (null fields, anchors, camera-work phrases)
+# ============================================================================
+
+
+def evaluate_prompt_integrity_qa(
+    clips: list[dict],
+    character_appearances: dict[str, str] | None = None,
+) -> QARubricItem:
+    """Check prompt fields for null/empty values, missing anchors, and camera phrases.
+
+    Violation A: null or empty required prompt fields.
+    Violation B: imagePromptC/videoPrompt missing [Character sheet: ...] anchor
+                 (only checked when character_appearances is non-empty).
+    Violation C: imagePromptC/videoPrompt missing [Concrete expression: ...] anchor.
+    Violation D: videoPromptA/B/C/D missing their expected camera-work keyword.
+    """
+    violations: list[dict] = []
+
+    for i, clip in enumerate(clips):
+        # Violation A: null/empty required fields
+        for field_name in _PROMPT_REQUIRED_FIELDS:
+            value = clip.get(field_name)
+            if value is None or (isinstance(value, str) and not value.strip()):
+                violations.append({"clip_index": i, "violation": "null_field", "field": field_name})
+
+        # Violation B: missing character-sheet anchor (only when character_appearances present)
+        if character_appearances:
+            for field_name in _CHARACTER_ANCHOR_FIELDS:
+                value = clip.get(field_name)
+                if value and isinstance(value, str) and value.strip():
+                    if not _CHARACTER_SHEET_ANCHOR_RE.search(value):
+                        violations.append({
+                            "clip_index": i,
+                            "violation": "missing_character_sheet_anchor",
+                            "field": field_name,
+                        })
+
+        # Violation C: missing expression anchor
+        for field_name in _CHARACTER_ANCHOR_FIELDS:
+            value = clip.get(field_name)
+            if value and isinstance(value, str) and value.strip():
+                if not _EXPRESSION_ANCHOR_RE.search(value):
+                    violations.append({
+                        "clip_index": i,
+                        "violation": "missing_expression_anchor",
+                        "field": field_name,
+                    })
+
+        # Violation D: missing camera phrase in variant prompts
+        for letter, pattern in _VARIANT_CAMERA_PATTERN.items():
+            field_name = f"videoPrompt{letter}"
+            value = clip.get(field_name)
+            if value and isinstance(value, str) and value.strip():
+                if not pattern.search(value):
+                    violations.append({
+                        "clip_index": i,
+                        "violation": "missing_camera_phrase",
+                        "field": field_name,
+                        "expected_pattern": pattern.pattern,
+                    })
+
+    null_count = sum(1 for v in violations if v["violation"] == "null_field")
+    char_count = sum(1 for v in violations if v["violation"] == "missing_character_sheet_anchor")
+    expr_count = sum(1 for v in violations if v["violation"] == "missing_expression_anchor")
+    cam_count = sum(1 for v in violations if v["violation"] == "missing_camera_phrase")
+
+    status: QAStatus = "fail" if violations else "pass"
+    detail = (
+        f"{len(violations)} violation(s): {null_count} null-field, "
+        f"{char_count} missing-character-sheet, {expr_count} missing-expression, "
+        f"{cam_count} missing-camera-phrase"
+    )
+
+    return QARubricItem(
+        item="prompt_integrity",
+        label="Prompt integrity (null fields, character-sheet anchors, expression anchors, camera-work phrases)",
+        status=status,
+        metrics={
+            "violations": violations,
+            "violation_count": len(violations),
+            "null_field_count": null_count,
+            "missing_character_sheet_count": char_count,
+            "missing_expression_count": expr_count,
+            "missing_camera_phrase_count": cam_count,
+        },
+        detail=detail,
+    )
+
+
+# ============================================================================
+# 8. Camera purpose adherence (codebook-mandated techniques for scene_purpose)
+# ============================================================================
+
+
+def evaluate_camera_purpose_qa(
+    clips: list[dict],
+    result_scenes: list[dict] | None = None,
+) -> QARubricItem:
+    """Check that clips in scenes with a recognised scene_purpose use a codebook-mandated cameraTechnique.
+
+    Iterates over result_scenes (each scene must carry a 'clips' list).
+    For every scene whose scenePurpose/scene_purpose maps to a CAMERA_CODEBOOK entry,
+    each clip's cameraTechnique is validated against the entry's candidate_techniques.
+    """
+    from app.services.datasets.camera_codebook import get_codebook_entry
+
+    if not result_scenes:
+        return QARubricItem(
+            item="camera_purpose_adherence",
+            label="Camera purpose adherence (codebook-mandated techniques for scene_purpose)",
+            status="not_applicable",
+            metrics={"reason": "no adapted scenes with scene_purpose"},
+            detail="No adapted scenes with recognised scene_purpose found.",
+        )
+
+    violations: list[dict] = []
+    checked = 0
+
+    for scene_idx, scene in enumerate(result_scenes):
+        purpose = scene.get("scenePurpose") or scene.get("scene_purpose")
+        entry = get_codebook_entry(purpose)
+        if entry is None:
+            continue
+        # Clips for this scene: scenes and clips are co-indexed — read scene's clips list
+        scene_clips = scene.get("clips", [])
+        for clip_idx, clip in enumerate(scene_clips):
+            checked += 1
+            technique = clip.get("cameraTechnique") or clip.get("camera_technique") or ""
+            if technique not in entry["candidate_techniques"]:
+                violations.append({
+                    "scene_index": scene_idx,
+                    "clip_index": clip_idx,
+                    "scene_purpose": purpose,
+                    "expected_techniques": entry["candidate_techniques"],
+                    "actual_technique": technique,
+                })
+
+    status: QAStatus = "fail" if violations else ("pass" if checked > 0 else "not_applicable")
+    return QARubricItem(
+        item="camera_purpose_adherence",
+        label="Camera purpose adherence (codebook-mandated techniques for scene_purpose)",
+        status=status,
+        metrics={
+            "violations": violations,
+            "violation_count": len(violations),
+            "clips_checked": checked,
+        },
+        detail=f"{len(violations)} violation(s) across {checked} purpose-tagged clip(s).",
+    )
+
+
+# ============================================================================
 # Top-level entry point
 # ============================================================================
 
@@ -464,6 +697,8 @@ def build_storyboard_qa_report(
     job_id: str,
     result: dict,
     exact_clip_count: int | None,
+    character_appearances: dict[str, str] | None = None,
+    adapted_scenes: list[dict] | None = None,
 ) -> dict:
     """Run all QA evaluators over a completed storyboard result and assemble the report.
 
@@ -475,10 +710,12 @@ def build_storyboard_qa_report(
     items = [
         evaluate_camera_qa(clips),
         evaluate_background_continuity_qa(clips),
-        evaluate_clip_count_qa(clips, exact_clip_count, scenes),
+        evaluate_clip_count_qa(clips, exact_clip_count, scenes, adapted_scenes=adapted_scenes),
         evaluate_bare_emotion_qa(clips),
         evaluate_prohibited_and_vfx_qa(clips),
         evaluate_background_descriptor_qa(clips),
+        evaluate_prompt_integrity_qa(clips, character_appearances=character_appearances),
+        evaluate_camera_purpose_qa(clips, result_scenes=result.get("scenes")),
     ]
 
     overall_pass = all(item.status in ("pass", "not_applicable") for item in items)

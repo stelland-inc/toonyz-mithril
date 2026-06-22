@@ -1,0 +1,26 @@
+batch_file,project_id,genre,tone,structure,note
+# Tag each scene batch file. project_id and genre can be copied from the batch JSON;
+# tone & structure are your judgment. Suggested values:
+#   tone:      dark | light | bittersweet | tense | comedic
+#   structure: linear | flashback | nonlinear | parallel
+# After filling all 20, write 2-3 sentences in diversity_findings.md.
+ep01,IP_001,fantasy,,,
+ep02,IP_001,fantasy,,,
+ep03,IP_001,fantasy,,,
+ep04,IP_001,fantasy,,,
+ep05,IP_001,fantasy,,,
+ep06,IP_001,fantasy,,,
+ep07,IP_001,fantasy,,,
+ep08,IP_001,fantasy,,,
+ep09,IP_001,fantasy,,,
+ep10,IP_001,fantasy,,,
+ep11,IP_002,fantasy,,,
+ep12,IP_002,fantasy,,,
+ep13,IP_002,fantasy,,,
+ep14,IP_002,fantasy,,,
+ep15,IP_002,fantasy,,,
+ep16,IP_002,fantasy,,,
+ep17,IP_002,fantasy,,,
+ep18,IP_002,fantasy,,,
+ep19,IP_002,fantasy,,,
+ep20,IP_002,fantasy,,,

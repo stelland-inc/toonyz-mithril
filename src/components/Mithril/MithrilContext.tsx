@@ -206,6 +206,7 @@ interface GenerateStoryboardParams {
   skipRag?: boolean;
   // Adaptation version — 'v2' when clip-level specs are present (Story Adaptation V2)
   adaptationVersion?: 'v2';
+  characterAppearances?: Record<string, string>;
 }
 
 // Types for shared state
@@ -1240,6 +1241,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           prevPartContext,
           skipRag: params.skipRag ?? false,
           adaptationVersion: params.adaptationVersion,
+          characterAppearances: params.characterAppearances ?? null,
           // API key
           apiKey: customApiKey,
         }),

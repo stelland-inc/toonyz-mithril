@@ -1,0 +1,60 @@
+[project]
+name = "mithril-eval"
+version = "0.1.0"
+description = "Mithril 3-gate evaluation harness (CPU-only)"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.7.0,<3.0.0",
+    "jsonschema>=4.23.0,<5.0.0",
+    # Heavier metrics — installed separately after scaffolding (see README):
+    # "summac>=0.0.1"       # Gate 0 faithfulness (not on PyPI stable; clone + pip install -e)
+    # "bert-score>=0.3.13"  # Gate 1 BERTScore — now in the [bertscore] extra (see below)
+    # "krippendorff>=0.6.1" # Gate 0 IAA (#312)
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "ruff>=0.6.0",
+    "mypy>=1.11.0",
+]
+# Install for the translate / spotcheck commands (issue #308):
+translate = [
+    "google-generativeai>=0.8.0",
+]
+# Install for the faithfulness command (issue #309):
+# AlignScore requires a manual clone + pip install -e; see README.
+# SummaC is available via pip:
+faithfulness = [
+    "summac>=0.0.1",
+]
+# Install for the gate1-bertscore command (issue #335):
+bertscore = [
+    "bert-score>=0.3.13",
+]
+# Install for the gate1-judge command (LLM-as-judge, issue #338):
+judge = [
+    "openai>=1.0.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["eval"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true

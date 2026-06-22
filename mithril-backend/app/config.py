@@ -80,6 +80,15 @@ class Settings(BaseSettings):
     camera_choreography_gate_enabled: bool = True
     camera_choreography_gate_max_attempts: int = 2
 
+    # Gate 1 eval — held-out project IDs (comma-separated).
+    # When set, these IDs are excluded from all RAG retrieval so held-out titles
+    # never leak into the model's prompt context during Gate 1 evaluation runs.
+    heldout_project_ids_csv: str = ""
+
+    @property
+    def heldout_project_ids(self) -> frozenset[str]:
+        return frozenset(x.strip() for x in self.heldout_project_ids_csv.split(",") if x.strip())
+
     # Internal service auth (for Next.js proxy calls)
     internal_service_secret: str = ""
 

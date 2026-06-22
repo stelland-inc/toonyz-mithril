@@ -1,0 +1,381 @@
+# Mithril Evaluation Harness
+
+## Overview
+
+This package (`mithril-eval`) is the **3-gate evaluation harness** for the Mithril story-adaptation pipeline. It measures output quality at three levels:
+
+- **Gate 0** — Dataset/schema QA: validates that labeled episode JSON files conform to the expected schema, and runs faithfulness/inter-annotator-agreement checks.
+- **Gate 1** — Model text quality: semantic similarity metrics (BERTScore) against human references.
+- **Gate 2** — Image/video quality: visual fidelity checks (stubs, TBD).
+
+**This is NOT:**
+- The TypeScript `evals/` prompt regression suite (separate package in the repo root).
+- Part of `mithril-backend/` (the FastAPI job orchestrator). This package is standalone Python.
+
+**CPU-only.** No GPU required. Heavy metrics (AlignScore, BERTScore) are CPU-runnable but slow; see notes below.
+
+---
+
+## Requirements
+
+- Python 3.11+
+
+---
+
+## Setup
+
+```bash
+cd eval
+python -m venv .venv
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+```
+
+This installs the `mithril-eval` package in editable mode along with `pytest`, `ruff`, and `mypy`.
+
+---
+
+## Language Anchoring (Gate 0 — #308)
+
+The pipeline source is Korean; the English-backed metrics (AlignScore, SummaC, BERTScore) require English input. This section defines the authoritative translation path.
+
+### Decision
+
+| Scope | Language | Rationale |
+|---|---|---|
+| Automatic metrics (AlignScore, SummaC, BERTScore) | **English** | Models trained on English corpora; Korean input degrades scores |
+| Human rubric evaluation (#312) | **Korean original** | Korean reviewers use the source as ground truth; translation errors must not penalise human scores |
+
+### Translation path
+
+**Translator:** `gemini-2.0-flash-001` (single model, pinned version)
+
+All `source_text_ko` fields are translated to `source_text_en` by `eval/eval/translation.py`.
+**Never mix translators** — every episode must use this path so that translation errors are a consistent, measurable confounder rather than noise.
+
+### Setup
+
+```bash
+pip install google-generativeai
+export GEMINI_API_KEY=<your key>
+```
+
+### Running translation
+
+```bash
+cd eval
+
+# Translate all episodes that have source_text_ko (skips episodes with no Korean text)
+python -m eval translate
+
+# Force re-translation even if source_text_en already exists
+python -m eval translate --overwrite
+
+# Use a specific API key inline
+python -m eval translate --api-key sk-...
+```
+
+### Bilingual spot-check
+
+After translation, a Korean-reading reviewer must validate quality before any metric score is trusted:
+
+```bash
+# Generate a spot-check report (samples 20 KO/EN pairs by default)
+python -m eval spotcheck
+
+# Sample more pairs
+python -m eval spotcheck --n 40
+
+# Report is written to results/spotcheck-YYYYMMDDTHHMMSS.json
+```
+
+The reviewer reads the JSON report and:
+1. Validates translation accuracy, name/honorific preservation, and naturalness.
+2. Sets `reviewer_sign_off.status` to `"passed"` or `"issues_filed"`.
+3. Files a GitHub issue for each translation problem found, records issue numbers in `reviewer_notes`.
+4. Updates `translation_meta.spot_check_status` in the affected episode JSON files.
+
+**No metric scores should be trusted until spot-check status is `passed` or `issues_filed`.**
+
+---
+
+## Faithfulness Metrics (Gate 0 — #309)
+
+AlignScore and SummaC run on the English source/adaptation pairs produced by the translation step (#308). Both are required; each catches different failure modes.
+
+| Metric | Measures | Threshold (provisional) | Install |
+|---|---|---|---|
+| AlignScore | Factual alignment / hallucination | >= 0.80 | Manual (see below) |
+| SummaC (SummaCConv) | NLI entailment / contradiction | >= 0.50 | `pip install ".[faithfulness]"` |
+
+**Thresholds are provisional.** Recalibrate on your labeled data before trusting pass/fail counts. The `note` field in the report JSON records this.
+
+**Faithfulness is a floor, not a quality score.** Low score → human review queue (#311). High score may indicate under-adaptation (near-verbatim copy), not excellence.
+
+### Running faithfulness checks
+
+```bash
+pip install -e ".[faithfulness]"   # installs SummaC
+
+# SummaC only (no AlignScore checkpoint):
+python -m eval faithfulness
+
+# Both metrics:
+python -m eval faithfulness --alignscore-ckpt /path/to/AlignScore-large.ckpt
+
+# Custom thresholds:
+python -m eval faithfulness --align-threshold 0.75 --summac-threshold 0.45
+
+# Report written to results/faithfulness-YYYYMMDDTHHMMSS.json
+```
+
+The command runs whichever metric libraries are installed and skips the rest with a warning. If neither is available it exits 1.
+
+---
+
+## Coverage / Omission Check (Gate 0 — #310)
+
+Measures *recall* of source beats in the adaptation — the complement of faithfulness (#309).
+
+**Method:** sentence-level NLI recall via SummaCConv (reverse direction).
+Each source sentence is scored as a "claim" against the adaptation as "document". Sentences below the threshold surface as likely-omitted beats.
+
+**Why not QA-based (Gemini)?** Equally valid and more semantic, but requires an API key and adds latency. The SummaC-based approach reuses an existing dep and runs fully offline. Upgrade path: swap `SummaCCoverageRunner` with a Gemini-based implementation keeping the same output contract.
+
+**Important nuance:** low coverage ≠ bad adaptation. Good adaptation intentionally compresses and reorders. Low coverage surfaces beats for human judgement. Pair with the faithfulness report:
+- Low coverage + high faithfulness = deliberate compression (often fine)
+- Low coverage + low faithfulness = problematic free-form rewrite
+
+### Running the coverage check
+
+```bash
+pip install -e ".[faithfulness]"   # same dep as faithfulness (summac)
+
+python -m eval coverage
+
+# Custom threshold (provisional default: 0.50):
+python -m eval coverage --threshold 0.45
+
+# Report written to results/coverage-YYYYMMDDTHHMMSS.json
+```
+
+---
+
+## Human-Review Queue (Gate 0 — #311)
+
+Combines the flags from the faithfulness (#309) and coverage (#310) reports into a single
+prioritised queue for human reviewers. The automatic metrics are a *triage layer*, not
+a verdict — low scores route scenes to people who make the final call.
+
+### Priority tiers
+
+| Priority | Condition | Meaning |
+|---|---|---|
+| P1-both | Both faithfulness AND coverage flagged | Highest urgency — review first |
+| P2-faithfulness | Faithfulness flagged only | Hallucination / contradiction risk |
+| P3-coverage | Coverage flagged only | Possible deliberate compression; confirm intent |
+
+### Running the review-queue command
+
+```bash
+# Auto-discovers the latest faithfulness-*.json and coverage-*.json in results/
+python -m eval review-queue
+
+# Explicit report paths (useful when reports are in non-default locations)
+python -m eval review-queue \
+  --faithfulness-report results/faithfulness-20260618T120000.json \
+  --coverage-report     results/coverage-20260618T120500.json
+
+# JSON only (skip CSV)
+python -m eval review-queue --no-csv
+```
+
+This produces two output files in `results/`:
+
+- `review-queue-YYYYMMDDTHHMMSS.json` — structured report consumed by dashboards (#315)
+- `review-queue-YYYYMMDDTHHMMSS.csv` — tabular, for reviewers working in spreadsheets
+
+**One command, all 20 episodes.** The command prints a summary of flagged scenes and
+the top items directly to stdout so reviewers get an instant triage view.
+
+### Thresholds
+
+Thresholds are applied by the upstream faithfulness and coverage reports, not here.
+To change them, re-run those commands with different `--align-threshold` /
+`--summac-threshold` / `--threshold` values, then re-run `review-queue`.
+
+All thresholds are **provisional** — recalibrate on your labeled data before trusting
+pass/fail counts. The `threshold_note` field in every output file records this.
+
+---
+
+## Per-Episode Results Dashboard (Gate 0 — #315)
+
+Aggregates every Gate 0 metric output into a single per-episode view, re-runnable
+at any time from the latest metric reports.
+
+### What it produces
+
+| File | Format | Purpose |
+|---|---|---|
+| `results/dashboard-YYYYMMDDTHHMMSS.json` | JSON | Versioned snapshot — machine-readable, consumed by downstream tools |
+| `results/dashboard-YYYYMMDDTHHMMSS.csv` | CSV | Tabular — for reviewers working in spreadsheets |
+| `results/dashboard-YYYYMMDDTHHMMSS.html` | HTML | Colour-coded static page with a sortable table, no server required |
+| `results/dashboard-manifest.json` | JSON | Running index of all past dashboard snapshots for historical comparison |
+
+### Columns per episode
+
+`episode_no`, `episode_id`, `title`, `project_id`, `genre`, `media_type`,
+`schema_valid`, `spot_check_status`, `n_scenes`, `n_scored_faith`,
+`alignscore_mean`, `summac_mean`, `n_scored_cov`, `coverage_mean`,
+`flagged_p1`, `flagged_p2`, `flagged_p3`, `total_flagged`
+
+### Running the dashboard
+
+```bash
+# Auto-discovers the latest schema, faithfulness, coverage, review-queue reports:
+python -m eval dashboard
+
+# Explicit report paths (useful after running on a non-default results dir):
+python -m eval dashboard \
+  --schema-report        results/schema-20260618T120000.json \
+  --faithfulness-report  results/faithfulness-20260618T120100.json \
+  --coverage-report      results/coverage-20260618T120200.json \
+  --review-queue-report  results/review-queue-20260618T120300.json
+
+# JSON only:
+python -m eval dashboard --no-csv --no-html
+```
+
+The command prints a dataset-level summary to stdout immediately so you get
+a quick read without opening any file.
+
+### Versioning and historical comparison
+
+Every run writes its own timestamped snapshot — nothing is overwritten.
+`dashboard-manifest.json` accumulates one entry per run, recording the source
+reports used and the top-level summary numbers, so you can track how scores
+change across dataset revisions or model updates.
+
+---
+
+## AlignScore Setup (Gate 0 Faithfulness — Manual Install)
+
+> **Only needed for issue #309.** The package installs and runs Gate 0 schema validation without AlignScore.
+
+AlignScore is **not available via pip**. You must clone and install it manually:
+
+```bash
+git clone https://github.com/yuh-zha/AlignScore
+cd AlignScore
+pip install -e .
+```
+
+Then download the AlignScore checkpoint (~900 MB) from the project's release page. **Do NOT commit the checkpoint to this repo** — add it to `.gitignore` or store it outside the repo directory.
+
+**Version compatibility notes:**
+- AlignScore pins `transformers 4.x`, which may conflict with newer packages.
+- Pin `spaCy 3.x` and `transformers 4.x` per the AlignScore repo README.
+- If you hit version conflicts, create a **separate conda environment** for AlignScore work.
+
+**CPU inference speed:** approximately 5–15 seconds per episode pair, depending on hardware.
+
+---
+
+## Dataset Input Contract
+
+Episode label files live in `eval/data/episodes/`, one JSON file per episode:
+
+```
+eval/data/episodes/
+  ep001.json
+  ep002.json
+  ...
+```
+
+**Naming convention:** `{episode_id}.json`
+
+**Current schema (placeholder — full definition in #307):**
+
+```json
+{
+  "episode_id": "ep001"
+}
+```
+
+The placeholder schema requires only `episode_id: str`. All additional fields are permitted (`extra: allow`). The full schema with faithfulness labels, annotator metadata, and scene-level breakdowns is defined in issue #307.
+
+**Important:** Run all CLI commands from the `eval/` directory so that relative default paths (`data/episodes`, `results`) resolve correctly.
+
+---
+
+## Results Output
+
+Results are written to `eval/results/schema-<YYYYMMDDTHHMMSS>.json`. The `results/` directory is gitignored.
+
+**Result file format:**
+
+```json
+{
+  "run_at": "2026-06-18T10:00:00+00:00",
+  "dataset_dir": "/absolute/path/to/data/episodes",
+  "total": 10,
+  "passed": 9,
+  "failed": 1,
+  "pass_rate": 0.9,
+  "errors": [
+    {
+      "file": "ep003.json",
+      "error": "validation error detail..."
+    }
+  ]
+}
+```
+
+---
+
+## CLI Reference
+
+```bash
+# Show top-level help
+python -m eval --help
+
+# Run Gate 0 schema validation (default paths)
+python -m eval schema
+
+# Run Gate 0 schema validation with explicit paths
+python -m eval schema --dataset-dir /path/to/episodes --results-dir /path/to/output
+
+# Translate source_text_ko to source_text_en (requires GEMINI_API_KEY)
+python -m eval translate
+
+# Generate bilingual spot-check report
+python -m eval spotcheck --n 20
+
+# Run AlignScore + SummaC faithfulness metrics
+python -m eval faithfulness
+python -m eval faithfulness --alignscore-ckpt /path/to/checkpoint.ckpt
+
+# Run coverage / omission check
+python -m eval coverage
+
+# Build the human-review queue from faithfulness + coverage reports
+python -m eval review-queue
+python -m eval review-queue --faithfulness-report results/faith.json --coverage-report results/cov.json
+python -m eval review-queue --no-csv
+
+# Generate the per-episode results dashboard (JSON + CSV + HTML)
+python -m eval dashboard
+python -m eval dashboard --no-csv --no-html
+```
+
+Exit codes: `0` = all passed (or no files found), `1` = one or more validation failures.
+Translation exit codes: `0` = all succeeded, `1` = one or more episodes failed.
+
+---
+
+## CI
+
+Gate 0 schema validation runs automatically on every push or pull request to `main` when any file under `eval/**` changes. See `.github/workflows/eval-gate0.yml`.
+
+**Heavy metrics (AlignScore, BERTScore) are NOT run in CI** — they require large model checkpoints and take minutes per episode. They are intended for offline evaluation runs only.

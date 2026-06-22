@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useProject } from "@/contexts/ProjectContext";
 import { useToast } from "@/hooks/use-toast";
-import { Pencil, Download, Upload, Sparkles } from "lucide-react";
+import { Pencil, Download, Upload, Sparkles, AlertTriangle } from "lucide-react";
 import type { TrailerOption } from "../../StoryboardGenerator/types";
 import type { AdaptedScene } from "@/components/Mithril/services/firestore/types";
 
@@ -206,21 +206,51 @@ export default function TrailerSurvey({ onStart, initialSourceText, initialFileN
                   key={option.id}
                   onClick={() => setSelectedId(option.id)}
                   className={`rounded-xl border cursor-pointer transition-all ${
-                    isSelected
+                    option.flagged
+                      ? isSelected
+                        ? "border-amber-400 bg-amber-50 dark:bg-amber-950/20"
+                        : "border-amber-300 dark:border-amber-600 bg-white dark:bg-gray-800 hover:border-amber-400"
+                      : isSelected
                       ? "border-[#619CD1] bg-gray-50 dark:bg-gray-800"
                       : "border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-[#619CD1]/50"
                   }`}
                 >
                   {/* Card Header */}
                   <div className="flex items-start justify-between gap-2 px-4 pt-4 pb-3">
-                    <span className="font-semibold text-blue-500 dark:text-blue-400 text-sm leading-snug">
-                      옵션 {option.id}: {option.title}
-                    </span>
+                    <div className="flex flex-col gap-1 min-w-0">
+                      <span className="font-semibold text-blue-500 dark:text-blue-400 text-sm leading-snug">
+                        옵션 {option.id}: {option.title}
+                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {option.flagged && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-400 text-[10px] font-medium">
+                            <AlertTriangle className="w-3 h-3" />
+                            품질 미달
+                          </span>
+                        )}
+                        {option.rubric_avg !== undefined && (
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium ${
+                            option.flagged
+                              ? "bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-400"
+                              : "bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-400"
+                          }`}>
+                            {option.rubric_avg.toFixed(1)}/5
+                          </span>
+                        )}
+                      </div>
+                    </div>
                     <span className="flex items-start gap-1 text-[10px] text-gray-400 shrink-0 mt-0.5">
                       <Pencil className="w-3 h-3 mt-0.5" />
                       <span style={{ writingMode: "vertical-rl" }}>수정 가능</span>
                     </span>
                   </div>
+
+                  {/* Rubric critique note */}
+                  {option.rubric_scores?.critique && option.rubric_scores.critique !== "Looks good." && option.rubric_scores.critique !== "Judge call failed" && (
+                    <p className="mx-4 mb-2 text-[11px] italic text-amber-600 dark:text-amber-400 leading-snug">
+                      {option.rubric_scores.critique}
+                    </p>
+                  )}
 
                   {/* Script (editable) */}
                   <textarea

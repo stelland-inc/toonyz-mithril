@@ -56,6 +56,11 @@ def _parse_hook_strength(reason: str) -> int:
     return 0
 
 
+def _load_heldout_ids(split_path: str | Path) -> frozenset[str]:
+    raw = json.loads(Path(split_path).read_text(encoding="utf-8"))
+    return frozenset(raw.get("heldout_project_ids", []))
+
+
 def extract_rows(json_path: Path) -> list[dict]:
     """Read one dataset JSON file and return quality-filtered row dicts.
 
@@ -262,13 +267,26 @@ async def seed_genre(genre: str, slots: list[dict]) -> int:
 # Main entry point
 # ---------------------------------------------------------------------------
 
-def collect_rows(path: Path, genre_filter: str | None) -> dict[str, list[dict]]:
-    """Read all dataset files and return rows grouped by genre."""
+def collect_rows(
+    path: Path,
+    genre_filter: str | None,
+    heldout: frozenset[str] | None = None,
+) -> dict[str, list[dict]]:
+    """Read all dataset files and return rows grouped by genre.
+
+    Files whose top-level project_id is in *heldout* are skipped entirely
+    so held-out titles never contribute to production templates.
+    """
     files = sorted(path.glob("*.json")) if path.is_dir() else [path]
 
     by_genre: dict[str, list[dict]] = defaultdict(list)
     for f in files:
         try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+            project_id: str = data.get("project_id", "")
+            if heldout and project_id and project_id in heldout:
+                print(f"  SKIP (held-out): {f.name} [{project_id}]")
+                continue
             rows = extract_rows(f)
         except Exception as exc:
             print(f"  WARNING: failed to parse {f.name}: {exc}")
@@ -295,13 +313,25 @@ def main() -> None:
         default=None,
         help="Seed only this genre (optional).",
     )
+    parser.add_argument(
+        "--heldout-split",
+        default=None,
+        metavar="SPLIT_JSON",
+        help="Path to heldout_split.json; files whose project_id is held-out are excluded.",
+    )
     args = parser.parse_args()
 
     path = Path(args.dataset_path)
     if not path.exists():
         parser.error(f"Path does not exist: {path}")
 
-    by_genre = collect_rows(path, args.genre)
+    heldout: frozenset[str] | None = None
+    if args.heldout_split:
+        heldout = _load_heldout_ids(args.heldout_split)
+        if heldout:
+            print(f"Held-out filter active: {sorted(heldout)}")
+
+    by_genre = collect_rows(path, args.genre, heldout=heldout)
 
     if not by_genre:
         print("No qualifying rows found. Nothing to seed.")

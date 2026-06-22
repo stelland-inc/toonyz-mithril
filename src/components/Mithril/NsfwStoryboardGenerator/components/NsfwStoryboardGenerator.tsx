@@ -31,6 +31,7 @@ import DriveSettings from "../../StoryboardGenerator/components/DriveSettings";
 import GenrePresets, { type GenrePreset } from "../../StoryboardGenerator/components/GenrePresets";
 import { useGenrePresets } from "../../StoryboardGenerator/hooks/useGenrePresets";
 import { getChapter } from "../../services/firestore";
+import { getCharacters } from "../../services/firestore/characterSheet";
 import { useProject } from "@/contexts/ProjectContext";
 import type { Scene, Continuity } from "../../StoryboardGenerator/types";
 
@@ -345,6 +346,22 @@ export default function NsfwStoryboardGenerator() {
       return;
     }
 
+    let characterAppearances: Record<string, string> | undefined;
+    if (currentProjectId) {
+      try {
+        const characters = await getCharacters(currentProjectId);
+        if (characters.length > 0) {
+          characterAppearances = Object.fromEntries(
+            characters
+              .filter((c) => c.id && c.appearance)
+              .map((c) => [c.id, c.appearance])
+          );
+        }
+      } catch {
+        // non-fatal: continue without character appearance data
+      }
+    }
+
     await startStoryboardGeneration({
       sourceText,
       storyCondition,
@@ -362,6 +379,7 @@ export default function NsfwStoryboardGenerator() {
       adaptedScenes: storyAdaptation.result?.adaptedScenes ?? undefined,
       // Genre from Stage 4a adaptation — selects the production template on the backend
       genre: storyAdaptation.result?.genre ?? undefined,
+      characterAppearances,
     }, selectedPartIndex);
 
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
@@ -392,6 +410,7 @@ export default function NsfwStoryboardGenerator() {
     toast,
     dictionary,
     language,
+    currentProjectId,
   ]);
 
   const handleDownloadCSV = useCallback(() => {

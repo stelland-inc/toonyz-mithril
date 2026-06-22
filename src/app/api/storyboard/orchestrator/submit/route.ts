@@ -55,6 +55,7 @@ interface StoryboardSubmitRequest {
   skipRag?: boolean;
   // Adaptation version — 'v2' when clip-level specs are present (Story Adaptation V2)
   adaptationVersion?: 'v2';
+  characterAppearances?: Record<string, string>;
 }
 
 export async function POST(request: NextRequest) {
@@ -127,6 +128,7 @@ export async function POST(request: NextRequest) {
       skip_rag: body.skipRag ?? false,
       // Adaptation version — forwarded so the backend handler can activate clip-level processing
       adaptation_version: body.adaptationVersion ?? null,
+      character_appearances: body.characterAppearances ?? null,
     };
 
     if (process.env.NODE_ENV === 'development') {

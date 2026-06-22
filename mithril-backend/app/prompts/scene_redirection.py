@@ -96,6 +96,50 @@ REDIRECTION_MAPPING: list[dict] = [
             "암시만 하고 직접 묘사하지 마십시오."
         ),
     },
+    {
+        "category": "vfx_glow",
+        "label_ko": "VFX/빛 효과 (글로우·오라·에너지)",
+        "ko_keywords": [
+            "빛나는",
+            "발광",
+            "오라",
+            "에너지 빛",
+            "마법 빛",
+            "광채",
+            "눈부신 빛",
+            "빛을 내뿜는",
+            "빛이 퍼지는",
+            "빛의 폭발",
+        ],
+        "en_keywords": [
+            "glowing",
+            "aura",
+            "energy radiance",
+            "shimmering light",
+            "magical fx",
+            "magical effect",
+            "energy burst",
+            "radiant glow",
+            "emitting light",
+            "glowing aura",
+            "shimmering aura",
+            "energy aura",
+            "light emanating",
+            "divine light",
+            "holy light",
+        ],
+        "redirect_ko": (
+            "VFX/빛 효과(글로우, 오라, 에너지 방출 등)를 직접 묘사하지 마십시오. "
+            "AI는 설득력 있는 빛 효과를 렌더링할 수 없습니다. "
+            "대신, 그 효과가 오브젝트/캐릭터에 미치는 **물리적 변형**만 묘사하십시오: "
+            "표면에 생기는 균열(hairline cracks spreading across the surface), "
+            "형태 변형/왜곡(edges warping, shape deforming), "
+            "재질 변화(surface material shifting, texture changing). "
+            "예시: 'a glowing sword' → "
+            "'a sword whose surface is fracturing with hairline cracks, edges warping.' "
+            "VFX 용어(glow, aura, radiance, shimmer, energy)는 최종 프롬프트에 절대 남기지 마십시오."
+        ),
+    },
 ]
 
 

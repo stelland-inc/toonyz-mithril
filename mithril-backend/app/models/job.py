@@ -295,6 +295,7 @@ class JobDocument(BaseModel):
     storyboard_result: dict | None = None  # {scenes: [...], voicePrompts: [...]}
     qa_report: dict | None = None  # Non-blocking sequence-QA harness report (#280)
     prompt_engine_version: str | None = None  # Storyboard prompt-engine version, for A/B QA grouping (#281)
+    character_appearances: dict[str, str] | None = None  # characterId → appearance string (#291)
 
     # Status tracking
     status: JobStatus = JobStatus.PENDING
@@ -927,6 +928,8 @@ class StoryboardJobSubmitRequest(BaseModel):
     # API key
     api_key: str | None = None
     correlation_id: str | None = None  # End-to-end correlation ID for tracing
+    character_appearances: dict[str, str] | None = None
+    # Maps characterId (e.g. "LEON_PRESENT") → appearance string from the character sheet
 
 
 class StoryboardClip(BaseModel):
@@ -1172,6 +1175,7 @@ class AdaptedScene(CamelCompatModel):
     direction_style_mood: str | None = None
     cinematic_approach: str | None = None
     follows_reference_index: int | None = None
+    scene_purpose: str | None = None
     clips: list[AdaptedClip] = []
 
 

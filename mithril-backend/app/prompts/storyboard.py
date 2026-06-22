@@ -13,6 +13,38 @@ if TYPE_CHECKING:
 MODEL_NAME = "gemini-2.5-pro"
 
 
+def format_character_appearances_block(character_appearances: dict[str, str] | None) -> str:
+    """Build the character-appearance anchor block injected into imagePromptC / videoPrompt rules."""
+    if not character_appearances:
+        return ""
+    lines = "\n".join(
+        f"  - [{char_id}]: {appearance}"
+        for char_id, appearance in character_appearances.items()
+    )
+    return f"""
+**[CRITICAL: Character Appearance Lock — 캐릭터 외형 고정 규칙]**
+아래 목록은 각 캐릭터의 **확정된(locked) 외형 묘사**입니다. 이 외형은 캐릭터 시트에서 추출된 것으로, 모든 클립에서 일관되게 유지되어야 합니다.
+
+{lines}
+
+이 외형 정보를 **imagePromptC** 및 **videoPrompt**에 다음 3-파트 구조로 반드시 반영하십시오:
+  1. **[Character sheet: <locked appearance>]** — 위 목록의 해당 캐릭터 외형을 그대로 사용
+  2. **[Concrete expression: <attentionExpression>]** — 해당 클립의 attentionExpression에서 도출된 구체적인 표정/신체 반응
+  3. **[Background: <background description>]** — imagePromptC의 단색 배경 또는 videoPrompt의 배경 환경
+
+**imagePromptC 적용 규칙:**
+- 클립에 특정 캐릭터 ID가 등장할 경우, 반드시 해당 ID의 locked appearance를 프롬프트 앞에 삽입하십시오.
+- 예: `[Character sheet: tall man in his 20s with black hair and sharp eyes] + [Concrete expression: furrowed brows and lips being bitten] + [Background: solid black]`
+
+**videoPrompt 적용 규칙:**
+- 캐릭터가 포함된 클립의 videoPrompt에는 BG[...] 블록 직후, 씬 동작 묘사 직전에 해당 캐릭터의 locked appearance를 반드시 포함하십시오.
+- 예: `BG[tense, modern-era underground, blue-gray palette, harsh LED, claustrophobic] + [Character sheet: tall man in his 20s with black hair] [Concrete expression: jaw clenched, pupils dilated] [Background: dark gray underground room] + CHARACTER stands rigid...`
+
+**일관성 규칙 (anti-"face flashing"):**
+- 동일한 캐릭터 ID가 여러 클립에 걸쳐 반복 등장할 경우, 외형 묘사(hair color, eye shape, build)를 모든 클립에서 동일하게 유지하십시오. 클립마다 외모가 달라지는 "face flashing" 현상은 절대 금지입니다.
+"""
+
+
 def _render_free_form(
     job: "JobDocument",
     source_text: str,
@@ -26,7 +58,9 @@ def _render_free_form(
     clip_spec_block: str = "",
     translation_mode_instructions: str = "",
     camera_feedback_block: str = "",
+    camera_purpose_block: str = "",
     cinematic_palette_block: str = "",
+    character_appearances_block: str = "",
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -85,6 +119,12 @@ def _render_free_form(
     | :--- | :--- | :--- |
     | **0 ~ 5 단어** | **2초** | 짧은 감탄사, 단답 |
     | **6 단어 이상** | **4초** | **최대 길이**. 만약 4초 안에 대사를 다 칠 수 없을 정도로 길다면, **반드시 대사를 쪼개어 B-roll 클립과 함께 여러 클립으로 나누세요.** |
+
+    **[CRITICAL: 동적 변환 씬 — 강제 2-클립 분할 규칙 (#298)]**
+    씬이 AI가 단일 연속 샷으로 렌더링할 수 없는 **동적 공간·상태 변환** (예: 변신, 텔레포트, 순간이동, 환경 전환, 규모 변화, 형태 변형)을 묘사하는 경우, 반드시 **정확히 2개의 클립**으로 분할하십시오:
+    - 클립 1: **변환 전 상태(before-state)** — 변환이 시작되기 직전의 장면
+    - 클립 2: **변환 후 상태(after-state)** — 변환이 완전히 완료된 직후의 장면
+    이 2-클립 분할 규칙은 해당 씬의 estimatedClipCount보다 우선합니다. 단일 연속 샷으로 변환 과정 자체를 묘사하는 클립은 절대 생성하지 마십시오.
 
     **[가장 중요한 규칙]**
     - 하나의 클립은 반드시 하나의 단일 동작이나 정지된 장면만을 묘사해야 합니다.
@@ -145,6 +185,8 @@ def _render_free_form(
 
     {EXPRESSION_ENFORCEMENT_RULE}
 
+    {character_appearances_block}
+
     {expression_dictionary_block}
 
     4-5. **imagePromptD**: 감정 증폭 타입 — 장면의 감정 강도를 시각적으로 극대화. 방법론 자유 (오브젝트, 인물, 배경, 조명, 색감, 날씨, 카메라 무빙 등 어떤 요소든 활용 가능). attentionDevice/attentionAction/attentionExpression에 구애받지 않고 가장 강렬한 감정 임팩트를 줄 수 있는 방식을 자유롭게 선택.
@@ -166,6 +208,7 @@ def _render_free_form(
     5-A. **cameraTechnique**: 이 클립의 주요 카메라 기법을 다음 6가지 중 정확히 하나로 지정하십시오: `push_in`, `pull_out`, `tracking`, `fixed`, `dutch_angle`, `handheld`.
     **[CRITICAL: 시퀀스 전체 카메라 분배 규칙]** 전체 클립 시퀀스를 한 번에 고려하여 기법을 배분하십시오. 단일 기법이 전체 클립의 30%를 초과하면 목표 위반이며 재분배해야 합니다. 50%를 초과하면 절대 금지(하드 실패)입니다. 최소 3종 이상(가능하면 6종 모두)의 기법을 사용하십시오. **모든 컷을 기본값으로 `fixed`로 처리하지 마십시오.** `videoPrompt`의 카메라 지시문은 여기서 선택한 `cameraTechnique`과 일치해야 합니다.
     {camera_feedback_block}
+    {camera_purpose_block}
 
     5-B. **emotionIntensity**: 이 클립의 감정 강도를 1(매우 차분/평온)부터 10(극도로 격렬/고조)까지의 정수로 평가하십시오.
     **[CRITICAL: 감정 곡선 연속성 규칙]** 시퀀스 전체의 감정 흐름을 하나의 곡선으로 설계하십시오. 인접한 클립 간 emotionIntensity 값이 급격히 점프(예: 2 → 9)하는 것은 금지합니다. 감정이 상승하거나 하강할 때는 중간 클립들을 거쳐 단계적으로 변화시켜, 부드러운 감정 곡선을 형성하십시오. 단, 명확한 반전(plot twist)이나 충격적 사건이 발생하는 지점은 의도적인 급변화로 허용됩니다.
@@ -295,6 +338,8 @@ def _render_trailer(
     adapted_scenes_block: str,
     rag_storyboard_block_trailer: str,
     camera_feedback_block: str = "",
+    camera_purpose_block: str = "",
+    character_appearances_block: str = "",
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -409,6 +454,8 @@ def _render_trailer(
 
     {EXPRESSION_ENFORCEMENT_RULE}
 
+    {character_appearances_block}
+
     {expression_dictionary_block}
 
     4-5. **imagePromptD**: 감정 증폭 타입 — 장면의 감정 강도를 시각적으로 극대화, 방법론 자유.
@@ -428,6 +475,7 @@ def _render_trailer(
     5-A. **cameraTechnique**: 이 클립의 주요 카메라 기법을 다음 6가지 중 정확히 하나로 지정하십시오: `push_in`, `pull_out`, `tracking`, `fixed`, `dutch_angle`, `handheld`.
     **[CRITICAL: 시퀀스 전체 카메라 분배 규칙]** 전체 클립 시퀀스를 한 번에 고려하여 기법을 배분하십시오. 단일 기법이 전체 클립의 30%를 초과하면 목표 위반이며 재분배해야 합니다. 50%를 초과하면 절대 금지(하드 실패)입니다. 최소 3종 이상(가능하면 6종 모두)의 기법을 사용하십시오. **모든 컷을 기본값으로 `fixed`로 처리하지 마십시오.** `videoPrompt`의 카메라 지시문은 여기서 선택한 `cameraTechnique`과 일치해야 합니다.
     {camera_feedback_block}
+    {camera_purpose_block}
 
     5-B. **emotionIntensity**: 이 클립의 감정 강도를 1(매우 차분/평온)부터 10(극도로 격렬/고조)까지의 정수로 평가하십시오.
     **[CRITICAL: 감정 곡선 연속성 규칙]** 시퀀스 전체의 감정 흐름을 하나의 곡선으로 설계하십시오. 인접한 클립 간 emotionIntensity 값이 급격히 점프(예: 2 → 9)하는 것은 금지합니다. 감정이 상승하거나 하강할 때는 중간 클립들을 거쳐 단계적으로 변화시켜, 부드러운 감정 곡선을 형성하십시오. 단, 명확한 반전(plot twist)이나 충격적 사건이 발생하는 지점은 의도적인 급변화로 허용됩니다.
@@ -535,6 +583,7 @@ def _render_slot(
     total_slots: int,
     source_text: str,
     feedback_block: str = "",
+    character_appearances_block: str = "",
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -586,6 +635,8 @@ def _render_slot(
     4-4. **imagePromptC**: 감정(attentionExpression) 타입 — 얼굴/눈/동공 극단적 클로즈업, 배경 단색 처리.
 
     {EXPRESSION_ENFORCEMENT_RULE}
+
+    {character_appearances_block}
 
     {expression_dictionary_block}
 
@@ -669,4 +720,4 @@ ACTIVE_STORYBOARD_SLOT_PROMPT = PromptTemplate(
 # Overall storyboard prompt-engine identifier, stamped onto every storyboard job at
 # creation time (#281). Bump this whenever the prompt set changes meaningfully, so the
 # QA harness (#280) can group/compare metrics across engine versions (e.g. Set A vs Set B).
-STORYBOARD_PROMPT_ENGINE_VERSION = "v2"
+STORYBOARD_PROMPT_ENGINE_VERSION = "v5"

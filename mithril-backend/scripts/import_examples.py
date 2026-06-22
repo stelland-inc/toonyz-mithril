@@ -1,9 +1,19 @@
-import json, re, uuid, sys
+import argparse
+import json
+import re
+import sys
+import uuid
 from pathlib import Path
+
 from app.services.examples import add_example
 from app.config import get_settings
 
 settings = get_settings()
+
+
+def _load_heldout_ids(split_path: str | Path) -> frozenset[str]:
+    raw = json.loads(Path(split_path).read_text(encoding="utf-8"))
+    return frozenset(raw.get("heldout_project_ids", []))
 
 # Column names as they appear in the exported JSON (taken from spreadsheet headers)
 _MG_CODE_COL = "MG_I01"
@@ -54,8 +64,13 @@ def _decode_visual_focus(vf: str, mg_lookup: dict, hook_lookup: dict) -> dict:
     return result
 
 
-def import_file(json_path: Path) -> tuple[int, int]:
+def import_file(
+    json_path: Path, heldout: frozenset[str] = frozenset()
+) -> tuple[int, int]:
     data = json.loads(json_path.read_text(encoding="utf-8"))
+    project_id: str = data.get("project_id", "")
+    if project_id and project_id in heldout:
+        return 0, 0  # held-out title — skip entirely
     genre = data.get("genre", "general")
     tabs = data.get("tabs", {})
     vmap_key = next((k for k in tabs if "10_VIDEO_STRUCTURE_MAP" in k), None)
@@ -86,6 +101,7 @@ def import_file(json_path: Path) -> tuple[int, int]:
         add_example(
             example_id=str(uuid.uuid5(uuid.NAMESPACE_URL, scene_id + structure_slot)),
             genre=genre,
+            project_id=project_id,
             structure_slot=structure_slot,
             adaptation_action=row.get("adaptation_action", "visualize"),
             scene_summary=row.get("scene_summary", ""),
@@ -103,13 +119,19 @@ def import_file(json_path: Path) -> tuple[int, int]:
 
     return imported, skipped
 
-def run(path: str) -> None:
+def run(path: str, heldout_split: str | None = None) -> None:
     p = Path(path)
     files = sorted(p.glob("*.json")) if p.is_dir() else [p]
 
+    heldout: frozenset[str] = frozenset()
+    if heldout_split:
+        heldout = _load_heldout_ids(heldout_split)
+        if heldout:
+            print(f"Held-out filter active: {sorted(heldout)}")
+
     total_imported = total_skipped = 0
     for f in files:
-        imp, skp = import_file(f)
+        imp, skp = import_file(f, heldout)
         if imp or skp:
             print(f"  {f.name}: {imp} imported, {skp} skipped")
         total_imported += imp
@@ -117,5 +139,17 @@ def run(path: str) -> None:
 
     print(f"Done: {total_imported} imported, {total_skipped} skipped.")
 
+
 if __name__ == "__main__":
-    run(sys.argv[1])
+    parser = argparse.ArgumentParser(
+        description="Seed the mithril_examples ChromaDB collection from DEV_JASON files."
+    )
+    parser.add_argument("path", help="Path to a DEV_JASON directory or a single .json file.")
+    parser.add_argument(
+        "--heldout-split",
+        default=None,
+        metavar="SPLIT_JSON",
+        help="Path to heldout_split.json; files whose project_id is held-out are skipped.",
+    )
+    args = parser.parse_args()
+    run(args.path, heldout_split=args.heldout_split)

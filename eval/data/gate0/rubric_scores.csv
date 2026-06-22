@@ -1,0 +1,11 @@
+item_id,evaluator,event_selection,emotion,causality,visual_suitability,note
+# One row per (scene_id, evaluator). 3 evaluators each score the SAME 30-50 scenes.
+# item_id is the scene_id from the batch JSON (e.g. IP_001_EP_001_SC_001).
+# Scores are 1-5 (see rubric.md). Delete these comment lines before handing back.
+# Example rows (replace with real scores):
+IP_001_EP_001_SC_001,alice,4,5,4,3,
+IP_001_EP_001_SC_001,bob,4,4,5,3,
+IP_001_EP_001_SC_001,carol,3,5,4,4,dropped a minor beat
+IP_001_EP_002_SC_001,alice,2,3,2,4,
+IP_001_EP_002_SC_001,bob,2,3,3,4,
+IP_001_EP_002_SC_001,carol,3,2,2,3,causality unclear

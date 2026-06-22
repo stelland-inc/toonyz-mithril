@@ -100,6 +100,19 @@ export type CameraMovement =
 export type TransitionType =
   | 'cut' | 'smash_cut' | 'fade' | 'match_cut' | 'whip_pan' | 'dissolve';
 
+export type ScenePurpose =
+  | 'betrayal'
+  | 'danger'
+  | 'reveal'
+  | 'regression'
+  | 'confession'
+  | 'awakening'
+  | 'battle'
+  | 'romance_tension'
+  | 'grief'
+  | 'revenge'
+  | 'cliffhanger';
+
 export interface RagReference {
   structureSlot?: string;
   adaptationAction?: string;
@@ -149,6 +162,7 @@ export interface AdaptedScene {
   directionStyleMood?: string;
   cinematicApproach?: string;
   followsReferenceIndex?: number;
+  scenePurpose?: ScenePurpose;
 }
 
 export interface StoryAdaptationDocument {

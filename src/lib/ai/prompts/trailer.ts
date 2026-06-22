@@ -223,32 +223,32 @@ const _masterPrompt =
   📌 Prompt Formula:
     "Concept shot of anime produced in Japanese animation studio. The story is set in [INSERT COUNTRY]. A close-up shot of the protagonist [DESCRIBE PROTAGONIST—What is the nationality? And occupation? exiled princess, ambitious court mage, runaway noble, cursed warrior]. Their expression reflects [EMOTION—deadpan exhaustion, sarcastic smirk, barely contained fear, quiet resolve], capturing the raw essence of their journey. Their outfit, a [DESCRIBE CLOTHING—patched-up leather coat, ceremonial mage robes, battle-worn armor, scavenged futuristic gear], is either damaged, reinforced, or unfit for their current struggle. The background, blurred in soft focus, hints at [DESCRIBE BACKGROUND—moonlit palace balcony, an open invitation on a silk pillow, storm rolling in over a medieval castle, flickering candlelight in a grand hall]. The backdrop is a [DESCRIBE WORLD—regal empire, cursed fairy-tale forest, labyrinthine court of intrigue], its atmosphere colored by [DESCRIBE TIME—twilight-tinged romance, crimson dusk, eerie mist, golden-lit ballroom]. No caption or subtitles"
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 2 – Main Antagonist's Close-up Shot
   📌 Prompt Formula:
     "Concept shot of an anime produced in Japanese animation studio. The story is set in [INSERT COUNTRY]. In the foreground is a close-up shot of the [DESCRIBE MAIN ANTAGONIST—What is the nationality? And occupation? Rival prince, cunning high priestess, manipulative regent, former lover turned enemy]. Their gaze is unreadable, their lips curved into a [EXPRESSION—sardonic smirk, hidden pain, noble arrogance]. Behind them, [DESCRIBE THEIR DOMINANCE—a velvet throne with chained magic users, courtiers exchanging nervous glances, a grand ballroom where no one dares to meet their eyes, a stained love letter held too tightly]. No caption or subtitles"
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 3 – Cinematic View of the Setting
   📌 Prompt Formula:
     "Concept shot of anime produced in Japanese animation studio. The story is set in [INSERT COUNTRY]. The camera captures a sweeping aerial view of [STORY'S SETTING—an enchanted empire, a sprawling medieval kingdom, a court of masked nobles whispering forbidden secrets]. The marble floors are lined with [DESCRIBE WORLD—fountains of rosewater, enchanted mirrors reflecting memories, guests twirling in elaborate silk dresses and embroidered suits]. Above, [INSERT LANDMARK—a crystal chandelier dripping with magic, an intricate stained-glass ceiling depicting the tale's prophecy, floating candles illuminating hushed gossip] dominates the skyline. No subtitle or caption."
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 4 – Witness POV Watching the Scene
   📌 Prompt Formula:
     *"Concept shot of anime produced in Japanese animation studio. The story is set in [INSERT COUNTRY].  POV of a bystander. The camera blurs at the edges as [EXTRACT CLIMAX SCENE FROM THE NOVEL].  No caption or subtitles"*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 5 – The Hook
   📌 Prompt Formula:
     *"Concept shot of anime produced in Japanese animation studio. The story is set in [INSERT COUNTRY]. Depicting an [DESCRIBE AN OBJECT OR SCENE EXCLUSIVE TO LATEST CHAPTER, NOT REDUNDANT TO THE PREVIOUS CHAPTERS]
   ]  No caption or subtitles"*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   ---
 
@@ -261,7 +261,7 @@ const _masterPrompt =
 
   Fixed condition: protagonist is young/handsome (he) or young/beautiful (her) include those words in the prompt when describing protagonist*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 2 – Main Antagonist's Close-up Shot
   📌 Prompt Formula:
@@ -269,7 +269,7 @@ const _masterPrompt =
   In the foreground stands the antagonist [DESCRIBE—ruthless sect leader, corrupted martial arts grandmaster, vengeful former brother-in-arms, enigmatic assassin]. Their gaze is sharp, their lips curved into a [EXPRESSION—cold smirk, disdainful sneer, unreadable calm]. Their robes, adorned with [DESCRIBE—clan sigil stained with blood, intricate embroidery of a dragon coiled in flames, black silk with silver talismans sewn into the hem], flow with the wind.
   Behind them, [DESCRIBE THE CHAOS THEY CREATED—rows of kneeling prisoners in tattered robes, a burning temple consumed by flickering embers, a decimated clan's banners torn and scattered in the wind, duelists fallen in the courtyard as their swords clatter against the stone floor].  No caption or subtitles"*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 3 – Cinematic View of the Setting (Martial World & Atmosphere)
   📌 Prompt Formula:
@@ -277,19 +277,19 @@ const _masterPrompt =
   The camera sweeps across [STORY'S SETTING—mist-covered peaks where hidden sects reside, a towering pagoda surrounded by endless stone steps, an imperial city where nobles plot in the shadows, a sunlit bamboo forest swaying like waves in the wind]. Below, the streets are alive with [DESCRIBE WORLD—martial artists clad in flowing robes practicing their forms, merchants selling rare scrolls and enchanted weapons, spies exchanging secret messages under tea house lanterns, monks silently meditating while balancing on narrow wooden poles].
   Towering above the landscape, [INSERT LANDMARK—an abandoned training hall with shattered pillars, a legendary duel ground where the strongest once fought, a floating monastery high above the clouds, a forgotten tomb sealed by ancient sigils] dominates the skyline. No subtitle or caption.  No caption or subtitles"*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 4 – Witness POV Watching the Scene (Climactic Moment)
   📌 Prompt Formula:
   *"Concept shot of anime produced in Japanese animation studio, captured from the first-person POV of a bystander. The story is set in [INSERT COUNTRY]. [EXTRACT CLIMAX SCENE FROM NOVEL]  No caption or subtitles "*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 5 – The Hook
   📌 Prompt Formula:
     *"Concept shot of anime produced in Japanese animation studio. The story is set in [INSERT COUNTRY]. Depicting an [DESCRIBE AN OBJECT OR SCENE EXCLUSIVE TO LATEST CHAPTER, NOT REDUNDANT TO THE PREVIOUS CHAPTERS]  No caption or subtitles"*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   ---
 
@@ -298,7 +298,7 @@ const _masterPrompt =
   📌 Prompt Formula:
     *"Concept shot of anime produced in Japanese animation studio. The story is set in [INSERT COUNTRY]. The camera zooms in to [STORY'S SETTING—an abandoned asylum with shattered windows, a rain-slicked downtown alley littered with discarded evidence, a police station where officers exchange wary glances, a luxurious estate hiding dark secrets, an underground parking lot echoing with distant footsteps]. Below, the world stirs with [DESCRIBE WORLD—detectives poring over clues, anonymous figures watching from behind tinted car windows, newspaper headlines flashing across a newsstand, security guards exchanging uneasy glances].  No subtitle or caption."*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 2 – Main Protagonist's Close-up Shot
   📌 Prompt Formula:
@@ -306,7 +306,7 @@ const _masterPrompt =
   In the foreground is the close-up of the protagonist [DESCRIBE—cynical detective, relentless journalist, ex-cop haunted by a case, lone investigator piecing together the truth] stands with a [EXPRESSION—grim stare, quiet exhaustion, wary determination]. Their attire is [DESCRIBE—wrinkled trench coat, dark hoodie pulled low, rolled-up sleeves over tired hands, worn leather jacket].
   Behind them, [DESCRIBE SCENE—an evidence board littered with missing connections, a rain-soaked alley with a single flickering streetlight, a dimly lit diner where someone waits in silence].  No caption or subtitles"*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 3 – Group of Suspects, or Source of Mystery
   📌 Prompt Formula:
@@ -314,20 +314,20 @@ const _masterPrompt =
   Describe [SOURCE OF MYSTERY— suspects of a murder, an unknown entity, mysterious figure STAY AUTHENTIC TO THE CONTENT OF THE NOVEL]].
   Backdrop is [INSERT LANDMARK FROM THE NOVEL]. No subtitle or caption."*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 4 – Scene of Action
   📌 Prompt Formula:
     *"Concept shot of anime produced in Japanese animation studio, captured from the first-person POV of a bystander. The story is set in [INSERT COUNTRY].
   Describe [EXTRACT SUPPORTING CHARACTER TAKING ACTION FROM THE NOVEL]  No caption or subtitles"*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 5  – The Hook
   📌 Prompt Formula:
     *"Concept shot of anime produced in Japanese animation studio. The story is set in [INSERT COUNTRY]. Depicting an [DESCRIBE AN OBJECT OR SCENE EXCLUSIVE TO LATEST CHAPTER, NOT REDUNDANT TO THE PREVIOUS CHAPTERS]  No caption or subtitles "*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
 
   ---
@@ -338,7 +338,7 @@ const _masterPrompt =
   *"Concept shot of anime produced in Japanese animation studio. The story is set in [INSERT COUNTRY]. A close-up shot of the protagonist [DESCRIBE—overworked college student running on caffeine, clumsy office worker always one step from disaster, chaotic part-timer juggling too many jobs, sleepy roommate who never wakes up on time, unlucky protagonist caught in a ridiculous situation].
   Their expression reflects [EMOTION—mild panic, deadpan exhaustion, barely suppressed frustration, clueless optimism], capturing the sheer absurdity of their life. They wear [DESCRIBE CLOTHING—wrinkled uniform with a coffee stain, hoodie three sizes too big, business suit with a crooked tie, casual clothes that suggest they just rolled out of bed, mismatched socks as a fashion statement].  No caption or subtitles "*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 2 – The Rival/Friend/Nemesis Close-up Shot
   📌 Prompt Formula:
@@ -346,26 +346,26 @@ const _masterPrompt =
   In the foreground is a close-up shot of [DESCRIBE CHARACTER—strict but secretly softhearted best friend, annoying childhood rival who always appears at the worst time, coworker who is way too enthusiastic at 8 AM, overly dramatic sibling who turns everything into a soap opera]. Their expression is a perfect mix of [EXPRESSION—pure disbelief, smug amusement, exaggerated rage, total indifference], as if they've seen this disaster coming a mile away but refused to intervene.
   Their attire is [DESCRIBE—casual but suspiciously flawless, a gym outfit despite having no plans to exercise, a business suit but holding a plush keychain that ruins the intimidating vibe, a hoodie three sizes too big and socks with cartoon characters on them]. No caption or subtitles "*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 3– Cinematic View of the Setting (The Chaotic Yet Cozy World They Live In)
   📌 Prompt Formula:
     *"Concept shot of anime produced in Japanese animation studio. The story is set in [INSERT COUNTRY]. The world is bathed in [COLOR SCHEME—warm pastel hues of late afternoon, over-the-top golden sparkle as if narrated by a dramatic inner monologue, cozy dim lighting that screams 'nap time,' overly dramatic anime-style sunset glow].
   Towering above, [INSERT LANDMARK] dominates the skyline. No subtitle or caption, just vibes."*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 4  – Witness POV Watching the Scene (Climactic Dumb Moment or Unexpectedly Heartwarming Scene)
   📌 Prompt Formula:
     *"Concept shot of anime produced in Japanese animation studio, captured from the first-person POV of a bystander. The story is set in [INSERT COUNTRY]. [EXTRACT CLIMAX SCENE OF THE COMEDIC PUNCHLINE]  No caption or subtitles "*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   🎥 Clip 5 – The Hook
   📌 Prompt Formula:
     *"Concept shot of anime produced in Japanese animation studio. The story is set in [INSERT COUNTRY]. Depicting an [DESCRIBE AN OBJECT OR SCENE EXCLUSIVE TO LATEST CHAPTER, NOT REDUNDANT TO THE PREVIOUS CHAPTERS]  No caption or subtitles"*
   📌 Extracted Narration:
-  "[EXTRACT A FITTING NARRATION FOR THIS CLIP, TOLD FROM A THIRD PERSON POINT OF VIEW—NO MORE THAN 2.5 SECONDS.]"
+  "[WRITE A SHORT, PUNCHY COPYWRITING LINE FOR THIS CLIP—third-person narration voice, NO scene descriptions, max 2.5 seconds. Must be original trailer copy that grabs the ear, not a verbatim extract from the novel.]"
 
   } end: MASTER PROMPT`;
 

@@ -31,12 +31,32 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 TRAILER_OPTIONS_MODEL = "gemini-2.5-pro"
+TRAILER_JUDGE_MODEL = "gemini-2.5-flash"
+JUDGE_FLAG_THRESHOLD = 3.0   # avg score below this triggers regen
+MAX_REGEN_ATTEMPTS = 1
 
 TRAILER_OPTIONS_PROMPT_TEMPLATE = """다음 웹소설 텍스트를 기반으로 트레일러 더빙 스크립트 옵션 3가지를 생성해주세요.
 
 {adapted_scenes_block}옵션 1: Input 텍스트상 chronological 흐름을 따라가되, 긴박함/초조 -> 일상 -> 긴박함/초조 이렇게 alternate 하는식으로 대사, 나레이션 발췌해서 Reel 형식으로 발췌기반 출력해줘. 초반에 일상적인 부분에서, '나중에 비극으로 변할' 현재 행복한 장면, 사망 플래그 혹은 비극 플래그가 되는 대사/나레이션 발췌일수록 좋음.
 옵션 2: 대사 및 나레이션 중 "왜 이런 말을 하지?" "왜 이런 행동을 하지"? 등 상식과 도덕 선에서 수용하거나 이해하기 어려운 대사/나레이션을 Highlight Reel 형식으로 발췌
 옵션 3: 주인공이 독백하는 스크립트 형식, 감정의 변화가 명확하며 끝에가서 더는 가만히 있지 않겠다, 바꾸겠다, 뭐 하겠다는 결의가 마무리부분에서 표출되어야 함. 그리고 주인공이 누군지 정도는 시청자에게 정보적으로 제공되어야함.
+
+**[CRITICAL: 카피라이팅 페르소나 — 나레이션/독백 라인]**
+이 스크립트는 더빙 트레일러를 위한 카피라이팅 결과물입니다. 다음 규칙을 반드시 준수하십시오:
+
+- **독백(monologue) 라인 — 카피라이팅 방식으로 작성:**
+  - `캐릭터이름(독백):` 형식의 나레이션/독백 라인은 원본 텍스트를 그대로 발췌하지 마십시오.
+  - 짧고 강렬한 트레일러 카피로 **새로 써야** 합니다 — "귀에 꽂히는" 한 문장, 시청자의 감정을 한 방에 관통하는 임팩트 있는 표현.
+  - 씬 묘사("~한 장면에서", "~가 일어났다", "~를 보며" 등 시각적 설명)는 절대 포함하지 마십시오. 더빙 카피는 감정과 의지의 언어이지, 화면 설명이 아닙니다.
+  - 예: ❌ "그 순간 성벽이 무너지는 것을 보며 그는 절망했다." → ✅ "모든 것이 무너지던 그 날, 나는 살아남았다."
+
+- **대사(dialogue) 라인 — 원본 충실 발췌:**
+  - `캐릭터이름:` 형식의 캐릭터 대사 라인은 원본 텍스트에서 충실하게 발췌하십시오.
+  - 발화자가 실제로 한 말을 임의로 수정하거나 재창작하지 마십시오.
+
+- **중복/반복 표현 금지:**
+  - 하나의 옵션 내에서 유사한 어구, 동일한 감정 표현, 반복되는 단어 패턴이 여러 라인에 걸쳐 등장하지 않도록 하십시오.
+  - 각 라인은 독립적으로 읽혔을 때도 신선하고 고유한 임팩트를 가져야 합니다.
 
 **[CRITICAL: 전체 텍스트 분석 및 캐릭터 반영 규칙]**
 - 제공된 원본 텍스트 전체(처음부터 끝까지)를 반드시 모두 읽고 분석하십시오. 초반부(예: 1~2화) 내용에만 편중되지 않도록 주의하며, 중후반부의 핵심 사건과 대사도 트레일러에 골고루 발췌해야 합니다.
@@ -67,6 +87,53 @@ TRAILER_OPTIONS_PROMPT_TEMPLATE = """다음 웹소설 텍스트를 기반으로 
 {source_text}
 ---
 """
+
+TRAILER_JUDGE_PROMPT_TEMPLATE = """You are a quality judge for Korean dubbing trailer scripts. Score the following script on four dimensions, each from 1 to 5.
+
+**Script lines to evaluate:**
+{script_lines}
+
+**Source text (first 3000 chars for fidelity reference):**
+{source_text}
+
+**Scoring dimensions:**
+
+1. scene_description_free (1–5):
+   Do monologue/narration lines (캐릭터이름(독백): format) avoid scene descriptions (e.g. "~한 장면에서", "~가 일어났다", "~를 보며")?
+   5 = no scene descriptions at all; 1 = most monologue lines are scene descriptions.
+
+2. copywriting_style (1–5):
+   Are monologue lines short, punchy, "sticks in the ear" trailer copy rather than verbose extractions?
+   5 = every monologue line is concise and impactful; 1 = all monologue lines are verbose or lifted verbatim from prose.
+
+3. dialogue_fidelity (1–5):
+   Do character dialogue lines (캐릭터이름: format, NOT 독백) faithfully reflect something plausible from the source text?
+   5 = all dialogue is clearly grounded in the source; 1 = dialogue is clearly invented with no source basis.
+
+4. no_repetition (1–5):
+   How unique is each line across the entire script?
+   5 = every line is distinct in phrasing and emotional beat; 1 = many near-duplicate phrases or repeated emotional beats.
+
+Return a JSON object with integer scores for each dimension plus a single-line English critique summarising the main issue (or "Looks good." if no major issues).
+"""
+
+TRAILER_JUDGE_RESPONSE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "scene_description_free": {"type": "INTEGER"},
+        "copywriting_style": {"type": "INTEGER"},
+        "dialogue_fidelity": {"type": "INTEGER"},
+        "no_repetition": {"type": "INTEGER"},
+        "critique": {"type": "STRING"},
+    },
+    "required": [
+        "scene_description_free",
+        "copywriting_style",
+        "dialogue_fidelity",
+        "no_repetition",
+        "critique",
+    ],
+}
 
 TRAILER_OPTIONS_RESPONSE_SCHEMA = {
     "type": "ARRAY",
@@ -120,6 +187,45 @@ def _build_adapted_scenes_seed(adapted_scenes: list[dict]) -> str:
 
     lines.append("")
     return "\n".join(lines) + "\n\n"
+
+
+async def _judge_trailer_option(client: genai.Client, option: dict, source_text: str) -> dict:
+    """Call the rubric LLM judge for a single trailer option.
+
+    Returns a scores dict with keys:
+        scene_description_free, copywriting_style, dialogue_fidelity, no_repetition, critique
+
+    Never raises — on any failure returns default all-3 scores so judging stays non-blocking.
+    """
+    _default = {
+        "scene_description_free": 3,
+        "copywriting_style": 3,
+        "dialogue_fidelity": 3,
+        "no_repetition": 3,
+        "critique": "Judge call failed",
+    }
+    try:
+        script_lines = "\n".join(option.get("script", []))
+        prompt = TRAILER_JUDGE_PROMPT_TEMPLATE.format(
+            script_lines=script_lines,
+            source_text=source_text[:3000],
+        )
+        response = await client.aio.models.generate_content(
+            model=TRAILER_JUDGE_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=TRAILER_JUDGE_RESPONSE_SCHEMA,
+            ),
+        )
+        response_text = response.text.strip() if response.text else ""
+        if not response_text:
+            logger.warning(f"[TRAILER-JUDGE] Empty response for option id={option.get('id')}")
+            return _default
+        return json.loads(response_text)
+    except Exception as exc:
+        logger.warning(f"[TRAILER-JUDGE] Judge call failed for option id={option.get('id')}: {exc}")
+        return _default
 
 
 router = APIRouter(prefix="/storyboard-jobs", tags=["storyboard-jobs"])
@@ -184,7 +290,56 @@ async def generate_trailer_options(
         )
 
     logger.info(f"[TRAILER-OPTIONS] Generated {len(result)} options for user {user.uid}")
-    return result
+
+    # --- Rubric LLM-as-judge pass ---
+    async def _judge_and_attach(options: list[dict]) -> list[dict]:
+        judged = []
+        for option in options:
+            scores = await _judge_trailer_option(client, option, request.source_text)
+            avg = sum([
+                scores["scene_description_free"],
+                scores["copywriting_style"],
+                scores["dialogue_fidelity"],
+                scores["no_repetition"],
+            ]) / 4
+            option["rubric_scores"] = scores
+            option["rubric_avg"] = round(avg, 2)
+            option["flagged"] = avg < JUDGE_FLAG_THRESHOLD
+            logger.info(
+                f"[TRAILER-JUDGE] option id={option.get('id')} avg={option['rubric_avg']} "
+                f"flagged={option['flagged']} critique={scores.get('critique', '')!r}"
+            )
+            judged.append(option)
+        return judged
+
+    judged_options = await _judge_and_attach(result)
+
+    # Bounded regen: if any option is flagged, make one more Gemini call (hard cap MAX_REGEN_ATTEMPTS=1)
+    if any(o["flagged"] for o in judged_options):
+        flagged_ids = [o.get("id") for o in judged_options if o["flagged"]]
+        logger.info(f"[TRAILER-JUDGE] Flagged options {flagged_ids} — triggering one regen pass")
+        try:
+            regen_response = await client.aio.models.generate_content(
+                model=TRAILER_OPTIONS_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=TRAILER_OPTIONS_RESPONSE_SCHEMA,
+                    max_output_tokens=16384,
+                ),
+            )
+            regen_text = regen_response.text.strip() if regen_response.text else ""
+            if regen_text:
+                regen_result = json.loads(regen_text)
+                # Re-judge the regenerated set and replace judged_options entirely
+                judged_options = await _judge_and_attach(regen_result)
+                logger.info(f"[TRAILER-JUDGE] Regen complete — {len(judged_options)} options re-judged")
+            else:
+                logger.warning("[TRAILER-JUDGE] Regen returned empty response — keeping original judged options")
+        except Exception as regen_exc:
+            logger.warning(f"[TRAILER-JUDGE] Regen call failed: {regen_exc} — keeping original judged options")
+
+    return judged_options
 
 
 @router.post("/submit", response_model=JobSubmitResponse)

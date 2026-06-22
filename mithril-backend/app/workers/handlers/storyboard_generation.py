@@ -19,6 +19,7 @@ from app.core.camera_choreography import (
     build_camera_rebalance_feedback,
     evaluate_camera_distribution,
 )
+from app.core.camera_purpose import build_camera_purpose_block
 from app.core.errors import (
     ErrorCode,
     VideoJobError,
@@ -33,6 +34,7 @@ from app.prompts.storyboard import (
     ACTIVE_STORYBOARD_FREE_FORM_PROMPT,
     ACTIVE_STORYBOARD_TRAILER_PROMPT,
     ACTIVE_STORYBOARD_SLOT_PROMPT,
+    format_character_appearances_block,
 )
 from app.services.examples import query_storyboard_examples
 from app.services.firestore import get_job_queue_service
@@ -58,6 +60,14 @@ SEEDANCE_VIDEO_PROMPT_SUFFIX = (
 )
 
 BATCH_SIZE = 50  # Max panels per Gemini call; above this, batch automatically
+
+# Keywords that identify a scene as a dynamic spatial/state transformation that AI cannot
+# render in a single continuous shot — requires a forced before/after 2-clip split (#298).
+_TRANSFORMATION_KEYWORDS: frozenset[str] = frozenset([
+    "transform", "morph", "teleport", "metamorphos", "scale change",
+    "environment shift", "state change", "sudden shift", "instant change",
+    "before and after", "변신", "텔레포트", "순간이동", "변형", "환경 전환",
+])
 
 STORYBOARD_RESPONSE_SCHEMA = {
     "type": "OBJECT",
@@ -326,6 +336,14 @@ def _build_adapted_scenes_block(job: JobDocument) -> str:
             lines.append(f"  등장 캐릭터: {', '.join(scene['charactersFeatured'])}")
         if scene.get("keyDialogue"):
             lines.append(f"  핵심 대사: {scene['keyDialogue']}")
+        if _is_transformation_scene(scene):
+            lines.append(
+                "  ⚠️ **TRANSFORMATION SCENE** (#298): 이 씬은 AI가 단일 연속 샷으로 "
+                "렌더링할 수 없는 동적 변환(변신/텔레포트/환경 전환 등)을 묘사합니다. "
+                "반드시 **정확히 2개의 클립**으로 분할하십시오: "
+                "클립 1 = 변환 전 상태(before-state), 클립 2 = 변환 후 상태(after-state). "
+                "이 2-클립 규칙은 위의 estimatedClipCount를 재정의합니다."
+            )
         if scene.get("directionArchetype"):
             lines.append(f"  연출 아키타입: {scene['directionArchetype']}")
         if scene.get("directionStyleMood"):
@@ -469,8 +487,58 @@ def _append_suffix(prompt: str) -> str:
     return f"{trimmed}{connector}{IMAGE_PROMPT_SUFFIX}"
 
 
-def _ensure_seedance_video_prompt(prompt: str) -> str:
-    """Make the generic/default videoPrompt usable as a Seedance baseline."""
+# Maps canonical cameraTechnique values to the Seedance camera phrase used in
+# videoPrompt. Must stay in sync with CAMERA_TECHNIQUES in camera_choreography.py.
+_TECHNIQUE_TO_CAMERA_PHRASE: dict[str, str] = {
+    "push_in": "camera slow push-in",
+    "pull_out": "camera slow pull-out",
+    "tracking": "camera tracking shot",
+    "fixed": "camera fixed, locked-off",
+    "dutch_angle": "camera dutch angle",
+    "handheld": "camera handheld",
+}
+
+# Each Seedance variant (A/B/C/D) has one mandatory camera phrase that must
+# appear verbatim.  Keys match the suffix used in videoPromptA/B/C/D.
+_VARIANT_CAMERA_PHRASE: dict[str, str] = {
+    "A": "camera slow push-in",
+    "B": "camera tracking shot",
+    "C": "camera fixed, locked-off",
+    "D": "camera slow pull-out",
+}
+
+# Regex fragments that detect the presence of each variant's camera phrase.
+_VARIANT_CAMERA_PATTERN: dict[str, re.Pattern[str]] = {
+    "A": re.compile(r"push.in", re.IGNORECASE),
+    "B": re.compile(r"tracking", re.IGNORECASE),
+    "C": re.compile(r"fixed|locked.off", re.IGNORECASE),
+    "D": re.compile(r"pull.out", re.IGNORECASE),
+}
+
+
+def _ensure_variant_camera(prompt: str, variant: str) -> str:
+    """Guarantee the mandatory camera phrase is present in a Seedance variant prompt.
+
+    If the expected camera phrase is missing (dropped after Style & Mood or
+    otherwise absent), it is injected before the constraint tail.
+    """
+    cleaned = (prompt or "").strip()
+    if not cleaned or _VARIANT_CAMERA_PATTERN[variant].search(cleaned):
+        return cleaned
+    phrase = _VARIANT_CAMERA_PHRASE[variant].capitalize() + "."
+    connector = " " if cleaned.endswith((".", "!", "?")) else ". "
+    return f"{cleaned}{connector}{phrase}"
+
+
+def _ensure_seedance_video_prompt(prompt: str, camera_technique: str | None = None) -> str:
+    """Make the generic/default videoPrompt usable as a Seedance baseline.
+
+    Args:
+        prompt: The raw videoPrompt string from the AI output.
+        camera_technique: The clip's cameraTechnique value (e.g. "push_in").
+            When the camera instruction is missing, the technique-specific phrase
+            is injected instead of the generic "Camera fixed, locked-off."
+    """
     cleaned = (prompt or "").strip()
     if not cleaned:
         cleaned = "A character holds still in the scene."
@@ -479,7 +547,8 @@ def _ensure_seedance_video_prompt(prompt: str) -> str:
     lower = cleaned.lower()
 
     if not re.search(r"\b(camera|static shot|fixed|locked-off|tracking shot|push-in|pull-out|pan|tilt|zoom|dolly|handheld)\b", lower):
-        additions.append("Camera fixed, locked-off.")
+        camera_phrase = _TECHNIQUE_TO_CAMERA_PHRASE.get(camera_technique or "", "camera fixed, locked-off")
+        additions.append(camera_phrase.capitalize() + ".")
 
     if not re.search(r"\b(light|lighting|lit|golden hour|rim light|window light|neon|backlit|overcast|shadow|glow)\b", lower):
         additions.append("Soft natural window light.")
@@ -694,6 +763,23 @@ def _split_source_into_batches(source_text: str, batch_size: int) -> list[str]:
     return batches
 
 
+def _is_transformation_scene(scene: dict) -> bool:
+    """Return True if a V1 adapted scene depicts a dynamic transformation (#298).
+
+    Checks narrative_beat, cinematic_approach, direction_archetype, and scene_title
+    for keywords indicating a morph/teleport/environment-shift that AI cannot render
+    in a single continuous shot.
+    """
+    fields = (
+        str(scene.get("narrativeBeat") or scene.get("narrative_beat") or ""),
+        str(scene.get("cinematicApproach") or scene.get("cinematic_approach") or ""),
+        str(scene.get("directionArchetype") or scene.get("direction_archetype") or ""),
+        str(scene.get("sceneTitle") or scene.get("scene_title") or ""),
+    )
+    haystack = " ".join(fields).lower()
+    return any(kw in haystack for kw in _TRANSFORMATION_KEYWORDS)
+
+
 def _slot_source_window(
     source_text: str,
     slot_idx: int,
@@ -867,6 +953,7 @@ async def _generate_template_storyboard_with_gemini(
     )
 
     ordered_slots = sorted(template.slots, key=lambda s: s.order)
+    character_appearances_block = format_character_appearances_block(job.character_appearances)
     for slot_idx, slot in enumerate(ordered_slots):
         await check_cancellation(job.id)
 
@@ -879,6 +966,7 @@ async def _generate_template_storyboard_with_gemini(
                 source_text[:300],
                 api_key,
                 genre=genre,
+                heldout_project_ids=settings.heldout_project_ids,
             )
         )
 
@@ -935,6 +1023,7 @@ async def _generate_template_storyboard_with_gemini(
                 total_slots=total_slots,
                 source_text=slot_source_text,
                 feedback_block=feedback_block,
+                character_appearances_block=character_appearances_block,
             )
 
             clip_response, usage = await call_gemini(
@@ -1248,13 +1337,23 @@ async def process_storyboard(
             _usage = None
             camera_feedback_block = ""
 
+            # Compute the scene_purpose camera codebook block once — it is stable across
+            # gate retry attempts (only camera_feedback_block changes per attempt).
+            adapted_scenes_list_for_purpose = getattr(job, "adapted_scenes", None) or []
+            camera_purpose_block = (
+                build_camera_purpose_block(adapted_scenes_list_for_purpose)
+                if adapted_scenes_list_for_purpose else ""
+            )
+
             for gate_attempt in range(1, gate_max_attempts + 1):
                 await check_cancellation(job_id)
 
                 if job.is_trailer_mode and job.selected_trailer_script:
                     logger.info(f"[STORYBOARD] {job_id} - Trailer mode: non-sequential storyboard generation...")
                     result, _usage = await _generate_trailer_storyboard_with_gemini(
-                        job, api_key, camera_feedback_block=camera_feedback_block,
+                        job, api_key,
+                        camera_feedback_block=camera_feedback_block,
+                        camera_purpose_block=camera_purpose_block,
                     )
                 else:
                     logger.info(f"[STORYBOARD] {job_id} - Calling Gemini API for storyboard generation...")
@@ -1263,6 +1362,7 @@ async def process_storyboard(
                         continuation_context=job.prev_part_context or None,
                         prompt_variant=prompt_variant,
                         camera_feedback_block=camera_feedback_block,
+                        camera_purpose_block=camera_purpose_block,
                     )
 
                 camera_dist = evaluate_camera_distribution(_flatten_clips(result))
@@ -1362,7 +1462,13 @@ async def process_storyboard(
         # never fail or gate the storyboard job.
         qa_report = None
         try:
-            qa_report = build_storyboard_qa_report(job_id, result, exact_clip_count_for_qa)
+            qa_report = build_storyboard_qa_report(
+                job_id,
+                result,
+                exact_clip_count_for_qa,
+                character_appearances=job.character_appearances,
+                adapted_scenes=getattr(job, "adapted_scenes", None) or [],
+            )
             qa_items = qa_report.get("items", [])
             failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
             logger.info(
@@ -1474,6 +1580,7 @@ async def _generate_storyboard_with_gemini(
     continuation_context: dict | None = None,
     prompt_variant: str = "default",
     camera_feedback_block: str = "",
+    camera_purpose_block: str = "",
 ) -> dict:
     """
     Call Gemini API to generate storyboard.
@@ -1509,6 +1616,24 @@ async def _generate_storyboard_with_gemini(
         seconds = int(parts[1]) if len(parts) > 1 else 0
         total_seconds = minutes * 60 + seconds
         exact_clip_count = round(total_seconds / 1.8)
+
+    # Transformation-split accounting (#298): for V1 scenes with estimatedClipCount < 2
+    # that depict a dynamic transformation, add an extra clip to the target count so the
+    # before/after split the prompt demands is reflected in exact_clip_count.
+    if not is_v2 and adapted_scenes_list:
+        transformation_extra = sum(
+            1
+            for s in adapted_scenes_list
+            if _is_transformation_scene(s) and (s.get("estimatedClipCount") or 0) < 2
+        )
+        if transformation_extra:
+            logger.info(
+                "[STORYBOARD] %s - transformation split: bumping exact_clip_count %d → %d "
+                "(%d transformation scene(s) with estimatedClipCount < 2)",
+                job.id, exact_clip_count, exact_clip_count + transformation_extra,
+                transformation_extra,
+            )
+            exact_clip_count += transformation_extra
 
     detected_locations = job.detected_locations or []
     source_text = source_text_override if source_text_override is not None else (job.source_text or "")
@@ -1618,6 +1743,7 @@ async def _generate_storyboard_with_gemini(
                 source_text[:300],
                 api_key,
                 genre=job.genre_hint or None,
+                heldout_project_ids=settings.heldout_project_ids,
             )
         )
         rag_storyboard_block = f"{_rag_raw}\n\n" if _rag_raw else ""
@@ -1630,6 +1756,7 @@ async def _generate_storyboard_with_gemini(
         )
 
     cinematic_palette_block = _build_cinematic_palette_block(job)
+    character_appearances_block = format_character_appearances_block(job.character_appearances)
 
     prompt = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.render(
         job=job,
@@ -1644,7 +1771,9 @@ async def _generate_storyboard_with_gemini(
         clip_spec_block=clip_spec_block,
         translation_mode_instructions=translation_mode_instructions,
         camera_feedback_block=camera_feedback_block,
+        camera_purpose_block=camera_purpose_block,
         cinematic_palette_block=cinematic_palette_block,
+        character_appearances_block=character_appearances_block,
     )
     result, usage_metadata = await call_gemini(
         client,
@@ -1692,7 +1821,9 @@ def _postprocess_storyboard_result(result: dict) -> None:
 
             clip["imagePrompt"] = _append_suffix(clip.get("imagePrompt", ""))
 
-            clip["videoPrompt"] = _ensure_seedance_video_prompt(clip.get("videoPrompt", ""))
+            clip["videoPrompt"] = _ensure_seedance_video_prompt(
+                clip.get("videoPrompt", ""), clip.get("cameraTechnique")
+            )
 
             raw = clip.get("pixAiPrompt", "").strip()
             clip["pixAiPrompt"] = f"{raw}, {PIXAI_PROMPT_SUFFIX}" if raw else PIXAI_PROMPT_SUFFIX
@@ -1702,6 +1833,12 @@ def _postprocess_storyboard_result(result: dict) -> None:
                 if val:
                     val = _append_suffix(val)
                     clip[f"imagePrompt{letter}"] = val
+
+            for letter in ("A", "B", "C", "D"):
+                key = f"videoPrompt{letter}"
+                val = clip.get(key, "")
+                if val:
+                    clip[key] = _ensure_variant_camera(val, letter)
 
             filled = sum(1 for f in ("attentionDevice", "attentionAction", "attentionExpression", "attentionMood") if clip.get(f))
             if filled == 4:
@@ -1720,6 +1857,7 @@ async def _generate_trailer_storyboard_with_gemini(
     job: JobDocument,
     api_key: str,
     camera_feedback_block: str = "",
+    camera_purpose_block: str = "",
 ) -> tuple[dict, object]:
     """
     Generate a non-sequential trailer storyboard where each trailer script line
@@ -1730,6 +1868,8 @@ async def _generate_trailer_storyboard_with_gemini(
         camera_feedback_block: If provided, appended after the cameraTechnique
             instructions to ask the model to rebalance the camera technique
             distribution on a retry (only applies to the single-call path).
+        camera_purpose_block: If provided, injects scene_purpose codebook rules
+            into the prompt (applies to both single-call and batch paths).
     """
     client = genai.Client(api_key=api_key)
 
@@ -1763,11 +1903,13 @@ async def _generate_trailer_storyboard_with_gemini(
             source_text[:300],
             api_key,
             genre=job.genre_hint or None,
+            heldout_project_ids=settings.heldout_project_ids,
         )
     )
     rag_storyboard_block_trailer = f"{_rag_raw_trailer}\n\n" if _rag_raw_trailer else ""
 
     panel_count = len(re.findall(r'\[PANEL \d+\]', source_text))
+    character_appearances_block = format_character_appearances_block(job.character_appearances)
 
     # Single-call path: small source or a degenerate trailer (0/1 lines).
     if panel_count <= BATCH_SIZE or num_trailer_lines <= 1:
@@ -1789,6 +1931,8 @@ async def _generate_trailer_storyboard_with_gemini(
             adapted_scenes_block=adapted_scenes_block,
             rag_storyboard_block_trailer=rag_storyboard_block_trailer,
             camera_feedback_block=camera_feedback_block,
+            camera_purpose_block=camera_purpose_block,
+            character_appearances_block=character_appearances_block,
         )
 
         result, usage_metadata = await call_gemini(
@@ -1855,6 +1999,8 @@ async def _generate_trailer_storyboard_with_gemini(
             cinematic_palette_block=cinematic_palette_block,
             adapted_scenes_block=adapted_scenes_block,
             rag_storyboard_block_trailer=rag_storyboard_block_trailer,
+            camera_purpose_block=camera_purpose_block,
+            character_appearances_block=character_appearances_block,
         )
 
         group_result, usage = await call_gemini(

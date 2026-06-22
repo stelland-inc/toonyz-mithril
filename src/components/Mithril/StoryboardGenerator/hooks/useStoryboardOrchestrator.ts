@@ -33,6 +33,7 @@ interface SubmitStoryboardParams {
   genre?: string;
   // Adaptation version — 'v2' when clip-level specs are present (Story Adaptation V2)
   adaptationVersion?: 'v2';
+  characterAppearances?: Record<string, string>;
 }
 
 interface SubmitJobResponse {
@@ -215,6 +216,7 @@ export function useStoryboardOrchestrator({
           genre: params.genre ?? null,
           // Adaptation version — 'v2' signals clip-level specs are present
           adaptationVersion: params.adaptationVersion,
+          characterAppearances: params.characterAppearances,
           // API key
           apiKey: customApiKey,
           correlationId: generateCorrelationId(),
