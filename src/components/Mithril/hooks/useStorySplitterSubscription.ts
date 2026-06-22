@@ -16,6 +16,7 @@ interface UseStorySplitterSubscriptionParams {
   storySplitterPendingTimeoutRef: MutableRefObject<ReturnType<typeof setTimeout> | null>;
   setStorySplitter: Dispatch<SetStateAction<StorySplitterState>>;
   setStorySplitterJobId: Dispatch<SetStateAction<string | null>>;
+  setLastStorySplitterJobId: Dispatch<SetStateAction<string | null>>;
   setStageResults: Dispatch<SetStateAction<Record<number, unknown>>>;
 }
 
@@ -30,6 +31,7 @@ export function useStorySplitterSubscription({
   storySplitterPendingTimeoutRef,
   setStorySplitter,
   setStorySplitterJobId,
+  setLastStorySplitterJobId,
   setStageResults,
 }: UseStorySplitterSubscriptionParams): void {
   useEffect(() => {
@@ -53,6 +55,8 @@ export function useStorySplitterSubscription({
               clearTimeout(storySplitterPendingTimeoutRef.current);
               storySplitterPendingTimeoutRef.current = null;
             }
+            // Capture last job ID before clearing
+            setLastStorySplitterJobId(update.jobId);
             storySplitterJobIdRef.current = null;
             setStorySplitterJobId(null);
             getStorySplits(job.project_id)

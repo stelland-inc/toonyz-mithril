@@ -1613,6 +1613,26 @@ class JobQueueService:
 
         return template
 
+    async def write_eval_scores(
+        self,
+        job_id: str,
+        schema_score: dict,
+        judge_score: dict,
+    ) -> None:
+        """Write schema and judge eval scores to the eval_scores subcollection.
+
+        Writes to:
+          job_queue/{job_id}/eval_scores/schema_validation
+          job_queue/{job_id}/eval_scores/llm_judge
+
+        The parent job document is not modified.
+        """
+        job_ref = self._job_ref(job_id)
+        eval_col = job_ref.collection("eval_scores")
+        await eval_col.document("schema_validation").set(schema_score)
+        await eval_col.document("llm_judge").set(judge_score)
+        logger.info(f"[EVAL] Wrote eval scores for job {job_id}")
+
 
 class VideoClipService:
     """Service for updating video clips in project Firestore."""

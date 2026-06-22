@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useMithril } from "./MithrilContext";
+import { useEvalScores } from "./shared/useEvalScores";
+import { EvalBadge } from "./shared/EvalBadge";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { Dictionary, Language } from "@/components/Types";
@@ -128,7 +130,8 @@ const Loader: React.FC<LoaderProps> = ({ dictionary, language }) => (
 
 
 export default function StorySplitter() {
-  const { setStageResult, storySplitter, startStorySplit, clearStorySplit, isStageSkipped, goToNextStage } = useMithril();
+  const { setStageResult, storySplitter, startStorySplit, clearStorySplit, isStageSkipped, goToNextStage, lastStorySplitterJobId } = useMithril();
+  const { schemaScore } = useEvalScores(lastStorySplitterJobId);
   const { language, dictionary } = useLanguage();
   const { currentProjectId } = useProject();
 
@@ -526,9 +529,12 @@ export default function StorySplitter() {
       {splitResult && !isLoading && (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-            <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100">
-              {phrase(dictionary, "storysplitter_cliffhanger_analysis", language)} ({splitResult.parts.length} {phrase(dictionary, "storysplitter_parts", language)})
-            </h3>
+            <div className="flex items-center gap-2">
+              <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100">
+                {phrase(dictionary, "storysplitter_cliffhanger_analysis", language)} ({splitResult.parts.length} {phrase(dictionary, "storysplitter_parts", language)})
+              </h3>
+              <EvalBadge schemaScore={schemaScore} />
+            </div>
             <div className="flex gap-2">
               <button
                 onClick={handleDownload}

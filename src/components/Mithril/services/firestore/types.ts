@@ -1310,3 +1310,28 @@ export interface SfxEntry {
   s3Key: string;
   durationSeconds: number;
 }
+
+export interface EvalScoreSchemaDoc {
+  check: 'schema_validation';
+  passed: boolean;
+  error_count: number;
+  errors: string[];
+  evaluated_at: string;
+  job_type: string;
+}
+
+export interface EvalScoreJudgeDoc {
+  check: 'llm_judge';
+  winner: 'rag_on' | 'control' | 'tie' | null;
+  win_rate: number | null;
+  evidence: Array<{ order: number; labels: string; evidence: string }>;
+  position_flip: boolean;
+  judge_model: string;
+  calibrated: boolean;
+  skipped: boolean;
+  skip_reason: string | null;
+  evaluated_at: string;
+  job_type: string;
+}
+
+export type EvalScoreDoc = EvalScoreSchemaDoc | EvalScoreJudgeDoc;

@@ -39,6 +39,7 @@ interface UseStoryboardSubscriptionParams {
   storyboardJobIdRef: MutableRefObject<string | null>;
   storyboardPartIndexRef: MutableRefObject<number>;
   setStoryboardJobId: Dispatch<SetStateAction<string | null>>;
+  setLastStoryboardJobId: Dispatch<SetStateAction<string | null>>;
   setStoryboardGenerator: Dispatch<SetStateAction<StoryboardGeneratorState>>;
   setOriginalStoryboard: Dispatch<SetStateAction<{ scenes: Scene[]; voicePrompts: VoicePrompt[]; characterIdSummary?: import("../StoryboardGenerator/types/index").CharacterIdSummary[]; genre?: string } | null>>;
   setPendingDatasets: Dispatch<SetStateAction<PendingDataset[]>>;
@@ -61,6 +62,7 @@ export function useStoryboardSubscription({
   storyboardJobIdRef,
   storyboardPartIndexRef,
   setStoryboardJobId,
+  setLastStoryboardJobId,
   setStoryboardGenerator,
   setOriginalStoryboard,
   setPendingDatasets,
@@ -91,7 +93,8 @@ export function useStoryboardSubscription({
       if (update.status === "completed" && update.scenes) {
         storyboardProcessedJobIdsRef.current.add(update.jobId);
 
-        // Job completed - update state with results
+        // Job completed - capture last job ID before clearing
+        setLastStoryboardJobId(update.jobId);
         storyboardJobIdRef.current = null;
         setStoryboardJobId(null);
         updateStoryboardJobId(currentProjectId, null).catch((error) => {

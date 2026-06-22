@@ -11,6 +11,7 @@ from app.config import get_settings
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
+from app.services.credits import get_credits_service, get_text_cost
 from app.services.examples import query_examples
 from app.services.firestore import get_job_queue_service
 
@@ -542,6 +543,12 @@ async def process_story_adaptation(
                     ),
                 )
 
+                _u = response.usage_metadata
+                await get_credits_service().record_credit(
+                    user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+                    job_type=job.type.value, provider_id="gemini_text",
+                    cost_usd=get_text_cost(MODEL_NAME, _u.prompt_token_count or 0, _u.candidates_token_count or 0),
+                )
                 raw_text = response.text or ""
                 raw_data = json.loads(raw_text)
                 result = _to_camel_case_result(raw_data, num_references=len(examples))
@@ -667,6 +674,16 @@ async def process_story_adaptation(
         state_machine.transition_to(JobStatus.COMPLETED)
         await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
         logger.info(f"[STORY-ADAPTATION] Job {job_id} completed with {len(result['adaptedScenes'])} scenes, {result['totalClipCount']} clips")
+
+        try:
+            from app.config import get_settings as _get_settings
+            if _get_settings().live_eval_enabled:
+                from app.workers.tasks import run_live_eval_job
+                await run_live_eval_job.kiq(job_id, job.type.value, result)
+                logger.info(f"[STORY-ADAPTATION] Dispatched live eval task for job {job_id}")
+        except Exception as _eval_exc:
+            logger.warning(f"[STORY-ADAPTATION] Failed to dispatch live eval task for job {job_id}: {_eval_exc}")
+
         return {"job_id": job_id, "status": "completed", "result": result}
 
     except Exception as exc:

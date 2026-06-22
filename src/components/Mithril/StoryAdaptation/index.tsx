@@ -3,6 +3,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload, Download, GitCompare } from "lucide-react";
 import { useMithril } from "../MithrilContext";
+import { useEvalScores } from "../shared/useEvalScores";
+import { EvalBadge } from "../shared/EvalBadge";
 import { useProject } from "@/contexts/ProjectContext";
 import { getChapter } from "../services/firestore";
 import { useToast } from "@/hooks/use-toast";
@@ -50,6 +52,9 @@ export default function StoryAdaptation() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { isGenerating, error, result } = storyAdaptation;
+
+  const latestJobId = storyAdaptation.parts[selectedPartIndex]?.jobId ?? null;
+  const { schemaScore } = useEvalScores(latestJobId);
 
   useEffect(() => {
     setSelectedPartIndex(storyAdaptation.activePartIndex);
@@ -615,7 +620,10 @@ export default function StoryAdaptation() {
       {result && (result.partIndex ?? 0) === selectedPartIndex && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-semibold text-gray-800 dark:text-gray-200">Adaptation Result</h3>
+            <div className="flex items-center gap-2">
+              <h3 className="font-semibold text-gray-800 dark:text-gray-200">Adaptation Result</h3>
+              <EvalBadge schemaScore={schemaScore} />
+            </div>
             <div className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400">
               <span>Genre: <strong className="text-gray-900 dark:text-gray-100">{result.genre}</strong></span>
               <span>·</span>

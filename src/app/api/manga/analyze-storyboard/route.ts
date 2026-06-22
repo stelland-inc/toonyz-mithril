@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { recordTextCredit } from '@/lib/ai/recordCredit';
 
 interface AnalyzeStoryboardRequest {
   image: string; // base64 encoded annotated image with panel boxes
@@ -171,6 +172,12 @@ Analyze all ${panels.length} panels shown in the image.`;
         },
       },
       meta: { stage: 'manga-analyze-storyboard', routeKind: 'direct' },
+    });
+
+    await recordTextCredit({
+      model: "gemini-3.1-pro-preview",
+      usageMetadata: response.usageMetadata,
+      jobType: "i2v_analyze_storyboard",
     });
 
     const responseText = response.text?.trim();

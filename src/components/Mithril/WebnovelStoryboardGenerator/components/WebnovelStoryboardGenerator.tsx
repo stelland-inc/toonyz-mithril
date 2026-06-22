@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 import StoryboardTable from "../../StoryboardGenerator/components/StoryboardTable";
 import DriveSettings from "../../StoryboardGenerator/components/DriveSettings";
+import { useEvalScores } from "../../shared/useEvalScores";
+import { EvalBadge } from "../../shared/EvalBadge";
 import { getChapter, getIdConverter } from "../../services/firestore";
 import { getCharacters } from "../../services/firestore/characterSheet";
 import { useProject } from "@/contexts/ProjectContext";
@@ -298,8 +300,10 @@ export default function WebnovelStoryboardGenerator() {
     pendingDatasets,
     approveDataset,
     rejectDataset,
+    lastStoryboardJobId,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre, activePartIndex } = storyboardGenerator;
+  const { schemaScore } = useEvalScores(lastStoryboardJobId);
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
   const { currentProjectId } = useProject();
@@ -1707,10 +1711,13 @@ export default function WebnovelStoryboardGenerator() {
         <div className="space-y-4">
           <div className="flex flex-wrap justify-between items-center gap-3">
             <div>
-              <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
-                {phrase(dictionary, "storyboard_generated", language)} ({scenes.length} {phrase(dictionary, "storyboard_scenes", language)},{" "}
-                {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
-              </h3>
+              <div className="flex items-center gap-2">
+                <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
+                  {phrase(dictionary, "storyboard_generated", language)} ({scenes.length} {phrase(dictionary, "storyboard_scenes", language)},{" "}
+                  {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
+                </h3>
+                <EvalBadge schemaScore={schemaScore} />
+              </div>
             </div>
             <div className="flex gap-2">
               <button

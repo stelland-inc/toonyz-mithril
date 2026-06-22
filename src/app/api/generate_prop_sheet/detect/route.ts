@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
+import { recordTextCredit } from "@/lib/ai/recordCredit";
 
 interface Clip {
   story: string;
@@ -134,6 +135,12 @@ async function generateStructuredArrayWithRetry(
         responseMimeType: "application/json",
         responseSchema,
       },
+    });
+
+    await recordTextCredit({
+      model: "gemini-2.5-flash",
+      usageMetadata: response.usageMetadata,
+      jobType: "prop_detect",
     });
 
     const responseText = response.text?.trim();

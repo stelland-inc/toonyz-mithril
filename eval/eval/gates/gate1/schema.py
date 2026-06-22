@@ -68,7 +68,7 @@ class RagReference(BaseModel):
 class StoryAdaptationDocument(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    projectId: str
+    projectId: Optional[str] = None
     partIndex: Optional[int] = None
     adaptedScenes: list[AdaptedScene]
     genre: str
@@ -81,6 +81,31 @@ class StoryAdaptationDocument(BaseModel):
     createdAt: Any = None
     updatedAt: Any = None
     jobId: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Live-eval result models (mirror backend handler result dicts)
+# ---------------------------------------------------------------------------
+
+
+class StoryboardResultDoc(BaseModel):
+    """Mirrors the storyboard handler result dict for live schema validation."""
+    model_config = ConfigDict(extra="allow")
+
+    scenes: list[Any]
+    voicePrompts: list[Any] = Field(default_factory=list)
+    characterIdSummary: list[Any] = Field(default_factory=list)
+    genre: str
+    adaptation_log: list[Any] = Field(default_factory=list)
+
+
+class StorySplitterResultDoc(BaseModel):
+    """Mirrors the story_splitter handler result dict for live schema validation."""
+    model_config = ConfigDict(extra="allow")
+
+    job_id: str
+    status: str
+    parts_count: Optional[int] = None
 
 
 # ---------------------------------------------------------------------------

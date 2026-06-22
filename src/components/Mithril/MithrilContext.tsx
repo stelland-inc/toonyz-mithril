@@ -324,6 +324,10 @@ interface MithrilContextProps {
   pendingDatasets: PendingDataset[];
   approveDataset: (partIndex?: number) => Promise<void>;
   rejectDataset: (partIndex?: number) => void;
+
+  // Last completed job IDs — persist after job clears so eval scores can be fetched
+  lastStorySplitterJobId: string | null;
+  lastStoryboardJobId: string | null;
 }
 
 const MithrilContext = createContext<MithrilContextProps | undefined>(undefined);
@@ -445,6 +449,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   });
   const [storySplitterJobId, setStorySplitterJobId] = useState<string | null>(null);
   const storySplitterJobIdRef = useRef<string | null>(null);
+  const [lastStorySplitterJobId, setLastStorySplitterJobId] = useState<string | null>(null);
   const storySplitterPendingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Story Adaptation state (Stage 4a)
@@ -468,6 +473,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     parts: {},
   });
   const [storyboardJobId, setStoryboardJobId] = useState<string | null>(null);
+  const [lastStoryboardJobId, setLastStoryboardJobId] = useState<string | null>(null);
   const [pendingDatasets, setPendingDatasets] = useState<PendingDataset[]>([]);
   const pendingDatasetProjectRef = useRef<string | null>(null);
 
@@ -593,9 +599,11 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         const splitResult = { parts: normalizedParts };
         setStorySplitter(prev => ({ ...prev, result: splitResult }));
         setStageResults(prev => ({ ...prev, 2: splitResult }));
+        if (storySplitsData.jobId) setLastStorySplitterJobId(storySplitsData.jobId);
       } else if (storySplitsData?.jobId) {
         storySplitterJobIdRef.current = storySplitsData.jobId;
         setStorySplitterJobId(storySplitsData.jobId);
+        setLastStorySplitterJobId(storySplitsData.jobId);
         setStorySplitter(prev => ({ ...prev, isLoading: true, error: null }));
         try {
           const response = await fetch(`/api/story-splitter/orchestrator/status?jobId=${storySplitsData.jobId}`);
@@ -706,6 +714,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           }));
           setStageResults(prev => ({ ...prev, 4: { scenes: firstPart.scenes, voicePrompts: firstPart.voicePrompts, characterIdSummary: firstPart.characterIdSummary, genre: firstPart.genre } }));
           setOriginalStoryboard({ scenes: firstPart.scenes, voicePrompts: firstPart.voicePrompts, characterIdSummary: firstPart.characterIdSummary, genre: firstPart.genre });
+          if (storyboardMeta?.jobId) setLastStoryboardJobId(storyboardMeta.jobId);
         } else if (storyboardMeta) {
           // Flat-path: load scenes/clips inline
           const scenes = await getScenes(currentProjectId);
@@ -739,10 +748,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
             }));
             setStageResults(prev => ({ ...prev, 4: { ...storyboardData, characterIdSummary: storyboardMeta.characterIdSummary, genre: storyboardMeta.genre } }));
             setOriginalStoryboard(storyboardData);
+            if (storyboardMeta?.jobId) setLastStoryboardJobId(storyboardMeta.jobId);
           } else if (storyboardMeta.jobId) {
             // Active job restoration (storyboard)
             storyboardJobIdRef.current = storyboardMeta.jobId;
             setStoryboardJobId(storyboardMeta.jobId);
+            setLastStoryboardJobId(storyboardMeta.jobId);
             setStoryboardGenerator(prev => ({ ...prev, isGenerating: true, error: null }));
 
             try {
@@ -860,6 +871,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     storySplitterPendingTimeoutRef,
     setStorySplitter,
     setStorySplitterJobId,
+    setLastStorySplitterJobId,
     setStageResults,
   });
 
@@ -872,6 +884,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     storyboardJobIdRef,
     storyboardPartIndexRef,
     setStoryboardJobId,
+    setLastStoryboardJobId,
     setStoryboardGenerator,
     setOriginalStoryboard,
     setPendingDatasets,
@@ -2284,6 +2297,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         pendingDatasets,
         approveDataset,
         rejectDataset,
+        // Last completed job IDs (persist after job clears, for eval score subscription)
+        lastStorySplitterJobId,
+        lastStoryboardJobId,
       }}
     >
       {children}

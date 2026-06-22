@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
 import type { CharacterEvaluation } from "@/components/Mithril/services/datasets/types";
+import { recordTextCredit } from "@/lib/ai/recordCredit";
 
 interface EvaluateRequest {
   sourceText: string;
@@ -84,6 +85,12 @@ Evaluate each character's want and need fields. Return JSON.`;
         responseMimeType: "application/json",
         responseSchema,
       },
+    });
+
+    await recordTextCredit({
+      model: "gemini-2.5-pro",
+      usageMetadata: response.usageMetadata,
+      jobType: "dataset_evaluate",
     });
 
     const text = response.text?.trim();

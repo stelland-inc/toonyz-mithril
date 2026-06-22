@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     camera_choreography_gate_enabled: bool = True
     camera_choreography_gate_max_attempts: int = 2
 
+    # Live eval
+    live_eval_enabled: bool = False
+    live_eval_openai_api_key: str = ""  # falls back to OPENAI_API_KEY if blank
+
     # Gate 1 eval — held-out project IDs (comma-separated).
     # When set, these IDs are excluded from all RAG retrieval so held-out titles
     # never leak into the model's prompt context during Gate 1 evaluation runs.

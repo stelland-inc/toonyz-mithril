@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, isRetryableGeminiError } from '@/lib/ai/gemini';
+import { recordTextCredit } from '@/lib/ai/recordCredit';
 import { validateAnalyzeGlossaryOutput } from '@/lib/ai/validators/idConverter';
 import { AIOutputError } from '@/lib/ai/errors';
 
@@ -195,6 +196,12 @@ Return a JSON object containing a list of entities.
       },
     },
     meta: { stage: 'id-converter-analyze-glossary', routeKind: 'direct' },
+  });
+
+  await recordTextCredit({
+    model: MODEL_NAME,
+    usageMetadata: response.usageMetadata,
+    jobType: "id_converter_analyze_glossary",
   });
 
   const responseText = response.text?.trim();

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { recordTextCredit } from '@/lib/ai/recordCredit';
 
 interface PlanPromptsRequest {
   imageBase64: string;
@@ -81,6 +82,12 @@ Output ONLY a JSON array of exactly 9 prompt strings, in order from N-1 to N-9. 
         },
       },
       meta: { stage: 'bg-plan-prompts', routeKind: 'direct' },
+    });
+
+    await recordTextCredit({
+      model: "gemini-2.5-flash",
+      usageMetadata: response.usageMetadata,
+      jobType: "bg_plan_prompts",
     });
 
     const text = response.text;

@@ -1,16 +1,27 @@
 """Credits API endpoints for querying AI provider usage costs."""
 
 import logging
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Query
+from pydantic import BaseModel
 
 from app.api.deps import AuthenticatedUser
-from app.services.credits import get_credits_service
+from app.services.credits import get_credits_service, get_text_cost
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/credits", tags=["credits"])
+
+
+class RecordCreditRequest(BaseModel):
+    model: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    job_type: str
+    provider_id: str = "gemini"
+    project_id: str | None = None
 
 
 @router.get("/me")
@@ -256,3 +267,20 @@ async def get_usage_breakdown(
         "transaction_count": len(transactions),
         "transactions": transactions,
     }
+
+
+@router.post("/record")
+async def record_direct_credit(body: RecordCreditRequest, user: AuthenticatedUser) -> dict:
+    """Record cost for a direct (non-orchestrated) Gemini call reported by the frontend."""
+    cost = get_text_cost(body.model, body.input_tokens, body.output_tokens)
+    credits_service = get_credits_service()
+    await credits_service.record_credit(
+        user_id=user.uid,
+        project_id=body.project_id or "unknown",
+        job_id=f"direct-{uuid.uuid4()}",
+        job_type=body.job_type,
+        provider_id=body.provider_id,
+        cost_usd=cost,
+        update_job_doc=False,
+    )
+    return {"recorded": True, "cost_usd": round(cost, 6)}

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { recordTextCredit } from '@/lib/ai/recordCredit';
 
 interface AnalyzeRequest {
   text: string;
@@ -78,6 +79,12 @@ export async function POST(request: NextRequest) {
         },
       },
       meta: { stage: 'bg-analyze', routeKind: 'direct' },
+    });
+
+    await recordTextCredit({
+      model: "gemini-2.5-flash",
+      usageMetadata: response.usageMetadata,
+      jobType: "bg_analyze",
     });
 
     const responseText = response.text?.trim();
