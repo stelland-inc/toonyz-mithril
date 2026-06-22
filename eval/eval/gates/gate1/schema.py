@@ -84,6 +84,31 @@ class StoryAdaptationDocument(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Live-eval result models (mirror backend handler result dicts)
+# ---------------------------------------------------------------------------
+
+
+class StoryboardResultDoc(BaseModel):
+    """Mirrors the storyboard handler result dict for live schema validation."""
+    model_config = ConfigDict(extra="allow")
+
+    scenes: list[Any]
+    voicePrompts: list[Any] = Field(default_factory=list)
+    characterIdSummary: list[Any] = Field(default_factory=list)
+    genre: str
+    adaptation_log: list[Any] = Field(default_factory=list)
+
+
+class StorySplitterResultDoc(BaseModel):
+    """Mirrors the story_splitter handler result dict for live schema validation."""
+    model_config = ConfigDict(extra="allow")
+
+    job_id: str
+    status: str
+    parts_count: Optional[int] = None
+
+
+# ---------------------------------------------------------------------------
 # Evaluation capture models
 # ---------------------------------------------------------------------------
 
