@@ -8,7 +8,7 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { AdaptedClip, DirectionAnalysis, RagReference } from './types';
+import type { AdaptedClip, DirectionAnalysis, RagReference, EvalScoreDoc } from './types';
 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
@@ -2528,6 +2528,17 @@ export async function getActiveProjectWebtoonJobs(
       id: docSnapshot.id,
     } as JobQueueDocument))
     .filter((job) => !terminalStatuses.includes(job.status));
+}
+
+export function subscribeToEvalScores(
+  jobId: string,
+  onUpdate: (scores: EvalScoreDoc[]) => void,
+): Unsubscribe {
+  const colRef = collection(db, 'job_queue', jobId, 'eval_scores');
+  return onSnapshot(colRef, (snap) => {
+    const scores = snap.docs.map((d) => d.data() as EvalScoreDoc);
+    onUpdate(scores);
+  });
 }
 
 /**
