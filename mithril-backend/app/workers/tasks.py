@@ -1389,3 +1389,43 @@ async def process_dlq_job(dlq_id: str) -> dict:
     # 4. Update DLQ entry status
 
     return {"dlq_id": dlq_id, "status": "not_implemented"}
+
+
+# ============================================================================
+# Live Eval Tasks
+# ============================================================================
+
+
+@broker.task
+async def run_live_eval_job(job_id: str, job_type: str, result_dict: dict) -> dict:
+    """
+    Fire-and-forget live eval task.
+
+    Calls run_eval_for_job and swallows all exceptions so that eval failures
+    never surface as DLQ entries or affect the parent job's completed status.
+
+    This task is NOT part of the frontend JobType union and does NOT appear
+    in any Firestore onSnapshot subscription.
+
+    Args:
+        job_id: The completed job's Firestore ID
+        job_type: The completed job's type string
+        result_dict: The handler's result dict for the completed job
+
+    Returns:
+        dict with eval result or {"status": "eval_error", ...} on failure
+    """
+    from app.workers.handlers.eval_generation import run_eval_for_job
+
+    try:
+        await run_eval_for_job(job_id, job_type, result_dict)
+        logger.info(f"[LIVE-EVAL-TASK] Eval for job {job_id} ({job_type}) completed")
+        return {"job_id": job_id, "job_type": job_type, "status": "eval_ok"}
+    except Exception as e:
+        logger.exception(f"[LIVE-EVAL-TASK] Eval for job {job_id} ({job_type}) raised unexpectedly")
+        return {
+            "job_id": job_id,
+            "job_type": job_type,
+            "status": "eval_error",
+            "error": str(e),
+        }
