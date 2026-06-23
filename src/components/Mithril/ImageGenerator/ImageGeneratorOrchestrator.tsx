@@ -55,6 +55,8 @@ import { saveAs } from "file-saver";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { useImageOrchestrator, FrameUpdate } from "./useImageOrchestrator";
+import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
+import { StyleWarningBadge } from "../shared/StyleWarningBadge";
 import {
   getActiveProjectImageJobs,
   mapImageJobToFrameUpdate,
@@ -143,6 +145,7 @@ export default function ImageGeneratorOrchestrator() {
     getGeneratedPartIndices,
     getStoryPartIndices,
     renameProp,
+    storyboardGenerator,
   } = useMithril();
 const { language, dictionary } = useLanguage();
   const { toast } = useToast();
@@ -153,6 +156,7 @@ const { language, dictionary } = useLanguage();
   const [settings, setSettings] = useState<ImageGenSettings>({
     stylePrompt: "2D Anime, High Quality, Cinematic Lighting",
     aspectRatio: "16:9",
+    styleId: undefined,
   });
   const [characterAssets, setCharacterAssets] = useState<CharacterAssetRef[]>([]);
   const [backgroundAssets, setBackgroundAssets] = useState<BackgroundAssetRef[]>([]);
@@ -240,6 +244,22 @@ const { language, dictionary } = useLanguage();
       setSelectedPartIndex(indices[indices.length - 1] ?? 0);
     }
   }, [storyPartIndices, generatedPartIndices, selectedPartIndex]);
+
+  const projectFormat = settings.aspectRatio === "9:16" ? "portrait" : settings.aspectRatio === "1:1" ? "square" : "landscape";
+
+  const styleWarnings = useMemo(() => {
+    if (!settings.styleId) return [];
+    return resolveStyle(settings.styleId, { projectFormat }).warnings;
+  }, [settings.styleId, settings.aspectRatio]);
+
+  const handlePresetSelect = useCallback((styleId: string) => {
+    const { stylePrompt } = resolveStyle(styleId, { projectFormat });
+    setSettings((prev) => ({ ...prev, styleId, stylePrompt }));
+  }, [projectFormat]);
+
+  const handleClearPreset = useCallback(() => {
+    setSettings((prev) => ({ ...prev, styleId: undefined }));
+  }, []);
 
   const getFrameMetadataKey = useCallback((frame: Pick<ImageGenFrameMetadata, "id" | "sceneIndex" | "clipIndex" | "partIndex" | "frameLabel">) => {
     return frame.id || `${frame.partIndex ?? 0}:${frame.sceneIndex}:${frame.clipIndex}:${frame.frameLabel}`;
@@ -638,6 +658,7 @@ const { language, dictionary } = useLanguage();
           setSettings({
             stylePrompt: savedMeta.stylePrompt || "",
             aspectRatio: savedMeta.aspectRatio || "16:9",
+            styleId: savedMeta.styleId,
           });
           if (savedMeta.localAssets && savedMeta.localAssets.length > 0) {
             // Deduplicate by id (keep last entry) to prevent stale duplicates
@@ -1212,6 +1233,12 @@ const { language, dictionary } = useLanguage();
           ? `${backgroundDescription}\n\n${frame.prompt}`
           : frame.prompt;
 
+        // Resolve per-scene styleId override (falls back to project-level settings.stylePrompt)
+        const sceneStyleId = storyboardGenerator.scenes[frame.sceneIndex]?.styleId;
+        const effectiveStylePrompt = sceneStyleId
+          ? resolveStyle(sceneStyleId, { projectFormat }).stylePrompt
+          : settings.stylePrompt;
+
         // Submit to orchestrator
         const response = await submitJob({
           projectId: currentProjectId,
@@ -1220,7 +1247,7 @@ const { language, dictionary } = useLanguage();
           clipIndex: frame.clipIndex,
           frameLabel: frame.frameLabel,
           prompt: finalPrompt,
-          stylePrompt: settings.stylePrompt,
+          stylePrompt: effectiveStylePrompt,
           referenceUrls,
           aspectRatio: settings.aspectRatio,
           apiKey: customApiKey || undefined,
@@ -1423,7 +1450,7 @@ const { language, dictionary } = useLanguage();
         );
       }
 
-      await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, successfulAssets);
+      await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, successfulAssets, undefined, undefined, settings.styleId);
 
       const frameInputs = frames.map((f) => ({
         id: f.id,
@@ -1539,7 +1566,7 @@ const { language, dictionary } = useLanguage();
           },
         }));
         await saveImageGenFrames(currentProjectId, frameInputs);
-        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'storyboard');
+        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'storyboard', undefined, settings.styleId);
 
         setStageResult(7, buildStageResult(nextFrames));
       } catch (err) {
@@ -2087,7 +2114,7 @@ const { language, dictionary } = useLanguage();
         await saveImageGenFrames(currentProjectId, frameInputs);
 
         // Also save settings with csv flag so the meta document exists
-        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'csv');
+        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'csv', undefined, settings.styleId);
 
         setStageResult(7, buildStageResult(nextFrames));
 
@@ -2158,7 +2185,7 @@ const { language, dictionary } = useLanguage();
                 isRemoved: !!a.isRemoved,
               }))
               .filter((a) => a.isRemoved || !!a.imageUrl);
-            await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore);
+            await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore, undefined, undefined, settings.styleId);
           } catch (err) {
             console.warn("[ImageGen] Failed to persist asset metadata:", err);
           }
@@ -2202,7 +2229,7 @@ const { language, dictionary } = useLanguage();
           }))
           .filter((a) => a.isRemoved || !!a.imageUrl);
 
-        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, remainingAssets);
+        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, remainingAssets, undefined, undefined, settings.styleId);
       } catch (err) {
         console.warn(`Failed to update Firestore after removing asset:`, err);
       }
@@ -2255,7 +2282,7 @@ const { language, dictionary } = useLanguage();
                 isRemoved: !!a.isRemoved,
               }))
               .filter((a) => a.isRemoved || !!a.imageUrl);
-            saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore)
+            saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore, undefined, undefined, settings.styleId)
               .catch((err) => console.warn("[ImageGen] Failed to persist asset metadata:", err));
           }
 
@@ -2307,7 +2334,7 @@ const { language, dictionary } = useLanguage();
             isRemoved: !!a.isRemoved,
           }))
           .filter((a) => a.isRemoved || !!a.imageUrl);
-        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore);
+        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore, undefined, undefined, settings.styleId);
       } catch (err) {
         console.warn(`Failed to persist removed original asset ${assetId}:`, err);
       }
@@ -2333,10 +2360,13 @@ const { language, dictionary } = useLanguage();
         settings.aspectRatio,
         updated
           .filter((a) => a.isRemoved || !!a.imageUrl)
-          .map(({ id, name, imageUrl, category, isRemoved }) => ({ id, name, imageUrl: imageUrl ?? "", category, isRemoved }))
+          .map(({ id, name, imageUrl, category, isRemoved }) => ({ id, name, imageUrl: imageUrl ?? "", category, isRemoved })),
+        undefined,
+        undefined,
+        settings.styleId
       );
     },
-    [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio]
+    [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio, settings.styleId]
   );
 
   // Rename a prop-designer character/object asset — writes to canonical prop document
@@ -2457,16 +2487,59 @@ const { language, dictionary } = useLanguage();
         </div>
 
         {/* Style Section */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50">
-          <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-2">
-            Style Prompt
-          </label>
-          <textarea
-            value={settings.stylePrompt}
-            onChange={(e) => setSettings((prev) => ({ ...prev, stylePrompt: e.target.value }))}
-            placeholder="2D Anime, High Quality, Cinematic Lighting..."
-            className="w-full h-20 bg-slate-900/80 border border-slate-700 rounded-lg p-3 text-sm text-slate-200 focus:border-cyan-500 outline-none resize-none"
-          />
+        <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50 space-y-3">
+          {/* Directing style preset picker */}
+          <div>
+            <label className="text-[10px] font-bold text-purple-400 uppercase flex items-center gap-2 mb-2">
+              Directing Style
+              <StyleWarningBadge warnings={styleWarnings} />
+            </label>
+            <div className="grid grid-cols-1 gap-1.5">
+              {ALL_STYLE_IDS.map((id) => {
+                const entry = getStyleEntry(id);
+                if (!entry) return null;
+                const label = `${entry.preset.displayName} / ${entry.card.filmTitle}`;
+                const isActive = settings.styleId === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handlePresetSelect(id)}
+                    className={`w-full text-left px-3 py-2 rounded-lg text-[10px] font-semibold border transition-all ${
+                      isActive
+                        ? "bg-purple-600/20 border-purple-500 text-purple-300"
+                        : "bg-slate-900/60 border-slate-700 text-slate-400 hover:border-slate-600"
+                    }`}
+                  >
+                    {label}
+                    {isActive && <span className="ml-1 text-purple-400">✓</span>}
+                  </button>
+                );
+              })}
+              {settings.styleId && (
+                <button
+                  type="button"
+                  onClick={handleClearPreset}
+                  className="text-[9px] text-slate-500 hover:text-slate-400 text-right"
+                >
+                  Clear preset
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Style prompt textarea */}
+          <div>
+            <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-1">
+              Style Prompt{settings.styleId ? " (override)" : ""}
+            </label>
+            <textarea
+              value={settings.stylePrompt}
+              onChange={(e) => setSettings((prev) => ({ ...prev, stylePrompt: e.target.value, styleId: undefined }))}
+              placeholder="2D Anime, High Quality, Cinematic Lighting..."
+              className="w-full h-20 bg-slate-900/80 border border-slate-700 rounded-lg p-3 text-sm text-slate-200 focus:border-cyan-500 outline-none resize-none"
+            />
+          </div>
         </div>
 
         {/* Aspect Ratio */}
