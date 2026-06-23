@@ -89,6 +89,7 @@ export default function PanelColorizer() {
     cleanupAllPanels,
     convertTimeOfDay,
     colorReplacePanel,
+    clearPanels,
     provider,
     setProvider,
     successCount,
@@ -204,6 +205,21 @@ export default function PanelColorizer() {
     setSelected(new Set());
     lastClickedIdRef.current = null;
   }, []);
+
+  // Clear every panel from the workspace. Destructive: cancels in-flight jobs
+  // and deletes the panels' images from S3 + Firestore, so confirm first.
+  const handleClearAll = useCallback(async () => {
+    if (panels.length === 0) return;
+    const confirmed = window.confirm(
+      `Remove all ${panels.length} panel${panels.length === 1 ? '' : 's'} from the workspace? ` +
+      `This cancels any in-progress jobs and permanently deletes the panel images. ` +
+      `Reference images and character palettes are kept.`
+    );
+    if (!confirmed) return;
+    setSelected(new Set());
+    lastClickedIdRef.current = null;
+    await clearPanels();
+  }, [panels.length, clearPanels]);
 
   // Checkbox toggle on a card, with shift-click range over the displayed order
   const handleToggleSelect = useCallback(
@@ -545,6 +561,15 @@ export default function PanelColorizer() {
               className="px-4 py-1.5 text-xs font-medium text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800 rounded-md hover:bg-teal-100 dark:hover:bg-teal-900/40"
             >
               ✂ Clean Up All
+            </button>
+          )}
+          {panels.length > 0 && !isProcessing && (
+            <button
+              onClick={handleClearAll}
+              className="px-4 py-1.5 text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-md hover:bg-red-100 dark:hover:bg-red-900/40"
+              title="Remove all panels from the workspace (keeps reference images and character palettes)"
+            >
+              🗑 Clear All
             </button>
           )}
           {isProcessing ? (
