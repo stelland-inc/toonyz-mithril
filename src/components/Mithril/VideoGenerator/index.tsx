@@ -33,6 +33,8 @@ import {
   clearVideo,
 } from "../services/firestore";
 import { getScenes, getClips } from "../services/firestore/storyboard";
+import { getImageGenMeta } from "../services/firestore/imageGen";
+import { resolveStyle } from "@/lib/ai/directing-style";
 
 interface LoaderProps {
   message: string;
@@ -71,6 +73,9 @@ export default function VideoGenerator() {
   // Clip data
   const [clips, setClips] = useState<VideoClip[]>([]);
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
+
+  // Directing-style movement tokens (M1–M6), populated when a styleId is set
+  const [movementTokens, setMovementTokens] = useState<string[]>([]);
 
   // Generation state
   const [isGeneratingAll, setIsGeneratingAll] = useState(false);
@@ -203,6 +208,20 @@ export default function VideoGenerator() {
             }
           } catch {
             // Ignore errors, start fresh
+          }
+
+          // Resolve directing-style movement tokens from imageGen metadata
+          try {
+            const imageGenMeta = await getImageGenMeta(currentProjectId);
+            if (imageGenMeta?.styleId) {
+              const fmt = imageGenMeta.aspectRatio === "9:16" ? "portrait" : "landscape";
+              const resolved = resolveStyle(imageGenMeta.styleId, {
+                projectFormat: fmt as "landscape" | "portrait",
+              });
+              setMovementTokens(resolved.movementTokens);
+            }
+          } catch {
+            // Non-critical — no-op
           }
         }
 
@@ -468,7 +487,13 @@ export default function VideoGenerator() {
         // 1. Submit job - use custom prompt if provided, otherwise use provider-specific prompt.
         // `videoPrompt` is the Seedance/default baseline.
         const providerPrompt = getProviderPrompt(clip, selectedProvider);
-        const promptToUse = customPrompt || clip.customPrompt || providerPrompt;
+        const basePrompt = customPrompt || clip.customPrompt || providerPrompt;
+        // Prepend directing-style movement tokens (M1–M6) when a style is active.
+        // Tokens are already positive descriptors — no negative folding needed.
+        const promptToUse =
+          movementTokens.length > 0
+            ? `${movementTokens.join("; ")}. ${basePrompt}`
+            : basePrompt;
         const promptSource = customPrompt
           ? "custom(arg)"
           : clip.customPrompt
@@ -619,6 +644,7 @@ export default function VideoGenerator() {
       aspectRatio,
       selectedProvider,
       videoApiKey,
+      movementTokens,
       autoSave,
       toast,
       dictionary,
