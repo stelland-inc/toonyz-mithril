@@ -1,3 +1,5 @@
+import { resolveStyle } from "@/lib/ai/directing-style";
+
 /**
  * Single source of truth for the guided flow's "Style & Design" step (PR6, §4.4).
  *
@@ -24,7 +26,9 @@ export type GuidedStyleId =
   | 'japanese-anime'
   | 'theatrical'
   | 'live-action'
-  | 'korean-webtoon';
+  | 'korean-webtoon'
+  | 'wkw-itmfl'
+  | 'wkw-chungking';
 
 export interface GuidedStyleConfig {
   /** Preset key. */
@@ -88,6 +92,18 @@ export const GUIDED_STYLES: Record<GuidedStyleId, GuidedStyleConfig> = {
     description: 'Clean Korean webtoon line art with vivid color.',
     stylePrompt: 'Korean Webtoon Style, Clean Line Art, Vivid Color, High Quality',
   },
+  'wkw-itmfl': {
+    id: 'wkw-itmfl',
+    label: 'Wong Kar-wai / In the Mood for Love',
+    description: 'Anamorphic 35mm, amber-crimson split-tone, narrow corridors.',
+    stylePrompt: resolveStyle('wkw-itmfl', { projectFormat: 'landscape' }).stylePrompt,
+  },
+  'wkw-chungking': {
+    id: 'wkw-chungking',
+    label: 'Wong Kar-wai / Chungking Express',
+    description: 'Neon-soaked step-printing, 28mm ultra-wide, electric blue shadows.',
+    stylePrompt: resolveStyle('wkw-chungking', { projectFormat: 'landscape' }).stylePrompt,
+  },
 };
 
 /** Ordered list of style presets for rendering the selector grid. */
@@ -100,6 +116,8 @@ export const GUIDED_STYLE_ORDER: GuidedStyleId[] = [
   'theatrical',
   'live-action',
   'korean-webtoon',
+  'wkw-itmfl',
+  'wkw-chungking',
 ];
 
 /**

@@ -564,6 +564,7 @@ export interface ImageGenDocument {
     isRemoved?: boolean;
   }>;
   charNameOverrides?: Record<string, string>;
+  styleId?: string; // Directing style preset id (e.g. "wkw-itmfl")
 }
 
 export interface ImageGenFrameDocument {
