@@ -175,10 +175,9 @@ export async function saveScene(
 ): Promise<void> {
   const docRef = getSceneRef(projectId, sceneIndex);
 
-  await setDoc(docRef, {
-    sceneIndex,
-    sceneTitle: input.sceneTitle,
-  });
+  const data: Record<string, unknown> = { sceneIndex, sceneTitle: input.sceneTitle };
+  if (input.styleId !== undefined) data.styleId = input.styleId; // null clears, string sets
+  await setDoc(docRef, data);
 }
 
 /**
@@ -509,11 +508,9 @@ export async function savePartScene(
   sceneIndex: number,
   input: SaveSceneInput
 ): Promise<void> {
-  await setDoc(getPartSceneRef(projectId, partIndex, sceneIndex), {
-    sceneIndex,
-    sceneTitle: input.sceneTitle,
-    partIndex,
-  });
+  const data: Record<string, unknown> = { sceneIndex, sceneTitle: input.sceneTitle, partIndex };
+  if (input.styleId !== undefined) data.styleId = input.styleId; // null clears, string sets
+  await setDoc(getPartSceneRef(projectId, partIndex, sceneIndex), data);
 }
 
 /**

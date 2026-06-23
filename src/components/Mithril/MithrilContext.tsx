@@ -40,6 +40,7 @@ import {
   getVoicePrompts,
   saveStoryboardMeta,
   saveScene,
+  savePartScene,
   saveClip,
   saveVoicePrompts,
   updateStoryboardJobId,
@@ -277,6 +278,7 @@ interface MithrilContextProps {
   updateClipPrompt: (sceneIndex: number, clipIndex: number, field: EditableClipField, value: string) => void;
   updateClipImageRef: (sceneIndex: number, clipIndex: number, imageRef: string) => void;
   getOriginalClipPrompt: (sceneIndex: number, clipIndex: number, field: EditableClipField) => string | null;
+  updateSceneStyle: (sceneIndex: number, styleId: string | null) => void;
   setActiveStoryboardPartIndex: (partIndex: number) => void;
   getScenesForPart: (partIndex: number) => Scene[];
   getGeneratedPartIndices: () => number[];
@@ -1664,6 +1666,26 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     });
   }, [currentProjectId]);
 
+  // Update a scene's per-scene directing style override
+  const updateSceneStyle = useCallback((sceneIndex: number, styleId: string | null) => {
+    setStoryboardGenerator(prev => {
+      const newScenes = [...prev.scenes];
+      newScenes[sceneIndex] = { ...newScenes[sceneIndex], styleId: styleId ?? undefined };
+      const activePartIndex = prev.activePartIndex;
+      if (currentProjectId) {
+        const sceneInput = { sceneTitle: newScenes[sceneIndex].sceneTitle, styleId };
+        // Dual-write: parts path (primary for multi-part projects) + flat path (backward compat)
+        savePartScene(currentProjectId, activePartIndex, sceneIndex, sceneInput)
+          .catch(err => console.error("Error saving scene styleId (parts path):", err));
+        saveScene(currentProjectId, sceneIndex, sceneInput)
+          .catch(err => console.error("Error saving scene styleId (flat path):", err));
+      }
+      const prevPart = prev.parts[activePartIndex] || { scenes: [], voicePrompts: prev.voicePrompts };
+      const nextParts = { ...prev.parts, [activePartIndex]: { ...prevPart, scenes: newScenes } };
+      return { ...prev, scenes: newScenes, parts: nextParts };
+    });
+  }, [currentProjectId]);
+
   // Update a specific clip's imageRef (S3 URL) and sync to stageResults
   const updateClipImageRef = useCallback((
     sceneIndex: number,
@@ -2262,6 +2284,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         updateClipPrompt,
         updateClipImageRef,
         getOriginalClipPrompt,
+        updateSceneStyle,
         setActiveStoryboardPartIndex,
         getScenesForPart,
         getGeneratedPartIndices,

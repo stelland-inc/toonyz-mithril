@@ -82,6 +82,7 @@ export interface CharacterIdSummary {
 
 export interface Scene {
   sceneTitle: string;
+  styleId?: string;
   clips: Continuity[];
 }
 

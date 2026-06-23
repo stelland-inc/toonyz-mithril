@@ -487,6 +487,7 @@ export interface SceneDocument {
   sceneIndex: number;
   sceneTitle: string;
   partIndex?: number;
+  styleId?: string;
 }
 
 export interface ClipDocument {
@@ -787,6 +788,7 @@ export interface UpdateBackgroundInput {
 
 export interface SaveSceneInput {
   sceneTitle: string;
+  styleId?: string | null;
 }
 
 export interface SaveClipInput {

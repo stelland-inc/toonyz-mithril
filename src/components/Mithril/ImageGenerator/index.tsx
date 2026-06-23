@@ -97,6 +97,7 @@ export default function ImageGenerator() {
     getScenesForPart,
     getGeneratedPartIndices,
     getStoryPartIndices,
+    storyboardGenerator,
   } = useMithril();
 const { language, dictionary } = useLanguage();
   const { toast } = useToast();
@@ -859,9 +860,17 @@ const { language, dictionary } = useLanguage();
         }
 
         // Build full prompt (matching reference app format)
+        // Resolve per-scene styleId override (falls back to project-level settings.stylePrompt)
+        let effectiveStylePrompt = settings.stylePrompt;
+        const sceneStyleId = storyboardGenerator.scenes[frame.sceneIndex]?.styleId;
+        if (sceneStyleId) {
+          const projectFormat = aspectRatioToFormat(settings.aspectRatio);
+          const resolved = resolveStyle(sceneStyleId, { projectFormat });
+          effectiveStylePrompt = resolved.stylePrompt;
+        }
         let fullPrompt = "";
-        if (settings.stylePrompt) {
-          fullPrompt += `STYLE: ${settings.stylePrompt.trim()}\n`;
+        if (effectiveStylePrompt) {
+          fullPrompt += `STYLE: ${effectiveStylePrompt.trim()}\n`;
         }
         fullPrompt += `SCENE: ${frame.prompt.trim()}`;
         if (bgIdForPrompt) {

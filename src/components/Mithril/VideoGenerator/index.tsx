@@ -57,6 +57,7 @@ export default function VideoGenerator() {
     currentProjectId,
     videoApiKey,
     isLoading: isContextLoading,
+    storyboardGenerator,
   } = useMithril();
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
@@ -489,10 +490,14 @@ export default function VideoGenerator() {
         const providerPrompt = getProviderPrompt(clip, selectedProvider);
         const basePrompt = customPrompt || clip.customPrompt || providerPrompt;
         // Prepend directing-style movement tokens (M1–M6) when a style is active.
-        // Tokens are already positive descriptors — no negative folding needed.
+        // Per-scene styleId overrides the project-level movementTokens when set.
+        const sceneStyleId = storyboardGenerator.scenes[sceneIndex]?.styleId;
+        const effectiveMovementTokens = sceneStyleId
+          ? resolveStyle(sceneStyleId, { projectFormat: aspectRatio === "9:16" ? "portrait" : "landscape" }).movementTokens
+          : movementTokens;
         const promptToUse =
-          movementTokens.length > 0
-            ? `${movementTokens.join("; ")}. ${basePrompt}`
+          effectiveMovementTokens.length > 0
+            ? `${effectiveMovementTokens.join("; ")}. ${basePrompt}`
             : basePrompt;
         const promptSource = customPrompt
           ? "custom(arg)"
