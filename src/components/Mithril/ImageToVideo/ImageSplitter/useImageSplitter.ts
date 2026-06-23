@@ -196,6 +196,8 @@ export function useImageSplitter() {
   // Guard against race condition: upload-time persist loop aborts if Clear All is in progress
   const isClearingRef = useRef(false);
   const [pdfParseProgress, setPdfParseProgress] = useState<{ current: number; total: number } | null>(null);
+  // Tracks the S3 + Firestore persist loop that runs after pages are added on upload
+  const [uploadPersistProgress, setUploadPersistProgress] = useState<{ current: number; total: number } | null>(null);
 
   // Track active jobs: pageId -> jobId
   const [activeJobs, setActiveJobs] = useState<Record<string, string>>({});
@@ -833,9 +835,10 @@ export function useImageSplitter() {
             console.error('[ImageSplitter:upload] Failed to save meta:', error);
           }
 
+          setUploadPersistProgress({ current: 0, total: newPages.length });
           for (let i = 0; i < newPages.length; i++) {
             const page = newPages[i];
-            if (!page.file) { console.log('[ImageSplitter:upload] Skipping page (no file):', page.id); continue; }
+            if (!page.file) { console.log('[ImageSplitter:upload] Skipping page (no file):', page.id); setUploadPersistProgress({ current: i + 1, total: newPages.length }); continue; }
             // Abort if Clear All was triggered while this loop is running
             if (isClearingRef.current) {
               console.log('[ImageSplitter:upload] ABORTED by isClearingRef at i:', i);
@@ -866,8 +869,11 @@ export function useImageSplitter() {
               dispatch({ type: 'SET_PAGE_INDEX', id: page.id, pageIndex });
             } catch (error) {
               console.error(`[ImageSplitter:upload] Failed to persist page at index ${pageIndex}:`, error);
+            } finally {
+              setUploadPersistProgress({ current: i + 1, total: newPages.length });
             }
           }
+          setUploadPersistProgress(null);
           console.log('[ImageSplitter:upload] Persist loop done. isClearingRef:', isClearingRef.current);
         } else {
           console.log('[ImageSplitter:upload] No projectId — skipping persist.');
@@ -1027,6 +1033,7 @@ export function useImageSplitter() {
     if (!autoDetectArmed) return;
     if (!uiModeHydrated) return;       // wait until the mode is known
     if (pdfParseProgress) return;       // let any in-flight PDF parse finish first
+    if (uploadPersistProgress) return;  // let the upload persist (S3 + Firestore) loop finish first
     if (state.isProcessing || isAnalyzingScript) return; // don't stack runs
 
     const hasPending = state.pages.some(
@@ -1043,6 +1050,7 @@ export function useImageSplitter() {
     autoDetectArmed,
     uiModeHydrated,
     pdfParseProgress,
+    uploadPersistProgress,
     state.isProcessing,
     state.pages,
     isAnalyzingScript,
@@ -2091,6 +2099,8 @@ export function useImageSplitter() {
 
     // PDF parsing state
     pdfParseProgress,
+    // Upload persist (S3 + Firestore) state
+    uploadPersistProgress,
 
     // Padding state
     panelPadding,

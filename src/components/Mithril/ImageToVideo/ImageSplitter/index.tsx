@@ -69,6 +69,7 @@ export default function ImageSplitter() {
     resetAnalyzedData,
     clearActivePagePanels,
     pdfParseProgress,
+    uploadPersistProgress,
   } = useImageSplitter();
 
   const { pages, isProcessing, readingDirection, processingStats } = state;
@@ -446,13 +447,18 @@ export default function ImageSplitter() {
       <div className="w-64 bg-gray-800 border-r border-gray-700 flex flex-col flex-shrink-0 z-10">
         <div className="p-4 border-b border-gray-700 bg-gray-800 space-y-3 flex-shrink-0">
           <label
-            onClick={() => !pdfParseProgress && fileInputRef.current?.click()}
-            className={`flex items-center justify-center w-full p-3 text-white rounded shadow-md font-bold text-sm transition-colors ${pdfParseProgress ? 'bg-[#4A84BA] cursor-not-allowed' : 'bg-[#619CD1] hover:bg-[#4A84BA] cursor-pointer'}`}
+            onClick={() => !pdfParseProgress && !uploadPersistProgress && fileInputRef.current?.click()}
+            className={`flex items-center justify-center w-full p-3 text-white rounded shadow-md font-bold text-sm transition-colors ${pdfParseProgress || uploadPersistProgress ? 'bg-[#4A84BA] cursor-not-allowed' : 'bg-[#619CD1] hover:bg-[#4A84BA] cursor-pointer'}`}
           >
             {pdfParseProgress ? (
               <>
                 <SpinnerIcon className="w-4 h-4 mr-2 animate-spin" />
                 Reading PDF… {pdfParseProgress.current}/{pdfParseProgress.total}
+              </>
+            ) : uploadPersistProgress ? (
+              <>
+                <SpinnerIcon className="w-4 h-4 mr-2 animate-spin" />
+                Saving pages… {uploadPersistProgress.current}/{uploadPersistProgress.total}
               </>
             ) : (
               <>
