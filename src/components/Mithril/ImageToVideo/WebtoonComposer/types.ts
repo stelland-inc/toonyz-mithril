@@ -116,10 +116,21 @@ export interface BubblePositionOverride {
   x: number;
   y: number;
   /**
-   * Uniform scale multiplier applied to the auto-computed draw size (w/h).
-   * Defaults to 1 when absent. Aspect ratio is always preserved.
+   * Legacy uniform scale multiplier applied to the auto-computed draw size.
+   * Kept only as a fallback for older data: when `scaleX`/`scaleY` are absent
+   * they default to this value. Defaults to 1 when all are absent.
    */
   scale?: number;
+  /**
+   * Horizontal scale multiplier of the auto-computed width. Falls back to
+   * `scale`, then 1. Lets a bubble be stretched independently of its height.
+   */
+  scaleX?: number;
+  /**
+   * Vertical scale multiplier of the auto-computed height. Falls back to
+   * `scale`, then 1. Lets a bubble be stretched independently of its width.
+   */
+  scaleY?: number;
 }
 
 /** A bubble's resolved draw rectangle in absolute composed-strip pixels. */
@@ -153,6 +164,10 @@ export interface BubbleOverlay {
    * resize-handle math so a drag is relative to the size at drag start.
    */
   scale: number;
+  /** Current horizontal scale (1 = auto width). Drives axis-resize math. */
+  scaleX: number;
+  /** Current vertical scale (1 = auto height). Drives axis-resize math. */
+  scaleY: number;
 }
 
 /**

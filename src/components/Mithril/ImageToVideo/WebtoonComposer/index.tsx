@@ -51,8 +51,9 @@ function DraggableBubble({
   onTransform: (sfxId: string, patch: Partial<Pick<SfxItem, 'rotation' | 'fontSize' | 'width' | 'height'>>) => void;
   /** Persist after a rotate / resize handle drag ends. */
   onTransformEnd: () => void;
-  /** Live-update a (non-SFX) bubble's uniform scale during a resize-handle drag. */
-  onBubbleResize: (bubbleId: string, scale: number) => void;
+  /** Live-update a (non-SFX) bubble's scale during a resize-handle drag.
+   *  Supply `scaleX`/`scaleY` independently, or both for a proportional drag. */
+  onBubbleResize: (bubbleId: string, patch: { scaleX?: number; scaleY?: number }) => void;
 }) {
   // Offset between pointer and bubble top-left, captured on drag start.
   const grabRef = useRef<{ dx: number; dy: number } | null>(null);
@@ -61,13 +62,20 @@ function DraggableBubble({
   const [hovered, setHovered] = useState(false);
   // The overlay box, used to read its center for rotate/resize math.
   const boxRef = useRef<HTMLDivElement>(null);
-  // Resize drag state: pointer distance from center + size at drag start.
-  // `startFont`/`startW`/`startH` drive SFX; `startScale` drives bubble overlays.
+  // Resize drag state captured at handle pointer-down.
+  //  - SFX use `startDist` (pointer distance from center) + `startW`/`startH`.
+  //  - Bubbles anchor their top-left (`startLeft`/`startTop`) and scale relative
+  //    to the box size at drag start (`startW`/`startH`) and the axis scales
+  //    (`startScaleX`/`startScaleY`). `mode` selects which axis the handle drives.
   const resizeRef = useRef<{
+    mode: 'uniform' | 'x' | 'y';
     startDist: number;
+    startLeft: number;
+    startTop: number;
     startW: number;
     startH: number;
-    startScale: number;
+    startScaleX: number;
+    startScaleY: number;
   } | null>(null);
 
   const startDrag = useCallback(
@@ -142,39 +150,65 @@ function DraggableBubble({
     [rotateMove]
   );
 
-  // ── Resize handle: size scales with pointer distance from center ─────────
-  // SFX scale their font (or warped box); other bubbles scale uniformly,
-  // preserving aspect ratio so the baked-in bubble text scales with the image.
+  // ── Resize handles ───────────────────────────────────────────────────────
+  // SFX keep a single corner handle that scales the warped box from its center.
+  // Bubbles get three handles: a corner (proportional) plus right/bottom edge
+  // handles that stretch width or height independently, anchoring the opposite
+  // edge so the top-left corner stays put.
   const startResize = useCallback(
-    (e: React.PointerEvent<Element>) => {
+    (mode: 'uniform' | 'x' | 'y') => (e: React.PointerEvent<Element>) => {
       e.preventDefault();
       e.stopPropagation();
       (e.target as Element).setPointerCapture(e.pointerId);
       const { cx, cy } = boxCenter();
-      const startDist = Math.hypot(e.clientX - cx, e.clientY - cy) || 1;
+      const r = boxRef.current?.getBoundingClientRect();
       resizeRef.current = {
-        startDist,
-        startW: sfxItem?.width ?? (sfxItem?.height ?? (sfxItem?.fontSize ?? 0) * 1.5) * 2,
-        startH: sfxItem?.height ?? (sfxItem?.fontSize ?? 0) * 1.5,
-        startScale: overlay.scale,
+        mode,
+        startDist: Math.hypot(e.clientX - cx, e.clientY - cy) || 1,
+        startLeft: r?.left ?? 0,
+        startTop: r?.top ?? 0,
+        startW: Math.max(1, r?.width ?? 1),
+        startH: Math.max(1, r?.height ?? 1),
+        startScaleX: overlay.scaleX,
+        startScaleY: overlay.scaleY,
       };
     },
-    [sfxItem, boxCenter, overlay.scale]
+    [boxCenter, overlay.scaleX, overlay.scaleY]
   );
 
   const resizeMove = useCallback(
     (e: React.PointerEvent<Element>) => {
-      if (!resizeRef.current) return;
-      const { cx, cy } = boxCenter();
-      const dist = Math.hypot(e.clientX - cx, e.clientY - cy);
-      const { startDist, startW, startH, startScale } = resizeRef.current;
-      const factor = dist / startDist;
+      const st = resizeRef.current;
+      if (!st) return;
+      // SFX: scale the warped box uniformly from the center (unchanged).
       if (overlay.kind === 'sfx' && sfxItem) {
+        const { cx, cy } = boxCenter();
+        const factor = Math.hypot(e.clientX - cx, e.clientY - cy) / st.startDist;
         const clamp = (n: number) => Math.min(2000, Math.max(24, Math.round(n)));
-        onTransform(sfxItem.id, { width: clamp(startW * factor), height: clamp(startH * factor) });
+        const baseW = sfxItem.width ?? (sfxItem.height ?? (sfxItem.fontSize ?? 0) * 1.5) * 2;
+        const baseH = sfxItem.height ?? (sfxItem.fontSize ?? 0) * 1.5;
+        onTransform(sfxItem.id, { width: clamp(baseW * factor), height: clamp(baseH * factor) });
+        return;
+      }
+      // Bubbles: anchor top-left, scale relative to the size at drag start.
+      const clampS = (n: number) => Math.min(5, Math.max(0.2, n));
+      if (st.mode === 'x') {
+        const newW = Math.max(1, e.clientX - st.startLeft);
+        onBubbleResize(overlay.bubbleId, { scaleX: clampS((st.startScaleX * newW) / st.startW) });
+      } else if (st.mode === 'y') {
+        const newH = Math.max(1, e.clientY - st.startTop);
+        onBubbleResize(overlay.bubbleId, { scaleY: clampS((st.startScaleY * newH) / st.startH) });
       } else {
-        const next = Math.min(5, Math.max(0.2, startScale * factor));
-        onBubbleResize(overlay.bubbleId, next);
+        const startDiag = Math.hypot(st.startW, st.startH) || 1;
+        const newDiag = Math.hypot(
+          Math.max(1, e.clientX - st.startLeft),
+          Math.max(1, e.clientY - st.startTop)
+        );
+        const factor = newDiag / startDiag;
+        onBubbleResize(overlay.bubbleId, {
+          scaleX: clampS(st.startScaleX * factor),
+          scaleY: clampS(st.startScaleY * factor),
+        });
       }
     },
     [sfxItem, boxCenter, onTransform, onBubbleResize, overlay.kind, overlay.bubbleId]
@@ -313,16 +347,38 @@ function DraggableBubble({
         </div>
       )}
       {showResize && (
-        /* Resize handle — drag away from center to grow uniformly (SFX font /
-            bubble scale). Aspect ratio is preserved, so bubble text scales too. */
+        /* Corner handle — drag diagonally to resize proportionally (SFX font /
+            bubble both axes). Aspect ratio is preserved, so bubble text scales too. */
         <div
           title="Drag to resize (keeps proportion)"
-          onPointerDown={startResize}
+          onPointerDown={startResize('uniform')}
           onPointerMove={resizeMove}
           onPointerUp={endTransform}
           className={`absolute -bottom-1.5 -right-1.5 w-3 h-3 rounded-sm border border-white shadow cursor-nwse-resize ${
             overlay.kind === 'sfx' ? 'bg-pink-500' : 'bg-blue-500'
           }`}
+          style={{ touchAction: 'none' }}
+        />
+      )}
+      {showResize && overlay.kind !== 'sfx' && (
+        /* Right-edge handle — stretch width only (left edge stays anchored). */
+        <div
+          title="Drag to stretch width"
+          onPointerDown={startResize('x')}
+          onPointerMove={resizeMove}
+          onPointerUp={endTransform}
+          className="absolute top-1/2 -right-1.5 -translate-y-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ew-resize bg-blue-500"
+          style={{ touchAction: 'none' }}
+        />
+      )}
+      {showResize && overlay.kind !== 'sfx' && (
+        /* Bottom-edge handle — stretch height only (top edge stays anchored). */
+        <div
+          title="Drag to stretch height"
+          onPointerDown={startResize('y')}
+          onPointerMove={resizeMove}
+          onPointerUp={endTransform}
+          className="absolute left-1/2 -bottom-1.5 -translate-x-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ns-resize bg-blue-500"
           style={{ touchAction: 'none' }}
         />
       )}

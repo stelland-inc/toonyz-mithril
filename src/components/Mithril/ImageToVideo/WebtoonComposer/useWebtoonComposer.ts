@@ -219,9 +219,10 @@ function getBubbleRect(
 ): BubbleRect {
   const auto = getBubbleAutoRect(layout, bubble, naturalW, naturalH);
   if (!override) return auto;
-  const scale = override.scale ?? 1;
-  const w = auto.w * scale;
-  const h = auto.h * scale;
+  const sx = override.scaleX ?? override.scale ?? 1;
+  const sy = override.scaleY ?? override.scale ?? 1;
+  const w = auto.w * sx;
+  const h = auto.h * sy;
   const maxX = Math.max(0, webtoonWidth - w);
   const x = Math.min(Math.max(0, override.x), maxX);
   return { x, y: override.y, w, h };
@@ -1041,6 +1042,14 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           hasOverride: !!state.bubbleOverrides[bubble.id],
           kind: bubble.kind ?? 'speech',
           scale: state.bubbleOverrides[bubble.id]?.scale ?? 1,
+          scaleX:
+            state.bubbleOverrides[bubble.id]?.scaleX ??
+            state.bubbleOverrides[bubble.id]?.scale ??
+            1,
+          scaleY:
+            state.bubbleOverrides[bubble.id]?.scaleY ??
+            state.bubbleOverrides[bubble.id]?.scale ??
+            1,
         });
       }
     }
@@ -1068,6 +1077,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         hasOverride: !!override,
         kind: 'sfx',
         scale: 1,
+        scaleX: 1,
+        scaleY: 1,
       });
     }
 
@@ -1113,8 +1124,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     (bubbleId: string, stripX: number, stripY: number) => {
       const { webtoonWidth, bubbleOverrides } = stateRef.current;
       // Preserve any existing scale so dragging never resets a resized bubble.
-      const scale = bubbleOverrides[bubbleId]?.scale ?? 1;
-      // Find the bubble's (scaled) size to clamp x inside the strip width.
+      const existing = bubbleOverrides[bubbleId];
+      const sx = existing?.scaleX ?? existing?.scale ?? 1;
+      const sy = existing?.scaleY ?? existing?.scale ?? 1;
+      // Find the bubble's (scaled) width to clamp x inside the strip width.
       let width = 0;
       for (const layout of previewLayoutsRef.current) {
         const img = imageCacheRef.current.get(layout.panel.imageRef);
@@ -1122,7 +1135,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         const naturalH = img?.naturalHeight || layout.artHeight;
         const found = layout.panel.bubbles.find((b) => b.id === bubbleId);
         if (found) {
-          width = getBubbleAutoRect(layout, found, naturalW, naturalH).w * scale;
+          width = getBubbleAutoRect(layout, found, naturalW, naturalH).w * sx;
           break;
         }
       }
@@ -1131,43 +1144,50 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       dispatch({
         type: 'SET_BUBBLE_OVERRIDE',
         bubbleId,
-        override: { x, y: stripY, scale },
+        override: { x, y: stripY, scaleX: sx, scaleY: sy },
       });
     },
     []
   );
 
   /**
-   * Uniformly resize a bubble by setting its override `scale`, keeping the
-   * top-left corner anchored. `scale` is an absolute multiplier of the auto size
-   * (aspect ratio preserved, so the bubble's baked-in text scales with it). If
-   * the bubble has no override yet, its current auto top-left seeds x/y.
+   * Resize a bubble by setting its override scale factors, keeping the top-left
+   * corner anchored. `patch` supplies an absolute multiplier of the auto size
+   * for either axis (`scaleX` / `scaleY`); the unspecified axis is preserved.
+   * Pass both equal for a proportional resize. If the bubble has no override
+   * yet, its current auto top-left seeds x/y.
    */
-  const resizeBubble = useCallback((bubbleId: string, scale: number) => {
-    const existing = stateRef.current.bubbleOverrides[bubbleId];
-    let x = existing?.x;
-    let y = existing?.y;
-    if (x === undefined || y === undefined) {
-      for (const layout of previewLayoutsRef.current) {
-        const found = layout.panel.bubbles.find((b) => b.id === bubbleId);
-        if (found) {
-          const img = imageCacheRef.current.get(layout.panel.imageRef);
-          const naturalW = img?.naturalWidth || layout.artWidth;
-          const naturalH = img?.naturalHeight || layout.artHeight;
-          const auto = getBubbleAutoRect(layout, found, naturalW, naturalH);
-          x = auto.x;
-          y = auto.y;
-          break;
+  const resizeBubble = useCallback(
+    (bubbleId: string, patch: { scaleX?: number; scaleY?: number }) => {
+      const existing = stateRef.current.bubbleOverrides[bubbleId];
+      let x = existing?.x;
+      let y = existing?.y;
+      if (x === undefined || y === undefined) {
+        for (const layout of previewLayoutsRef.current) {
+          const found = layout.panel.bubbles.find((b) => b.id === bubbleId);
+          if (found) {
+            const img = imageCacheRef.current.get(layout.panel.imageRef);
+            const naturalW = img?.naturalWidth || layout.artWidth;
+            const naturalH = img?.naturalHeight || layout.artHeight;
+            const auto = getBubbleAutoRect(layout, found, naturalW, naturalH);
+            x = auto.x;
+            y = auto.y;
+            break;
+          }
         }
       }
-    }
-    if (x === undefined || y === undefined) return;
-    dispatch({
-      type: 'SET_BUBBLE_OVERRIDE',
-      bubbleId,
-      override: { x, y, scale },
-    });
-  }, []);
+      if (x === undefined || y === undefined) return;
+      const prev = existing?.scale ?? 1;
+      const scaleX = patch.scaleX ?? existing?.scaleX ?? prev;
+      const scaleY = patch.scaleY ?? existing?.scaleY ?? prev;
+      dispatch({
+        type: 'SET_BUBBLE_OVERRIDE',
+        bubbleId,
+        override: { x, y, scaleX, scaleY },
+      });
+    },
+    []
+  );
 
   /** Convenience: convert a preview-space top-left to strip space and apply. */
   const moveBubbleFromPreview = useCallback(

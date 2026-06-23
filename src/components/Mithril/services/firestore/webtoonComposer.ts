@@ -43,6 +43,12 @@ export interface WebtoonSliceManifestItem {
 export interface WebtoonBubbleOverride {
   x: number;
   y: number;
+  /** Legacy uniform scale multiplier; fallback for scaleX/scaleY. */
+  scale?: number;
+  /** Horizontal scale multiplier of the auto width. */
+  scaleX?: number;
+  /** Vertical scale multiplier of the auto height. */
+  scaleY?: number;
 }
 
 export interface WebtoonComposerData {
@@ -109,14 +115,18 @@ function sanitizeBubbleOverrides(
   if (!raw || typeof raw !== 'object') return result;
   for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!value || typeof value !== 'object') continue;
-    const v = value as { x?: unknown; y?: unknown };
+    const v = value as { x?: unknown; y?: unknown; scale?: unknown; scaleX?: unknown; scaleY?: unknown };
     if (
       typeof v.x === 'number' &&
       Number.isFinite(v.x) &&
       typeof v.y === 'number' &&
       Number.isFinite(v.y)
     ) {
-      result[id] = { x: v.x, y: v.y };
+      const entry: WebtoonBubbleOverride = { x: v.x, y: v.y };
+      if (typeof v.scale === 'number' && Number.isFinite(v.scale)) entry.scale = v.scale;
+      if (typeof v.scaleX === 'number' && Number.isFinite(v.scaleX)) entry.scaleX = v.scaleX;
+      if (typeof v.scaleY === 'number' && Number.isFinite(v.scaleY)) entry.scaleY = v.scaleY;
+      result[id] = entry;
     }
   }
   return result;
