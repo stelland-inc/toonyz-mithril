@@ -36,6 +36,8 @@ import { useGenrePresets } from "../hooks/useGenrePresets";
 import { uploadFileToDrive } from "../services";
 import { getChapter, getIdConverter } from "../../services/firestore";
 import { getCharacters } from "../../services/firestore/characterSheet";
+import { getImageGenMeta } from "../../services/firestore/imageGen";
+import { resolveStyle } from "@/lib/ai/directing-style";
 import { useProject } from "@/contexts/ProjectContext";
 import type { Scene, Continuity } from "../types";
 import type { AdaptedScene, AdaptedClip } from "../../services/firestore/types";
@@ -390,6 +392,21 @@ export default function StoryboardGenerator() {
       }
     }
 
+    // Resolve directing-style hint from saved ImageGen settings (non-fatal, additive only)
+    let styleHint: string | undefined;
+    if (currentProjectId) {
+      try {
+        const meta = await getImageGenMeta(currentProjectId);
+        if (meta?.styleId) {
+          const fmt = meta.aspectRatio === "9:16" ? "portrait" : meta.aspectRatio === "1:1" ? "square" : "landscape";
+          const resolved = resolveStyle(meta.styleId, { projectFormat: fmt as "landscape" | "portrait" | "square" });
+          if (resolved.storyboardHint) styleHint = resolved.storyboardHint;
+        }
+      } catch {
+        // Non-fatal: proceed without the hint
+      }
+    }
+
     await startStoryboardGeneration({
       sourceText,
       storyCondition,
@@ -413,6 +430,7 @@ export default function StoryboardGenerator() {
       // Signal V2 clip-level processing when clip specs are present
       adaptationVersion: isV2 ? 'v2' : undefined,
       characterAppearances,
+      styleHint,
     }, selectedPartIndex);
 
     // Show success toast if generation completed without error

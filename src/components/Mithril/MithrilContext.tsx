@@ -207,6 +207,7 @@ interface GenerateStoryboardParams {
   // Adaptation version — 'v2' when clip-level specs are present (Story Adaptation V2)
   adaptationVersion?: 'v2';
   characterAppearances?: Record<string, string>;
+  styleHint?: string;  // directing-style storyboard cue (e.g. "In the Mood for Love (16:9)")
 }
 
 // Types for shared state
@@ -1238,7 +1239,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           videoGuide: params.videoGuide,
           // New configuration
           targetTime: params.targetTime,
-          customInstruction: params.customInstruction,
+          customInstruction: [
+            params.customInstruction,
+            params.styleHint ? `Visual directing style: ${params.styleHint}` : "",
+          ].filter(Boolean).join("\n").trim() || undefined,
           backgroundInstruction: params.backgroundInstruction,
           negativeInstruction: params.negativeInstruction,
           videoInstruction: params.videoInstruction,
