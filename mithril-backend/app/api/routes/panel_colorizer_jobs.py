@@ -1,5 +1,6 @@
 """Panel colorizer job management API endpoints."""
 
+import base64
 import logging
 
 from fastapi import APIRouter, HTTPException, status
@@ -14,11 +15,24 @@ from app.models.job import (
     PanelColorizerJobSubmitRequest,
 )
 from app.services.firestore import get_job_queue_service
+from app.services.s3 import download_image
 from app.workers.tasks import process_panel_colorizer_job
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/panel-colorizer-jobs", tags=["panel-colorizer-jobs"])
+
+
+async def _resolve_to_base64(url: str) -> str:
+    """Download an S3/CDN image and return it base64-encoded.
+
+    Frontend uploads large images to S3 and sends URLs (instead of inline
+    base64) to stay under Vercel's 4.5 MB request body limit. The FastAPI
+    backend has no such limit, so we resolve the URL here and feed the rest
+    of the pipeline base64 exactly as before.
+    """
+    image_bytes = await download_image(url)
+    return base64.b64encode(image_bytes).decode("ascii")
 
 
 @router.post("/submit", response_model=JobSubmitResponse)
@@ -37,7 +51,7 @@ async def submit_panel_colorizer_job(
     logger.info(f"[PANEL-COLORIZER-API] Panel: {request.panel_id}, File: {request.file_name}")
     logger.info(f"[PANEL-COLORIZER-API] Aspect ratio: {request.target_aspect_ratio}")
     logger.info(f"[PANEL-COLORIZER-API] References: {len(request.reference_images)}")
-    logger.info(f"[PANEL-COLORIZER-API] Image size: {len(request.image_base64)} chars (base64)")
+    logger.info(f"[PANEL-COLORIZER-API] Image source: {'url' if request.image_url else 'base64'}")
 
     job_queue_service = get_job_queue_service()
 
@@ -45,20 +59,51 @@ async def submit_panel_colorizer_job(
     job = await job_queue_service.create_panel_colorizer_job(request, user.uid)
     logger.info(f"[PANEL-COLORIZER-API] Job created: {job.id}")
 
-    # Serialize reference images for task queue
-    reference_images_data = [
-        {"base64": ref.base64, "mime_type": ref.mime_type}
-        for ref in request.reference_images
-    ]
+    # Resolve any S3 URLs to base64 server-side (no body-size limit here).
+    # Each input prefers base64 when present, else downloads its URL.
+    try:
+        image_base64 = request.image_base64
+        if not image_base64 and request.image_url:
+            image_base64 = await _resolve_to_base64(request.image_url)
 
-    # Serialize user_characters (already list[dict] from CamelCompatModel)
-    user_characters_data = list(request.user_characters) if request.user_characters else []
+        reference_images_data = []
+        for ref in request.reference_images:
+            ref_base64 = ref.base64
+            if not ref_base64 and ref.url:
+                ref_base64 = await _resolve_to_base64(ref.url)
+            reference_images_data.append({"base64": ref_base64, "mime_type": ref.mime_type})
+
+        cascade_image_base64 = request.cascade_image_base64
+        if not cascade_image_base64 and request.cascade_image_url:
+            cascade_image_base64 = await _resolve_to_base64(request.cascade_image_url)
+
+        # Serialize user_characters (already list[dict] from CamelCompatModel),
+        # resolving any per-character reference_url to reference_base64.
+        user_characters_data = []
+        for char in (request.user_characters or []):
+            char = dict(char)
+            if not char.get("reference_base64") and char.get("reference_url"):
+                char["reference_base64"] = await _resolve_to_base64(char["reference_url"])
+            user_characters_data.append(char)
+    except Exception as exc:
+        logger.error(f"[PANEL-COLORIZER-API] Failed to resolve image URL for job {job.id}: {exc}")
+        await job_queue_service.update_job_status(
+            job.id,
+            JobStatus.FAILED,
+            error_code="invalid_request",
+            error_message=f"Failed to fetch source image: {exc}",
+            error_retryable=False,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Failed to fetch source image: {exc}",
+        )
 
     # Queue for processing (pass image + references through task queue, not in DB)
     await process_panel_colorizer_job.kiq(
-        job.id, request.image_base64, reference_images_data, request.api_key,
+        job.id, image_base64, reference_images_data, request.api_key,
         request.inpaint_mask_base64 or "",
-        request.cascade_image_base64 or "",
+        cascade_image_base64 or "",
         user_characters_data,
     )
     logger.info(f"[PANEL-COLORIZER-API] Job {job.id} queued successfully")

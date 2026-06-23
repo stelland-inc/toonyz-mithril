@@ -662,16 +662,17 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     persistMeta();
   }, [persistMeta]);
 
-  const fetchImageAsBase64 = useCallback(async (url: string): Promise<string> => {
-    const fetchUrl = url.startsWith('http')
-      ? `/api/mithril/s3/proxy?url=${encodeURIComponent(url)}`
-      : url;
-    const response = await fetch(fetchUrl);
-    if (!response.ok) throw new Error('Failed to fetch image');
-    const blob = await response.blob();
-    const file = new File([blob], 'image.jpg', { type: blob.type || 'image/jpeg' });
-    return compressImage(file, 1500, 0.8);
-  }, []);
+  // Ensure a panel's source image is available as an S3 URL. Reuses an already
+  // persisted original; otherwise compresses + uploads the given file once and
+  // caches the resulting URL on the panel. Sending a URL (rather than inline
+  // base64) keeps the colorizer submit body under Vercel's 4.5 MB limit.
+  const ensurePanelImageUrl = useCallback(async (panel: PanelData, file: File): Promise<string> => {
+    if (panel.originalImageRef) return panel.originalImageRef;
+    const base64 = await compressImage(file, 1500, 0.8);
+    const url = await uploadI2VPanelColorizerImage(projectId, panel.id, base64, 'image/jpeg');
+    dispatch({ type: 'UPDATE_PANEL', id: panel.id, updates: { originalImageRef: url } });
+    return url;
+  }, [projectId]);
 
   const waitForPanelCompletion = useCallback(async (id: string): Promise<void> => {
     while (isMountedRef.current && !cancelProcessingRef.current) {
@@ -713,14 +714,20 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
           dispatch({ type: 'UPDATE_PANEL', id, updates: { file } });
         }
 
-        const imageBase64 = await compressImage(file, 1500, 0.8);
+        // Upload the panel to S3 and send a URL (not inline base64) so the
+        // request body stays well under Vercel's 4.5 MB limit. Reuse an
+        // already-persisted original when available.
+        const imageUrl = await ensurePanelImageUrl(panel, file);
 
+        // References already live in S3 (s3Url) — send URLs, fall back to base64.
         const referenceImages = stateRef.current.referenceImages.map((ref) => ({
-          base64: ref.base64,
+          url: ref.s3Url,
+          base64: ref.s3Url ? undefined : ref.base64,
           mimeType: ref.mimeType,
         }));
 
-        // Cascade: find the nearest preceding completed panel's result as a separate cascade image
+        // Cascade: find the nearest preceding completed panel's result. Its
+        // resultUrl is already an S3 URL, so pass it straight through.
         const panels = stateRef.current.panels;
         const panelIndex = panels.findIndex((p) => p.id === id);
         const cascadePanel = panels
@@ -728,14 +735,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
           .reverse()
           .find((p) => p.status === ProcessingStatus.Success && p.resultUrl);
 
-        let cascadeImageBase64: string | undefined;
-        if (cascadePanel?.resultUrl) {
-          try {
-            cascadeImageBase64 = await fetchImageAsBase64(cascadePanel.resultUrl);
-          } catch {
-            // skip silently — don't block colorization if cascade fetch fails
-          }
-        }
+        const cascadeImageUrl = cascadePanel?.resultUrl;
 
         // Assemble user characters (exclude characters with zero colors).
         // Opt-in per-panel filter: an untagged panel sends the full cast (legacy
@@ -747,7 +747,8 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
           .map((c) => ({
             name: c.name,
             description: c.description ?? '',
-            referenceBase64: c.referenceBase64,
+            referenceUrl: c.referenceS3Url,
+            referenceBase64: c.referenceS3Url ? undefined : c.referenceBase64,
             referenceMimeType: c.referenceMimeType ?? 'image/jpeg',
             colors: c.colors.map((e) => ({ role: e.role, hex: e.hex })),
           }));
@@ -757,14 +758,14 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
           sessionId: sessionIdRef.current,
           panelId: panel.id,
           fileName: panel.fileName,
-          imageBase64,
+          imageUrl,
           mimeType: 'image/jpeg',
           referenceImages,
           globalPrompt: stateRef.current.globalPrompt,
           targetAspectRatio: stateRef.current.config.targetAspectRatio,
           apiKey: customApiKey || undefined,
           provider,
-          cascadeImageBase64,
+          cascadeImageUrl,
           userCharacters,
         });
 
@@ -790,7 +791,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         });
       }
     },
-    [projectId, customApiKey, provider, submitJob, cancelJob, fetchImageAsBase64, waitForPanelCompletion]
+    [projectId, customApiKey, provider, submitJob, cancelJob, ensurePanelImageUrl, waitForPanelCompletion]
   );
 
   // ── Process all panels ───────────────────────────────────────────────
@@ -872,14 +873,12 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
       dispatch({ type: 'UPDATE_PANEL', id, updates: { status: ProcessingStatus.Pending, error: undefined } });
 
       try {
-        const imageBase64 = await fetchImageAsBase64(panel.resultUrl);
-
         const response = await submitJob({
           projectId,
           sessionId: sessionIdRef.current,
           panelId: id,
           fileName: panel.fileName,
-          imageBase64,
+          imageUrl: panel.resultUrl,
           mimeType: 'image/jpeg',
           referenceImages: [],
           globalPrompt: remixPrompt,
@@ -902,7 +901,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         });
       }
     },
-    [projectId, customApiKey, provider, submitJob, cancelJob, fetchImageAsBase64]
+    [projectId, customApiKey, provider, submitJob, cancelJob]
   );
 
   // ── Cleanup panel (remove text/bubbles) ─────────────────────────────
@@ -921,14 +920,12 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
       dispatch({ type: 'UPDATE_PANEL', id, updates: { status: ProcessingStatus.Pending, error: undefined } });
 
       try {
-        const imageBase64 = await fetchImageAsBase64(panel.resultUrl);
-
         const response = await submitJob({
           projectId,
           sessionId: sessionIdRef.current,
           panelId: id,
           fileName: panel.fileName,
-          imageBase64,
+          imageUrl: panel.resultUrl,
           mimeType: 'image/jpeg',
           referenceImages: [],
           globalPrompt: '',
@@ -951,7 +948,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         });
       }
     },
-    [projectId, customApiKey, provider, submitJob, cancelJob, fetchImageAsBase64]
+    [projectId, customApiKey, provider, submitJob, cancelJob]
   );
 
   // ── Cleanup all panels ───────────────────────────────────────────────
@@ -1021,17 +1018,16 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
           dispatch({ type: 'UPDATE_PANEL', id, updates: { file } });
         }
 
-        const originalBase64 = await compressImage(file, 1500, 0.8);
-        const resultBase64 = await fetchImageAsBase64(panel.resultUrl);
+        const imageUrl = await ensurePanelImageUrl(panel, file);
 
         const response = await submitJob({
           projectId,
           sessionId: sessionIdRef.current,
           panelId: id,
           fileName: panel.fileName,
-          imageBase64: originalBase64,
+          imageUrl,
           mimeType: 'image/jpeg',
-          referenceImages: [{ base64: resultBase64, mimeType: 'image/jpeg' }],
+          referenceImages: [{ url: panel.resultUrl, mimeType: 'image/jpeg' }],
           globalPrompt: `Change the time of day to ${time}. Maintain the character colors from the reference image exactly.`,
           targetAspectRatio: stateRef.current.config.targetAspectRatio,
           apiKey: customApiKey || undefined,
@@ -1053,7 +1049,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         });
       }
     },
-    [projectId, customApiKey, provider, submitJob, cancelJob, fetchImageAsBase64]
+    [projectId, customApiKey, provider, submitJob, cancelJob, ensurePanelImageUrl]
   );
 
   // ── Inpaint panel ────────────────────────────────────────────────────

@@ -11,9 +11,10 @@ interface PanelColorizerJobSubmitRequest {
   sessionId: string;
   panelId: string;
   fileName: string;
-  imageBase64: string;
+  imageBase64?: string;
+  imageUrl?: string;
   mimeType: string;
-  referenceImages: Array<{ base64: string; mimeType: string }>;
+  referenceImages: Array<{ base64?: string; mimeType: string; url?: string }>;
   globalPrompt: string;
   targetAspectRatio: "original" | "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
   apiKey?: string;
@@ -27,11 +28,13 @@ interface PanelColorizerJobSubmitRequest {
   inpaintHeight?: number;
   inpaintSourceUrl?: string;
   cascadeImageBase64?: string;
+  cascadeImageUrl?: string;
   userCharacters?: {
     name: string;
     description?: string;
     referenceBase64?: string;
     referenceMimeType?: string;
+    referenceUrl?: string;
     colors: { role: string; hex: string }[];
   }[];
 }
@@ -62,17 +65,18 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
-    if (body.mode !== "inpaint" && !body.imageBase64) {
+    if (body.mode !== "inpaint" && !body.imageBase64 && !body.imageUrl) {
       return NextResponse.json(
-        { error: "Missing required field: imageBase64" },
+        { error: "Missing required field: imageBase64 or imageUrl" },
         { status: 400 }
       );
     }
 
-    // Convert reference images to snake_case
+    // Convert reference images to snake_case (base64 or S3 url)
     const referenceImages = (body.referenceImages || []).map((ref) => ({
-      base64: ref.base64,
+      base64: ref.base64 ?? "",
       mime_type: ref.mimeType,
+      url: ref.url,
     }));
 
     // Forward to orchestrator backend
@@ -89,7 +93,8 @@ export async function POST(request: NextRequest) {
         session_id: body.sessionId,
         panel_id: body.panelId,
         file_name: body.fileName,
-        image_base64: body.imageBase64,
+        image_base64: body.imageBase64 ?? "",
+        image_url: body.imageUrl ?? null,
         mime_type: body.mimeType,
         reference_images: referenceImages,
         global_prompt: body.globalPrompt || "",
@@ -105,11 +110,13 @@ export async function POST(request: NextRequest) {
         inpaint_height: body.inpaintHeight,
         inpaint_source_url: body.inpaintSourceUrl,
         cascade_image_base64: body.cascadeImageBase64 ?? '',
+        cascade_image_url: body.cascadeImageUrl ?? null,
         user_characters: (body.userCharacters ?? []).map((c) => ({
           name: c.name,
           description: c.description ?? '',
           reference_base64: c.referenceBase64 ?? null,
           reference_mime_type: c.referenceMimeType ?? 'image/jpeg',
+          reference_url: c.referenceUrl ?? null,
           colors: c.colors,
         })),
       }),
