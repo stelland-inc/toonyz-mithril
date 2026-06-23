@@ -8,6 +8,7 @@ import type {
   BubbleOverlay,
   ComposerPanel,
   OriginalPageReference,
+  PanelOverlay,
   SfxItem,
   SfxWarp,
 } from './types';
@@ -438,6 +439,172 @@ function DraggableBubble({
           style={{ touchAction: 'none' }}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * A panel overlay rendered over the baked preview. The panel itself is drawn
+ * into the preview canvas, so during a drag we show a live ghost (CSS transform
+ * on this box) and only commit on release — the parent then re-stitches so the
+ * baked art moves and panels below re-stack. The large box is pointer-events
+ * transparent (so bubbles stay clickable); only the move/resize grips capture.
+ */
+function DraggablePanel({
+  overlay,
+  previewScale,
+  onCommit,
+}: {
+  overlay: PanelOverlay;
+  previewScale: number;
+  /** Persist a panel transform (uniform scale and/or horizontal offset). */
+  onCommit: (panelIndex: number, patch: { scale?: number; offsetX?: number }) => void;
+}) {
+  // Live drag feedback in preview space: horizontal translate + scale factor.
+  const [drag, setDrag] = useState<{ tx: number; sf: number } | null>(null);
+  const moveRef = useRef<{ startX: number; startOffsetX: number } | null>(null);
+  const resizeRef = useRef<{
+    startX: number;
+    startY: number;
+    startW: number;
+    startH: number;
+    startScale: number;
+  } | null>(null);
+
+  const clampScale = (n: number) => Math.min(3, Math.max(0.2, n));
+
+  // ── Move handle: horizontal only (panels keep their place in the flow) ───
+  const startMove = useCallback(
+    (e: React.PointerEvent<Element>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      (e.target as Element).setPointerCapture(e.pointerId);
+      moveRef.current = { startX: e.clientX, startOffsetX: overlay.offsetX };
+      setDrag({ tx: 0, sf: 1 });
+    },
+    [overlay.offsetX]
+  );
+  const moveMove = useCallback((e: React.PointerEvent<Element>) => {
+    if (!moveRef.current) return;
+    setDrag({ tx: e.clientX - moveRef.current.startX, sf: 1 });
+  }, []);
+  const endMove = useCallback(
+    (e: React.PointerEvent<Element>) => {
+      if (!moveRef.current) return;
+      const dxStrip = (e.clientX - moveRef.current.startX) / (previewScale || 1);
+      const offsetX = moveRef.current.startOffsetX + dxStrip;
+      moveRef.current = null;
+      setDrag(null);
+      try {
+        (e.target as Element).releasePointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      onCommit(overlay.panelIndex, { offsetX });
+    },
+    [onCommit, overlay.panelIndex, previewScale]
+  );
+
+  // ── Resize handle: uniform scale anchored at the panel's top-left corner ──
+  const startResize = useCallback(
+    (e: React.PointerEvent<Element>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      (e.target as Element).setPointerCapture(e.pointerId);
+      resizeRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        startW: Math.max(1, overlay.width),
+        startH: Math.max(1, overlay.height),
+        startScale: overlay.scale,
+      };
+      setDrag({ tx: 0, sf: 1 });
+    },
+    [overlay.width, overlay.height, overlay.scale]
+  );
+  const resizeMove = useCallback((e: React.PointerEvent<Element>) => {
+    const st = resizeRef.current;
+    if (!st) return;
+    const startDiag = Math.hypot(st.startW, st.startH) || 1;
+    const newDiag = Math.hypot(
+      Math.max(1, st.startW + (e.clientX - st.startX)),
+      Math.max(1, st.startH + (e.clientY - st.startY))
+    );
+    setDrag({ tx: 0, sf: newDiag / startDiag });
+  }, []);
+  const endResize = useCallback(
+    (e: React.PointerEvent<Element>) => {
+      const st = resizeRef.current;
+      if (!st) return;
+      const startDiag = Math.hypot(st.startW, st.startH) || 1;
+      const newDiag = Math.hypot(
+        Math.max(1, st.startW + (e.clientX - st.startX)),
+        Math.max(1, st.startH + (e.clientY - st.startY))
+      );
+      const scale = clampScale((st.startScale * newDiag) / startDiag);
+      resizeRef.current = null;
+      setDrag(null);
+      try {
+        (e.target as Element).releasePointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      onCommit(overlay.panelIndex, { scale });
+    },
+    [onCommit, overlay.panelIndex]
+  );
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left: overlay.left,
+        top: overlay.top,
+        width: overlay.width,
+        height: overlay.height,
+        pointerEvents: 'none',
+        outline: `${overlay.hasOverride ? '1px solid' : '1px dashed'} rgba(16,185,129,0.8)`,
+        transform: drag ? `translateX(${drag.tx}px) scale(${drag.sf})` : undefined,
+        transformOrigin: 'top left',
+        zIndex: drag ? 5 : 1,
+      }}
+    >
+      {/* Live ghost of the panel art while dragging (the baked copy stays put). */}
+      {drag && (
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img
+          src={overlay.src}
+          alt="panel"
+          draggable={false}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'fill',
+            opacity: 0.85,
+            userSelect: 'none',
+          }}
+        />
+      )}
+      {/* Move grip — top-left, horizontal drag. */}
+      <div
+        title="Drag to move horizontally"
+        onPointerDown={startMove}
+        onPointerMove={moveMove}
+        onPointerUp={endMove}
+        className="absolute -top-1.5 -left-1.5 w-4 h-4 flex items-center justify-center rounded-sm border border-white shadow bg-emerald-500 text-white text-[9px] leading-none cursor-ew-resize"
+        style={{ pointerEvents: 'auto', touchAction: 'none' }}
+      >
+        ↔
+      </div>
+      {/* Resize grip — bottom-right, uniform scale. */}
+      <div
+        title="Drag to resize panel (keeps proportion)"
+        onPointerDown={startResize}
+        onPointerMove={resizeMove}
+        onPointerUp={endResize}
+        className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-sm border border-white shadow bg-emerald-500 cursor-nwse-resize"
+        style={{ pointerEvents: 'auto', touchAction: 'none' }}
+      />
     </div>
   );
 }
@@ -1177,12 +1344,16 @@ export default function WebtoonComposer() {
     sliceBoundaries,
     previewFresh,
     bubbleOverlays,
+    panelOverlays,
     stitchPreview,
     sliceAndExport,
     downloadZip,
     reorderPanels,
     moveBubbleFromPreview,
     resizeBubble,
+    commitPanelTransform,
+    resetPanelOverrides,
+    hasPanelOverrides,
     scheduleOverrideSave,
     resetBubbleOverrides,
     clearHiddenBubbles,
@@ -1568,6 +1739,14 @@ export default function WebtoonComposer() {
                   Reset bubble positions &amp; sizes
                 </button>
               )}
+              {hasPanelOverrides && (
+                <button
+                  onClick={resetPanelOverrides}
+                  className="text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+                >
+                  Reset panel sizes &amp; positions
+                </button>
+              )}
               {hiddenBubbleIds.length > 0 && (
                 <button
                   onClick={clearHiddenBubbles}
@@ -1608,6 +1787,13 @@ export default function WebtoonComposer() {
                     />
                     sfx
                   </span>
+                  <span className="flex items-center gap-1">
+                    <span
+                      className="inline-block w-3 h-2 rounded-sm"
+                      style={{ outline: '1px solid rgba(16,185,129,0.8)' }}
+                    />
+                    panel (drag ↔ grip to move, corner to resize)
+                  </span>
                 </div>
               </>
             )}
@@ -1626,6 +1812,14 @@ export default function WebtoonComposer() {
                     draggable={false}
                     className="block w-full select-none"
                   />
+                  {panelOverlays.map((overlay) => (
+                    <DraggablePanel
+                      key={`panel-${overlay.panelIndex}`}
+                      overlay={overlay}
+                      previewScale={previewScale}
+                      onCommit={commitPanelTransform}
+                    />
+                  ))}
                   {bubbleOverlays.map((overlay) => (
                     <DraggableBubble
                       key={overlay.bubbleId}

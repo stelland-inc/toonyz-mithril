@@ -7,6 +7,7 @@ import type {
   BubbleRect,
   ComposerPanel,
   OriginalPageReference,
+  PanelOverlay,
   SfxItem,
   SliceBoundary,
   WebtoonSliceManifestItem,
@@ -262,6 +263,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const hiddenSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Debounce timer for persisting SFX items.
   const sfxSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Debounce timer for persisting panel transforms on drag-end.
+  const panelSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Latest projectId, so the unmount flush targets the correct project.
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
@@ -492,6 +495,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             panelsPerPage: saved.panelsPerPage,
             panelOrder: restoredOrder,
             bubbleOverrides: saved.bubbleOverrides,
+            panelOverrides: saved.panelOverrides ?? {},
             hiddenBubbleIds: saved.hiddenBubbleIds,
             sfxItems: saved.sfxItems ?? [],
             slices: saved.slices,
@@ -572,7 +576,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     layouts: PanelLayout[];
     totalHeight: number;
   } => {
-    const { panels, panelOrder, webtoonWidth, perPanelPadding, gutterPx } =
+    const { panels, panelOrder, webtoonWidth, perPanelPadding, gutterPx, panelOverrides } =
       stateRef.current;
 
     const ordered = panelOrder
@@ -587,17 +591,25 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const img = imageCacheRef.current.get(panel.imageRef);
       const naturalW = img?.naturalWidth || webtoonWidth;
       const naturalH = img?.naturalHeight || Math.round(webtoonWidth * 0.75);
-      const scale = contentWidth / naturalW;
-      const artHeight = Math.max(1, Math.round(naturalH * scale));
+      const fitScale = contentWidth / naturalW;
+      // Per-panel manual transform: uniform scale (aspect preserved) + x nudge.
+      const override = panelOverrides[panel.panelIndex];
+      const userScale = override?.scale ?? 1;
+      const artWidth = Math.max(1, Math.round(contentWidth * userScale));
+      const artHeight = Math.max(1, Math.round(naturalH * fitScale * userScale));
       const blockHeight = artHeight + perPanelPadding * 2;
+      // Default left = padding; offsetX nudges within the strip, clamped so the
+      // panel stays fully inside [0, webtoonWidth].
+      const maxX = Math.max(0, webtoonWidth - artWidth);
+      const artX = Math.min(Math.max(0, perPanelPadding + (override?.offsetX ?? 0)), maxX);
 
       layouts.push({
         panel,
         top: cursorY,
         blockHeight,
-        artX: perPanelPadding,
+        artX,
         artY: cursorY + perPanelPadding,
-        artWidth: contentWidth,
+        artWidth,
         artHeight,
       });
 
@@ -1094,12 +1106,45 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     state.sfxItems,
   ]);
 
+  // ── Derive draggable panel overlays for the interactive preview ──────────
+  // One box per laid-out panel, in preview px, matching the baked art rect.
+  const panelOverlays = useMemo<PanelOverlay[]>(() => {
+    const layouts = previewLayoutsRef.current;
+    if (layouts.length === 0) return [];
+    return layouts.map((layout) => {
+      const override = state.panelOverrides[layout.panel.panelIndex];
+      return {
+        panelIndex: layout.panel.panelIndex,
+        src: toProxyUrl(layout.panel.imageRef),
+        left: layout.artX * previewScale,
+        top: layout.artY * previewScale,
+        width: layout.artWidth * previewScale,
+        height: layout.artHeight * previewScale,
+        hasOverride: !!override,
+        scale: override?.scale ?? 1,
+        offsetX: override?.offsetX ?? 0,
+      };
+    });
+    // previewVersion refreshes after a stitch (when layouts are recomputed).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewVersion, previewScale, state.panelOverrides]);
+
   /** Persist current overrides to Firestore (debounced; called on drag-end). */
   const scheduleOverrideSave = useCallback(() => {
     if (overrideSaveTimerRef.current) clearTimeout(overrideSaveTimerRef.current);
     overrideSaveTimerRef.current = setTimeout(() => {
       saveWebtoonComposer(projectId, {
         bubbleOverrides: stateRef.current.bubbleOverrides,
+      }).catch(console.error);
+    }, 600);
+  }, [projectId]);
+
+  /** Persist current panel transforms to Firestore (debounced; on drag-end). */
+  const schedulePanelSave = useCallback(() => {
+    if (panelSaveTimerRef.current) clearTimeout(panelSaveTimerRef.current);
+    panelSaveTimerRef.current = setTimeout(() => {
+      saveWebtoonComposer(projectId, {
+        panelOverrides: stateRef.current.panelOverrides,
       }).catch(console.error);
     }, 600);
   }, [projectId]);
@@ -1218,6 +1263,48 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     saveWebtoonComposer(projectId, { bubbleOverrides: {} }).catch(console.error);
   }, [projectId]);
 
+  // Set when a panel transform changes so the post-render effect re-stitches the
+  // baked preview (panels are drawn into the canvas, so a move/scale needs a
+  // re-bake — and panels below must re-stack via computeLayout).
+  const pendingPanelRestitchRef = useRef(false);
+
+  /**
+   * Commit a panel's transform (uniform `scale` and/or horizontal `offsetX`),
+   * merging with any existing override. The unspecified field is preserved.
+   * Triggers a re-stitch + debounced save via the effect below.
+   */
+  const commitPanelTransform = useCallback(
+    (panelIndex: number, patch: { scale?: number; offsetX?: number }) => {
+      const existing = stateRef.current.panelOverrides[panelIndex];
+      const scale = patch.scale ?? existing?.scale ?? 1;
+      const offsetX = patch.offsetX ?? existing?.offsetX ?? 0;
+      pendingPanelRestitchRef.current = true;
+      dispatch({
+        type: 'SET_PANEL_OVERRIDE',
+        panelIndex,
+        override: { scale, offsetX },
+      });
+    },
+    []
+  );
+
+  /** Clear all panel transforms, persist, and re-stitch. */
+  const resetPanelOverrides = useCallback(() => {
+    pendingPanelRestitchRef.current = true;
+    dispatch({ type: 'RESET_PANEL_OVERRIDES' });
+    if (panelSaveTimerRef.current) clearTimeout(panelSaveTimerRef.current);
+    saveWebtoonComposer(projectId, { panelOverrides: {} }).catch(console.error);
+  }, [projectId]);
+
+  // Re-stitch + persist after a panel transform change. Runs post-render, so
+  // stateRef is fresh when stitchPreview reads it via computeLayout.
+  useEffect(() => {
+    if (!pendingPanelRestitchRef.current) return;
+    pendingPanelRestitchRef.current = false;
+    stitchPreview();
+    schedulePanelSave();
+  }, [state.panelOverrides, stitchPreview, schedulePanelSave]);
+
   /** Restore all hidden bubbles and persist the reset. */
   const clearHiddenBubbles = useCallback(() => {
     dispatch({ type: 'CLEAR_HIDDEN_BUBBLES' });
@@ -1276,6 +1363,15 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           }).catch(console.error);
         }
       }
+      if (panelSaveTimerRef.current) {
+        clearTimeout(panelSaveTimerRef.current);
+        panelSaveTimerRef.current = null;
+        if (projectIdRef.current) {
+          saveWebtoonComposer(projectIdRef.current, {
+            panelOverrides: stateRef.current.panelOverrides,
+          }).catch(console.error);
+        }
+      }
       clearSfxRasterCache();
     };
   }, []);
@@ -1285,6 +1381,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     .filter((p): p is ComposerPanel => p !== undefined);
 
   const hasOverrides = Object.keys(state.bubbleOverrides).length > 0;
+  const hasPanelOverrides = Object.keys(state.panelOverrides).length > 0;
 
   // Original manga pages joined with their detected bubbles, for the read-only
   // reference column. Keyed/sorted by pageIndex; only pages with an image show.
@@ -1313,12 +1410,16 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     sliceBoundaries,
     previewFresh,
     bubbleOverlays,
+    panelOverlays,
     stitchPreview,
     sliceAndExport,
     downloadZip,
     reorderPanels,
     moveBubbleFromPreview,
     resizeBubble,
+    commitPanelTransform,
+    resetPanelOverrides,
+    hasPanelOverrides,
     scheduleOverrideSave,
     resetBubbleOverrides,
     clearHiddenBubbles,

@@ -2,6 +2,7 @@ import type { BubbleItem } from '../WebtoonReframe/types';
 import type {
   BubblePositionOverride,
   ComposerPanel,
+  PanelTransformOverride,
   SfxItem,
   WebtoonComposerState,
   WebtoonSliceManifestItem,
@@ -18,6 +19,7 @@ export const initialState: WebtoonComposerState = {
   maxSliceHeight: 1280,
   panelsPerPage: 5,
   bubbleOverrides: {},
+  panelOverrides: {},
   hiddenBubbleIds: [],
   sfxItems: [],
   slices: [],
@@ -50,6 +52,12 @@ export type WebtoonComposerAction =
       override: BubblePositionOverride;
     }
   | { type: 'RESET_BUBBLE_OVERRIDES' }
+  | {
+      type: 'SET_PANEL_OVERRIDE';
+      panelIndex: number;
+      override: PanelTransformOverride;
+    }
+  | { type: 'RESET_PANEL_OVERRIDES' }
   | { type: 'TOGGLE_BUBBLE_HIDDEN'; bubbleId: string }
   | { type: 'CLEAR_HIDDEN_BUBBLES' }
   | {
@@ -71,6 +79,7 @@ export type WebtoonComposerAction =
       panelsPerPage: number;
       panelOrder: number[];
       bubbleOverrides: Record<string, BubblePositionOverride>;
+      panelOverrides: Record<number, PanelTransformOverride>;
       hiddenBubbleIds: string[];
       sfxItems?: SfxItem[];
       slices: WebtoonSliceManifestItem[];
@@ -105,6 +114,7 @@ export function webtoonComposerReducer(
         maxSliceHeight: initialState.maxSliceHeight,
         panelsPerPage: initialState.panelsPerPage,
         bubbleOverrides: {},
+        panelOverrides: {},
         hiddenBubbleIds: [],
         sfxItems: [],
         slices: initialState.slices,
@@ -135,6 +145,18 @@ export function webtoonComposerReducer(
 
     case 'RESET_BUBBLE_OVERRIDES':
       return { ...state, bubbleOverrides: {} };
+
+    case 'SET_PANEL_OVERRIDE':
+      return {
+        ...state,
+        panelOverrides: {
+          ...state.panelOverrides,
+          [action.panelIndex]: action.override,
+        },
+      };
+
+    case 'RESET_PANEL_OVERRIDES':
+      return { ...state, panelOverrides: {} };
 
     case 'TOGGLE_BUBBLE_HIDDEN': {
       const hidden = new Set(state.hiddenBubbleIds);
@@ -173,6 +195,7 @@ export function webtoonComposerReducer(
         panelsPerPage: action.panelsPerPage,
         panelOrder: action.panelOrder,
         bubbleOverrides: action.bubbleOverrides,
+        panelOverrides: action.panelOverrides,
         hiddenBubbleIds: action.hiddenBubbleIds,
         sfxItems: action.sfxItems ?? [],
         slices: action.slices,

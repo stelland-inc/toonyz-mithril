@@ -51,6 +51,12 @@ export interface WebtoonBubbleOverride {
   scaleY?: number;
 }
 
+/** Per-panel manual transform: uniform scale + horizontal offset (strip px). */
+export interface WebtoonPanelOverride {
+  scale?: number;
+  offsetX?: number;
+}
+
 export interface WebtoonComposerData {
   panelOrder: number[];
   gutterPx: number;
@@ -62,6 +68,8 @@ export interface WebtoonComposerData {
   panelsPerPage: number;
   /** Manual bubble position overrides keyed by bubble id. */
   bubbleOverrides: Record<string, WebtoonBubbleOverride>;
+  /** Manual panel transforms (scale + horizontal nudge) keyed by panelIndex. */
+  panelOverrides: Record<number, WebtoonPanelOverride>;
   /** Ids of bubbles the user hid (excluded from compose/export). */
   hiddenBubbleIds: string[];
   /** User-authored SFX text overlays. */
@@ -96,6 +104,7 @@ export async function getWebtoonComposer(
     panelsPerPage:
       typeof data.panelsPerPage === 'number' ? data.panelsPerPage : 5,
     bubbleOverrides: sanitizeBubbleOverrides(data.bubbleOverrides),
+    panelOverrides: sanitizePanelOverrides(data.panelOverrides),
     hiddenBubbleIds: Array.isArray(data.hiddenBubbleIds)
       ? data.hiddenBubbleIds.filter((id): id is string => typeof id === 'string')
       : [],
@@ -128,6 +137,29 @@ function sanitizeBubbleOverrides(
       if (typeof v.scaleY === 'number' && Number.isFinite(v.scaleY)) entry.scaleY = v.scaleY;
       result[id] = entry;
     }
+  }
+  return result;
+}
+
+/**
+ * Coerce a raw Firestore value into a valid panelOverrides record. Keys are
+ * panelIndex numbers (stored as Firestore map string keys); entries keep only
+ * finite `scale`/`offsetX` fields. Entries with neither are dropped.
+ */
+function sanitizePanelOverrides(
+  raw: unknown
+): Record<number, WebtoonPanelOverride> {
+  const result: Record<number, WebtoonPanelOverride> = {};
+  if (!raw || typeof raw !== 'object') return result;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const idx = Number(key);
+    if (!Number.isFinite(idx)) continue;
+    if (!value || typeof value !== 'object') continue;
+    const v = value as { scale?: unknown; offsetX?: unknown };
+    const entry: WebtoonPanelOverride = {};
+    if (typeof v.scale === 'number' && Number.isFinite(v.scale)) entry.scale = v.scale;
+    if (typeof v.offsetX === 'number' && Number.isFinite(v.offsetX)) entry.offsetX = v.offsetX;
+    if (entry.scale !== undefined || entry.offsetX !== undefined) result[idx] = entry;
   }
   return result;
 }

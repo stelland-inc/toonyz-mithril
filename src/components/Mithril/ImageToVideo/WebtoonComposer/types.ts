@@ -133,6 +133,43 @@ export interface BubblePositionOverride {
   scaleY?: number;
 }
 
+/**
+ * A user-defined transform for a single panel, keyed by panelIndex.
+ *
+ * Panels stay in the auto-stacked vertical flow (the strip model), but the user
+ * may scale a panel and nudge it horizontally within the strip width:
+ *  - `scale`  uniform multiplier of the auto-fit art size (1 = full width).
+ *             Affects both width and height (aspect preserved) and therefore the
+ *             panel's block height, so panels below re-stack.
+ *  - `offsetX` horizontal offset (composed-strip px) from the default left
+ *             (padding) position. Clamped so the panel stays inside the strip.
+ */
+export interface PanelTransformOverride {
+  scale?: number;
+  offsetX?: number;
+}
+
+/**
+ * A draggable panel overlay for the interactive preview. Positions are in
+ * PREVIEW (display) pixels = strip px × previewScale, matching the baked art.
+ */
+export interface PanelOverlay {
+  panelIndex: number;
+  /** CORS-safe proxy URL for the panel image (used for live drag feedback). */
+  src: string;
+  /** Display rect in preview pixels. */
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** Whether this panel has a manual transform applied. */
+  hasOverride: boolean;
+  /** Current uniform scale (1 = auto fit). Drives resize-handle math. */
+  scale: number;
+  /** Current horizontal offset in strip px. Drives move-handle math. */
+  offsetX: number;
+}
+
 /** A bubble's resolved draw rectangle in absolute composed-strip pixels. */
 export interface BubbleRect {
   x: number;
@@ -216,6 +253,12 @@ export interface WebtoonComposerState {
    * fall back to the auto-computed bboxOnPanel-scaled position.
    */
   bubbleOverrides: Record<string, BubblePositionOverride>;
+
+  /**
+   * Per-panel manual transforms (scale + horizontal nudge), keyed by panelIndex.
+   * Absent entries fall back to the auto-computed full-width stacked layout.
+   */
+  panelOverrides: Record<number, PanelTransformOverride>;
 
   /**
    * Ids of bubbles the user has hidden (dropped from the composed/exported
