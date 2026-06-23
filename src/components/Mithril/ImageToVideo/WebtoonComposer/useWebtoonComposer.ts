@@ -1158,32 +1158,45 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
    * yet, its current auto top-left seeds x/y.
    */
   const resizeBubble = useCallback(
-    (bubbleId: string, patch: { scaleX?: number; scaleY?: number }) => {
-      const existing = stateRef.current.bubbleOverrides[bubbleId];
+    (
+      bubbleId: string,
+      patch: { scaleX?: number; scaleY?: number; x?: number; y?: number }
+    ) => {
+      const { webtoonWidth, bubbleOverrides } = stateRef.current;
+      const existing = bubbleOverrides[bubbleId];
       let x = existing?.x;
       let y = existing?.y;
-      if (x === undefined || y === undefined) {
-        for (const layout of previewLayoutsRef.current) {
-          const found = layout.panel.bubbles.find((b) => b.id === bubbleId);
-          if (found) {
-            const img = imageCacheRef.current.get(layout.panel.imageRef);
-            const naturalW = img?.naturalWidth || layout.artWidth;
-            const naturalH = img?.naturalHeight || layout.artHeight;
-            const auto = getBubbleAutoRect(layout, found, naturalW, naturalH);
-            x = auto.x;
-            y = auto.y;
-            break;
-          }
+      // Auto width is needed to clamp x inside the strip after rescaling.
+      let autoW = 0;
+      for (const layout of previewLayoutsRef.current) {
+        const found = layout.panel.bubbles.find((b) => b.id === bubbleId);
+        if (found) {
+          const img = imageCacheRef.current.get(layout.panel.imageRef);
+          const naturalW = img?.naturalWidth || layout.artWidth;
+          const naturalH = img?.naturalHeight || layout.artHeight;
+          const auto = getBubbleAutoRect(layout, found, naturalW, naturalH);
+          autoW = auto.w;
+          if (x === undefined) x = auto.x;
+          if (y === undefined) y = auto.y;
+          break;
         }
       }
       if (x === undefined || y === undefined) return;
       const prev = existing?.scale ?? 1;
       const scaleX = patch.scaleX ?? existing?.scaleX ?? prev;
       const scaleY = patch.scaleY ?? existing?.scaleY ?? prev;
+      // The left/top handles supply a new top-left so the opposite edge stays
+      // pinned; the right/bottom handles leave x/y where they are.
+      let nextX = patch.x ?? x;
+      const nextY = patch.y ?? y;
+      if (autoW > 0) {
+        const maxX = Math.max(0, webtoonWidth - autoW * scaleX);
+        nextX = Math.min(Math.max(0, nextX), maxX);
+      }
       dispatch({
         type: 'SET_BUBBLE_OVERRIDE',
         bubbleId,
-        override: { x, y, scaleX, scaleY },
+        override: { x: nextX, y: nextY, scaleX, scaleY },
       });
     },
     []

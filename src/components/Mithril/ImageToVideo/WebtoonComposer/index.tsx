@@ -52,8 +52,13 @@ function DraggableBubble({
   /** Persist after a rotate / resize handle drag ends. */
   onTransformEnd: () => void;
   /** Live-update a (non-SFX) bubble's scale during a resize-handle drag.
-   *  Supply `scaleX`/`scaleY` independently, or both for a proportional drag. */
-  onBubbleResize: (bubbleId: string, patch: { scaleX?: number; scaleY?: number }) => void;
+   *  Supply `scaleX`/`scaleY` independently, or both for a proportional drag.
+   *  `x`/`y` (absolute strip px) reposition the top-left so the opposite edge
+   *  stays anchored when dragging the left/top handles. */
+  onBubbleResize: (
+    bubbleId: string,
+    patch: { scaleX?: number; scaleY?: number; x?: number; y?: number }
+  ) => void;
 }) {
   // Offset between pointer and bubble top-left, captured on drag start.
   const grabRef = useRef<{ dx: number; dy: number } | null>(null);
@@ -68,7 +73,7 @@ function DraggableBubble({
   //    to the box size at drag start (`startW`/`startH`) and the axis scales
   //    (`startScaleX`/`startScaleY`). `mode` selects which axis the handle drives.
   const resizeRef = useRef<{
-    mode: 'uniform' | 'x' | 'y';
+    mode: 'uniform' | 'x' | 'y' | 'l' | 't';
     startDist: number;
     startLeft: number;
     startTop: number;
@@ -76,6 +81,12 @@ function DraggableBubble({
     startH: number;
     startScaleX: number;
     startScaleY: number;
+    // Strip-space anchors/sizes for the left/top handles, so the opposite edge
+    // (right/bottom) stays pinned while x/y move.
+    startStripRight: number;
+    startStripBottom: number;
+    startStripW: number;
+    startStripH: number;
   } | null>(null);
 
   const startDrag = useCallback(
@@ -156,12 +167,15 @@ function DraggableBubble({
   // handles that stretch width or height independently, anchoring the opposite
   // edge so the top-left corner stays put.
   const startResize = useCallback(
-    (mode: 'uniform' | 'x' | 'y') => (e: React.PointerEvent<Element>) => {
+    (mode: 'uniform' | 'x' | 'y' | 'l' | 't') => (e: React.PointerEvent<Element>) => {
       e.preventDefault();
       e.stopPropagation();
       (e.target as Element).setPointerCapture(e.pointerId);
       const { cx, cy } = boxCenter();
       const r = boxRef.current?.getBoundingClientRect();
+      const ps = previewScale || 1;
+      const stripW = overlay.width / ps;
+      const stripH = overlay.height / ps;
       resizeRef.current = {
         mode,
         startDist: Math.hypot(e.clientX - cx, e.clientY - cy) || 1,
@@ -171,9 +185,13 @@ function DraggableBubble({
         startH: Math.max(1, r?.height ?? 1),
         startScaleX: overlay.scaleX,
         startScaleY: overlay.scaleY,
+        startStripRight: overlay.left / ps + stripW,
+        startStripBottom: overlay.top / ps + stripH,
+        startStripW: stripW,
+        startStripH: stripH,
       };
     },
-    [boxCenter, overlay.scaleX, overlay.scaleY]
+    [boxCenter, previewScale, overlay.scaleX, overlay.scaleY, overlay.left, overlay.top, overlay.width, overlay.height]
   );
 
   const resizeMove = useCallback(
@@ -190,7 +208,9 @@ function DraggableBubble({
         onTransform(sfxItem.id, { width: clamp(baseW * factor), height: clamp(baseH * factor) });
         return;
       }
-      // Bubbles: anchor top-left, scale relative to the size at drag start.
+      // Bubbles: scale relative to the size at drag start. The right/bottom
+      // handles ('x'/'y') anchor the top-left; the left/top handles ('l'/'t')
+      // anchor the opposite edge by also shifting x/y in strip space.
       const clampS = (n: number) => Math.min(5, Math.max(0.2, n));
       if (st.mode === 'x') {
         const newW = Math.max(1, e.clientX - st.startLeft);
@@ -198,6 +218,20 @@ function DraggableBubble({
       } else if (st.mode === 'y') {
         const newH = Math.max(1, e.clientY - st.startTop);
         onBubbleResize(overlay.bubbleId, { scaleY: clampS((st.startScaleY * newH) / st.startH) });
+      } else if (st.mode === 'l') {
+        const startRight = st.startLeft + st.startW;
+        const newW = Math.max(1, startRight - e.clientX);
+        const scaleX = clampS((st.startScaleX * newW) / st.startW);
+        // Keep the right edge pinned: derive the new width from the clamped scale.
+        const x = st.startStripRight - st.startStripW * (scaleX / st.startScaleX);
+        onBubbleResize(overlay.bubbleId, { scaleX, x });
+      } else if (st.mode === 't') {
+        const startBottom = st.startTop + st.startH;
+        const newH = Math.max(1, startBottom - e.clientY);
+        const scaleY = clampS((st.startScaleY * newH) / st.startH);
+        // Keep the bottom edge pinned: derive the new height from the clamped scale.
+        const y = st.startStripBottom - st.startStripH * (scaleY / st.startScaleY);
+        onBubbleResize(overlay.bubbleId, { scaleY, y });
       } else {
         const startDiag = Math.hypot(st.startW, st.startH) || 1;
         const newDiag = Math.hypot(
@@ -379,6 +413,28 @@ function DraggableBubble({
           onPointerMove={resizeMove}
           onPointerUp={endTransform}
           className="absolute left-1/2 -bottom-1.5 -translate-x-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ns-resize bg-blue-500"
+          style={{ touchAction: 'none' }}
+        />
+      )}
+      {showResize && overlay.kind !== 'sfx' && (
+        /* Left-edge handle — stretch width only (right edge stays anchored). */
+        <div
+          title="Drag to stretch width"
+          onPointerDown={startResize('l')}
+          onPointerMove={resizeMove}
+          onPointerUp={endTransform}
+          className="absolute top-1/2 -left-1.5 -translate-y-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ew-resize bg-blue-500"
+          style={{ touchAction: 'none' }}
+        />
+      )}
+      {showResize && overlay.kind !== 'sfx' && (
+        /* Top-edge handle — stretch height only (bottom edge stays anchored). */
+        <div
+          title="Drag to stretch height"
+          onPointerDown={startResize('t')}
+          onPointerMove={resizeMove}
+          onPointerUp={endTransform}
+          className="absolute left-1/2 -top-1.5 -translate-x-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ns-resize bg-blue-500"
           style={{ touchAction: 'none' }}
         />
       )}
