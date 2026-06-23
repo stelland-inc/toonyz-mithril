@@ -43,6 +43,7 @@ import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
+import { StyleWarningBadge } from "../shared/StyleWarningBadge";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -133,6 +134,13 @@ const { language, dictionary } = useLanguage();
 
   // Local uploaded assets state
   const [localAssets, setLocalAssets] = useState<LocalAssetRef[]>([]);
+
+  // Derived: directing-style validation warnings (non-blocking, advisory only)
+  const styleWarnings = useMemo(() => {
+    if (!settings.styleId) return [];
+    const projectFormat = aspectRatioToFormat(settings.aspectRatio);
+    return resolveStyle(settings.styleId, { projectFormat }).warnings;
+  }, [settings.styleId, settings.aspectRatio]);
 
   // Refs for stable references in async operations
   const framesRef = useRef<ImageGenFrame[]>([]);
@@ -1771,8 +1779,9 @@ const { language, dictionary } = useLanguage();
         <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50 space-y-3">
           {/* Directing style preset picker */}
           <div>
-            <label className="text-[10px] font-bold text-purple-400 uppercase block mb-2">
+            <label className="text-[10px] font-bold text-purple-400 uppercase flex items-center gap-2 mb-2">
               Directing Style
+              <StyleWarningBadge warnings={styleWarnings} />
             </label>
             <div className="grid grid-cols-1 gap-1.5">
               {ALL_STYLE_IDS.map((id) => {

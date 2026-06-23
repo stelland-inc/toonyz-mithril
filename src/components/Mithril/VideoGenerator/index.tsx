@@ -35,6 +35,7 @@ import {
 import { getScenes, getClips } from "../services/firestore/storyboard";
 import { getImageGenMeta } from "../services/firestore/imageGen";
 import { resolveStyle } from "@/lib/ai/directing-style";
+import { StyleWarningBadge } from "../shared/StyleWarningBadge";
 
 interface LoaderProps {
   message: string;
@@ -77,6 +78,9 @@ export default function VideoGenerator() {
 
   // Directing-style movement tokens (M1–M6), populated when a styleId is set
   const [movementTokens, setMovementTokens] = useState<string[]>([]);
+
+  // Directing-style validation warnings (non-blocking, advisory only)
+  const [styleWarnings, setStyleWarnings] = useState<string[]>([]);
 
   // Generation state
   const [isGeneratingAll, setIsGeneratingAll] = useState(false);
@@ -220,6 +224,7 @@ export default function VideoGenerator() {
                 projectFormat: fmt as "landscape" | "portrait",
               });
               setMovementTokens(resolved.movementTokens);
+              setStyleWarnings(resolved.warnings);
             }
           } catch {
             // Non-critical — no-op
@@ -984,6 +989,13 @@ export default function VideoGenerator() {
             ))}
           </div>
         </div>
+
+        {/* Directing-style warnings */}
+        {styleWarnings.length > 0 && (
+          <div>
+            <StyleWarningBadge warnings={styleWarnings} />
+          </div>
+        )}
       </div>
 
       {/* Controls */}

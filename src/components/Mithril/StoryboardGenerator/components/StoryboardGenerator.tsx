@@ -31,6 +31,7 @@ import StoryboardTable from "./StoryboardTable";
 import DriveSettings from "./DriveSettings";
 import { useEvalScores } from "../../shared/useEvalScores";
 import { EvalBadge } from "../../shared/EvalBadge";
+import { StyleWarningBadge } from "../../shared/StyleWarningBadge";
 import GenrePresets, { type GenrePreset } from "./GenrePresets";
 import { useGenrePresets } from "../hooks/useGenrePresets";
 import { uploadFileToDrive } from "../services";
@@ -127,6 +128,9 @@ export default function StoryboardGenerator() {
   const { language, dictionary } = useLanguage();
   const { currentProjectId } = useProject();
 
+  // Directing-style validation warnings (non-blocking, advisory only)
+  const [styleWarnings, setStyleWarnings] = useState<string[]>([]);
+
   const [datasetPreviewOpen, setDatasetPreviewOpen] = useState(false);
   const [datasetPreviewTab, setDatasetPreviewTab] = useState<"d1" | "d2">("d1");
   const [datasetApproving, setDatasetApproving] = useState(false);
@@ -157,6 +161,18 @@ export default function StoryboardGenerator() {
   const activePendingDataset = pendingDatasets.find(
     dataset => dataset.partIndex === selectedPendingDatasetPartIndex
   ) ?? pendingDataset;
+
+  // Load directing-style warnings from saved ImageGen metadata (advisory, non-blocking)
+  useEffect(() => {
+    if (!currentProjectId) return;
+    getImageGenMeta(currentProjectId).then(meta => {
+      if (meta?.styleId) {
+        const fmt = meta.aspectRatio === "9:16" ? "portrait" : meta.aspectRatio === "1:1" ? "square" : "landscape";
+        const resolved = resolveStyle(meta.styleId, { projectFormat: fmt as "landscape" | "portrait" | "square" });
+        setStyleWarnings(resolved.warnings);
+      }
+    }).catch(() => {});
+  }, [currentProjectId]);
 
   // File input refs for imports
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1713,6 +1729,7 @@ export default function StoryboardGenerator() {
                   {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
                 </h3>
                 <EvalBadge schemaScore={schemaScore} />
+                <StyleWarningBadge warnings={styleWarnings} />
               </div>
               {activeAdaptation?.adaptedScenes && (() => {
                 const isV2Results = activeAdaptation.adaptedScenes.some((scene) => scene.clips && scene.clips.length > 0);
