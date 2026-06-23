@@ -421,14 +421,19 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     dispatch({ type: 'ADD_FILES_TO_LIBRARY', files });
   }, []);
 
-  // ── Import all from library ──────────────────────────────────────────
-  const importAllFromLibrary = useCallback(() => {
+  // ── Import from library ──────────────────────────────────────────────
+  // Imports library files into the workspace, skipping any already-imported
+  // panel (deduped by S3 key, or filename as fallback). Pass a list of file
+  // names to import a subset; omit it to import everything.
+  const importFromLibrary = useCallback((fileNames?: string[]) => {
     const existingS3Keys = new Set(
       stateRef.current.panels.map((p) => p.originalImageRef).filter(Boolean) as string[]
     );
     const existingFileNames = new Set(stateRef.current.panels.map((p) => p.fileName));
-    const libraryFiles = (Object.values(state.fileLibrary) as (File & { _s3Url?: string })[])
+    const nameFilter = fileNames ? new Set(fileNames) : null;
+    const libraryFiles = (Object.values(stateRef.current.fileLibrary) as (File & { _s3Url?: string })[])
       .filter((file) => {
+        if (nameFilter && !nameFilter.has(file.name)) return false;
         if (file._s3Url) return !existingS3Keys.has(file._s3Url);
         return !existingFileNames.has(file.name);
       });
@@ -443,7 +448,9 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     }));
     dispatch({ type: 'ADD_PANELS', panels: newPanels });
     newPanels.forEach((p) => persistNewPanel(p));
-  }, [state.fileLibrary, persistNewPanel]);
+  }, [persistNewPanel]);
+
+  const importAllFromLibrary = useCallback(() => importFromLibrary(), [importFromLibrary]);
 
   // ── Add panels directly ──────────────────────────────────────────────
   const addPanels = useCallback((files: File[]) => {
@@ -1169,6 +1176,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     isLoadingPanels,
     addFilesToLibrary,
     importAllFromLibrary,
+    importFromLibrary,
     addPanels,
     addReferenceImages,
     removeReferenceImage,
