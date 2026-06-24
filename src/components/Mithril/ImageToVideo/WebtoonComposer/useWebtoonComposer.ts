@@ -203,6 +203,42 @@ function getBubbleAutoRect(
 }
 
 /**
+ * Resolve an override's absolute top-left (strip px) against its owner panel,
+ * preferring the panel-relative position (so the bubble follows panel moves),
+ * then legacy absolute coords, then the auto position. `relX`/`relY` are
+ * fractions of the panel's current art rect.
+ */
+function resolveOverridePos(
+  override: BubblePositionOverride,
+  layout: PanelLayout,
+  autoX: number,
+  autoY: number
+): { x: number; y: number } {
+  if (override.relX !== undefined && override.relY !== undefined) {
+    return {
+      x: layout.artX + override.relX * layout.artWidth,
+      y: layout.artY + override.relY * layout.artHeight,
+    };
+  }
+  if (override.x !== undefined && override.y !== undefined) {
+    return { x: override.x, y: override.y };
+  }
+  return { x: autoX, y: autoY };
+}
+
+/** Convert an absolute strip-space top-left to panel-relative fractions. */
+function toRelPos(
+  x: number,
+  y: number,
+  layout: PanelLayout
+): { relX: number; relY: number } {
+  return {
+    relX: (x - layout.artX) / Math.max(1, layout.artWidth),
+    relY: (y - layout.artY) / Math.max(1, layout.artHeight),
+  };
+}
+
+/**
  * Resolve a bubble's final draw rect (absolute composed-strip px), preferring a
  * manual override for the top-left position and a uniform `scale`. The base size
  * comes from the auto rect; `override.scale` (default 1) multiplies w/h while
@@ -224,9 +260,10 @@ function getBubbleRect(
   const sy = override.scaleY ?? override.scale ?? 1;
   const w = auto.w * sx;
   const h = auto.h * sy;
+  const pos = resolveOverridePos(override, layout, auto.x, auto.y);
   const maxX = Math.max(0, webtoonWidth - w);
-  const x = Math.min(Math.max(0, override.x), maxX);
-  return { x, y: override.y, w, h };
+  const x = Math.min(Math.max(0, pos.x), maxX);
+  return { x, y: pos.y, w, h };
 }
 
 export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
@@ -265,6 +302,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const sfxSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Debounce timer for persisting panel transforms on drag-end.
   const panelSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Debounce timer for persisting per-panel background colours.
+  const panelBgSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Latest projectId, so the unmount flush targets the correct project.
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
@@ -489,6 +528,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             type: 'RESTORE_SETTINGS',
             gutterPx: saved.gutterPx,
             backgroundColor: saved.backgroundColor,
+            panelBackgrounds: saved.panelBackgrounds ?? {},
             perPanelPadding: saved.perPanelPadding,
             webtoonWidth: saved.webtoonWidth,
             maxSliceHeight: saved.maxSliceHeight,
@@ -534,6 +574,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     state.panelOrder,
     state.gutterPx,
     state.backgroundColor,
+    state.panelBackgrounds,
     state.perPanelPadding,
     state.webtoonWidth,
     state.maxSliceHeight,
@@ -585,6 +626,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
 
     const layouts: PanelLayout[] = [];
     let cursorY = 0;
+    let maxBottom = 0;
     const contentWidth = Math.max(1, webtoonWidth - perPanelPadding * 2);
 
     ordered.forEach((panel, i) => {
@@ -592,33 +634,39 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const naturalW = img?.naturalWidth || webtoonWidth;
       const naturalH = img?.naturalHeight || Math.round(webtoonWidth * 0.75);
       const fitScale = contentWidth / naturalW;
-      // Per-panel manual transform: uniform scale (aspect preserved) + x nudge.
+      // Per-panel manual transform: uniform scale (aspect preserved) + free move.
       const override = panelOverrides[panel.panelIndex];
       const userScale = override?.scale ?? 1;
       const artWidth = Math.max(1, Math.round(contentWidth * userScale));
       const artHeight = Math.max(1, Math.round(naturalH * fitScale * userScale));
       const blockHeight = artHeight + perPanelPadding * 2;
-      // Default left = padding; offsetX nudges within the strip, clamped so the
-      // panel stays fully inside [0, webtoonWidth].
+      // Horizontal: default left = padding; offsetX nudges within the strip,
+      // clamped so the panel stays fully inside [0, webtoonWidth].
       const maxX = Math.max(0, webtoonWidth - artWidth);
       const artX = Math.min(Math.max(0, perPanelPadding + (override?.offsetX ?? 0)), maxX);
+      // Vertical: stacked baseline + free offsetY, clamped so a panel never
+      // moves above the strip top (avoids negative-coordinate clipping).
+      const top = Math.max(0, cursorY + (override?.offsetY ?? 0));
 
       layouts.push({
         panel,
-        top: cursorY,
+        top,
         blockHeight,
         artX,
-        artY: cursorY + perPanelPadding,
+        artY: top + perPanelPadding,
         artWidth,
         artHeight,
       });
 
+      maxBottom = Math.max(maxBottom, top + blockHeight);
       cursorY += blockHeight;
       // Gutter after every panel except the last.
       if (i < ordered.length - 1) cursorY += gutterPx;
     });
 
-    return { layouts, totalHeight: cursorY };
+    // With free vertical moves a panel may extend past the stacked baseline, so
+    // the strip height is the lowest panel bottom (at least the baseline sum).
+    return { layouts, totalHeight: Math.max(cursorY, maxBottom) };
   }, []);
 
   /**
@@ -762,8 +810,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           ? layout.artY + layout.artHeight / 2
           : sliceTop + (sliceBottom - sliceTop) / 2;
         const override = bubbleOverrides[sfx.id];
-        const x = override ? override.x : defaultX;
-        const y = override ? override.y : defaultY;
+        const x = override?.x ?? defaultX;
+        const y = override?.y ?? defaultY;
 
         const raster = getSfxRaster(sfx);
         const box = resolveWarpedSfxBox(sfx, raster);
@@ -778,10 +826,46 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     []
   );
 
+  /**
+   * Fill the strip background as per-panel vertical bands. The strip is
+   * partitioned in reading order: each panel owns the band from its top down to
+   * the next panel's top (the first panel covers everything above it, the last
+   * covers everything below), so the gutters/padding around each panel inherit
+   * that panel's colour. A panel without an override falls back to the global
+   * `backgroundColor`. Only the part of each band inside [regionTop, regionBottom]
+   * is painted; coordinates are emitted in strip space minus `originY`.
+   */
+  const fillPanelBackgrounds = useCallback(
+    (
+      ctx: CanvasRenderingContext2D,
+      layouts: PanelLayout[],
+      regionTop: number,
+      regionBottom: number,
+      originY: number
+    ) => {
+      const { webtoonWidth, backgroundColor, panelBackgrounds } = stateRef.current;
+      // Base fill guarantees coverage even if layouts is empty.
+      ctx.fillStyle = backgroundColor;
+      ctx.fillRect(0, regionTop - originY, webtoonWidth, regionBottom - regionTop);
+      for (let i = 0; i < layouts.length; i++) {
+        const bandTop = i === 0 ? regionTop : layouts[i].top;
+        const bandBottom =
+          i === layouts.length - 1 ? regionBottom : layouts[i + 1].top;
+        const t = Math.max(regionTop, bandTop);
+        const b = Math.min(regionBottom, bandBottom);
+        if (b <= t) continue;
+        ctx.fillStyle =
+          panelBackgrounds[layouts[i].panel.panelIndex] || backgroundColor;
+        ctx.fillRect(0, t - originY, webtoonWidth, b - t);
+      }
+    },
+    []
+  );
+
   /** Render one slice to its own canvas: panel-art pass, then bubble pass. */
   const renderSliceCanvas = useCallback(
     (layouts: PanelLayout[], boundary: SliceBoundary): HTMLCanvasElement => {
-      const { webtoonWidth, backgroundColor } = stateRef.current;
+      const { webtoonWidth } = stateRef.current;
 
       // A single panel may be taller than MAX_CANVAS_DIMENSION. Rather than
       // crop it, downscale the entire segment so the full art is preserved.
@@ -797,11 +881,12 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       if (!ctx) throw new Error('Failed to acquire 2D canvas context');
 
       if (sliceScale !== 1) ctx.scale(sliceScale, sliceScale);
-      ctx.fillStyle = backgroundColor;
-      ctx.fillRect(0, 0, webtoonWidth, boundary.height);
 
       const sliceTop = boundary.startY;
       const sliceBottom = boundary.startY + boundary.height;
+
+      // Pass 0: per-panel background bands (drawn at -sliceTop into this canvas).
+      fillPanelBackgrounds(ctx, layouts, sliceTop, sliceBottom, sliceTop);
 
       // Pass 1: panel art for blocks overlapping this slice.
       for (const layout of layouts) {
@@ -818,7 +903,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
 
       return canvas;
     },
-    [drawPanelArt, drawBubblesForSlice, drawSfxForSlice]
+    [fillPanelBackgrounds, drawPanelArt, drawBubblesForSlice, drawSfxForSlice]
   );
 
   // ── Stitch / Preview: build a scaled-down composite for on-screen preview ─
@@ -837,7 +922,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       // After the layout is known, compute initial strip-space positions for
       // bubbles that belong to placement-aware panels and have no user override.
       // SEED_BUBBLE_OVERRIDES is a no-op for ids already in bubbleOverrides.
-      const seeds: Record<string, { x: number; y: number }> = {};
+      const seeds: Record<string, { relX: number; relY: number }> = {};
       for (const layout of layouts) {
         const { placement } = layout.panel;
         if (!placement) continue;
@@ -846,14 +931,15 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         const naturalH = img?.naturalHeight || layout.artHeight;
         for (const bubble of layout.panel.bubbles) {
           const rect = getBubbleAutoRect(layout, bubble, naturalW, naturalH);
-          seeds[bubble.id] = { x: rect.x, y: rect.y };
+          // Seed panel-relative so seeded bubbles follow their panel too.
+          seeds[bubble.id] = toRelPos(rect.x, rect.y, layout);
         }
       }
       if (Object.keys(seeds).length > 0) {
         dispatch({ type: 'SEED_BUBBLE_OVERRIDES', seeds });
       }
 
-      const { webtoonWidth, backgroundColor } = stateRef.current;
+      const { webtoonWidth } = stateRef.current;
       // Scale preview so it never exceeds the canvas cap.
       const scale = Math.min(1, MAX_CANVAS_DIMENSION / Math.max(1, totalHeight));
       const canvas = document.createElement('canvas');
@@ -862,8 +948,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Failed to acquire 2D canvas context');
       ctx.scale(scale, scale);
-      ctx.fillStyle = backgroundColor;
-      ctx.fillRect(0, 0, canvas.width / scale, canvas.height / scale);
+      // Per-panel background bands span the full strip height.
+      fillPanelBackgrounds(ctx, layouts, 0, totalHeight, 0);
       // Background = panel ART ONLY. Bubbles are rendered as draggable DOM
       // overlays on top (see bubbleOverlays), so they stay interactive and the
       // preview reflects live override positions without re-stitching.
@@ -894,7 +980,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     } finally {
       dispatch({ type: 'SET_STITCHING', isStitching: false });
     }
-  }, [ensureImages, computeLayout, computeSlices]);
+  }, [ensureImages, computeLayout, computeSlices, fillPanelBackgrounds]);
 
   // ── Slice & Export: render each slice, upload to S3, ZIP + persist ───────
   const sliceAndExport = useCallback(async () => {
@@ -957,6 +1043,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         panelOrder: s.panelOrder,
         gutterPx: s.gutterPx,
         backgroundColor: s.backgroundColor,
+        panelBackgrounds: s.panelBackgrounds,
         perPanelPadding: s.perPanelPadding,
         webtoonWidth: s.webtoonWidth,
         maxSliceHeight: s.maxSliceHeight,
@@ -1074,8 +1161,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const defaultX = layout ? layout.artX + layout.artWidth / 2 : 0;
       const defaultY = layout ? layout.artY + layout.artHeight / 2 : 0;
       const override = state.bubbleOverrides[sfx.id];
-      const stripX = override ? override.x : defaultX;
-      const stripY = override ? override.y : defaultY;
+      const stripX = override?.x ?? defaultX;
+      const stripY = override?.y ?? defaultY;
       const box = resolveWarpedSfxBox(sfx, getSfxRaster(sfx));
       const stripW = box.width;
       const stripH = box.height;
@@ -1123,6 +1210,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         hasOverride: !!override,
         scale: override?.scale ?? 1,
         offsetX: override?.offsetX ?? 0,
+        offsetY: override?.offsetY ?? 0,
       };
     });
     // previewVersion refreshes after a stitch (when layouts are recomputed).
@@ -1172,7 +1260,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const existing = bubbleOverrides[bubbleId];
       const sx = existing?.scaleX ?? existing?.scale ?? 1;
       const sy = existing?.scaleY ?? existing?.scale ?? 1;
-      // Find the bubble's (scaled) width to clamp x inside the strip width.
+      // Find the bubble's owner layout (for relative coords + width clamp).
+      let ownerLayout: PanelLayout | undefined;
       let width = 0;
       for (const layout of previewLayoutsRef.current) {
         const img = imageCacheRef.current.get(layout.panel.imageRef);
@@ -1180,17 +1269,19 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         const naturalH = img?.naturalHeight || layout.artHeight;
         const found = layout.panel.bubbles.find((b) => b.id === bubbleId);
         if (found) {
+          ownerLayout = layout;
           width = getBubbleAutoRect(layout, found, naturalW, naturalH).w * sx;
           break;
         }
       }
       const maxX = Math.max(0, webtoonWidth - width);
       const x = Math.min(Math.max(0, stripX), maxX);
-      dispatch({
-        type: 'SET_BUBBLE_OVERRIDE',
-        bubbleId,
-        override: { x, y: stripY, scaleX: sx, scaleY: sy },
-      });
+      // Bubbles store panel-relative position so they follow panel moves/scales;
+      // SFX (no owner layout in panel.bubbles) keep absolute coords.
+      const override = ownerLayout
+        ? { ...toRelPos(x, stripY, ownerLayout), scaleX: sx, scaleY: sy }
+        : { x, y: stripY, scaleX: sx, scaleY: sy };
+      dispatch({ type: 'SET_BUBBLE_OVERRIDE', bubbleId, override });
     },
     []
   );
@@ -1209,9 +1300,11 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     ) => {
       const { webtoonWidth, bubbleOverrides } = stateRef.current;
       const existing = bubbleOverrides[bubbleId];
-      let x = existing?.x;
-      let y = existing?.y;
-      // Auto width is needed to clamp x inside the strip after rescaling.
+      // Locate the owner layout + auto rect so we can resolve the current
+      // absolute position (from relative/legacy/auto) and re-store it relative.
+      let ownerLayout: PanelLayout | undefined;
+      let autoX = 0;
+      let autoY = 0;
       let autoW = 0;
       for (const layout of previewLayoutsRef.current) {
         const found = layout.panel.bubbles.find((b) => b.id === bubbleId);
@@ -1220,20 +1313,24 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           const naturalW = img?.naturalWidth || layout.artWidth;
           const naturalH = img?.naturalHeight || layout.artHeight;
           const auto = getBubbleAutoRect(layout, found, naturalW, naturalH);
+          ownerLayout = layout;
+          autoX = auto.x;
+          autoY = auto.y;
           autoW = auto.w;
-          if (x === undefined) x = auto.x;
-          if (y === undefined) y = auto.y;
           break;
         }
       }
-      if (x === undefined || y === undefined) return;
+      if (!ownerLayout) return;
       const prev = existing?.scale ?? 1;
       const scaleX = patch.scaleX ?? existing?.scaleX ?? prev;
       const scaleY = patch.scaleY ?? existing?.scaleY ?? prev;
-      // The left/top handles supply a new top-left so the opposite edge stays
-      // pinned; the right/bottom handles leave x/y where they are.
-      let nextX = patch.x ?? x;
-      const nextY = patch.y ?? y;
+      // Current absolute top-left (override-aware); the left/top handles supply a
+      // new top-left, the right/bottom handles leave it where it is.
+      const cur = existing
+        ? resolveOverridePos(existing, ownerLayout, autoX, autoY)
+        : { x: autoX, y: autoY };
+      let nextX = patch.x ?? cur.x;
+      const nextY = patch.y ?? cur.y;
       if (autoW > 0) {
         const maxX = Math.max(0, webtoonWidth - autoW * scaleX);
         nextX = Math.min(Math.max(0, nextX), maxX);
@@ -1241,7 +1338,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       dispatch({
         type: 'SET_BUBBLE_OVERRIDE',
         bubbleId,
-        override: { x: nextX, y: nextY, scaleX, scaleY },
+        override: { ...toRelPos(nextX, nextY, ownerLayout), scaleX, scaleY },
       });
     },
     []
@@ -1274,15 +1371,16 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
    * Triggers a re-stitch + debounced save via the effect below.
    */
   const commitPanelTransform = useCallback(
-    (panelIndex: number, patch: { scale?: number; offsetX?: number }) => {
+    (panelIndex: number, patch: { scale?: number; offsetX?: number; offsetY?: number }) => {
       const existing = stateRef.current.panelOverrides[panelIndex];
       const scale = patch.scale ?? existing?.scale ?? 1;
       const offsetX = patch.offsetX ?? existing?.offsetX ?? 0;
+      const offsetY = patch.offsetY ?? existing?.offsetY ?? 0;
       pendingPanelRestitchRef.current = true;
       dispatch({
         type: 'SET_PANEL_OVERRIDE',
         panelIndex,
-        override: { scale, offsetX },
+        override: { scale, offsetX, offsetY },
       });
     },
     []
@@ -1304,6 +1402,31 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     stitchPreview();
     schedulePanelSave();
   }, [state.panelOverrides, stitchPreview, schedulePanelSave]);
+
+  /**
+   * Set a single panel's background colour and debounce-persist the map.
+   * Changing it invalidates the preview (via the panelBackgrounds effect dep),
+   * so the user re-stitches to see it — matching how the global colour behaves.
+   */
+  const setPanelBackground = useCallback(
+    (panelIndex: number, color: string) => {
+      dispatch({ type: 'SET_PANEL_BACKGROUND', panelIndex, color });
+      if (panelBgSaveTimerRef.current) clearTimeout(panelBgSaveTimerRef.current);
+      panelBgSaveTimerRef.current = setTimeout(() => {
+        saveWebtoonComposer(projectId, {
+          panelBackgrounds: stateRef.current.panelBackgrounds,
+        }).catch(console.error);
+      }, 600);
+    },
+    [projectId]
+  );
+
+  /** Clear all per-panel background colours and persist the reset. */
+  const resetPanelBackgrounds = useCallback(() => {
+    dispatch({ type: 'RESET_PANEL_BACKGROUNDS' });
+    if (panelBgSaveTimerRef.current) clearTimeout(panelBgSaveTimerRef.current);
+    saveWebtoonComposer(projectId, { panelBackgrounds: {} }).catch(console.error);
+  }, [projectId]);
 
   /** Restore all hidden bubbles and persist the reset. */
   const clearHiddenBubbles = useCallback(() => {
@@ -1372,6 +1495,15 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           }).catch(console.error);
         }
       }
+      if (panelBgSaveTimerRef.current) {
+        clearTimeout(panelBgSaveTimerRef.current);
+        panelBgSaveTimerRef.current = null;
+        if (projectIdRef.current) {
+          saveWebtoonComposer(projectIdRef.current, {
+            panelBackgrounds: stateRef.current.panelBackgrounds,
+          }).catch(console.error);
+        }
+      }
       clearSfxRasterCache();
     };
   }, []);
@@ -1420,6 +1552,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     commitPanelTransform,
     resetPanelOverrides,
     hasPanelOverrides,
+    panelBackgrounds: state.panelBackgrounds,
+    setPanelBackground,
+    resetPanelBackgrounds,
+    hasPanelBackgrounds: Object.keys(state.panelBackgrounds).length > 0,
     scheduleOverrideSave,
     resetBubbleOverrides,
     clearHiddenBubbles,

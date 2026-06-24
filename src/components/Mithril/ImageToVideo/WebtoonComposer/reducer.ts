@@ -14,6 +14,7 @@ export const initialState: WebtoonComposerState = {
   bubblesByPage: {},
   gutterPx: 0,
   backgroundColor: '#ffffff',
+  panelBackgrounds: {},
   perPanelPadding: 0,
   webtoonWidth: 800,
   maxSliceHeight: 1280,
@@ -46,6 +47,8 @@ export type WebtoonComposerAction =
       panelsPerPage?: number;
     }
   | { type: 'SET_PANEL_ORDER'; panelOrder: number[] }
+  | { type: 'SET_PANEL_BACKGROUND'; panelIndex: number; color: string }
+  | { type: 'RESET_PANEL_BACKGROUNDS' }
   | {
       type: 'SET_BUBBLE_OVERRIDE';
       bubbleId: string;
@@ -77,6 +80,7 @@ export type WebtoonComposerAction =
       webtoonWidth: number;
       maxSliceHeight: number;
       panelsPerPage: number;
+      panelBackgrounds: Record<number, string>;
       panelOrder: number[];
       bubbleOverrides: Record<string, BubblePositionOverride>;
       panelOverrides: Record<number, PanelTransformOverride>;
@@ -109,6 +113,7 @@ export function webtoonComposerReducer(
         bubblesByPage: action.bubblesByPage,
         gutterPx: initialState.gutterPx,
         backgroundColor: initialState.backgroundColor,
+        panelBackgrounds: {},
         perPanelPadding: initialState.perPanelPadding,
         webtoonWidth: initialState.webtoonWidth,
         maxSliceHeight: initialState.maxSliceHeight,
@@ -133,6 +138,18 @@ export function webtoonComposerReducer(
 
     case 'SET_PANEL_ORDER':
       return { ...state, panelOrder: action.panelOrder };
+
+    case 'SET_PANEL_BACKGROUND':
+      return {
+        ...state,
+        panelBackgrounds: {
+          ...state.panelBackgrounds,
+          [action.panelIndex]: action.color,
+        },
+      };
+
+    case 'RESET_PANEL_BACKGROUNDS':
+      return { ...state, panelBackgrounds: {} };
 
     case 'SET_BUBBLE_OVERRIDE':
       return {
@@ -189,6 +206,7 @@ export function webtoonComposerReducer(
         ...state,
         gutterPx: action.gutterPx,
         backgroundColor: action.backgroundColor,
+        panelBackgrounds: action.panelBackgrounds,
         perPanelPadding: action.perPanelPadding,
         webtoonWidth: action.webtoonWidth,
         maxSliceHeight: action.maxSliceHeight,

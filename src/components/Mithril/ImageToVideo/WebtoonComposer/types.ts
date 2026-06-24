@@ -105,16 +105,26 @@ export interface SliceBoundary {
 /**
  * A user-defined position override for a single bubble, keyed by bubble id.
  *
- * Coordinate space: ABSOLUTE composed-strip pixels (webtoon-output space).
- * `x`/`y` are the bubble's top-left corner measured from the top-left of the
- * full composed strip (the same space `PanelLayout.artX`/`artY` live in).
- * Position and a uniform `scale` are user-controlled; the base draw size still
- * comes from `bboxOnPanel.w/h` scaled into the panel art, then multiplied by
- * `scale` (preserving aspect ratio, so the baked-in bubble text scales too).
+ * PREFERRED coordinate space: PANEL-RELATIVE fractions. `relX`/`relY` are the
+ * bubble's top-left as a fraction of its owner panel's art rect (0 = panel left/
+ * top edge, 1 = right/bottom edge; values may fall outside [0,1] for bubbles
+ * that sit in gutters/edges). Storing position relative to the panel means a
+ * bubble follows its panel when the panel is moved/scaled.
+ *
+ * LEGACY: `x`/`y` are ABSOLUTE composed-strip pixels (top-left from the strip's
+ * top-left). Kept for backward-compat with data saved before the relative model
+ * and for SFX overlays (which reuse this map with absolute, center-based coords).
+ * Resolution order is relative → absolute → auto. The draw size comes from
+ * `bboxOnPanel.w/h` scaled into the panel art (so it also tracks the panel),
+ * then multiplied by `scaleX`/`scaleY`.
  */
 export interface BubblePositionOverride {
-  x: number;
-  y: number;
+  /** Legacy absolute top-left (strip px). Optional now that relX/relY exist. */
+  x?: number;
+  y?: number;
+  /** Panel-relative top-left as a fraction of the owner panel's art rect. */
+  relX?: number;
+  relY?: number;
   /**
    * Legacy uniform scale multiplier applied to the auto-computed draw size.
    * Kept only as a fallback for older data: when `scaleX`/`scaleY` are absent
@@ -136,17 +146,21 @@ export interface BubblePositionOverride {
 /**
  * A user-defined transform for a single panel, keyed by panelIndex.
  *
- * Panels stay in the auto-stacked vertical flow (the strip model), but the user
- * may scale a panel and nudge it horizontally within the strip width:
+ * Panels keep an auto-stacked vertical baseline, but the user can scale a panel
+ * and move it freely from that baseline:
  *  - `scale`  uniform multiplier of the auto-fit art size (1 = full width).
  *             Affects both width and height (aspect preserved) and therefore the
- *             panel's block height, so panels below re-stack.
+ *             panel's baseline block height.
  *  - `offsetX` horizontal offset (composed-strip px) from the default left
  *             (padding) position. Clamped so the panel stays inside the strip.
+ *  - `offsetY` vertical offset (composed-strip px) from the panel's stacked
+ *             baseline top. Free (panels may overlap); clamped so a panel never
+ *             moves above the top of the strip.
  */
 export interface PanelTransformOverride {
   scale?: number;
   offsetX?: number;
+  offsetY?: number;
 }
 
 /**
@@ -168,6 +182,8 @@ export interface PanelOverlay {
   scale: number;
   /** Current horizontal offset in strip px. Drives move-handle math. */
   offsetX: number;
+  /** Current vertical offset in strip px (from the stacked baseline). */
+  offsetY: number;
 }
 
 /** A bubble's resolved draw rectangle in absolute composed-strip pixels. */
@@ -241,7 +257,15 @@ export interface WebtoonComposerState {
 
   // ── Settings ──────────────────────────────────────────────────────────
   gutterPx: number;
+  /** Default strip background, used for any panel without its own override. */
   backgroundColor: string;
+  /**
+   * Per-panel background colour, keyed by panelIndex. The composed strip is
+   * partitioned into vertical bands (one per panel, in reading order); each
+   * band is filled with its panel's colour, falling back to `backgroundColor`
+   * when absent. Lets individual panels carry a different backdrop.
+   */
+  panelBackgrounds: Record<number, string>;
   perPanelPadding: number;
   webtoonWidth: number;
   maxSliceHeight: number;

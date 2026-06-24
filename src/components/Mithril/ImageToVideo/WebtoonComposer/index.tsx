@@ -88,6 +88,13 @@ function DraggableBubble({
     startStripBottom: number;
     startStripW: number;
     startStripH: number;
+    // SFX-only: model width/height snapshotted at drag-start (scale base).
+    startSfxW: number;
+    startSfxH: number;
+    // SFX-only: |pointer − center| per axis at drag-start, so per-axis edge
+    // handles scale width/height about the center from a fixed reference.
+    startSfxDx: number;
+    startSfxDy: number;
   } | null>(null);
 
   const startDrag = useCallback(
@@ -177,6 +184,15 @@ function DraggableBubble({
       const ps = previewScale || 1;
       const stripW = overlay.width / ps;
       const stripH = overlay.height / ps;
+      // Snapshot the SFX model size at drag-start so the resize scales from a
+      // FIXED base. Reading sfxItem.width/height live each move would compound
+      // (we write it back via onTransform), making the box grow uncontrollably.
+      const startSfxW = sfxItem
+        ? sfxItem.width ?? (sfxItem.height ?? (sfxItem.fontSize ?? 0) * 1.5) * 2
+        : 0;
+      const startSfxH = sfxItem
+        ? sfxItem.height ?? (sfxItem.fontSize ?? 0) * 1.5
+        : 0;
       resizeRef.current = {
         mode,
         startDist: Math.hypot(e.clientX - cx, e.clientY - cy) || 1,
@@ -190,23 +206,44 @@ function DraggableBubble({
         startStripBottom: overlay.top / ps + stripH,
         startStripW: stripW,
         startStripH: stripH,
+        startSfxW,
+        startSfxH,
+        startSfxDx: Math.abs(e.clientX - cx) || 1,
+        startSfxDy: Math.abs(e.clientY - cy) || 1,
       };
     },
-    [boxCenter, previewScale, overlay.scaleX, overlay.scaleY, overlay.left, overlay.top, overlay.width, overlay.height]
+    [boxCenter, previewScale, sfxItem, overlay.scaleX, overlay.scaleY, overlay.left, overlay.top, overlay.width, overlay.height]
   );
 
   const resizeMove = useCallback(
     (e: React.PointerEvent<Element>) => {
       const st = resizeRef.current;
       if (!st) return;
-      // SFX: scale the warped box uniformly from the center (unchanged).
+      // SFX: scale the warped box about its center, from the drag-start snapshot
+      // (never the live, already-scaled size — that compounds). The corner
+      // ('uniform') handle scales both axes proportionally; the edge handles
+      // ('x'/'l' → width, 'y'/'t' → height) scale a single axis independently,
+      // each measured against the per-axis start distance from center.
       if (overlay.kind === 'sfx' && sfxItem) {
         const { cx, cy } = boxCenter();
-        const factor = Math.hypot(e.clientX - cx, e.clientY - cy) / st.startDist;
         const clamp = (n: number) => Math.min(2000, Math.max(24, Math.round(n)));
-        const baseW = sfxItem.width ?? (sfxItem.height ?? (sfxItem.fontSize ?? 0) * 1.5) * 2;
-        const baseH = sfxItem.height ?? (sfxItem.fontSize ?? 0) * 1.5;
-        onTransform(sfxItem.id, { width: clamp(baseW * factor), height: clamp(baseH * factor) });
+        // Always emit BOTH width+height: resolveWarpedSfxBox only honours
+        // explicit dims when both are set, so the unchanged axis carries its
+        // snapshot base (otherwise a single-axis edit on a never-resized SFX
+        // would be ignored and the box would fall back to the raster size).
+        if (st.mode === 'x' || st.mode === 'l') {
+          const f = Math.abs(e.clientX - cx) / st.startSfxDx;
+          onTransform(sfxItem.id, { width: clamp(st.startSfxW * f), height: clamp(st.startSfxH) });
+        } else if (st.mode === 'y' || st.mode === 't') {
+          const f = Math.abs(e.clientY - cy) / st.startSfxDy;
+          onTransform(sfxItem.id, { width: clamp(st.startSfxW), height: clamp(st.startSfxH * f) });
+        } else {
+          const factor = Math.hypot(e.clientX - cx, e.clientY - cy) / st.startDist;
+          onTransform(sfxItem.id, {
+            width: clamp(st.startSfxW * factor),
+            height: clamp(st.startSfxH * factor),
+          });
+        }
         return;
       }
       // Bubbles: scale relative to the size at drag start. The right/bottom
@@ -395,47 +432,59 @@ function DraggableBubble({
           style={{ touchAction: 'none' }}
         />
       )}
-      {showResize && overlay.kind !== 'sfx' && (
-        /* Right-edge handle — stretch width only (left edge stays anchored). */
+      {showResize && (
+        /* Right-edge handle — stretch width only. Bubbles anchor the left edge;
+           SFX scale about their center. */
         <div
           title="Drag to stretch width"
           onPointerDown={startResize('x')}
           onPointerMove={resizeMove}
           onPointerUp={endTransform}
-          className="absolute top-1/2 -right-1.5 -translate-y-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ew-resize bg-blue-500"
+          className={`absolute top-1/2 -right-1.5 -translate-y-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ew-resize ${
+            overlay.kind === 'sfx' ? 'bg-pink-500' : 'bg-blue-500'
+          }`}
           style={{ touchAction: 'none' }}
         />
       )}
-      {showResize && overlay.kind !== 'sfx' && (
-        /* Bottom-edge handle — stretch height only (top edge stays anchored). */
+      {showResize && (
+        /* Bottom-edge handle — stretch height only. Bubbles anchor the top edge;
+           SFX scale about their center. */
         <div
           title="Drag to stretch height"
           onPointerDown={startResize('y')}
           onPointerMove={resizeMove}
           onPointerUp={endTransform}
-          className="absolute left-1/2 -bottom-1.5 -translate-x-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ns-resize bg-blue-500"
+          className={`absolute left-1/2 -bottom-1.5 -translate-x-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ns-resize ${
+            overlay.kind === 'sfx' ? 'bg-pink-500' : 'bg-blue-500'
+          }`}
           style={{ touchAction: 'none' }}
         />
       )}
-      {showResize && overlay.kind !== 'sfx' && (
-        /* Left-edge handle — stretch width only (right edge stays anchored). */
+      {showResize && (
+        /* Left-edge handle — stretch width only. Bubbles anchor the right edge;
+           SFX scale about their center. */
         <div
           title="Drag to stretch width"
           onPointerDown={startResize('l')}
           onPointerMove={resizeMove}
           onPointerUp={endTransform}
-          className="absolute top-1/2 -left-1.5 -translate-y-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ew-resize bg-blue-500"
+          className={`absolute top-1/2 -left-1.5 -translate-y-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ew-resize ${
+            overlay.kind === 'sfx' ? 'bg-pink-500' : 'bg-blue-500'
+          }`}
           style={{ touchAction: 'none' }}
         />
       )}
-      {showResize && overlay.kind !== 'sfx' && (
-        /* Top-edge handle — stretch height only (bottom edge stays anchored). */
+      {showResize && (
+        /* Top-edge handle — stretch height only. Bubbles anchor the bottom edge;
+           SFX scale about their center. */
         <div
           title="Drag to stretch height"
           onPointerDown={startResize('t')}
           onPointerMove={resizeMove}
           onPointerUp={endTransform}
-          className="absolute left-1/2 -top-1.5 -translate-x-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ns-resize bg-blue-500"
+          className={`absolute left-1/2 -top-1.5 -translate-x-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ns-resize ${
+            overlay.kind === 'sfx' ? 'bg-pink-500' : 'bg-blue-500'
+          }`}
           style={{ touchAction: 'none' }}
         />
       )}
@@ -458,11 +507,19 @@ function DraggablePanel({
   overlay: PanelOverlay;
   previewScale: number;
   /** Persist a panel transform (uniform scale and/or horizontal offset). */
-  onCommit: (panelIndex: number, patch: { scale?: number; offsetX?: number }) => void;
+  onCommit: (
+    panelIndex: number,
+    patch: { scale?: number; offsetX?: number; offsetY?: number }
+  ) => void;
 }) {
-  // Live drag feedback in preview space: horizontal translate + scale factor.
-  const [drag, setDrag] = useState<{ tx: number; sf: number } | null>(null);
-  const moveRef = useRef<{ startX: number; startOffsetX: number } | null>(null);
+  // Live drag feedback in preview space: 2D translate + scale factor.
+  const [drag, setDrag] = useState<{ tx: number; ty: number; sf: number } | null>(null);
+  const moveRef = useRef<{
+    startX: number;
+    startY: number;
+    startOffsetX: number;
+    startOffsetY: number;
+  } | null>(null);
   const resizeRef = useRef<{
     startX: number;
     startY: number;
@@ -473,26 +530,36 @@ function DraggablePanel({
 
   const clampScale = (n: number) => Math.min(3, Math.max(0.2, n));
 
-  // ── Move handle: horizontal only (panels keep their place in the flow) ───
+  // ── Move handle: free 2D move from the panel's stacked baseline ───────────
   const startMove = useCallback(
     (e: React.PointerEvent<Element>) => {
       e.preventDefault();
       e.stopPropagation();
       (e.target as Element).setPointerCapture(e.pointerId);
-      moveRef.current = { startX: e.clientX, startOffsetX: overlay.offsetX };
-      setDrag({ tx: 0, sf: 1 });
+      moveRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        startOffsetX: overlay.offsetX,
+        startOffsetY: overlay.offsetY,
+      };
+      setDrag({ tx: 0, ty: 0, sf: 1 });
     },
-    [overlay.offsetX]
+    [overlay.offsetX, overlay.offsetY]
   );
   const moveMove = useCallback((e: React.PointerEvent<Element>) => {
     if (!moveRef.current) return;
-    setDrag({ tx: e.clientX - moveRef.current.startX, sf: 1 });
+    setDrag({
+      tx: e.clientX - moveRef.current.startX,
+      ty: e.clientY - moveRef.current.startY,
+      sf: 1,
+    });
   }, []);
   const endMove = useCallback(
     (e: React.PointerEvent<Element>) => {
       if (!moveRef.current) return;
-      const dxStrip = (e.clientX - moveRef.current.startX) / (previewScale || 1);
-      const offsetX = moveRef.current.startOffsetX + dxStrip;
+      const ps = previewScale || 1;
+      const offsetX = moveRef.current.startOffsetX + (e.clientX - moveRef.current.startX) / ps;
+      const offsetY = moveRef.current.startOffsetY + (e.clientY - moveRef.current.startY) / ps;
       moveRef.current = null;
       setDrag(null);
       try {
@@ -500,7 +567,7 @@ function DraggablePanel({
       } catch {
         /* ignore */
       }
-      onCommit(overlay.panelIndex, { offsetX });
+      onCommit(overlay.panelIndex, { offsetX, offsetY });
     },
     [onCommit, overlay.panelIndex, previewScale]
   );
@@ -518,7 +585,7 @@ function DraggablePanel({
         startH: Math.max(1, overlay.height),
         startScale: overlay.scale,
       };
-      setDrag({ tx: 0, sf: 1 });
+      setDrag({ tx: 0, ty: 0, sf: 1 });
     },
     [overlay.width, overlay.height, overlay.scale]
   );
@@ -530,7 +597,7 @@ function DraggablePanel({
       Math.max(1, st.startW + (e.clientX - st.startX)),
       Math.max(1, st.startH + (e.clientY - st.startY))
     );
-    setDrag({ tx: 0, sf: newDiag / startDiag });
+    setDrag({ tx: 0, ty: 0, sf: newDiag / startDiag });
   }, []);
   const endResize = useCallback(
     (e: React.PointerEvent<Element>) => {
@@ -564,7 +631,9 @@ function DraggablePanel({
         height: overlay.height,
         pointerEvents: 'none',
         outline: `${overlay.hasOverride ? '1px solid' : '1px dashed'} rgba(16,185,129,0.8)`,
-        transform: drag ? `translateX(${drag.tx}px) scale(${drag.sf})` : undefined,
+        transform: drag
+          ? `translate(${drag.tx}px, ${drag.ty}px) scale(${drag.sf})`
+          : undefined,
         transformOrigin: 'top left',
         zIndex: drag ? 5 : 1,
       }}
@@ -585,16 +654,16 @@ function DraggablePanel({
           }}
         />
       )}
-      {/* Move grip — top-left, horizontal drag. */}
+      {/* Move grip — top-left, free 2D drag. */}
       <div
-        title="Drag to move horizontally"
+        title="Drag to move panel"
         onPointerDown={startMove}
         onPointerMove={moveMove}
         onPointerUp={endMove}
-        className="absolute -top-1.5 -left-1.5 w-4 h-4 flex items-center justify-center rounded-sm border border-white shadow bg-emerald-500 text-white text-[9px] leading-none cursor-ew-resize"
+        className="absolute -top-1.5 -left-1.5 w-4 h-4 flex items-center justify-center rounded-sm border border-white shadow bg-emerald-500 text-white text-[9px] leading-none cursor-move"
         style={{ pointerEvents: 'auto', touchAction: 'none' }}
       >
-        ↔
+        ✥
       </div>
       {/* Resize grip — bottom-right, uniform scale. */}
       <div
@@ -613,6 +682,10 @@ function PanelRow({
   panel,
   position,
   isDragging,
+  bgColor,
+  bgIsDefault,
+  defaultBgColor,
+  onBgChange,
   onDragStart,
   onDragOver,
   onDrop,
@@ -621,6 +694,13 @@ function PanelRow({
   panel: ComposerPanel;
   position: number;
   isDragging: boolean;
+  /** Resolved background colour swatch for this panel (override or default). */
+  bgColor: string;
+  /** True when this panel has no override and inherits the default colour. */
+  bgIsDefault: boolean;
+  /** The strip default, used to seed the picker when overriding the first time. */
+  defaultBgColor: string;
+  onBgChange: (color: string) => void;
   onDragStart: () => void;
   onDragOver: (e: React.DragEvent) => void;
   onDrop: () => void;
@@ -650,6 +730,24 @@ function PanelRow({
           className="max-w-full max-h-full object-contain"
         />
       </div>
+      {/* Per-panel background colour. Empty (inherited) swatch shows a dashed
+          ring; the picker is seeded with the current default when first set. */}
+      <input
+        type="color"
+        value={bgIsDefault ? defaultBgColor : bgColor}
+        title={
+          bgIsDefault
+            ? 'Panel background (inherits default — pick to override)'
+            : 'Panel background (overridden)'
+        }
+        onPointerDown={(e) => e.stopPropagation()}
+        onChange={(e) => onBgChange(e.target.value)}
+        className={`w-6 h-6 shrink-0 rounded cursor-pointer bg-transparent ${
+          bgIsDefault
+            ? 'border border-dashed border-gray-300 dark:border-gray-600'
+            : 'border-2 border-gray-400 dark:border-gray-500'
+        }`}
+      />
     </div>
   );
 }
@@ -1354,6 +1452,10 @@ export default function WebtoonComposer() {
     commitPanelTransform,
     resetPanelOverrides,
     hasPanelOverrides,
+    panelBackgrounds,
+    setPanelBackground,
+    resetPanelBackgrounds,
+    hasPanelBackgrounds,
     scheduleOverrideSave,
     resetBubbleOverrides,
     clearHiddenBubbles,
@@ -1522,7 +1624,7 @@ export default function WebtoonComposer() {
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              Background
+              Background (default)
             </label>
             <input
               type="color"
@@ -1653,25 +1755,48 @@ export default function WebtoonComposer() {
         >
           {/* Panel list (drag to reorder) */}
           <div className="lg:overflow-y-auto lg:pr-1">
-            <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
+            <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">
               Reading Order
               <span className="ml-2 text-[11px] font-normal text-gray-400">
                 drag to reorder
               </span>
             </h3>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] text-gray-400 dark:text-gray-500">
+                ▦ swatch = panel background
+              </span>
+              {hasPanelBackgrounds && (
+                <button
+                  onClick={resetPanelBackgrounds}
+                  title="Clear all per-panel background colours"
+                  className="text-[10px] px-1.5 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+                >
+                  Reset BGs
+                </button>
+              )}
+            </div>
             <div className="space-y-2">
-              {orderedPanels.map((panel, position) => (
-                <PanelRow
-                  key={panel.panelIndex}
-                  panel={panel}
-                  position={position}
-                  isDragging={dragIndex === position}
-                  onDragStart={() => setDragIndex(position)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => handleDrop(position)}
-                  onDragEnd={() => setDragIndex(null)}
-                />
-              ))}
+              {orderedPanels.map((panel, position) => {
+                const override = panelBackgrounds[panel.panelIndex];
+                return (
+                  <PanelRow
+                    key={panel.panelIndex}
+                    panel={panel}
+                    position={position}
+                    isDragging={dragIndex === position}
+                    bgColor={override ?? backgroundColor}
+                    bgIsDefault={!override}
+                    defaultBgColor={backgroundColor}
+                    onBgChange={(color) =>
+                      setPanelBackground(panel.panelIndex, color)
+                    }
+                    onDragStart={() => setDragIndex(position)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => handleDrop(position)}
+                    onDragEnd={() => setDragIndex(null)}
+                  />
+                );
+              })}
             </div>
           </div>
 
@@ -1792,7 +1917,7 @@ export default function WebtoonComposer() {
                       className="inline-block w-3 h-2 rounded-sm"
                       style={{ outline: '1px solid rgba(16,185,129,0.8)' }}
                     />
-                    panel (drag ↔ grip to move, corner to resize)
+                    panel (drag ✥ grip to move, corner to resize)
                   </span>
                 </div>
               </>
