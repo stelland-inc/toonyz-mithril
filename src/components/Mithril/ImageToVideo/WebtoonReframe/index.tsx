@@ -134,6 +134,8 @@ function PanelCard({
               <img
                 src={sourceSrc}
                 alt={`Panel ${panel.panelIndex + 1} source`}
+                loading="lazy"
+                decoding="async"
                 className="max-w-full max-h-full object-contain"
               />
             ) : (
@@ -157,6 +159,8 @@ function PanelCard({
               <img
                 src={resultSrc}
                 alt={`Panel ${panel.panelIndex + 1} reframed`}
+                loading="lazy"
+                decoding="async"
                 className="max-w-full max-h-full object-contain"
               />
             ) : panel.reframeStatus === 'failed' ? (

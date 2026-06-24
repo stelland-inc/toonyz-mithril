@@ -1,7 +1,8 @@
 """Webtoon panel reframe generation task handler.
 
 Two-step pipeline:
-  1. Clean  — remove speech bubbles, text, SFX, and panel borders; fill with background.
+  1. Clean  — remove speech bubbles, text, and panel borders (SFX/onomatopoeia is
+              preserved); fill removed areas with background.
   2. Reframe — outpaint the cleaned art to the target webtoon dimensions. The
                result is uploaded as produced by Gemini (no white blanking of
                bubble regions); the placement transform is persisted so masked
@@ -78,12 +79,12 @@ REMOVE COMPLETELY:
 - All speech bubbles (the bubble shapes AND the text inside them)
 - All thought bubbles
 - All narration boxes and caption boxes
-- All sound effects (SFX / onomatopoeia — e.g. BOOM, CRASH, WHOOSH)
 - All typography and lettering of any kind
 - All panel border lines and dividing lines between panels{regions_hint}
 
 PRESERVE PERFECTLY:
 - All character art, poses, and expressions
+- All sound effects (SFX / onomatopoeia — e.g. BOOM, CRASH, WHOOSH); keep them exactly as drawn
 - All colors exactly as they appear
 - All background artwork and environments
 - All background effects (lighting, shadows, atmosphere, color grading)
