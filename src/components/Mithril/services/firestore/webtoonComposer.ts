@@ -111,7 +111,7 @@ export async function getWebtoonComposer(
       typeof data.perPanelPadding === 'number' ? data.perPanelPadding : 0,
     webtoonWidth: typeof data.webtoonWidth === 'number' ? data.webtoonWidth : 800,
     maxSliceHeight:
-      typeof data.maxSliceHeight === 'number' ? data.maxSliceHeight : 1280,
+      typeof data.maxSliceHeight === 'number' ? data.maxSliceHeight : 8000,
     panelsPerPage:
       typeof data.panelsPerPage === 'number' ? data.panelsPerPage : 5,
     bubbleOverrides: sanitizeBubbleOverrides(data.bubbleOverrides),

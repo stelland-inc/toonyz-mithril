@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react';
 import { useWebtoonComposer } from './useWebtoonComposer';
 import { useMithril } from '../../MithrilContext';
 import { resolveS3Url } from '../../services/s3/images';
@@ -1460,6 +1460,67 @@ function SfxSection({
   );
 }
 
+/**
+ * A controlled numeric setting input that lets the user type freely.
+ *
+ * The naive `value={n} onChange={Math.max(min, Number(...))}` pattern clamps to
+ * the minimum on every keystroke and writes it straight back into a controlled
+ * value, so clearing the field (`Number('')===0`) or typing any partial value
+ * below `min` snaps back instantly — the user can't type, only use the spinners.
+ *
+ * Instead we keep a local draft string while editing and only clamp + commit on
+ * blur / Enter. The draft re-syncs whenever the external value changes (spinner
+ * steps, resets), so the field still reflects programmatic updates.
+ */
+function NumberInput({
+  value,
+  min,
+  max,
+  step,
+  onCommit,
+  className,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  onCommit: (n: number) => void;
+  className?: string;
+}) {
+  const [draft, setDraft] = useState(String(value));
+
+  useEffect(() => {
+    setDraft(String(value));
+  }, [value]);
+
+  const commit = useCallback(() => {
+    const n = Number(draft);
+    if (draft.trim() === '' || Number.isNaN(n)) {
+      setDraft(String(value)); // revert invalid/empty input
+      return;
+    }
+    const clamped = Math.min(max, Math.max(min, n));
+    onCommit(clamped);
+    setDraft(String(clamped));
+  }, [draft, value, min, max, onCommit]);
+
+  return (
+    <input
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+      }}
+      className={className}
+    />
+  );
+}
+
 export default function WebtoonComposer() {
   const { currentProjectId } = useMithril();
   const projectId = currentProjectId || '';
@@ -1473,6 +1534,10 @@ export default function WebtoonComposer() {
     previewScale,
     sliceBoundaries,
     previewFresh,
+    currentPage,
+    pageCount,
+    goToPage,
+    setPreviewContainerWidth,
     bubbleOverlays,
     panelOverlays,
     stitchPreview,
@@ -1524,6 +1589,25 @@ export default function WebtoonComposer() {
   const [showOriginal, setShowOriginal] = useState(true);
   const [editingState, setEditingState] = useState<{ bubbleId: string; pageIndex: number } | null>(null);
 
+  // The preview viewport, measured so the hook can fit the current page to its
+  // width (downscale-only). A ResizeObserver keeps the display scale current as
+  // the layout/window changes.
+  const previewBoxRef = useRef<HTMLDivElement>(null);
+  // The preview box only mounts once panels exist; gate the observer on that so
+  // it (re)attaches when the box appears, not just on first mount.
+  const previewBoxMounted = !isLoading && orderedPanels.length > 0;
+  useEffect(() => {
+    const el = previewBoxRef.current;
+    if (!el) return;
+    // clientWidth includes the box's p-3 (12px) horizontal padding; subtract it
+    // so the fitted page never overflows the padded content area.
+    const report = () => setPreviewContainerWidth(Math.max(1, el.clientWidth - 24));
+    report();
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [setPreviewContainerWidth, previewBoxMounted]);
+
   const handleDrop = useCallback(
     (toIndex: number) => {
       if (dragIndex !== null && dragIndex !== toIndex) {
@@ -1565,17 +1649,13 @@ export default function WebtoonComposer() {
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
               Webtoon Width (px)
             </label>
-            <input
-              type="number"
+            <NumberInput
               min={200}
               max={2000}
               step={20}
               value={webtoonWidth}
-              onChange={(e) =>
-                dispatch({
-                  type: 'SET_CONFIG',
-                  webtoonWidth: Math.max(200, Number(e.target.value)),
-                })
+              onCommit={(webtoonWidth) =>
+                dispatch({ type: 'SET_CONFIG', webtoonWidth })
               }
               className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
@@ -1584,17 +1664,13 @@ export default function WebtoonComposer() {
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
               Max Slice Height (px)
             </label>
-            <input
-              type="number"
+            <NumberInput
               min={400}
               max={16000}
               step={20}
               value={maxSliceHeight}
-              onChange={(e) =>
-                dispatch({
-                  type: 'SET_CONFIG',
-                  maxSliceHeight: Math.max(400, Number(e.target.value)),
-                })
+              onCommit={(maxSliceHeight) =>
+                dispatch({ type: 'SET_CONFIG', maxSliceHeight })
               }
               className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
@@ -1603,17 +1679,13 @@ export default function WebtoonComposer() {
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
               Gutter (px)
             </label>
-            <input
-              type="number"
+            <NumberInput
               min={0}
               max={500}
               step={1}
               value={gutterPx}
-              onChange={(e) =>
-                dispatch({
-                  type: 'SET_CONFIG',
-                  gutterPx: Math.max(0, Number(e.target.value)),
-                })
+              onCommit={(gutterPx) =>
+                dispatch({ type: 'SET_CONFIG', gutterPx })
               }
               className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
@@ -1622,17 +1694,13 @@ export default function WebtoonComposer() {
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
               Panel Padding (px)
             </label>
-            <input
-              type="number"
+            <NumberInput
               min={0}
               max={500}
               step={1}
               value={perPanelPadding}
-              onChange={(e) =>
-                dispatch({
-                  type: 'SET_CONFIG',
-                  perPanelPadding: Math.max(0, Number(e.target.value)),
-                })
+              onCommit={(perPanelPadding) =>
+                dispatch({ type: 'SET_CONFIG', perPanelPadding })
               }
               className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
@@ -1641,17 +1709,13 @@ export default function WebtoonComposer() {
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
               Panels per Page
             </label>
-            <input
-              type="number"
+            <NumberInput
               min={1}
               max={50}
               step={1}
               value={panelsPerPage}
-              onChange={(e) =>
-                dispatch({
-                  type: 'SET_CONFIG',
-                  panelsPerPage: Math.max(1, Number(e.target.value)),
-                })
+              onCommit={(panelsPerPage) =>
+                dispatch({ type: 'SET_CONFIG', panelsPerPage })
               }
               className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
@@ -1879,9 +1943,9 @@ export default function WebtoonComposer() {
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
                 Preview
-                {sliceBoundaries.length > 0 && (
+                {pageCount > 0 && (
                   <span className="ml-2 text-[11px] font-normal text-gray-400">
-                    {sliceBoundaries.length} panel(s)
+                    page {currentPage + 1} / {pageCount} (original size)
                   </span>
                 )}
               </h3>
@@ -1960,7 +2024,35 @@ export default function WebtoonComposer() {
                 </div>
               </>
             )}
-            <div className="border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-100 dark:bg-gray-900 p-3 flex justify-center">
+            {/* Page navigation — pages share the export slice boundaries, so
+                the page shown here matches its exported slice (WYSIWYG). */}
+            {pageCount > 1 && (
+              <div className="flex items-center justify-center gap-2 mb-2">
+                <button
+                  type="button"
+                  onClick={() => goToPage(currentPage - 1)}
+                  disabled={currentPage <= 0}
+                  className="px-2.5 py-1 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  ‹ Prev
+                </button>
+                <span className="text-xs text-gray-600 dark:text-gray-300 tabular-nums">
+                  Page {currentPage + 1} / {pageCount}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => goToPage(currentPage + 1)}
+                  disabled={currentPage >= pageCount - 1}
+                  className="px-2.5 py-1 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Next ›
+                </button>
+              </div>
+            )}
+            <div
+              ref={previewBoxRef}
+              className="border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-100 dark:bg-gray-900 p-3 flex justify-center"
+            >
               {previewDataUrl ? (
                 <div
                   className="relative"
