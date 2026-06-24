@@ -95,7 +95,14 @@ export type WebtoonComposerAction =
   | { type: 'SET_LOADING'; isLoading: boolean }
   | { type: 'SET_STITCHING'; isStitching: boolean }
   | { type: 'SET_EXPORTING'; isExporting: boolean }
-  | { type: 'SET_STATUS'; statusMessage: string };
+  | { type: 'SET_STATUS'; statusMessage: string }
+  | {
+      type: 'UPDATE_BUBBLE_IMAGE';
+      pageIndex: number;
+      bubbleId: string;
+      imageRef: string;
+      bboxOnPage: { x: number; y: number; w: number; h: number };
+    };
 
 export function webtoonComposerReducer(
   state: WebtoonComposerState,
@@ -250,6 +257,14 @@ export function webtoonComposerReducer(
 
     case 'SET_STATUS':
       return { ...state, statusMessage: action.statusMessage };
+
+    case 'UPDATE_BUBBLE_IMAGE': {
+      const pageBubbles = state.bubblesByPage[action.pageIndex] ?? [];
+      const updated = pageBubbles.map((b) =>
+        b.id === action.bubbleId ? { ...b, imageRef: action.imageRef, bboxOnPage: action.bboxOnPage } : b
+      );
+      return { ...state, bubblesByPage: { ...state.bubblesByPage, [action.pageIndex]: updated } };
+    }
 
     default:
       return state;

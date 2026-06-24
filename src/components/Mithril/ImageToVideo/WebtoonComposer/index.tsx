@@ -7,6 +7,7 @@ import { resolveS3Url } from '../../services/s3/images';
 import type {
   BubbleOverlay,
   ComposerPanel,
+  OriginalPageBubble,
   OriginalPageReference,
   PanelOverlay,
   SfxItem,
@@ -14,6 +15,7 @@ import type {
 } from './types';
 import { SFX_FONTS, createDefaultSfxItem } from './types';
 import { getSfxRaster, sfxRasterHash } from './sfxRenderer';
+import BubbleMaskEditor from './BubbleMaskEditor';
 
 function panelThumbSrc(ref: string): string {
   const absolute = resolveS3Url(ref);
@@ -766,7 +768,13 @@ const KIND_CHIP: Record<OriginalPageReference['bubbles'][number]['kind'], string
  * read-only placement reference. Bubble boxes are positioned as percentages of
  * the image's natural size (captured on load), so they track any display width.
  */
-function OriginalPageView({ page }: { page: OriginalPageReference }) {
+function OriginalPageView({
+  page,
+  onEditBubble,
+}: {
+  page: OriginalPageReference;
+  onEditBubble: (bubbleId: string) => void;
+}) {
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
 
   return (
@@ -829,6 +837,18 @@ function OriginalPageView({ page }: { page: OriginalPageReference }) {
                     {b.text}
                   </span>
                 )}
+                <button
+                  type="button"
+                  title="Re-crop this bubble"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onEditBubble(b.id);
+                  }}
+                  className="absolute bottom-0.5 right-0.5 hidden group-hover:flex items-center justify-center px-1.5 py-0.5 rounded text-[9px] font-semibold text-white bg-blue-600/90 hover:bg-blue-700 shadow"
+                >
+                  Edit
+                </button>
               </div>
             );
           })}
@@ -838,7 +858,13 @@ function OriginalPageView({ page }: { page: OriginalPageReference }) {
 }
 
 /** The read-only reference column listing every original page beside the preview. */
-function OriginalPageColumn({ pages }: { pages: OriginalPageReference[] }) {
+function OriginalPageColumn({
+  pages,
+  onEditBubble,
+}: {
+  pages: OriginalPageReference[];
+  onEditBubble: (bubbleId: string, pageIndex: number) => void;
+}) {
   if (pages.length === 0) {
     return (
       <p className="text-[11px] text-gray-400 dark:text-gray-500 text-center py-8">
@@ -849,7 +875,11 @@ function OriginalPageColumn({ pages }: { pages: OriginalPageReference[] }) {
   return (
     <div className="space-y-3">
       {pages.map((page) => (
-        <OriginalPageView key={page.pageIndex} page={page} />
+        <OriginalPageView
+          key={page.pageIndex}
+          page={page}
+          onEditBubble={(bubbleId) => onEditBubble(bubbleId, page.pageIndex)}
+        />
       ))}
     </div>
   );
@@ -1469,6 +1499,7 @@ export default function WebtoonComposer() {
     updateSfx,
     deleteSfx,
     scheduleSfxSave,
+    recropBubble,
   } = useWebtoonComposer({ projectId });
 
   const {
@@ -1491,6 +1522,7 @@ export default function WebtoonComposer() {
   const [sfxOpen, setSfxOpen] = useState(false);
   // Show/hide the read-only original-page reference column beside the preview.
   const [showOriginal, setShowOriginal] = useState(true);
+  const [editingState, setEditingState] = useState<{ bubbleId: string; pageIndex: number } | null>(null);
 
   const handleDrop = useCallback(
     (toIndex: number) => {
@@ -1835,7 +1867,10 @@ export default function WebtoonComposer() {
                   Hide
                 </button>
               </div>
-              <OriginalPageColumn pages={originalPages} />
+              <OriginalPageColumn
+                pages={originalPages}
+                onEditBubble={(bubbleId, pageIndex) => setEditingState({ bubbleId, pageIndex })}
+              />
             </div>
           )}
 
@@ -1993,6 +2028,23 @@ export default function WebtoonComposer() {
           </div>
         </div>
       )}
+
+      {editingState && (() => {
+        const page = originalPages.find((p) => p.pageIndex === editingState.pageIndex);
+        const bubble = page?.bubbles.find((b) => b.id === editingState.bubbleId) as OriginalPageBubble | undefined;
+        if (!page || !bubble) return null;
+        return (
+          <BubbleMaskEditor
+            pageSrc={page.src}
+            bubble={bubble}
+            onSave={async (blob, bboxNatural) => {
+              await recropBubble(editingState.bubbleId, editingState.pageIndex, blob, bboxNatural);
+              setEditingState(null);
+            }}
+            onCancel={() => setEditingState(null)}
+          />
+        );
+      })()}
     </div>
   );
 }
