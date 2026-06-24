@@ -65,11 +65,12 @@ export async function saveImageGenMeta(
     isRemoved?: boolean;
   }>,
   frameSource?: 'storyboard' | 'csv',
-  charNameOverrides?: Record<string, string>
+  charNameOverrides?: Record<string, string>,
+  styleId?: string
 ): Promise<void> {
   const docRef = getImageGenRef(projectId);
 
-  const data: any = {
+  const data: Record<string, unknown> = {
     stylePrompt,
     aspectRatio,
     generatedAt: Timestamp.now(),
@@ -88,6 +89,11 @@ export async function saveImageGenMeta(
   // Include charNameOverrides if provided
   if (charNameOverrides !== undefined) {
     data.charNameOverrides = charNameOverrides;
+  }
+
+  // Include styleId if provided
+  if (styleId !== undefined) {
+    data.styleId = styleId;
   }
 
   await setDoc(docRef, data, { merge: true });

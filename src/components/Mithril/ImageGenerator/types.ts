@@ -60,6 +60,7 @@ export interface ImageGenFrame {
 export interface ImageGenSettings {
   stylePrompt: string;
   aspectRatio: ImageGenAspectRatio;
+  styleId?: string; // Directing style preset id (e.g. "wkw-itmfl")
 }
 
 /**

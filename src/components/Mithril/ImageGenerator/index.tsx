@@ -42,6 +42,8 @@ import { parseCsvData, parseCellReference, colLetterToIndex } from "@/utils/csvH
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
+import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
+import { StyleWarningBadge } from "../shared/StyleWarningBadge";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -78,6 +80,12 @@ const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: numb
   return match ? Number(match[1]) : fallbackIndex + 1;
 };
 
+function aspectRatioToFormat(ar: string): "landscape" | "portrait" | "square" {
+  if (ar === "9:16") return "portrait";
+  if (ar === "1:1") return "square";
+  return "landscape";
+}
+
 export default function ImageGenerator() {
   const {
     currentStage,
@@ -90,6 +98,7 @@ export default function ImageGenerator() {
     getScenesForPart,
     getGeneratedPartIndices,
     getStoryPartIndices,
+    storyboardGenerator,
   } = useMithril();
 const { language, dictionary } = useLanguage();
   const { toast } = useToast();
@@ -100,6 +109,7 @@ const { language, dictionary } = useLanguage();
   const [settings, setSettings] = useState<ImageGenSettings>({
     stylePrompt: "2D Anime, High Quality, Cinematic Lighting",
     aspectRatio: "16:9",
+    styleId: undefined,
   });
   const [characterAssets, setCharacterAssets] = useState<CharacterAssetRef[]>([]);
   const [backgroundAssets, setBackgroundAssets] = useState<BackgroundAssetRef[]>([]);
@@ -124,6 +134,13 @@ const { language, dictionary } = useLanguage();
 
   // Local uploaded assets state
   const [localAssets, setLocalAssets] = useState<LocalAssetRef[]>([]);
+
+  // Derived: directing-style validation warnings (non-blocking, advisory only)
+  const styleWarnings = useMemo(() => {
+    if (!settings.styleId) return [];
+    const projectFormat = aspectRatioToFormat(settings.aspectRatio);
+    return resolveStyle(settings.styleId, { projectFormat }).warnings;
+  }, [settings.styleId, settings.aspectRatio]);
 
   // Refs for stable references in async operations
   const framesRef = useRef<ImageGenFrame[]>([]);
@@ -312,6 +329,7 @@ const { language, dictionary } = useLanguage();
           setSettings({
             stylePrompt: savedMeta.stylePrompt || "",
             aspectRatio: savedMeta.aspectRatio || "16:9",
+            styleId: savedMeta.styleId,
           });
           // Load local assets metadata (lazy loading - base64 loaded on-demand during generation)
           if (savedMeta.localAssets && savedMeta.localAssets.length > 0) {
@@ -850,9 +868,17 @@ const { language, dictionary } = useLanguage();
         }
 
         // Build full prompt (matching reference app format)
+        // Resolve per-scene styleId override (falls back to project-level settings.stylePrompt)
+        let effectiveStylePrompt = settings.stylePrompt;
+        const sceneStyleId = storyboardGenerator.scenes[frame.sceneIndex]?.styleId;
+        if (sceneStyleId) {
+          const projectFormat = aspectRatioToFormat(settings.aspectRatio);
+          const resolved = resolveStyle(sceneStyleId, { projectFormat });
+          effectiveStylePrompt = resolved.stylePrompt;
+        }
         let fullPrompt = "";
-        if (settings.stylePrompt) {
-          fullPrompt += `STYLE: ${settings.stylePrompt.trim()}\n`;
+        if (effectiveStylePrompt) {
+          fullPrompt += `STYLE: ${effectiveStylePrompt.trim()}\n`;
         }
         fullPrompt += `SCENE: ${frame.prompt.trim()}`;
         if (bgIdForPrompt) {
@@ -1050,6 +1076,17 @@ const { language, dictionary } = useLanguage();
     setBatchProgress(null);
   }, []);
 
+  // Directing style preset handlers
+  const handlePresetSelect = useCallback((styleId: string) => {
+    const projectFormat = aspectRatioToFormat(settings.aspectRatio);
+    const { stylePrompt } = resolveStyle(styleId, { projectFormat });
+    setSettings((prev) => ({ ...prev, styleId, stylePrompt }));
+  }, [settings.aspectRatio]);
+
+  const handleClearPreset = useCallback(() => {
+    setSettings((prev) => ({ ...prev, styleId: undefined }));
+  }, []);
+
   // Save settings to Firestore
   const handleSaveSettings = useCallback(async () => {
     if (!currentProjectId) return;
@@ -1119,7 +1156,7 @@ const { language, dictionary } = useLanguage();
         isRemoved?: boolean;
       }>;
 
-      await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, successfulAssets);
+      await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, successfulAssets, undefined, undefined, settings.styleId);
 
       // Save all frames
       const frameInputs = frames.map((f) => ({
@@ -1586,7 +1623,7 @@ const { language, dictionary } = useLanguage();
           }))
           .filter((a) => a.isRemoved || !!a.imageUrl);
         
-        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, remainingAssets);
+        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, remainingAssets, undefined, undefined, settings.styleId);
       } catch (err) {
         console.warn(`Failed to update Firestore after removing asset:`, err);
       }
@@ -1662,7 +1699,7 @@ const { language, dictionary } = useLanguage();
             isRemoved: !!a.isRemoved,
           }))
           .filter((a) => a.isRemoved || !!a.imageUrl);
-        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, localAssetsForFirestore);
+        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, localAssetsForFirestore, undefined, undefined, settings.styleId);
       } catch (err) {
         console.warn(`Failed to persist removed original asset ${assetId}:`, err);
       }
@@ -1739,16 +1776,59 @@ const { language, dictionary } = useLanguage();
       {/* Left Sidebar - Settings Panel */}
       <div className="w-full lg:w-80 flex-shrink-0 space-y-4 h-[calc(100vh-6rem)] overflow-y-auto no-scrollbar">
         {/* Style Section */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50">
-          <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-2">
-            Style Prompt
-          </label>
-          <textarea
-            value={settings.stylePrompt}
-            onChange={(e) => setSettings((prev) => ({ ...prev, stylePrompt: e.target.value }))}
-            placeholder="2D Anime, High Quality, Cinematic Lighting..."
-            className="w-full h-20 bg-slate-900/80 border border-slate-700 rounded-lg p-3 text-sm text-slate-200 focus:border-cyan-500 outline-none resize-none"
-          />
+        <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50 space-y-3">
+          {/* Directing style preset picker */}
+          <div>
+            <label className="text-[10px] font-bold text-purple-400 uppercase flex items-center gap-2 mb-2">
+              Directing Style
+              <StyleWarningBadge warnings={styleWarnings} />
+            </label>
+            <div className="grid grid-cols-1 gap-1.5">
+              {ALL_STYLE_IDS.map((id) => {
+                const entry = getStyleEntry(id);
+                if (!entry) return null;
+                const label = `${entry.preset.displayName} / ${entry.card.filmTitle}`;
+                const isActive = settings.styleId === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => handlePresetSelect(id)}
+                    className={`w-full text-left px-3 py-2 rounded-lg text-[10px] font-semibold border transition-all ${
+                      isActive
+                        ? "bg-purple-600/20 border-purple-500 text-purple-300"
+                        : "bg-slate-900/60 border-slate-700 text-slate-400 hover:border-slate-600"
+                    }`}
+                  >
+                    {label}
+                    {isActive && <span className="ml-1 text-purple-400">✓</span>}
+                  </button>
+                );
+              })}
+              {settings.styleId && (
+                <button
+                  type="button"
+                  onClick={handleClearPreset}
+                  className="text-[9px] text-slate-500 hover:text-slate-400 text-right"
+                >
+                  Clear preset
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Style prompt textarea (override) */}
+          <div>
+            <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-1">
+              Style Prompt{settings.styleId ? " (override)" : ""}
+            </label>
+            <textarea
+              value={settings.stylePrompt}
+              onChange={(e) => setSettings((prev) => ({ ...prev, stylePrompt: e.target.value, styleId: undefined }))}
+              placeholder="2D Anime, High Quality, Cinematic Lighting..."
+              className="w-full h-20 bg-slate-900/80 border border-slate-700 rounded-lg p-3 text-sm text-slate-200 focus:border-cyan-500 outline-none resize-none"
+            />
+          </div>
         </div>
 
         {/* Aspect Ratio */}

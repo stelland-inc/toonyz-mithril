@@ -40,6 +40,7 @@ import {
   getVoicePrompts,
   saveStoryboardMeta,
   saveScene,
+  savePartScene,
   saveClip,
   saveVoicePrompts,
   updateStoryboardJobId,
@@ -207,6 +208,7 @@ interface GenerateStoryboardParams {
   // Adaptation version — 'v2' when clip-level specs are present (Story Adaptation V2)
   adaptationVersion?: 'v2';
   characterAppearances?: Record<string, string>;
+  styleHint?: string;  // directing-style storyboard cue (e.g. "In the Mood for Love (16:9)")
 }
 
 // Types for shared state
@@ -276,6 +278,7 @@ interface MithrilContextProps {
   updateClipPrompt: (sceneIndex: number, clipIndex: number, field: EditableClipField, value: string) => void;
   updateClipImageRef: (sceneIndex: number, clipIndex: number, imageRef: string) => void;
   getOriginalClipPrompt: (sceneIndex: number, clipIndex: number, field: EditableClipField) => string | null;
+  updateSceneStyle: (sceneIndex: number, styleId: string | null) => void;
   setActiveStoryboardPartIndex: (partIndex: number) => void;
   getScenesForPart: (partIndex: number) => Scene[];
   getGeneratedPartIndices: () => number[];
@@ -1238,7 +1241,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           videoGuide: params.videoGuide,
           // New configuration
           targetTime: params.targetTime,
-          customInstruction: params.customInstruction,
+          customInstruction: [
+            params.customInstruction,
+            params.styleHint ? `Visual directing style: ${params.styleHint}` : "",
+          ].filter(Boolean).join("\n").trim() || undefined,
           backgroundInstruction: params.backgroundInstruction,
           negativeInstruction: params.negativeInstruction,
           videoInstruction: params.videoInstruction,
@@ -1653,6 +1659,26 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           .catch(() => {/* flat path may not exist for newer projects */});
         updateClipFieldFirestore(currentProjectId, sceneIndex, clipIndex, 'soraVideoPrompt', clip.soraVideoPrompt)
           .catch(() => {/* flat path may not exist for newer projects */});
+      }
+      const prevPart = prev.parts[activePartIndex] || { scenes: [], voicePrompts: prev.voicePrompts };
+      const nextParts = { ...prev.parts, [activePartIndex]: { ...prevPart, scenes: newScenes } };
+      return { ...prev, scenes: newScenes, parts: nextParts };
+    });
+  }, [currentProjectId]);
+
+  // Update a scene's per-scene directing style override
+  const updateSceneStyle = useCallback((sceneIndex: number, styleId: string | null) => {
+    setStoryboardGenerator(prev => {
+      const newScenes = [...prev.scenes];
+      newScenes[sceneIndex] = { ...newScenes[sceneIndex], styleId: styleId ?? undefined };
+      const activePartIndex = prev.activePartIndex;
+      if (currentProjectId) {
+        const sceneInput = { sceneTitle: newScenes[sceneIndex].sceneTitle, styleId };
+        // Dual-write: parts path (primary for multi-part projects) + flat path (backward compat)
+        savePartScene(currentProjectId, activePartIndex, sceneIndex, sceneInput)
+          .catch(err => console.error("Error saving scene styleId (parts path):", err));
+        saveScene(currentProjectId, sceneIndex, sceneInput)
+          .catch(err => console.error("Error saving scene styleId (flat path):", err));
       }
       const prevPart = prev.parts[activePartIndex] || { scenes: [], voicePrompts: prev.voicePrompts };
       const nextParts = { ...prev.parts, [activePartIndex]: { ...prevPart, scenes: newScenes } };
@@ -2258,6 +2284,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         updateClipPrompt,
         updateClipImageRef,
         getOriginalClipPrompt,
+        updateSceneStyle,
         setActiveStoryboardPartIndex,
         getScenesForPart,
         getGeneratedPartIndices,

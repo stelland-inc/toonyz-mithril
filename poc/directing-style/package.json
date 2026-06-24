@@ -1,0 +1,16 @@
+{
+  "name": "directing-style-poc",
+  "private": true,
+  "scripts": {
+    "run": "tsx run.ts"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.1",
+    "dotenv": "^16.4.5"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "@types/node": "^22.10.7"
+  }
+}

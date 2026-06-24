@@ -6,6 +6,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { useMithril } from "../../MithrilContext";
 import type { Scene, VoicePrompt, CharacterIdSummary } from "../types";
+import { ALL_STYLE_IDS } from "@/lib/ai/directing-style/registry";
 import ClipTableRow from "./ClipTableRow";
 
 interface StoryboardTableProps {
@@ -24,7 +25,7 @@ export default function StoryboardTable({
   showTrailerColumns = false,
 }: StoryboardTableProps) {
   const { language, dictionary } = useLanguage();
-  const { updateClipPrompt, getOriginalClipPrompt } = useMithril();
+  const { updateClipPrompt, getOriginalClipPrompt, updateSceneStyle } = useMithril();
 
   const clipHeaders = [
     phrase(dictionary, "table_clip", language),
@@ -159,9 +160,24 @@ export default function StoryboardTable({
                 <tr className="bg-gray-200 dark:bg-gray-700 sticky top-[53px] z-10">
                   <td
                     colSpan={clipHeaders.length}
-                    className="px-4 py-3 text-lg font-bold text-gray-900 dark:text-gray-100"
+                    className="px-4 py-3"
                   >
-                    {phrase(dictionary, "table_scene", language)} {sceneIndex + 1}: {scene.sceneTitle}
+                    <div className="flex items-center justify-between">
+                      <span className="text-lg font-bold text-gray-900 dark:text-gray-100">
+                        {phrase(dictionary, "table_scene", language)} {sceneIndex + 1}: {scene.sceneTitle}
+                      </span>
+                      <select
+                        value={scene.styleId ?? ""}
+                        onChange={(e) => updateSceneStyle(sceneIndex, e.target.value || null)}
+                        className="ml-4 text-xs font-normal bg-gray-100 dark:bg-gray-600 border border-gray-300 dark:border-gray-500 rounded px-2 py-1 text-gray-800 dark:text-gray-200"
+                        title="Per-scene directing style (overrides project default)"
+                      >
+                        <option value="">Inherit project style</option>
+                        {ALL_STYLE_IDS.map((id) => (
+                          <option key={id} value={id}>{id}</option>
+                        ))}
+                      </select>
+                    </div>
                   </td>
                 </tr>
                 {scene.clips.map((row, clipIndex) => (

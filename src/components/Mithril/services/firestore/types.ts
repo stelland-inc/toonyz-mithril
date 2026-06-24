@@ -487,6 +487,7 @@ export interface SceneDocument {
   sceneIndex: number;
   sceneTitle: string;
   partIndex?: number;
+  styleId?: string;
 }
 
 export interface ClipDocument {
@@ -564,6 +565,7 @@ export interface ImageGenDocument {
     isRemoved?: boolean;
   }>;
   charNameOverrides?: Record<string, string>;
+  styleId?: string; // Directing style preset id (e.g. "wkw-itmfl")
 }
 
 export interface ImageGenFrameDocument {
@@ -786,6 +788,7 @@ export interface UpdateBackgroundInput {
 
 export interface SaveSceneInput {
   sceneTitle: string;
+  styleId?: string | null;
 }
 
 export interface SaveClipInput {

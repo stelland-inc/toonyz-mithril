@@ -33,6 +33,9 @@ import {
   clearVideo,
 } from "../services/firestore";
 import { getScenes, getClips } from "../services/firestore/storyboard";
+import { getImageGenMeta } from "../services/firestore/imageGen";
+import { resolveStyle } from "@/lib/ai/directing-style";
+import { StyleWarningBadge } from "../shared/StyleWarningBadge";
 
 interface LoaderProps {
   message: string;
@@ -55,6 +58,7 @@ export default function VideoGenerator() {
     currentProjectId,
     videoApiKey,
     isLoading: isContextLoading,
+    storyboardGenerator,
   } = useMithril();
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
@@ -71,6 +75,12 @@ export default function VideoGenerator() {
   // Clip data
   const [clips, setClips] = useState<VideoClip[]>([]);
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
+
+  // Directing-style movement tokens (M1–M6), populated when a styleId is set
+  const [movementTokens, setMovementTokens] = useState<string[]>([]);
+
+  // Directing-style validation warnings (non-blocking, advisory only)
+  const [styleWarnings, setStyleWarnings] = useState<string[]>([]);
 
   // Generation state
   const [isGeneratingAll, setIsGeneratingAll] = useState(false);
@@ -203,6 +213,21 @@ export default function VideoGenerator() {
             }
           } catch {
             // Ignore errors, start fresh
+          }
+
+          // Resolve directing-style movement tokens from imageGen metadata
+          try {
+            const imageGenMeta = await getImageGenMeta(currentProjectId);
+            if (imageGenMeta?.styleId) {
+              const fmt = imageGenMeta.aspectRatio === "9:16" ? "portrait" : "landscape";
+              const resolved = resolveStyle(imageGenMeta.styleId, {
+                projectFormat: fmt as "landscape" | "portrait",
+              });
+              setMovementTokens(resolved.movementTokens);
+              setStyleWarnings(resolved.warnings);
+            }
+          } catch {
+            // Non-critical — no-op
           }
         }
 
@@ -468,7 +493,17 @@ export default function VideoGenerator() {
         // 1. Submit job - use custom prompt if provided, otherwise use provider-specific prompt.
         // `videoPrompt` is the Seedance/default baseline.
         const providerPrompt = getProviderPrompt(clip, selectedProvider);
-        const promptToUse = customPrompt || clip.customPrompt || providerPrompt;
+        const basePrompt = customPrompt || clip.customPrompt || providerPrompt;
+        // Prepend directing-style movement tokens (M1–M6) when a style is active.
+        // Per-scene styleId overrides the project-level movementTokens when set.
+        const sceneStyleId = storyboardGenerator.scenes[sceneIndex]?.styleId;
+        const effectiveMovementTokens = sceneStyleId
+          ? resolveStyle(sceneStyleId, { projectFormat: aspectRatio === "9:16" ? "portrait" : "landscape" }).movementTokens
+          : movementTokens;
+        const promptToUse =
+          effectiveMovementTokens.length > 0
+            ? `${effectiveMovementTokens.join("; ")}. ${basePrompt}`
+            : basePrompt;
         const promptSource = customPrompt
           ? "custom(arg)"
           : clip.customPrompt
@@ -619,6 +654,7 @@ export default function VideoGenerator() {
       aspectRatio,
       selectedProvider,
       videoApiKey,
+      movementTokens,
       autoSave,
       toast,
       dictionary,
@@ -953,6 +989,13 @@ export default function VideoGenerator() {
             ))}
           </div>
         </div>
+
+        {/* Directing-style warnings */}
+        {styleWarnings.length > 0 && (
+          <div>
+            <StyleWarningBadge warnings={styleWarnings} />
+          </div>
+        )}
       </div>
 
       {/* Controls */}
