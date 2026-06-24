@@ -29,7 +29,7 @@ from app.services.s3 import get_webtoon_reframe_key, upload_image, download_imag
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-_GEMINI_MODEL = "gemini-3-pro-image-preview"
+_GEMINI_MODEL = "gemini-3.1-flash-image-preview"
 
 
 class CancellationRequested(Exception):
@@ -596,8 +596,8 @@ async def process_webtoon_reframe_generation(
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1 done: cleaned image = {len(cleaned_bytes)} bytes")
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-            job_type=job.type.value, provider_id="gemini",
-            cost_usd=get_credit_cost(job.type.value, "gemini"),
+            job_type=job.type.value, provider_id="gemini_flash",
+            cost_usd=get_credit_cost(job.type.value, "gemini_flash"),
         )
 
         # Gemini cleanup does not preserve the input aspect ratio. Normalize the
@@ -716,8 +716,8 @@ async def process_webtoon_reframe_generation(
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 2 done: reframed image = {len(reframed_bytes)} bytes")
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-            job_type=job.type.value, provider_id="gemini",
-            cost_usd=get_credit_cost(job.type.value, "gemini"),
+            job_type=job.type.value, provider_id="gemini_flash",
+            cost_usd=get_credit_cost(job.type.value, "gemini_flash"),
         )
 
         # Per #218: the reframe result is uploaded as produced by Gemini (the

@@ -54,6 +54,8 @@ export default function PanelColorizer() {
 
   // Ephemeral review state (not persisted, not in reducer)
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // File-library selection for selective import (by file name)
+  const [selectedLibraryFiles, setSelectedLibraryFiles] = useState<Set<string>>(new Set());
   const lastClickedIdRef = useRef<string | null>(null);
   const [filter, setFilter] = useState<ReviewFilter>({ kind: 'all' });
   const [applyToNextN, setApplyToNextN] = useState<number>(5);
@@ -63,6 +65,7 @@ export default function PanelColorizer() {
     isLoadingSplitterPanels,
     addFilesToLibrary,
     importAllFromLibrary,
+    importFromLibrary,
     addPanels,
     addReferenceImages,
     removeReferenceImage,
@@ -89,6 +92,7 @@ export default function PanelColorizer() {
     cleanupAllPanels,
     convertTimeOfDay,
     colorReplacePanel,
+    clearPanels,
     provider,
     setProvider,
     successCount,
@@ -204,6 +208,42 @@ export default function PanelColorizer() {
     setSelected(new Set());
     lastClickedIdRef.current = null;
   }, []);
+
+  // Clear every panel from the workspace. Destructive: cancels in-flight jobs
+  // and deletes the panels' images from S3 + Firestore, so confirm first.
+  const handleClearAll = useCallback(async () => {
+    if (panels.length === 0) return;
+    const confirmed = window.confirm(
+      `Remove all ${panels.length} panel${panels.length === 1 ? '' : 's'} from the workspace? ` +
+      `This cancels any in-progress jobs and permanently deletes the panel images. ` +
+      `Reference images and character palettes are kept.`
+    );
+    if (!confirmed) return;
+    setSelected(new Set());
+    lastClickedIdRef.current = null;
+    await clearPanels();
+  }, [panels.length, clearPanels]);
+
+  // ── File-library selective import ────────────────────────────────────
+  const toggleLibraryFile = useCallback((name: string) => {
+    setSelectedLibraryFiles((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  }, []);
+
+  const handleImportSelected = useCallback(() => {
+    if (selectedLibraryFiles.size === 0) return;
+    importFromLibrary([...selectedLibraryFiles]);
+    setSelectedLibraryFiles(new Set());
+  }, [selectedLibraryFiles, importFromLibrary]);
+
+  const handleImportAll = useCallback(() => {
+    importAllFromLibrary();
+    setSelectedLibraryFiles(new Set());
+  }, [importAllFromLibrary]);
 
   // Checkbox toggle on a card, with shift-click range over the displayed order
   const handleToggleSelect = useCallback(
@@ -547,6 +587,15 @@ export default function PanelColorizer() {
               ✂ Clean Up All
             </button>
           )}
+          {panels.length > 0 && !isProcessing && (
+            <button
+              onClick={handleClearAll}
+              className="px-4 py-1.5 text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-md hover:bg-red-100 dark:hover:bg-red-900/40"
+              title="Remove all panels from the workspace (keeps reference images and character palettes)"
+            >
+              🗑 Clear All
+            </button>
+          )}
           {isProcessing ? (
             <button
               onClick={cancelProcessing}
@@ -688,25 +737,68 @@ export default function PanelColorizer() {
           </p>
         </div>
 
-        {/* Library file list + Import All */}
+        {/* Library file list + Import controls */}
         {Object.keys(fileLibrary).length > 0 && (
-          <div className="flex items-center justify-between">
-            <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto">
-              {Object.keys(fileLibrary).map((name) => (
-                <span
-                  key={name}
-                  className="text-xs bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 px-2 py-0.5 rounded"
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                {selectedLibraryFiles.size > 0
+                  ? `${selectedLibraryFiles.size} selected — click files to toggle`
+                  : 'Click files to select which to import'}
+              </span>
+              <div className="flex items-center gap-2">
+                {selectedLibraryFiles.size > 0 && (
+                  <button
+                    onClick={() => setSelectedLibraryFiles(new Set())}
+                    className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 underline whitespace-nowrap"
+                  >
+                    Clear selection
+                  </button>
+                )}
+                <button
+                  onClick={() => setSelectedLibraryFiles(new Set(Object.keys(fileLibrary)))}
+                  className="text-xs text-[#619CD1] dark:text-blue-400 hover:underline whitespace-nowrap"
                 >
-                  {name}
-                </span>
-              ))}
+                  Select all
+                </button>
+              </div>
             </div>
-            <button
-              onClick={importAllFromLibrary}
-              className="px-3 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/40 whitespace-nowrap ml-2"
-            >
-              Import All
-            </button>
+            <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto">
+              {Object.keys(fileLibrary).map((name) => {
+                const isSelected = selectedLibraryFiles.has(name);
+                return (
+                  <button
+                    key={name}
+                    onClick={() => toggleLibraryFile(name)}
+                    title={isSelected ? 'Selected — click to deselect' : 'Click to select'}
+                    className={`text-xs px-2 py-0.5 rounded border transition-colors ${
+                      isSelected
+                        ? 'bg-blue-100 dark:bg-blue-900/40 text-[#619CD1] dark:text-blue-300 border-blue-300 dark:border-blue-600'
+                        : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 border-transparent hover:border-gray-300 dark:hover:border-gray-500'
+                    }`}
+                  >
+                    {isSelected && <span className="mr-1">✓</span>}
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              {selectedLibraryFiles.size > 0 && (
+                <button
+                  onClick={handleImportSelected}
+                  className="px-3 py-1.5 text-xs font-medium text-white bg-[#619CD1] hover:bg-[#4A84BA] rounded-md whitespace-nowrap"
+                >
+                  Import Selected ({selectedLibraryFiles.size})
+                </button>
+              )}
+              <button
+                onClick={handleImportAll}
+                className="px-3 py-1.5 text-xs font-medium text-[#619CD1] dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded-md hover:bg-blue-100 dark:hover:bg-blue-900/40 whitespace-nowrap"
+              >
+                Import All
+              </button>
+            </div>
           </div>
         )}
       </div>

@@ -105,21 +105,85 @@ export interface SliceBoundary {
 /**
  * A user-defined position override for a single bubble, keyed by bubble id.
  *
- * Coordinate space: ABSOLUTE composed-strip pixels (webtoon-output space).
- * `x`/`y` are the bubble's top-left corner measured from the top-left of the
- * full composed strip (the same space `PanelLayout.artX`/`artY` live in).
- * Position and a uniform `scale` are user-controlled; the base draw size still
- * comes from `bboxOnPanel.w/h` scaled into the panel art, then multiplied by
- * `scale` (preserving aspect ratio, so the baked-in bubble text scales too).
+ * PREFERRED coordinate space: PANEL-RELATIVE fractions. `relX`/`relY` are the
+ * bubble's top-left as a fraction of its owner panel's art rect (0 = panel left/
+ * top edge, 1 = right/bottom edge; values may fall outside [0,1] for bubbles
+ * that sit in gutters/edges). Storing position relative to the panel means a
+ * bubble follows its panel when the panel is moved/scaled.
+ *
+ * LEGACY: `x`/`y` are ABSOLUTE composed-strip pixels (top-left from the strip's
+ * top-left). Kept for backward-compat with data saved before the relative model
+ * and for SFX overlays (which reuse this map with absolute, center-based coords).
+ * Resolution order is relative → absolute → auto. The draw size comes from
+ * `bboxOnPanel.w/h` scaled into the panel art (so it also tracks the panel),
+ * then multiplied by `scaleX`/`scaleY`.
  */
 export interface BubblePositionOverride {
-  x: number;
-  y: number;
+  /** Legacy absolute top-left (strip px). Optional now that relX/relY exist. */
+  x?: number;
+  y?: number;
+  /** Panel-relative top-left as a fraction of the owner panel's art rect. */
+  relX?: number;
+  relY?: number;
   /**
-   * Uniform scale multiplier applied to the auto-computed draw size (w/h).
-   * Defaults to 1 when absent. Aspect ratio is always preserved.
+   * Legacy uniform scale multiplier applied to the auto-computed draw size.
+   * Kept only as a fallback for older data: when `scaleX`/`scaleY` are absent
+   * they default to this value. Defaults to 1 when all are absent.
    */
   scale?: number;
+  /**
+   * Horizontal scale multiplier of the auto-computed width. Falls back to
+   * `scale`, then 1. Lets a bubble be stretched independently of its height.
+   */
+  scaleX?: number;
+  /**
+   * Vertical scale multiplier of the auto-computed height. Falls back to
+   * `scale`, then 1. Lets a bubble be stretched independently of its width.
+   */
+  scaleY?: number;
+}
+
+/**
+ * A user-defined transform for a single panel, keyed by panelIndex.
+ *
+ * Panels keep an auto-stacked vertical baseline, but the user can scale a panel
+ * and move it freely from that baseline:
+ *  - `scale`  uniform multiplier of the auto-fit art size (1 = full width).
+ *             Affects both width and height (aspect preserved) and therefore the
+ *             panel's baseline block height.
+ *  - `offsetX` horizontal offset (composed-strip px) from the default left
+ *             (padding) position. Clamped so the panel stays inside the strip.
+ *  - `offsetY` vertical offset (composed-strip px) from the panel's stacked
+ *             baseline top. Free (panels may overlap); clamped so a panel never
+ *             moves above the top of the strip.
+ */
+export interface PanelTransformOverride {
+  scale?: number;
+  offsetX?: number;
+  offsetY?: number;
+}
+
+/**
+ * A draggable panel overlay for the interactive preview. Positions are in
+ * PREVIEW (display) pixels = strip px × previewScale, matching the baked art.
+ */
+export interface PanelOverlay {
+  panelIndex: number;
+  /** CORS-safe proxy URL for the panel image (used for live drag feedback). */
+  src: string;
+  /** Display rect in preview pixels. */
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** Whether this panel has a manual transform applied. */
+  hasOverride: boolean;
+  /** Current uniform scale (1 = auto fit). Drives resize-handle math. */
+  scale: number;
+  /** Current horizontal offset in strip px. Drives move-handle math. */
+  offsetX: number;
+  /** Current vertical offset in strip px (from the stacked baseline). */
+  offsetY: number;
 }
 
 /** A bubble's resolved draw rectangle in absolute composed-strip pixels. */
@@ -153,6 +217,10 @@ export interface BubbleOverlay {
    * resize-handle math so a drag is relative to the size at drag start.
    */
   scale: number;
+  /** Current horizontal scale (1 = auto width). Drives axis-resize math. */
+  scaleX: number;
+  /** Current vertical scale (1 = auto height). Drives axis-resize math. */
+  scaleY: number;
 }
 
 /**
@@ -189,7 +257,16 @@ export interface WebtoonComposerState {
 
   // ── Settings ──────────────────────────────────────────────────────────
   gutterPx: number;
+  /** Default canvas colour, used for any section without its own override. */
   backgroundColor: string;
+  /**
+   * Per-section canvas background colour, keyed by SECTION INDEX (0-based
+   * reading-order position). The canvas is split into N equal-height horizontal
+   * bands (N = panel count); band i is filled with `canvasSectionColors[i]`,
+   * falling back to `backgroundColor`. These bands are pinned to fixed canvas
+   * fractions, so a colour stays in place when a panel is moved/scaled over it.
+   */
+  canvasSectionColors: Record<number, string>;
   perPanelPadding: number;
   webtoonWidth: number;
   maxSliceHeight: number;
@@ -201,6 +278,12 @@ export interface WebtoonComposerState {
    * fall back to the auto-computed bboxOnPanel-scaled position.
    */
   bubbleOverrides: Record<string, BubblePositionOverride>;
+
+  /**
+   * Per-panel manual transforms (scale + horizontal nudge), keyed by panelIndex.
+   * Absent entries fall back to the auto-computed full-width stacked layout.
+   */
+  panelOverrides: Record<number, PanelTransformOverride>;
 
   /**
    * Ids of bubbles the user has hidden (dropped from the composed/exported
