@@ -1530,13 +1530,11 @@ export default function WebtoonComposer() {
     dispatch,
     orderedPanels,
     originalPages,
-    previewDataUrl,
+    pagePreviews,
     previewScale,
     sliceBoundaries,
     previewFresh,
-    currentPage,
     pageCount,
-    goToPage,
     setPreviewContainerWidth,
     bubbleOverlays,
     panelOverlays,
@@ -1945,7 +1943,7 @@ export default function WebtoonComposer() {
                 Preview
                 {pageCount > 0 && (
                   <span className="ml-2 text-[11px] font-normal text-gray-400">
-                    page {currentPage + 1} / {pageCount} (original size)
+                    {pageCount} page{pageCount === 1 ? '' : 's'} · scroll to view (original size)
                   </span>
                 )}
               </h3>
@@ -2024,49 +2022,30 @@ export default function WebtoonComposer() {
                 </div>
               </>
             )}
-            {/* Page navigation — pages share the export slice boundaries, so
-                the page shown here matches its exported slice (WYSIWYG). */}
-            {pageCount > 1 && (
-              <div className="flex items-center justify-center gap-2 mb-2">
-                <button
-                  type="button"
-                  onClick={() => goToPage(currentPage - 1)}
-                  disabled={currentPage <= 0}
-                  className="px-2.5 py-1 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  ‹ Prev
-                </button>
-                <span className="text-xs text-gray-600 dark:text-gray-300 tabular-nums">
-                  Page {currentPage + 1} / {pageCount}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => goToPage(currentPage + 1)}
-                  disabled={currentPage >= pageCount - 1}
-                  className="px-2.5 py-1 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  Next ›
-                </button>
-              </div>
-            )}
+            {/* Infinite-scroll preview — every page (== export slice) is stacked
+                into one continuous strip. Slices are contiguous, so the stack
+                reconstructs the full strip and overlays sit in strip space. */}
             <div
               ref={previewBoxRef}
-              className="border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-100 dark:bg-gray-900 p-3 flex justify-center"
+              className="border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-100 dark:bg-gray-900 p-3 flex justify-center max-h-[80vh] overflow-y-auto"
             >
-              {previewDataUrl ? (
+              {pagePreviews.length > 0 ? (
                 <div
                   className="relative"
                   style={{
                     width: Math.round(webtoonWidth * previewScale),
                   }}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={previewDataUrl}
-                    alt="Composed webtoon preview (panel art)"
-                    draggable={false}
-                    className="block w-full select-none"
-                  />
+                  {pagePreviews.map((page) => (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      key={page.index}
+                      src={page.dataUrl}
+                      alt={`Composed webtoon preview page ${page.index + 1}`}
+                      draggable={false}
+                      className="block w-full select-none"
+                    />
+                  ))}
                   {panelOverlays.map((overlay) => (
                     <DraggablePanel
                       key={`panel-${overlay.panelIndex}`}
