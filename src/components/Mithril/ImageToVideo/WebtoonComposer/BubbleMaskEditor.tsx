@@ -5,6 +5,15 @@ import type { OriginalPageBubble } from './types';
 import { cropShape } from './maskCrop';
 import type { DrawShape, ShapeMode } from './maskCrop';
 
+type ResizeHandle = 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se';
+type DragMode = 'draw' | 'move' | 'resize';
+type Bounds = { x: number; y: number; w: number; h: number };
+type CanvasCursor = 'crosshair' | 'move' | 'default' | 'ew-resize' | 'ns-resize' | 'nwse-resize' | 'nesw-resize';
+
+const HANDLE_SIZE = 8;
+const HANDLE_HIT_RADIUS = 8;
+const MIN_SHAPE_SIZE = 8;
+
 interface BubbleMaskEditorProps {
   pageSrc: string;
   bubble: OriginalPageBubble;
@@ -29,10 +38,12 @@ export default function BubbleMaskEditor({
 
   const anchorRef = useRef<{ x: number; y: number } | null>(null);
   const isDraggingRef = useRef(false);
-  // 'draw' = creating a new shape by drag; 'move' = translating existing shape
-  const dragModeRef = useRef<'draw' | 'move'>('draw');
+  // 'draw' = creating a new shape; 'move' = translating; 'resize' = dragging a handle
+  const dragModeRef = useRef<DragMode>('draw');
   // snapshot of shape at the start of a move drag
   const moveShapeRef = useRef<DrawShape | null>(null);
+  const resizeShapeRef = useRef<DrawShape | null>(null);
+  const resizeHandleRef = useRef<ResizeHandle | null>(null);
 
   const [polygonPts, setPolygonPts] = useState<{ x: number; y: number }[]>([]);
   const [polyDraft, setPolyDraft] = useState<{ x: number; y: number } | null>(null);
@@ -45,6 +56,90 @@ export default function BubbleMaskEditor({
       x: e.clientX - rect.left,
       y: e.clientY - rect.top,
     };
+  }, []);
+
+  const getShapeBounds = useCallback((s: DrawShape): Bounds | null => {
+    if (s.mode === 'rectangle') {
+      return { x: s.x, y: s.y, w: s.w, h: s.h };
+    }
+    if (s.mode === 'ellipse') {
+      return { x: s.cx - s.rx, y: s.cy - s.ry, w: s.rx * 2, h: s.ry * 2 };
+    }
+    return null;
+  }, []);
+
+  const getHandlePoints = useCallback((bounds: Bounds): Record<ResizeHandle, { x: number; y: number }> => {
+    const { x, y, w, h } = bounds;
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    return {
+      nw: { x, y },
+      n: { x: cx, y },
+      ne: { x: x + w, y },
+      e: { x: x + w, y: cy },
+      se: { x: x + w, y: y + h },
+      s: { x: cx, y: y + h },
+      sw: { x, y: y + h },
+      w: { x, y: cy },
+    };
+  }, []);
+
+  const getResizeHandle = useCallback(
+    (pos: { x: number; y: number }, s: DrawShape): ResizeHandle | null => {
+      const bounds = getShapeBounds(s);
+      if (!bounds) return null;
+      const handles = getHandlePoints(bounds);
+      const ordered: ResizeHandle[] = ['nw', 'ne', 'se', 'sw', 'n', 'e', 's', 'w'];
+      for (const handle of ordered) {
+        const pt = handles[handle];
+        if (Math.abs(pos.x - pt.x) <= HANDLE_HIT_RADIUS && Math.abs(pos.y - pt.y) <= HANDLE_HIT_RADIUS) {
+          return handle;
+        }
+      }
+      return null;
+    },
+    [getHandlePoints, getShapeBounds]
+  );
+
+  const cursorForHandle = useCallback((handle: ResizeHandle | null): CanvasCursor => {
+    if (handle === 'e' || handle === 'w') return 'ew-resize';
+    if (handle === 'n' || handle === 's') return 'ns-resize';
+    if (handle === 'nw' || handle === 'se') return 'nwse-resize';
+    if (handle === 'ne' || handle === 'sw') return 'nesw-resize';
+    return 'default';
+  }, []);
+
+  const resizeBounds = useCallback(
+    (bounds: Bounds, handle: ResizeHandle, pos: { x: number; y: number }): Bounds => {
+      let left = bounds.x;
+      let top = bounds.y;
+      let right = bounds.x + bounds.w;
+      let bottom = bounds.y + bounds.h;
+
+      if (handle.includes('w')) left = Math.min(pos.x, right - MIN_SHAPE_SIZE);
+      if (handle.includes('e')) right = Math.max(pos.x, left + MIN_SHAPE_SIZE);
+      if (handle.includes('n')) top = Math.min(pos.y, bottom - MIN_SHAPE_SIZE);
+      if (handle.includes('s')) bottom = Math.max(pos.y, top + MIN_SHAPE_SIZE);
+
+      return { x: left, y: top, w: right - left, h: bottom - top };
+    },
+    []
+  );
+
+  const shapeFromBounds = useCallback((base: DrawShape, bounds: Bounds): DrawShape => {
+    if (base.mode === 'rectangle') {
+      return { mode: 'rectangle', ...bounds };
+    }
+    if (base.mode === 'ellipse') {
+      return {
+        mode: 'ellipse',
+        cx: bounds.x + bounds.w / 2,
+        cy: bounds.y + bounds.h / 2,
+        rx: bounds.w / 2,
+        ry: bounds.h / 2,
+      };
+    }
+    return base;
   }, []);
 
   const onImgLoad = useCallback(() => {
@@ -72,6 +167,10 @@ export default function BubbleMaskEditor({
     setPolyDraft(null);
     anchorRef.current = null;
     isDraggingRef.current = false;
+    dragModeRef.current = 'draw';
+    moveShapeRef.current = null;
+    resizeShapeRef.current = null;
+    resizeHandleRef.current = null;
   }, [mode]);
 
   useEffect(() => {
@@ -115,6 +214,25 @@ export default function BubbleMaskEditor({
         ctx.strokeStyle = '#3b82f6';
         ctx.lineWidth = 2;
         ctx.stroke(path);
+
+        const bounds = s ? getShapeBounds(s) : null;
+        if (bounds) {
+          const handles = getHandlePoints(bounds);
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = 'rgba(59, 130, 246, 0.75)';
+          ctx.strokeRect(bounds.x, bounds.y, bounds.w, bounds.h);
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = '#3b82f6';
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5;
+          for (const pt of Object.values(handles)) {
+            ctx.beginPath();
+            ctx.rect(pt.x - HANDLE_SIZE / 2, pt.y - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE);
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
       }
 
       if (pts.length > 0) {
@@ -141,7 +259,7 @@ export default function BubbleMaskEditor({
     };
 
     drawClipShape(shape, polygonPts, polyDraft);
-  }, [shape, polygonPts, polyDraft, displaySize]);
+  }, [shape, polygonPts, polyDraft, displaySize, getHandlePoints, getShapeBounds]);
 
   const isInsideShape = useCallback((pos: { x: number; y: number }, s: DrawShape): boolean => {
     if (s.mode === 'rectangle') {
@@ -168,7 +286,7 @@ export default function BubbleMaskEditor({
     return false;
   }, []);
 
-  const [cursorStyle, setCursorStyle] = useState<'crosshair' | 'move'>('crosshair');
+  const [cursorStyle, setCursorStyle] = useState<CanvasCursor>('crosshair');
 
   const onPointerDown = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     if (mode === 'polygon') return;
@@ -178,19 +296,29 @@ export default function BubbleMaskEditor({
     anchorRef.current = pos;
     isDraggingRef.current = true;
 
-    if (shape && isInsideShape(pos, shape)) {
+    const resizeHandle = shape ? getResizeHandle(pos, shape) : null;
+    if (shape && resizeHandle) {
+      dragModeRef.current = 'resize';
+      resizeHandleRef.current = resizeHandle;
+      resizeShapeRef.current = shape;
+      moveShapeRef.current = null;
+    } else if (shape && isInsideShape(pos, shape)) {
       dragModeRef.current = 'move';
       moveShapeRef.current = shape;
+      resizeShapeRef.current = null;
+      resizeHandleRef.current = null;
     } else {
       dragModeRef.current = 'draw';
       moveShapeRef.current = null;
+      resizeShapeRef.current = null;
+      resizeHandleRef.current = null;
       if (mode === 'rectangle') {
         setShape({ mode: 'rectangle', x: pos.x, y: pos.y, w: 0, h: 0 });
       } else {
         setShape({ mode: 'ellipse', cx: pos.x, cy: pos.y, rx: 0, ry: 0 });
       }
     }
-  }, [mode, getRelativePos, shape, isInsideShape]);
+  }, [mode, getRelativePos, shape, getResizeHandle, isInsideShape]);
 
   const onPointerMove = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     if (mode === 'polygon') return;
@@ -198,14 +326,25 @@ export default function BubbleMaskEditor({
 
     // update cursor on hover even when not dragging
     if (!isDraggingRef.current) {
-      setCursorStyle(shape && isInsideShape(pos, shape) ? 'move' : 'crosshair');
+      const resizeHandle = shape ? getResizeHandle(pos, shape) : null;
+      if (resizeHandle) {
+        setCursorStyle(cursorForHandle(resizeHandle));
+      } else {
+        setCursorStyle(shape && isInsideShape(pos, shape) ? 'move' : 'crosshair');
+      }
       return;
     }
 
     if (!anchorRef.current) return;
     const anchor = anchorRef.current;
 
-    if (dragModeRef.current === 'move' && moveShapeRef.current) {
+    if (dragModeRef.current === 'resize' && resizeShapeRef.current && resizeHandleRef.current) {
+      const base = resizeShapeRef.current;
+      const bounds = getShapeBounds(base);
+      if (bounds) {
+        setShape(shapeFromBounds(base, resizeBounds(bounds, resizeHandleRef.current, pos)));
+      }
+    } else if (dragModeRef.current === 'move' && moveShapeRef.current) {
       const dx = pos.x - anchor.x;
       const dy = pos.y - anchor.y;
       const base = moveShapeRef.current;
@@ -231,13 +370,15 @@ export default function BubbleMaskEditor({
         setShape({ mode: 'ellipse', cx, cy, rx, ry });
       }
     }
-  }, [mode, getRelativePos, shape, isInsideShape]);
+  }, [mode, getRelativePos, shape, getResizeHandle, cursorForHandle, isInsideShape, getShapeBounds, shapeFromBounds, resizeBounds]);
 
   const onPointerUp = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     if (mode === 'polygon') return;
     isDraggingRef.current = false;
     dragModeRef.current = 'draw';
     moveShapeRef.current = null;
+    resizeShapeRef.current = null;
+    resizeHandleRef.current = null;
     try { (e.target as Element).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
   }, [mode]);
 
@@ -365,7 +506,7 @@ export default function BubbleMaskEditor({
           </div>
         ) : (
           <div className="px-4 py-1.5 bg-gray-800/60 text-[11px] text-gray-400 border-b border-gray-700/40">
-            Drag to draw a new shape. Drag <span className="text-gray-200">inside</span> an existing shape to move it.
+            Drag to draw a new shape. Drag <span className="text-gray-200">inside</span> to move, or drag a handle to resize.
           </div>
         )}
 
