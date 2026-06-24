@@ -14,7 +14,7 @@ import type {
 } from './types';
 import type { BubbleItem, WebtoonPanelState, WebtoonPlacement } from '../WebtoonReframe/types';
 import { getWebtoonReframe } from '../../services/firestore/webtoonReframe';
-import { getWebtoonBubbles } from '../../services/firestore/webtoonBubbles';
+import { getWebtoonBubbles, saveWebtoonBubbles } from '../../services/firestore/webtoonBubbles';
 import { getMangaPages, getMangaPanels } from '../../services/firestore/imageSplitter';
 import { getPanelColorizerPanels } from '../../services/firestore/panelColorizer';
 import type { MangaPanelDocument } from '../../services/firestore/types';
@@ -1514,6 +1514,76 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     };
   }, []);
 
+  /**
+   * Replace a bubble's image with a freshly-cropped blob. Uploads the blob to S3
+   * as a raw key, updates Firestore, evicts the stale image from the cache, and
+   * dispatches the state update so the next stitch uses the new crop.
+   */
+  const recropBubble = useCallback(
+    async (
+      bubbleId: string,
+      pageIndex: number,
+      blob: Blob,
+      bboxNatural: { x: number; y: number; w: number; h: number }
+    ) => {
+      const arrayBuffer = await blob.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuffer);
+      let binary = '';
+      for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      const base64 = btoa(binary);
+
+      const rawKey = `mithril/${projectId}/webtoon/bubbles/${bubbleId}_${Date.now()}.png`;
+      const uploadRes = await fetch('/api/mithril/s3/image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId,
+          imageType: 'raw',
+          rawKey,
+          base64,
+          mimeType: 'image/png',
+        }),
+      });
+      if (!uploadRes.ok) throw new Error('Failed to upload recropped bubble image');
+      const uploadData = (await uploadRes.json()) as { url: string };
+      const newImageRef = uploadData.url;
+
+      const currentBubbles = stateRef.current.bubblesByPage[pageIndex] ?? [];
+      const oldBubble = currentBubbles.find((b) => b.id === bubbleId);
+      if (oldBubble?.imageRef) {
+        imageCacheRef.current.delete(oldBubble.imageRef);
+      }
+
+      const updatedPageBubbles = currentBubbles.map((b) =>
+        b.id === bubbleId ? { ...b, imageRef: newImageRef, bboxOnPage: bboxNatural } : b
+      );
+
+      await saveWebtoonBubbles(projectId, pageIndex, updatedPageBubbles);
+
+      dispatch({
+        type: 'UPDATE_BUBBLE_IMAGE',
+        pageIndex,
+        bubbleId,
+        imageRef: newImageRef,
+        bboxOnPage: bboxNatural,
+      });
+
+      // Pre-load the new image into cache so the immediate re-stitch below
+      // doesn't have to fetch it cold during ensureImages.
+      try {
+        const newImg = await loadImage(toProxyUrl(newImageRef));
+        imageCacheRef.current.set(newImageRef, newImg);
+      } catch {
+        // non-fatal — ensureImages will retry on stitch
+      }
+
+      await stitchPreview();
+    },
+    [projectId, stitchPreview]
+  );
+
   const orderedPanels = state.panelOrder
     .map((idx) => state.panels.find((p) => p.panelIndex === idx))
     .filter((p): p is ComposerPanel => p !== undefined);
@@ -1583,5 +1653,6 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       dispatch({ type: 'DELETE_SFX', id });
     },
     scheduleSfxSave,
+    recropBubble,
   };
 }

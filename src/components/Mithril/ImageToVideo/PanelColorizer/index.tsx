@@ -1304,6 +1304,8 @@ function PanelCard({
             <img
               src={panel.previewUrl}
               alt="Original"
+              loading="lazy"
+              decoding="async"
               className="max-w-full max-h-full object-contain"
             />
           </div>
@@ -1329,6 +1331,8 @@ function PanelCard({
                 <img
                   src={resultSrc}
                   alt="Colorized"
+                  loading="lazy"
+                  decoding="async"
                   className="max-w-full max-h-full object-contain"
                 />
                 <div className="absolute bottom-2 right-2 opacity-0 group-hover/img:opacity-100 transition-opacity flex gap-2">
@@ -1594,7 +1598,7 @@ function CharacterReviewCard({
       {/* Result thumbnail — uniform size for at-a-glance comparison */}
       <div className="relative aspect-square bg-gray-100 dark:bg-gray-900 flex items-center justify-center flex-shrink-0">
         {hasResult ? (
-          <img src={resultSrc!} alt={panel.fileName} className="w-full h-full object-contain" />
+          <img src={resultSrc!} alt={panel.fileName} loading="lazy" decoding="async" className="w-full h-full object-contain" />
         ) : (
           <span className="text-xs text-gray-400 dark:text-gray-500">
             {isProcessing ? 'Processing...' : 'No result'}
@@ -1783,7 +1787,7 @@ function EditorPanelCard({
       {/* Image Preview */}
       <div className="relative aspect-video bg-gray-100 dark:bg-gray-900 flex items-center justify-center flex-shrink-0">
         {hasResult ? (
-          <img src={resultSrc!} alt={`Panel ${index + 1}`} className="w-full h-full object-contain" />
+          <img src={resultSrc!} alt={`Panel ${index + 1}`} loading="lazy" decoding="async" className="w-full h-full object-contain" />
         ) : (
           <span className="text-sm text-gray-400 dark:text-gray-500">
             {isProcessing ? 'Processing...' : 'No result yet'}
