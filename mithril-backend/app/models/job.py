@@ -48,6 +48,7 @@ class JobType(str, Enum):
     DIRECTION_ANALYSIS = "direction_analysis"
     VIDEO_SPLITTER = "video_splitter"
     VIDEO_RESTYLE = "video_restyle"
+    VIDEO_ASSEMBLE = "video_assemble"
 
 
 class JobStatus(str, Enum):
@@ -271,6 +272,11 @@ class JobDocument(BaseModel):
     generate_audio: bool | None = None       # Whether to generate audio in the output
     parent_assemble_id: str | None = None    # Parent assemble job ID for batch tracking
     model_override: str | None = None        # Provider model override (e.g. "full" for Seedance full model)
+
+    # Video Assemble-specific fields (for type=VIDEO_ASSEMBLE)
+    restyle_job_ids: list[str] = []          # IDs of child video_restyle jobs
+    assembled_video_url: str | None = None   # S3/CloudFront URL of assembled video
+
     # Story Adaptation-specific fields (for type=STORY_ADAPTATION)
     story_adaptation_text: str | None = None  # Source text for adaptation
     story_adaptation_text_s3_key: str | None = None  # S3 key for uploaded text
@@ -1474,6 +1480,30 @@ class VideoRestyleJobSubmitRequest(BaseModel):
 
 # Alias for video restyle status — same shape as the base video job response
 VideoJobStatusResponse = JobStatusResponse
+
+
+class VideoAssembleJobSubmitRequest(BaseModel):
+    """Request model for submitting a video assemble job."""
+
+    project_id: str
+    restyle_job_ids: list[str]
+    audio_url: str | None = None      # S3 URL of extracted original audio (Route A)
+    audio_mode: AudioMode = AudioMode.ORIGINAL
+    aspect_ratio: str = "16:9"
+
+
+class VideoAssembleJobStatusResponse(BaseModel):
+    """Response model for video assemble job status."""
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    assembled_video_url: str | None = None
+    restyle_job_ids: list[str] = []
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
 
 
 # ============================================================================

@@ -1296,6 +1296,62 @@ async def retry_failed_video_restyle_job(
     return await process_video_restyle_job(job_id, api_key)
 
 
+# ============================================================================
+# Video Assemble Tasks
+# ============================================================================
+
+
+@broker.task
+async def process_video_assemble_job(job_id: str) -> dict:
+    """
+    Video assemble task: concat restyled segments + conditional audio mux.
+
+    Pipeline:
+    1. PENDING → PREPARING: gather restyle_job_ids from Firestore
+    2. PREPARING: poll until all child restyle jobs are completed
+    3. PREPARING → GENERATING: download segments, normalize codecs, ffmpeg concat
+    4. GENERATING → UPLOADING: conditional audio mux (Route A or B)
+    5. UPLOADING → COMPLETED: upload assembled video, write assembled_video_url
+
+    Args:
+        job_id: The job ID in Firestore job_queue collection
+
+    Returns:
+        dict with status and result information
+    """
+    from app.workers.handlers.video_assemble_generation import (
+        process_video_assemble_generation,
+    )
+
+    worker_id = get_worker_id()
+    logger.info(f"[VIDEO-ASSEMBLE-TASK] Starting video assemble job {job_id}")
+
+    try:
+        result = await process_video_assemble_generation(job_id, worker_id)
+        logger.info(
+            f"[VIDEO-ASSEMBLE-TASK] Job {job_id} completed: "
+            f"{result.get('status', 'unknown')}"
+        )
+        return result
+    except Exception as e:
+        logger.exception(f"[VIDEO-ASSEMBLE-TASK] Job {job_id} failed: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+@broker.task
+async def retry_failed_video_assemble_job(
+    job_id: str,
+    delay_seconds: float = 0,
+) -> dict:
+    """Retry a failed video assemble job after a delay."""
+    import asyncio
+
+    if delay_seconds > 0:
+        await asyncio.sleep(delay_seconds)
+
+    return await process_video_assemble_job(job_id)
+
+
 # Story Adaptation Tasks
 # ============================================================================
 

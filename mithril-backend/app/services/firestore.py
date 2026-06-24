@@ -38,6 +38,7 @@ from app.models.job import (
     DirectionAnalysisJobSubmitRequest,
     WebtoonBubbleDetectRequest,
     WebtoonPanelRequest,
+    VideoAssembleJobSubmitRequest,
     VideoRestyleJobSubmitRequest,
     VideoSplitterJobSubmitRequest,
 )
@@ -1706,6 +1707,52 @@ class JobQueueService:
         logger.info(
             f"Created video restyle job {job_id} for project {request.project_id} "
             f"shot={request.shot_index} segment={request.segment_index}"
+        )
+        return job
+
+    async def create_video_assemble_job(
+        self,
+        request: VideoAssembleJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new video assemble job in the queue.
+
+        Args:
+            request: VideoAssembleJobSubmitRequest
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.VIDEO_ASSEMBLE,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="ffmpeg",
+            prompt="",
+            aspect_ratio=request.aspect_ratio,
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Assemble-specific fields
+            restyle_job_ids=request.restyle_job_ids,
+            audio_url=request.audio_url,
+            audio_mode=request.audio_mode.value,
+            max_retries=1,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created video assemble job {job_id} for project {request.project_id} "
+            f"restyle_count={len(request.restyle_job_ids)}"
         )
         return job
 
