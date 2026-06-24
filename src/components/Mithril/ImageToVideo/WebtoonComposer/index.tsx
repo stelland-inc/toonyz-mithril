@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react';
+import React, { useState, useCallback, useRef, useMemo, useEffect, useLayoutEffect } from 'react';
 import { useWebtoonComposer } from './useWebtoonComposer';
 import { useMithril } from '../../MithrilContext';
 import { resolveS3Url } from '../../services/s3/images';
@@ -504,10 +504,13 @@ function DraggableBubble({
 function DraggablePanel({
   overlay,
   previewScale,
+  renderNonce,
   onCommit,
 }: {
   overlay: PanelOverlay;
   previewScale: number;
+  /** Bumped by the parent after each re-stitch lands; used to retire the ghost. */
+  renderNonce: number;
   /** Persist a panel transform (uniform scale and/or horizontal offset). */
   onCommit: (
     panelIndex: number,
@@ -516,6 +519,17 @@ function DraggablePanel({
 }) {
   // Live drag feedback in preview space: 2D translate + scale factor.
   const [drag, setDrag] = useState<{ tx: number; ty: number; sf: number } | null>(null);
+  // After a commit we KEEP the ghost showing the panel at its new position until
+  // the (async, full-strip) re-bake lands — otherwise the panel appears to snap
+  // back to its old spot for the duration of the render. Cleared on the next
+  // renderNonce, in a layout effect so the corrected box is painted in one frame.
+  const committedRef = useRef(false);
+  useLayoutEffect(() => {
+    if (committedRef.current) {
+      committedRef.current = false;
+      setDrag(null);
+    }
+  }, [renderNonce]);
   const moveRef = useRef<{
     startX: number;
     startY: number;
@@ -538,6 +552,8 @@ function DraggablePanel({
       e.preventDefault();
       e.stopPropagation();
       (e.target as Element).setPointerCapture(e.pointerId);
+      // A fresh drag supersedes any pending ghost-retirement from a prior commit.
+      committedRef.current = false;
       moveRef.current = {
         startX: e.clientX,
         startY: e.clientY,
@@ -563,7 +579,8 @@ function DraggablePanel({
       const offsetX = moveRef.current.startOffsetX + (e.clientX - moveRef.current.startX) / ps;
       const offsetY = moveRef.current.startOffsetY + (e.clientY - moveRef.current.startY) / ps;
       moveRef.current = null;
-      setDrag(null);
+      // Keep the ghost at the committed transform until the re-bake lands.
+      committedRef.current = true;
       try {
         (e.target as Element).releasePointerCapture(e.pointerId);
       } catch {
@@ -580,6 +597,8 @@ function DraggablePanel({
       e.preventDefault();
       e.stopPropagation();
       (e.target as Element).setPointerCapture(e.pointerId);
+      // A fresh drag supersedes any pending ghost-retirement from a prior commit.
+      committedRef.current = false;
       resizeRef.current = {
         startX: e.clientX,
         startY: e.clientY,
@@ -612,7 +631,8 @@ function DraggablePanel({
       );
       const scale = clampScale((st.startScale * newDiag) / startDiag);
       resizeRef.current = null;
-      setDrag(null);
+      // Keep the ghost at the committed scale until the re-bake lands.
+      committedRef.current = true;
       try {
         (e.target as Element).releasePointerCapture(e.pointerId);
       } catch {
@@ -1532,6 +1552,7 @@ export default function WebtoonComposer() {
     originalPages,
     pagePreviews,
     previewScale,
+    previewVersion,
     sliceBoundaries,
     previewFresh,
     pageCount,
@@ -2051,6 +2072,7 @@ export default function WebtoonComposer() {
                       key={`panel-${overlay.panelIndex}`}
                       overlay={overlay}
                       previewScale={previewScale}
+                      renderNonce={previewVersion}
                       onCommit={commitPanelTransform}
                     />
                   ))}

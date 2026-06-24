@@ -185,6 +185,35 @@ interface ComposerRenderCacheEntry {
 const composerRenderCache = new Map<string, ComposerRenderCacheEntry>();
 
 /**
+ * Fingerprint of the layout-affecting settings. The preview is invalidated only
+ * when this changes away from what the current preview was built for — so the
+ * settings RESTORE_SETTINGS applies during load (and the initial mount state) are
+ * NOT treated as user edits (which would wrongly wipe a just-rehydrated preview).
+ * Mirrors the dependency list of the invalidation effect.
+ */
+function composerLayoutSignature(s: {
+  panelOrder: number[];
+  gutterPx: number;
+  backgroundColor: string;
+  canvasSectionColors: Record<number, string>;
+  perPanelPadding: number;
+  webtoonWidth: number;
+  maxSliceHeight: number;
+  panelsPerPage: number;
+}): string {
+  return JSON.stringify([
+    s.panelOrder,
+    s.gutterPx,
+    s.backgroundColor,
+    s.canvasSectionColors,
+    s.perPanelPadding,
+    s.webtoonWidth,
+    s.maxSliceHeight,
+    s.panelsPerPage,
+  ]);
+}
+
+/**
  * Compact fingerprint of the inputs that affect the composed render + overlays:
  * each panel's identity/image plus its bubbles' image/box/kind. Layout settings
  * (order, gutter, width, …) are excluded — changing those already evicts the
@@ -365,8 +394,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   // Reset whenever layout-affecting inputs change, so the UI can prompt a
   // re-stitch and the Export button stays disabled until it is fresh.
   const [previewFresh, setPreviewFresh] = useState(false);
-  // Guards the initial-load effect from being flagged as a user edit.
-  const previewInvalidationSeed = useRef(true);
+  // Signature of the layout settings the current preview/cache was built for.
+  // The invalidation effect compares against this so load-applied settings (and
+  // the initial mount state) don't count as user edits and wipe the preview.
+  const previewSettingsSigRef = useRef(composerLayoutSignature(initialState));
   // Debounce timer for persisting bubble overrides on drag-end.
   const overrideSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Debounce timer for persisting hidden-bubble toggles.
@@ -626,6 +657,21 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           bubblesByPage,
         });
 
+        // The layout-affecting settings the load will leave in state — built once
+        // and used for BOTH the RESTORE_SETTINGS dispatch and the invalidation
+        // baseline below, so the two can never drift. With no saved doc, state
+        // keeps the reducer defaults (only panelOrder comes from SET_DATA).
+        let loadedLayout: Parameters<typeof composerLayoutSignature>[0] = {
+          panelOrder: defaultOrder,
+          gutterPx: initialState.gutterPx,
+          backgroundColor: initialState.backgroundColor,
+          canvasSectionColors: initialState.canvasSectionColors,
+          perPanelPadding: initialState.perPanelPadding,
+          webtoonWidth: initialState.webtoonWidth,
+          maxSliceHeight: initialState.maxSliceHeight,
+          panelsPerPage: initialState.panelsPerPage,
+        };
+
         if (saved) {
           // Keep only saved order entries that still exist; append any new panels.
           const valid = new Set(defaultOrder);
@@ -633,8 +679,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           for (const i of defaultOrder) {
             if (!restoredOrder.includes(i)) restoredOrder.push(i);
           }
-          dispatch({
-            type: 'RESTORE_SETTINGS',
+          loadedLayout = {
+            panelOrder: restoredOrder,
             gutterPx: saved.gutterPx,
             backgroundColor: saved.backgroundColor,
             canvasSectionColors: saved.canvasSectionColors ?? {},
@@ -642,7 +688,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             webtoonWidth: saved.webtoonWidth,
             maxSliceHeight: saved.maxSliceHeight,
             panelsPerPage: saved.panelsPerPage,
-            panelOrder: restoredOrder,
+          };
+          dispatch({
+            type: 'RESTORE_SETTINGS',
+            ...loadedLayout,
             bubbleOverrides: saved.bubbleOverrides,
             panelOverrides: saved.panelOverrides ?? {},
             hiddenBubbleIds: saved.hiddenBubbleIds,
@@ -651,11 +700,18 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           });
         }
 
+        // Baseline the invalidation signature to those just-applied settings, so
+        // the load's own dep change (SET_DATA / RESTORE_SETTINGS) is not treated
+        // as a user edit by the invalidation effect (which would wipe the preview
+        // we may be about to rehydrate).
+        previewSettingsSigRef.current = composerLayoutSignature(loadedLayout);
+
         // Rehydrate the cached render iff the freshly-loaded panels/bubbles still
         // match what it was built from. Restores the decoded images + layout +
         // page blobs so the strip appears without a re-decode/re-render; a stale
         // cache (external edits) is evicted, leaving previewFresh false so the
-        // user re-stitches. The freshness seed skips the load's own invalidation.
+        // user re-stitches. The baseline above keeps the load's own invalidation
+        // from wiping this.
         if (!cancelled) {
           const cached = composerRenderCache.get(projectId);
           if (cached && cached.signature === composerPanelsSignature(panels)) {
@@ -679,9 +735,6 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       }
     };
 
-    // Reset freshness seed on project change so the first settings snapshot
-    // applied during load is not treated as a user edit.
-    previewInvalidationSeed.current = true;
     load();
     return () => {
       cancelled = true;
@@ -690,11 +743,22 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
 
   // ── Invalidate preview/slices when layout-affecting inputs change ────────
   useEffect(() => {
-    // Skip the first run (initial load / RESTORE_SETTINGS), only react to edits.
-    if (previewInvalidationSeed.current) {
-      previewInvalidationSeed.current = false;
-      return;
-    }
+    // Only react to genuine edits: invalidate when the layout settings differ
+    // from what the current preview was built for. This skips the load-applied
+    // settings + initial mount state (baseline set on load), so a just-
+    // rehydrated cached preview is not wiped a frame later.
+    const sig = composerLayoutSignature({
+      panelOrder: state.panelOrder,
+      gutterPx: state.gutterPx,
+      backgroundColor: state.backgroundColor,
+      canvasSectionColors: state.canvasSectionColors,
+      perPanelPadding: state.perPanelPadding,
+      webtoonWidth: state.webtoonWidth,
+      maxSliceHeight: state.maxSliceHeight,
+      panelsPerPage: state.panelsPerPage,
+    });
+    if (sig === previewSettingsSigRef.current) return;
+    previewSettingsSigRef.current = sig;
     setPreviewFresh(false);
     renderTokenRef.current++;
     evictComposerRender(projectId);
@@ -1189,6 +1253,9 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       dispatch({ type: 'SET_STATUS', statusMessage: 'Stitch failed. See console.' });
     } finally {
       dispatch({ type: 'SET_STITCHING', isStitching: false });
+      // Always advance the render version so any committed panel-drag ghost is
+      // retired even if the render above failed (otherwise it would stick).
+      setPreviewVersion((v) => v + 1);
     }
   }, [ensureImages, computeLayout, computeSlices, renderAllPages]);
 
@@ -1844,6 +1911,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     originalPages,
     pagePreviews,
     previewScale,
+    previewVersion,
     sliceBoundaries,
     previewFresh,
     pageCount: sliceBoundaries.length,
