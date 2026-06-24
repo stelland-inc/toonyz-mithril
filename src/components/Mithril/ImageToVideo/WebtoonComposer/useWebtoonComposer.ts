@@ -158,6 +158,61 @@ interface PanelLayout {
 }
 
 /**
+ * One project's last fresh stitch, kept in a module-level (in-session) cache so
+ * navigating away from the composer and back rehydrates the preview instantly
+ * instead of re-decoding panels and re-rendering every slice. The entry OWNS its
+ * page object URLs: they are only revoked when the entry is evicted or replaced
+ * (never on unmount), so they stay valid for the lifetime of the document.
+ */
+interface ComposerRenderCacheEntry {
+  scale: number;
+  layouts: PanelLayout[];
+  slices: SliceBoundary[];
+  totalHeight: number;
+  pages: { index: number; url: string }[];
+  /** Decoded panel/bubble images, snapshotted so a rehydrate skips re-fetching. */
+  images: Map<string, HTMLImageElement>;
+  /**
+   * Fingerprint of the source panels/bubbles the render was built from. The
+   * composer's own setting changes already evict the cache via the invalidation
+   * effect, but bubbles/panels can change in OTHER stages without notifying the
+   * composer; on reload we recompute this and only rehydrate if it still matches,
+   * so an external edit busts the cache and forces a fresh stitch.
+   */
+  signature: string;
+}
+
+const composerRenderCache = new Map<string, ComposerRenderCacheEntry>();
+
+/**
+ * Compact fingerprint of the inputs that affect the composed render + overlays:
+ * each panel's identity/image plus its bubbles' image/box/kind. Layout settings
+ * (order, gutter, width, …) are excluded — changing those already evicts the
+ * cache through the invalidation effect.
+ */
+function composerPanelsSignature(panels: ComposerPanel[]): string {
+  return panels
+    .map((p) => {
+      const bubbles = p.bubbles
+        .map((b) => {
+          const { x, y, w, h } = b.bboxOnPanel;
+          return `${b.id}:${b.imageRef ?? ''}:${x},${y},${w},${h}:${b.kind ?? ''}`;
+        })
+        .join('|');
+      return `${p.panelIndex}@${p.pageIndex}#${p.imageRef}{${bubbles}}`;
+    })
+    .join(';');
+}
+
+/** Drop a project's cached render, revoking its page object URLs. */
+function evictComposerRender(projectId: string): void {
+  const entry = composerRenderCache.get(projectId);
+  if (!entry) return;
+  entry.pages.forEach((p) => URL.revokeObjectURL(p.url));
+  composerRenderCache.delete(projectId);
+}
+
+/**
  * Auto-computed bubble draw rect (absolute composed-strip px) derived from
  * bboxOnPanel scaled into the panel's drawn art rect. This is the default
  * position used when no manual override exists.
@@ -280,17 +335,9 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   // stacking their images reconstructs the full strip, so overlays can be
   // positioned in absolute strip space (no per-page Y offset).
   const [pagePreviews, setPagePreviews] = useState<{ index: number; url: string }[]>([]);
-  // Object URLs currently referenced by `pagePreviews`. Held so they can be
-  // revoked when a new render replaces them (or on unmount) to avoid leaks.
-  const pageObjectUrlsRef = useRef<string[]>([]);
   // Monotonic token bumped on every render/invalidation so a newer (or
   // superseding) render run can detect it has been replaced and abort.
   const renderTokenRef = useRef(0);
-  /** Revoke + drop all held page object URLs. */
-  const revokePageUrls = useCallback(() => {
-    pageObjectUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
-    pageObjectUrlsRef.current = [];
-  }, []);
   // Original (pre-reframe) manga page image refs, loaded once for the read-only
   // placement-reference column. Bubbles are joined in from state.bubblesByPage.
   const [originalPageRefs, setOriginalPageRefs] = useState<
@@ -339,10 +386,11 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     if (!projectId) return;
     let cancelled = false;
     clearSfxRasterCache();
+    renderTokenRef.current++;
+    // Reset the preview; if a still-valid cached render exists it is rehydrated
+    // below, after the Firestore load confirms the source data is unchanged.
     imageCacheRef.current.clear();
     previewLayoutsRef.current = [];
-    renderTokenRef.current++;
-    revokePageUrls();
     setPagePreviews([]);
     setSliceBoundaries([]);
     setPreviewFresh(false);
@@ -602,6 +650,28 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             slices: saved.slices,
           });
         }
+
+        // Rehydrate the cached render iff the freshly-loaded panels/bubbles still
+        // match what it was built from. Restores the decoded images + layout +
+        // page blobs so the strip appears without a re-decode/re-render; a stale
+        // cache (external edits) is evicted, leaving previewFresh false so the
+        // user re-stitches. The freshness seed skips the load's own invalidation.
+        if (!cancelled) {
+          const cached = composerRenderCache.get(projectId);
+          if (cached && cached.signature === composerPanelsSignature(panels)) {
+            imageCacheRef.current = new Map(cached.images);
+            previewLayoutsRef.current = cached.layouts;
+            previewSlicesRef.current = cached.slices;
+            previewTotalHeightRef.current = cached.totalHeight;
+            setPagePreviews(cached.pages);
+            setSliceBoundaries(cached.slices);
+            setPreviewScale(cached.scale);
+            setPreviewFresh(true);
+            setPreviewVersion((v) => v + 1);
+          } else if (cached) {
+            evictComposerRender(projectId);
+          }
+        }
       } catch (err) {
         console.error('Failed to load WebtoonComposer data:', err);
       } finally {
@@ -616,7 +686,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     return () => {
       cancelled = true;
     };
-  }, [projectId, revokePageUrls]);
+  }, [projectId]);
 
   // ── Invalidate preview/slices when layout-affecting inputs change ────────
   useEffect(() => {
@@ -627,7 +697,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     }
     setPreviewFresh(false);
     renderTokenRef.current++;
-    revokePageUrls();
+    evictComposerRender(projectId);
     setPagePreviews([]);
     setSliceBoundaries([]);
     // Drop stale overlays until the next stitch recomputes layout.
@@ -643,7 +713,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     state.webtoonWidth,
     state.maxSliceHeight,
     state.panelsPerPage,
-    revokePageUrls,
+    projectId,
   ]);
 
   // ── Ensure all ordered panel images are decoded and cached ──────────────
@@ -1016,8 +1086,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     const token = ++renderTokenRef.current;
     const layouts = previewLayoutsRef.current;
     const slices = previewSlicesRef.current;
-    if (layouts.length === 0 || slices.length === 0) {
-      revokePageUrls();
+    if (!projectId || layouts.length === 0 || slices.length === 0) {
+      evictComposerRender(projectId);
       setPagePreviews([]);
       return;
     }
@@ -1051,15 +1121,26 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       urls.push(url);
       pages.push({ index: boundary.index, url });
     }
-    // Swap in the new previews and revoke the previous run's URLs.
-    revokePageUrls();
-    pageObjectUrlsRef.current = urls;
+    const scale = computeDisplayScale();
+    // Commit this fresh render to the in-session cache (revoking the previous
+    // entry's URLs), so navigating away and back rehydrates it without a
+    // re-render. The cache owns these URLs from here on.
+    evictComposerRender(projectId);
+    composerRenderCache.set(projectId, {
+      scale,
+      layouts,
+      slices,
+      totalHeight: previewTotalHeightRef.current,
+      pages,
+      images: new Map(imageCacheRef.current),
+      signature: composerPanelsSignature(stateRef.current.panels),
+    });
     setPagePreviews(pages);
-    setPreviewScale(computeDisplayScale());
+    setPreviewScale(scale);
     setPreviewVersion((v) => v + 1);
-  }, [renderSliceCanvas, computeDisplayScale, revokePageUrls]);
+  }, [projectId, renderSliceCanvas, computeDisplayScale]);
 
-  // ── Stitch / Preview: compose the strip, then show the current page only ──
+  // ── Stitch / Preview: compose the strip and render every page (slice) ──
   const stitchPreview = useCallback(async () => {
     if (stateRef.current.panels.length === 0) return;
     dispatch({ type: 'SET_STITCHING', isStitching: true });
@@ -1658,8 +1739,6 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           }).catch(console.error);
         }
       }
-      pageObjectUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
-      pageObjectUrlsRef.current = [];
       clearSfxRasterCache();
     };
   }, []);
