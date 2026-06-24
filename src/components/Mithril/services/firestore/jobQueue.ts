@@ -13,7 +13,7 @@ import type { AdaptedClip, DirectionAnalysis, RagReference, EvalScoreDoc } from 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
  */
-export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint' | 'krea_style_converter' | 'modelslab_style_converter' | 'story_adaptation' | 'direction_analysis' | 'webtoon_bubble_detect' | 'webtoon_panel';
+export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint' | 'krea_style_converter' | 'modelslab_style_converter' | 'story_adaptation' | 'direction_analysis' | 'webtoon_bubble_detect' | 'webtoon_panel' | 'video_splitter' | 'video_restyle' | 'video_assemble';
 
 /**
  * Job status from the orchestrator
@@ -194,6 +194,25 @@ export interface JobQueueDocument {
   video_gcs_uri?: string;
   mask_gcs_uri?: string;
   negative_prompt?: string;
+  // Video Splitter-specific fields
+  source_video_url?: string;      // S3 URL of source clip
+  audio_mode?: string;            // "original" | "seedance"
+  audio_url?: string;             // S3 URL of extracted audio (set after splitter completes)
+  shot_manifest?: Array<{         // Shot segments (set after splitter completes)
+    shot_index: number;
+    segment_index: number;
+    start_sec: number;
+    end_sec: number;
+    duration: number;
+    s3_clip_url: string;
+  }>;
+  // Video Restyle-specific fields
+  reference_video_url?: string;
+  reference_audio_url?: string;
+  parent_assemble_id?: string;
+  // Video Assemble-specific fields
+  assembled_video_url?: string;
+  restyle_job_ids?: string[];
   // Story Adaptation-specific fields
   story_adaptation_result?: {
     adaptedScenes: Array<{
