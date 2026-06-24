@@ -562,10 +562,16 @@ class PanelJobStatusResponse(BaseModel):
 
 
 class PanelColorizerReferenceImage(CamelCompatModel):
-    """A single reference image for colorization (character sheet)."""
+    """A single reference image for colorization (character sheet).
 
-    base64: str  # Base64 encoded image data
+    Either ``base64`` or ``url`` must be provided. ``url`` is preferred — the
+    frontend uploads to S3 and sends the URL to avoid Vercel's 4.5 MB request
+    body limit; the backend resolves it to base64 on submit.
+    """
+
+    base64: str = ""  # Base64 encoded image data (optional if url is provided)
     mime_type: str = "image/png"  # MIME type
+    url: str | None = None  # S3/CloudFront URL alternative to base64
 
 
 class PanelColorizerJobSubmitRequest(CamelCompatModel):
@@ -575,7 +581,8 @@ class PanelColorizerJobSubmitRequest(CamelCompatModel):
     session_id: str  # Session ID for real-time tracking
     panel_id: str  # Panel ID within session
     file_name: str  # Original filename
-    image_base64: str  # Base64 encoded source manga panel
+    image_base64: str = ""  # Base64 encoded source manga panel (optional if image_url is provided)
+    image_url: str | None = None  # S3 URL of source panel (resolved to base64 on submit)
     mime_type: str = "image/png"  # MIME type of source image
     reference_images: list[PanelColorizerReferenceImage] = Field(default_factory=list)  # Character sheets for color extraction
     global_prompt: str = ""  # Scene description (lighting, atmosphere)
@@ -594,7 +601,8 @@ class PanelColorizerJobSubmitRequest(CamelCompatModel):
     inpaint_width: int | None = None  # Source image width in pixels
     inpaint_height: int | None = None  # Source image height in pixels
     cascade_image_base64: str = ""  # Base64 of nearest preceding colorized panel for cascade color continuity
-    user_characters: list[dict] = Field(default_factory=list)  # Per-character color assignments [{name, description, reference_base64, reference_mime_type, colors: [{role, hex}]}]
+    cascade_image_url: str | None = None  # S3 URL of cascade panel (resolved to base64 on submit)
+    user_characters: list[dict] = Field(default_factory=list)  # Per-character color assignments [{name, description, reference_base64, reference_mime_type, reference_url, colors: [{role, hex}]}]
 
 
 class PanelColorizerJobStatusResponse(BaseModel):

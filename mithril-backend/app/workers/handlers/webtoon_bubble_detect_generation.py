@@ -143,8 +143,6 @@ _MATTE_FILL_MIN = 180      # min grayscale value for a valid flood-fill seed
 _MATTE_FLOOD_THRESH = 50   # flood-fill connectivity threshold
 _MATTE_DILATE = 5          # MaxFilter kernel (odd) to grow the mask over the outline
 _MATTE_MIN_COVERAGE = 0.05 # discard a matte covering less than this fraction (failed fill)
-_MATTE_OUTLINE_MAX = 128   # pixels darker than this are treated as outline/text candidates
-_MATTE_CLOSE = 7           # MaxFilter→MinFilter kernel (odd) to bridge dashed/dotted gaps
 
 _DETECT_PROMPT = """Detect EVERY speech bubble, thought bubble, and narration/caption box in this manga/comic page.
 
@@ -323,13 +321,9 @@ def _build_bubble_matte(cropped):  # type: ignore[no-untyped-def]
     over reframed art instead of pasting a rectangle of original background.
 
     Heuristic, PIL-only:
-      0. CLOSE the dark outline (dilate→erode) to bridge dashed/dotted/cloud gaps
-         into a continuous barrier, painted onto the flood canvas so the interior
-         fill can't leak out into the surrounding art,
       1. flood-fill the bright interior fill from several inner seed points,
       2. fill enclosed dark holes (text glyphs) so multi-line text stays opaque,
-      3. re-attach the bubble's own outline (ring pixels adjacent to the interior),
-      4. dilate to swallow any remaining thin outline / tail / box border.
+      3. dilate to swallow the dark outline / tail / box border.
     Returns an 'L' mask (255 = keep), or None if the fill failed / covered too little
     (caller then keeps the opaque rectangular crop — the previous behaviour).
     """
@@ -341,28 +335,14 @@ def _build_bubble_matte(cropped):  # type: ignore[no-untyped-def]
         if w < 8 or h < 8:
             return None
 
-        # Bridge a dashed / dotted / cloud outline into a continuous barrier. Build a
-        # dark-pixel mask (outline + text), then morphologically CLOSE it (dilate then
-        # erode) so the gaps between dashes connect into a solid ring. Without this,
-        # the interior flood-fill leaks through the gaps into the surrounding art and
-        # the matte swallows background (the irregular-bubble failure case).
-        dark = gray.point(lambda p: 255 if p < _MATTE_OUTLINE_MAX else 0)
-        closed = dark.filter(ImageFilter.MaxFilter(_MATTE_CLOSE)).filter(
-            ImageFilter.MinFilter(_MATTE_CLOSE)
-        )
-
         # Grayscale-as-RGB canvas so we can flood-fill with a sentinel colour
-        # (magenta) that can't occur in a grayscale image (where R==G==B). Paint the
-        # closed outline as a hard black barrier: it can't match a bright seed under
-        # _MATTE_FLOOD_THRESH, so the fill stops at the bridged ring.
+        # (magenta) that can't occur in a grayscale image (where R==G==B).
         rgb = Image.merge("RGB", (gray, gray, gray))
-        rgb.paste(Image.new("RGB", rgb.size, (0, 0, 0)), (0, 0), closed)
         seeded = False
         for fx in (0.5, 0.35, 0.65):
             for fy in (0.5, 0.35, 0.65):
                 sx, sy = int(w * fx), int(h * fy)
-                # Seed only on a bright interior pixel that is NOT on the closed ring.
-                if gray.getpixel((sx, sy)) >= _MATTE_FILL_MIN and closed.getpixel((sx, sy)) == 0:
+                if gray.getpixel((sx, sy)) >= _MATTE_FILL_MIN:
                     ImageDraw.floodfill(rgb, (sx, sy), (255, 0, 255), thresh=_MATTE_FLOOD_THRESH)
                     seeded = True
         if not seeded:
@@ -388,15 +368,7 @@ def _build_bubble_matte(cropped):  # type: ignore[no-untyped-def]
         enclosed = outside.point(lambda p: 255 if p == 255 else 0)
         mask = ImageChops.lighter(mask, enclosed)
 
-        # Re-attach the bubble's own (closed) outline so the dashed/dotted border is
-        # composited too, not just its interior. Keep ONLY ring pixels adjacent to the
-        # filled interior (closed ∩ grown-interior), so unrelated dark blobs in the
-        # crop corners are not pulled in.
-        grown = mask.filter(ImageFilter.MaxFilter(_MATTE_CLOSE))
-        ring = ImageChops.multiply(closed, grown)
-        mask = ImageChops.lighter(mask, ring)
-
-        # Dilate to cover any remaining thin outline / tail / box border.
+        # Dilate to cover the dark outline / tail / box border just outside the fill.
         mask = mask.filter(ImageFilter.MaxFilter(_MATTE_DILATE))
 
         if mask.getbbox() is None:

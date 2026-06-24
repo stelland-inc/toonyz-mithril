@@ -2,6 +2,7 @@ import type { BubbleItem } from '../WebtoonReframe/types';
 import type {
   BubblePositionOverride,
   ComposerPanel,
+  PanelTransformOverride,
   SfxItem,
   WebtoonComposerState,
   WebtoonSliceManifestItem,
@@ -13,11 +14,13 @@ export const initialState: WebtoonComposerState = {
   bubblesByPage: {},
   gutterPx: 0,
   backgroundColor: '#ffffff',
+  canvasSectionColors: {},
   perPanelPadding: 0,
   webtoonWidth: 800,
   maxSliceHeight: 1280,
   panelsPerPage: 5,
   bubbleOverrides: {},
+  panelOverrides: {},
   hiddenBubbleIds: [],
   sfxItems: [],
   slices: [],
@@ -44,12 +47,20 @@ export type WebtoonComposerAction =
       panelsPerPage?: number;
     }
   | { type: 'SET_PANEL_ORDER'; panelOrder: number[] }
+  | { type: 'SET_CANVAS_SECTION_COLOR'; sectionIndex: number; color: string }
+  | { type: 'RESET_CANVAS_SECTION_COLORS' }
   | {
       type: 'SET_BUBBLE_OVERRIDE';
       bubbleId: string;
       override: BubblePositionOverride;
     }
   | { type: 'RESET_BUBBLE_OVERRIDES' }
+  | {
+      type: 'SET_PANEL_OVERRIDE';
+      panelIndex: number;
+      override: PanelTransformOverride;
+    }
+  | { type: 'RESET_PANEL_OVERRIDES' }
   | { type: 'TOGGLE_BUBBLE_HIDDEN'; bubbleId: string }
   | { type: 'CLEAR_HIDDEN_BUBBLES' }
   | {
@@ -69,8 +80,10 @@ export type WebtoonComposerAction =
       webtoonWidth: number;
       maxSliceHeight: number;
       panelsPerPage: number;
+      canvasSectionColors: Record<number, string>;
       panelOrder: number[];
       bubbleOverrides: Record<string, BubblePositionOverride>;
+      panelOverrides: Record<number, PanelTransformOverride>;
       hiddenBubbleIds: string[];
       sfxItems?: SfxItem[];
       slices: WebtoonSliceManifestItem[];
@@ -100,11 +113,13 @@ export function webtoonComposerReducer(
         bubblesByPage: action.bubblesByPage,
         gutterPx: initialState.gutterPx,
         backgroundColor: initialState.backgroundColor,
+        canvasSectionColors: {},
         perPanelPadding: initialState.perPanelPadding,
         webtoonWidth: initialState.webtoonWidth,
         maxSliceHeight: initialState.maxSliceHeight,
         panelsPerPage: initialState.panelsPerPage,
         bubbleOverrides: {},
+        panelOverrides: {},
         hiddenBubbleIds: [],
         sfxItems: [],
         slices: initialState.slices,
@@ -124,6 +139,18 @@ export function webtoonComposerReducer(
     case 'SET_PANEL_ORDER':
       return { ...state, panelOrder: action.panelOrder };
 
+    case 'SET_CANVAS_SECTION_COLOR':
+      return {
+        ...state,
+        canvasSectionColors: {
+          ...state.canvasSectionColors,
+          [action.sectionIndex]: action.color,
+        },
+      };
+
+    case 'RESET_CANVAS_SECTION_COLORS':
+      return { ...state, canvasSectionColors: {} };
+
     case 'SET_BUBBLE_OVERRIDE':
       return {
         ...state,
@@ -135,6 +162,18 @@ export function webtoonComposerReducer(
 
     case 'RESET_BUBBLE_OVERRIDES':
       return { ...state, bubbleOverrides: {} };
+
+    case 'SET_PANEL_OVERRIDE':
+      return {
+        ...state,
+        panelOverrides: {
+          ...state.panelOverrides,
+          [action.panelIndex]: action.override,
+        },
+      };
+
+    case 'RESET_PANEL_OVERRIDES':
+      return { ...state, panelOverrides: {} };
 
     case 'TOGGLE_BUBBLE_HIDDEN': {
       const hidden = new Set(state.hiddenBubbleIds);
@@ -167,12 +206,14 @@ export function webtoonComposerReducer(
         ...state,
         gutterPx: action.gutterPx,
         backgroundColor: action.backgroundColor,
+        canvasSectionColors: action.canvasSectionColors,
         perPanelPadding: action.perPanelPadding,
         webtoonWidth: action.webtoonWidth,
         maxSliceHeight: action.maxSliceHeight,
         panelsPerPage: action.panelsPerPage,
         panelOrder: action.panelOrder,
         bubbleOverrides: action.bubbleOverrides,
+        panelOverrides: action.panelOverrides,
         hiddenBubbleIds: action.hiddenBubbleIds,
         sfxItems: action.sfxItems ?? [],
         slices: action.slices,

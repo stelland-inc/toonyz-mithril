@@ -39,16 +39,38 @@ export interface WebtoonSliceManifestItem {
   endPanel: number;
 }
 
-/** Per-bubble manual position override in absolute composed-strip pixels. */
+/**
+ * Per-bubble manual override. Position is panel-relative (`relX`/`relY`,
+ * fraction of the owner panel's art rect) so a bubble follows its panel when the
+ * panel is moved/scaled. `x`/`y` are legacy absolute strip px (pre-relative data
+ * and SFX overlays, which reuse this map).
+ */
 export interface WebtoonBubbleOverride {
-  x: number;
-  y: number;
+  x?: number;
+  y?: number;
+  relX?: number;
+  relY?: number;
+  /** Legacy uniform scale multiplier; fallback for scaleX/scaleY. */
+  scale?: number;
+  /** Horizontal scale multiplier of the auto width. */
+  scaleX?: number;
+  /** Vertical scale multiplier of the auto height. */
+  scaleY?: number;
+}
+
+/** Per-panel manual transform: uniform scale + free offset (strip px). */
+export interface WebtoonPanelOverride {
+  scale?: number;
+  offsetX?: number;
+  offsetY?: number;
 }
 
 export interface WebtoonComposerData {
   panelOrder: number[];
   gutterPx: number;
   backgroundColor: string;
+  /** Per-section canvas colour overrides, keyed by section index (0-based). */
+  canvasSectionColors: Record<number, string>;
   perPanelPadding: number;
   webtoonWidth: number;
   maxSliceHeight: number;
@@ -56,6 +78,8 @@ export interface WebtoonComposerData {
   panelsPerPage: number;
   /** Manual bubble position overrides keyed by bubble id. */
   bubbleOverrides: Record<string, WebtoonBubbleOverride>;
+  /** Manual panel transforms (scale + horizontal nudge) keyed by panelIndex. */
+  panelOverrides: Record<number, WebtoonPanelOverride>;
   /** Ids of bubbles the user hid (excluded from compose/export). */
   hiddenBubbleIds: string[];
   /** User-authored SFX text overlays. */
@@ -82,6 +106,7 @@ export async function getWebtoonComposer(
     gutterPx: typeof data.gutterPx === 'number' ? data.gutterPx : 0,
     backgroundColor:
       typeof data.backgroundColor === 'string' ? data.backgroundColor : '#ffffff',
+    canvasSectionColors: sanitizeCanvasSectionColors(data.canvasSectionColors),
     perPanelPadding:
       typeof data.perPanelPadding === 'number' ? data.perPanelPadding : 0,
     webtoonWidth: typeof data.webtoonWidth === 'number' ? data.webtoonWidth : 800,
@@ -90,6 +115,7 @@ export async function getWebtoonComposer(
     panelsPerPage:
       typeof data.panelsPerPage === 'number' ? data.panelsPerPage : 5,
     bubbleOverrides: sanitizeBubbleOverrides(data.bubbleOverrides),
+    panelOverrides: sanitizePanelOverrides(data.panelOverrides),
     hiddenBubbleIds: Array.isArray(data.hiddenBubbleIds)
       ? data.hiddenBubbleIds.filter((id): id is string => typeof id === 'string')
       : [],
@@ -109,15 +135,65 @@ function sanitizeBubbleOverrides(
   if (!raw || typeof raw !== 'object') return result;
   for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
     if (!value || typeof value !== 'object') continue;
-    const v = value as { x?: unknown; y?: unknown };
-    if (
-      typeof v.x === 'number' &&
-      Number.isFinite(v.x) &&
-      typeof v.y === 'number' &&
-      Number.isFinite(v.y)
-    ) {
-      result[id] = { x: v.x, y: v.y };
+    const v = value as {
+      x?: unknown; y?: unknown; relX?: unknown; relY?: unknown;
+      scale?: unknown; scaleX?: unknown; scaleY?: unknown;
+    };
+    const fin = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+    const hasAbs = fin(v.x) && fin(v.y);
+    const hasRel = fin(v.relX) && fin(v.relY);
+    // Keep entries that carry either an absolute or a relative position.
+    if (hasAbs || hasRel) {
+      const entry: WebtoonBubbleOverride = {};
+      if (hasAbs) { entry.x = v.x as number; entry.y = v.y as number; }
+      if (hasRel) { entry.relX = v.relX as number; entry.relY = v.relY as number; }
+      if (fin(v.scale)) entry.scale = v.scale as number;
+      if (fin(v.scaleX)) entry.scaleX = v.scaleX as number;
+      if (fin(v.scaleY)) entry.scaleY = v.scaleY as number;
+      result[id] = entry;
     }
+  }
+  return result;
+}
+
+/**
+ * Coerce a raw Firestore value into a valid panelOverrides record. Keys are
+ * panelIndex numbers (stored as Firestore map string keys); entries keep only
+ * finite `scale`/`offsetX` fields. Entries with neither are dropped.
+ */
+function sanitizePanelOverrides(
+  raw: unknown
+): Record<number, WebtoonPanelOverride> {
+  const result: Record<number, WebtoonPanelOverride> = {};
+  if (!raw || typeof raw !== 'object') return result;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const idx = Number(key);
+    if (!Number.isFinite(idx)) continue;
+    if (!value || typeof value !== 'object') continue;
+    const v = value as { scale?: unknown; offsetX?: unknown; offsetY?: unknown };
+    const entry: WebtoonPanelOverride = {};
+    if (typeof v.scale === 'number' && Number.isFinite(v.scale)) entry.scale = v.scale;
+    if (typeof v.offsetX === 'number' && Number.isFinite(v.offsetX)) entry.offsetX = v.offsetX;
+    if (typeof v.offsetY === 'number' && Number.isFinite(v.offsetY)) entry.offsetY = v.offsetY;
+    if (entry.scale !== undefined || entry.offsetX !== undefined || entry.offsetY !== undefined) {
+      result[idx] = entry;
+    }
+  }
+  return result;
+}
+
+/**
+ * Coerce a raw Firestore value into a valid canvasSectionColors record. Keys are
+ * section indices (Firestore map string keys); values must be hex/colour
+ * strings. Entries with non-numeric keys or non-string colours are dropped.
+ */
+function sanitizeCanvasSectionColors(raw: unknown): Record<number, string> {
+  const result: Record<number, string> = {};
+  if (!raw || typeof raw !== 'object') return result;
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const idx = Number(key);
+    if (!Number.isFinite(idx)) continue;
+    if (typeof value === 'string' && value) result[idx] = value;
   }
   return result;
 }

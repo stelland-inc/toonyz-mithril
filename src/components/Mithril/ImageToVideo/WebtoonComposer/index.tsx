@@ -8,6 +8,7 @@ import type {
   BubbleOverlay,
   ComposerPanel,
   OriginalPageReference,
+  PanelOverlay,
   SfxItem,
   SfxWarp,
 } from './types';
@@ -51,8 +52,14 @@ function DraggableBubble({
   onTransform: (sfxId: string, patch: Partial<Pick<SfxItem, 'rotation' | 'fontSize' | 'width' | 'height'>>) => void;
   /** Persist after a rotate / resize handle drag ends. */
   onTransformEnd: () => void;
-  /** Live-update a (non-SFX) bubble's uniform scale during a resize-handle drag. */
-  onBubbleResize: (bubbleId: string, scale: number) => void;
+  /** Live-update a (non-SFX) bubble's scale during a resize-handle drag.
+   *  Supply `scaleX`/`scaleY` independently, or both for a proportional drag.
+   *  `x`/`y` (absolute strip px) reposition the top-left so the opposite edge
+   *  stays anchored when dragging the left/top handles. */
+  onBubbleResize: (
+    bubbleId: string,
+    patch: { scaleX?: number; scaleY?: number; x?: number; y?: number }
+  ) => void;
 }) {
   // Offset between pointer and bubble top-left, captured on drag start.
   const grabRef = useRef<{ dx: number; dy: number } | null>(null);
@@ -61,13 +68,33 @@ function DraggableBubble({
   const [hovered, setHovered] = useState(false);
   // The overlay box, used to read its center for rotate/resize math.
   const boxRef = useRef<HTMLDivElement>(null);
-  // Resize drag state: pointer distance from center + size at drag start.
-  // `startFont`/`startW`/`startH` drive SFX; `startScale` drives bubble overlays.
+  // Resize drag state captured at handle pointer-down.
+  //  - SFX use `startDist` (pointer distance from center) + `startW`/`startH`.
+  //  - Bubbles anchor their top-left (`startLeft`/`startTop`) and scale relative
+  //    to the box size at drag start (`startW`/`startH`) and the axis scales
+  //    (`startScaleX`/`startScaleY`). `mode` selects which axis the handle drives.
   const resizeRef = useRef<{
+    mode: 'uniform' | 'x' | 'y' | 'l' | 't';
     startDist: number;
+    startLeft: number;
+    startTop: number;
     startW: number;
     startH: number;
-    startScale: number;
+    startScaleX: number;
+    startScaleY: number;
+    // Strip-space anchors/sizes for the left/top handles, so the opposite edge
+    // (right/bottom) stays pinned while x/y move.
+    startStripRight: number;
+    startStripBottom: number;
+    startStripW: number;
+    startStripH: number;
+    // SFX-only: model width/height snapshotted at drag-start (scale base).
+    startSfxW: number;
+    startSfxH: number;
+    // SFX-only: |pointer − center| per axis at drag-start, so per-axis edge
+    // handles scale width/height about the center from a fixed reference.
+    startSfxDx: number;
+    startSfxDy: number;
   } | null>(null);
 
   const startDrag = useCallback(
@@ -142,39 +169,118 @@ function DraggableBubble({
     [rotateMove]
   );
 
-  // ── Resize handle: size scales with pointer distance from center ─────────
-  // SFX scale their font (or warped box); other bubbles scale uniformly,
-  // preserving aspect ratio so the baked-in bubble text scales with the image.
+  // ── Resize handles ───────────────────────────────────────────────────────
+  // SFX keep a single corner handle that scales the warped box from its center.
+  // Bubbles get three handles: a corner (proportional) plus right/bottom edge
+  // handles that stretch width or height independently, anchoring the opposite
+  // edge so the top-left corner stays put.
   const startResize = useCallback(
-    (e: React.PointerEvent<Element>) => {
+    (mode: 'uniform' | 'x' | 'y' | 'l' | 't') => (e: React.PointerEvent<Element>) => {
       e.preventDefault();
       e.stopPropagation();
       (e.target as Element).setPointerCapture(e.pointerId);
       const { cx, cy } = boxCenter();
-      const startDist = Math.hypot(e.clientX - cx, e.clientY - cy) || 1;
+      const r = boxRef.current?.getBoundingClientRect();
+      const ps = previewScale || 1;
+      const stripW = overlay.width / ps;
+      const stripH = overlay.height / ps;
+      // Snapshot the SFX model size at drag-start so the resize scales from a
+      // FIXED base. Reading sfxItem.width/height live each move would compound
+      // (we write it back via onTransform), making the box grow uncontrollably.
+      const startSfxW = sfxItem
+        ? sfxItem.width ?? (sfxItem.height ?? (sfxItem.fontSize ?? 0) * 1.5) * 2
+        : 0;
+      const startSfxH = sfxItem
+        ? sfxItem.height ?? (sfxItem.fontSize ?? 0) * 1.5
+        : 0;
       resizeRef.current = {
-        startDist,
-        startW: sfxItem?.width ?? (sfxItem?.height ?? (sfxItem?.fontSize ?? 0) * 1.5) * 2,
-        startH: sfxItem?.height ?? (sfxItem?.fontSize ?? 0) * 1.5,
-        startScale: overlay.scale,
+        mode,
+        startDist: Math.hypot(e.clientX - cx, e.clientY - cy) || 1,
+        startLeft: r?.left ?? 0,
+        startTop: r?.top ?? 0,
+        startW: Math.max(1, r?.width ?? 1),
+        startH: Math.max(1, r?.height ?? 1),
+        startScaleX: overlay.scaleX,
+        startScaleY: overlay.scaleY,
+        startStripRight: overlay.left / ps + stripW,
+        startStripBottom: overlay.top / ps + stripH,
+        startStripW: stripW,
+        startStripH: stripH,
+        startSfxW,
+        startSfxH,
+        startSfxDx: Math.abs(e.clientX - cx) || 1,
+        startSfxDy: Math.abs(e.clientY - cy) || 1,
       };
     },
-    [sfxItem, boxCenter, overlay.scale]
+    [boxCenter, previewScale, sfxItem, overlay.scaleX, overlay.scaleY, overlay.left, overlay.top, overlay.width, overlay.height]
   );
 
   const resizeMove = useCallback(
     (e: React.PointerEvent<Element>) => {
-      if (!resizeRef.current) return;
-      const { cx, cy } = boxCenter();
-      const dist = Math.hypot(e.clientX - cx, e.clientY - cy);
-      const { startDist, startW, startH, startScale } = resizeRef.current;
-      const factor = dist / startDist;
+      const st = resizeRef.current;
+      if (!st) return;
+      // SFX: scale the warped box about its center, from the drag-start snapshot
+      // (never the live, already-scaled size — that compounds). The corner
+      // ('uniform') handle scales both axes proportionally; the edge handles
+      // ('x'/'l' → width, 'y'/'t' → height) scale a single axis independently,
+      // each measured against the per-axis start distance from center.
       if (overlay.kind === 'sfx' && sfxItem) {
+        const { cx, cy } = boxCenter();
         const clamp = (n: number) => Math.min(2000, Math.max(24, Math.round(n)));
-        onTransform(sfxItem.id, { width: clamp(startW * factor), height: clamp(startH * factor) });
+        // Always emit BOTH width+height: resolveWarpedSfxBox only honours
+        // explicit dims when both are set, so the unchanged axis carries its
+        // snapshot base (otherwise a single-axis edit on a never-resized SFX
+        // would be ignored and the box would fall back to the raster size).
+        if (st.mode === 'x' || st.mode === 'l') {
+          const f = Math.abs(e.clientX - cx) / st.startSfxDx;
+          onTransform(sfxItem.id, { width: clamp(st.startSfxW * f), height: clamp(st.startSfxH) });
+        } else if (st.mode === 'y' || st.mode === 't') {
+          const f = Math.abs(e.clientY - cy) / st.startSfxDy;
+          onTransform(sfxItem.id, { width: clamp(st.startSfxW), height: clamp(st.startSfxH * f) });
+        } else {
+          const factor = Math.hypot(e.clientX - cx, e.clientY - cy) / st.startDist;
+          onTransform(sfxItem.id, {
+            width: clamp(st.startSfxW * factor),
+            height: clamp(st.startSfxH * factor),
+          });
+        }
+        return;
+      }
+      // Bubbles: scale relative to the size at drag start. The right/bottom
+      // handles ('x'/'y') anchor the top-left; the left/top handles ('l'/'t')
+      // anchor the opposite edge by also shifting x/y in strip space.
+      const clampS = (n: number) => Math.min(5, Math.max(0.2, n));
+      if (st.mode === 'x') {
+        const newW = Math.max(1, e.clientX - st.startLeft);
+        onBubbleResize(overlay.bubbleId, { scaleX: clampS((st.startScaleX * newW) / st.startW) });
+      } else if (st.mode === 'y') {
+        const newH = Math.max(1, e.clientY - st.startTop);
+        onBubbleResize(overlay.bubbleId, { scaleY: clampS((st.startScaleY * newH) / st.startH) });
+      } else if (st.mode === 'l') {
+        const startRight = st.startLeft + st.startW;
+        const newW = Math.max(1, startRight - e.clientX);
+        const scaleX = clampS((st.startScaleX * newW) / st.startW);
+        // Keep the right edge pinned: derive the new width from the clamped scale.
+        const x = st.startStripRight - st.startStripW * (scaleX / st.startScaleX);
+        onBubbleResize(overlay.bubbleId, { scaleX, x });
+      } else if (st.mode === 't') {
+        const startBottom = st.startTop + st.startH;
+        const newH = Math.max(1, startBottom - e.clientY);
+        const scaleY = clampS((st.startScaleY * newH) / st.startH);
+        // Keep the bottom edge pinned: derive the new height from the clamped scale.
+        const y = st.startStripBottom - st.startStripH * (scaleY / st.startScaleY);
+        onBubbleResize(overlay.bubbleId, { scaleY, y });
       } else {
-        const next = Math.min(5, Math.max(0.2, startScale * factor));
-        onBubbleResize(overlay.bubbleId, next);
+        const startDiag = Math.hypot(st.startW, st.startH) || 1;
+        const newDiag = Math.hypot(
+          Math.max(1, e.clientX - st.startLeft),
+          Math.max(1, e.clientY - st.startTop)
+        );
+        const factor = newDiag / startDiag;
+        onBubbleResize(overlay.bubbleId, {
+          scaleX: clampS(st.startScaleX * factor),
+          scaleY: clampS(st.startScaleY * factor),
+        });
       }
     },
     [sfxItem, boxCenter, onTransform, onBubbleResize, overlay.kind, overlay.bubbleId]
@@ -313,14 +419,70 @@ function DraggableBubble({
         </div>
       )}
       {showResize && (
-        /* Resize handle — drag away from center to grow uniformly (SFX font /
-            bubble scale). Aspect ratio is preserved, so bubble text scales too. */
+        /* Corner handle — drag diagonally to resize proportionally (SFX font /
+            bubble both axes). Aspect ratio is preserved, so bubble text scales too. */
         <div
           title="Drag to resize (keeps proportion)"
-          onPointerDown={startResize}
+          onPointerDown={startResize('uniform')}
           onPointerMove={resizeMove}
           onPointerUp={endTransform}
           className={`absolute -bottom-1.5 -right-1.5 w-3 h-3 rounded-sm border border-white shadow cursor-nwse-resize ${
+            overlay.kind === 'sfx' ? 'bg-pink-500' : 'bg-blue-500'
+          }`}
+          style={{ touchAction: 'none' }}
+        />
+      )}
+      {showResize && (
+        /* Right-edge handle — stretch width only. Bubbles anchor the left edge;
+           SFX scale about their center. */
+        <div
+          title="Drag to stretch width"
+          onPointerDown={startResize('x')}
+          onPointerMove={resizeMove}
+          onPointerUp={endTransform}
+          className={`absolute top-1/2 -right-1.5 -translate-y-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ew-resize ${
+            overlay.kind === 'sfx' ? 'bg-pink-500' : 'bg-blue-500'
+          }`}
+          style={{ touchAction: 'none' }}
+        />
+      )}
+      {showResize && (
+        /* Bottom-edge handle — stretch height only. Bubbles anchor the top edge;
+           SFX scale about their center. */
+        <div
+          title="Drag to stretch height"
+          onPointerDown={startResize('y')}
+          onPointerMove={resizeMove}
+          onPointerUp={endTransform}
+          className={`absolute left-1/2 -bottom-1.5 -translate-x-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ns-resize ${
+            overlay.kind === 'sfx' ? 'bg-pink-500' : 'bg-blue-500'
+          }`}
+          style={{ touchAction: 'none' }}
+        />
+      )}
+      {showResize && (
+        /* Left-edge handle — stretch width only. Bubbles anchor the right edge;
+           SFX scale about their center. */
+        <div
+          title="Drag to stretch width"
+          onPointerDown={startResize('l')}
+          onPointerMove={resizeMove}
+          onPointerUp={endTransform}
+          className={`absolute top-1/2 -left-1.5 -translate-y-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ew-resize ${
+            overlay.kind === 'sfx' ? 'bg-pink-500' : 'bg-blue-500'
+          }`}
+          style={{ touchAction: 'none' }}
+        />
+      )}
+      {showResize && (
+        /* Top-edge handle — stretch height only. Bubbles anchor the bottom edge;
+           SFX scale about their center. */
+        <div
+          title="Drag to stretch height"
+          onPointerDown={startResize('t')}
+          onPointerMove={resizeMove}
+          onPointerUp={endTransform}
+          className={`absolute left-1/2 -top-1.5 -translate-x-1/2 w-3 h-3 rounded-sm border border-white shadow cursor-ns-resize ${
             overlay.kind === 'sfx' ? 'bg-pink-500' : 'bg-blue-500'
           }`}
           style={{ touchAction: 'none' }}
@@ -330,10 +492,200 @@ function DraggableBubble({
   );
 }
 
+/**
+ * A panel overlay rendered over the baked preview. The panel itself is drawn
+ * into the preview canvas, so during a drag we show a live ghost (CSS transform
+ * on this box) and only commit on release — the parent then re-stitches so the
+ * baked art moves and panels below re-stack. The large box is pointer-events
+ * transparent (so bubbles stay clickable); only the move/resize grips capture.
+ */
+function DraggablePanel({
+  overlay,
+  previewScale,
+  onCommit,
+}: {
+  overlay: PanelOverlay;
+  previewScale: number;
+  /** Persist a panel transform (uniform scale and/or horizontal offset). */
+  onCommit: (
+    panelIndex: number,
+    patch: { scale?: number; offsetX?: number; offsetY?: number }
+  ) => void;
+}) {
+  // Live drag feedback in preview space: 2D translate + scale factor.
+  const [drag, setDrag] = useState<{ tx: number; ty: number; sf: number } | null>(null);
+  const moveRef = useRef<{
+    startX: number;
+    startY: number;
+    startOffsetX: number;
+    startOffsetY: number;
+  } | null>(null);
+  const resizeRef = useRef<{
+    startX: number;
+    startY: number;
+    startW: number;
+    startH: number;
+    startScale: number;
+  } | null>(null);
+
+  const clampScale = (n: number) => Math.min(3, Math.max(0.2, n));
+
+  // ── Move handle: free 2D move from the panel's stacked baseline ───────────
+  const startMove = useCallback(
+    (e: React.PointerEvent<Element>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      (e.target as Element).setPointerCapture(e.pointerId);
+      moveRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        startOffsetX: overlay.offsetX,
+        startOffsetY: overlay.offsetY,
+      };
+      setDrag({ tx: 0, ty: 0, sf: 1 });
+    },
+    [overlay.offsetX, overlay.offsetY]
+  );
+  const moveMove = useCallback((e: React.PointerEvent<Element>) => {
+    if (!moveRef.current) return;
+    setDrag({
+      tx: e.clientX - moveRef.current.startX,
+      ty: e.clientY - moveRef.current.startY,
+      sf: 1,
+    });
+  }, []);
+  const endMove = useCallback(
+    (e: React.PointerEvent<Element>) => {
+      if (!moveRef.current) return;
+      const ps = previewScale || 1;
+      const offsetX = moveRef.current.startOffsetX + (e.clientX - moveRef.current.startX) / ps;
+      const offsetY = moveRef.current.startOffsetY + (e.clientY - moveRef.current.startY) / ps;
+      moveRef.current = null;
+      setDrag(null);
+      try {
+        (e.target as Element).releasePointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      onCommit(overlay.panelIndex, { offsetX, offsetY });
+    },
+    [onCommit, overlay.panelIndex, previewScale]
+  );
+
+  // ── Resize handle: uniform scale anchored at the panel's top-left corner ──
+  const startResize = useCallback(
+    (e: React.PointerEvent<Element>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      (e.target as Element).setPointerCapture(e.pointerId);
+      resizeRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        startW: Math.max(1, overlay.width),
+        startH: Math.max(1, overlay.height),
+        startScale: overlay.scale,
+      };
+      setDrag({ tx: 0, ty: 0, sf: 1 });
+    },
+    [overlay.width, overlay.height, overlay.scale]
+  );
+  const resizeMove = useCallback((e: React.PointerEvent<Element>) => {
+    const st = resizeRef.current;
+    if (!st) return;
+    const startDiag = Math.hypot(st.startW, st.startH) || 1;
+    const newDiag = Math.hypot(
+      Math.max(1, st.startW + (e.clientX - st.startX)),
+      Math.max(1, st.startH + (e.clientY - st.startY))
+    );
+    setDrag({ tx: 0, ty: 0, sf: newDiag / startDiag });
+  }, []);
+  const endResize = useCallback(
+    (e: React.PointerEvent<Element>) => {
+      const st = resizeRef.current;
+      if (!st) return;
+      const startDiag = Math.hypot(st.startW, st.startH) || 1;
+      const newDiag = Math.hypot(
+        Math.max(1, st.startW + (e.clientX - st.startX)),
+        Math.max(1, st.startH + (e.clientY - st.startY))
+      );
+      const scale = clampScale((st.startScale * newDiag) / startDiag);
+      resizeRef.current = null;
+      setDrag(null);
+      try {
+        (e.target as Element).releasePointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      onCommit(overlay.panelIndex, { scale });
+    },
+    [onCommit, overlay.panelIndex]
+  );
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        left: overlay.left,
+        top: overlay.top,
+        width: overlay.width,
+        height: overlay.height,
+        pointerEvents: 'none',
+        outline: `${overlay.hasOverride ? '1px solid' : '1px dashed'} rgba(16,185,129,0.8)`,
+        transform: drag
+          ? `translate(${drag.tx}px, ${drag.ty}px) scale(${drag.sf})`
+          : undefined,
+        transformOrigin: 'top left',
+        zIndex: drag ? 5 : 1,
+      }}
+    >
+      {/* Live ghost of the panel art while dragging (the baked copy stays put). */}
+      {drag && (
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img
+          src={overlay.src}
+          alt="panel"
+          draggable={false}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'fill',
+            opacity: 0.85,
+            userSelect: 'none',
+          }}
+        />
+      )}
+      {/* Move grip — top-left, free 2D drag. */}
+      <div
+        title="Drag to move panel"
+        onPointerDown={startMove}
+        onPointerMove={moveMove}
+        onPointerUp={endMove}
+        className="absolute -top-1.5 -left-1.5 w-4 h-4 flex items-center justify-center rounded-sm border border-white shadow bg-emerald-500 text-white text-[9px] leading-none cursor-move"
+        style={{ pointerEvents: 'auto', touchAction: 'none' }}
+      >
+        ✥
+      </div>
+      {/* Resize grip — bottom-right, uniform scale. */}
+      <div
+        title="Drag to resize panel (keeps proportion)"
+        onPointerDown={startResize}
+        onPointerMove={resizeMove}
+        onPointerUp={endResize}
+        className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-sm border border-white shadow bg-emerald-500 cursor-nwse-resize"
+        style={{ pointerEvents: 'auto', touchAction: 'none' }}
+      />
+    </div>
+  );
+}
+
 function PanelRow({
   panel,
   position,
   isDragging,
+  bgColor,
+  bgIsDefault,
+  defaultBgColor,
+  onBgChange,
   onDragStart,
   onDragOver,
   onDrop,
@@ -342,6 +694,13 @@ function PanelRow({
   panel: ComposerPanel;
   position: number;
   isDragging: boolean;
+  /** Resolved colour of the canvas section at this position (override/default). */
+  bgColor: string;
+  /** True when this section has no override and inherits the default colour. */
+  bgIsDefault: boolean;
+  /** The canvas default, used to seed the picker when overriding the first time. */
+  defaultBgColor: string;
+  onBgChange: (color: string) => void;
   onDragStart: () => void;
   onDragOver: (e: React.DragEvent) => void;
   onDrop: () => void;
@@ -371,6 +730,26 @@ function PanelRow({
           className="max-w-full max-h-full object-contain"
         />
       </div>
+      {/* Colour of the fixed canvas section at this reading-order position.
+          Empty (inherited) swatch shows a dashed ring; the picker is seeded with
+          the current default when first set. The section stays put on the canvas
+          even if this panel is moved/scaled over it. */}
+      <input
+        type="color"
+        value={bgIsDefault ? defaultBgColor : bgColor}
+        title={
+          bgIsDefault
+            ? `Canvas section ${position + 1} (inherits default — pick to override)`
+            : `Canvas section ${position + 1} (overridden)`
+        }
+        onPointerDown={(e) => e.stopPropagation()}
+        onChange={(e) => onBgChange(e.target.value)}
+        className={`w-6 h-6 shrink-0 rounded cursor-pointer bg-transparent ${
+          bgIsDefault
+            ? 'border border-dashed border-gray-300 dark:border-gray-600'
+            : 'border-2 border-gray-400 dark:border-gray-500'
+        }`}
+      />
     </div>
   );
 }
@@ -1065,12 +1444,20 @@ export default function WebtoonComposer() {
     sliceBoundaries,
     previewFresh,
     bubbleOverlays,
+    panelOverlays,
     stitchPreview,
     sliceAndExport,
     downloadZip,
     reorderPanels,
     moveBubbleFromPreview,
     resizeBubble,
+    commitPanelTransform,
+    resetPanelOverrides,
+    hasPanelOverrides,
+    canvasSectionColors,
+    setCanvasSectionColor,
+    resetCanvasSectionColors,
+    hasCanvasSectionColors,
     scheduleOverrideSave,
     resetBubbleOverrides,
     clearHiddenBubbles,
@@ -1239,7 +1626,7 @@ export default function WebtoonComposer() {
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              Background
+              Background (default)
             </label>
             <input
               type="color"
@@ -1370,25 +1757,49 @@ export default function WebtoonComposer() {
         >
           {/* Panel list (drag to reorder) */}
           <div className="lg:overflow-y-auto lg:pr-1">
-            <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
+            <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-1">
               Reading Order
               <span className="ml-2 text-[11px] font-normal text-gray-400">
                 drag to reorder
               </span>
             </h3>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-[10px] text-gray-400 dark:text-gray-500">
+                ▦ swatch = canvas section colour (stays fixed)
+              </span>
+              {hasCanvasSectionColors && (
+                <button
+                  onClick={resetCanvasSectionColors}
+                  title="Clear all canvas section colours"
+                  className="text-[10px] px-1.5 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+                >
+                  Reset section colours
+                </button>
+              )}
+            </div>
             <div className="space-y-2">
-              {orderedPanels.map((panel, position) => (
-                <PanelRow
-                  key={panel.panelIndex}
-                  panel={panel}
-                  position={position}
-                  isDragging={dragIndex === position}
-                  onDragStart={() => setDragIndex(position)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => handleDrop(position)}
-                  onDragEnd={() => setDragIndex(null)}
-                />
-              ))}
+              {orderedPanels.map((panel, position) => {
+                // The swatch controls the fixed canvas SECTION at this position,
+                // not the panel — colours are keyed by section index, so they
+                // stay in place when panels are reordered/moved.
+                const override = canvasSectionColors[position];
+                return (
+                  <PanelRow
+                    key={panel.panelIndex}
+                    panel={panel}
+                    position={position}
+                    isDragging={dragIndex === position}
+                    bgColor={override ?? backgroundColor}
+                    bgIsDefault={!override}
+                    defaultBgColor={backgroundColor}
+                    onBgChange={(color) => setCanvasSectionColor(position, color)}
+                    onDragStart={() => setDragIndex(position)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => handleDrop(position)}
+                    onDragEnd={() => setDragIndex(null)}
+                  />
+                );
+              })}
             </div>
           </div>
 
@@ -1456,6 +1867,14 @@ export default function WebtoonComposer() {
                   Reset bubble positions &amp; sizes
                 </button>
               )}
+              {hasPanelOverrides && (
+                <button
+                  onClick={resetPanelOverrides}
+                  className="text-[11px] px-2 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
+                >
+                  Reset panel sizes &amp; positions
+                </button>
+              )}
               {hiddenBubbleIds.length > 0 && (
                 <button
                   onClick={clearHiddenBubbles}
@@ -1496,6 +1915,13 @@ export default function WebtoonComposer() {
                     />
                     sfx
                   </span>
+                  <span className="flex items-center gap-1">
+                    <span
+                      className="inline-block w-3 h-2 rounded-sm"
+                      style={{ outline: '1px solid rgba(16,185,129,0.8)' }}
+                    />
+                    panel (drag ✥ grip to move, corner to resize)
+                  </span>
                 </div>
               </>
             )}
@@ -1514,6 +1940,14 @@ export default function WebtoonComposer() {
                     draggable={false}
                     className="block w-full select-none"
                   />
+                  {panelOverlays.map((overlay) => (
+                    <DraggablePanel
+                      key={`panel-${overlay.panelIndex}`}
+                      overlay={overlay}
+                      previewScale={previewScale}
+                      onCommit={commitPanelTransform}
+                    />
+                  ))}
                   {bubbleOverlays.map((overlay) => (
                     <DraggableBubble
                       key={overlay.bubbleId}

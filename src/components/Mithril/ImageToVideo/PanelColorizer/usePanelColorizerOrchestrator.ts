@@ -14,9 +14,10 @@ interface SubmitPanelColorizerJobParams {
   sessionId: string;
   panelId: string;
   fileName: string;
-  imageBase64: string;
+  imageBase64?: string;
+  imageUrl?: string;
   mimeType: string;
-  referenceImages: Array<{ base64: string; mimeType: string }>;
+  referenceImages: Array<{ base64?: string; mimeType: string; url?: string }>;
   globalPrompt: string;
   targetAspectRatio: AspectRatio;
   apiKey?: string;
@@ -30,11 +31,13 @@ interface SubmitPanelColorizerJobParams {
   inpaintHeight?: number;
   inpaintSourceUrl?: string;
   cascadeImageBase64?: string;
+  cascadeImageUrl?: string;
   userCharacters?: {
     name: string;
     description?: string;
     referenceBase64?: string;
     referenceMimeType?: string;
+    referenceUrl?: string;
     colors: { role: string; hex: string }[];
   }[];
 }
