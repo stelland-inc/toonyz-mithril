@@ -260,10 +260,22 @@ export function webtoonComposerReducer(
 
     case 'UPDATE_BUBBLE_IMAGE': {
       const pageBubbles = state.bubblesByPage[action.pageIndex] ?? [];
-      const updated = pageBubbles.map((b) =>
+      const updatedByPage = pageBubbles.map((b) =>
         b.id === action.bubbleId ? { ...b, imageRef: action.imageRef, bboxOnPage: action.bboxOnPage } : b
       );
-      return { ...state, bubblesByPage: { ...state.bubblesByPage, [action.pageIndex]: updated } };
+      // Also update the imageRef inside panels[i].bubbles so ensureImages picks up
+      // the new URL on the next stitch (ensureImages reads stateRef.current.panels).
+      const updatedPanels = state.panels.map((panel) => ({
+        ...panel,
+        bubbles: panel.bubbles.map((b) =>
+          b.id === action.bubbleId ? { ...b, imageRef: action.imageRef, bboxOnPage: action.bboxOnPage } : b
+        ),
+      }));
+      return {
+        ...state,
+        bubblesByPage: { ...state.bubblesByPage, [action.pageIndex]: updatedByPage },
+        panels: updatedPanels,
+      };
     }
 
     default:

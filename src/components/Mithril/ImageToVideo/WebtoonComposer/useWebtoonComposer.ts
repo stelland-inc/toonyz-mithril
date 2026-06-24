@@ -1570,9 +1570,18 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         bboxOnPage: bboxNatural,
       });
 
-      setPreviewFresh(false);
+      // Pre-load the new image into cache so the immediate re-stitch below
+      // doesn't have to fetch it cold during ensureImages.
+      try {
+        const newImg = await loadImage(toProxyUrl(newImageRef));
+        imageCacheRef.current.set(newImageRef, newImg);
+      } catch {
+        // non-fatal — ensureImages will retry on stitch
+      }
+
+      await stitchPreview();
     },
-    [projectId]
+    [projectId, stitchPreview]
   );
 
   const orderedPanels = state.panelOrder
