@@ -1231,6 +1231,71 @@ async def retry_failed_video_inpaint_job(
 
     return await process_video_inpaint_job(job_id)
 
+
+# ============================================================================
+# Video Restyle Tasks
+# ============================================================================
+
+
+@broker.task
+async def process_video_restyle_job(job_id: str, api_key: str | None = None) -> dict:
+    """
+    Video restyle (style-transfer) task using Seedance reference-to-video.
+
+    Pipeline:
+    1. PENDING → SUBMITTED: Submit to Seedance with reference_video_url
+    2. SUBMITTED → POLLING: Poll Seedance for completion
+    3. POLLING → UPLOADING: Download restyled clip
+    4. UPLOADING → COMPLETED: Upload to S3, update Firestore
+
+    Args:
+        job_id: The job ID in Firestore job_queue collection
+        api_key: Optional custom API key (passed through task queue, not stored)
+
+    Returns:
+        dict with status and result information
+    """
+    from app.workers.handlers.video_restyle_generation import process_video_restyle_generation
+
+    worker_id = get_worker_id()
+    logger.info(
+        f"[VIDEO-RESTYLE-TASK] ========== Starting video restyle job {job_id} =========="
+    )
+    logger.info(f"[VIDEO-RESTYLE-TASK] Has custom API key: {bool(api_key)}")
+
+    try:
+        result = await process_video_restyle_generation(job_id, api_key, worker_id)
+        logger.info(
+            f"[VIDEO-RESTYLE-TASK] Job {job_id} completed: {result.get('status', 'unknown')}"
+        )
+        return result
+    except Exception as e:
+        logger.exception(f"[VIDEO-RESTYLE-TASK] Job {job_id} failed with exception: {e}")
+        return {
+            "job_id": job_id,
+            "status": "error",
+            "error": str(e),
+        }
+
+
+@broker.task
+async def retry_failed_video_restyle_job(
+    job_id: str,
+    delay_seconds: float = 0,
+    api_key: str | None = None,
+) -> dict:
+    """Retry a failed video restyle job after a delay."""
+    import asyncio
+
+    if delay_seconds > 0:
+        logger.info(
+            f"[VIDEO-RESTYLE-TASK] Waiting {delay_seconds}s before retrying job {job_id}"
+        )
+        await asyncio.sleep(delay_seconds)
+
+    return await process_video_restyle_job(job_id, api_key)
+
+
 # Story Adaptation Tasks
 # ============================================================================
 

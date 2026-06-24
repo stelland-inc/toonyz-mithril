@@ -47,6 +47,7 @@ class JobType(str, Enum):
     STORY_ADAPTATION = "story_adaptation"
     DIRECTION_ANALYSIS = "direction_analysis"
     VIDEO_SPLITTER = "video_splitter"
+    VIDEO_RESTYLE = "video_restyle"
 
 
 class JobStatus(str, Enum):
@@ -263,6 +264,13 @@ class JobDocument(BaseModel):
     audio_mode: str | None = None        # "original" or "seedance"
     audio_url: str | None = None         # S3 URL of extracted audio
     shot_manifest: list[dict] | None = None  # List of ShotSegment dicts
+
+    # Video Restyle-specific fields (for type=VIDEO_RESTYLE)
+    reference_video_url: str | None = None   # Reference video URL for style transfer
+    reference_audio_url: str | None = None   # Reference audio URL for audio-guided generation
+    generate_audio: bool | None = None       # Whether to generate audio in the output
+    parent_assemble_id: str | None = None    # Parent assemble job ID for batch tracking
+    model_override: str | None = None        # Provider model override (e.g. "full" for Seedance full model)
     # Story Adaptation-specific fields (for type=STORY_ADAPTATION)
     story_adaptation_text: str | None = None  # Source text for adaptation
     story_adaptation_text_s3_key: str | None = None  # S3 key for uploaded text
@@ -1440,6 +1448,32 @@ class VideoSplitterJobStatusResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     completed_at: datetime | None = None
+
+
+# ============================================================================
+# Video Restyle Job Models
+# ============================================================================
+
+
+class VideoRestyleJobSubmitRequest(BaseModel):
+    """Request model for submitting a video restyle (style-transfer) job."""
+
+    project_id: str
+    shot_index: int
+    segment_index: int
+    reference_video_url: str
+    reference_audio_url: str | None = None
+    style_prompt: str
+    audio_mode: AudioMode = AudioMode.ORIGINAL
+    duration: int = 5
+    aspect_ratio: str = "16:9"
+    model_override: str | None = None
+    parent_assemble_id: str | None = None
+    api_key: str | None = None
+
+
+# Alias for video restyle status — same shape as the base video job response
+VideoJobStatusResponse = JobStatusResponse
 
 
 # ============================================================================
