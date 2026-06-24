@@ -38,6 +38,7 @@ from app.models.job import (
     DirectionAnalysisJobSubmitRequest,
     WebtoonBubbleDetectRequest,
     WebtoonPanelRequest,
+    VideoSplitterJobSubmitRequest,
 )
 from app.prompts.storyboard import STORYBOARD_PROMPT_ENGINE_VERSION
 from app.services.s3 import get_story_splitter_input_key, upload_text_object
@@ -1612,6 +1613,50 @@ class JobQueueService:
                 )
 
         return template
+
+    async def create_video_splitter_job(
+        self,
+        request: VideoSplitterJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new video splitter job in the queue.
+
+        Args:
+            request: VideoSplitterJobSubmitRequest
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.VIDEO_SPLITTER,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="ffmpeg",
+            prompt="",
+            aspect_ratio=request.aspect_ratio,
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Video splitter-specific fields
+            source_video_url=request.s3_video_url,
+            audio_mode=request.audio_mode.value,
+            max_retries=2,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created video splitter job {job_id} for project {request.project_id}"
+        )
+        return job
 
     async def write_eval_scores(
         self,

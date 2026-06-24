@@ -46,6 +46,7 @@ class JobType(str, Enum):
     VIDEO_INPAINT = "video_inpaint"
     STORY_ADAPTATION = "story_adaptation"
     DIRECTION_ANALYSIS = "direction_analysis"
+    VIDEO_SPLITTER = "video_splitter"
 
 
 class JobStatus(str, Enum):
@@ -256,6 +257,12 @@ class JobDocument(BaseModel):
     s3_video_url: str | None = None    # CloudFront/S3 URL of source video (alternative to video_gcs_uri)
     mask_gcs_uri: str | None = None    # gs:// URI of binary mask PNG
     negative_prompt: str | None = None
+
+    # Video Splitter-specific fields (for type=VIDEO_SPLITTER)
+    source_video_url: str | None = None  # Source S3/CloudFront URL of the video to split
+    audio_mode: str | None = None        # "original" or "seedance"
+    audio_url: str | None = None         # S3 URL of extracted audio
+    shot_manifest: list[dict] | None = None  # List of ShotSegment dicts
     # Story Adaptation-specific fields (for type=STORY_ADAPTATION)
     story_adaptation_text: str | None = None  # Source text for adaptation
     story_adaptation_text_s3_key: str | None = None  # S3 key for uploaded text
@@ -1382,6 +1389,53 @@ class WebtoonPanelStatusResponse(BaseModel):
     progress: float = 0.0
     reframed_image_ref: str | None = None  # S3 key of the completed output
     image_url: str | None = None  # CloudFront URL of the completed output
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+# ============================================================================
+# Video Splitter Job Models
+# ============================================================================
+
+
+class AudioMode(str, Enum):
+    """Audio extraction mode for video splitter."""
+
+    ORIGINAL = "original"
+    SEEDANCE = "seedance"
+
+
+class ShotSegment(BaseModel):
+    """A single shot segment from video splitter output."""
+
+    shot_index: int
+    segment_index: int
+    start_sec: float
+    end_sec: float
+    duration: float
+    s3_clip_url: str
+
+
+class VideoSplitterJobSubmitRequest(BaseModel):
+    """Request model for submitting a video splitter job."""
+
+    project_id: str
+    s3_video_url: str
+    aspect_ratio: str
+    audio_mode: AudioMode = AudioMode.ORIGINAL
+    api_key: str | None = None  # Custom API key (optional)
+
+
+class VideoSplitterJobStatusResponse(BaseModel):
+    """Response model for video splitter job status queries."""
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    shots: list[ShotSegment] | None = None
+    audio_url: str | None = None
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime

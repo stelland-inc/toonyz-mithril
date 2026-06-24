@@ -964,6 +964,89 @@ async def retry_failed_panel_splitter_job(
 
 
 # ============================================================================
+# Video Splitter Tasks
+# ============================================================================
+
+
+@broker.task
+async def process_video_splitter_job(
+    job_id: str,
+    s3_video_url: str,
+    api_key: str | None = None,
+) -> dict:
+    """
+    Video splitter task.
+
+    Probes a video, detects shots via PySceneDetect, sub-splits shots > 10s,
+    uploads clip segments and extracted audio to S3, and writes a shot manifest
+    to Firestore.
+
+    Pipeline:
+    1. PENDING -> PREPARING: download video, probe metadata, detect shots
+    2. PREPARING -> GENERATING: cut segments and upload to S3
+    3. GENERATING -> UPLOADING: extract audio and upload to S3
+    4. UPLOADING -> COMPLETED: persist manifest to Firestore
+
+    Args:
+        job_id: The job ID in Firestore job_queue collection
+        s3_video_url: S3/CloudFront URL of the source video
+        api_key: Optional custom API key (passed through task queue, not stored)
+
+    Returns:
+        dict with status and result information
+    """
+    from app.workers.handlers.video_splitter_generation import (
+        process_video_splitter_generation,
+    )
+
+    logger.info(
+        f"[VIDEO-SPLITTER-TASK] ========== Starting video splitter job {job_id} =========="
+    )
+    logger.info(f"[VIDEO-SPLITTER-TASK] Has custom API key: {bool(api_key)}")
+    logger.info(
+        f"[VIDEO-SPLITTER-TASK] Video URL: {s3_video_url[:80] if s3_video_url else 'None'}..."
+    )
+
+    try:
+        result = await process_video_splitter_generation(job_id, s3_video_url, api_key)
+        logger.info(
+            f"[VIDEO-SPLITTER-TASK] Job {job_id} completed: {result.get('status', 'unknown')}"
+        )
+        return result
+    except Exception as e:
+        logger.exception(f"[VIDEO-SPLITTER-TASK] Job {job_id} failed with exception: {e}")
+        return {
+            "job_id": job_id,
+            "status": "error",
+            "error": str(e),
+        }
+
+
+@broker.task
+async def retry_failed_video_splitter_job(
+    job_id: str,
+    s3_video_url: str,
+    delay_seconds: int = 0,
+    api_key: str | None = None,
+) -> dict:
+    """
+    Retry a failed video splitter job after a delay.
+
+    Scheduled when a transient error occurs and the job should be retried
+    after some backoff period.
+    """
+    import asyncio
+
+    if delay_seconds > 0:
+        logger.info(
+            f"[VIDEO-SPLITTER-TASK] Waiting {delay_seconds}s before retrying job {job_id}"
+        )
+        await asyncio.sleep(delay_seconds)
+
+    return await process_video_splitter_job(job_id, s3_video_url, api_key)
+
+
+# ============================================================================
 # Panel Colorizer Tasks
 # ============================================================================
 
