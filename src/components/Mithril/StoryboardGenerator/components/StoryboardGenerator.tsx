@@ -37,7 +37,6 @@ import { useGenrePresets } from "../hooks/useGenrePresets";
 import { uploadFileToDrive } from "../services";
 import { getChapter, getIdConverter } from "../../services/firestore";
 import { getCharacters } from "../../services/firestore/characterSheet";
-import { getImageGenMeta } from "../../services/firestore/imageGen";
 import { resolveStyle } from "@/lib/ai/directing-style";
 import { useProject } from "@/contexts/ProjectContext";
 import type { Scene, Continuity } from "../types";
@@ -126,7 +125,7 @@ export default function StoryboardGenerator() {
   const { schemaScore } = useEvalScores(lastStoryboardJobId);
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
-  const { currentProjectId } = useProject();
+  const { currentProjectId, currentProject } = useProject();
 
   // Directing-style validation warnings (non-blocking, advisory only)
   const [styleWarnings, setStyleWarnings] = useState<string[]>([]);
@@ -162,17 +161,13 @@ export default function StoryboardGenerator() {
     dataset => dataset.partIndex === selectedPendingDatasetPartIndex
   ) ?? pendingDataset;
 
-  // Load directing-style warnings from saved ImageGen metadata (advisory, non-blocking)
+  // Directing-style validation warnings from project-root styleId (advisory, non-blocking)
   useEffect(() => {
-    if (!currentProjectId) return;
-    getImageGenMeta(currentProjectId).then(meta => {
-      if (meta?.styleId) {
-        const fmt = meta.aspectRatio === "9:16" ? "portrait" : meta.aspectRatio === "1:1" ? "square" : "landscape";
-        const resolved = resolveStyle(meta.styleId, { projectFormat: fmt as "landscape" | "portrait" | "square" });
-        setStyleWarnings(resolved.warnings);
-      }
-    }).catch(() => {});
-  }, [currentProjectId]);
+    const styleId = currentProject?.styleId;
+    if (!styleId) { setStyleWarnings([]); return; }
+    const resolved = resolveStyle(styleId, { projectFormat: "landscape" });
+    setStyleWarnings(resolved.warnings);
+  }, [currentProject?.styleId]);
 
   // File input refs for imports
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -408,19 +403,12 @@ export default function StoryboardGenerator() {
       }
     }
 
-    // Resolve directing-style hint from saved ImageGen settings (non-fatal, additive only)
+    // Resolve directing-style hint from project-root styleId (non-fatal, additive only)
     let styleHint: string | undefined;
-    if (currentProjectId) {
-      try {
-        const meta = await getImageGenMeta(currentProjectId);
-        if (meta?.styleId) {
-          const fmt = meta.aspectRatio === "9:16" ? "portrait" : meta.aspectRatio === "1:1" ? "square" : "landscape";
-          const resolved = resolveStyle(meta.styleId, { projectFormat: fmt as "landscape" | "portrait" | "square" });
-          if (resolved.storyboardHint) styleHint = resolved.storyboardHint;
-        }
-      } catch {
-        // Non-fatal: proceed without the hint
-      }
+    const styleId = currentProject?.styleId;
+    if (styleId) {
+      const resolved = resolveStyle(styleId, { projectFormat: "landscape" });
+      if (resolved.storyboardHint) styleHint = resolved.storyboardHint;
     }
 
     await startStoryboardGeneration({
@@ -479,6 +467,7 @@ export default function StoryboardGenerator() {
     dictionary,
     language,
     currentProjectId,
+    currentProject,
   ]);
 
   const handleDownloadCSV = useCallback(() => {

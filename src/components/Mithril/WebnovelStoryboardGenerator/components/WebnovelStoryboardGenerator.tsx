@@ -34,9 +34,9 @@ import { useEvalScores } from "../../shared/useEvalScores";
 import { EvalBadge } from "../../shared/EvalBadge";
 import { getChapter, getIdConverter } from "../../services/firestore";
 import { getCharacters } from "../../services/firestore/characterSheet";
-import { getImageGenMeta } from "../../services/firestore/imageGen";
-import { resolveStyle } from "@/lib/ai/directing-style";
+import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { useProject } from "@/contexts/ProjectContext";
+import { updateProject } from "../../services/firestore/projects";
 import type { Scene, Continuity } from "../../StoryboardGenerator/types";
 import type { AdaptedScene } from "../../services/firestore/types";
 
@@ -308,7 +308,21 @@ export default function WebnovelStoryboardGenerator() {
   const { schemaScore } = useEvalScores(lastStoryboardJobId);
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
-  const { currentProjectId } = useProject();
+  const { currentProjectId, currentProject } = useProject();
+
+  // Directing style local state — initialized from project root, persisted immediately on change
+  const [selectedStyleId, setSelectedStyleId] = useState<string | undefined>(currentProject?.styleId ?? undefined);
+  useEffect(() => { setSelectedStyleId(currentProject?.styleId ?? undefined); }, [currentProject?.styleId]);
+
+  const handlePresetSelect = useCallback((styleId: string) => {
+    setSelectedStyleId(styleId);
+    if (currentProjectId) void updateProject(currentProjectId, { styleId });
+  }, [currentProjectId]);
+
+  const handleClearPreset = useCallback(() => {
+    setSelectedStyleId(undefined);
+    if (currentProjectId) void updateProject(currentProjectId, { styleId: null });
+  }, [currentProjectId]);
 
   const [datasetPreviewOpen, setDatasetPreviewOpen] = useState(false);
   const [datasetPreviewTab, setDatasetPreviewTab] = useState<"d1" | "d2">("d1");
@@ -533,19 +547,11 @@ export default function WebnovelStoryboardGenerator() {
       }
     }
 
-    // Resolve directing-style hint from saved ImageGen settings (non-fatal, additive only)
+    // Resolve directing-style hint from project-root styleId (non-fatal, additive only)
     let styleHint: string | undefined;
-    if (currentProjectId) {
-      try {
-        const meta = await getImageGenMeta(currentProjectId);
-        if (meta?.styleId) {
-          const fmt = meta.aspectRatio === "9:16" ? "portrait" : meta.aspectRatio === "1:1" ? "square" : "landscape";
-          const resolved = resolveStyle(meta.styleId, { projectFormat: fmt as "landscape" | "portrait" | "square" });
-          if (resolved.storyboardHint) styleHint = resolved.storyboardHint;
-        }
-      } catch {
-        // Non-fatal: proceed without the hint
-      }
+    if (selectedStyleId) {
+      const resolved = resolveStyle(selectedStyleId, { projectFormat: "landscape" });
+      if (resolved.storyboardHint) styleHint = resolved.storyboardHint;
     }
 
     await startStoryboardGeneration({
@@ -604,6 +610,7 @@ export default function WebnovelStoryboardGenerator() {
     imagePromptQA,
     selectedStoryAdaptation,
     currentProjectId,
+    selectedStyleId,
     startStoryboardGeneration,
     storyboardGenerator,
     toast,
@@ -1368,6 +1375,44 @@ export default function WebnovelStoryboardGenerator() {
             placeholder={phrase(dictionary, "storyboard_story_guide_placeholder", language) || "What to emphasize, what to omit, what narrative to extend..."}
             className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
           />
+        </div>
+
+        {/* Directing Style */}
+        <div className="border-t border-dashed border-gray-200 dark:border-gray-700 pt-3 space-y-2">
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+            Directing Style <span className="text-xs font-normal text-gray-400 dark:text-gray-500">(storyboard hint)</span>
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {ALL_STYLE_IDS.map((id) => {
+              const entry = getStyleEntry(id);
+              if (!entry) return null;
+              const label = `${entry.preset.displayName} / ${entry.card.filmTitle}`;
+              const isActive = selectedStyleId === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => handlePresetSelect(id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                    isActive
+                      ? "bg-purple-100 dark:bg-purple-900/30 border-purple-400 text-purple-700 dark:text-purple-300"
+                      : "bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-gray-400"
+                  }`}
+                >
+                  {label}{isActive && " ✓"}
+                </button>
+              );
+            })}
+            {selectedStyleId && (
+              <button
+                type="button"
+                onClick={handleClearPreset}
+                className="px-3 py-1.5 rounded-lg text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 border border-dashed border-gray-300 dark:border-gray-600"
+              >
+                Clear
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Evaluation */}
