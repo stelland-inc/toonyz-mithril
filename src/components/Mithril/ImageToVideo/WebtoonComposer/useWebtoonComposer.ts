@@ -279,7 +279,18 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   // slices are contiguous (slice[i+1].startY === slice[i].startY + height),
   // stacking their images reconstructs the full strip, so overlays can be
   // positioned in absolute strip space (no per-page Y offset).
-  const [pagePreviews, setPagePreviews] = useState<{ index: number; dataUrl: string }[]>([]);
+  const [pagePreviews, setPagePreviews] = useState<{ index: number; url: string }[]>([]);
+  // Object URLs currently referenced by `pagePreviews`. Held so they can be
+  // revoked when a new render replaces them (or on unmount) to avoid leaks.
+  const pageObjectUrlsRef = useRef<string[]>([]);
+  // Monotonic token bumped on every render/invalidation so a newer (or
+  // superseding) render run can detect it has been replaced and abort.
+  const renderTokenRef = useRef(0);
+  /** Revoke + drop all held page object URLs. */
+  const revokePageUrls = useCallback(() => {
+    pageObjectUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+    pageObjectUrlsRef.current = [];
+  }, []);
   // Original (pre-reframe) manga page image refs, loaded once for the read-only
   // placement-reference column. Bubbles are joined in from state.bubblesByPage.
   const [originalPageRefs, setOriginalPageRefs] = useState<
@@ -330,6 +341,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     clearSfxRasterCache();
     imageCacheRef.current.clear();
     previewLayoutsRef.current = [];
+    renderTokenRef.current++;
+    revokePageUrls();
     setPagePreviews([]);
     setSliceBoundaries([]);
     setPreviewFresh(false);
@@ -603,7 +616,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     return () => {
       cancelled = true;
     };
-  }, [projectId]);
+  }, [projectId, revokePageUrls]);
 
   // ── Invalidate preview/slices when layout-affecting inputs change ────────
   useEffect(() => {
@@ -613,6 +626,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       return;
     }
     setPreviewFresh(false);
+    renderTokenRef.current++;
+    revokePageUrls();
     setPagePreviews([]);
     setSliceBoundaries([]);
     // Drop stale overlays until the next stitch recomputes layout.
@@ -628,6 +643,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     state.webtoonWidth,
     state.maxSliceHeight,
     state.panelsPerPage,
+    revokePageUrls,
   ]);
 
   // ── Ensure all ordered panel images are decoded and cached ──────────────
@@ -996,14 +1012,18 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
    * fit-to-width display scale. Reads slices/layouts from refs so this can run
    * after a stitch without recomputing layout.
    */
-  const renderAllPages = useCallback(() => {
+  const renderAllPages = useCallback(async () => {
+    const token = ++renderTokenRef.current;
     const layouts = previewLayoutsRef.current;
     const slices = previewSlicesRef.current;
     if (layouts.length === 0 || slices.length === 0) {
+      revokePageUrls();
       setPagePreviews([]);
       return;
     }
-    const pages = slices.map((boundary) => {
+    const pages: { index: number; url: string }[] = [];
+    const urls: string[] = [];
+    for (const boundary of slices) {
       // Reuse the export renderer, but DON'T bake bubbles/SFX into the preview
       // image: those are rendered as draggable overlays on top. Baking them too
       // would leave a static copy behind when an overlay is dragged.
@@ -1013,12 +1033,31 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         previewTotalHeightRef.current,
         false
       );
-      return { index: boundary.index, dataUrl: canvas.toDataURL('image/png') };
-    });
+      // Encode via toBlob (async, off the main thread in modern browsers) rather
+      // than toDataURL (synchronous base64 on the main thread). Awaiting each
+      // slice also yields to the event loop, so rendering a long strip never
+      // blocks the UI long enough to trip the browser's "unresponsive" dialog.
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), 'image/png')
+      );
+      // A newer render (or an invalidation) superseded this run — discard the
+      // partial output (revoking what we already created) and bail.
+      if (token !== renderTokenRef.current) {
+        urls.forEach((u) => URL.revokeObjectURL(u));
+        return;
+      }
+      if (!blob) continue;
+      const url = URL.createObjectURL(blob);
+      urls.push(url);
+      pages.push({ index: boundary.index, url });
+    }
+    // Swap in the new previews and revoke the previous run's URLs.
+    revokePageUrls();
+    pageObjectUrlsRef.current = urls;
     setPagePreviews(pages);
     setPreviewScale(computeDisplayScale());
     setPreviewVersion((v) => v + 1);
-  }, [renderSliceCanvas, computeDisplayScale]);
+  }, [renderSliceCanvas, computeDisplayScale, revokePageUrls]);
 
   // ── Stitch / Preview: compose the strip, then show the current page only ──
   const stitchPreview = useCallback(async () => {
@@ -1058,7 +1097,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       previewSlicesRef.current = boundaries;
       previewTotalHeightRef.current = totalHeight;
 
-      renderAllPages();
+      await renderAllPages();
       setPreviewFresh(true);
       dispatch({
         type: 'SET_STATUS',
@@ -1619,6 +1658,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           }).catch(console.error);
         }
       }
+      pageObjectUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+      pageObjectUrlsRef.current = [];
       clearSfxRasterCache();
     };
   }, []);

@@ -2040,7 +2040,7 @@ export default function WebtoonComposer() {
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
                       key={page.index}
-                      src={page.dataUrl}
+                      src={page.url}
                       alt={`Composed webtoon preview page ${page.index + 1}`}
                       draggable={false}
                       className="block w-full select-none"
