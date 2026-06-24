@@ -694,11 +694,11 @@ function PanelRow({
   panel: ComposerPanel;
   position: number;
   isDragging: boolean;
-  /** Resolved background colour swatch for this panel (override or default). */
+  /** Resolved colour of the canvas section at this position (override/default). */
   bgColor: string;
-  /** True when this panel has no override and inherits the default colour. */
+  /** True when this section has no override and inherits the default colour. */
   bgIsDefault: boolean;
-  /** The strip default, used to seed the picker when overriding the first time. */
+  /** The canvas default, used to seed the picker when overriding the first time. */
   defaultBgColor: string;
   onBgChange: (color: string) => void;
   onDragStart: () => void;
@@ -730,15 +730,17 @@ function PanelRow({
           className="max-w-full max-h-full object-contain"
         />
       </div>
-      {/* Per-panel background colour. Empty (inherited) swatch shows a dashed
-          ring; the picker is seeded with the current default when first set. */}
+      {/* Colour of the fixed canvas section at this reading-order position.
+          Empty (inherited) swatch shows a dashed ring; the picker is seeded with
+          the current default when first set. The section stays put on the canvas
+          even if this panel is moved/scaled over it. */}
       <input
         type="color"
         value={bgIsDefault ? defaultBgColor : bgColor}
         title={
           bgIsDefault
-            ? 'Panel background (inherits default — pick to override)'
-            : 'Panel background (overridden)'
+            ? `Canvas section ${position + 1} (inherits default — pick to override)`
+            : `Canvas section ${position + 1} (overridden)`
         }
         onPointerDown={(e) => e.stopPropagation()}
         onChange={(e) => onBgChange(e.target.value)}
@@ -1452,10 +1454,10 @@ export default function WebtoonComposer() {
     commitPanelTransform,
     resetPanelOverrides,
     hasPanelOverrides,
-    panelBackgrounds,
-    setPanelBackground,
-    resetPanelBackgrounds,
-    hasPanelBackgrounds,
+    canvasSectionColors,
+    setCanvasSectionColor,
+    resetCanvasSectionColors,
+    hasCanvasSectionColors,
     scheduleOverrideSave,
     resetBubbleOverrides,
     clearHiddenBubbles,
@@ -1763,21 +1765,24 @@ export default function WebtoonComposer() {
             </h3>
             <div className="flex items-center justify-between mb-2">
               <span className="text-[10px] text-gray-400 dark:text-gray-500">
-                ▦ swatch = panel background
+                ▦ swatch = canvas section colour (stays fixed)
               </span>
-              {hasPanelBackgrounds && (
+              {hasCanvasSectionColors && (
                 <button
-                  onClick={resetPanelBackgrounds}
-                  title="Clear all per-panel background colours"
+                  onClick={resetCanvasSectionColors}
+                  title="Clear all canvas section colours"
                   className="text-[10px] px-1.5 py-0.5 text-gray-600 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-50 dark:hover:bg-gray-600"
                 >
-                  Reset BGs
+                  Reset section colours
                 </button>
               )}
             </div>
             <div className="space-y-2">
               {orderedPanels.map((panel, position) => {
-                const override = panelBackgrounds[panel.panelIndex];
+                // The swatch controls the fixed canvas SECTION at this position,
+                // not the panel — colours are keyed by section index, so they
+                // stay in place when panels are reordered/moved.
+                const override = canvasSectionColors[position];
                 return (
                   <PanelRow
                     key={panel.panelIndex}
@@ -1787,9 +1792,7 @@ export default function WebtoonComposer() {
                     bgColor={override ?? backgroundColor}
                     bgIsDefault={!override}
                     defaultBgColor={backgroundColor}
-                    onBgChange={(color) =>
-                      setPanelBackground(panel.panelIndex, color)
-                    }
+                    onBgChange={(color) => setCanvasSectionColor(position, color)}
                     onDragStart={() => setDragIndex(position)}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={() => handleDrop(position)}

@@ -302,8 +302,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const sfxSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Debounce timer for persisting panel transforms on drag-end.
   const panelSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Debounce timer for persisting per-panel background colours.
-  const panelBgSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Debounce timer for persisting per-section canvas colours.
+  const sectionColorSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Latest projectId, so the unmount flush targets the correct project.
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
@@ -528,7 +528,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             type: 'RESTORE_SETTINGS',
             gutterPx: saved.gutterPx,
             backgroundColor: saved.backgroundColor,
-            panelBackgrounds: saved.panelBackgrounds ?? {},
+            canvasSectionColors: saved.canvasSectionColors ?? {},
             perPanelPadding: saved.perPanelPadding,
             webtoonWidth: saved.webtoonWidth,
             maxSliceHeight: saved.maxSliceHeight,
@@ -574,7 +574,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     state.panelOrder,
     state.gutterPx,
     state.backgroundColor,
-    state.panelBackgrounds,
+    state.canvasSectionColors,
     state.perPanelPadding,
     state.webtoonWidth,
     state.maxSliceHeight,
@@ -827,35 +827,37 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   );
 
   /**
-   * Fill the strip background as per-panel vertical bands. The strip is
-   * partitioned in reading order: each panel owns the band from its top down to
-   * the next panel's top (the first panel covers everything above it, the last
-   * covers everything below), so the gutters/padding around each panel inherit
-   * that panel's colour. A panel without an override falls back to the global
-   * `backgroundColor`. Only the part of each band inside [regionTop, regionBottom]
-   * is painted; coordinates are emitted in strip space minus `originY`.
+   * Fill the canvas background as N equal-height horizontal sections, where N is
+   * the panel count. Section i spans [i/N, (i+1)/N] of the full strip height and
+   * is filled with `canvasSectionColors[i]` (falling back to `backgroundColor`).
+   * These bands are pinned to fixed canvas fractions — independent of where each
+   * panel actually sits — so a section colour stays put when a panel is moved or
+   * scaled over it. Only the part of each section inside [regionTop, regionBottom]
+   * is painted (so slice canvases get their overlapping slab); coordinates are
+   * emitted in strip space minus `originY`.
    */
-  const fillPanelBackgrounds = useCallback(
+  const fillCanvasSections = useCallback(
     (
       ctx: CanvasRenderingContext2D,
-      layouts: PanelLayout[],
       regionTop: number,
       regionBottom: number,
-      originY: number
+      originY: number,
+      totalHeight: number,
+      sectionCount: number
     ) => {
-      const { webtoonWidth, backgroundColor, panelBackgrounds } = stateRef.current;
-      // Base fill guarantees coverage even if layouts is empty.
+      const { webtoonWidth, backgroundColor, canvasSectionColors } = stateRef.current;
+      // Base fill guarantees coverage (e.g. if sectionCount is 0).
       ctx.fillStyle = backgroundColor;
       ctx.fillRect(0, regionTop - originY, webtoonWidth, regionBottom - regionTop);
-      for (let i = 0; i < layouts.length; i++) {
-        const bandTop = i === 0 ? regionTop : layouts[i].top;
-        const bandBottom =
-          i === layouts.length - 1 ? regionBottom : layouts[i + 1].top;
-        const t = Math.max(regionTop, bandTop);
-        const b = Math.min(regionBottom, bandBottom);
+      const n = Math.max(1, sectionCount);
+      const sectionH = totalHeight / n;
+      for (let i = 0; i < n; i++) {
+        const sectionTop = i * sectionH;
+        const sectionBottom = i === n - 1 ? totalHeight : (i + 1) * sectionH;
+        const t = Math.max(regionTop, sectionTop);
+        const b = Math.min(regionBottom, sectionBottom);
         if (b <= t) continue;
-        ctx.fillStyle =
-          panelBackgrounds[layouts[i].panel.panelIndex] || backgroundColor;
+        ctx.fillStyle = canvasSectionColors[i] || backgroundColor;
         ctx.fillRect(0, t - originY, webtoonWidth, b - t);
       }
     },
@@ -864,7 +866,11 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
 
   /** Render one slice to its own canvas: panel-art pass, then bubble pass. */
   const renderSliceCanvas = useCallback(
-    (layouts: PanelLayout[], boundary: SliceBoundary): HTMLCanvasElement => {
+    (
+      layouts: PanelLayout[],
+      boundary: SliceBoundary,
+      totalHeight: number
+    ): HTMLCanvasElement => {
       const { webtoonWidth } = stateRef.current;
 
       // A single panel may be taller than MAX_CANVAS_DIMENSION. Rather than
@@ -885,8 +891,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const sliceTop = boundary.startY;
       const sliceBottom = boundary.startY + boundary.height;
 
-      // Pass 0: per-panel background bands (drawn at -sliceTop into this canvas).
-      fillPanelBackgrounds(ctx, layouts, sliceTop, sliceBottom, sliceTop);
+      // Pass 0: equal-height canvas sections (the slab overlapping this slice).
+      fillCanvasSections(ctx, sliceTop, sliceBottom, sliceTop, totalHeight, layouts.length);
 
       // Pass 1: panel art for blocks overlapping this slice.
       for (const layout of layouts) {
@@ -903,7 +909,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
 
       return canvas;
     },
-    [fillPanelBackgrounds, drawPanelArt, drawBubblesForSlice, drawSfxForSlice]
+    [fillCanvasSections, drawPanelArt, drawBubblesForSlice, drawSfxForSlice]
   );
 
   // ── Stitch / Preview: build a scaled-down composite for on-screen preview ─
@@ -948,8 +954,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Failed to acquire 2D canvas context');
       ctx.scale(scale, scale);
-      // Per-panel background bands span the full strip height.
-      fillPanelBackgrounds(ctx, layouts, 0, totalHeight, 0);
+      // Equal-height canvas sections span the full strip height.
+      fillCanvasSections(ctx, 0, totalHeight, 0, totalHeight, layouts.length);
       // Background = panel ART ONLY. Bubbles are rendered as draggable DOM
       // overlays on top (see bubbleOverlays), so they stay interactive and the
       // preview reflects live override positions without re-stitching.
@@ -980,7 +986,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     } finally {
       dispatch({ type: 'SET_STITCHING', isStitching: false });
     }
-  }, [ensureImages, computeLayout, computeSlices, fillPanelBackgrounds]);
+  }, [ensureImages, computeLayout, computeSlices, fillCanvasSections]);
 
   // ── Slice & Export: render each slice, upload to S3, ZIP + persist ───────
   const sliceAndExport = useCallback(async () => {
@@ -990,7 +996,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     try {
       await ensureImages();
       await preloadSfxFonts(stateRef.current.sfxItems);
-      const { layouts } = computeLayout();
+      const { layouts, totalHeight } = computeLayout();
       const boundaries = computeSlices(layouts);
       setSliceBoundaries(boundaries);
 
@@ -1002,7 +1008,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           type: 'SET_STATUS',
           statusMessage: `Rendering slice ${boundary.index + 1}/${boundaries.length}…`,
         });
-        const canvas = renderSliceCanvas(layouts, boundary);
+        const canvas = renderSliceCanvas(layouts, boundary, totalHeight);
         const blob = await new Promise<Blob | null>((resolve) =>
           canvas.toBlob((b) => resolve(b), 'image/png')
         );
@@ -1043,7 +1049,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         panelOrder: s.panelOrder,
         gutterPx: s.gutterPx,
         backgroundColor: s.backgroundColor,
-        panelBackgrounds: s.panelBackgrounds,
+        canvasSectionColors: s.canvasSectionColors,
         perPanelPadding: s.perPanelPadding,
         webtoonWidth: s.webtoonWidth,
         maxSliceHeight: s.maxSliceHeight,
@@ -1404,28 +1410,28 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   }, [state.panelOverrides, stitchPreview, schedulePanelSave]);
 
   /**
-   * Set a single panel's background colour and debounce-persist the map.
-   * Changing it invalidates the preview (via the panelBackgrounds effect dep),
-   * so the user re-stitches to see it — matching how the global colour behaves.
+   * Set a single canvas section's colour and debounce-persist the map. Changing
+   * it invalidates the preview (via the canvasSectionColors effect dep), so the
+   * user re-stitches to see it — matching how the global colour behaves.
    */
-  const setPanelBackground = useCallback(
-    (panelIndex: number, color: string) => {
-      dispatch({ type: 'SET_PANEL_BACKGROUND', panelIndex, color });
-      if (panelBgSaveTimerRef.current) clearTimeout(panelBgSaveTimerRef.current);
-      panelBgSaveTimerRef.current = setTimeout(() => {
+  const setCanvasSectionColor = useCallback(
+    (sectionIndex: number, color: string) => {
+      dispatch({ type: 'SET_CANVAS_SECTION_COLOR', sectionIndex, color });
+      if (sectionColorSaveTimerRef.current) clearTimeout(sectionColorSaveTimerRef.current);
+      sectionColorSaveTimerRef.current = setTimeout(() => {
         saveWebtoonComposer(projectId, {
-          panelBackgrounds: stateRef.current.panelBackgrounds,
+          canvasSectionColors: stateRef.current.canvasSectionColors,
         }).catch(console.error);
       }, 600);
     },
     [projectId]
   );
 
-  /** Clear all per-panel background colours and persist the reset. */
-  const resetPanelBackgrounds = useCallback(() => {
-    dispatch({ type: 'RESET_PANEL_BACKGROUNDS' });
-    if (panelBgSaveTimerRef.current) clearTimeout(panelBgSaveTimerRef.current);
-    saveWebtoonComposer(projectId, { panelBackgrounds: {} }).catch(console.error);
+  /** Clear all per-section canvas colours and persist the reset. */
+  const resetCanvasSectionColors = useCallback(() => {
+    dispatch({ type: 'RESET_CANVAS_SECTION_COLORS' });
+    if (sectionColorSaveTimerRef.current) clearTimeout(sectionColorSaveTimerRef.current);
+    saveWebtoonComposer(projectId, { canvasSectionColors: {} }).catch(console.error);
   }, [projectId]);
 
   /** Restore all hidden bubbles and persist the reset. */
@@ -1495,12 +1501,12 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           }).catch(console.error);
         }
       }
-      if (panelBgSaveTimerRef.current) {
-        clearTimeout(panelBgSaveTimerRef.current);
-        panelBgSaveTimerRef.current = null;
+      if (sectionColorSaveTimerRef.current) {
+        clearTimeout(sectionColorSaveTimerRef.current);
+        sectionColorSaveTimerRef.current = null;
         if (projectIdRef.current) {
           saveWebtoonComposer(projectIdRef.current, {
-            panelBackgrounds: stateRef.current.panelBackgrounds,
+            canvasSectionColors: stateRef.current.canvasSectionColors,
           }).catch(console.error);
         }
       }
@@ -1552,10 +1558,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     commitPanelTransform,
     resetPanelOverrides,
     hasPanelOverrides,
-    panelBackgrounds: state.panelBackgrounds,
-    setPanelBackground,
-    resetPanelBackgrounds,
-    hasPanelBackgrounds: Object.keys(state.panelBackgrounds).length > 0,
+    canvasSectionColors: state.canvasSectionColors,
+    setCanvasSectionColor,
+    resetCanvasSectionColors,
+    hasCanvasSectionColors: Object.keys(state.canvasSectionColors).length > 0,
     scheduleOverrideSave,
     resetBubbleOverrides,
     clearHiddenBubbles,

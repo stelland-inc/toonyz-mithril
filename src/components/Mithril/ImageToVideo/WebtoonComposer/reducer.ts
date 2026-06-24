@@ -14,7 +14,7 @@ export const initialState: WebtoonComposerState = {
   bubblesByPage: {},
   gutterPx: 0,
   backgroundColor: '#ffffff',
-  panelBackgrounds: {},
+  canvasSectionColors: {},
   perPanelPadding: 0,
   webtoonWidth: 800,
   maxSliceHeight: 1280,
@@ -47,8 +47,8 @@ export type WebtoonComposerAction =
       panelsPerPage?: number;
     }
   | { type: 'SET_PANEL_ORDER'; panelOrder: number[] }
-  | { type: 'SET_PANEL_BACKGROUND'; panelIndex: number; color: string }
-  | { type: 'RESET_PANEL_BACKGROUNDS' }
+  | { type: 'SET_CANVAS_SECTION_COLOR'; sectionIndex: number; color: string }
+  | { type: 'RESET_CANVAS_SECTION_COLORS' }
   | {
       type: 'SET_BUBBLE_OVERRIDE';
       bubbleId: string;
@@ -80,7 +80,7 @@ export type WebtoonComposerAction =
       webtoonWidth: number;
       maxSliceHeight: number;
       panelsPerPage: number;
-      panelBackgrounds: Record<number, string>;
+      canvasSectionColors: Record<number, string>;
       panelOrder: number[];
       bubbleOverrides: Record<string, BubblePositionOverride>;
       panelOverrides: Record<number, PanelTransformOverride>;
@@ -113,7 +113,7 @@ export function webtoonComposerReducer(
         bubblesByPage: action.bubblesByPage,
         gutterPx: initialState.gutterPx,
         backgroundColor: initialState.backgroundColor,
-        panelBackgrounds: {},
+        canvasSectionColors: {},
         perPanelPadding: initialState.perPanelPadding,
         webtoonWidth: initialState.webtoonWidth,
         maxSliceHeight: initialState.maxSliceHeight,
@@ -139,17 +139,17 @@ export function webtoonComposerReducer(
     case 'SET_PANEL_ORDER':
       return { ...state, panelOrder: action.panelOrder };
 
-    case 'SET_PANEL_BACKGROUND':
+    case 'SET_CANVAS_SECTION_COLOR':
       return {
         ...state,
-        panelBackgrounds: {
-          ...state.panelBackgrounds,
-          [action.panelIndex]: action.color,
+        canvasSectionColors: {
+          ...state.canvasSectionColors,
+          [action.sectionIndex]: action.color,
         },
       };
 
-    case 'RESET_PANEL_BACKGROUNDS':
-      return { ...state, panelBackgrounds: {} };
+    case 'RESET_CANVAS_SECTION_COLORS':
+      return { ...state, canvasSectionColors: {} };
 
     case 'SET_BUBBLE_OVERRIDE':
       return {
@@ -206,7 +206,7 @@ export function webtoonComposerReducer(
         ...state,
         gutterPx: action.gutterPx,
         backgroundColor: action.backgroundColor,
-        panelBackgrounds: action.panelBackgrounds,
+        canvasSectionColors: action.canvasSectionColors,
         perPanelPadding: action.perPanelPadding,
         webtoonWidth: action.webtoonWidth,
         maxSliceHeight: action.maxSliceHeight,

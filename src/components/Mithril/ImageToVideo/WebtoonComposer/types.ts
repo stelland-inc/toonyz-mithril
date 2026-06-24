@@ -257,15 +257,16 @@ export interface WebtoonComposerState {
 
   // ── Settings ──────────────────────────────────────────────────────────
   gutterPx: number;
-  /** Default strip background, used for any panel without its own override. */
+  /** Default canvas colour, used for any section without its own override. */
   backgroundColor: string;
   /**
-   * Per-panel background colour, keyed by panelIndex. The composed strip is
-   * partitioned into vertical bands (one per panel, in reading order); each
-   * band is filled with its panel's colour, falling back to `backgroundColor`
-   * when absent. Lets individual panels carry a different backdrop.
+   * Per-section canvas background colour, keyed by SECTION INDEX (0-based
+   * reading-order position). The canvas is split into N equal-height horizontal
+   * bands (N = panel count); band i is filled with `canvasSectionColors[i]`,
+   * falling back to `backgroundColor`. These bands are pinned to fixed canvas
+   * fractions, so a colour stays in place when a panel is moved/scaled over it.
    */
-  panelBackgrounds: Record<number, string>;
+  canvasSectionColors: Record<number, string>;
   perPanelPadding: number;
   webtoonWidth: number;
   maxSliceHeight: number;

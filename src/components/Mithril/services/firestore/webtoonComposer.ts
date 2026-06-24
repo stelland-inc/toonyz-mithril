@@ -69,8 +69,8 @@ export interface WebtoonComposerData {
   panelOrder: number[];
   gutterPx: number;
   backgroundColor: string;
-  /** Per-panel background colour overrides, keyed by panelIndex. */
-  panelBackgrounds: Record<number, string>;
+  /** Per-section canvas colour overrides, keyed by section index (0-based). */
+  canvasSectionColors: Record<number, string>;
   perPanelPadding: number;
   webtoonWidth: number;
   maxSliceHeight: number;
@@ -106,7 +106,7 @@ export async function getWebtoonComposer(
     gutterPx: typeof data.gutterPx === 'number' ? data.gutterPx : 0,
     backgroundColor:
       typeof data.backgroundColor === 'string' ? data.backgroundColor : '#ffffff',
-    panelBackgrounds: sanitizePanelBackgrounds(data.panelBackgrounds),
+    canvasSectionColors: sanitizeCanvasSectionColors(data.canvasSectionColors),
     perPanelPadding:
       typeof data.perPanelPadding === 'number' ? data.perPanelPadding : 0,
     webtoonWidth: typeof data.webtoonWidth === 'number' ? data.webtoonWidth : 800,
@@ -183,11 +183,11 @@ function sanitizePanelOverrides(
 }
 
 /**
- * Coerce a raw Firestore value into a valid panelBackgrounds record. Keys are
- * panelIndex numbers (Firestore map string keys); values must be hex/colour
+ * Coerce a raw Firestore value into a valid canvasSectionColors record. Keys are
+ * section indices (Firestore map string keys); values must be hex/colour
  * strings. Entries with non-numeric keys or non-string colours are dropped.
  */
-function sanitizePanelBackgrounds(raw: unknown): Record<number, string> {
+function sanitizeCanvasSectionColors(raw: unknown): Record<number, string> {
   const result: Record<number, string> = {};
   if (!raw || typeof raw !== 'object') return result;
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
