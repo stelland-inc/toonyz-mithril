@@ -15,7 +15,7 @@ import { ProjectType, getStageConfig } from './config/projectTypes';
 import { useUiMode } from './hooks/useUiMode';
 import { useToast } from '@/hooks/use-toast';
 
-export type TypeCategory = 'novel-to-video' | 'manga-to-video' | 'webtoon-to-video' | 'webnovel-trailer' | 'manga-to-webtoon';
+export type TypeCategory = 'novel-to-video' | 'manga-to-video' | 'webtoon-to-video' | 'webnovel-trailer' | 'manga-to-webtoon' | 'video-to-video';
 type ViewMode = 'list' | 'grid';
 const VIEW_MODE_KEY = 'mithril_projects_view_mode';
 
@@ -33,6 +33,8 @@ export const TYPE_CATEGORY_MAP: Partial<Record<ProjectType, TypeCategory>> = {
   'webnovel-trailer-nsfw': 'webnovel-trailer',
   'manga-to-webtoon': 'manga-to-webtoon',
   'manga-to-webtoon-nsfw': 'manga-to-webtoon',
+  'video-to-video': 'video-to-video',
+  'video-to-video-nsfw': 'video-to-video',
 };
 
 interface CategoryConfig {
@@ -73,9 +75,15 @@ export const CATEGORY_CONFIG: Record<TypeCategory, CategoryConfig> = {
     accent: 'text-rose-400',
     iconBg: 'bg-rose-500/10',
   },
+  'video-to-video': {
+    label: 'Video to Video (V2V)',
+    icon: <Clapperboard className="w-8 h-8" />,
+    accent: 'text-amber-400',
+    iconBg: 'bg-amber-500/10',
+  },
 };
 
-const CATEGORY_ORDER: TypeCategory[] = ['novel-to-video', 'manga-to-video', 'webtoon-to-video', 'webnovel-trailer', 'manga-to-webtoon'];
+const CATEGORY_ORDER: TypeCategory[] = ['novel-to-video', 'manga-to-video', 'webtoon-to-video', 'webnovel-trailer', 'manga-to-webtoon', 'video-to-video'];
 
 const STAGE_ICON_MAP: Record<string, React.ReactNode> = {
   'mithril_stage_id_converter': <Hash className="w-6 h-6" />,
@@ -96,6 +104,8 @@ const STAGE_ICON_MAP: Record<string, React.ReactNode> = {
   'mithril_i2v_stage5':                   <Video className="w-6 h-6" />,
   'mithril_i2v_stage_webtoon_reframe':    <ScrollText className="w-6 h-6" />,
   'mithril_i2v_stage_webtoon_composer':   <Layers className="w-6 h-6" />,
+  'mithril_v2v_stage1':                   <Film className="w-6 h-6" />,
+  'mithril_v2v_stage2':                   <Video className="w-6 h-6" />,
 };
 
 export default function ProjectListPage() {
@@ -165,6 +175,7 @@ export default function ProjectListPage() {
       'webtoon-to-video': 0,
       'webnovel-trailer': 0,
       'manga-to-webtoon': 0,
+      'video-to-video': 0,
     };
     projects.forEach((p) => {
       const cat = TYPE_CATEGORY_MAP[p.projectType];
@@ -303,6 +314,8 @@ export default function ProjectListPage() {
       'mithril_i2v_stage5': 'Video Generation',
       'mithril_i2v_stage_webtoon_reframe': 'Webtoon Reframe',
       'mithril_i2v_stage_webtoon_composer': 'Webtoon Composer',
+      'mithril_v2v_stage1': 'Clip Upload',
+      'mithril_v2v_stage2': 'Restyle Review',
     };
     return labelMap[stageConfig.labelKey] || `Stage ${stageId}`;
   }

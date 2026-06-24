@@ -2,14 +2,14 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { BookText, ImagePlay, Shell, TvMinimalPlay, ScrollText, ArrowLeft, Loader2 } from 'lucide-react';
+import { BookText, ImagePlay, Shell, TvMinimalPlay, ScrollText, Clapperboard, ArrowLeft, Loader2 } from 'lucide-react';
 import { Input } from '@/components/shadcnUI/Input';
 import { Button } from '@/components/shadcnUI/Button';
 import { createProject, getProject } from './services/firestore';
 import { useMithrilAuth } from './auth/MithrilAuthContext';
 import { ProjectType } from './config/projectTypes';
 
-type CategoryId = 'novel-to-video' | 'manga-to-video' | 'webtoon-to-video' | 'webnovel-trailer' | 'manga-to-webtoon';
+type CategoryId = 'novel-to-video' | 'manga-to-video' | 'webtoon-to-video' | 'webnovel-trailer' | 'manga-to-webtoon' | 'video-to-video';
 
 interface CategoryCard {
   id: CategoryId;
@@ -60,6 +60,13 @@ const CATEGORIES: CategoryCard[] = [
     description:
       'Reframe and recompose manga panels into a vertical, scrollable webtoon format with AI-assisted layout.',
   },
+  {
+    id: 'video-to-video',
+    icon: <Clapperboard className="w-5 h-5" />,
+    title: 'Video to Video',
+    description:
+      'Restyle live-action clips into 2D animation — rotoscope and style-transfer keeping the source motion.',
+  },
 ];
 
 const CATEGORY_VARIANTS: Record<CategoryId, VariantOption[]> = {
@@ -84,6 +91,10 @@ const CATEGORY_VARIANTS: Record<CategoryId, VariantOption[]> = {
   'manga-to-webtoon': [
     { type: 'manga-to-webtoon', label: 'General', isNsfw: false },
     { type: 'manga-to-webtoon-nsfw', label: 'NSFW', isNsfw: true },
+  ],
+  'video-to-video': [
+    { type: 'video-to-video', label: 'General', isNsfw: false },
+    { type: 'video-to-video-nsfw', label: 'NSFW', isNsfw: true },
   ],
 };
 
