@@ -2580,30 +2580,22 @@ export default function WebnovelTrailer() {
 
             <div className="flex items-center gap-2 flex-wrap justify-end">
               {/* Directing style preset */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-[10px] text-gray-500 uppercase font-bold">Style</span>
+              <select
+                value={selectedStyleId ?? ''}
+                onChange={(e) => e.target.value ? handlePresetSelect(e.target.value) : handleClearPreset()}
+                className="bg-gray-800 text-xs text-gray-300 border border-gray-600 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-0 focus:border-purple-400"
+              >
+                <option value="">Style: None</option>
                 {ALL_STYLE_IDS.map((id) => {
                   const entry = getStyleEntry(id);
                   if (!entry) return null;
-                  const label = `${entry.preset.displayName} / ${entry.card.filmTitle}`;
-                  const isActive = selectedStyleId === id;
                   return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => isActive ? handleClearPreset() : handlePresetSelect(id)}
-                      title={isActive ? `Clear style: ${label}` : `Apply style: ${label}`}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-all ${
-                        isActive
-                          ? 'bg-purple-100 dark:bg-purple-900/30 border-purple-400 text-purple-700 dark:text-purple-300'
-                          : 'bg-gray-800 border-gray-600 text-gray-400 hover:border-gray-400 hover:text-gray-200'
-                      }`}
-                    >
-                      {isActive ? `${label} ✓` : label}
-                    </button>
+                    <option key={id} value={id}>
+                      {entry.preset.displayName} / {entry.card.filmTitle}
+                    </option>
                   );
                 })}
-              </div>
+              </select>
 
               {/* Aspect ratio toggle */}
               <div className="bg-gray-800 rounded-lg p-1 flex text-xs font-bold">
