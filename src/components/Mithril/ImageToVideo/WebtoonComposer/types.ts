@@ -159,6 +159,8 @@ export interface BubblePositionOverride {
  *  - `borderWidth` stroke width (px) of the border drawn around the panel art.
  *             0 (default) means no border.
  *  - `borderColor` CSS colour of the panel border (default '#000000').
+ *  - `borderSides` which sides receive the border stroke: 'top-bottom' (default)
+ *             draws only the top and bottom edges; 'all' draws all four sides.
  */
 export interface PanelTransformOverride {
   scale?: number;
@@ -166,6 +168,7 @@ export interface PanelTransformOverride {
   offsetY?: number;
   borderWidth?: number;
   borderColor?: string;
+  borderSides?: 'all' | 'top-bottom';
 }
 
 /**
