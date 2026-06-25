@@ -20,6 +20,7 @@ from app.core.camera_choreography import (
     evaluate_camera_distribution,
 )
 from app.core.camera_purpose import build_camera_purpose_block
+from app.core.direction_grammar import get_pattern
 from app.core.errors import (
     ErrorCode,
     VideoJobError,
@@ -120,6 +121,8 @@ STORYBOARD_RESPONSE_SCHEMA = {
                                 "backgroundIdD": {"type": "STRING"},
                                 "trailerScriptKo": {"type": "STRING"},
                                 "trailerScriptEn": {"type": "STRING"},
+                                "patternBeat": {"type": "STRING"},
+                                "patternBeatIndex": {"type": "INTEGER"},
                             },
                             "required": [
                                 "story", "attentionDevice", "attentionAction", "attentionExpression", "attentionMood",
@@ -1582,6 +1585,32 @@ async def process_storyboard(
         }
 
 
+def build_direction_pattern_block(pattern_id: str | None) -> str:
+    """Build a hard composition-constraint block for a Layer-1 direction pattern.
+
+    Returns an empty string when no pattern is set or the id is unknown, so the
+    prompt is byte-identical to the legacy path in that case.
+    """
+    if not pattern_id:
+        return ""
+    pattern = get_pattern(pattern_id)
+    if not pattern:
+        return ""
+    sequence_lines = "\n".join(
+        f"  {i + 1}. {beat}" for i, beat in enumerate(pattern["sequence"])
+    )
+    return f"""
+**[DIRECTION GRAMMAR — COMPOSITION CONSTRAINT (Layer 1)]**
+Pattern: {pattern['id']} "{pattern['patternName']}"
+Instruction: {pattern['mithrilUsage']}
+
+The clips in this scene MUST follow this exact beat sequence — regardless of source chronology:
+{sequence_lines}
+
+Each clip corresponds to one beat. Tag each clip's `patternBeat` with the beat name (e.g. "{pattern['sequence'][0]}") and `patternBeatIndex` with its 0-based ordinal. This ordering is a HARD CONSTRAINT — the disclosure structure of the scene depends on it.
+"""
+
+
 async def _generate_storyboard_with_gemini(
     job: JobDocument,
     api_key: str,
@@ -1766,6 +1795,7 @@ async def _generate_storyboard_with_gemini(
 
     cinematic_palette_block = _build_cinematic_palette_block(job)
     character_appearances_block = format_character_appearances_block(job.character_appearances)
+    direction_pattern_block = build_direction_pattern_block(job.direction_pattern_id)
 
     prompt = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.render(
         job=job,
@@ -1783,6 +1813,7 @@ async def _generate_storyboard_with_gemini(
         camera_purpose_block=camera_purpose_block,
         cinematic_palette_block=cinematic_palette_block,
         character_appearances_block=character_appearances_block,
+        direction_pattern_block=direction_pattern_block,
     )
     result, usage_metadata = await call_gemini(
         client,
