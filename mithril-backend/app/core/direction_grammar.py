@@ -1,14 +1,32 @@
 """Layer-1 direction grammar patterns (composition constraints).
 
-Mirrors `src/components/Mithril/config/directionGrammar.ts`. Only the fields the
-backend needs (id, goal, patternName, sequence, mithrilUsage) are kept here.
+Mirrors `src/components/Mithril/config/directionGrammar.ts`. Adds `useWhen` triggers
+for classifier prompt injection (§4.2 of direction-grammar-two-layer-spec.md).
 """
+
+GOAL_FAMILY_DESCRIPTIONS: dict[str, str] = {
+    "shock": (
+        "Reveals effect/result before cause, then reframes earlier information at the end. "
+        "Best for: betrayal, twist, reversal, hidden cause, shocking reveal, object meaning reversal."
+    ),
+    "tension": (
+        "Delays or suppresses key information; threat felt through space, sound, objects, "
+        "partial bodies, or absence. Best for: unseen threat, pursuit, horror, unknown identity, "
+        "offscreen harm, faceless power, suspense, withheld decision."
+    ),
+    "emotion": (
+        "Replaces suspense with emotional density; stillness, faces, silence, restraint, and "
+        "small actions carry meaning. Best for: grief, resolve, separation, suppressed tears, "
+        "quiet growth, endurance, non-verbal comfort, emotional interiority."
+    ),
+}
 
 DIRECTION_PATTERNS: dict[str, dict] = {
     "S-01": {
         "id": "S-01",
         "goal": "shock",
         "patternName": "reaction_before_cause",
+        "useWhen": ["reaction_without_context", "hidden_cause", "surprise_reveal", "face_or_body_reaction_as_hook"],
         "sequence": [
             "reaction_without_context",
             "context_introduced",
@@ -21,6 +39,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "S-02",
         "goal": "shock",
         "patternName": "third_party_reaction_gateway",
+        "useWhen": ["bystander_reaction", "crowd_reaction", "protagonist_discovers_late", "public_reveal"],
         "sequence": [
             "bystander_reacts_without_cause",
             "cause_partially_visible",
@@ -33,6 +52,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "S-03",
         "goal": "shock",
         "patternName": "shared_sensation_reverse_confirm",
+        "useWhen": ["physical_sensation", "tremor", "pain", "cold_air", "sound_or_smell_clue", "protagonist_confirms_last"],
         "sequence": [
             "physical_sensation_shared",
             "situation_withheld",
@@ -45,6 +65,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "S-04",
         "goal": "shock",
         "patternName": "result_first_bookend",
+        "useWhen": ["consequence_first", "destroyed_result", "betrayal_aftermath", "opening_repeated_with_new_meaning"],
         "sequence": [
             "consequence_shown_first",
             "cause_context_revealed",
@@ -57,6 +78,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "S-05",
         "goal": "shock",
         "patternName": "reaction_evidence_face_reversal",
+        "useWhen": ["face_reaction", "evidence_reveal", "emotional_pivot", "same_face_new_meaning"],
         "sequence": [
             "emotional_reaction_without_cause",
             "evidence_disclosed",
@@ -69,6 +91,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "S-06",
         "goal": "shock",
         "patternName": "emotion_first_cause_assembled",
+        "useWhen": ["emotional_peak_opening", "joy_or_grief_without_reason", "cause_assembled_later", "cathartic_reveal"],
         "sequence": [
             "emotional_peak_without_reason",
             "context_space_introduced",
@@ -83,6 +106,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "S-07",
         "goal": "shock",
         "patternName": "object_meaning_reversal_bookend",
+        "useWhen": ["symbolic_object", "ring_letter_weapon_photo", "object_hook", "object_reframed"],
         "sequence": [
             "object_presented_without_context",
             "situation_reverse_disclosed",
@@ -97,6 +121,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "S-08",
         "goal": "shock",
         "patternName": "consequence_cause_lesson_loop",
+        "useWhen": ["injury_or_failure_result_first", "lesson", "mistake_reconstruction", "cause_effect_loop"],
         "sequence": [
             "consequence_shown",
             "cause_begins",
@@ -111,6 +136,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "S-09",
         "goal": "shock",
         "patternName": "intensity_first_scale_expansion",
+        "useWhen": ["identity_concealed", "proxy_action", "reveal_through_object_not_face", "identity_reversal"],
         "sequence": [
             "emotional_intensity_without_cause",
             "approach_to_cause",
@@ -125,6 +151,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "S-10",
         "goal": "shock",
         "patternName": "contact_reframed_by_declaration",
+        "useWhen": ["parallel_timeline", "two_worlds_collide", "past_present_contrast", "time_cut_reveal"],
         "sequence": [
             "unpleasant_contact_without_context",
             "escape_attempt_shown",
@@ -139,6 +166,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "T-01",
         "goal": "tension",
         "patternName": "threat_implied_never_shown",
+        "useWhen": ["unseen_threat", "door_corridor_shadow", "monster_not_shown", "danger_presence"],
         "sequence": [
             "space_implies_threat",
             "entry_point_approached_not_crossed",
@@ -152,6 +180,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "T-02",
         "goal": "tension",
         "patternName": "unfamiliar_body_gradual_awareness",
+        "useWhen": ["countdown", "deadline", "ticking_clock", "time_pressure"],
         "sequence": [
             "unfamiliar_space_perceived",
             "body_feels_wrong",
@@ -165,6 +194,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "T-03",
         "goal": "tension",
         "patternName": "sensory_deprivation_sound_only",
+        "useWhen": ["audience_knows_more", "dramatic_irony", "hidden_observer", "protagonist_unaware"],
         "sequence": [
             "visual_channel_blocked",
             "threat_communicated_by_sound",
@@ -178,6 +208,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "T-04",
         "goal": "tension",
         "patternName": "decision_withheld_transferred_to_sound",
+        "useWhen": ["pursuit", "chase", "escape", "movement_under_threat"],
         "sequence": [
             "empty_space_before_character",
             "body_part_signals_conflict",
@@ -191,6 +222,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "T-05",
         "goal": "tension",
         "patternName": "victim_face_withheld",
+        "useWhen": ["unknown_identity", "masked_figure", "faceless_power", "withheld_name"],
         "sequence": [
             "threat_space_established",
             "infiltration_partial_view",
@@ -204,6 +236,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "T-06",
         "goal": "tension",
         "patternName": "absence_to_presence_withheld",
+        "useWhen": ["trap", "enclosed_space", "no_exit", "constraint"],
         "sequence": [
             "absence_established",
             "search_without_result",
@@ -216,6 +249,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "T-07",
         "goal": "tension",
         "patternName": "power_through_withholding",
+        "useWhen": ["deception_detected", "false_safety", "protagonist_fooled", "audience_suspects"],
         "sequence": [
             "setting_without_identity",
             "key_information_obscured",
@@ -230,6 +264,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "T-08",
         "goal": "tension",
         "patternName": "calm_broken_by_unseen_event",
+        "useWhen": ["withheld_decision", "suspended_choice", "silence_before_answer", "power_asymmetry"],
         "sequence": [
             "calm_established",
             "danger_exists_without_character",
@@ -243,6 +278,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "T-09",
         "goal": "tension",
         "patternName": "grief_withheld_implied_by_objects",
+        "useWhen": ["infiltration", "secret_access", "forbidden_space", "discovery_risk"],
         "sequence": [
             "approach_without_identity",
             "destination_partially_glimpsed",
@@ -257,6 +293,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "T-10",
         "goal": "tension",
         "patternName": "pursuit_face_suppressed",
+        "useWhen": ["partial_body", "severed_presence", "fragment_as_threat", "incomplete_reveal"],
         "sequence": [
             "threat_space_without_identity",
             "pursuit_signaled_by_movement",
@@ -271,6 +308,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "E-01",
         "goal": "emotion",
         "patternName": "interior_first_temperature_ending",
+        "useWhen": ["grief", "loss", "silent_mourning", "absence_felt"],
         "sequence": [
             "character_interior_established",
             "contrast_figure_introduced",
@@ -284,6 +322,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "E-02",
         "goal": "emotion",
         "patternName": "contrast_temperature_suppressed_grief",
+        "useWhen": ["resolve", "quiet_decision", "turning_point", "inner_strength"],
         "sequence": [
             "confusion_expressed_physically",
             "other_character_emotes_openly",
@@ -297,6 +336,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "E-03",
         "goal": "emotion",
         "patternName": "numbness_crack_split_unshed",
+        "useWhen": ["separation", "farewell", "distance_growing", "last_moment"],
         "sequence": [
             "emotional_void_established",
             "perception_slowly_returns",
@@ -311,6 +351,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "E-04",
         "goal": "emotion",
         "patternName": "warmth_severed_grief_held",
+        "useWhen": ["suppressed_tears", "held_back_emotion", "controlled_face", "emotion_leaks"],
         "sequence": [
             "connection_established_by_touch",
             "vulnerability_of_other_shown",
@@ -325,6 +366,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "E-05",
         "goal": "emotion",
         "patternName": "same_face_different_resolve",
+        "useWhen": ["non_verbal_comfort", "touch_without_words", "presence_as_support", "silent_solidarity"],
         "sequence": [
             "hesitation_established",
             "warmth_contrasts_cold",
@@ -339,6 +381,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "E-06",
         "goal": "emotion",
         "patternName": "single_face_multi_stage_journey",
+        "useWhen": ["quiet_growth", "gradual_change", "small_action_carries_meaning", "subtle_transformation"],
         "sequence": [
             "departure_emotion_established",
             "recognition_begins",
@@ -353,6 +396,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "E-07",
         "goal": "emotion",
         "patternName": "expressionless_equals_emotion",
+        "useWhen": ["emotional_interiority", "internal_monologue_dominant", "external_action_minimal", "thought_as_scene"],
         "sequence": [
             "cold_observation_established",
             "threat_perceived",
@@ -367,6 +411,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "E-08",
         "goal": "emotion",
         "patternName": "focus_pain_self_soothe_return",
+        "useWhen": ["endurance", "bearing_weight", "no_release", "prolonged_suffering"],
         "sequence": [
             "will_and_focus_established",
             "disturbance_registered",
@@ -381,6 +426,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "E-09",
         "goal": "emotion",
         "patternName": "tension_collapses_non_touch_consoles",
+        "useWhen": ["memory_intrusion", "flashback_emotional", "past_bleeds_into_present", "involuntary_recall"],
         "sequence": [
             "long_held_tension_on_face",
             "recognition_reflected_in_eyes",
@@ -395,6 +441,7 @@ DIRECTION_PATTERNS: dict[str, dict] = {
         "id": "E-10",
         "goal": "emotion",
         "patternName": "unbroken_resolve",
+        "useWhen": ["stillness_as_meaning", "environment_carries_emotion", "absence_of_sound", "empty_space_as_feeling"],
         "sequence": [
             "resolve_established",
             "threat_perceived",
@@ -413,3 +460,36 @@ def get_pattern(pattern_id: str | None) -> dict | None:
     if not pattern_id:
         return None
     return DIRECTION_PATTERNS.get(pattern_id)
+
+
+def get_patterns_by_goal(goal: str) -> list[dict]:
+    """Return all patterns for a given goal family."""
+    return [p for p in DIRECTION_PATTERNS.values() if p["goal"] == goal]
+
+
+def build_classifier_context() -> str:
+    """Build a compact classifier reference block for Gemini prompt injection.
+
+    Emits goal family descriptions + all 30 pattern ids with their useWhen triggers,
+    ready to be appended to the story adaptation prompt (§4.2 spec).
+    """
+    lines = [
+        "\n영상 문법 분류기 참조 (direction grammar classifier):",
+        "각 씬에 대해 아래 3개 goal 중 하나와 해당 goal의 30개 패턴 중 하나를 선택하세요.",
+        "",
+        "── GOAL FAMILIES ──",
+    ]
+    for goal, desc in GOAL_FAMILY_DESCRIPTIONS.items():
+        lines.append(f"• {goal.upper()}: {desc}")
+    lines.append("")
+    lines.append("── PATTERNS (id → use_when triggers) ──")
+    for p in DIRECTION_PATTERNS.values():
+        triggers = ", ".join(p.get("useWhen", []))
+        lines.append(f"• {p['id']} [{p['goal']}]: {triggers}")
+    lines.append("")
+    lines.append("출력 필드 (scene 객체에 추가):")
+    lines.append("• directionGoal: 'shock' | 'tension' | 'emotion'")
+    lines.append("• directionPatternId: 패턴 ID (예: 'S-04')")
+    lines.append("• directionPatternConfidence: 0.0~1.0 (확신도, 선택 사항)")
+    lines.append("• directionMatchedTriggers: 매칭된 use_when 트리거 목록 (디버깅용, 선택 사항)")
+    return "\n".join(lines)

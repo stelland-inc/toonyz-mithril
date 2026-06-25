@@ -172,6 +172,8 @@ export interface AdaptedScene {
   scenePurpose?: ScenePurpose;
   directionGoal?: DirectionGoal;
   directionPatternId?: string;
+  directionPatternConfidence?: number;
+  directionMatchedTriggers?: string[];
 }
 
 export interface StoryAdaptationDocument {

@@ -1209,6 +1209,11 @@ class AdaptedScene(CamelCompatModel):
     cinematic_approach: str | None = None
     follows_reference_index: int | None = None
     scene_purpose: str | None = None
+    # Layer 1 direction grammar (§4.2 spec)
+    direction_goal: str | None = None          # 'shock' | 'tension' | 'emotion'
+    direction_pattern_id: str | None = None    # e.g. 'S-04'
+    direction_pattern_confidence: float | None = None
+    direction_matched_triggers: list[str] | None = None
     clips: list[AdaptedClip] = []
 
 
