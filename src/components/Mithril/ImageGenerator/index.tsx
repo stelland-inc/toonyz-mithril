@@ -28,6 +28,7 @@ import {
   deleteImageGenFramesByPart,
 } from "../services/firestore/imageGen";
 import { getScenes, getClips } from "../services/firestore/storyboard";
+import { updateProject } from "../services/firestore/projects";
 import {
   uploadImageGenFrameImage,
   uploadImageGenRemixImage,
@@ -1081,11 +1082,17 @@ const { language, dictionary } = useLanguage();
     const projectFormat = aspectRatioToFormat(settings.aspectRatio);
     const { stylePrompt } = resolveStyle(styleId, { projectFormat });
     setSettings((prev) => ({ ...prev, styleId, stylePrompt }));
-  }, [settings.aspectRatio]);
+    if (currentProjectId) {
+      void updateProject(currentProjectId, { styleId });
+    }
+  }, [settings.aspectRatio, currentProjectId]);
 
   const handleClearPreset = useCallback(() => {
     setSettings((prev) => ({ ...prev, styleId: undefined }));
-  }, []);
+    if (currentProjectId) {
+      void updateProject(currentProjectId, { styleId: null });
+    }
+  }, [currentProjectId]);
 
   // Save settings to Firestore
   const handleSaveSettings = useCallback(async () => {

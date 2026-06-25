@@ -35,6 +35,9 @@ export interface ProjectMetadata {
   thumbnailRef?: string;      // S3 URL of the selected thumbnail
   thumbnailOptions?: string[]; // S3 URLs of all generated thumbnail candidates
   guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
+  /** Directing-style preset id (e.g. "wkw-itmfl") stored at project root so all
+   *  stages (Storyboard, ImageGen, VideoGen) can read it regardless of order. */
+  styleId?: string;
 }
 
 export interface CreateProjectInput {
@@ -50,6 +53,7 @@ export interface UpdateProjectInput {
   thumbnailOptions?: string[];
   projectType?: ProjectType; // Updated by the guided Type & Genre step (PR4)
   guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
+  styleId?: string | null;
 }
 
 // ============================================

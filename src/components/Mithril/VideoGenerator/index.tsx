@@ -33,8 +33,8 @@ import {
   clearVideo,
 } from "../services/firestore";
 import { getScenes, getClips } from "../services/firestore/storyboard";
-import { getImageGenMeta } from "../services/firestore/imageGen";
 import { resolveStyle } from "@/lib/ai/directing-style";
+import { useProject } from "@/contexts/ProjectContext";
 import { StyleWarningBadge } from "../shared/StyleWarningBadge";
 
 interface LoaderProps {
@@ -60,6 +60,7 @@ export default function VideoGenerator() {
     isLoading: isContextLoading,
     storyboardGenerator,
   } = useMithril();
+  const { currentProject } = useProject();
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
 
@@ -215,19 +216,12 @@ export default function VideoGenerator() {
             // Ignore errors, start fresh
           }
 
-          // Resolve directing-style movement tokens from imageGen metadata
-          try {
-            const imageGenMeta = await getImageGenMeta(currentProjectId);
-            if (imageGenMeta?.styleId) {
-              const fmt = imageGenMeta.aspectRatio === "9:16" ? "portrait" : "landscape";
-              const resolved = resolveStyle(imageGenMeta.styleId, {
-                projectFormat: fmt as "landscape" | "portrait",
-              });
-              setMovementTokens(resolved.movementTokens);
-              setStyleWarnings(resolved.warnings);
-            }
-          } catch {
-            // Non-critical — no-op
+          // Resolve directing-style movement tokens from project-root styleId
+          const styleId = currentProject?.styleId;
+          if (styleId) {
+            const resolved = resolveStyle(styleId, { projectFormat: "landscape" });
+            setMovementTokens(resolved.movementTokens);
+            setStyleWarnings(resolved.warnings);
           }
         }
 
@@ -382,6 +376,7 @@ export default function VideoGenerator() {
     currentStage,
     hasLoaded,
     currentProjectId,
+    currentProject,
     getStageResult,
     isContextLoading,
     toast,

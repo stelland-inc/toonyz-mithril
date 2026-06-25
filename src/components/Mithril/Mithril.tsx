@@ -26,6 +26,8 @@ import WebtoonComposer from "./ImageToVideo/WebtoonComposer";
 import StoryboardEditor from "./ImageToVideo/StoryboardEditor";
 import I2VVideoGenerator from "./ImageToVideo/VideoGenerator";
 import CsvVideoGenerator from "./ImageToVideo/CsvVideoGenerator";
+import ClipUploadStyle from "./VideoToVideo/ClipUploadStyle";
+import RestyleReview from "./VideoToVideo/RestyleReview";
 import NsfwVideoGenerator from "./ImageToVideo/NsfwVideoGenerator";
 import StyleConverter from "./StyleConverter";
 import KreaStyleConverter from "./KreaStyleConverter";
@@ -83,6 +85,8 @@ const STAGE_COMPONENTS: Record<string, ComponentType> = {
   'DirectionAnalysis': DirectionAnalysis,
   'WebnovelTrailerBgSheetGenerator': WebnovelTrailerBgSheetGenerator,
   'WebnovelTrailerImageGenerator': WebnovelTrailerImageGeneratorWrapper,
+  'ClipUploadStyle': ClipUploadStyle,
+  'RestyleReview': RestyleReview,
 };
 
 // Cost Tracker Dashboard Component
@@ -308,7 +312,8 @@ function MithrilContent() {
 
   const isVideoStageComponent = currentStageConfig?.component === 'I2VVideoGenerator'
     || currentStageConfig?.component === 'CsvVideoGenerator'
-    || currentStageConfig?.component === 'NsfwVideoGenerator';
+    || currentStageConfig?.component === 'NsfwVideoGenerator'
+    || currentStageConfig?.component === 'RestyleReview';
   const isAnimeBgStudio = currentStageConfig?.component === 'AnimeBgStudio';
   const needsImageApiKey = (
     (isTextToVideo && (currentStage === 1 || (currentStage >= 3 && currentStage <= 7)) && !isAnimeBgStudio) ||
