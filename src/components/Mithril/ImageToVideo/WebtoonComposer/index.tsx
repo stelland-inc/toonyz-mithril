@@ -657,17 +657,18 @@ function DraggablePanel({
           }}
         />
       )}
-      {/* Move grip — top-left, free 2D drag. */}
+      {/* Whole-panel move surface — grab anywhere on the panel art to drag it,
+          just like a bubble. Bubbles render after panels (so they stack on top)
+          and keep their own pointer area, so dragging a bubble still moves the
+          bubble; empty panel space moves the panel. */}
       <div
         title="Drag to move panel"
         onPointerDown={startMove}
         onPointerMove={moveMove}
         onPointerUp={endMove}
-        className="absolute -top-1.5 -left-1.5 w-4 h-4 flex items-center justify-center rounded-sm border border-white shadow bg-emerald-500 text-white text-[9px] leading-none cursor-move"
+        className="absolute inset-0 cursor-move"
         style={{ pointerEvents: 'auto', touchAction: 'none' }}
-      >
-        ✥
-      </div>
+      />
       {/* Resize grip — bottom-right, uniform scale. */}
       <div
         title="Drag to resize panel (keeps proportion)"
