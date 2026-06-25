@@ -1,5 +1,6 @@
 import { Timestamp } from 'firebase/firestore';
 import type { ProjectType, UiMode } from '../../config/projectTypes';
+import type { DirectionGoal } from '@/components/Mithril/config/directionGrammar';
 
 // ============================================
 // Project Metadata
@@ -153,6 +154,8 @@ export interface AdaptedClip {
   backgroundContext?: string;
   propNotes?: string;
   soundDesignHint?: string;
+  patternBeat?: string;
+  patternBeatIndex?: number;
 }
 
 export interface AdaptedScene {
@@ -167,6 +170,8 @@ export interface AdaptedScene {
   cinematicApproach?: string;
   followsReferenceIndex?: number;
   scenePurpose?: ScenePurpose;
+  directionGoal?: DirectionGoal;
+  directionPatternId?: string;
 }
 
 export interface StoryAdaptationDocument {
