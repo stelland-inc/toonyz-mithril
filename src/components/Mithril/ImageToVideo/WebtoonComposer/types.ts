@@ -100,6 +100,8 @@ export interface SliceBoundary {
    * values can have gaps and are not guaranteed contiguous.
    */
   panelCount: number;
+  /** True when the slice was cut by maxSliceHeight before panelsPerPage was reached. */
+  heightCapped: boolean;
 }
 
 /**

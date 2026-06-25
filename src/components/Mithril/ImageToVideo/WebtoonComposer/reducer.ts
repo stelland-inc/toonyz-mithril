@@ -17,7 +17,7 @@ export const initialState: WebtoonComposerState = {
   canvasSectionColors: {},
   perPanelPadding: 0,
   webtoonWidth: 800,
-  maxSliceHeight: 8000,
+  maxSliceHeight: 16000,
   panelsPerPage: 5,
   bubbleOverrides: {},
   panelOverrides: {},
