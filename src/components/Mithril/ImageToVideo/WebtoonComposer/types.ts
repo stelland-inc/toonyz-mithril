@@ -156,11 +156,16 @@ export interface BubblePositionOverride {
  *  - `offsetY` vertical offset (composed-strip px) from the panel's stacked
  *             baseline top. Free (panels may overlap); clamped so a panel never
  *             moves above the top of the strip.
+ *  - `borderWidth` stroke width (px) of the border drawn around the panel art.
+ *             0 (default) means no border.
+ *  - `borderColor` CSS colour of the panel border (default '#000000').
  */
 export interface PanelTransformOverride {
   scale?: number;
   offsetX?: number;
   offsetY?: number;
+  borderWidth?: number;
+  borderColor?: string;
 }
 
 /**

@@ -688,6 +688,9 @@ function PanelRow({
   bgIsDefault,
   defaultBgColor,
   onBgChange,
+  borderWidth,
+  borderColor,
+  onBorderChange,
   onDragStart,
   onDragOver,
   onDrop,
@@ -703,6 +706,11 @@ function PanelRow({
   /** The canvas default, used to seed the picker when overriding the first time. */
   defaultBgColor: string;
   onBgChange: (color: string) => void;
+  /** Current panel border width in strip px (0 = no border). */
+  borderWidth: number;
+  /** Current panel border color. */
+  borderColor: string;
+  onBorderChange: (width: number, color: string) => void;
   onDragStart: () => void;
   onDragOver: (e: React.DragEvent) => void;
   onDrop: () => void;
@@ -752,6 +760,29 @@ function PanelRow({
             : 'border-2 border-gray-400 dark:border-gray-500'
         }`}
       />
+      {/* Per-panel border: width spinner (0 = off) + color picker.
+          The color picker is only shown when borderWidth > 0. */}
+      <input
+        type="number"
+        min={0}
+        max={20}
+        step={1}
+        value={borderWidth}
+        title={`Panel ${position + 1} border width (px, 0 = none)`}
+        onPointerDown={(e) => e.stopPropagation()}
+        onChange={(e) => onBorderChange(Math.min(20, Math.max(0, Number(e.target.value))), borderColor)}
+        className="w-9 px-1 py-0.5 text-[11px] bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-300 focus:outline-none shrink-0"
+      />
+      {borderWidth > 0 && (
+        <input
+          type="color"
+          value={borderColor}
+          title={`Panel ${position + 1} border color`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onChange={(e) => onBorderChange(borderWidth, e.target.value)}
+          className="w-6 h-6 shrink-0 rounded cursor-pointer bg-transparent border-2 border-gray-400 dark:border-gray-500"
+        />
+      )}
     </div>
   );
 }
@@ -1547,6 +1578,7 @@ export default function WebtoonComposer() {
     moveBubbleFromPreview,
     resizeBubble,
     commitPanelTransform,
+    setPanelBorder,
     resetPanelOverrides,
     hasPanelOverrides,
     canvasSectionColors,
@@ -1889,6 +1921,9 @@ export default function WebtoonComposer() {
                     bgIsDefault={!override}
                     defaultBgColor={backgroundColor}
                     onBgChange={(color) => setCanvasSectionColor(position, color)}
+                    borderWidth={state.panelOverrides[panel.panelIndex]?.borderWidth ?? 0}
+                    borderColor={state.panelOverrides[panel.panelIndex]?.borderColor ?? '#000000'}
+                    onBorderChange={(w, c) => setPanelBorder(panel.panelIndex, w, c)}
                     onDragStart={() => setDragIndex(position)}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={() => handleDrop(position)}

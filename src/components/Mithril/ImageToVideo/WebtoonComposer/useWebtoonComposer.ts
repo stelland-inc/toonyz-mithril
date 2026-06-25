@@ -959,13 +959,36 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         drawPanelArt(ctx, layout, sliceTop);
       }
 
-      // Passes 2–3 bake the bubble/SFX images in. Skipped for the interactive
+      // Pass 2: per-panel borders drawn inset over the art rect.
+      const { panelOverrides } = stateRef.current;
+      for (const layout of layouts) {
+        const blockBottom = layout.top + layout.blockHeight;
+        if (blockBottom <= sliceTop || layout.top >= sliceBottom) continue;
+        const override = panelOverrides[layout.panel.panelIndex];
+        const bw = override?.borderWidth ?? 0;
+        if (bw <= 0) continue;
+        const bc = override?.borderColor ?? '#000000';
+        ctx.save();
+        ctx.strokeStyle = bc;
+        ctx.lineWidth = bw;
+        // Inset by half the line-width so the stroke stays fully inside the art rect.
+        const half = bw / 2;
+        ctx.strokeRect(
+          layout.artX + half,
+          layout.artY - sliceTop + half,
+          layout.artWidth - bw,
+          layout.artHeight - bw
+        );
+        ctx.restore();
+      }
+
+      // Passes 3–4 bake the bubble/SFX images in. Skipped for the interactive
       // preview, where the draggable overlays are the visible (and only) copy.
       if (bakeOverlays) {
-        // Pass 2: all bubbles intersecting this slice (cross-slice safe).
+        // Pass 3: all bubbles intersecting this slice (cross-slice safe).
         drawBubblesForSlice(ctx, layouts, sliceTop, sliceBottom);
 
-        // Pass 3: SFX text overlays intersecting this slice.
+        // Pass 4: SFX text overlays intersecting this slice.
         drawSfxForSlice(ctx, layouts, sliceTop, sliceBottom);
       }
 
@@ -1535,7 +1558,24 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       dispatch({
         type: 'SET_PANEL_OVERRIDE',
         panelIndex,
-        override: { scale, offsetX, offsetY },
+        override: { ...existing, scale, offsetX, offsetY },
+      });
+    },
+    []
+  );
+
+  /**
+   * Set the border style for a single panel. `borderWidth = 0` removes the
+   * border. Triggers a re-stitch + debounced save.
+   */
+  const setPanelBorder = useCallback(
+    (panelIndex: number, borderWidth: number, borderColor: string) => {
+      const existing = stateRef.current.panelOverrides[panelIndex];
+      pendingPanelRestitchRef.current = true;
+      dispatch({
+        type: 'SET_PANEL_OVERRIDE',
+        panelIndex,
+        override: { ...existing, borderWidth, borderColor },
       });
     },
     []
@@ -1779,6 +1819,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     moveBubbleFromPreview,
     resizeBubble,
     commitPanelTransform,
+    setPanelBorder,
     resetPanelOverrides,
     hasPanelOverrides,
     canvasSectionColors: state.canvasSectionColors,

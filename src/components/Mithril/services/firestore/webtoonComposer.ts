@@ -58,11 +58,13 @@ export interface WebtoonBubbleOverride {
   scaleY?: number;
 }
 
-/** Per-panel manual transform: uniform scale + free offset (strip px). */
+/** Per-panel manual transform: uniform scale + free offset (strip px) + optional border. */
 export interface WebtoonPanelOverride {
   scale?: number;
   offsetX?: number;
   offsetY?: number;
+  borderWidth?: number;
+  borderColor?: string;
 }
 
 export interface WebtoonComposerData {
@@ -170,12 +172,15 @@ function sanitizePanelOverrides(
     const idx = Number(key);
     if (!Number.isFinite(idx)) continue;
     if (!value || typeof value !== 'object') continue;
-    const v = value as { scale?: unknown; offsetX?: unknown; offsetY?: unknown };
+    const v = value as { scale?: unknown; offsetX?: unknown; offsetY?: unknown; borderWidth?: unknown; borderColor?: unknown };
     const entry: WebtoonPanelOverride = {};
     if (typeof v.scale === 'number' && Number.isFinite(v.scale)) entry.scale = v.scale;
     if (typeof v.offsetX === 'number' && Number.isFinite(v.offsetX)) entry.offsetX = v.offsetX;
     if (typeof v.offsetY === 'number' && Number.isFinite(v.offsetY)) entry.offsetY = v.offsetY;
-    if (entry.scale !== undefined || entry.offsetX !== undefined || entry.offsetY !== undefined) {
+    if (typeof v.borderWidth === 'number' && Number.isFinite(v.borderWidth)) entry.borderWidth = v.borderWidth;
+    if (typeof v.borderColor === 'string' && v.borderColor) entry.borderColor = v.borderColor;
+    if (entry.scale !== undefined || entry.offsetX !== undefined || entry.offsetY !== undefined ||
+        entry.borderWidth !== undefined || entry.borderColor !== undefined) {
       result[idx] = entry;
     }
   }
