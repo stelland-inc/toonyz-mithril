@@ -336,6 +336,10 @@ function DraggableBubble({
         height: overlay.height,
         touchAction: 'none',
         outline: `${overlay.hasOverride ? '1px solid' : '1px dashed'} ${outlineColor}`,
+        // Bubbles/SFX must sit above the panel overlays (which set zIndex 1, or 5
+        // while dragging) so their pointer area wins — otherwise the panel's
+        // full-area move surface swallows the click and the panel drags instead.
+        zIndex: active ? 20 : 10,
       }}
     >
       {overlay.kind === 'sfx' && sfxItem ? (
@@ -658,9 +662,9 @@ function DraggablePanel({
         />
       )}
       {/* Whole-panel move surface — grab anywhere on the panel art to drag it,
-          just like a bubble. Bubbles render after panels (so they stack on top)
-          and keep their own pointer area, so dragging a bubble still moves the
-          bubble; empty panel space moves the panel. */}
+          just like a bubble. Bubbles carry a higher zIndex than this panel box,
+          so a bubble's own pointer area wins over this surface; empty panel space
+          (not covered by any bubble) moves the panel. */}
       <div
         title="Drag to move panel"
         onPointerDown={startMove}

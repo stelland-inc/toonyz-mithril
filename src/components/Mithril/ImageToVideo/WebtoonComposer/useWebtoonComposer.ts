@@ -874,57 +874,58 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const slices: SliceBoundary[] = [];
       if (layouts.length === 0) return slices;
 
-      // Page geometry is derived from the BASELINE (pre-offset) stack, never the
-      // moved tops. This keeps pages fixed while a panel is dragged: a panel
-      // nudged down past its page seam bleeds (clipped) into the next page's
-      // canvas instead of dragging the page origin — or pulling the next page's
-      // panels up — along with it. The first slice therefore starts at 0.
+      // Page geometry (start + break points) is derived from the BASELINE
+      // (pre-offset) stack, never the moved tops, so dragging a panel never
+      // reflows the pages or shifts a page origin. Each page's HEIGHT, however,
+      // grows past its baseline content end to cover any member dragged downward
+      // — so the panel stays fully visible and extends its own page instead of
+      // clipping at the seam. Membership stays fixed (by baseline), so growth
+      // never pulls the next page's panels in. The first slice starts at 0.
       const baseBottom = (l: PanelLayout) => l.baselineTop + l.blockHeight;
+      const movedBottom = (l: PanelLayout) => l.top + l.blockHeight;
       let sliceStartY = layouts[0].baselineTop;
       let sliceStartPanelArrIdx = 0;
-      let lastBaselineBottom = baseBottom(layouts[0]);
+      // Running maxima for the currently-open slice: baseline content end (for
+      // membership) and the lowest moved art bottom (for the grown height).
+      let sliceBaselineBottom = 0;
+      let sliceMovedBottom = 0;
+
+      const pushSlice = (endArrIdx: number, heightCapped: boolean) => {
+        slices.push({
+          index: slices.length,
+          startY: sliceStartY,
+          baselineBottom: sliceBaselineBottom,
+          // Grow to fit a downward-moved member; never shrink below baseline.
+          height: Math.max(sliceBaselineBottom, sliceMovedBottom) - sliceStartY,
+          startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
+          endPanel: layouts[endArrIdx].panel.panelIndex,
+          panelCount: endArrIdx - sliceStartPanelArrIdx + 1,
+          heightCapped,
+        });
+      };
 
       for (let i = 0; i < layouts.length; i++) {
         const layout = layouts[i];
-        const blockBottom = baseBottom(layout);
-        const projectedHeight = blockBottom - sliceStartY;
+        const projectedHeight = baseBottom(layout) - sliceStartY;
         const projectedCount = i - sliceStartPanelArrIdx + 1;
 
         const heightExceeded = projectedHeight > maxSliceHeight && i > sliceStartPanelArrIdx;
         const countExceeded = projectedCount > panelsPerPage && i > sliceStartPanelArrIdx;
 
         if (heightExceeded || countExceeded) {
-          slices.push({
-            index: slices.length,
-            startY: sliceStartY,
-            height: lastBaselineBottom - sliceStartY,
-            startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
-            endPanel: layouts[i - 1].panel.panelIndex,
-            panelCount: i - sliceStartPanelArrIdx,
-            heightCapped: heightExceeded,
-          });
+          pushSlice(i - 1, heightExceeded);
           sliceStartY = layout.baselineTop;
           sliceStartPanelArrIdx = i;
+          sliceBaselineBottom = 0;
+          sliceMovedBottom = 0;
         }
-        lastBaselineBottom = blockBottom;
+        // Members are contiguous with increasing baselines, so each panel's
+        // baseline bottom is the running max; moved bottoms can be in any order.
+        sliceBaselineBottom = baseBottom(layout);
+        sliceMovedBottom = Math.max(sliceMovedBottom, movedBottom(layout));
       }
 
-      // Final slice. There is no page below it, so extend its height to cover any
-      // downward-moved art (a panel dragged down on the last page must stay fully
-      // visible rather than clip at the baseline seam).
-      let finalBottom = lastBaselineBottom;
-      for (let j = sliceStartPanelArrIdx; j < layouts.length; j++) {
-        finalBottom = Math.max(finalBottom, layouts[j].top + layouts[j].blockHeight);
-      }
-      slices.push({
-        index: slices.length,
-        startY: sliceStartY,
-        height: finalBottom - sliceStartY,
-        startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
-        endPanel: layouts[layouts.length - 1].panel.panelIndex,
-        panelCount: layouts.length - sliceStartPanelArrIdx,
-        heightCapped: false,
-      });
+      pushSlice(layouts.length - 1, false);
 
       return slices;
     },
@@ -1106,18 +1107,23 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       // Pass 0: equal-height canvas sections (the slab overlapping this slice).
       fillCanvasSections(ctx, sliceTop, sliceBottom, sliceTop, totalHeight, layouts.length);
 
-      // Pass 1: panel art for blocks overlapping this slice.
+      // Page membership is by BASELINE slot, not moved position, so a member
+      // dragged down draws (and grows this page) without a neighbouring page's
+      // panel ever leaking in. Art is still drawn at its moved artY; the grown
+      // canvas height keeps it from clipping.
+      const isMember = (layout: PanelLayout) =>
+        layout.baselineTop >= sliceTop && layout.baselineTop < boundary.baselineBottom;
+
+      // Pass 1: panel art for this slice's member panels.
       for (const layout of layouts) {
-        const blockBottom = layout.top + layout.blockHeight;
-        if (blockBottom <= sliceTop || layout.top >= sliceBottom) continue;
+        if (!isMember(layout)) continue;
         drawPanelArt(ctx, layout, sliceTop);
       }
 
       // Pass 2: per-panel borders drawn inset over the art rect.
       const { panelOverrides } = stateRef.current;
       for (const layout of layouts) {
-        const blockBottom = layout.top + layout.blockHeight;
-        if (blockBottom <= sliceTop || layout.top >= sliceBottom) continue;
+        if (!isMember(layout)) continue;
         const override = panelOverrides[layout.panel.panelIndex];
         const bw = override?.borderWidth ?? 0;
         if (bw <= 0) continue;
@@ -1580,16 +1586,18 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const panelOverlays = useMemo<PanelOverlay[]>(() => {
     const layouts = previewLayoutsRef.current;
     if (layouts.length === 0) return [];
-    // Restrict to panels whose block overlaps the current page's band and
-    // position them in PAGE space (top = (artY − pageStartY) × display scale).
+    // Restrict to the page's MEMBER panels (by baseline slot, matching the baked
+    // art) and position them in PAGE space (top = (artY − pageStartY) × scale).
+    // Using baseline membership keeps a downward-dragged panel's box on its own
+    // page and never shows a neighbouring page's box here.
     const slice = previewSlicesRef.current[currentPage];
     const pageTop = slice ? slice.startY : 0;
-    const pageBottom = slice ? slice.startY + slice.height : Infinity;
+    const pageBaselineBottom = slice ? slice.baselineBottom : Infinity;
     return layouts
-      .filter((layout) => {
-        const blockBottom = layout.top + layout.blockHeight;
-        return blockBottom > pageTop && layout.top < pageBottom;
-      })
+      .filter(
+        (layout) =>
+          layout.baselineTop >= pageTop && layout.baselineTop < pageBaselineBottom
+      )
       .map((layout) => {
         const override = state.panelOverrides[layout.panel.panelIndex];
         return {
