@@ -1699,7 +1699,6 @@ export default function WebtoonComposer() {
     backgroundColor,
     perPanelPadding,
     webtoonWidth,
-    maxSliceHeight,
     panelsPerPage,
     isLoading,
     isStitching,
@@ -1771,10 +1770,10 @@ export default function WebtoonComposer() {
 
       {/* Config bar */}
       <div className="p-4 bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-lg">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              Webtoon Width (px)
+        <div className="flex items-end gap-3">
+          <div className="flex-1 min-w-0">
+            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
+              Width (px)
             </label>
             <NumberInput
               min={200}
@@ -1784,26 +1783,11 @@ export default function WebtoonComposer() {
               onCommit={(webtoonWidth) =>
                 dispatch({ type: 'SET_CONFIG', webtoonWidth })
               }
-              className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              Max Slice Height (px)
-            </label>
-            <NumberInput
-              min={400}
-              max={16000}
-              step={20}
-              value={maxSliceHeight}
-              onCommit={(maxSliceHeight) =>
-                dispatch({ type: 'SET_CONFIG', maxSliceHeight })
-              }
-              className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+          <div className="flex-1 min-w-0">
+            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
               Gutter (px)
             </label>
             <NumberInput
@@ -1814,12 +1798,12 @@ export default function WebtoonComposer() {
               onCommit={(gutterPx) =>
                 dispatch({ type: 'SET_CONFIG', gutterPx })
               }
-              className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              Panel Padding (px)
+          <div className="flex-1 min-w-0">
+            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
+              Padding (px)
             </label>
             <NumberInput
               min={0}
@@ -1829,12 +1813,12 @@ export default function WebtoonComposer() {
               onCommit={(perPanelPadding) =>
                 dispatch({ type: 'SET_CONFIG', perPanelPadding })
               }
-              className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              Panels per Page
+          <div className="flex-1 min-w-0">
+            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
+              Panels/Page
             </label>
             <NumberInput
               min={1}
@@ -1844,12 +1828,12 @@ export default function WebtoonComposer() {
               onCommit={(panelsPerPage) =>
                 dispatch({ type: 'SET_CONFIG', panelsPerPage })
               }
-              className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              Background (default)
+          <div className="flex-none w-16">
+            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
+              BG Color
             </label>
             <input
               type="color"
@@ -1857,7 +1841,7 @@ export default function WebtoonComposer() {
               onChange={(e) =>
                 dispatch({ type: 'SET_CONFIG', backgroundColor: e.target.value })
               }
-              className="w-full h-[34px] px-1 py-0.5 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md cursor-pointer"
+              className="w-full h-[26px] px-1 py-0.5 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md cursor-pointer"
             />
           </div>
         </div>
@@ -1897,12 +1881,10 @@ export default function WebtoonComposer() {
             )}
           {sliceBoundaries.length > 0 &&
             (() => {
-              const mismatched = sliceBoundaries.filter(
-                (b) => b.panelCount !== panelsPerPage
-              ).length;
-              return mismatched > 0 ? (
+              const capped = sliceBoundaries.filter((b) => b.heightCapped).length;
+              return capped > 0 ? (
                 <span className="text-xs text-amber-600 dark:text-amber-400">
-                  {mismatched} page(s) &ne; {panelsPerPage} panels
+                  {capped} page(s) cut early — panels too tall for max height limit
                 </span>
               ) : null;
             })()}

@@ -739,6 +739,35 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     projectId,
   ]);
 
+  // ── Persist config changes to Firestore (debounced) ─────────────────────
+  useEffect(() => {
+    if (previewInvalidationSeed.current) return;
+    const timer = setTimeout(() => {
+      const s = stateRef.current;
+      saveWebtoonComposer(projectId, {
+        gutterPx: s.gutterPx,
+        backgroundColor: s.backgroundColor,
+        canvasSectionColors: s.canvasSectionColors,
+        perPanelPadding: s.perPanelPadding,
+        webtoonWidth: s.webtoonWidth,
+        maxSliceHeight: s.maxSliceHeight,
+        panelsPerPage: s.panelsPerPage,
+        panelOrder: s.panelOrder,
+      }).catch(console.error);
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [
+    state.gutterPx,
+    state.backgroundColor,
+    state.canvasSectionColors,
+    state.perPanelPadding,
+    state.webtoonWidth,
+    state.maxSliceHeight,
+    state.panelsPerPage,
+    state.panelOrder,
+    projectId,
+  ]);
+
   // ── Ensure all ordered panel images are decoded and cached ──────────────
   const ensureImages = useCallback(async (): Promise<void> => {
     const { panels, panelOrder, hiddenBubbleIds } = stateRef.current;
@@ -852,8 +881,6 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         const countExceeded = projectedCount > panelsPerPage && i > sliceStartPanelArrIdx;
 
         if (heightExceeded || countExceeded) {
-          // Close the slice before this panel (cut on the preceding gutter).
-          // Whichever condition (height or count) triggers first wins this boundary.
           slices.push({
             index: slices.length,
             startY: sliceStartY,
@@ -861,8 +888,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
             endPanel: layouts[i - 1].panel.panelIndex,
             panelCount: i - sliceStartPanelArrIdx,
+            heightCapped: heightExceeded,
           });
-          // New slice begins at this panel's top.
           sliceStartY = layout.top;
           sliceStartPanelArrIdx = i;
         }
@@ -877,6 +904,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
         endPanel: layouts[layouts.length - 1].panel.panelIndex,
         panelCount: layouts.length - sliceStartPanelArrIdx,
+        heightCapped: false,
       });
 
       return slices;
