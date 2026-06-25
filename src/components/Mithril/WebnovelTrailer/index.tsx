@@ -24,6 +24,9 @@ import {
   getImageGenFrames,
 } from "../services/firestore";
 import { useVideoOrchestrator, type ClipUpdate } from "../VideoGenerator/useVideoOrchestrator";
+import { useProject } from "@/contexts/ProjectContext";
+import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
+import { updateProject } from "../services/firestore/projects";
 import type { WebnovelTrailerFrame, WebnovelTrailerColumnMapping } from "./types";
 import { DEFAULT_WEBNOVEL_MAPPING } from "./types";
 import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
@@ -523,7 +526,22 @@ export default function WebnovelTrailer() {
     getGeneratedPartIndices,
     getStoryPartIndices,
   } = useMithril();
+  const { currentProject } = useProject();
   const { toast } = useToast();
+
+  // ── Directing style ──────────────────────────────────────
+  const [selectedStyleId, setSelectedStyleId] = useState<string | undefined>(currentProject?.styleId ?? undefined);
+  useEffect(() => { setSelectedStyleId(currentProject?.styleId ?? undefined); }, [currentProject?.styleId]);
+
+  const handlePresetSelect = useCallback((styleId: string) => {
+    setSelectedStyleId(styleId);
+    if (currentProjectId) void updateProject(currentProjectId, { styleId });
+  }, [currentProjectId]);
+
+  const handleClearPreset = useCallback(() => {
+    setSelectedStyleId(undefined);
+    if (currentProjectId) void updateProject(currentProjectId, { styleId: null });
+  }, [currentProjectId]);
   const { language, dictionary } = useLanguage();
 
   // ── Loading ──────────────────────────────────────────────
@@ -1715,7 +1733,13 @@ export default function WebnovelTrailer() {
           throw new Error(`No image for variant ${variant}. Please upload an image before generating.`);
         }
 
-        const prompt = getEffectivePromptValue(frame, effectiveProvider, variant);
+        const basePrompt = getEffectivePromptValue(frame, effectiveProvider, variant);
+        const movementTokens = selectedStyleId
+          ? resolveStyle(selectedStyleId, { projectFormat: aspectRatio === '9:16' ? 'portrait' : 'landscape' }).movementTokens
+          : [];
+        const prompt = movementTokens.length > 0
+          ? `${movementTokens.join("; ")}. ${basePrompt}`
+          : basePrompt;
 
         const response = await submitJob({
           projectId:   currentProjectId,
@@ -1764,7 +1788,7 @@ export default function WebnovelTrailer() {
         }
       }
     },
-    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, dictionary, language]
+    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, dictionary, language, selectedStyleId]
   );
 
   const regenerateFrame = useCallback(
@@ -2555,6 +2579,32 @@ export default function WebnovelTrailer() {
             </div>
 
             <div className="flex items-center gap-2 flex-wrap justify-end">
+              {/* Directing style preset */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] text-gray-500 uppercase font-bold">Style</span>
+                {ALL_STYLE_IDS.map((id) => {
+                  const entry = getStyleEntry(id);
+                  if (!entry) return null;
+                  const label = `${entry.preset.displayName} / ${entry.card.filmTitle}`;
+                  const isActive = selectedStyleId === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => isActive ? handleClearPreset() : handlePresetSelect(id)}
+                      title={isActive ? `Clear style: ${label}` : `Apply style: ${label}`}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-all ${
+                        isActive
+                          ? 'bg-purple-100 dark:bg-purple-900/30 border-purple-400 text-purple-700 dark:text-purple-300'
+                          : 'bg-gray-800 border-gray-600 text-gray-400 hover:border-gray-400 hover:text-gray-200'
+                      }`}
+                    >
+                      {isActive ? `${label} ✓` : label}
+                    </button>
+                  );
+                })}
+              </div>
+
               {/* Aspect ratio toggle */}
               <div className="bg-gray-800 rounded-lg p-1 flex text-xs font-bold">
                 {ASPECT_RATIOS.map((ar) => (
