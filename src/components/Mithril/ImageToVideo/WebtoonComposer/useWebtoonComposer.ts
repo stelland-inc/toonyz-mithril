@@ -146,6 +146,9 @@ export function mapBboxToOutput(
  */
 interface PanelLayout {
   panel: ComposerPanel;
+  /** Stacked baseline top (ignoring manual offsetY) in strip px. Page slicing
+   *  keys off this so dragging a panel never reflows page geometry. */
+  baselineTop: number;
   /** Top Y of the panel block (including top padding) in strip px. */
   top: number;
   /** Total height of the panel block (padding + drawn art) in strip px. */
@@ -832,11 +835,15 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const maxX = Math.max(0, webtoonWidth - artWidth);
       const artX = Math.min(Math.max(0, perPanelPadding + (override?.offsetX ?? 0)), maxX);
       // Vertical: stacked baseline + free offsetY, clamped so a panel never
-      // moves above the strip top (avoids negative-coordinate clipping).
+      // moves above the strip top (avoids negative-coordinate clipping). The
+      // baseline (pre-offset) is recorded so page slicing stays fixed while the
+      // panel is dragged — only the dragged panel moves, pages don't reflow.
+      const baselineTop = cursorY;
       const top = Math.max(0, cursorY + (override?.offsetY ?? 0));
 
       layouts.push({
         panel,
+        baselineTop,
         top,
         blockHeight,
         artX,
@@ -867,13 +874,19 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const slices: SliceBoundary[] = [];
       if (layouts.length === 0) return slices;
 
-      let sliceStartY = layouts[0].top;
+      // Page geometry is derived from the BASELINE (pre-offset) stack, never the
+      // moved tops. This keeps pages fixed while a panel is dragged: a panel
+      // nudged down past its page seam bleeds (clipped) into the next page's
+      // canvas instead of dragging the page origin — or pulling the next page's
+      // panels up — along with it. The first slice therefore starts at 0.
+      const baseBottom = (l: PanelLayout) => l.baselineTop + l.blockHeight;
+      let sliceStartY = layouts[0].baselineTop;
       let sliceStartPanelArrIdx = 0;
-      let lastBlockBottom = layouts[0].top + layouts[0].blockHeight;
+      let lastBaselineBottom = baseBottom(layouts[0]);
 
       for (let i = 0; i < layouts.length; i++) {
         const layout = layouts[i];
-        const blockBottom = layout.top + layout.blockHeight;
+        const blockBottom = baseBottom(layout);
         const projectedHeight = blockBottom - sliceStartY;
         const projectedCount = i - sliceStartPanelArrIdx + 1;
 
@@ -884,23 +897,29 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           slices.push({
             index: slices.length,
             startY: sliceStartY,
-            height: lastBlockBottom - sliceStartY,
+            height: lastBaselineBottom - sliceStartY,
             startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
             endPanel: layouts[i - 1].panel.panelIndex,
             panelCount: i - sliceStartPanelArrIdx,
             heightCapped: heightExceeded,
           });
-          sliceStartY = layout.top;
+          sliceStartY = layout.baselineTop;
           sliceStartPanelArrIdx = i;
         }
-        lastBlockBottom = blockBottom;
+        lastBaselineBottom = blockBottom;
       }
 
-      // Final slice.
+      // Final slice. There is no page below it, so extend its height to cover any
+      // downward-moved art (a panel dragged down on the last page must stay fully
+      // visible rather than clip at the baseline seam).
+      let finalBottom = lastBaselineBottom;
+      for (let j = sliceStartPanelArrIdx; j < layouts.length; j++) {
+        finalBottom = Math.max(finalBottom, layouts[j].top + layouts[j].blockHeight);
+      }
       slices.push({
         index: slices.length,
         startY: sliceStartY,
-        height: lastBlockBottom - sliceStartY,
+        height: finalBottom - sliceStartY,
         startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
         endPanel: layouts[layouts.length - 1].panel.panelIndex,
         panelCount: layouts.length - sliceStartPanelArrIdx,
