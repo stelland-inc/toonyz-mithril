@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useRef, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useWebtoonComposer } from './useWebtoonComposer';
 import { useMithril } from '../../MithrilContext';
 import { resolveS3Url } from '../../services/s3/images';
@@ -656,17 +657,18 @@ function DraggablePanel({
           }}
         />
       )}
-      {/* Move grip — top-left, free 2D drag. */}
+      {/* Whole-panel move surface — grab anywhere on the panel art to drag it,
+          just like a bubble. Bubbles render after panels (so they stack on top)
+          and keep their own pointer area, so dragging a bubble still moves the
+          bubble; empty panel space moves the panel. */}
       <div
         title="Drag to move panel"
         onPointerDown={startMove}
         onPointerMove={moveMove}
         onPointerUp={endMove}
-        className="absolute -top-1.5 -left-1.5 w-4 h-4 flex items-center justify-center rounded-sm border border-white shadow bg-emerald-500 text-white text-[9px] leading-none cursor-move"
+        className="absolute inset-0 cursor-move"
         style={{ pointerEvents: 'auto', touchAction: 'none' }}
-      >
-        ✥
-      </div>
+      />
       {/* Resize grip — bottom-right, uniform scale. */}
       <div
         title="Drag to resize panel (keeps proportion)"
@@ -688,6 +690,10 @@ function PanelRow({
   bgIsDefault,
   defaultBgColor,
   onBgChange,
+  borderWidth,
+  borderColor,
+  borderSides,
+  onBorderChange,
   onDragStart,
   onDragOver,
   onDrop,
@@ -696,63 +702,184 @@ function PanelRow({
   panel: ComposerPanel;
   position: number;
   isDragging: boolean;
-  /** Resolved colour of the canvas section at this position (override/default). */
   bgColor: string;
-  /** True when this section has no override and inherits the default colour. */
   bgIsDefault: boolean;
-  /** The canvas default, used to seed the picker when overriding the first time. */
   defaultBgColor: string;
   onBgChange: (color: string) => void;
+  borderWidth: number;
+  borderColor: string;
+  borderSides: 'all' | 'top-bottom';
+  onBorderChange: (width: number, color: string, sides: 'all' | 'top-bottom') => void;
   onDragStart: () => void;
   onDragOver: (e: React.DragEvent) => void;
   onDrop: () => void;
   onDragEnd: () => void;
 }) {
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const [popoverPos, setPopoverPos] = useState({ top: 0, left: 0 });
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+
+  const openPopover = useCallback(() => {
+    if (!btnRef.current) return;
+    const rect = btnRef.current.getBoundingClientRect();
+    setPopoverPos({ top: rect.top + window.scrollY, left: rect.right + window.scrollX + 6 });
+    setPopoverOpen(true);
+  }, []);
+
+  useEffect(() => {
+    if (!popoverOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (
+        popoverRef.current && !popoverRef.current.contains(e.target as Node) &&
+        btnRef.current && !btnRef.current.contains(e.target as Node)
+      ) {
+        setPopoverOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [popoverOpen]);
+
+  const hasStyling = !bgIsDefault || borderWidth > 0;
+
   return (
-    <div
-      draggable
-      onDragStart={onDragStart}
-      onDragOver={onDragOver}
-      onDrop={onDrop}
-      onDragEnd={onDragEnd}
-      className={`flex items-center gap-2 px-2 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md cursor-move select-none ${
-        isDragging ? 'opacity-40 ring-2 ring-blue-500' : ''
-      }`}
-    >
-      <span className="text-gray-400 text-xs" aria-hidden>
-        ⠿
-      </span>
-      <span className="text-[11px] font-mono text-gray-400 dark:text-gray-500 w-5 text-right shrink-0">
-        {position + 1}
-      </span>
-      <div className="flex-1 min-w-0 h-9 bg-gray-100 dark:bg-gray-900 rounded overflow-hidden flex items-center justify-center">
-        <img
-          src={panelThumbSrc(panel.imageRef)}
-          alt={`Panel ${panel.panelIndex + 1}`}
-          className="max-w-full max-h-full object-contain"
-        />
-      </div>
-      {/* Colour of the fixed canvas section at this reading-order position.
-          Empty (inherited) swatch shows a dashed ring; the picker is seeded with
-          the current default when first set. The section stays put on the canvas
-          even if this panel is moved/scaled over it. */}
-      <input
-        type="color"
-        value={bgIsDefault ? defaultBgColor : bgColor}
-        title={
-          bgIsDefault
-            ? `Canvas section ${position + 1} (inherits default — pick to override)`
-            : `Canvas section ${position + 1} (overridden)`
-        }
-        onPointerDown={(e) => e.stopPropagation()}
-        onChange={(e) => onBgChange(e.target.value)}
-        className={`w-6 h-6 shrink-0 rounded cursor-pointer bg-transparent ${
-          bgIsDefault
-            ? 'border border-dashed border-gray-300 dark:border-gray-600'
-            : 'border-2 border-gray-400 dark:border-gray-500'
+    <>
+      <div
+        draggable
+        onDragStart={onDragStart}
+        onDragOver={onDragOver}
+        onDrop={onDrop}
+        onDragEnd={onDragEnd}
+        className={`flex items-center gap-2 px-2 py-1.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-md cursor-move select-none ${
+          isDragging ? 'opacity-40 ring-2 ring-blue-500' : ''
         }`}
-      />
-    </div>
+      >
+        <span className="text-gray-400 text-xs" aria-hidden>⠿</span>
+        <span className="text-[11px] font-mono text-gray-400 dark:text-gray-500 w-5 text-right shrink-0">
+          {position + 1}
+        </span>
+        <div className="flex-1 min-w-0 h-9 bg-gray-100 dark:bg-gray-900 rounded overflow-hidden flex items-center justify-center">
+          <img
+            src={panelThumbSrc(panel.imageRef)}
+            alt={`Panel ${panel.panelIndex + 1}`}
+            className="max-w-full max-h-full object-contain"
+          />
+        </div>
+        <button
+          ref={btnRef}
+          type="button"
+          title={`Panel ${position + 1} style settings`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => popoverOpen ? setPopoverOpen(false) : openPopover()}
+          className={`shrink-0 w-7 h-7 flex items-center justify-center rounded border text-[13px] transition-colors ${
+            popoverOpen
+              ? 'bg-blue-500 border-blue-500 text-white'
+              : hasStyling
+              ? 'bg-white dark:bg-gray-700 border-blue-400 text-blue-500 dark:text-blue-400'
+              : 'bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-400 dark:text-gray-500 hover:border-gray-400 hover:text-gray-600'
+          }`}
+        >
+          ✦
+        </button>
+      </div>
+
+      {popoverOpen && createPortal(
+        <div
+          ref={popoverRef}
+          onPointerDown={(e) => e.stopPropagation()}
+          style={{ position: 'absolute', top: popoverPos.top, left: popoverPos.left }}
+          className="z-[9999] w-56 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg p-3 flex flex-col gap-3"
+        >
+          {/* Background */}
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500 mb-1.5">
+              Background
+            </p>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                value={bgIsDefault ? defaultBgColor : bgColor}
+                onPointerDown={(e) => e.stopPropagation()}
+                onChange={(e) => onBgChange(e.target.value)}
+                className="w-7 h-7 rounded cursor-pointer bg-transparent border border-gray-300 dark:border-gray-600"
+              />
+              <span className="text-[11px] text-gray-500 dark:text-gray-400 flex-1">
+                {bgIsDefault ? 'Inherits canvas default' : 'Custom color'}
+              </span>
+            </div>
+          </div>
+
+          <div className="border-t border-gray-100 dark:border-gray-700" />
+
+          {/* Border */}
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500 mb-1.5">
+              Border
+            </p>
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <label className="text-[11px] text-gray-500 dark:text-gray-400 w-10 shrink-0">Width</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={20}
+                  step={1}
+                  value={borderWidth}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onChange={(e) => onBorderChange(Math.min(20, Math.max(0, Number(e.target.value))), borderColor, borderSides)}
+                  className="w-14 px-1.5 py-0.5 text-[11px] bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-300 focus:outline-none"
+                />
+                <span className="text-[10px] text-gray-400">px</span>
+              </div>
+
+              {borderWidth > 0 && (
+                <>
+                  <div className="flex items-center gap-2">
+                    <label className="text-[11px] text-gray-500 dark:text-gray-400 w-10 shrink-0">Color</label>
+                    <input
+                      type="color"
+                      value={borderColor}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onChange={(e) => onBorderChange(borderWidth, e.target.value, borderSides)}
+                      className="w-7 h-7 rounded cursor-pointer bg-transparent border border-gray-300 dark:border-gray-600"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="text-[11px] text-gray-500 dark:text-gray-400 w-10 shrink-0">Sides</label>
+                    <div className="flex rounded overflow-hidden border border-gray-300 dark:border-gray-600 text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => onBorderChange(borderWidth, borderColor, 'top-bottom')}
+                        className={`px-2 py-1 transition-colors ${
+                          borderSides === 'top-bottom'
+                            ? 'bg-blue-500 text-white'
+                            : 'bg-white dark:bg-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-600'
+                        }`}
+                      >
+                        ↕ Top & Bottom
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onBorderChange(borderWidth, borderColor, 'all')}
+                        className={`px-2 py-1 border-l border-gray-300 dark:border-gray-600 transition-colors ${
+                          borderSides === 'all'
+                            ? 'bg-blue-500 text-white'
+                            : 'bg-white dark:bg-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-600'
+                        }`}
+                      >
+                        ▦ All 4
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+    </>
   );
 }
 
@@ -1547,6 +1674,7 @@ export default function WebtoonComposer() {
     moveBubbleFromPreview,
     resizeBubble,
     commitPanelTransform,
+    setPanelBorder,
     resetPanelOverrides,
     hasPanelOverrides,
     canvasSectionColors,
@@ -1572,7 +1700,6 @@ export default function WebtoonComposer() {
     backgroundColor,
     perPanelPadding,
     webtoonWidth,
-    maxSliceHeight,
     panelsPerPage,
     isLoading,
     isStitching,
@@ -1644,10 +1771,10 @@ export default function WebtoonComposer() {
 
       {/* Config bar */}
       <div className="p-4 bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-lg">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              Webtoon Width (px)
+        <div className="flex items-end gap-3">
+          <div className="flex-1 min-w-0">
+            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
+              Width (px)
             </label>
             <NumberInput
               min={200}
@@ -1657,26 +1784,11 @@ export default function WebtoonComposer() {
               onCommit={(webtoonWidth) =>
                 dispatch({ type: 'SET_CONFIG', webtoonWidth })
               }
-              className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              Max Slice Height (px)
-            </label>
-            <NumberInput
-              min={400}
-              max={16000}
-              step={20}
-              value={maxSliceHeight}
-              onCommit={(maxSliceHeight) =>
-                dispatch({ type: 'SET_CONFIG', maxSliceHeight })
-              }
-              className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+          <div className="flex-1 min-w-0">
+            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
               Gutter (px)
             </label>
             <NumberInput
@@ -1687,12 +1799,12 @@ export default function WebtoonComposer() {
               onCommit={(gutterPx) =>
                 dispatch({ type: 'SET_CONFIG', gutterPx })
               }
-              className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              Panel Padding (px)
+          <div className="flex-1 min-w-0">
+            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
+              Padding (px)
             </label>
             <NumberInput
               min={0}
@@ -1702,12 +1814,12 @@ export default function WebtoonComposer() {
               onCommit={(perPanelPadding) =>
                 dispatch({ type: 'SET_CONFIG', perPanelPadding })
               }
-              className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              Panels per Page
+          <div className="flex-1 min-w-0">
+            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
+              Panels/Page
             </label>
             <NumberInput
               min={1}
@@ -1717,12 +1829,12 @@ export default function WebtoonComposer() {
               onCommit={(panelsPerPage) =>
                 dispatch({ type: 'SET_CONFIG', panelsPerPage })
               }
-              className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              Background (default)
+          <div className="flex-none w-16">
+            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
+              BG Color
             </label>
             <input
               type="color"
@@ -1730,7 +1842,7 @@ export default function WebtoonComposer() {
               onChange={(e) =>
                 dispatch({ type: 'SET_CONFIG', backgroundColor: e.target.value })
               }
-              className="w-full h-[34px] px-1 py-0.5 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md cursor-pointer"
+              className="w-full h-[26px] px-1 py-0.5 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md cursor-pointer"
             />
           </div>
         </div>
@@ -1770,12 +1882,10 @@ export default function WebtoonComposer() {
             )}
           {sliceBoundaries.length > 0 &&
             (() => {
-              const mismatched = sliceBoundaries.filter(
-                (b) => b.panelCount !== panelsPerPage
-              ).length;
-              return mismatched > 0 ? (
+              const capped = sliceBoundaries.filter((b) => b.heightCapped).length;
+              return capped > 0 ? (
                 <span className="text-xs text-amber-600 dark:text-amber-400">
-                  {mismatched} page(s) &ne; {panelsPerPage} panels
+                  {capped} page(s) cut early — panels too tall for max height limit
                 </span>
               ) : null;
             })()}
@@ -1889,6 +1999,10 @@ export default function WebtoonComposer() {
                     bgIsDefault={!override}
                     defaultBgColor={backgroundColor}
                     onBgChange={(color) => setCanvasSectionColor(position, color)}
+                    borderWidth={state.panelOverrides[panel.panelIndex]?.borderWidth ?? 0}
+                    borderColor={state.panelOverrides[panel.panelIndex]?.borderColor ?? '#000000'}
+                    borderSides={state.panelOverrides[panel.panelIndex]?.borderSides ?? 'top-bottom'}
+                    onBorderChange={(w, c, s) => setPanelBorder(panel.panelIndex, w, c, s)}
                     onDragStart={() => setDragIndex(position)}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={() => handleDrop(position)}

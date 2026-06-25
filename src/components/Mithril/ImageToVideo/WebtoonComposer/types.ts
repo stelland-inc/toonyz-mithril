@@ -100,6 +100,8 @@ export interface SliceBoundary {
    * values can have gaps and are not guaranteed contiguous.
    */
   panelCount: number;
+  /** True when the slice was cut by maxSliceHeight before panelsPerPage was reached. */
+  heightCapped: boolean;
 }
 
 /**
@@ -156,11 +158,19 @@ export interface BubblePositionOverride {
  *  - `offsetY` vertical offset (composed-strip px) from the panel's stacked
  *             baseline top. Free (panels may overlap); clamped so a panel never
  *             moves above the top of the strip.
+ *  - `borderWidth` stroke width (px) of the border drawn around the panel art.
+ *             0 (default) means no border.
+ *  - `borderColor` CSS colour of the panel border (default '#000000').
+ *  - `borderSides` which sides receive the border stroke: 'top-bottom' (default)
+ *             draws only the top and bottom edges; 'all' draws all four sides.
  */
 export interface PanelTransformOverride {
   scale?: number;
   offsetX?: number;
   offsetY?: number;
+  borderWidth?: number;
+  borderColor?: string;
+  borderSides?: 'all' | 'top-bottom';
 }
 
 /**
