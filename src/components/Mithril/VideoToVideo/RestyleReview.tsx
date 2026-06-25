@@ -156,6 +156,34 @@ export default function RestyleReview() {
     const unsubscribe = subscribeToProjectJobs(
       currentProjectId,
       (allJobs: JobQueueDocument[]) => {
+        const byRecency = (a: JobQueueDocument, b: JobQueueDocument) => {
+          const aTime = a.completed_at || a.created_at || "";
+          const bTime = b.completed_at || b.created_at || "";
+          return aTime < bTime ? -1 : aTime > bTime ? 1 : 0;
+        };
+
+        const assembleJobs = allJobs
+          .filter((job) => job.type === "video_assemble")
+          .sort(byRecency);
+        const latestAssemble = assembleJobs.at(-1);
+        if (latestAssemble && !dataReadyRef.current) {
+          if (
+            latestAssemble.status === "completed" &&
+            latestAssemble.assembled_video_url
+          ) {
+            setAssembledVideoUrl(latestAssemble.assembled_video_url);
+            setAssembleStatus("completed");
+            setAssembleJobId(latestAssemble.id);
+          } else if (
+            ["pending", "preparing", "generating", "uploading"].includes(
+              latestAssemble.status
+            )
+          ) {
+            setAssembleJobId(latestAssemble.id);
+            setAssembleStatus("pending");
+          }
+        }
+
         const splitterJobs = allJobs.filter(
           (job) => job.type === "video_splitter" && job.status === "completed"
         );

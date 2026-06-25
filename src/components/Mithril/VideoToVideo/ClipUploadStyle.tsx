@@ -33,6 +33,18 @@ function isAcceptedVideo(file: File): boolean {
 }
 
 export default function ClipUploadStyle() {
+  if (process.env.NEXT_PUBLIC_USE_V2V_ORCHESTRATOR !== "true") {
+    return (
+      <div className="flex h-64 items-center justify-center text-zinc-400">
+        <p>V2V orchestrator not enabled.</p>
+      </div>
+    );
+  }
+
+  return <ClipUploadStyleInner />;
+}
+
+function ClipUploadStyleInner() {
   const { currentProjectId } = useMithril();
 
   const [file, setFile] = useState<File | null>(null);
