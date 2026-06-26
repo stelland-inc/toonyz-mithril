@@ -3,8 +3,10 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { HookTypeBadge } from "./HookTypeBadge";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
+import { DirectionGoalPatternControl } from "./DirectionGoalPatternControl";
 import { ClipRow } from "./ClipRow";
 import type { AdaptedScene, AdaptedClip, RagReference } from "../../services/firestore/types";
+import type { DirectionGoal } from "../../config/directionGrammar";
 
 interface AdaptedStoryTableProps {
   scenes: AdaptedScene[];
@@ -12,6 +14,7 @@ interface AdaptedStoryTableProps {
   onToggleScene: (index: number) => void;
   onSetAllScenes: (next: Set<number>) => void;
   onUpdateClip: (sceneIndex: number, clipIndex: number, patch: Partial<AdaptedClip>) => void;
+  onUpdateScene?: (sceneIndex: number, patch: Partial<AdaptedScene>) => void;
   references?: RagReference[];
 }
 
@@ -27,6 +30,7 @@ export function AdaptedStoryTable({
   onToggleScene,
   onSetAllScenes,
   onUpdateClip,
+  onUpdateScene,
   references,
 }: AdaptedStoryTableProps) {
   const allExpanded = scenes.length > 0 && scenes.every((_, i) => expandedScenes.has(i));
@@ -104,6 +108,18 @@ export function AdaptedStoryTable({
                   />
                   {scene.directionArchetype && (
                     <DirectionArchetypeBadge archetype={scene.directionArchetype} />
+                  )}
+                  {(scene.directionGoal || onUpdateScene) && (
+                    <DirectionGoalPatternControl
+                      goal={scene.directionGoal}
+                      patternId={scene.directionPatternId}
+                      onChange={
+                        onUpdateScene
+                          ? (goal: DirectionGoal, patternId: string) =>
+                              onUpdateScene(sceneIndex, { directionGoal: goal, directionPatternId: patternId })
+                          : undefined
+                      }
+                    />
                   )}
                   <span className="rounded-full bg-[#619CD1]/15 px-2 py-0.5 text-[10px] font-semibold text-[#619CD1]">
                     {clips.length} {clips.length === 1 ? "clip" : "clips"}

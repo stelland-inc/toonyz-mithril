@@ -1,5 +1,6 @@
 export type { CsvColumnMapping, CsvFrame, CsvFrameStatus } from '../ImageToVideo/CsvVideoGenerator/types';
 import type { CsvColumnMapping, CsvFrame } from '../ImageToVideo/CsvVideoGenerator/types';
+import type { DirectionAnalysis } from '../services/firestore/types';
 
 // ============================================================
 // Extended frame type for the 4-variant model
@@ -66,6 +67,8 @@ export interface WebnovelTrailerFrame extends CsvFrame {
   sfxKo?: string;
   bgmKo?: string;
   bgmEn?: string;
+  // Loaded from storyboard clip; used for on-demand Seedance prompt assembly (in-memory only, not persisted)
+  directionAnalysis?: DirectionAnalysis;
 }
 
 // ============================================================

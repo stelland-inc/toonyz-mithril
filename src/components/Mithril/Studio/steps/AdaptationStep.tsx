@@ -11,7 +11,7 @@ import {
   GUIDED_OUTPUT_TYPES,
   formatDurationSeconds,
 } from "../guidedConfig";
-import type { AdaptedClip } from "../../services/firestore/types";
+import type { AdaptedClip, AdaptedScene } from "../../services/firestore/types";
 
 /**
  * Guided step 3. Drives useGuidedAdaptation (which composes the existing
@@ -27,7 +27,7 @@ export default function AdaptationStep(props: GuidedStepProps) {
   void props; // shell drives Next; inline review only
   // Set when the user explicitly discards a resumed/done result to re-adapt.
   const [startOver, setStartOver] = useState(false);
-  const { phase, error, result, run, updateClip, reset } = useGuidedAdaptation();
+  const { phase, error, result, run, updateClip, updateScene, reset } = useGuidedAdaptation();
   const { storyAdaptation, storySplitter, isLoading: projectLoading } =
     useMithril();
   const { currentProject } = useProject();
@@ -162,6 +162,7 @@ export default function AdaptationStep(props: GuidedStepProps) {
           resumed={showResume}
           onStartOver={handleStartOver}
           onUpdateClip={updateClip}
+          onUpdateScene={updateScene}
         />
       )}
     </div>
@@ -175,6 +176,7 @@ function AdaptationReview({
   resumed,
   onStartOver,
   onUpdateClip,
+  onUpdateScene,
 }: {
   resumed: boolean;
   onStartOver: () => void;
@@ -183,6 +185,7 @@ function AdaptationReview({
     clipIndex: number,
     patch: Partial<AdaptedClip>,
   ) => void;
+  onUpdateScene: (sceneIndex: number, patch: Partial<AdaptedScene>) => void;
 }) {
   const { storyAdaptation } = useMithril();
   const [expandedScenes, setExpandedScenes] = useState<Set<number>>(new Set());
@@ -275,6 +278,7 @@ function AdaptationReview({
         onToggleScene={handleToggleScene}
         onSetAllScenes={handleSetAllScenes}
         onUpdateClip={onUpdateClip}
+        onUpdateScene={onUpdateScene}
       />
     </div>
   );

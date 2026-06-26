@@ -24,6 +24,8 @@ import {
   getImageGenFrames,
 } from "../services/firestore";
 import { useVideoOrchestrator, type ClipUpdate } from "../VideoGenerator/useVideoOrchestrator";
+import { assembleSeedancePrompt } from "../VideoGenerator/utils/assembleSeedancePrompt";
+import { getClips } from "../services/firestore/storyboard";
 import { useProject } from "@/contexts/ProjectContext";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { updateProject } from "../services/firestore/projects";
@@ -111,6 +113,10 @@ function getEffectivePromptValue(frame: WebnovelTrailerFrame, provider: string, 
   if (variantPrompt) return variantPrompt;
   const field = getEffectivePromptField(provider);
   if (field !== 'veoPrompt' && frame[field]?.trim()) return frame[field]!;
+  // Seedance assembled prompt from DirectionAnalysis (when available)
+  if (frame.directionAnalysis) {
+    return assembleSeedancePrompt(frame.directionAnalysis)[0].prompt;
+  }
   return frame.veoPrompt;
 }
 
@@ -868,6 +874,27 @@ export default function WebnovelTrailer() {
           veoPromptOverride: clip.veoPromptOverride ?? undefined,
           pixaiPrompt: clip.pixaiPrompt ?? undefined,
         }));
+
+        // Attach directionAnalysis from storyboard clips (for on-demand Seedance prompt assembly)
+        try {
+          const uniqueSceneIndices = [...new Set(savedClips.map((c) => c.sceneIndex ?? 0))];
+          const clipsByScene = new Map<number, import('../services/firestore/types').ClipDocument[]>();
+          await Promise.all(
+            uniqueSceneIndices.map(async (sceneIdx) => {
+              const storyboardClips = await getClips(currentProjectId, sceneIdx);
+              clipsByScene.set(sceneIdx, storyboardClips);
+            })
+          );
+          restoredFrames.forEach((frame) => {
+            const sceneClips = clipsByScene.get(frame.sceneIndex) ?? [];
+            const storyboardClip = sceneClips.find((c) => c.clipIndex === frame.clipIndex);
+            if (storyboardClip?.directionAnalysis) {
+              frame.directionAnalysis = storyboardClip.directionAnalysis;
+            }
+          });
+        } catch {
+          // Non-critical: direction analysis enrichment failed; frames still load without it
+        }
 
         // Restore variantJobMapRef from persisted jobIdX fields so stale in-flight
         // variant jobs are correctly routed through the variant path (not the legacy

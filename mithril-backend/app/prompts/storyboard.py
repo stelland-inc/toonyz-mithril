@@ -61,6 +61,7 @@ def _render_free_form(
     camera_purpose_block: str = "",
     cinematic_palette_block: str = "",
     character_appearances_block: str = "",
+    direction_pattern_block: str = "",
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -86,6 +87,8 @@ def _render_free_form(
     다음 원본 텍스트를 기반으로 애니메이션 콘티를 제작해 주세요.
     전체 클립의 수는 **정확히 {exact_clip_count}개**여야 합니다. 이 숫자는 절대적인 요구사항입니다 — 누적 시간에 관계없이 반드시 {exact_clip_count}개의 클립을 생성해야 합니다. 적게 생성하는 것은 허용되지 않습니다.
     {"각 씬의 클립 수는 아래 **[스토리 각색 결과]** 블록에 명시된 estimatedClipCount를 반드시 따라야 합니다. 임의로 클립 수를 조정하지 마십시오." if adapted_mode else "각 '씬'에 포함될 클립의 수는 서사의 흐름에 따라 유동적으로 결정되어야 합니다."}
+
+    {direction_pattern_block}
 
     {detected_locations_block}
 

@@ -38,6 +38,7 @@ export interface UseGuidedAdaptation {
     clipIndex: number,
     patch: Partial<AdaptedClip>,
   ) => Promise<void>;
+  updateScene: (sceneIndex: number, patch: Partial<AdaptedScene>) => Promise<void>;
   reset: () => void;
 }
 
@@ -227,12 +228,33 @@ export function useGuidedAdaptation(): UseGuidedAdaptation {
     [storyAdaptation.result, saveStoryAdaptationResult],
   );
 
+  const updateScene = useCallback(
+    async (sceneIndex: number, patch: Partial<AdaptedScene>) => {
+      const result = storyAdaptation.result;
+      if (!result) return;
+      const updatedScenes = result.adaptedScenes.map((scene, si) =>
+        si !== sceneIndex ? scene : { ...scene, ...patch },
+      );
+      await saveStoryAdaptationResult({
+        partIndex: GUIDED_PART_INDEX,
+        adaptedScenes: updatedScenes,
+        genre: result.genre,
+        adaptationNotes: result.adaptationNotes,
+        estimatedTotalDuration: result.estimatedTotalDuration,
+        characterSummary: result.characterSummary,
+        jobId: result.jobId,
+      });
+    },
+    [storyAdaptation.result, saveStoryAdaptationResult],
+  );
+
   return {
     phase,
     error,
     result: storyAdaptation.result,
     run,
     updateClip,
+    updateScene,
     reset,
   };
 }

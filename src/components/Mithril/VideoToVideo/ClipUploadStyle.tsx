@@ -146,18 +146,41 @@ function ClipUploadStyleInner() {
     setPhase("uploading");
 
     try {
-      const formData = new FormData();
-      formData.append("projectId", currentProjectId);
-      formData.append("audioMode", audioMode);
-      formData.append("aspectRatio", aspectRatio);
-      formData.append("clip", file);
-      if (stylePrompt.trim()) {
-        formData.append("stylePrompt", stylePrompt.trim());
+      // 1) Get a presigned URL and upload the clip directly to S3 from the
+      //    browser, bypassing the serverless request-body limit (413).
+      const presignRes = await fetch("/api/video-splitter/orchestrator/presign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: currentProjectId,
+          contentType: file.type || "video/mp4",
+        }),
+      });
+      const presignData = await presignRes.json();
+      if (!presignRes.ok) {
+        throw new Error(presignData.error || "Failed to prepare upload");
       }
 
+      const uploadRes = await fetch(presignData.presignedUrl, {
+        method: "PUT",
+        headers: { "Content-Type": file.type || "video/mp4" },
+        body: file,
+      });
+      if (!uploadRes.ok) {
+        throw new Error("Failed to upload clip to storage");
+      }
+
+      // 2) Submit the job referencing the uploaded clip's S3 URL.
       const res = await fetch("/api/video-splitter/orchestrator/submit", {
         method: "POST",
-        body: formData,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId: currentProjectId,
+          audioMode,
+          aspectRatio,
+          s3VideoUrl: presignData.s3VideoUrl,
+          ...(stylePrompt.trim() ? { stylePrompt: stylePrompt.trim() } : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {

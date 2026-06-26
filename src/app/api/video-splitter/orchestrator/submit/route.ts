@@ -1,16 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 import { assertSafePathSegment } from "@/utils/urlSafety";
-import { s3Client } from "@/utils/s3";
-import { PutObjectCommand } from "@aws-sdk/client-s3";
-import { randomUUID } from "crypto";
 
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
-const VIDEOS_BUCKET = process.env.VIDEOS_BUCKET_NAME || "toonyzvideosbucket";
-const VIDEOS_CDN = process.env.NEXT_PUBLIC_VIDEOS_CLOUDFRONT || "";
-
-export const maxDuration = 60; // Large file upload
 
 export async function POST(request: NextRequest) {
   try {
@@ -22,19 +15,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!VIDEOS_CDN) {
-      return NextResponse.json(
-        { error: "Video CDN hostname is not configured" },
-        { status: 500 }
-      );
-    }
-
-    const formData = await request.formData();
-    const projectId = formData.get("projectId");
-    const audioMode = formData.get("audioMode");
-    const aspectRatio = formData.get("aspectRatio");
-    const clip = formData.get("clip");
-    const stylePrompt = formData.get("stylePrompt");
+    // The clip is uploaded directly to S3 from the browser via a presigned URL
+    // (see ./presign), so this route only receives the resulting S3 URL. This
+    // avoids streaming the video through the serverless function (413 errors).
+    const { projectId, audioMode, aspectRatio, s3VideoUrl, stylePrompt } = await request.json();
 
     if (typeof projectId !== "string" || !projectId) {
       return NextResponse.json({ error: "projectId is required" }, { status: 400 });
@@ -46,24 +30,9 @@ export async function POST(request: NextRequest) {
     if (aspectRatio !== "16:9" && aspectRatio !== "9:16") {
       return NextResponse.json({ error: "aspectRatio must be '16:9' or '9:16'" }, { status: 400 });
     }
-    if (!(clip instanceof File) || clip.size === 0) {
-      return NextResponse.json({ error: "clip file is required" }, { status: 400 });
+    if (typeof s3VideoUrl !== "string" || !s3VideoUrl) {
+      return NextResponse.json({ error: "s3VideoUrl is required" }, { status: 400 });
     }
-
-    // Upload the clip directly to S3 (avoids Vercel's JSON body size limit)
-    const buffer = Buffer.from(await clip.arrayBuffer());
-    const s3Key = `projects/${safeProjectId}/source_clips/${randomUUID()}.mp4`;
-
-    await s3Client.send(
-      new PutObjectCommand({
-        Bucket: VIDEOS_BUCKET,
-        Key: s3Key,
-        Body: buffer,
-        ContentType: clip.type || "video/mp4",
-      })
-    );
-
-    const s3VideoUrl = `https://${VIDEOS_CDN}/${s3Key}`;
 
     // Forward to orchestrator backend
     const response = await fetch(

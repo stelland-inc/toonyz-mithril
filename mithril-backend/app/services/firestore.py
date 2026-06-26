@@ -887,6 +887,7 @@ class JobQueueService:
             correlation_id=request.correlation_id,
             prompt_engine_version=STORYBOARD_PROMPT_ENGINE_VERSION,
             character_appearances=request.character_appearances,
+            direction_pattern_id=request.direction_pattern_id,
         )
 
         # Store in Firestore

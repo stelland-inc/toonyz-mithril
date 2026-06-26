@@ -56,6 +56,8 @@ interface StoryboardSubmitRequest {
   // Adaptation version — 'v2' when clip-level specs are present (Story Adaptation V2)
   adaptationVersion?: 'v2';
   characterAppearances?: Record<string, string>;
+  // Direction grammar (Layer 1 composition — PR2/PR4)
+  directionPatternId?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -129,6 +131,7 @@ export async function POST(request: NextRequest) {
       // Adaptation version — forwarded so the backend handler can activate clip-level processing
       adaptation_version: body.adaptationVersion ?? null,
       character_appearances: body.characterAppearances ?? null,
+      direction_pattern_id: body.directionPatternId ?? null,
     };
 
     if (process.env.NODE_ENV === 'development') {
