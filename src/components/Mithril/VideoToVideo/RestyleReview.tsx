@@ -7,7 +7,6 @@ import {
   Video,
   AlertCircle,
   CheckCircle,
-  Volume2,
 } from "lucide-react";
 import { useMithril } from "@/components/Mithril/MithrilContext";
 import {
@@ -149,9 +148,6 @@ export default function RestyleReview() {
   const [assembleJobId, setAssembleJobId] = useState<string | null>(null);
   const [assembledVideoUrl, setAssembledVideoUrl] = useState<string | null>(null);
   const [assembleStatus, setAssembleStatus] = useState<ShotStatus | null>(null);
-  // Audio route the user is reviewing in the assembled player
-  const [reviewAudioMode, setReviewAudioMode] = useState<AudioMode>("original");
-
   const shotsReady = shots.length > 0;
   const dataReadyRef = useRef(false);
   // Id of the splitter job whose manifest currently populates `shots`.
@@ -262,7 +258,6 @@ export default function RestyleReview() {
         setAudioUrl(source.audio_url ?? null);
         if (source.audio_mode === "original" || source.audio_mode === "seedance") {
           setAudioMode(source.audio_mode);
-          setReviewAudioMode(source.audio_mode);
         }
         if (source.aspect_ratio === "16:9" || source.aspect_ratio === "9:16") {
           setAspectRatio(source.aspect_ratio);
@@ -572,46 +567,10 @@ export default function RestyleReview() {
           {assembledVideoUrl ? (
             <>
               <video
-                key={reviewAudioMode}
                 src={assembledVideoUrl}
                 controls
                 className="aspect-video w-full rounded-md border border-zinc-800 bg-zinc-950"
               />
-
-              {/* Audio route toggle */}
-              <div>
-                <div className="mb-2 flex items-center gap-2 text-sm font-medium text-zinc-300">
-                  <Volume2 className="h-4 w-4" />
-                  Audio route
-                </div>
-                {audioMode === "original" ? (
-                  <p className="text-xs text-zinc-500">
-                    Only Route A (original audio) is available for this assembly.
-                  </p>
-                ) : (
-                  <div className="flex gap-2">
-                    {(
-                      [
-                        { mode: "original" as AudioMode, label: "Original Audio" },
-                        { mode: "seedance" as AudioMode, label: "Seedance Audio" },
-                      ]
-                    ).map(({ mode, label }) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => setReviewAudioMode(mode)}
-                        className={`rounded-md border px-4 py-2 text-sm transition-colors ${
-                          reviewAudioMode === mode
-                            ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
-                            : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-600"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
             </>
           ) : (
             <div className="flex h-40 items-center justify-center gap-2 text-zinc-400">
