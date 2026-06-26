@@ -68,6 +68,71 @@ def make_pixelate_swatch(image_bytes: bytes, tile: int = 20) -> bytes:
     return buf.getvalue()
 
 
+def composite_dark_silhouettes(
+    source_bytes: bytes,
+    output_bytes: bytes,
+    threshold: int = 60,
+    open_size: int = 7,
+    open_iterations: int = 2,
+    feather_radius: float = 2.5,
+) -> bytes:
+    """Re-apply the source panel's solid-black silhouettes onto the colorized output.
+
+    Strong generative image models reconstruct invented detail (faces, features)
+    inside featureless dark masses such as back-lit silhouettes. This guarantees
+    those regions stay flat dark by compositing the original (grayscale) pixels
+    back over the model output wherever the source is solid black.
+
+    Only LARGE solid dark regions are protected: a morphological opening
+    (erode -> dilate) drops thin line art and small dark specks, so legitimately
+    colorizable detail (e.g. black hair with internal line work) is left alone.
+
+    Alignment safety: the silhouette mask comes from the source, so if the model
+    reframed/cropped the panel the mask would misalign. The caller must only
+    invoke this when source and output framing match. The source is resized to
+    the output dimensions before compositing.
+
+    Returns PNG bytes. On any failure the caller should fall back to output_bytes.
+    """
+    from PIL import Image, ImageFilter
+
+    source = Image.open(io.BytesIO(source_bytes)).convert("RGB")
+    output = Image.open(io.BytesIO(output_bytes)).convert("RGB")
+
+    # Align source to the output canvas (framing is assumed to match).
+    if source.size != output.size:
+        source = source.resize(output.size, Image.LANCZOS)
+
+    # Binary mask of near-black source pixels (255 = dark region of interest).
+    gray = source.convert("L")
+    mask = gray.point(lambda p: 255 if p < threshold else 0).convert("L")
+
+    # Morphological opening: erode then dilate to keep only large solid masses.
+    for _ in range(open_iterations):
+        mask = mask.filter(ImageFilter.MinFilter(open_size))
+    for _ in range(open_iterations):
+        mask = mask.filter(ImageFilter.MaxFilter(open_size))
+
+    # If nothing large survived, there is no silhouette to protect.
+    if not mask.getbbox():
+        buf = io.BytesIO()
+        output.save(buf, format="PNG")
+        return buf.getvalue()
+
+    # Feather the mask edges so the composite blends with the surrounding color.
+    if feather_radius > 0:
+        mask = mask.filter(ImageFilter.GaussianBlur(feather_radius))
+
+    # Composite the original (grayscale) silhouette over the colorized output.
+    # Using the source's own tones preserves subtle back-lit gradients.
+    silhouette = gray.convert("RGB")
+    composited = Image.composite(silhouette, output, mask)
+
+    buf = io.BytesIO()
+    composited.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def make_character_swatch(characters: list[dict]) -> bytes:
     """
     Render a grouped colour-block image for all characters.
@@ -253,8 +318,9 @@ STRICT RULES — FOLLOW EXACTLY:
 2. PRESERVE ALL CONTENT: Keep all text, speech bubbles, sound effects, panel borders, and gutters exactly as they appear.
 3. PRESERVE COMPOSITION: Do not crop, expand, outpaint, or change the aspect ratio or framing.
 4. COLORIZE ONLY: Fill the white/grey areas between the existing lines with color. The line art itself stays black.
-5. NO NEW ELEMENTS OR TEXTURES: Do not add characters, objects, or any detail not already drawn in the line art. Never add clouds, sky gradients, foliage, water, or environmental textures to plain/white areas — color them with a flat color only. Ignore all dialogue and text when deciding what to draw; scene context comes from the drawn lines only, not from words. CRITICAL: Do NOT embed or inset the reference images (or any part of them) anywhere in the output — they are invisible to the viewer and exist only as internal color guides.
-6. COLOR FIDELITY: Use the reference images as the authoritative color source for each character.{extra}{palette_section}"""
+5. PRESERVE SILHOUETTES AND SHADOWS: If a region is drawn as a solid black, fully-shadowed, or featureless silhouette (e.g. a back-lit figure with no internal lines), it MUST stay a flat dark silhouette. Do NOT invent or reconstruct any detail inside it — no faces, eyes, hair strands, clothing folds, or features that are not already drawn as lines. A black shape stays a black shape; only its hue/tone may shift, never its internal detail. Only colorize the interior of a shape when actual line art is present inside it.
+6. NO NEW ELEMENTS OR TEXTURES: Do not add characters, objects, or any detail not already drawn in the line art. Never add clouds, sky gradients, foliage, water, or environmental textures to plain/white areas — color them with a flat color only. Ignore all dialogue and text when deciding what to draw; scene context comes from the drawn lines only, not from words. CRITICAL: Do NOT embed or inset the reference images (or any part of them) anywhere in the output — they are invisible to the viewer and exist only as internal color guides.
+7. COLOR FIDELITY: Use the reference images as the authoritative color source for each character.{extra}{palette_section}"""
 
     return prompt
 
@@ -647,6 +713,29 @@ async def _stage_generate(
     except Exception as e:
         logger.error(f"[PANEL-COLORIZER] {job.id} - {provider_id} API error: {type(e).__name__}: {str(e)}")
         raise classify_exception(e)
+
+    # Silhouette protection: re-apply the source's solid-black masses over the
+    # output so the model cannot invent detail (faces, features) inside them.
+    # Only for plain colorization, and only when framing was preserved — the
+    # mask comes from the source and would misalign on a reframed/cropped panel.
+    if (job.colorizer_mode or "colorize") == "colorize" and image_base64:
+        try:
+            from PIL import Image as _Image
+            source_bytes = base64.b64decode(image_base64)
+            src_w, src_h = _Image.open(io.BytesIO(source_bytes)).size
+            out_w, out_h = _Image.open(io.BytesIO(image_bytes)).size
+            src_ar = src_w / src_h if src_h else 0
+            out_ar = out_w / out_h if out_h else 0
+            if src_ar and out_ar and abs(src_ar - out_ar) / src_ar <= 0.03:
+                image_bytes = composite_dark_silhouettes(source_bytes, image_bytes)
+                logger.info(f"[PANEL-COLORIZER] {job.id} - Silhouette protection applied")
+            else:
+                logger.info(
+                    f"[PANEL-COLORIZER] {job.id} - Skipping silhouette protection "
+                    f"(framing mismatch: source AR {src_ar:.3f} vs output AR {out_ar:.3f})"
+                )
+        except Exception as exc:
+            logger.warning(f"[PANEL-COLORIZER] {job.id} - Silhouette protection failed (skipping): {exc}")
 
     try:
         from app.services.credits import get_credit_cost, get_credits_service
