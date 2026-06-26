@@ -3,6 +3,7 @@
 
 // Re-export provider types for convenience
 export type { AspectRatio, AspectRatioOption } from "./providers/types";
+import type { DirectionAnalysis } from "../services/firestore/types";
 
 export type ClipStatus = "pending" | "generating" | "completed" | "failed" | "retrying";
 
@@ -25,6 +26,7 @@ export interface VideoClip {
   status: ClipStatus;
   error?: string;
   providerId?: string; // Provider used to generate this clip
+  directionAnalysis?: DirectionAnalysis; // For on-demand Seedance prompt assembly
 }
 
 // Metadata stored in Firestore (videos stored in S3)

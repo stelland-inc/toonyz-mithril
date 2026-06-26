@@ -30,6 +30,7 @@ import {
   getProviderPrompt,
   getProviderPromptSource,
 } from "./utils/promptSelection";
+import { assembleSeedancePrompt } from "./utils/assembleSeedancePrompt";
 import {
   getVideoMeta,
   getVideoClips,
@@ -331,6 +332,7 @@ export default function VideoGeneratorOrchestrator() {
                   status: (savedClip?.status as VideoClip["status"]) || "pending",
                   error: savedClip?.error,
                   providerId: savedClip?.providerId,
+                  directionAnalysis: storyboardClip.directionAnalysis,
                 });
               });
             }
@@ -349,6 +351,7 @@ export default function VideoGeneratorOrchestrator() {
                   veoVideoPrompt: clip.veoVideoPrompt || "",
                   length: clip.length,
                   imageRef: clip.imageRef,
+                  directionAnalysis: clip.directionAnalysis,
                 })),
               };
             })
@@ -378,6 +381,7 @@ export default function VideoGeneratorOrchestrator() {
                   status: (savedClip?.status as VideoClip["status"]) || "pending",
                   error: savedClip?.error,
                   providerId: savedClip?.providerId,
+                  directionAnalysis: clip.directionAnalysis,
                 });
               });
             });
@@ -541,23 +545,33 @@ export default function VideoGeneratorOrchestrator() {
             : prev
         );
 
+        // Assembled Seedance prompt from DirectionAnalysis (when available)
+        const seedancePrompts = clip.directionAnalysis
+          ? assembleSeedancePrompt(clip.directionAnalysis)
+          : null;
+        const seedanceEnPrompt = seedancePrompts?.[0]?.prompt || null;
+
         // `videoPrompt` is the Seedance/default baseline. Sora and Veo use
         // provider-specific overrides when present.
         const providerPrompt = getProviderPrompt(clip, selectedProvider);
         const promptToUse =
           customPrompt ||
           clip.customPrompt ||
+          seedanceEnPrompt ||
           providerPrompt;
         const promptSource = customPrompt
           ? "custom(arg)"
           : clip.customPrompt
           ? "custom(saved)"
+          : seedanceEnPrompt
+          ? "seedance(directionAnalysis)"
           : getProviderPromptSource(clip, selectedProvider);
 
         console.log(`[VideoGeneratorOrchestrator] Scene ${sceneIndex + 1}, Clip ${clipIndex + 1}`, {
           provider: selectedProvider,
           promptSource,
           promptToUse: promptToUse?.substring(0, 120),
+          hasSeedance: !!clip.directionAnalysis,
           allPrompts: {
             customArg: customPrompt?.substring(0, 60),
             customSaved: clip.customPrompt?.substring(0, 60),

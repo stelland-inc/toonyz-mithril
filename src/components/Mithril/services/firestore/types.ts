@@ -465,6 +465,7 @@ export interface DirectionAnalysis {
   lightingNotes: string;
   negativeConstraints: string;
   audioNotes?: string;
+  seedancePromptKo?: string;
   /** @deprecated use dynamicDescriptionA */
   dynamicDescription?: string;
 }
