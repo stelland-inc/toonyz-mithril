@@ -90,10 +90,10 @@ class TestSeedanceRefToVideo:
 
         assert payload["generate_audio"] is False
 
-    def test_submit_with_reference_video_and_audio(self):
-        """content[] must contain both video_url (reference_video) and audio_url (reference_audio).
-
-        generate_audio must be True when explicitly set.
+    def test_reference_audio_is_never_sent(self):
+        """An audio_url content entry must NEVER be sent, even when reference_audio_url
+        is provided — Seedance r2v models reject it. generate_audio still flows through
+        to the payload so "seedance" audio mode can generate its own audio.
         """
         request = _make_request(
             reference_video_url="https://cdn.example.com/ref_video.mp4",
@@ -113,24 +113,21 @@ class TestSeedanceRefToVideo:
         types = [entry["type"] for entry in content]
 
         assert "video_url" in types
-        assert "audio_url" in types
+        # audio_url must NOT be present despite reference_audio_url being set
+        assert "audio_url" not in types
 
         ref_video_entry = next(e for e in content if e["type"] == "video_url")
         assert ref_video_entry["role"] == "reference_video"
         assert ref_video_entry["video_url"]["url"] == "https://cdn.example.com/ref_video.mp4"
 
-        ref_audio_entry = next(e for e in content if e["type"] == "audio_url")
-        assert ref_audio_entry["role"] == "reference_audio"
-        assert ref_audio_entry["audio_url"]["url"] == "https://cdn.example.com/ref_audio.mp3"
-
+        # generate_audio flag still reaches the payload
         assert payload["generate_audio"] is True
 
-        # Order: text → video_url → audio_url → image_url (→ image_end_url)
+        # Order: text → video_url → image_url (→ image_end_url)
         video_idx = types.index("video_url")
-        audio_idx = types.index("audio_url")
         image_idx = types.index("image_url")
         assert types[0] == "text"
-        assert video_idx < audio_idx < image_idx
+        assert video_idx < image_idx
 
     def test_submit_model_override(self):
         """model_override must appear as the model field in the submitted payload."""

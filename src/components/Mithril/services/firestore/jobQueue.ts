@@ -197,6 +197,7 @@ export interface JobQueueDocument {
   // Video Splitter-specific fields
   source_video_url?: string;      // S3 URL of source clip
   audio_mode?: string;            // "original" | "seedance"
+  // style_prompt (scene-level restyle guidance, set from Stage 1) is declared above
   audio_url?: string;             // S3 URL of extracted audio (set after splitter completes)
   shot_manifest?: Array<{         // Shot segments (set after splitter completes)
     shot_index: number;

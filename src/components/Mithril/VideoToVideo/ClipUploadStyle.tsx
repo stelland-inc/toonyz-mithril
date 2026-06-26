@@ -50,7 +50,8 @@ function ClipUploadStyleInner() {
   const [file, setFile] = useState<File | null>(null);
   const [stylePrompt, setStylePrompt] = useState("");
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("16:9");
-  const [audioMode, setAudioMode] = useState<AudioMode>("original");
+  // Audio route is fixed to "original" (keep source audio, muxed at assemble).
+  const audioMode: AudioMode = "original";
   const [isDragging, setIsDragging] = useState(false);
 
   const [phase, setPhase] = useState<JobPhase>("idle");
@@ -304,41 +305,6 @@ function ClipUploadStyleInner() {
               {ratio}
             </button>
           ))}
-        </div>
-      </div>
-
-      {/* Audio mode */}
-      <div>
-        <label className="mb-2 block text-sm font-medium text-zinc-300">
-          Audio
-        </label>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setAudioMode("original")}
-            className={`rounded-md border px-4 py-3 text-left text-sm transition-colors disabled:opacity-60 ${
-              audioMode === "original"
-                ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
-                : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-600"
-            }`}
-          >
-            <span className="block font-medium">Route A</span>
-            <span className="block text-xs text-zinc-400">Keep original audio</span>
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setAudioMode("seedance")}
-            className={`rounded-md border px-4 py-3 text-left text-sm transition-colors disabled:opacity-60 ${
-              audioMode === "seedance"
-                ? "border-emerald-500 bg-emerald-500/15 text-emerald-300"
-                : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-600"
-            }`}
-          >
-            <span className="block font-medium">Route B</span>
-            <span className="block text-xs text-zinc-400">Seedance audio</span>
-          </button>
         </div>
       </div>
 

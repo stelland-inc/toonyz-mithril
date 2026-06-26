@@ -1448,6 +1448,7 @@ class VideoSplitterJobSubmitRequest(BaseModel):
     s3_video_url: str
     aspect_ratio: str
     audio_mode: AudioMode = AudioMode.ORIGINAL
+    style_prompt: str | None = None  # Scene-level style guidance for restyle
     api_key: str | None = None  # Custom API key (optional)
 
 

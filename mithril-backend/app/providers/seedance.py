@@ -76,9 +76,12 @@ class SeedanceProvider(VideoProvider):
         logger.info(f"[seedance] Has start image: {bool(request.image_url)}")
         logger.info(f"[seedance] Has end image: {bool(request.image_end_url)}")
         logger.info(f"[seedance] Has reference video: {bool(request.reference_video_url)}")
-        logger.info(f"[seedance] Has reference audio: {bool(request.reference_audio_url)}")
 
-        # Build content array: text → reference_video → reference_audio → image_url → image_end_url
+        # Build content array: text → reference_video → image_url → image_end_url
+        # NOTE: reference audio is intentionally NOT sent. The Seedance r2v models
+        # (incl. dreamina-seedance-2-0-fast) reject an audio_url content item.
+        # "original" audio is muxed back during the assemble step; "seedance" audio
+        # mode generates its own audio via the generate_audio payload flag.
         content: list[dict] = [
             {"type": "text", "text": request.prompt},
         ]
@@ -88,13 +91,6 @@ class SeedanceProvider(VideoProvider):
                 "type": "video_url",
                 "video_url": {"url": request.reference_video_url},
                 "role": "reference_video",
-            })
-
-        if request.reference_audio_url:
-            content.append({
-                "type": "audio_url",
-                "audio_url": {"url": request.reference_audio_url},
-                "role": "reference_audio",
             })
 
         if request.image_url:

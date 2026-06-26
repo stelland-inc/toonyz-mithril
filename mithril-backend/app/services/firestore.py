@@ -1651,6 +1651,7 @@ class JobQueueService:
             # Video splitter-specific fields
             source_video_url=request.s3_video_url,
             audio_mode=request.audio_mode.value,
+            style_prompt=request.style_prompt,
             max_retries=2,
         )
 
