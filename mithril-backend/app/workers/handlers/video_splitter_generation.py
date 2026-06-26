@@ -34,6 +34,11 @@ settings = get_settings()
 # Maximum shot/segment length before sub-splitting
 MAX_SEGMENT_SECONDS = 10.0
 
+# Minimum reference-clip length accepted by Seedance r2v (must be >= 1.8s).
+# We use a small margin above the hard limit because ffmpeg "-c copy" cuts on
+# keyframes and can land slightly short of the requested duration.
+MIN_SEGMENT_SECONDS = 2.0
+
 # Allowed snap targets (seconds)
 SNAP_TARGETS = (5, 8, 10)
 
@@ -88,6 +93,60 @@ def _sub_split_shot(start_sec: float, end_sec: float) -> list[tuple[float, float
         segments.append((cursor, seg_end))
         cursor = seg_end
     return segments
+
+
+def _merge_short_segments(
+    segments: list[dict], min_seconds: float = MIN_SEGMENT_SECONDS
+) -> list[dict]:
+    """
+    Merge any segment shorter than *min_seconds* into an adjacent segment.
+
+    Seedance r2v rejects reference clips below ~1.8s. A detected shot can be
+    shorter than that (quick cuts), and sub-splitting a long shot can leave a
+    short tail (e.g. a 21s shot → 10 + 10 + 1). Because the restyled clips are
+    concatenated back together in order, the timeline must stay contiguous —
+    so we absorb a too-short segment into a neighbour rather than dropping or
+    padding it. The neighbour with the smaller duration is chosen to avoid
+    growing a clip well past MAX_SEGMENT_SECONDS.
+
+    The surviving segment keeps the absorbing neighbour's shot_index /
+    segment_index identity, so the manifest stays consistent with the restyle
+    jobs the frontend creates from it.
+    """
+    segs = [dict(s) for s in segments]
+
+    while len(segs) > 1:
+        # Find the first segment still under the minimum.
+        idx = next(
+            (i for i, s in enumerate(segs) if s["duration"] < min_seconds), None
+        )
+        if idx is None:
+            break
+
+        prev_i = idx - 1 if idx > 0 else None
+        next_i = idx + 1 if idx < len(segs) - 1 else None
+        if prev_i is not None and next_i is not None:
+            target = prev_i if segs[prev_i]["duration"] <= segs[next_i]["duration"] else next_i
+        else:
+            target = prev_i if prev_i is not None else next_i
+
+        # Segments are contiguous, so the merged span is the union of the two.
+        lo = min(segs[target]["start_sec"], segs[idx]["start_sec"])
+        hi = max(segs[target]["end_sec"], segs[idx]["end_sec"])
+        segs[target]["start_sec"] = lo
+        segs[target]["end_sec"] = hi
+        segs[target]["duration"] = hi - lo
+        segs.pop(idx)
+
+    if segs and segs[0]["duration"] < min_seconds:
+        logger.warning(
+            "[VIDEO-SPLITTER-HANDLER] Source too short to satisfy the %.1fs "
+            "Seedance r2v minimum (only %.2fs available) — clip may be rejected.",
+            min_seconds,
+            segs[0]["duration"],
+        )
+
+    return segs
 
 
 def _run_ffprobe(video_path: str) -> dict:
@@ -358,6 +417,14 @@ async def process_video_splitter_generation(
 
             logger.info(
                 f"[VIDEO-SPLITTER-HANDLER] {job_id} - Total segments after sub-split: "
+                f"{len(all_segments)}"
+            )
+
+            # Merge segments below the Seedance r2v minimum into a neighbour so
+            # no reference clip is too short to submit.
+            all_segments = _merge_short_segments(all_segments)
+            logger.info(
+                f"[VIDEO-SPLITTER-HANDLER] {job_id} - Segments after short-merge: "
                 f"{len(all_segments)}"
             )
 
