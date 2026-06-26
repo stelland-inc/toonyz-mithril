@@ -5,6 +5,7 @@ WORKDIR /app
 # System dependencies for headless OpenGL rendering (pyrender/trimesh)
 RUN apt-get update && apt-get install -y \
     libosmesa6-dev libgl1-mesa-dev \
+    ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 ENV PYOPENGL_PLATFORM=osmesa
 

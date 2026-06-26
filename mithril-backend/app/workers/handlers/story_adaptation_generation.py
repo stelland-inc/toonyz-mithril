@@ -8,6 +8,7 @@ from google import genai
 from google.genai import types
 
 from app.config import get_settings
+from app.core.direction_grammar import DIRECTION_PATTERNS, GOAL_FAMILY_DESCRIPTIONS, build_classifier_context
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
@@ -19,6 +20,30 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 MODEL_NAME = "gemini-2.5-pro"
+
+# ── Layer 1 direction grammar classifier data ────────────────────────────────
+# Imported from app.core.direction_grammar (canonical source with useWhen triggers).
+
+# scene_purpose → default goal (used as fallback when model abstains)
+_SCENE_PURPOSE_TO_GOAL: dict[str, str] = {
+    "betrayal": "shock",
+    "reveal": "shock",
+    "regression": "shock",
+    "danger": "tension",
+    "cliffhanger": "tension",
+    "battle": "tension",
+    "confession": "emotion",
+    "romance_tension": "emotion",
+    "grief": "emotion",
+    "awakening": "emotion",
+    "revenge": "tension",
+}
+# default pattern id per goal when full fallback is needed
+_GOAL_DEFAULT_PATTERN: dict[str, str] = {
+    "shock": "S-01",
+    "tension": "T-01",
+    "emotion": "E-01",
+}
 
 STORY_ADAPTATION_SCHEMA = {
     "type": "OBJECT",
@@ -50,6 +75,13 @@ STORY_ADAPTATION_SCHEMA = {
                     "direction_style_mood": {"type": "STRING"},
                     "cinematic_approach": {"type": "STRING"},
                     "follows_reference_index": {"type": "INTEGER"},
+                    "direction_goal": {
+                        "type": "STRING",
+                        "enum": ["shock", "tension", "emotion"],
+                    },
+                    "direction_pattern_id": {"type": "STRING"},
+                    "direction_pattern_confidence": {"type": "NUMBER"},
+                    "direction_matched_triggers": {"type": "ARRAY", "items": {"type": "STRING"}},
                     "clips": {
                         "type": "ARRAY",
                         "items": {
@@ -159,6 +191,7 @@ def _build_animation_prompt(
         "\n- followsReferenceIndex: 이 씬을 각색할 때 위 참고 사례 중 하나를 직접 참고했다면 해당 사례 번호(1부터 시작, [사례 N]의 N)를 정수로 기입하세요. 참고하지 않았다면 이 필드를 생략하세요."
         if rag_context else ""
     )
+    classifier_section = build_classifier_context()
     return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
 
 소설/스토리를 숏폼 애니메이션에 최적화된 구조로 재구성하세요.
@@ -195,6 +228,7 @@ def _build_animation_prompt(
 - directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Handheld urgency' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, handheld urgency, anamorphic lens flares")
 - cinematicApproach: 씬 연출 방식을 영어로 작성하되, 반드시 3단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)와 샷 사이즈·카메라 모드 전환을 명시하세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
 - scenePurpose: 이 씬의 감정·서사적 목적을 다음 중 하나로 태깅하세요: betrayal(배신·반전 핵심), danger(위기·위험 핵심), reveal(정보 공개·충격 폭로), regression(회귀·시간역행), confession(고백·감정 집중), awakening(각성·결심), battle(물리적 전투·액션), romance_tension(미묘한 로맨스 긴장), grief(상실·슬픔), revenge(복수·반격 예고), cliffhanger(다음 장면 궁금증). 확신이 없으면 생략해도 됩니다.{reference_attribution_line}
+{classifier_section}
 
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
 - 각 씬은 반드시 2~8개의 클립을 가져야 합니다
@@ -236,6 +270,7 @@ def _build_trailer_prompt(
         "\n- followsReferenceIndex: 이 씬을 각색할 때 위 참고 사례 중 하나를 직접 참고했다면 해당 사례 번호(1부터 시작, [사례 N]의 N)를 정수로 기입하세요. 참고하지 않았다면 이 필드를 생략하세요."
         if rag_context else ""
     )
+    classifier_section = build_classifier_context()
     return f"""당신은 숏폼 트레일러 각색 전문가입니다.
 
 소설/스토리에서 가장 자극적이고 매력적인 장면들을 선별해 트레일러 구조로 재구성하세요.
@@ -267,6 +302,7 @@ def _build_trailer_prompt(
 - directionStyleMood: 시각적 톤과 분위기를 영어로 (예: "dark suspense, kinetic close-up energy")
 - cinematicApproach: 씬 연출 방식 1-2문장 영어 (예: "Open with an insert cut, escalate through tight cross-cuts, resolve with a wide pull-back")
 - scenePurpose: 이 씬의 감정·서사적 목적을 다음 중 하나로 태깅하세요: betrayal(배신·반전 핵심), danger(위기·위험 핵심), reveal(정보 공개·충격 폭로), regression(회귀·시간역행), confession(고백·감정 집중), awakening(각성·결심), battle(물리적 전투·액션), romance_tension(미묘한 로맨스 긴장), grief(상실·슬픔), revenge(복수·반격 예고), cliffhanger(다음 장면 궁금증). 확신이 없으면 생략해도 됩니다.{reference_attribution_line}
+{classifier_section}
 
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
 - 각 씬은 반드시 2~8개의 클립을 가져야 합니다
@@ -379,6 +415,30 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 follows_ref_index = idx
         except (TypeError, ValueError):
             follows_ref_index = None
+
+        direction_goal = s.get("direction_goal") or None
+        direction_pattern_id = s.get("direction_pattern_id") or None
+
+        # Validate goal value; ignore unknown strings
+        if direction_goal not in ("shock", "tension", "emotion"):
+            direction_goal = None
+
+        # Validate pattern id against known library (must match goal prefix)
+        if direction_pattern_id:
+            matched = DIRECTION_PATTERNS.get(direction_pattern_id)
+            if not matched:
+                direction_pattern_id = None
+            elif direction_goal and matched["goal"] != direction_goal:
+                # Mismatch: trust the pattern id, correct the goal
+                direction_goal = matched["goal"]
+
+        # Fallback: infer goal from scenePurpose when model abstained
+        if direction_goal is None:
+            scene_purpose = s.get("scene_purpose")
+            direction_goal = _SCENE_PURPOSE_TO_GOAL.get(scene_purpose or "", None)
+        if direction_goal is not None and direction_pattern_id is None:
+            direction_pattern_id = _GOAL_DEFAULT_PATTERN[direction_goal]
+
         scenes.append({
             "sceneTitle": s.get("scene_title", ""),
             "narrativeBeat": s.get("narrative_beat", ""),
@@ -390,6 +450,10 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "cinematicApproach": s.get("cinematic_approach"),
             "followsReferenceIndex": follows_ref_index,
             "scenePurpose": s.get("scene_purpose"),
+            "directionGoal": direction_goal,
+            "directionPatternId": direction_pattern_id,
+            "directionPatternConfidence": s.get("direction_pattern_confidence"),
+            "directionMatchedTriggers": s.get("direction_matched_triggers"),
             "clips": clips,
         })
     total_clip_count = sum(len(s["clips"]) for s in scenes)

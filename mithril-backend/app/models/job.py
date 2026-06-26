@@ -46,6 +46,9 @@ class JobType(str, Enum):
     VIDEO_INPAINT = "video_inpaint"
     STORY_ADAPTATION = "story_adaptation"
     DIRECTION_ANALYSIS = "direction_analysis"
+    VIDEO_SPLITTER = "video_splitter"
+    VIDEO_RESTYLE = "video_restyle"
+    VIDEO_ASSEMBLE = "video_assemble"
 
 
 class JobStatus(str, Enum):
@@ -256,6 +259,24 @@ class JobDocument(BaseModel):
     s3_video_url: str | None = None    # CloudFront/S3 URL of source video (alternative to video_gcs_uri)
     mask_gcs_uri: str | None = None    # gs:// URI of binary mask PNG
     negative_prompt: str | None = None
+
+    # Video Splitter-specific fields (for type=VIDEO_SPLITTER)
+    source_video_url: str | None = None  # Source S3/CloudFront URL of the video to split
+    audio_mode: str | None = None        # "original" or "seedance"
+    audio_url: str | None = None         # S3 URL of extracted audio
+    shot_manifest: list[dict] | None = None  # List of ShotSegment dicts
+
+    # Video Restyle-specific fields (for type=VIDEO_RESTYLE)
+    reference_video_url: str | None = None   # Reference video URL for style transfer
+    reference_audio_url: str | None = None   # Reference audio URL for audio-guided generation
+    generate_audio: bool | None = None       # Whether to generate audio in the output
+    parent_assemble_id: str | None = None    # Parent assemble job ID for batch tracking
+    model_override: str | None = None        # Provider model override (e.g. "full" for Seedance full model)
+
+    # Video Assemble-specific fields (for type=VIDEO_ASSEMBLE)
+    restyle_job_ids: list[str] = []          # IDs of child video_restyle jobs
+    assembled_video_url: str | None = None   # S3/CloudFront URL of assembled video
+
     # Story Adaptation-specific fields (for type=STORY_ADAPTATION)
     story_adaptation_text: str | None = None  # Source text for adaptation
     story_adaptation_text_s3_key: str | None = None  # S3 key for uploaded text
@@ -296,6 +317,7 @@ class JobDocument(BaseModel):
     qa_report: dict | None = None  # Non-blocking sequence-QA harness report (#280)
     prompt_engine_version: str | None = None  # Storyboard prompt-engine version, for A/B QA grouping (#281)
     character_appearances: dict[str, str] | None = None  # characterId → appearance string (#291)
+    direction_pattern_id: str | None = None  # Layer 1 direction pattern (e.g. 'S-04')
 
     # Status tracking
     status: JobStatus = JobStatus.PENDING
@@ -936,6 +958,7 @@ class StoryboardJobSubmitRequest(BaseModel):
     # API key
     api_key: str | None = None
     correlation_id: str | None = None  # End-to-end correlation ID for tracing
+    direction_pattern_id: str | None = None  # Layer 1 direction pattern id; when set, injects composition constraints
     character_appearances: dict[str, str] | None = None
     # Maps characterId (e.g. "LEON_PRESENT") → appearance string from the character sheet
 
@@ -986,6 +1009,8 @@ class StoryboardClip(BaseModel):
     storyDetailKo: str = ""
     storyGroupLabel: str = ""
     storyGroupSize: int | None = None
+    patternBeat: str | None = None        # e.g. 'consequence_shown_first'
+    patternBeatIndex: int | None = None   # ordinal within the scene's sequence
 
 
 class StoryboardScene(BaseModel):
@@ -1184,6 +1209,11 @@ class AdaptedScene(CamelCompatModel):
     cinematic_approach: str | None = None
     follows_reference_index: int | None = None
     scene_purpose: str | None = None
+    # Layer 1 direction grammar (§4.2 spec)
+    direction_goal: str | None = None          # 'shock' | 'tension' | 'emotion'
+    direction_pattern_id: str | None = None    # e.g. 'S-04'
+    direction_pattern_confidence: float | None = None
+    direction_matched_triggers: list[str] | None = None
     clips: list[AdaptedClip] = []
 
 
@@ -1382,6 +1412,104 @@ class WebtoonPanelStatusResponse(BaseModel):
     progress: float = 0.0
     reframed_image_ref: str | None = None  # S3 key of the completed output
     image_url: str | None = None  # CloudFront URL of the completed output
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+# ============================================================================
+# Video Splitter Job Models
+# ============================================================================
+
+
+class AudioMode(str, Enum):
+    """Audio extraction mode for video splitter."""
+
+    ORIGINAL = "original"
+    SEEDANCE = "seedance"
+
+
+class ShotSegment(BaseModel):
+    """A single shot segment from video splitter output."""
+
+    shot_index: int
+    segment_index: int
+    start_sec: float
+    end_sec: float
+    duration: float
+    s3_clip_url: str
+
+
+class VideoSplitterJobSubmitRequest(BaseModel):
+    """Request model for submitting a video splitter job."""
+
+    project_id: str
+    s3_video_url: str
+    aspect_ratio: str
+    audio_mode: AudioMode = AudioMode.ORIGINAL
+    style_prompt: str | None = None  # Scene-level style guidance for restyle
+    api_key: str | None = None  # Custom API key (optional)
+
+
+class VideoSplitterJobStatusResponse(BaseModel):
+    """Response model for video splitter job status queries."""
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    shots: list[ShotSegment] | None = None
+    audio_url: str | None = None
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+# ============================================================================
+# Video Restyle Job Models
+# ============================================================================
+
+
+class VideoRestyleJobSubmitRequest(BaseModel):
+    """Request model for submitting a video restyle (style-transfer) job."""
+
+    project_id: str
+    shot_index: int
+    segment_index: int
+    reference_video_url: str
+    reference_audio_url: str | None = None
+    style_prompt: str
+    audio_mode: AudioMode = AudioMode.ORIGINAL
+    duration: int = 5
+    aspect_ratio: str = "16:9"
+    model_override: str | None = None
+    parent_assemble_id: str | None = None
+    api_key: str | None = None
+
+
+# Alias for video restyle status — same shape as the base video job response
+VideoJobStatusResponse = JobStatusResponse
+
+
+class VideoAssembleJobSubmitRequest(BaseModel):
+    """Request model for submitting a video assemble job."""
+
+    project_id: str
+    restyle_job_ids: list[str]
+    audio_url: str | None = None      # S3 URL of extracted original audio (Route A)
+    audio_mode: AudioMode = AudioMode.ORIGINAL
+    aspect_ratio: str = "16:9"
+
+
+class VideoAssembleJobStatusResponse(BaseModel):
+    """Response model for video assemble job status."""
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    assembled_video_url: str | None = None
+    restyle_job_ids: list[str] = []
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime

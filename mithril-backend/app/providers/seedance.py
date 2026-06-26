@@ -34,6 +34,7 @@ SEEDANCE_CONSTRAINTS = ProviderConstraints(
 )
 
 SEEDANCE_MODEL = "dreamina-seedance-2-0-fast-260128"
+SEEDANCE_MODEL_FULL = "dreamina-seedance-2-0-260128"
 
 
 class SeedanceProvider(VideoProvider):
@@ -69,15 +70,28 @@ class SeedanceProvider(VideoProvider):
             raise ValueError(validation_error)
 
         duration = self.map_duration(request.duration)
+        model = request.model_override or SEEDANCE_MODEL
 
-        logger.info(f"[seedance] Submitting job — model={SEEDANCE_MODEL}, duration={duration}s, ratio={request.aspect_ratio}")
+        logger.info(f"[seedance] Submitting job — model={model}, duration={duration}s, ratio={request.aspect_ratio}")
         logger.info(f"[seedance] Has start image: {bool(request.image_url)}")
         logger.info(f"[seedance] Has end image: {bool(request.image_end_url)}")
+        logger.info(f"[seedance] Has reference video: {bool(request.reference_video_url)}")
 
-        # Build content array
+        # Build content array: text → reference_video → image_url → image_end_url
+        # NOTE: reference audio is intentionally NOT sent. The Seedance r2v models
+        # (incl. dreamina-seedance-2-0-fast) reject an audio_url content item.
+        # "original" audio is muxed back during the assemble step; "seedance" audio
+        # mode generates its own audio via the generate_audio payload flag.
         content: list[dict] = [
             {"type": "text", "text": request.prompt},
         ]
+
+        if request.reference_video_url:
+            content.append({
+                "type": "video_url",
+                "video_url": {"url": request.reference_video_url},
+                "role": "reference_video",
+            })
 
         if request.image_url:
             content.append({
@@ -94,11 +108,12 @@ class SeedanceProvider(VideoProvider):
             })
 
         payload = {
-            "model": SEEDANCE_MODEL,
+            "model": model,
             "content": content,
             "ratio": request.aspect_ratio,
             "duration": duration,
             "watermark": False,
+            "generate_audio": request.generate_audio,
         }
 
         async with _SEEDANCE_SEMAPHORE:
@@ -245,13 +260,24 @@ class SeedanceProvider(VideoProvider):
     def _extract_video_url(self, task_data: dict) -> str | None:
         """Extract video download URL from Ark task response.
 
-        Actual response shape: {"content": {"video_url": "https://..."}, ...}
+        Handles two shapes:
+        - Dict content: {"content": {"video_url": "https://..."}, ...}
+        - List content (ref-to-video): {"content": [{"type": "video_url", "video_url": {"url": "https://..."}}, ...], ...}
         """
         content = task_data.get("content")
         if isinstance(content, dict):
             url = content.get("video_url")
             if url:
                 return url
+
+        if isinstance(content, list):
+            for item in content:
+                if isinstance(item, dict) and item.get("type") == "video_url":
+                    nested = item.get("video_url", {})
+                    if isinstance(nested, dict):
+                        url = nested.get("url")
+                        if url:
+                            return url
 
         # Fallback: top-level video_url
         if task_data.get("video_url"):

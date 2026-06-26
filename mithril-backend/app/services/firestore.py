@@ -38,6 +38,9 @@ from app.models.job import (
     DirectionAnalysisJobSubmitRequest,
     WebtoonBubbleDetectRequest,
     WebtoonPanelRequest,
+    VideoAssembleJobSubmitRequest,
+    VideoRestyleJobSubmitRequest,
+    VideoSplitterJobSubmitRequest,
 )
 from app.prompts.storyboard import STORYBOARD_PROMPT_ENGINE_VERSION
 from app.services.s3 import get_story_splitter_input_key, upload_text_object
@@ -884,6 +887,7 @@ class JobQueueService:
             correlation_id=request.correlation_id,
             prompt_engine_version=STORYBOARD_PROMPT_ENGINE_VERSION,
             character_appearances=request.character_appearances,
+            direction_pattern_id=request.direction_pattern_id,
         )
 
         # Store in Firestore
@@ -1612,6 +1616,147 @@ class JobQueueService:
                 )
 
         return template
+
+    async def create_video_splitter_job(
+        self,
+        request: VideoSplitterJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new video splitter job in the queue.
+
+        Args:
+            request: VideoSplitterJobSubmitRequest
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.VIDEO_SPLITTER,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="ffmpeg",
+            prompt="",
+            aspect_ratio=request.aspect_ratio,
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Video splitter-specific fields
+            source_video_url=request.s3_video_url,
+            audio_mode=request.audio_mode.value,
+            style_prompt=request.style_prompt,
+            max_retries=2,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created video splitter job {job_id} for project {request.project_id}"
+        )
+        return job
+
+    async def create_video_restyle_job(
+        self,
+        request: VideoRestyleJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new video restyle job in the queue.
+
+        Args:
+            request: VideoRestyleJobSubmitRequest
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.VIDEO_RESTYLE,
+            project_id=request.project_id,
+            scene_index=request.shot_index,
+            clip_index=request.segment_index,
+            provider_id="seedance",
+            prompt=request.style_prompt,
+            duration=request.duration,
+            aspect_ratio=request.aspect_ratio,
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Restyle-specific fields
+            reference_video_url=request.reference_video_url,
+            reference_audio_url=request.reference_audio_url,
+            generate_audio=(request.audio_mode.value == "seedance"),
+            parent_assemble_id=request.parent_assemble_id,
+            model_override=request.model_override,
+            audio_mode=request.audio_mode.value,
+            max_retries=2,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created video restyle job {job_id} for project {request.project_id} "
+            f"shot={request.shot_index} segment={request.segment_index}"
+        )
+        return job
+
+    async def create_video_assemble_job(
+        self,
+        request: VideoAssembleJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new video assemble job in the queue.
+
+        Args:
+            request: VideoAssembleJobSubmitRequest
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.VIDEO_ASSEMBLE,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="ffmpeg",
+            prompt="",
+            aspect_ratio=request.aspect_ratio,
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Assemble-specific fields
+            restyle_job_ids=request.restyle_job_ids,
+            audio_url=request.audio_url,
+            audio_mode=request.audio_mode.value,
+            max_retries=1,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created video assemble job {job_id} for project {request.project_id} "
+            f"restyle_count={len(request.restyle_job_ids)}"
+        )
+        return job
 
     async def write_eval_scores(
         self,

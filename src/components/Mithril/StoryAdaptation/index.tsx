@@ -14,6 +14,7 @@ import { AdaptedStoryTable } from "./components/AdaptedStoryTable";
 import { RagProvenancePanel } from "./components/RagProvenancePanel";
 import { AdaptationComparisonView } from "./components/AdaptationComparisonView";
 import type { AdaptedScene, AdaptedClip } from "../services/firestore/types";
+import type { DirectionGoal } from "../config/directionGrammar";
 import type { StoryAdaptationJobUpdate, StoryAdaptationJobStatus } from "./hooks/useStoryAdaptationOrchestrator";
 
 export default function StoryAdaptation() {
@@ -360,6 +361,22 @@ export default function StoryAdaptation() {
     });
   }, [result, selectedPartIndex, saveStoryAdaptationResult]);
 
+  const handleUpdateScene = useCallback(async (sceneIndex: number, patch: Partial<AdaptedScene>) => {
+    if (!result) return;
+    const updatedScenes = result.adaptedScenes.map((scene, si) =>
+      si !== sceneIndex ? scene : { ...scene, ...patch }
+    );
+    await saveStoryAdaptationResult({
+      partIndex: result.partIndex ?? selectedPartIndex,
+      adaptedScenes: updatedScenes,
+      genre: result.genre,
+      adaptationNotes: result.adaptationNotes,
+      estimatedTotalDuration: result.estimatedTotalDuration,
+      characterSummary: result.characterSummary,
+      jobId: result.jobId,
+    });
+  }, [result, selectedPartIndex, saveStoryAdaptationResult]);
+
   const totalClips = result?.adaptedScenes.reduce((sum, scene) => sum + (scene.clips?.length ?? 0), 0) ?? 0;
   const estimatedTotalDurationSeconds = result?.adaptedScenes.reduce(
     (sum, scene) => sum + (scene.clips?.reduce((s, clip) => s + (clip.estimatedDurationSeconds ?? 0), 0) ?? 0), 0
@@ -651,6 +668,7 @@ export default function StoryAdaptation() {
             onToggleScene={handleToggleScene}
             onSetAllScenes={handleSetAllScenes}
             onUpdateClip={handleUpdateClip}
+            onUpdateScene={handleUpdateScene}
             references={result.ragReferences}
           />
           

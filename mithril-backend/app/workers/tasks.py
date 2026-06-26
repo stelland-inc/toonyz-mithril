@@ -964,6 +964,89 @@ async def retry_failed_panel_splitter_job(
 
 
 # ============================================================================
+# Video Splitter Tasks
+# ============================================================================
+
+
+@broker.task
+async def process_video_splitter_job(
+    job_id: str,
+    s3_video_url: str,
+    api_key: str | None = None,
+) -> dict:
+    """
+    Video splitter task.
+
+    Probes a video, detects shots via PySceneDetect, sub-splits shots > 10s,
+    uploads clip segments and extracted audio to S3, and writes a shot manifest
+    to Firestore.
+
+    Pipeline:
+    1. PENDING -> PREPARING: download video, probe metadata, detect shots
+    2. PREPARING -> GENERATING: cut segments and upload to S3
+    3. GENERATING -> UPLOADING: extract audio and upload to S3
+    4. UPLOADING -> COMPLETED: persist manifest to Firestore
+
+    Args:
+        job_id: The job ID in Firestore job_queue collection
+        s3_video_url: S3/CloudFront URL of the source video
+        api_key: Optional custom API key (passed through task queue, not stored)
+
+    Returns:
+        dict with status and result information
+    """
+    from app.workers.handlers.video_splitter_generation import (
+        process_video_splitter_generation,
+    )
+
+    logger.info(
+        f"[VIDEO-SPLITTER-TASK] ========== Starting video splitter job {job_id} =========="
+    )
+    logger.info(f"[VIDEO-SPLITTER-TASK] Has custom API key: {bool(api_key)}")
+    logger.info(
+        f"[VIDEO-SPLITTER-TASK] Video URL: {s3_video_url[:80] if s3_video_url else 'None'}..."
+    )
+
+    try:
+        result = await process_video_splitter_generation(job_id, s3_video_url, api_key)
+        logger.info(
+            f"[VIDEO-SPLITTER-TASK] Job {job_id} completed: {result.get('status', 'unknown')}"
+        )
+        return result
+    except Exception as e:
+        logger.exception(f"[VIDEO-SPLITTER-TASK] Job {job_id} failed with exception: {e}")
+        return {
+            "job_id": job_id,
+            "status": "error",
+            "error": str(e),
+        }
+
+
+@broker.task
+async def retry_failed_video_splitter_job(
+    job_id: str,
+    s3_video_url: str,
+    delay_seconds: int = 0,
+    api_key: str | None = None,
+) -> dict:
+    """
+    Retry a failed video splitter job after a delay.
+
+    Scheduled when a transient error occurs and the job should be retried
+    after some backoff period.
+    """
+    import asyncio
+
+    if delay_seconds > 0:
+        logger.info(
+            f"[VIDEO-SPLITTER-TASK] Waiting {delay_seconds}s before retrying job {job_id}"
+        )
+        await asyncio.sleep(delay_seconds)
+
+    return await process_video_splitter_job(job_id, s3_video_url, api_key)
+
+
+# ============================================================================
 # Panel Colorizer Tasks
 # ============================================================================
 
@@ -1147,6 +1230,127 @@ async def retry_failed_video_inpaint_job(
         await asyncio.sleep(delay_seconds)
 
     return await process_video_inpaint_job(job_id)
+
+
+# ============================================================================
+# Video Restyle Tasks
+# ============================================================================
+
+
+@broker.task
+async def process_video_restyle_job(job_id: str, api_key: str | None = None) -> dict:
+    """
+    Video restyle (style-transfer) task using Seedance reference-to-video.
+
+    Pipeline:
+    1. PENDING → SUBMITTED: Submit to Seedance with reference_video_url
+    2. SUBMITTED → POLLING: Poll Seedance for completion
+    3. POLLING → UPLOADING: Download restyled clip
+    4. UPLOADING → COMPLETED: Upload to S3, update Firestore
+
+    Args:
+        job_id: The job ID in Firestore job_queue collection
+        api_key: Optional custom API key (passed through task queue, not stored)
+
+    Returns:
+        dict with status and result information
+    """
+    from app.workers.handlers.video_restyle_generation import process_video_restyle_generation
+
+    worker_id = get_worker_id()
+    logger.info(
+        f"[VIDEO-RESTYLE-TASK] ========== Starting video restyle job {job_id} =========="
+    )
+    logger.info(f"[VIDEO-RESTYLE-TASK] Has custom API key: {bool(api_key)}")
+
+    try:
+        result = await process_video_restyle_generation(job_id, api_key, worker_id)
+        logger.info(
+            f"[VIDEO-RESTYLE-TASK] Job {job_id} completed: {result.get('status', 'unknown')}"
+        )
+        return result
+    except Exception as e:
+        logger.exception(f"[VIDEO-RESTYLE-TASK] Job {job_id} failed with exception: {e}")
+        return {
+            "job_id": job_id,
+            "status": "error",
+            "error": str(e),
+        }
+
+
+@broker.task
+async def retry_failed_video_restyle_job(
+    job_id: str,
+    delay_seconds: float = 0,
+    api_key: str | None = None,
+) -> dict:
+    """Retry a failed video restyle job after a delay."""
+    import asyncio
+
+    if delay_seconds > 0:
+        logger.info(
+            f"[VIDEO-RESTYLE-TASK] Waiting {delay_seconds}s before retrying job {job_id}"
+        )
+        await asyncio.sleep(delay_seconds)
+
+    return await process_video_restyle_job(job_id, api_key)
+
+
+# ============================================================================
+# Video Assemble Tasks
+# ============================================================================
+
+
+@broker.task
+async def process_video_assemble_job(job_id: str) -> dict:
+    """
+    Video assemble task: concat restyled segments + conditional audio mux.
+
+    Pipeline:
+    1. PENDING → PREPARING: gather restyle_job_ids from Firestore
+    2. PREPARING: poll until all child restyle jobs are completed
+    3. PREPARING → GENERATING: download segments, normalize codecs, ffmpeg concat
+    4. GENERATING → UPLOADING: conditional audio mux (Route A or B)
+    5. UPLOADING → COMPLETED: upload assembled video, write assembled_video_url
+
+    Args:
+        job_id: The job ID in Firestore job_queue collection
+
+    Returns:
+        dict with status and result information
+    """
+    from app.workers.handlers.video_assemble_generation import (
+        process_video_assemble_generation,
+    )
+
+    worker_id = get_worker_id()
+    logger.info(f"[VIDEO-ASSEMBLE-TASK] Starting video assemble job {job_id}")
+
+    try:
+        result = await process_video_assemble_generation(job_id, worker_id)
+        logger.info(
+            f"[VIDEO-ASSEMBLE-TASK] Job {job_id} completed: "
+            f"{result.get('status', 'unknown')}"
+        )
+        return result
+    except Exception as e:
+        logger.exception(f"[VIDEO-ASSEMBLE-TASK] Job {job_id} failed: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+@broker.task
+async def retry_failed_video_assemble_job(
+    job_id: str,
+    delay_seconds: float = 0,
+) -> dict:
+    """Retry a failed video assemble job after a delay."""
+    import asyncio
+
+    if delay_seconds > 0:
+        await asyncio.sleep(delay_seconds)
+
+    return await process_video_assemble_job(job_id)
+
 
 # Story Adaptation Tasks
 # ============================================================================

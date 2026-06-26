@@ -196,6 +196,13 @@ async def _stage_submit(
         aspect_ratio=job.aspect_ratio,
     )
 
+    # Attach reference fields for restyle jobs (Seedance reference-to-video)
+    if job.reference_video_url:
+        request.reference_video_url = job.reference_video_url
+        request.reference_audio_url = job.reference_audio_url
+        request.generate_audio = job.generate_audio or False
+        request.model_override = job.model_override
+
     # Validate
     validation_error = provider.validate_request(request)
     if validation_error:

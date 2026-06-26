@@ -33,6 +33,10 @@ class VideoSubmitRequest(BaseModel):
     image_end_url: str | None = None  # Optional end frame
     duration: int
     aspect_ratio: AspectRatio
+    reference_video_url: str | None = None  # Reference video for style transfer
+    reference_audio_url: str | None = None  # Reference audio for audio-guided generation
+    generate_audio: bool = False  # Whether to generate audio in the output
+    model_override: str | None = None  # Override the default provider model
 
 
 class VideoSubmitResult(BaseModel):

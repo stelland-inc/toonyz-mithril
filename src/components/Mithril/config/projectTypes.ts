@@ -15,10 +15,12 @@ export type ProjectType =
   | 'webnovel-trailer-nsfw'
   | 'manga-to-webtoon'
   | 'manga-to-webtoon-nsfw'
+  | 'video-to-video'
+  | 'video-to-video-nsfw'
   | 'image-to-video';              // legacy — kept for backward compatibility only
 
 // Which underlying pipeline a project type uses
-export type ProjectPipeline = 'text-to-video' | 'image-to-video';
+export type ProjectPipeline = 'text-to-video' | 'image-to-video' | 'video-to-video';
 
 // Stage definition structure
 export interface StageDefinition {
@@ -149,6 +151,12 @@ const MANGA_TO_WEBTOON_NSFW_STAGES: StageDefinition[] = [
   { id: 4, key: 'webtoon-composer', labelKey: 'mithril_i2v_stage_webtoon_composer',    component: 'WebtoonComposer' },
 ];
 
+// Stage configurations for Video-to-Video restyle pipeline
+const VIDEO_TO_VIDEO_STAGES: StageDefinition[] = [
+  { id: 1, key: 'clip-upload', labelKey: 'mithril_v2v_stage1', component: 'ClipUploadStyle' },
+  { id: 2, key: 'restyle-review', labelKey: 'mithril_v2v_stage2', component: 'RestyleReview' },
+];
+
 // Stage configurations for Webnovel Trailer pipeline
 const WEBNOVEL_TRAILER_STAGES: StageDefinition[] = [
   { id: 1, key: 'id-converter',    labelKey: 'mithril_stage_id_converter',      component: 'IdConverter' },
@@ -273,6 +281,24 @@ export const PROJECT_TYPE_CONFIGS: Record<ProjectType, ProjectTypeConfig> = {
     pipeline: 'image-to-video',
     isNsfw: true,
   },
+  'video-to-video': {
+    type: 'video-to-video',
+    labelKey: 'project_type_video_to_video',
+    descriptionKey: 'project_type_video_to_video_desc',
+    icon: 'Film',
+    stages: VIDEO_TO_VIDEO_STAGES,
+    pipeline: 'video-to-video',
+    isNsfw: false,
+  },
+  'video-to-video-nsfw': {
+    type: 'video-to-video-nsfw',
+    labelKey: 'project_type_video_to_video_nsfw',
+    descriptionKey: 'project_type_video_to_video_nsfw_desc',
+    icon: 'Film',
+    stages: VIDEO_TO_VIDEO_STAGES,
+    pipeline: 'video-to-video',
+    isNsfw: true,
+  },
   // Legacy type — kept so existing projects load correctly; not shown in creation UI
   'image-to-video': {
     type: 'image-to-video',
@@ -355,4 +381,11 @@ export function isTextToVideoType(type: ProjectType): boolean {
  */
 export function isImageToVideoType(type: ProjectType): boolean {
   return PROJECT_TYPE_CONFIGS[type]?.pipeline === 'image-to-video';
+}
+
+/**
+ * Returns true for Video-to-Video restyle variants
+ */
+export function isVideoToVideoType(type: ProjectType): boolean {
+  return PROJECT_TYPE_CONFIGS[type]?.pipeline === 'video-to-video';
 }
