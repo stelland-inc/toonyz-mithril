@@ -45,7 +45,9 @@ export async function POST(request: NextRequest) {
           reference_video_url: body.referenceVideoUrl,
           reference_audio_url: body.referenceAudioUrl ?? null,
           style_prompt: body.prompt,
-          duration: body.duration,
+          // Backend expects an integer number of seconds (shot durations are
+          // fractional); round to the nearest whole second, min 1.
+          duration: Math.max(1, Math.round(body.duration)),
           aspect_ratio: body.aspectRatio,
           audio_mode: body.audioMode,
           api_key: body.apiKey ?? null,

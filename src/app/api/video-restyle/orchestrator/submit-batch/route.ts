@@ -42,7 +42,10 @@ export async function POST(request: NextRequest) {
       reference_video_url: job.referenceVideoUrl,
       reference_audio_url: job.referenceAudioUrl ?? null,
       style_prompt: job.prompt,
-      duration: job.duration,
+      // Backend expects an integer number of seconds; shot durations are
+      // fractional (from splitting the source clip), so round to the nearest
+      // whole second (min 1) to satisfy the int contract.
+      duration: Math.max(1, Math.round(job.duration)),
       aspect_ratio: job.aspectRatio,
       audio_mode: job.audioMode,
       api_key: body.apiKey ?? null,
