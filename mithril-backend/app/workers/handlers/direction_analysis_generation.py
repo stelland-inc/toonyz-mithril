@@ -132,6 +132,28 @@ DIRECTION_ANALYSIS_SYSTEM_PROMPT = """당신은 시네마틱 연출 전문가입
 - `dynamic_description_X`: 시드의 `cinematicApproach`에 명시된 샷 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 참고하여 카메라 연출을 구성하세요. Physics-based 묘사(물리적 충돌 결과)를 우선하세요.
 시드가 없는 클립은 imagePrompt만으로 독립적으로 추론하세요.
 
+## patternBeat 기반 연출 제약 (Layer 1→2 seam)
+
+클립 데이터에 `patternBeat`가 포함된 경우, 해당 클립의 Layer 1 정보 공개 역할이 제공된 것입니다.
+`patternBeat`는 씬이 따르는 패턴의 ordered sequence 중 하나이며, beat의 공개 역할에 따라 카메라·아키타입을 아래 규칙으로 제약하세요.
+
+**consequence_shown_first** beat (결과를 원인/맥락 없이 먼저 제시):
+- 원인·맥락·인물 정체를 일절 보여주지 마세요. 결과·여파만 프레이밍하세요.
+- `scene_archetype`은 `reveal` 또는 `atmosphere` 중 선택 (pursuit / duel / impact 금지).
+- `negativeConstraints`에 추가: "suppress cause context, result framing only".
+
+**withheld-reveal beats** (이름에 `without_face`, `without_identity`, `suppressed`, `action_without_face`, `dominance_by_voice_only`, `absence_established`, `threat_communicated_without_face`, `presence_confirmed_minimally`, `key_object_withheld`, `victim_face_withheld`, `threat_space_without_identity` 중 하나라도 포함):
+- 핵심 피사체의 얼굴·전신을 프레임에서 억제하세요.
+- 부분 신체(손, 발, 실루엣, 뒷모습) 또는 오프스크린 암시 위주로 연출하세요.
+- `negativeConstraints`에 추가: "suppress subject face, no direct identity reveal".
+
+**bookend echo beats** (이름이 `opening_repeated_with_new_meaning`, `same_object_new_meaning`, `same_face_opposite_emotion`, `collapse_mirrors_opening` 중 하나):
+- 해당 씬의 첫 번째 클립(clip_index 0)과 동일한 구도·샷 크기·카메라 움직임을 미러링하세요.
+- `scene_archetype`은 첫 번째 클립과 동일하게 유지하세요.
+- `negativeConstraints`에 추가: "mirror opening shot composition exactly".
+
+**patternBeat 없는 클립**: 위 제약 없이 imagePrompt에서 독립적으로 추론하세요 (기존 동작 유지).
+
 각 클립에 대해 direction_analysis를 작성하세요."""
 
 
@@ -163,6 +185,10 @@ def _build_prompt(
                     seed["cinematicApproach"] = adapted["cinematicApproach"]
                 if seed:
                     entry["adaptation_style_seed"] = seed
+        if c.get("patternBeat"):
+            entry["patternBeat"] = c["patternBeat"]
+        if c.get("patternBeatIndex") is not None:
+            entry["patternBeatIndex"] = c["patternBeatIndex"]
         entries.append(entry)
 
     clips_json = json.dumps(entries, ensure_ascii=False, indent=2)
