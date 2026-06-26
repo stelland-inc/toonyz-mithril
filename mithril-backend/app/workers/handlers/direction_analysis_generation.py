@@ -48,6 +48,7 @@ DIRECTION_ANALYSIS_SCHEMA = {
                     "lighting_notes": {"type": "STRING"},
                     "negative_constraints": {"type": "STRING"},
                     "audio_notes": {"type": "STRING"},
+                    "seedance_prompt_ko": {"type": "STRING"},
                 },
                 "required": ["archetype_category", "scene_archetype", "style_mood", "dynamic_description_a", "dynamic_description_b", "dynamic_description_c", "dynamic_description_d", "static_description", "lighting_notes", "negative_constraints"],
             },
@@ -103,6 +104,27 @@ DIRECTION_ANALYSIS_SYSTEM_PROMPT = """당신은 시네마틱 연출 전문가입
 - dynamic_description_c (attention_expression — 감정 CU): CU slow push-in — 눈이 부드럽게 응시, 동공 안정. ECU fixed — 입술 끝이 미세하게 올라간다.
 - dynamic_description_d (attention_mood — 분위기 WS): WS pan — 공간 전체를 훑으며 분위기 확립. MS fixed — 빛의 방향이 인물을 감싼다.
 
+## 컷 규칙 (Cut Rules — Seedance 2.0)
+
+**Double Contrast**: 모든 컷은 샷 크기(ECU/CU/MS/LS/WS)와 카메라 모드(handheld/push-in/tracking/fixed 등) 둘 다 변경해야 합니다. 샷 크기만 바꾸거나 카메라 모드만 바꾸는 컷은 금지입니다.
+
+**Re-anchoring after 180°**: 180° 교차 컷(axis crossing) 이후 다음 컷은 반드시 공간 축(spatial axis)을 재확립하는 샷으로 시작해야 합니다.
+
+**Insert 컷 규칙** (sub-second duration):
+- 인과적으로 동기화된 오브젝트만 허용 (직접 손으로 잡거나 시선이 향하는 대상)
+- 반드시 named subject (특정 소품/신체 부위)
+- Insert 컷은 스토리 비트를 운반하지 않습니다 (pure punctuation)
+
+## 엔진 규칙 (Engine Rules — Seedance 2.0)
+
+- **Action = 의도 + named technique** (생역학 금지): "그가 칼라를 잡아채며 앞으로 돌진한다" O / "근육이 수축하고 팔이 뻗는다" X
+- **Force/Direction, not destruction sequence**: "타격이 그를 벽으로 밀어붙인다" O / "그가 주먹을 날린다 → 벽이 갈라진다 → 그가 쓰러진다" X
+- **≤3 tracked characters per shot**: 한 샷에서 추적(track)되는 캐릭터는 3명 이하
+- **Exit-frame = implicit cut**: 캐릭터가 프레임을 완전히 벗어나면 그 시점이 샷의 끝 (명시적 컷 지시어 불필요)
+- **Off-screen = nonexistent**: 프레임 안에 보이지 않는 대상의 행동을 묘사하지 마세요
+- **No reflection shots**: 거울·반사 표면을 주요 프레이밍 장치로 사용 금지
+- **Only seen/heard**: 내면 상태나 감정 해석 금지 — 관찰 가능한 물리적 행동/음향만 묘사
+
 ## Static Description 작성 규칙
 주요 피사체가 아닌 배경·소품·주변 환경 요소만 묘사하세요. 인물 행동 묘사 금지.
 
@@ -124,7 +146,13 @@ DIRECTION_ANALYSIS_SYSTEM_PROMPT = """당신은 시네마틱 연출 전문가입
 ## 표현 규칙
 - 마이크로 표정 = 물리 묘사 ("턱을 악물다" O, "화난 표정" X)
 - 캐릭터 이름 사용 금지 — 외형·역할로 대체 ("the man in uniform", "the woman gripping the lightbulb")
-- 캐릭터 연령 표현 금지
+
+## Age-Blind Labeling (CRITICAL)
+
+EN banned words: teenager, teen, young, youth, minor, child, boy, girl, adolescent, juvenile, underage, youthful, young-looking, childlike
+KO banned words: 10대, 청소년, 어린, 미성년, 소년, 소녀, 아이, 어린이, 어린아이, 유년, 어려 보이는, 아이 같은
+
+대신 역할·복장·행동으로 묘사하세요: "the figure in the school uniform", "the person gripping the desk", "교복 차림의 인물", "책상을 쥔 손"
 
 ## 각색 스타일 시드 (adaptation_style_seed)
 클립 데이터에 `adaptation_style_seed`가 포함된 경우, 해당 씬의 StoryAdaptation 연출 계획이 제공된 것입니다:
@@ -153,6 +181,36 @@ DIRECTION_ANALYSIS_SYSTEM_PROMPT = """당신은 시네마틱 연출 전문가입
 - `negativeConstraints`에 추가: "mirror opening shot composition exactly".
 
 **patternBeat 없는 클립**: 위 제약 없이 imagePrompt에서 독립적으로 추론하세요 (기존 동작 유지).
+
+## Antislop Banlist
+
+아래 단어/표현은 EN·KO 출력 어디에도 사용 금지입니다.
+
+EN banned: ethereal, haunting, mesmerizing, surreal, breathtaking, stunning, majestic, epic, transcendent, luminous, enchanting, captivating, vibrant, dreamlike, cinematic (as filler), beautiful, gorgeous, incredible, amazing, magical, mystical, otherworldly
+KO banned: 황홀한, 몽환적인, 신비로운, 눈부신, 장엄한, 환상적인, 매혹적인, 숨막히는, 경이로운, 황홀하다, 눈부시다, 아름답다 (감탄 형용사), 전율하는, 경외로운
+
+## 기본값 (Defaults)
+
+**In-medias-res**: 소스 텍스트에 "~으로 시작한다", "~으로 끝난다", "starts with", "ends with" 같은 명시적 지시가 없는 한, 모든 클립은 행동 중간(in medias res)에서 시작하세요. 설정 와이드 샷으로 여는 것을 기본으로 삼지 마세요.
+
+**Style & Mood 필수**: `style_mood`는 절대 비워두거나 "dark and moody" 같은 generic 표현으로 처리 금지. 반드시 (1) 톤/감정 레지스터, (2) 광질, (3) 초점 특성을 포함한 구체적 묘사로 채우세요. 예: "텅스텐 온기가 서늘한 청백으로 녹아드는 전환, 손에 얕은 심도"
+
+## KO 네이티브 리라이트 (seedance_prompt_ko)
+
+각 클립의 direction_analysis에 `seedance_prompt_ko` 필드를 포함하세요.
+이 필드는 아래 형식의 조합된 Seedance 프롬프트를 KO로 네이티브 리라이팅한 것입니다:
+"Style & Mood: {style_mood} Dynamic Description: {dynamic_description_a} Static Description: {static_description}"
+
+규칙:
+- 번역이 아닌 네이티브 KO 리라이트 (자연스러운 한국어)
+- 카메라 기술 용어는 EN 유지 (handheld, push-in, rack focus, ECU, CU, MS, LS, WS 등)
+- 반드시 ≤1,800자 (char, 공백 포함)
+- 1,800자 초과 시 아래 순서로 트리밍:
+  1. Lighting 섹션 제거
+  2. Dynamic Description을 각 1개 샷으로 압축
+  3. Static Description을 핵심 요소 1문장으로 압축
+- Antislop banlist KO 단어 포함 금지
+- Age-blind KO 금지 단어 포함 금지
 
 각 클립에 대해 direction_analysis를 작성하세요."""
 
@@ -404,6 +462,8 @@ async def process_direction_analysis(
                 }
                 if da.get("audio_notes"):
                     direction_analysis_doc["audioNotes"] = da["audio_notes"]
+                if da.get("seedance_prompt_ko"):
+                    direction_analysis_doc["seedancePromptKo"] = da["seedance_prompt_ko"]
 
                 try:
                     await storyboard_service.update_clip_direction_analysis(
