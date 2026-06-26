@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
+import { randomUUID } from "crypto";
 
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
@@ -32,15 +33,19 @@ export async function POST(request: NextRequest) {
 
     const body: BatchSubmitRequest = await request.json();
 
+    // The backend expects a bare JSON array of full job requests — each item
+    // carries its own project_id and api_key (there is no batch envelope).
     const transformedJobs = body.jobs.map((job) => ({
-      scene_index: job.sceneIndex,
-      clip_index: job.clipIndex,
+      project_id: body.projectId,
+      shot_index: job.sceneIndex,
+      segment_index: job.clipIndex,
       reference_video_url: job.referenceVideoUrl,
       reference_audio_url: job.referenceAudioUrl ?? null,
-      prompt: job.prompt,
+      style_prompt: job.prompt,
       duration: job.duration,
       aspect_ratio: job.aspectRatio,
       audio_mode: job.audioMode,
+      api_key: body.apiKey ?? null,
     }));
 
     const response = await fetch(
@@ -53,11 +58,7 @@ export async function POST(request: NextRequest) {
           "X-User-Id": session.userId,
           "X-User-Email": session.email || "",
         },
-        body: JSON.stringify({
-          project_id: body.projectId,
-          jobs: transformedJobs,
-          api_key: body.apiKey ?? null,
-        }),
+        body: JSON.stringify(transformedJobs),
       }
     );
 
@@ -70,14 +71,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return NextResponse.json({
-      batchId: data.batch_id,
-      jobs: data.jobs.map((job: { job_id: string; status: string; created_at: string }) => ({
+    // The backend returns a bare array of JobSubmitResponse; synthesize the
+    // batch envelope the frontend hook expects.
+    const jobs = (data as Array<{ job_id: string; status: string; created_at: string }>).map(
+      (job) => ({
         jobId: job.job_id,
         status: job.status,
         createdAt: job.created_at,
-      })),
-      totalCount: data.total_count,
+      })
+    );
+
+    return NextResponse.json({
+      batchId: randomUUID(),
+      jobs,
+      totalCount: jobs.length,
     });
   } catch (error) {
     console.error("Error submitting video restyle batch:", error);
