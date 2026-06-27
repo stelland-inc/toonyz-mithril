@@ -1496,7 +1496,8 @@ async def process_webtoon_reframe_job(
     Two-step pipeline:
     1. PENDING -> PREPARING: Download source colorized panel from S3
     2. PREPARING -> GENERATING: Step 1 clean (remove text/bubbles) via Gemini,
-                                Step 2 reframe (outpaint to webtoon dimensions) via Gemini
+                                Step 2 scale the cleaned panel to the target column
+                                width at its native aspect (deterministic, no outpaint)
     3. GENERATING -> UPLOADING: Upload result to S3
     4. UPLOADING -> COMPLETED: Write result S3 key to Firestore + project subcollection
 
