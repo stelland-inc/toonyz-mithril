@@ -119,6 +119,31 @@ async function preloadSfxFonts(sfxItems: SfxItem[]): Promise<void> {
 }
 
 /**
+ * Build the set of image refs (panels + visible bubbles) belonging to a single
+ * slice. Used by the lazy-decode path so `ensureImages` only fetches what the
+ * current page needs before first paint.
+ */
+function refsForSlice(
+  layouts: PanelLayout[],
+  boundary: SliceBoundary,
+  hidden: Set<string>
+): Set<string> {
+  const refs = new Set<string>();
+  let collecting = false;
+  for (const layout of layouts) {
+    if (layout.panel.panelIndex === boundary.startPanel) collecting = true;
+    if (collecting) {
+      refs.add(layout.panel.imageRef);
+      for (const bubble of layout.panel.bubbles) {
+        if (!hidden.has(bubble.id) && bubble.imageRef) refs.add(bubble.imageRef);
+      }
+      if (layout.panel.panelIndex === boundary.endPanel) break;
+    }
+  }
+  return refs;
+}
+
+/**
  * Map a bubble's `bboxOnPanel` (original-panel-local pixels) into the
  * reframed output image coordinate space using the backend-provided placement.
  *
@@ -777,7 +802,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   ]);
 
   // ── Ensure all ordered panel images are decoded and cached ──────────────
-  const ensureImages = useCallback(async (): Promise<void> => {
+  const ensureImages = useCallback(async (refsFilter?: Set<string>): Promise<void> => {
     const { panels, panelOrder, hiddenBubbleIds } = stateRef.current;
     const hidden = new Set(hiddenBubbleIds);
     const ordered = panelOrder
@@ -787,6 +812,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     // Collect all missing refs up front, dedupe. Panel tasks carry their
     // page/panel index and whether dims are already known, so a measure-once
     // decode can write the native dims back to Firestore for next session.
+    // When refsFilter is provided only refs in that set are loaded (lazy path).
     type LoadTask = {
       ref: string;
       isBubble: boolean;
@@ -797,21 +823,25 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     const seen = new Set<string>();
     const tasks: LoadTask[] = [];
     for (const panel of ordered) {
-      if (!imageCacheRef.current.has(panel.imageRef) && !seen.has(panel.imageRef)) {
-        seen.add(panel.imageRef);
-        tasks.push({
-          ref: panel.imageRef,
-          isBubble: false,
-          panelIndex: panel.panelIndex,
-          pageIndex: panel.pageIndex,
-          hasDims: panel.naturalW !== undefined && panel.naturalH !== undefined,
-        });
+      if (!refsFilter || refsFilter.has(panel.imageRef)) {
+        if (!imageCacheRef.current.has(panel.imageRef) && !seen.has(panel.imageRef)) {
+          seen.add(panel.imageRef);
+          tasks.push({
+            ref: panel.imageRef,
+            isBubble: false,
+            panelIndex: panel.panelIndex,
+            pageIndex: panel.pageIndex,
+            hasDims: panel.naturalW !== undefined && panel.naturalH !== undefined,
+          });
+        }
       }
       for (const bubble of panel.bubbles) {
         if (hidden.has(bubble.id) || !bubble.imageRef) continue;
-        if (!imageCacheRef.current.has(bubble.imageRef) && !seen.has(bubble.imageRef)) {
-          seen.add(bubble.imageRef);
-          tasks.push({ ref: bubble.imageRef, isBubble: true });
+        if (!refsFilter || refsFilter.has(bubble.imageRef)) {
+          if (!imageCacheRef.current.has(bubble.imageRef) && !seen.has(bubble.imageRef)) {
+            seen.add(bubble.imageRef);
+            tasks.push({ ref: bubble.imageRef, isBubble: true });
+          }
         }
       }
     }
@@ -1305,13 +1335,24 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const stitchPreview = useCallback(async () => {
     if (stateRef.current.panels.length === 0) return;
     dispatch({ type: 'SET_STITCHING', isStitching: true });
-    dispatch({ type: 'SET_STATUS', statusMessage: 'Loading panels…' });
+    dispatch({ type: 'SET_STATUS', statusMessage: 'Composing…' });
     try {
-      await ensureImages();
+      // Layout is pure math (uses stored dims from #401) — no decode needed here.
       await preloadSfxFonts(stateRef.current.sfxItems);
       const { layouts, totalHeight } = computeLayout();
       const boundaries = computeSlices(layouts);
       setSliceBoundaries(boundaries);
+
+      // Clamp the active page before decoding so we load the right page first.
+      const page = Math.min(Math.max(0, currentPage), Math.max(0, boundaries.length - 1));
+      if (page !== currentPage) setCurrentPage(page);
+
+      // Decode only the current page's assets for first paint.
+      dispatch({ type: 'SET_STATUS', statusMessage: 'Loading page…' });
+      const hidden = new Set(stateRef.current.hiddenBubbleIds);
+      if (boundaries.length > 0) {
+        await ensureImages(refsForSlice(layouts, boundaries[page], hidden));
+      }
 
       // ── Placement-based bubble position seeding ──────────────────────────
       // After the layout is known, compute initial strip-space positions for
@@ -1338,11 +1379,6 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       previewLayoutsRef.current = layouts;
       previewSlicesRef.current = boundaries;
       previewTotalHeightRef.current = totalHeight;
-
-      // Clamp the active page into range (panels may have been removed/reordered
-      // since the last stitch, shrinking the slice count).
-      const page = Math.min(Math.max(0, currentPage), Math.max(0, boundaries.length - 1));
-      if (page !== currentPage) setCurrentPage(page);
 
       // (Re)seed the in-session render cache: install a fresh skeleton with an
       // empty page map. renderPage fills pages lazily; a remount rehydrates
@@ -1371,6 +1407,25 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         type: 'SET_STATUS',
         statusMessage: `Composed ${layouts.length} panels into ${boundaries.length} slice(s).`,
       });
+
+      // Background-decode remaining pages so navigation is instant when the user
+      // gets there. Uses requestIdleCallback when available so it doesn't compete
+      // with the just-rendered page or any pending interaction.
+      if (boundaries.length > 1) {
+        const remaining = boundaries.map((_, i) => i).filter((i) => i !== page);
+        let idx = 0;
+        const decodeNext = async () => {
+          if (idx >= remaining.length) return;
+          const i = remaining[idx++];
+          await ensureImages(refsForSlice(layouts, boundaries[i], hidden)).catch(console.warn);
+          void decodeNext();
+        };
+        const schedule =
+          typeof requestIdleCallback !== 'undefined'
+            ? (fn: () => void) => requestIdleCallback(fn)
+            : (fn: () => void) => setTimeout(fn, 0);
+        schedule(() => { void decodeNext(); });
+      }
     } catch (err) {
       console.error('Stitch preview failed:', err);
       dispatch({ type: 'SET_STATUS', statusMessage: 'Stitch failed. See console.' });
@@ -1395,9 +1450,13 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       if (slices.length === 0) return;
       const clamped = Math.min(Math.max(0, pageIndex), slices.length - 1);
       setCurrentPage(clamped);
-      void renderPage(clamped);
+      // Ensure this page's images are decoded before rendering. Already-cached
+      // refs are skipped instantly; only truly missing ones are fetched.
+      const hidden = new Set(stateRef.current.hiddenBubbleIds);
+      const refs = refsForSlice(previewLayoutsRef.current, slices[clamped], hidden);
+      void ensureImages(refs).then(() => renderPage(clamped)).catch(console.error);
     },
-    [renderPage]
+    [ensureImages, renderPage]
   );
 
   /**
