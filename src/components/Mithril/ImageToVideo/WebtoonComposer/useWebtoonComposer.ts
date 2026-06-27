@@ -779,23 +779,43 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       .map((idx) => panels.find((p) => p.panelIndex === idx))
       .filter((p): p is ComposerPanel => p !== undefined);
 
+    // Collect all missing refs up front, dedupe.
+    type LoadTask = { ref: string; isBubble: boolean };
+    const seen = new Set<string>();
+    const tasks: LoadTask[] = [];
     for (const panel of ordered) {
-      if (!imageCacheRef.current.has(panel.imageRef)) {
-        const img = await loadImage(toProxyUrl(panel.imageRef));
-        imageCacheRef.current.set(panel.imageRef, img);
+      if (!imageCacheRef.current.has(panel.imageRef) && !seen.has(panel.imageRef)) {
+        seen.add(panel.imageRef);
+        tasks.push({ ref: panel.imageRef, isBubble: false });
       }
       for (const bubble of panel.bubbles) {
-        if (hidden.has(bubble.id)) continue;
-        if (bubble.imageRef && !imageCacheRef.current.has(bubble.imageRef)) {
-          try {
-            const bImg = await loadImage(toProxyUrl(bubble.imageRef));
-            imageCacheRef.current.set(bubble.imageRef, bImg);
-          } catch (err) {
-            console.warn(`Skipping bubble image ${bubble.imageRef}:`, err);
+        if (hidden.has(bubble.id) || !bubble.imageRef) continue;
+        if (!imageCacheRef.current.has(bubble.imageRef) && !seen.has(bubble.imageRef)) {
+          seen.add(bubble.imageRef);
+          tasks.push({ ref: bubble.imageRef, isBubble: true });
+        }
+      }
+    }
+
+    // Load with bounded concurrency (~10 in-flight at a time).
+    const CONCURRENCY = 10;
+    let idx = 0;
+    async function worker() {
+      while (idx < tasks.length) {
+        const task = tasks[idx++];
+        try {
+          const img = await loadImage(toProxyUrl(task.ref));
+          imageCacheRef.current.set(task.ref, img);
+        } catch (err) {
+          if (task.isBubble) {
+            console.warn(`Skipping bubble image ${task.ref}:`, err);
+          } else {
+            throw err;
           }
         }
       }
     }
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tasks.length) }, worker));
   }, []);
 
   /**
