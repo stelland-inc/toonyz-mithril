@@ -95,6 +95,7 @@ Fill every removed bubble, text box, and border area by seamlessly continuing th
 def _build_reframe_prompt(
     style_prompt: str | None,
     is_nsfw: bool = False,
+    has_style_ref: bool = False,
 ) -> str:
     """
     Build the Gemini prompt for step 2: outpaint the pre-padded canvas.
@@ -105,18 +106,42 @@ def _build_reframe_prompt(
     SDK surfaces a generic 400 INVALID_ARGUMENT. A plain outpaint instruction
     measured ~100% success on the same image, so the prompt is kept minimal and
     reserved-region blanking is applied to the result, not described here.
+
+    Two failure modes the wording targets (without re-bloating the prompt):
+      - Whole-scene redraw: the input is finished art centered on a blank canvas,
+        so the model must be told to keep the centered art untouched and only paint
+        the surrounding empty margins — otherwise it reinterprets the composition.
+      - Content propagation: when a previous reframe is attached as a second image
+        for style continuity (has_style_ref), the model otherwise copies that
+        panel's characters/objects in. It must be told the second image is a
+        color/style reference ONLY.
     """
-    style_hint = f" Style guidance: {style_prompt.strip()}." if style_prompt else ""
+    style_hint = f" Match this style guidance: {style_prompt.strip()}." if style_prompt else ""
+
+    # When a previous reframe rides along as a second image, name the slots
+    # explicitly and forbid content transfer in the same forceful terms the
+    # PanelColorizer prompt uses for its color-guide references — otherwise the
+    # model copies that panel's characters/objects into this one.
+    panel_subject = "The FIRST image" if has_style_ref else "This image"
+    ref_note = (
+        " The SECOND image is provided ONLY as a color and rendering-style reference: "
+        "match its coloring and rendering style, but it must NOT appear in the output — "
+        "do not embed, render, inset, or copy any characters, objects, scenery, or "
+        "composition from it."
+    ) if has_style_ref else ""
 
     nsfw_note = (
-        " The art may include mature content; extend it naturally without censoring or blurring."
+        " The art may include mature content; extend it without censoring or blurring."
     ) if is_nsfw else ""
 
     return (
-        "Outpaint this image to fill the entire canvas. Naturally extend the existing "
-        "background, colors, lighting, and atmosphere to every edge, keeping the original "
-        "art style and characters exactly as they are. Do not add new characters, objects, "
-        "or text." + style_hint + nsfw_note
+        f"{panel_subject} is a finished comic panel placed at the center of a larger "
+        "canvas with empty margins around it. Fill ONLY the empty margins by seamlessly "
+        "continuing the existing background, colors, lighting, and atmosphere outward to "
+        "every edge. Keep the already-drawn center exactly as it is — same characters, "
+        "same poses, same composition and framing. Do not redraw, move, restyle, or "
+        "reinterpret anything already in the panel, and do not add new characters, "
+        "objects, or text." + ref_note + style_hint + nsfw_note
     )
 
 
@@ -614,10 +639,6 @@ async def process_webtoon_reframe_generation(
 
         # ── Step 2: Reframe (outpaint to webtoon dimensions) ─────────────────
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 2: reframing to {target_width}px @ {target_aspect_ratio}")
-        reframe_prompt = _build_reframe_prompt(
-            style_prompt=job.style_prompt,
-            is_nsfw=is_nsfw,
-        )
 
         # Resolve target dimensions first — the canvas is built at exactly these
         # dims. Frontend aspect ratio is W/H, so height = width / ratio.
@@ -679,6 +700,15 @@ async def process_webtoon_reframe_generation(
                 logger.warning(
                     f"[WEBTOON-REFRAME] {job_id} - Could not load style reference, skipping: {ref_err}"
                 )
+
+        # Build the prompt now that we know whether a style reference is attached —
+        # has_style_ref toggles the "second image is style-only" clause that stops the
+        # model from copying characters/objects out of the previous reframe.
+        reframe_prompt = _build_reframe_prompt(
+            style_prompt=job.style_prompt,
+            is_nsfw=is_nsfw,
+            has_style_ref=has_style_ref,
+        )
 
         # Canvas already encodes the target aspect ratio, so no image_config override
         # is sent. The style reference (when present) rides along as a second image.
