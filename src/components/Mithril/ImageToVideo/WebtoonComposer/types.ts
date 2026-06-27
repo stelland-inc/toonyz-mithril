@@ -81,6 +81,10 @@ export interface ComposerPanel {
    * output coordinates for accurate initial bubble seeding.
    */
   placement?: WebtoonPlacement;
+  /** Native pixel width (from Firestore; absent on older data). */
+  naturalW?: number;
+  /** Native pixel height (from Firestore; absent on older data). */
+  naturalH?: number;
 }
 
 /** A computed slice boundary over the composed strip. */

@@ -13,7 +13,10 @@ import type {
   WebtoonSliceManifestItem,
 } from './types';
 import type { BubbleItem, WebtoonPanelState, WebtoonPlacement } from '../WebtoonReframe/types';
-import { getWebtoonReframe } from '../../services/firestore/webtoonReframe';
+import {
+  getWebtoonReframe,
+  persistWebtoonPanelDims,
+} from '../../services/firestore/webtoonReframe';
 import { getWebtoonBubbles, saveWebtoonBubbles } from '../../services/firestore/webtoonBubbles';
 import { getMangaPages, getMangaPanels } from '../../services/firestore/imageSplitter';
 import { getPanelColorizerPanels } from '../../services/firestore/panelColorizer';
@@ -603,6 +606,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           imageRef: (p.imageUrl || p.reframedImageRef) as string,
           bubbles: bubblesByOwner.get(p.panelIndex) ?? [],
           placement: p.placement,
+          naturalW: p.imageW,
+          naturalH: p.imageH,
         }));
 
         // ── Debug: one-line bubble match summary ─────────────────────────
@@ -779,14 +784,28 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       .map((idx) => panels.find((p) => p.panelIndex === idx))
       .filter((p): p is ComposerPanel => p !== undefined);
 
-    // Collect all missing refs up front, dedupe.
-    type LoadTask = { ref: string; isBubble: boolean };
+    // Collect all missing refs up front, dedupe. Panel tasks carry their
+    // page/panel index and whether dims are already known, so a measure-once
+    // decode can write the native dims back to Firestore for next session.
+    type LoadTask = {
+      ref: string;
+      isBubble: boolean;
+      panelIndex?: number;
+      pageIndex?: number;
+      hasDims?: boolean;
+    };
     const seen = new Set<string>();
     const tasks: LoadTask[] = [];
     for (const panel of ordered) {
       if (!imageCacheRef.current.has(panel.imageRef) && !seen.has(panel.imageRef)) {
         seen.add(panel.imageRef);
-        tasks.push({ ref: panel.imageRef, isBubble: false });
+        tasks.push({
+          ref: panel.imageRef,
+          isBubble: false,
+          panelIndex: panel.panelIndex,
+          pageIndex: panel.pageIndex,
+          hasDims: panel.naturalW !== undefined && panel.naturalH !== undefined,
+        });
       }
       for (const bubble of panel.bubbles) {
         if (hidden.has(bubble.id) || !bubble.imageRef) continue;
@@ -800,12 +819,26 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     // Load with bounded concurrency (~10 in-flight at a time).
     const CONCURRENCY = 10;
     let idx = 0;
+    const pid = projectIdRef.current;
     async function worker() {
       while (idx < tasks.length) {
         const task = tasks[idx++];
         try {
           const img = await loadImage(toProxyUrl(task.ref));
           imageCacheRef.current.set(task.ref, img);
+          // Measure-once write-back: a panel image without stored dims gets its
+          // native size recorded in state + Firestore, so future loads compute
+          // layout without decoding.
+          if (!task.isBubble && !task.hasDims) {
+            const w = img.naturalWidth;
+            const h = img.naturalHeight;
+            dispatch({ type: 'PATCH_PANEL_DIMS', imageRef: task.ref, naturalW: w, naturalH: h });
+            if (pid && task.pageIndex !== undefined && task.panelIndex !== undefined) {
+              persistWebtoonPanelDims(pid, task.pageIndex, task.panelIndex, w, h).catch(
+                (err) => console.warn('[WebtoonComposer] Failed to persist panel dims:', err)
+              );
+            }
+          }
         } catch (err) {
           if (task.isBubble) {
             console.warn(`Skipping bubble image ${task.ref}:`, err);
@@ -840,9 +873,12 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     const contentWidth = Math.max(1, webtoonWidth - perPanelPadding * 2);
 
     ordered.forEach((panel, i) => {
+      // Prefer dims persisted in Firestore so layout is pure math (no decode);
+      // fall back to the decoded image (older data) then a default aspect.
       const img = imageCacheRef.current.get(panel.imageRef);
-      const naturalW = img?.naturalWidth || webtoonWidth;
-      const naturalH = img?.naturalHeight || Math.round(webtoonWidth * 0.75);
+      const naturalW = panel.naturalW ?? img?.naturalWidth ?? webtoonWidth;
+      const naturalH =
+        panel.naturalH ?? img?.naturalHeight ?? Math.round(webtoonWidth * 0.75);
       const fitScale = contentWidth / naturalW;
       // Per-panel manual transform: uniform scale (aspect preserved) + free move.
       const override = panelOverrides[panel.panelIndex];
@@ -990,8 +1026,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const hidden = new Set(hiddenBubbleIds);
       for (const layout of layouts) {
         const img = imageCacheRef.current.get(layout.panel.imageRef);
-        const naturalW = img?.naturalWidth || layout.artWidth;
-        const naturalH = img?.naturalHeight || layout.artHeight;
+        const naturalW = layout.panel.naturalW ?? img?.naturalWidth ?? layout.artWidth;
+        const naturalH = layout.panel.naturalH ?? img?.naturalHeight ?? layout.artHeight;
         for (const bubble of layout.panel.bubbles) {
           if (hidden.has(bubble.id)) continue;
           const bImg = bubble.imageRef
