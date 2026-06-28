@@ -1487,9 +1487,30 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       setSliceBoundaries(boundaries);
 
       const zip = new JSZip();
-      const manifest: WebtoonSliceManifestItem[] = [];
 
-      for (const boundary of boundaries) {
+      // Pipeline render → encode → upload: as soon as a blob is ready, kick off its
+      // upload (bounded to 3 concurrent S3 calls) while the next slice is rendering.
+      const UPLOAD_CONCURRENCY = 3;
+      let activeUploads = 0;
+      const uploadWaiters: Array<() => void> = [];
+      function acquireUploadSlot(): Promise<void> {
+        if (activeUploads < UPLOAD_CONCURRENCY) {
+          activeUploads++;
+          return Promise.resolve();
+        }
+        return new Promise<void>((resolve) => uploadWaiters.push(() => { activeUploads++; resolve(); }));
+      }
+      function releaseUploadSlot() {
+        activeUploads--;
+        uploadWaiters.shift()?.();
+      }
+
+      const results: (WebtoonSliceManifestItem | null)[] = new Array(boundaries.length).fill(null);
+      const uploadPromises: Promise<void>[] = [];
+      let uploadDone = 0;
+
+      for (let i = 0; i < boundaries.length; i++) {
+        const boundary = boundaries[i];
         dispatch({
           type: 'SET_STATUS',
           statusMessage: `Rendering slice ${boundary.index + 1}/${boundaries.length}…`,
@@ -1502,30 +1523,47 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           console.warn(`Slice ${boundary.index} produced no blob; skipping.`);
           continue;
         }
-
         zip.file(`slice_${boundary.index + 1}.png`, blob);
 
-        dispatch({
-          type: 'SET_STATUS',
-          statusMessage: `Uploading slice ${boundary.index + 1}/${boundaries.length}…`,
-        });
-        const { url, key } = await uploadWebtoonSliceImage(
-          projectId,
-          boundary.index,
-          blob,
-          'image/png'
+        // Fire upload without awaiting — next render starts immediately.
+        const slotIndex = i;
+        const { width, height } = canvas;
+        uploadPromises.push(
+          (async () => {
+            await acquireUploadSlot();
+            try {
+              const done = ++uploadDone;
+              dispatch({
+                type: 'SET_STATUS',
+                statusMessage: `Uploading slice ${done}/${boundaries.length}…`,
+              });
+              const { url, key } = await uploadWebtoonSliceImage(
+                projectId,
+                boundary.index,
+                blob,
+                'image/png'
+              );
+              results[slotIndex] = {
+                index: boundary.index,
+                url,
+                key,
+                width,
+                height,
+                startPanel: boundary.startPanel,
+                endPanel: boundary.endPanel,
+              };
+            } finally {
+              releaseUploadSlot();
+            }
+          })()
         );
-
-        manifest.push({
-          index: boundary.index,
-          url,
-          key,
-          width: canvas.width,
-          height: canvas.height,
-          startPanel: boundary.startPanel,
-          endPanel: boundary.endPanel,
-        });
       }
+
+      // Wait for all in-flight uploads to finish.
+      await Promise.all(uploadPromises);
+      const manifest = results.filter((r): r is WebtoonSliceManifestItem => r !== null).sort(
+        (a, b) => a.index - b.index
+      );
 
       dispatch({ type: 'SET_SLICES', slices: manifest });
 
