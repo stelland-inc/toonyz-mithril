@@ -509,10 +509,17 @@ function DraggableBubble({
 function DraggablePanel({
   overlay,
   previewScale,
+  containerWidth,
+  containerHeight,
   onCommit,
 }: {
   overlay: PanelOverlay;
   previewScale: number;
+  /** Visible preview-container size (preview px). The resize grip is pinned to
+   *  the panel's VISIBLE bottom-right (intersection with the container) so it
+   *  stays reachable even when the panel extends past the clipped container. */
+  containerWidth: number;
+  containerHeight: number;
   /** Persist a panel transform (uniform scale and/or horizontal offset). */
   onCommit: (
     panelIndex: number,
@@ -628,6 +635,27 @@ function DraggablePanel({
     [onCommit, overlay.panelIndex]
   );
 
+  // Pin the resize grip to the panel's VISIBLE bottom-right corner. The preview
+  // container is overflow:hidden, so a panel scaled/moved past its right or
+  // bottom edge would have a grip placed beyond the clip and unreachable. Clamp
+  // the grip (box-local px) to the intersection of the panel box and the
+  // container, leaving a small inset so it never sits flush against the seam.
+  const GRIP = 14; // w-3.5 / h-3.5
+  const INSET = 2;
+  const hasBounds = containerWidth > 0 && containerHeight > 0;
+  const gripLeft = hasBounds
+    ? Math.max(
+        INSET,
+        Math.min(overlay.width, containerWidth - overlay.left) - GRIP - INSET
+      )
+    : overlay.width - GRIP - INSET;
+  const gripTop = hasBounds
+    ? Math.max(
+        INSET,
+        Math.min(overlay.height, containerHeight - overlay.top) - GRIP - INSET
+      )
+    : overlay.height - GRIP - INSET;
+
   return (
     <div
       style={{
@@ -673,14 +701,16 @@ function DraggablePanel({
         className="absolute inset-0 cursor-move"
         style={{ pointerEvents: 'auto', touchAction: 'none' }}
       />
-      {/* Resize grip — bottom-right, uniform scale. */}
+      {/* Resize grip — uniform scale. Pinned to the panel's VISIBLE bottom-right
+          (clamped to the container) so it stays reachable even when the panel
+          extends past the preview container's overflow:hidden clip. */}
       <div
         title="Drag to resize panel (keeps proportion)"
         onPointerDown={startResize}
         onPointerMove={resizeMove}
         onPointerUp={endResize}
-        className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-sm border border-white shadow bg-emerald-500 cursor-nwse-resize"
-        style={{ pointerEvents: 'auto', touchAction: 'none' }}
+        className="absolute w-3.5 h-3.5 rounded-sm border border-white shadow bg-emerald-500 cursor-nwse-resize"
+        style={{ left: gripLeft, top: gripTop, pointerEvents: 'auto', touchAction: 'none' }}
       />
     </div>
   );
@@ -2173,7 +2203,7 @@ export default function WebtoonComposer() {
             >
               {previewDataUrl ? (
                 <div
-                  className="relative"
+                  className="relative overflow-hidden"
                   style={{
                     width: Math.round(webtoonWidth * previewScale),
                   }}
@@ -2190,6 +2220,10 @@ export default function WebtoonComposer() {
                       key={`panel-${overlay.panelIndex}`}
                       overlay={overlay}
                       previewScale={previewScale}
+                      containerWidth={Math.round(webtoonWidth * previewScale)}
+                      containerHeight={Math.round(
+                        (sliceBoundaries[currentPage]?.height ?? 0) * previewScale
+                      )}
                       onCommit={commitPanelTransform}
                     />
                   ))}

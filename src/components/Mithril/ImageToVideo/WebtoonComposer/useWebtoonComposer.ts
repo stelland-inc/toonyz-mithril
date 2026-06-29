@@ -1753,11 +1753,14 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       )
       .map((layout) => {
         const override = state.panelOverrides[layout.panel.panelIndex];
+        // Clamp top to 0 so panels with a negative artY offset (e.g. moved upward
+        // on page 1+) don't render above the preview image and block adjacent UI.
+        const top = Math.max(0, (layout.artY - pageTop) * previewScale);
         return {
           panelIndex: layout.panel.panelIndex,
           src: toProxyUrl(layout.panel.imageRef),
           left: layout.artX * previewScale,
-          top: (layout.artY - pageTop) * previewScale,
+          top,
           width: layout.artWidth * previewScale,
           height: layout.artHeight * previewScale,
           hasOverride: !!override,
