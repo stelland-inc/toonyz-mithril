@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
+import time
 from pathlib import Path
 
 from app.config import get_settings
@@ -141,21 +143,40 @@ def ingest_file(
         )
 
     imported = skipped = 0
-    lines = path.read_text(encoding="utf-8").splitlines()
 
-    for line in lines:
-        line = line.strip()
-        if not line:
-            continue
+    # Pre-parse so we know the totals up front (for the progress bar).
+    scenes = [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    total_shots = sum(len(s.get("shots", [])) for s in scenes)
+    target = min(total_shots, limit) if limit else total_shots
 
-        scene = json.loads(line)
+    mode = "DRY-RUN" if dry_run else ("classify+embed" if classify else "embed-only")
+    eta_note = "  (classify makes each shot a Gemini call — expect ~1-2s/shot)" if classify and not dry_run else ""
+    print(f"Ingesting {target} of {total_shots} shots from {len(scenes)} scenes "
+          f"[mode: {mode}]{eta_note}", flush=True)
+    start = time.monotonic()
+    seen = set()  # warn once per work missing a genre
+
+    def progress() -> None:
+        done = imported + skipped
+        elapsed = time.monotonic() - start
+        rate = done / elapsed if elapsed > 0 else 0
+        remaining = (target - done) / rate if rate > 0 else 0
+        pct = (done / target * 100) if target else 100
+        sys.stdout.write(
+            f"\r  [{done}/{target}] {pct:5.1f}% | ok={imported} skip={skipped} "
+            f"| {elapsed:5.0f}s elapsed | ETA {remaining:5.0f}s   "
+        )
+        sys.stdout.flush()
+
+    for scene in scenes:
         work = scene.get("work", "")
         scene_id = scene.get("scene_id", "")
         genre = resolve_genre(work)
         scene_summary = (scene.get("story", {}).get("output") or "").strip()
 
-        if not genre:
-            print(f"  ! no genre for work '{work}' (scene {scene_id}) — ingesting genre-agnostic")
+        if not genre and work not in seen:
+            seen.add(work)
+            print(f"\n  ! no genre for work '{work}' — ingesting genre-agnostic", flush=True)
 
         for shot in scene.get("shots", []):
             shot_id = shot.get("shot_id", "")
@@ -189,7 +210,8 @@ def ingest_file(
             if dry_run:
                 print(
                     f"  [dry] {example_id} | {genre} | {structure_slot} | "
-                    f"{shot_type}/{angle}/{movement} | hook={hook_strength}"
+                    f"{shot_type}/{angle}/{movement} | hook={hook_strength}",
+                    flush=True,
                 )
                 imported += 1
             else:
@@ -218,15 +240,21 @@ def ingest_file(
                     )
                     imported += 1
                 except Exception as exc:  # never let one bad shot abort the run
-                    print(f"  ! failed {example_id}: {exc}")
+                    print(f"\n  ! failed {example_id}: {exc}", flush=True)
                     skipped += 1
 
-            if imported % 100 == 0 and imported:
-                print(f"  ... {imported} shots ingested")
+            if not dry_run and (imported + skipped) % 5 == 0:
+                progress()
 
             if limit is not None and imported >= limit:
+                if not dry_run:
+                    progress()
+                    print(flush=True)
                 return imported, skipped
 
+    if not dry_run:
+        progress()
+        print(flush=True)
     return imported, skipped
 
 
@@ -244,10 +272,11 @@ if __name__ == "__main__":
     parser.add_argument("--dry-run", action="store_true", help="Print what would be ingested without writing.")
     args = parser.parse_args()
 
+    t0 = time.monotonic()
     imp, skp = ingest_file(
         Path(args.path),
         classify=not args.no_classify,
         limit=args.limit,
         dry_run=args.dry_run,
     )
-    print(f"Done: {imp} ingested, {skp} skipped.")
+    print(f"✓ Done: {imp} ingested, {skp} skipped in {time.monotonic() - t0:.0f}s.", flush=True)
