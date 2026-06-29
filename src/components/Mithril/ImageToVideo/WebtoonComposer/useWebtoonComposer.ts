@@ -224,9 +224,15 @@ const composerRenderCache = new Map<string, ComposerRenderCacheEntry>();
 
 /**
  * Compact fingerprint of the inputs that affect the composed render + overlays:
- * each panel's identity/image plus its bubbles' image/box/kind. Layout settings
- * (order, gutter, width, …) are excluded — changing those already evicts the
- * cache through the invalidation effect.
+ * each panel's identity/image/placement/dims plus its bubbles' image/box/kind.
+ * Layout settings (order, gutter, width, …) are excluded — changing those already
+ * evicts the cache through the invalidation effect.
+ *
+ * `placement` and `naturalW/H` are included because a WebtoonReframe edit can
+ * change a panel's reframe metadata WITHOUT changing its `imageRef` (e.g. a
+ * re-crop/placement tweak that reuses the same image). If they were omitted, the
+ * signature would still match and the composer would rehydrate a STALE render,
+ * so reframe edits wouldn't show up on revisit.
  */
 function composerPanelsSignature(panels: ComposerPanel[]): string {
   return panels
@@ -237,7 +243,11 @@ function composerPanelsSignature(panels: ComposerPanel[]): string {
           return `${b.id}:${b.imageRef ?? ''}:${x},${y},${w},${h}:${b.kind ?? ''}`;
         })
         .join('|');
-      return `${p.panelIndex}@${p.pageIndex}#${p.imageRef}{${bubbles}}`;
+      const pl = p.placement;
+      const place = pl
+        ? `${pl.offsetX},${pl.offsetY},${pl.scaledWidth},${pl.scaledHeight},${pl.targetWidth},${pl.targetHeight},${pl.origWidth},${pl.origHeight}`
+        : '';
+      return `${p.panelIndex}@${p.pageIndex}#${p.imageRef}~${p.naturalW ?? ''}x${p.naturalH ?? ''}[${place}]{${bubbles}}`;
     })
     .join(';');
 }
@@ -368,9 +378,19 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
 
   const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
+  // Bumped by `reloadFromReframe` to force the load effect to re-pull reframe
+  // data on demand (the composer only reads reframe once per mount, with no live
+  // subscription — so a manual refresh is needed to pick up reframe edits made
+  // since the composer was opened).
+  const [reloadNonce, setReloadNonce] = useState(0);
   // Monotonic token bumped on every render/invalidation so a slower async page
   // render (toBlob) can detect it has been superseded and discard its output.
   const renderTokenRef = useRef(0);
+  // Bumped whenever a decode reveals that a panel's persisted dims were stale
+  // (wrong aspect vs the real image — e.g. after a re-reframe). stitchPreview
+  // watches this across its ensureImages call to know it must recompute the
+  // layout from the now-corrected dims before rendering.
+  const dimsRepairTokenRef = useRef(0);
   // Original (pre-reframe) manga page image refs, loaded once for the read-only
   // placement-reference column. Bubbles are joined in from state.bubblesByPage.
   const [originalPageRefs, setOriginalPageRefs] = useState<
@@ -751,6 +771,18 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         dragPreviewUrlRef.current = null;
       }
     };
+    // reloadNonce re-runs this loader on demand (reloadFromReframe) so reframe
+    // edits made while the composer was open are picked up without a remount.
+  }, [projectId, reloadNonce]);
+
+  /**
+   * Force a fresh re-pull of WebtoonReframe (+ bubbles/colorizer) data. Evicts
+   * the in-session render cache first so the reloaded panels can't rehydrate a
+   * stale baked preview, then bumps the load nonce to re-run the loader.
+   */
+  const reloadFromReframe = useCallback(() => {
+    evictComposerRender(projectId);
+    setReloadNonce((n) => n + 1);
   }, [projectId]);
 
   // ── Invalidate preview/slices when layout-affecting inputs change ────────
@@ -828,6 +860,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       panelIndex?: number;
       pageIndex?: number;
       hasDims?: boolean;
+      naturalW?: number;
+      naturalH?: number;
     };
     const seen = new Set<string>();
     const tasks: LoadTask[] = [];
@@ -841,6 +875,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             panelIndex: panel.panelIndex,
             pageIndex: panel.pageIndex,
             hasDims: panel.naturalW !== undefined && panel.naturalH !== undefined,
+            naturalW: panel.naturalW,
+            naturalH: panel.naturalH,
           });
         }
       }
@@ -867,15 +903,29 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           imageCacheRef.current.set(task.ref, img);
           // Measure-once write-back: a panel image without stored dims gets its
           // native size recorded in state + Firestore, so future loads compute
-          // layout without decoding.
-          if (!task.isBubble && !task.hasDims) {
+          // layout without decoding. ALSO self-heal stale dims: if dims were
+          // already stored but disagree with the real image aspect (e.g. left
+          // over from a re-reframe whose new image has a different aspect), the
+          // composer would otherwise stretch the panel into the wrong box — so
+          // overwrite the persisted dims and flag a layout recompute.
+          if (!task.isBubble) {
             const w = img.naturalWidth;
             const h = img.naturalHeight;
-            dispatch({ type: 'PATCH_PANEL_DIMS', imageRef: task.ref, naturalW: w, naturalH: h });
-            if (pid && task.pageIndex !== undefined && task.panelIndex !== undefined) {
-              persistWebtoonPanelDims(pid, task.pageIndex, task.panelIndex, w, h).catch(
-                (err) => console.warn('[WebtoonComposer] Failed to persist panel dims:', err)
-              );
+            const stale =
+              task.hasDims &&
+              task.naturalW !== undefined &&
+              task.naturalH !== undefined &&
+              w > 0 &&
+              h > 0 &&
+              Math.abs(w / h - task.naturalW / task.naturalH) > 0.01;
+            if (!task.hasDims || stale) {
+              if (stale) dimsRepairTokenRef.current++;
+              dispatch({ type: 'PATCH_PANEL_DIMS', imageRef: task.ref, naturalW: w, naturalH: h });
+              if (pid && task.pageIndex !== undefined && task.panelIndex !== undefined) {
+                persistWebtoonPanelDims(pid, task.pageIndex, task.panelIndex, w, h).catch(
+                  (err) => console.warn('[WebtoonComposer] Failed to persist panel dims:', err)
+                );
+              }
             }
           }
         } catch (err) {
@@ -915,9 +965,14 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       // Prefer dims persisted in Firestore so layout is pure math (no decode);
       // fall back to the decoded image (older data) then a default aspect.
       const img = imageCacheRef.current.get(panel.imageRef);
-      const naturalW = panel.naturalW ?? img?.naturalWidth ?? webtoonWidth;
+      // Decoded pixels are ground truth. Persisted dims exist ONLY to avoid a
+      // decode, so when the image IS already decoded prefer its real size — this
+      // self-heals stale persisted dims (e.g. left over from a re-reframe whose
+      // new image has a different aspect). Fall back to persisted dims (off-screen
+      // pages, not yet decoded), then a default aspect.
+      const naturalW = img?.naturalWidth ?? panel.naturalW ?? webtoonWidth;
       const naturalH =
-        panel.naturalH ?? img?.naturalHeight ?? Math.round(webtoonWidth * 0.75);
+        img?.naturalHeight ?? panel.naturalH ?? Math.round(webtoonWidth * 0.75);
       const fitScale = contentWidth / naturalW;
       // Per-panel manual transform: uniform scale (aspect preserved) + free move.
       const override = panelOverrides[panel.panelIndex];
@@ -1404,19 +1459,35 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     try {
       // Layout is pure math (uses stored dims from #401) — no decode needed here.
       await preloadSfxFonts(stateRef.current.sfxItems);
-      const { layouts, totalHeight } = computeLayout();
-      const boundaries = computeSlices(layouts);
+      let { layouts, totalHeight } = computeLayout();
+      let boundaries = computeSlices(layouts);
       setSliceBoundaries(boundaries);
 
       // Clamp the active page before decoding so we load the right page first.
-      const page = Math.min(Math.max(0, currentPage), Math.max(0, boundaries.length - 1));
+      let page = Math.min(Math.max(0, currentPage), Math.max(0, boundaries.length - 1));
       if (page !== currentPage) setCurrentPage(page);
 
       // Decode only the current page's assets for first paint.
       dispatch({ type: 'SET_STATUS', statusMessage: 'Loading page…' });
       const hidden = new Set(stateRef.current.hiddenBubbleIds);
+      const repairBefore = dimsRepairTokenRef.current;
       if (boundaries.length > 0) {
         await ensureImages(refsForSlice(layouts, boundaries[page], hidden));
+      }
+
+      // If decoding revealed stale persisted dims (wrong aspect from a prior
+      // re-reframe), the layout/slices computed above used the bad dims. Recompute
+      // now that imageCacheRef holds the real pixel sizes — computeLayout prefers
+      // decoded dims — then ensure the (possibly shifted) current page's assets.
+      if (dimsRepairTokenRef.current !== repairBefore) {
+        ({ layouts, totalHeight } = computeLayout());
+        boundaries = computeSlices(layouts);
+        setSliceBoundaries(boundaries);
+        page = Math.min(Math.max(0, currentPage), Math.max(0, boundaries.length - 1));
+        if (page !== currentPage) setCurrentPage(page);
+        if (boundaries.length > 0) {
+          await ensureImages(refsForSlice(layouts, boundaries[page], hidden));
+        }
       }
 
       // ── Placement-based bubble position seeding ──────────────────────────
@@ -1506,6 +1577,33 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     currentPage,
     projectId,
   ]);
+
+  // ── Reload from Reframe + Stitch in one action ───────────────────────────
+  // Re-pulls the latest reframe/bubbles/colorizer data, then stitches the strip
+  // once the reload settles. The reload runs via the load effect (driven by
+  // reloadNonce), so we arm a one-shot gate and fire stitchPreview only after we
+  // have observed isLoading go true (load started) and then false (load done) —
+  // otherwise the effect would fire before the reload begins.
+  const stitchAfterReloadRef = useRef<'idle' | 'armed' | 'loading'>('idle');
+  const reloadAndStitch = useCallback(() => {
+    stitchAfterReloadRef.current = 'armed';
+    reloadFromReframe();
+  }, [reloadFromReframe]);
+
+  useEffect(() => {
+    const phase = stitchAfterReloadRef.current;
+    if (phase === 'idle') return;
+    if (phase === 'armed') {
+      // Wait until the reload actually starts before tracking its completion.
+      if (state.isLoading) stitchAfterReloadRef.current = 'loading';
+      return;
+    }
+    // phase === 'loading': fire once the reload finishes.
+    if (!state.isLoading) {
+      stitchAfterReloadRef.current = 'idle';
+      void stitchPreview();
+    }
+  }, [state.isLoading, stitchPreview]);
 
   /** Switch the visible preview page (clamped). Cached pages show instantly;
    *  an unseen page renders once (async) and is then memoized for next time. */
@@ -2273,6 +2371,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     bubbleOverlays,
     panelOverlays,
     stitchPreview,
+    reloadAndStitch,
     sliceAndExport,
     downloadZip,
     reorderPanels,
@@ -2280,6 +2379,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     resizeBubble,
     commitPanelTransform,
     renderPanelDragPreview,
+    reloadFromReframe,
     setPanelBorder,
     resetPanelOverrides,
     hasPanelOverrides,

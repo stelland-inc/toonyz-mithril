@@ -1295,6 +1295,17 @@ class JobQueueService:
                 }
                 if placement is not None:
                     subcol_doc["placement"] = placement
+                    # The reframed image is resized to exactly target*x* pixels
+                    # (see _scale_panel_to_width), so placement.target* ARE its
+                    # native dims. Write them authoritatively on every completion
+                    # so a re-reframe overwrites any stale dims from a prior run —
+                    # the composer prefers persisted imageW/imageH over decoding,
+                    # and a leftover (wrong-aspect) value distorts the panel.
+                    target_w = placement.get("targetWidth")
+                    target_h = placement.get("targetHeight")
+                    if isinstance(target_w, int) and isinstance(target_h, int):
+                        subcol_doc["imageW"] = target_w
+                        subcol_doc["imageH"] = target_h
                 await ref.set(subcol_doc, merge=True)
                 logger.info(
                     f"Wrote webtoon reframe result to "

@@ -51,3 +51,6 @@ firebase-*.json
 
 # Logs
 *.log
+
+# Chroma vector store (local RAG data, rebuilt by ingestion)
+chroma_data/

@@ -1708,7 +1708,7 @@ export default function WebtoonComposer() {
     setPreviewContainerWidth,
     bubbleOverlays,
     panelOverlays,
-    stitchPreview,
+    reloadAndStitch,
     sliceAndExport,
     downloadZip,
     reorderPanels,
@@ -1957,19 +1957,20 @@ export default function WebtoonComposer() {
             </button>
           )}
           <button
-            onClick={stitchPreview}
-            disabled={busy || orderedPanels.length === 0}
+            onClick={reloadAndStitch}
+            disabled={busy || isLoading}
+            title="Re-pull the latest panels from WebtoonReframe (picks up reframe edits made since this was opened), then compose the strip"
             className="px-3 py-1.5 text-xs font-medium text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-700 rounded-md hover:bg-purple-100 dark:hover:bg-purple-900/40 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
           >
-            {isStitching && (
+            {(isLoading || isStitching) && (
               <span className="w-3 h-3 border border-purple-500 border-t-transparent rounded-full animate-spin inline-block" />
             )}
-            Stitch / Preview
+            Reload &amp; Stitch
           </button>
           <button
             onClick={sliceAndExport}
             disabled={busy || orderedPanels.length === 0 || !previewFresh}
-            title={!previewFresh ? 'Stitch / Preview first to refresh the slice plan' : undefined}
+            title={!previewFresh ? 'Reload & Stitch first to refresh the slice plan' : undefined}
             className="px-4 py-1.5 text-xs font-medium text-white bg-blue-500 hover:bg-blue-600 rounded-md disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
           >
             {isExporting && (
@@ -2257,7 +2258,7 @@ export default function WebtoonComposer() {
                 </div>
               ) : (
                 <div className="py-16 text-center text-sm text-gray-400">
-                  Click &quot;Stitch / Preview&quot; to compose the strip.
+                  Click &quot;Reload &amp; Stitch&quot; to compose the strip.
                 </div>
               )}
             </div>
