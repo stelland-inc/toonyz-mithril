@@ -96,6 +96,17 @@ def _map(table: dict[str, str], value: str) -> str:
     return table.get(value, value or "")
 
 
+# Placeholder values the labelers used for "no character / no expression" shots.
+# Treated as empty so they don't pollute key_pose (e.g. "none — none / 표정: none").
+_NONE_VALUES = {"none", "n/a", "na", "null", "없음", "해당없음", "-"}
+
+
+def _clean(value) -> str:
+    """Strip a field and drop labeler placeholders like 'none'/'없음'."""
+    s = (value or "").strip()
+    return "" if s.lower() in _NONE_VALUES else s
+
+
 def compose_key_pose(shot: dict) -> str:
     """Fold train.jsonl's rich descriptive fields into a single key_pose string.
 
@@ -103,10 +114,10 @@ def compose_key_pose(shot: dict) -> str:
     descriptive richness we most want surfaced as style guidance.
     """
     parts: list[str] = []
-    character = (shot.get("character") or "").strip()
-    action = (shot.get("character_action") or "").strip()
-    expr = (shot.get("facial_expression") or "").strip()
-    bg = (shot.get("background") or "").strip()
+    character = _clean(shot.get("character"))
+    action = _clean(shot.get("character_action"))
+    expr = _clean(shot.get("facial_expression"))
+    bg = _clean(shot.get("background"))
     if character or action:
         parts.append(" — ".join(p for p in (character, action) if p))
     if expr:
@@ -153,12 +164,12 @@ def ingest_file(
                 skipped += 1
                 continue
 
-            key_line = (spec.get("dialogue_or_subtitle") or "").strip()
+            key_line = _clean(spec.get("dialogue_or_subtitle"))
             shot_type = _map(SHOT_SIZE_MAP, spec.get("shot_size", ""))
             angle = _map(CAMERA_ANGLE_MAP, spec.get("camera_angle", ""))
             movement = _map(CAMERA_MOVEMENT_MAP, spec.get("camera_movement", ""))
             key_pose = compose_key_pose(spec)
-            sound = (spec.get("sound_direction") or "").strip()
+            sound = _clean(spec.get("sound_direction"))
 
             taxonomy: dict = {}
             hook_strength = 3
