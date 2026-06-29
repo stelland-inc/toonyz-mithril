@@ -63,6 +63,7 @@ export default function PanelColorizer() {
   const {
     state,
     isLoadingSplitterPanels,
+    isLoadingPanels,
     addFilesToLibrary,
     importAllFromLibrary,
     importFromLibrary,
@@ -875,7 +876,12 @@ export default function PanelColorizer() {
           </div>
         )}
 
-        {panels.length === 0 ? (
+        {isLoadingPanels ? (
+          <div className="flex flex-col items-center justify-center py-16 text-gray-500 dark:text-gray-400">
+            <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mb-3" />
+            <p className="text-sm">Loading panels…</p>
+          </div>
+        ) : panels.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-gray-500 dark:text-gray-400">
             <p className="text-lg">
               Upload manga panels and add to workspace to begin colorization

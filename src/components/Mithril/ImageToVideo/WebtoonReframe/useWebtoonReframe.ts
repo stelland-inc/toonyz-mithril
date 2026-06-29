@@ -487,6 +487,7 @@ export function useWebtoonReframe({ projectId, isNsfw = false }: UseWebtoonRefra
     downloadAll,
     refreshSources,
     isRefreshing,
+    isLoading: !dataReady,
     completedCount,
     hasResults,
   };
