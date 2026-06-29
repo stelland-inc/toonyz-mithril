@@ -206,8 +206,6 @@ interface ComposerRenderCacheEntry {
   totalHeight: number;
   /** Rendered page blobs as object URLs, keyed by page (== slice) index. */
   pages: Map<number, string>;
-  /** The page the user was last viewing, restored on rehydrate. */
-  currentPage: number;
   /** Decoded panel/bubble images, snapshotted so a rehydrate skips re-fetching. */
   images: Map<string, HTMLImageElement>;
   /**
@@ -377,15 +375,18 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   // Cache decoded panel images so layout + render reuse them.
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
 
-  const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
+  const [sliceUrls, setSliceUrls] = useState<Map<number, string>>(new Map());
   // Bumped by `reloadFromReframe` to force the load effect to re-pull reframe
   // data on demand (the composer only reads reframe once per mount, with no live
   // subscription — so a manual refresh is needed to pick up reframe edits made
   // since the composer was opened).
   const [reloadNonce, setReloadNonce] = useState(0);
-  // Monotonic token bumped on every render/invalidation so a slower async page
-  // render (toBlob) can detect it has been superseded and discard its output.
-  const renderTokenRef = useRef(0);
+  // Per-generation token tracking for concurrent slice renders. The generation
+  // is bumped on any global invalidation; per-slice tokens prevent an older
+  // render for slice N from clobbering a newer one for the same N, while
+  // allowing concurrent renders for different slice indices.
+  const renderGenerationRef = useRef(0);
+  const sliceRenderTokensRef = useRef<Map<number, number>>(new Map());
   // Bumped whenever a decode reveals that a panel's persisted dims were stale
   // (wrong aspect vs the real image — e.g. after a re-reframe). stitchPreview
   // watches this across its ensureImages call to know it must recompute the
@@ -401,13 +402,6 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   // pagination the page canvas is rendered at full resolution (scale 1); this
   // is purely the fit-to-container-width DISPLAY scale (downscale-only).
   const [previewScale, setPreviewScale] = useState(1);
-  // Which slice (== page) the preview currently shows, 0-based. Pages share the
-  // same boundaries as the exported slices, so a preview page is WYSIWYG.
-  const [currentPage, setCurrentPage] = useState(0);
-  // The strip-space top (startY) of the currently-rendered page, so overlay
-  // memos and drag/resize math can convert preview↔strip in page space
-  // (localY = stripY − pageStartY). Mirrors currentPage's slice boundary.
-  const pageStartYRef = useRef(0);
   // Measured width (CSS px) of the preview container, so the display scale can
   // be derived as min(1, containerWidth / webtoonWidth) — downscale to fit only.
   const previewContainerWidthRef = useRef(0);
@@ -450,12 +444,13 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     if (!projectId) return;
     let cancelled = false;
     clearSfxRasterCache();
-    renderTokenRef.current++;
+    renderGenerationRef.current++;
+    sliceRenderTokensRef.current.clear();
     // Reset the preview; if a still-valid cached render exists it is rehydrated
     // below, after the Firestore load confirms the source data is unchanged.
     imageCacheRef.current.clear();
     previewLayoutsRef.current = [];
-    setPreviewDataUrl(null);
+    setSliceUrls(new Map());
     setSliceBoundaries([]);
     setPreviewFresh(false);
     dispatch({ type: 'SET_LOADING', isLoading: true });
@@ -732,19 +727,15 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         // user re-stitches.
         if (!cancelled) {
           const cached = composerRenderCache.get(projectId);
-          const page = cached
-            ? Math.min(Math.max(0, cached.currentPage), Math.max(0, cached.slices.length - 1))
-            : 0;
+          const page = 0;
           const url = cached?.pages.get(page);
           if (cached && url && cached.signature === composerPanelsSignature(panels)) {
             imageCacheRef.current = new Map(cached.images);
             previewLayoutsRef.current = cached.layouts;
             previewSlicesRef.current = cached.slices;
             previewTotalHeightRef.current = cached.totalHeight;
-            pageStartYRef.current = cached.slices[page]?.startY ?? 0;
             setSliceBoundaries(cached.slices);
-            setCurrentPage(page);
-            setPreviewDataUrl(url);
+            setSliceUrls(new Map([[page, url]]));
             setPreviewScale(cached.scale);
             setPreviewFresh(true);
             setPreviewVersion((v) => v + 1);
@@ -793,9 +784,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       return;
     }
     setPreviewFresh(false);
-    renderTokenRef.current++;
+    renderGenerationRef.current++;
+    sliceRenderTokensRef.current.clear();
     evictComposerRender(projectId);
-    setPreviewDataUrl(null);
+    setSliceUrls(new Map());
     setSliceBoundaries([]);
     // Drop stale overlays until the next stitch recomputes layout.
     previewLayoutsRef.current = [];
@@ -1348,18 +1340,17 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
    * resolution and publish it. Only the current page's panels are drawn (via the
    * shared per-slice renderer), so each page sits well under the canvas cap and
    * renders at original size; `previewScale` is the fit-to-width display scale.
-   * `pageStartYRef` records the page's strip-space top so overlays/drag math can
-   * convert preview↔strip in page space. Reads slices/layouts from refs so a
+   * Overlays are positioned in strip space; `index.tsx` applies a translateY
+   * to compensate. Reads slices/layouts from refs so a
    * pure page change re-renders without recomputing layout.
    */
-  const renderPage = useCallback(
+  const renderSliceTile = useCallback(
     async (pageIndex: number) => {
       const layouts = previewLayoutsRef.current;
       const slices = previewSlicesRef.current;
       if (layouts.length === 0 || slices.length === 0) return;
       const clamped = Math.min(Math.max(0, pageIndex), slices.length - 1);
       const boundary = slices[clamped];
-      pageStartYRef.current = boundary.startY;
 
       // Cache hit: this page was already rendered this session — show its blob
       // instantly, no re-render. (The display scale is applied via CSS, so a
@@ -1367,8 +1358,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const entry = projectId ? composerRenderCache.get(projectId) : undefined;
       const cachedUrl = entry?.pages.get(clamped);
       if (cachedUrl) {
-        if (entry) entry.currentPage = clamped;
-        setPreviewDataUrl(cachedUrl);
+        setSliceUrls((prev) => { const m = new Map(prev); m.set(clamped, cachedUrl); return m; });
         setPreviewScale(computeDisplayScale());
         setPreviewVersion((v) => v + 1);
         return;
@@ -1377,7 +1367,14 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       // Cache miss: render this page. Reuse the export renderer, but DON'T bake
       // bubbles/SFX into the image — those are draggable overlays on top; baking
       // them too would leave a static copy behind when an overlay is dragged.
-      const token = ++renderTokenRef.current;
+      const gen = renderGenerationRef.current;
+      const tok = (sliceRenderTokensRef.current.get(clamped) ?? 0) + 1;
+      sliceRenderTokensRef.current.set(clamped, tok);
+      // Re-decode source images if they were released by the windowed-release path.
+      const hidden = new Set(stateRef.current.hiddenBubbleIds);
+      await ensureImages(refsForSlice(layouts, boundary, hidden));
+      // Guard: a stale or superseded run (token was bumped by a newer call) must not render.
+      if (renderGenerationRef.current !== gen || sliceRenderTokensRef.current.get(clamped) !== tok) return;
       const canvas = renderSliceCanvas(
         layouts,
         boundary,
@@ -1392,25 +1389,24 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       );
       // A newer render (page change, stitch, or invalidation) superseded this
       // run — discard the output and bail (we never created a URL yet).
-      if (token !== renderTokenRef.current || !blob) return;
+      if (renderGenerationRef.current !== gen || sliceRenderTokensRef.current.get(clamped) !== tok || !blob) return;
       const url = URL.createObjectURL(blob);
       // Memoize on the project's cache entry (created at stitch). The entry owns
       // the URL from here; it's revoked only when the entry is evicted/replaced.
       const liveEntry = projectId ? composerRenderCache.get(projectId) : undefined;
       if (liveEntry) {
         liveEntry.pages.set(clamped, url);
-        liveEntry.currentPage = clamped;
       }
       // A real (full) render supersedes any transient drag preview; drop it.
       if (dragPreviewUrlRef.current) {
         URL.revokeObjectURL(dragPreviewUrlRef.current);
         dragPreviewUrlRef.current = null;
       }
-      setPreviewDataUrl(url);
+      setSliceUrls((prev) => { const m = new Map(prev); m.set(clamped, url); return m; });
       setPreviewScale(computeDisplayScale());
       setPreviewVersion((v) => v + 1);
     },
-    [projectId, renderSliceCanvas, computeDisplayScale]
+    [projectId, renderSliceCanvas, computeDisplayScale, ensureImages]
   );
 
   /**
@@ -1426,7 +1422,12 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const layouts = previewLayoutsRef.current;
       const slices = previewSlicesRef.current;
       if (layouts.length === 0 || slices.length === 0) return;
-      const boundary = slices[Math.min(Math.max(0, currentPage), slices.length - 1)];
+      const targetLayout = layouts.find(l => l.panel.panelIndex === excludePanelIndex);
+      if (!targetLayout) return;
+      const bt = targetLayout.baselineTop;
+      const sliceIdx = slices.findIndex(s => bt >= s.startY && bt < s.baselineBottom);
+      const clamped = sliceIdx >= 0 ? sliceIdx : 0;
+      const boundary = slices[clamped];
       if (!boundary) return;
       const canvas = renderSliceCanvas(
         layouts,
@@ -1439,16 +1440,18 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       // change, invalidation) bumps the token before this async toBlob resolves,
       // discard the stale blob — otherwise a late drag preview (panel omitted)
       // could clobber the freshly-committed full render and blank the panel.
-      const token = ++renderTokenRef.current;
+      const gen = renderGenerationRef.current;
+      const tok = (sliceRenderTokensRef.current.get(clamped) ?? 0) + 1;
+      sliceRenderTokensRef.current.set(clamped, tok);
       canvas.toBlob((blob) => {
-        if (!blob || token !== renderTokenRef.current) return;
+        if (renderGenerationRef.current !== gen || sliceRenderTokensRef.current.get(clamped) !== tok || !blob) return;
         const url = URL.createObjectURL(blob);
         if (dragPreviewUrlRef.current) URL.revokeObjectURL(dragPreviewUrlRef.current);
         dragPreviewUrlRef.current = url;
-        setPreviewDataUrl(url);
+        setSliceUrls((prev) => { const m = new Map(prev); m.set(clamped, url); return m; });
       }, 'image/png');
     },
-    [currentPage, renderSliceCanvas]
+    [renderSliceCanvas]
   );
 
   // ── Stitch / Preview: compose the strip, then show the current page only ──
@@ -1463,9 +1466,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       let boundaries = computeSlices(layouts);
       setSliceBoundaries(boundaries);
 
-      // Clamp the active page before decoding so we load the right page first.
-      let page = Math.min(Math.max(0, currentPage), Math.max(0, boundaries.length - 1));
-      if (page !== currentPage) setCurrentPage(page);
+      // Load the first page's assets for first paint.
+      let page = 0;
 
       // Decode only the current page's assets for first paint.
       dispatch({ type: 'SET_STATUS', statusMessage: 'Loading page…' });
@@ -1483,8 +1485,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         ({ layouts, totalHeight } = computeLayout());
         boundaries = computeSlices(layouts);
         setSliceBoundaries(boundaries);
-        page = Math.min(Math.max(0, currentPage), Math.max(0, boundaries.length - 1));
-        if (page !== currentPage) setCurrentPage(page);
+        page = 0;
         if (boundaries.length > 0) {
           await ensureImages(refsForSlice(layouts, boundaries[page], hidden));
         }
@@ -1517,7 +1518,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       previewTotalHeightRef.current = totalHeight;
 
       // (Re)seed the in-session render cache: install a fresh skeleton with an
-      // empty page map. renderPage fills pages lazily; a remount rehydrates
+      // empty page map. renderSliceTile fills pages lazily; a remount rehydrates
       // layout + images + the viewed page without re-decoding/re-rendering.
       // The PREVIOUS entry's blobs are revoked only after the new page is ready
       // (below), so the currently-shown page never points at a revoked URL.
@@ -1529,13 +1530,12 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           slices: boundaries,
           totalHeight,
           pages: new Map(),
-          currentPage: page,
           images: new Map(imageCacheRef.current),
           signature: composerPanelsSignature(stateRef.current.panels),
         });
       }
 
-      await renderPage(page);
+      await renderSliceTile(page);
       // The new page is now shown; safe to release the previous render's blobs.
       if (prevEntry) prevEntry.pages.forEach((u) => URL.revokeObjectURL(u));
       setPreviewFresh(true);
@@ -1572,9 +1572,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     ensureImages,
     computeLayout,
     computeSlices,
-    renderPage,
+    renderSliceTile,
     computeDisplayScale,
-    currentPage,
     projectId,
   ]);
 
@@ -1604,23 +1603,6 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       void stitchPreview();
     }
   }, [state.isLoading, stitchPreview]);
-
-  /** Switch the visible preview page (clamped). Cached pages show instantly;
-   *  an unseen page renders once (async) and is then memoized for next time. */
-  const goToPage = useCallback(
-    (pageIndex: number) => {
-      const slices = previewSlicesRef.current;
-      if (slices.length === 0) return;
-      const clamped = Math.min(Math.max(0, pageIndex), slices.length - 1);
-      setCurrentPage(clamped);
-      // Ensure this page's images are decoded before rendering. Already-cached
-      // refs are skipped instantly; only truly missing ones are fetched.
-      const hidden = new Set(stateRef.current.hiddenBubbleIds);
-      const refs = refsForSlice(previewLayoutsRef.current, slices[clamped], hidden);
-      void ensureImages(refs).then(() => renderPage(clamped)).catch(console.error);
-    },
-    [ensureImages, renderPage]
-  );
 
   /**
    * Report the preview container's measured width so the display scale can fit
@@ -1807,12 +1789,9 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const bubbleOverlays = useMemo<BubbleOverlay[]>(() => {
     const layouts = previewLayoutsRef.current;
     if (layouts.length === 0) return [];
-    // Only the current page's vertical band is in the DOM. Position overlays in
-    // PAGE space: localY = stripY − pageStartY, then × the display scale. Items
-    // outside the band (their owner panel lives on another page) are skipped.
-    const slice = previewSlicesRef.current[currentPage];
-    const pageTop = slice ? slice.startY : 0;
-    const pageBottom = slice ? slice.startY + slice.height : Infinity;
+    // Position overlays in full-strip space: top = rect.y * previewScale.
+    // The virtual scroll sizer is as tall as the whole strip, so overlays are
+    // placed relative to its top-left (strip origin) with no page-offset shift.
     const hidden = new Set(state.hiddenBubbleIds);
     const overlays: BubbleOverlay[] = [];
     for (const layout of layouts) {
@@ -1830,13 +1809,11 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           state.bubbleOverrides[bubble.id],
           state.webtoonWidth
         );
-        // Skip bubbles entirely outside the current page's band.
-        if (rect.y + rect.h <= pageTop || rect.y >= pageBottom) continue;
         overlays.push({
           bubbleId: bubble.id,
           src: toProxyUrl(bubble.imageRef),
           left: rect.x * previewScale,
-          top: (rect.y - pageTop) * previewScale,
+          top: rect.y * previewScale,
           width: rect.w * previewScale,
           height: rect.h * previewScale,
           hasOverride: !!state.bubbleOverrides[bubble.id],
@@ -1853,7 +1830,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         });
       }
     }
-    // Append SFX overlays for the current page only.
+    // Append SFX overlays for the full strip.
     for (const sfx of state.sfxItems) {
       if (hidden.has(sfx.id)) continue;
       const layout = previewLayoutsRef.current.find(
@@ -1867,13 +1844,11 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const box = resolveWarpedSfxBox(sfx, getSfxRaster(sfx));
       const stripW = box.width;
       const stripH = box.height;
-      // Skip SFX whose box is entirely outside the current page's band.
-      if (stripY + stripH / 2 <= pageTop || stripY - stripH / 2 >= pageBottom) continue;
       overlays.push({
         bubbleId: sfx.id,
         src: '',
         left: (stripX - stripW / 2) * previewScale,
-        top: (stripY - stripH / 2 - pageTop) * previewScale,
+        top: (stripY - stripH / 2) * previewScale,
         width: stripW * previewScale,
         height: stripH * previewScale,
         hasOverride: !!override,
@@ -1890,7 +1865,6 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   }, [
     previewVersion,
     previewScale,
-    currentPage,
     state.bubbleOverrides,
     state.webtoonWidth,
     state.hiddenBubbleIds,
@@ -1902,39 +1876,28 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const panelOverlays = useMemo<PanelOverlay[]>(() => {
     const layouts = previewLayoutsRef.current;
     if (layouts.length === 0) return [];
-    // Restrict to the page's MEMBER panels (by baseline slot, matching the baked
-    // art) and position them in PAGE space (top = (artY − pageStartY) × scale).
-    // Using baseline membership keeps a downward-dragged panel's box on its own
-    // page and never shows a neighbouring page's box here.
-    const slice = previewSlicesRef.current[currentPage];
-    const pageTop = slice ? slice.startY : 0;
-    const pageBaselineBottom = slice ? slice.baselineBottom : Infinity;
-    return layouts
-      .filter(
-        (layout) =>
-          layout.baselineTop >= pageTop && layout.baselineTop < pageBaselineBottom
-      )
-      .map((layout) => {
-        const override = state.panelOverrides[layout.panel.panelIndex];
-        // Clamp top to 0 so panels with a negative artY offset (e.g. moved upward
-        // on page 1+) don't render above the preview image and block adjacent UI.
-        const top = Math.max(0, (layout.artY - pageTop) * previewScale);
-        return {
-          panelIndex: layout.panel.panelIndex,
-          src: toProxyUrl(layout.panel.imageRef),
-          left: layout.artX * previewScale,
-          top,
-          width: layout.artWidth * previewScale,
-          height: layout.artHeight * previewScale,
-          hasOverride: !!override,
-          scale: override?.scale ?? 1,
-          offsetX: override?.offsetX ?? 0,
-          offsetY: override?.offsetY ?? 0,
-        };
-      });
+    // Position all panel overlays in full-strip space (top = artY × scale).
+    // The virtual scroll sizer covers the entire strip height, so no page-offset
+    // compensation is needed — each overlay sits at its absolute strip position.
+    return layouts.map((layout) => {
+      const override = state.panelOverrides[layout.panel.panelIndex];
+      const top = layout.artY * previewScale;
+      return {
+        panelIndex: layout.panel.panelIndex,
+        src: toProxyUrl(layout.panel.imageRef),
+        left: layout.artX * previewScale,
+        top,
+        width: layout.artWidth * previewScale,
+        height: layout.artHeight * previewScale,
+        hasOverride: !!override,
+        scale: override?.scale ?? 1,
+        offsetX: override?.offsetX ?? 0,
+        offsetY: override?.offsetY ?? 0,
+      };
+    });
     // previewVersion refreshes after a stitch (when layouts are recomputed).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [previewVersion, previewScale, currentPage, state.panelOverrides]);
+  }, [previewVersion, previewScale, state.panelOverrides]);
 
   /** Persist current overrides to Firestore (debounced; called on drag-end). */
   const scheduleOverrideSave = useCallback(() => {
@@ -1965,6 +1928,43 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       }).catch(console.error);
     }, 600);
   }, [projectId]);
+
+  /**
+   * Evict a single slice tile from the in-session render cache and revoke its
+   * object URL. Called by the virtual scroll LRU when a tile scrolls far enough
+   * out of the visible window that keeping it in memory is wasteful.
+   */
+  const evictTileRaster = useCallback((index: number) => {
+    const entry = projectId ? composerRenderCache.get(projectId) : undefined;
+    const url = entry?.pages.get(index);
+    if (url) {
+      URL.revokeObjectURL(url);
+      entry!.pages.delete(index);
+    }
+    setSliceUrls((prev) => {
+      const m = new Map(prev);
+      m.delete(index);
+      return m;
+    });
+  }, [projectId]);
+
+  // Release decoded source images for slices NOT in keepIndices. Images shared
+  // across slices are kept if ANY owning slice is in the keep set.
+  const releaseSourceImages = useCallback((keepIndices: Set<number>) => {
+    const layouts = previewLayoutsRef.current;
+    const slices = previewSlicesRef.current;
+    if (layouts.length === 0 || slices.length === 0) return;
+    const hidden = new Set(stateRef.current.hiddenBubbleIds);
+    const keepRefs = new Set<string>();
+    for (const idx of keepIndices) {
+      if (idx < 0 || idx >= slices.length) continue;
+      const refs = refsForSlice(layouts, slices[idx], hidden);
+      for (const r of refs) keepRefs.add(r);
+    }
+    for (const ref of [...imageCacheRef.current.keys()]) {
+      if (!keepRefs.has(ref)) imageCacheRef.current.delete(ref);
+    }
+  }, []);
 
   /**
    * Update a bubble's override from a PREVIEW-space delta drag. dxPreview/
@@ -2048,11 +2048,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const cur = existing
         ? resolveOverridePos(existing, ownerLayout, autoX, autoY)
         : { x: autoX, y: autoY };
-      // patch.y comes from the overlay's PAGE-space top (the page renders only
-      // its own band), so lift it back into absolute strip space by the page's
-      // startY. patch.x is unaffected (the strip is not paginated horizontally).
+      // patch.y and patch.x are already in strip space (overlays are positioned
+      // in unified strip coordinates since the coordinate unification refactor).
       let nextX = patch.x ?? cur.x;
-      const nextY = patch.y !== undefined ? patch.y + pageStartYRef.current : cur.y;
+      const nextY = patch.y !== undefined ? patch.y : cur.y;
       if (autoW > 0) {
         const maxX = Math.max(0, webtoonWidth - autoW * scaleX);
         nextX = Math.min(Math.max(0, nextX), maxX);
@@ -2078,7 +2077,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       moveBubble(
         bubbleId,
         previewLeft / safeScale,
-        previewTop / safeScale + pageStartYRef.current
+        previewTop / safeScale
       );
     },
     [moveBubble, previewScale]
@@ -2360,13 +2359,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     dispatch,
     orderedPanels,
     originalPages,
-    previewDataUrl,
+    sliceUrls,
     previewScale,
     sliceBoundaries,
     previewFresh,
-    currentPage,
-    pageCount: sliceBoundaries.length,
-    goToPage,
     setPreviewContainerWidth,
     bubbleOverlays,
     panelOverlays,
@@ -2379,6 +2375,9 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     resizeBubble,
     commitPanelTransform,
     renderPanelDragPreview,
+    renderSliceTile,
+    evictTileRaster,
+    releaseSourceImages,
     reloadFromReframe,
     setPanelBorder,
     resetPanelOverrides,

@@ -1698,13 +1698,10 @@ export default function WebtoonComposer() {
     dispatch,
     orderedPanels,
     originalPages,
-    previewDataUrl,
+    sliceUrls,
     previewScale,
     sliceBoundaries,
     previewFresh,
-    currentPage,
-    pageCount,
-    goToPage,
     setPreviewContainerWidth,
     bubbleOverlays,
     panelOverlays,
@@ -1716,6 +1713,9 @@ export default function WebtoonComposer() {
     resizeBubble,
     commitPanelTransform,
     renderPanelDragPreview,
+    renderSliceTile,
+    evictTileRaster,
+    releaseSourceImages,
     setPanelBorder,
     resetPanelOverrides,
     hasPanelOverrides,
@@ -1758,24 +1758,212 @@ export default function WebtoonComposer() {
   const [showOriginal, setShowOriginal] = useState(true);
   const [editingState, setEditingState] = useState<{ bubbleId: string; pageIndex: number } | null>(null);
 
-  // The preview viewport, measured so the hook can fit the current page to its
-  // width (downscale-only). A ResizeObserver keeps the display scale current as
-  // the layout/window changes.
-  const previewBoxRef = useRef<HTMLDivElement>(null);
-  // The preview box only mounts once panels exist; gate the observer on that so
-  // it (re)attaches when the box appears, not just on first mount.
+  // ── Virtual scroll strip ────────────────────────────────────────────────
+  // Scrollable container for the continuous virtualized strip.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // RAF handle so onScroll is throttled to one animation frame at a time.
+  const rafRef = useRef<number | null>(null);
+  // [firstVisible, lastVisible] slice indices in the render window.
+  const [visibleRange, setVisibleRange] = useState<[number, number]>([0, 0]);
+  // Extra pixels above and below the viewport to pre-render (reduces blank flash).
+  const BUFFER_PX = 400;
+  // Maximum number of rendered tile rasters to keep in memory before LRU eviction.
+  const LRU_CAP = 8;
+  // Extra slices kept on each side of the visible window before releasing source images.
+  // Must be larger than the tile-mount buffer margin to avoid thrash at the boundary.
+  const SOURCE_IMAGE_HYSTERESIS = 2;
+  // Number of extra tiles to prefetch ahead of the scroll direction.
+  const PREFETCH_COUNT = 2;
+
+  // Last observed scrollTop, used to derive scroll direction each frame.
+  const prevScrollTopRef = useRef(0);
+  // Current scroll direction, updated on each RAF tick; used by the prefetch effect.
+  const scrollDirRef = useRef<'down' | 'up' | null>(null);
+
+  // Strip-Y of the viewport top (in strip pixels, scale-independent), updated on each scroll.
+  const anchorStripYRef = useRef<number>(0);
+  // Snapshot of previewScale, kept in a ref so the boundaries effect can read it without a dep.
+  const previewScaleRef = useRef(previewScale);
+  // Whether we have already shown the first slice plan (distinguishes initial load from re-stitch).
+  const hasBoundariesRef = useRef(false);
+
+  // Total pixel height of the full strip in strip-space (before previewScale).
+  const totalHeight =
+    sliceBoundaries.length > 0
+      ? sliceBoundaries[sliceBoundaries.length - 1].startY +
+        sliceBoundaries[sliceBoundaries.length - 1].height
+      : 0;
+
+  // Windowed overlay bounds: only render overlays that intersect the visible
+  // viewport (plus buffer) to avoid thousands of DOM nodes for large strips.
+  const [visLo, visHi] = visibleRange;
+  const visLoY = sliceBoundaries.length > 0
+    ? sliceBoundaries[visLo].startY * previewScale - BUFFER_PX
+    : 0;
+  const visHiY = sliceBoundaries.length > 0
+    ? (sliceBoundaries[visHi].startY + sliceBoundaries[visHi].height) * previewScale + BUFFER_PX
+    : Infinity;
+  const visiblePanelOverlays = useMemo(
+    () => panelOverlays.filter(o => o.top + o.height >= visLoY && o.top < visHiY),
+    [panelOverlays, visLoY, visHiY]
+  );
+  const visibleBubbleOverlays = useMemo(
+    () => bubbleOverlays.filter(o => o.top + o.height >= visLoY && o.top < visHiY),
+    [bubbleOverlays, visLoY, visHiY]
+  );
+
+  // The preview viewport, measured so the hook can fit the strip to its width
+  // (downscale-only). A ResizeObserver keeps the display scale current as the
+  // layout/window changes. Attached to scrollRef so the measured width matches
+  // the actual scroll container (not a separate preview box).
   const previewBoxMounted = !isLoading && orderedPanels.length > 0;
   useEffect(() => {
-    const el = previewBoxRef.current;
+    const el = scrollRef.current;
     if (!el) return;
-    // clientWidth includes the box's p-3 (12px) horizontal padding; subtract it
-    // so the fitted page never overflows the padded content area.
-    const report = () => setPreviewContainerWidth(Math.max(1, el.clientWidth - 24));
+    const report = () => setPreviewContainerWidth(Math.max(1, el.clientWidth));
     report();
     const ro = new ResizeObserver(report);
     ro.observe(el);
     return () => ro.disconnect();
   }, [setPreviewContainerWidth, previewBoxMounted]);
+
+  // RAF-throttled scroll handler: updates visibleRange.
+  const onScroll = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      const el = scrollRef.current;
+      if (!el || sliceBoundaries.length === 0 || previewScale <= 0) return;
+
+      const scrollTop = el.scrollTop;
+
+      // Track scroll direction for predictive prefetch.
+      const dir =
+        scrollTop > prevScrollTopRef.current
+          ? 'down'
+          : scrollTop < prevScrollTopRef.current
+          ? 'up'
+          : scrollDirRef.current;
+      scrollDirRef.current = dir;
+      prevScrollTopRef.current = scrollTop;
+
+      // Keep strip-Y anchor current (scale-independent).
+      anchorStripYRef.current = scrollTop / previewScale;
+
+      const clientH = el.clientHeight;
+      const lo = scrollTop - BUFFER_PX;
+      const hi = scrollTop + clientH + BUFFER_PX;
+
+      let first = -1, last = -1;
+      for (let i = 0; i < sliceBoundaries.length; i++) {
+        const b = sliceBoundaries[i];
+        const tileTop = b.startY * previewScale;
+        const tileBottom = tileTop + b.height * previewScale;
+        if (tileBottom > lo && tileTop < hi) {
+          if (first === -1) first = i;
+          last = i;
+        }
+      }
+      if (first === -1) { first = 0; last = 0; }
+      setVisibleRange([first, last]);
+    });
+  }, [sliceBoundaries, previewScale]);
+
+  // Attach/detach scroll listener whenever boundaries or the callback change.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || sliceBoundaries.length === 0) return;
+    el.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => {
+      el.removeEventListener('scroll', onScroll);
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [sliceBoundaries, onScroll]);
+
+  // Keep previewScaleRef in sync so the boundaries effect can read the latest
+  // scale at fire-time without adding previewScale as a dependency.
+  useEffect(() => { previewScaleRef.current = previewScale; }, [previewScale]);
+
+  // On first load: start at top. On re-stitch: restore the anchor strip-Y so the
+  // viewport doesn't jump when a panel drag or settings change reflows the strip.
+  useEffect(() => {
+    if (sliceBoundaries.length === 0) {
+      // Reset anchor state when the strip is cleared (e.g. project change).
+      hasBoundariesRef.current = false;
+      anchorStripYRef.current = 0;
+      return;
+    }
+    if (!hasBoundariesRef.current) {
+      hasBoundariesRef.current = true;
+      setVisibleRange([0, Math.min(LRU_CAP - 1, sliceBoundaries.length - 1)]);
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    } else {
+      const newScrollTop = anchorStripYRef.current * previewScaleRef.current;
+      if (scrollRef.current) scrollRef.current.scrollTop = newScrollTop;
+      // visibleRange updates via onScroll fired by the scrollTop assignment above,
+      // but set a safe fallback in case no scroll event fires (e.g. same position).
+      onScroll();
+    }
+  }, [sliceBoundaries, onScroll]);
+
+  // Render tiles in the visible window + prefetch ahead of scroll direction.
+  useEffect(() => {
+    if (sliceBoundaries.length === 0) return;
+    const [lo, hi] = visibleRange;
+    for (let i = lo; i <= hi; i++) {
+      if (!sliceUrls.has(i)) void renderSliceTile(i);
+    }
+    const dir = scrollDirRef.current;
+    const ahead = dir === 'up' ? lo : hi;
+    const step = dir === 'up' ? -1 : 1;
+    for (let j = 1; j <= PREFETCH_COUNT; j++) {
+      const idx = ahead + step * j;
+      if (idx >= 0 && idx < sliceBoundaries.length && !sliceUrls.has(idx)) {
+        void renderSliceTile(idx);
+      }
+    }
+  }, [visibleRange, sliceBoundaries, sliceUrls, renderSliceTile]);
+
+  // LRU eviction: when more than LRU_CAP tiles are rendered, evict those
+  // furthest from the current viewport center.
+  useEffect(() => {
+    const rendered = [...sliceUrls.keys()];
+    if (rendered.length <= LRU_CAP) return;
+    const [lo, hi] = visibleRange;
+    const centerSlice = Math.round((lo + hi) / 2);
+    const byDist = [...rendered].sort(
+      (a, b) => Math.abs(a - centerSlice) - Math.abs(b - centerSlice)
+    );
+    let count = rendered.length;
+    for (let i = byDist.length - 1; i >= 0 && count > LRU_CAP; i--) {
+      const idx = byDist[i];
+      if (idx < lo || idx > hi) {
+        evictTileRaster(idx);
+        count--;
+      }
+    }
+  }, [sliceUrls, visibleRange, evictTileRaster]);
+
+  // Release source images for slices far outside the visible window.
+  // Uses SOURCE_IMAGE_HYSTERESIS extra slices on each side so release
+  // trails tile-mount, preventing thrash at the window boundary.
+  useEffect(() => {
+    if (sliceBoundaries.length === 0) return;
+    const [lo, hi] = visibleRange;
+    const keepIndices = new Set<number>();
+    for (
+      let i = Math.max(0, lo - SOURCE_IMAGE_HYSTERESIS);
+      i <= Math.min(sliceBoundaries.length - 1, hi + SOURCE_IMAGE_HYSTERESIS);
+      i++
+    ) {
+      keepIndices.add(i);
+    }
+    releaseSourceImages(keepIndices);
+  }, [visibleRange, sliceBoundaries, releaseSourceImages]);
 
   const handleDrop = useCallback(
     (toIndex: number) => {
@@ -2100,9 +2288,9 @@ export default function WebtoonComposer() {
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
                 Preview
-                {pageCount > 0 && (
+                {sliceBoundaries.length > 0 && (
                   <span className="ml-2 text-[11px] font-normal text-gray-400">
-                    page {currentPage + 1} / {pageCount} (original size)
+                    slices {visibleRange[0] + 1}–{visibleRange[1] + 1} / {sliceBoundaries.length} visible
                   </span>
                 )}
               </h3>
@@ -2181,84 +2369,110 @@ export default function WebtoonComposer() {
                 </div>
               </>
             )}
-            {/* Page navigation — pages share the export slice boundaries, so
-                the page shown here matches its exported slice (WYSIWYG). */}
-            {pageCount > 1 && (
-              <div className="flex items-center justify-center gap-2 mb-2">
-                <button
-                  type="button"
-                  onClick={() => goToPage(currentPage - 1)}
-                  disabled={currentPage <= 0}
-                  className="px-2.5 py-1 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  ‹ Prev
-                </button>
-                <span className="text-xs text-gray-600 dark:text-gray-300 tabular-nums">
-                  Page {currentPage + 1} / {pageCount}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => goToPage(currentPage + 1)}
-                  disabled={currentPage >= pageCount - 1}
-                  className="px-2.5 py-1 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  Next ›
-                </button>
-              </div>
-            )}
+            {/* Virtualized continuous strip */}
+            <div className="relative">
             <div
-              ref={previewBoxRef}
-              className="border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-100 dark:bg-gray-900 p-3 flex justify-center"
+              ref={scrollRef}
+              onScroll={onScroll}
+              className="border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-100 dark:bg-gray-900 overflow-y-scroll overflow-x-hidden"
+              style={{ height: '70vh' }}
             >
-              {previewDataUrl ? (
+              {totalHeight > 0 ? (
                 <div
-                  className="relative overflow-hidden"
                   style={{
+                    position: 'relative',
                     width: Math.round(webtoonWidth * previewScale),
+                    height: Math.round(totalHeight * previewScale),
+                    margin: '0 auto',
                   }}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={previewDataUrl}
-                    alt="Composed webtoon preview (panel art)"
-                    draggable={false}
-                    className="block w-full select-none"
-                  />
-                  {panelOverlays.map((overlay) => (
-                    <DraggablePanel
-                      key={`panel-${overlay.panelIndex}`}
-                      overlay={overlay}
-                      previewScale={previewScale}
-                      containerWidth={Math.round(webtoonWidth * previewScale)}
-                      containerHeight={Math.round(
-                        (sliceBoundaries[currentPage]?.height ?? 0) * previewScale
-                      )}
-                      onDragStart={renderPanelDragPreview}
-                      onCommit={commitPanelTransform}
-                    />
-                  ))}
-                  {bubbleOverlays.map((overlay) => (
-                    <DraggableBubble
-                      key={overlay.bubbleId}
-                      overlay={overlay}
-                      sfxItem={sfxById.get(overlay.bubbleId)}
-                      previewScale={previewScale}
-                      onMove={moveBubbleFromPreview}
-                      onMoveEnd={
-                        overlay.kind === 'sfx'
-                          ? () => { scheduleOverrideSave(); scheduleSfxSave(); }
-                          : scheduleOverrideSave
-                      }
-                      onHide={toggleBubbleHidden}
-                      onTransform={updateSfx}
-                      onTransformEnd={scheduleSfxSave}
-                      onBubbleResize={resizeBubble}
-                    />
-                  ))}
+                  {/* Tile layer */}
+                  {sliceBoundaries.map((b, i) => {
+                    const inWindow = i >= visibleRange[0] && i <= visibleRange[1];
+                    if (!inWindow) return null;
+                    const tileUrl = sliceUrls.get(i) ?? null;
+                    return (
+                      <div
+                        key={i}
+                        style={{
+                          position: 'absolute',
+                          top: Math.round(b.startY * previewScale),
+                          left: 0,
+                          width: Math.round(webtoonWidth * previewScale),
+                          height: Math.round(b.height * previewScale),
+                        }}
+                      >
+                        {tileUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={tileUrl}
+                            alt={`Webtoon slice ${i + 1}`}
+                            draggable={false}
+                            style={{ display: 'block', width: '100%', height: '100%', userSelect: 'none' }}
+                          />
+                        ) : (
+                          <div className="w-full h-full bg-gray-200 dark:bg-gray-800 flex items-center justify-center">
+                            <span className="text-[11px] text-gray-400 dark:text-gray-500">
+                              Rendering slice {i + 1}…
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {/* Full-strip overlay layer — positioned in strip-space preview-px.
+                      No translateY offset needed: overlays use absolute strip coords. */}
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      height: '100%',
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    {visiblePanelOverlays.map((overlay) => (
+                      <DraggablePanel
+                        key={`panel-${overlay.panelIndex}`}
+                        overlay={overlay}
+                        previewScale={previewScale}
+                        containerWidth={Math.round(webtoonWidth * previewScale)}
+                        containerHeight={Math.round(totalHeight * previewScale)}
+                        onDragStart={renderPanelDragPreview}
+                        onCommit={commitPanelTransform}
+                      />
+                    ))}
+                    {visibleBubbleOverlays.map((overlay) => (
+                      <DraggableBubble
+                        key={overlay.bubbleId}
+                        overlay={overlay}
+                        sfxItem={sfxById.get(overlay.bubbleId)}
+                        previewScale={previewScale}
+                        onMove={moveBubbleFromPreview}
+                        onMoveEnd={
+                          overlay.kind === 'sfx'
+                            ? () => { scheduleOverrideSave(); scheduleSfxSave(); }
+                            : scheduleOverrideSave
+                        }
+                        onHide={toggleBubbleHidden}
+                        onTransform={updateSfx}
+                        onTransformEnd={scheduleSfxSave}
+                        onBubbleResize={resizeBubble}
+                      />
+                    ))}
+                  </div>
                 </div>
               ) : (
                 <div className="py-16 text-center text-sm text-gray-400">
                   Click &quot;Reload &amp; Stitch&quot; to compose the strip.
+                </div>
+              )}
+            </div>
+              {sliceBoundaries.length > 1 && (
+                <div className="absolute bottom-3 right-3 text-[11px] text-gray-400 dark:text-gray-500 bg-black/20 dark:bg-black/40 px-2 py-0.5 rounded pointer-events-none select-none">
+                  {visLo + 1} / {sliceBoundaries.length}
                 </div>
               )}
             </div>
