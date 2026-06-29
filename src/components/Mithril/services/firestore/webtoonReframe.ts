@@ -42,6 +42,15 @@ export interface WebtoonReframeDocument {
   placement?: WebtoonPlacement;
   imageW?: number;
   imageH?: number;
+  /**
+   * Immutable canonical scale=1.0 reframe ref + placement; re-bake source.
+   * `null` is written to clear a stale snapshot when a panel is re-reframed.
+   */
+  baseImageRef?: string | null;
+  basePlacement?: WebtoonPlacement | null;
+  /** Manual art size as a fraction (0–1) of the frame width / height. */
+  containScaleX?: number | null;
+  containScaleY?: number | null;
   updatedAt: Timestamp;
 }
 
@@ -94,6 +103,12 @@ export async function getWebtoonReframe(
       placement: data.placement,
       imageW: typeof data.imageW === 'number' ? data.imageW : undefined,
       imageH: typeof data.imageH === 'number' ? data.imageH : undefined,
+      baseImageRef: data.baseImageRef ?? undefined,
+      basePlacement: data.basePlacement ?? undefined,
+      containScaleX:
+        typeof data.containScaleX === 'number' ? data.containScaleX : undefined,
+      containScaleY:
+        typeof data.containScaleY === 'number' ? data.containScaleY : undefined,
     } satisfies WebtoonPanelState;
   });
 }

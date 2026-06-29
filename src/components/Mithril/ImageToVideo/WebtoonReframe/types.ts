@@ -70,6 +70,28 @@ export interface WebtoonPanelState {
   imageW?: number;
   /** Native pixel height of the reframed image. Absent on older data. */
   imageH?: number;
+  /**
+   * Immutable snapshot of the canonical scale=1.0 backend reframe — the
+   * full-bleed contained art with NO extra white. All manual re-bakes crop the
+   * art rect out of THIS image (never the previous re-bake), so repeated
+   * resizing never compounds quality loss. Set the first time the user adjusts
+   * the fill, and cleared whenever the panel is re-reframed or cleared.
+   */
+  baseImageRef?: string;
+  /** Placement of the canonical scale=1.0 art (the re-bake source rect). */
+  basePlacement?: WebtoonPlacement;
+  /**
+   * Fraction (0–1) of the portrait frame WIDTH the panel art occupies. Independent
+   * of the height fraction — the art can be stretched horizontally and vertically
+   * on its own. Undefined means "use the canonical contain width" (derived from
+   * basePlacement / placement).
+   */
+  containScaleX?: number;
+  /**
+   * Fraction (0–1) of the portrait frame HEIGHT the panel art occupies. See
+   * containScaleX. Undefined means "use the canonical contain height".
+   */
+  containScaleY?: number;
 }
 
 export interface WebtoonReframeState {

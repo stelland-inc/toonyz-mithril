@@ -19,6 +19,8 @@ import {
   deleteAllWebtoonReframes,
   deleteWebtoonReframe,
 } from '../../services/firestore/webtoonReframe';
+import { uploadWebtoonReframeFramedImage } from '../../services/s3/images';
+import { rebakeContainedPanel, frameFractions } from './rebake';
 import { useMithril } from '../../MithrilContext';
 
 interface UseWebtoonReframeOptions {
@@ -189,6 +191,11 @@ export function useWebtoonReframe({ projectId, isNsfw = false }: UseWebtoonRefra
               reframeStatus: savedReframe?.reframeStatus,
               reframedImageRef: savedReframe?.reframedImageRef,
               imageUrl: savedReframe?.imageUrl,
+              placement: savedReframe?.placement,
+              baseImageRef: savedReframe?.baseImageRef,
+              basePlacement: savedReframe?.basePlacement,
+              containScaleX: savedReframe?.containScaleX,
+              containScaleY: savedReframe?.containScaleY,
             } satisfies WebtoonPanelState;
           });
       } else {
@@ -208,6 +215,11 @@ export function useWebtoonReframe({ projectId, isNsfw = false }: UseWebtoonRefra
               reframeStatus: savedReframe?.reframeStatus,
               reframedImageRef: savedReframe?.reframedImageRef,
               imageUrl: savedReframe?.imageUrl,
+              placement: savedReframe?.placement,
+              baseImageRef: savedReframe?.baseImageRef,
+              basePlacement: savedReframe?.basePlacement,
+              containScaleX: savedReframe?.containScaleX,
+              containScaleY: savedReframe?.containScaleY,
             });
             panelIdx++;
           }
@@ -348,13 +360,26 @@ export function useWebtoonReframe({ projectId, isNsfw = false }: UseWebtoonRefra
             dispatch({
               type: 'UPDATE_PANEL',
               panelIndex: panel.panelIndex,
-              updates: { reframeJobId: result.jobId, reframeStatus: 'pending' },
+              updates: {
+                reframeJobId: result.jobId,
+                reframeStatus: 'pending',
+                // Drop any prior manual-resize snapshot: the incoming reframe
+                // produces a new canonical image, so the old base/sizes are stale.
+                baseImageRef: undefined,
+                basePlacement: undefined,
+                containScaleX: undefined,
+                containScaleY: undefined,
+              },
             });
-            // Persist job id to Firestore
+            // Persist job id to Firestore (and clear the stale resize snapshot).
             await saveWebtoonReframe(projectId, panel.pageIndex, panel.panelIndex, {
               reframeJobId: result.jobId,
               reframeStatus: 'pending',
               sourceImageRef: panel.sourceImageRef,
+              baseImageRef: null,
+              basePlacement: null,
+              containScaleX: null,
+              containScaleY: null,
             }).catch(console.error);
           } catch (err) {
             console.error(
@@ -403,9 +428,100 @@ export function useWebtoonReframe({ projectId, isNsfw = false }: UseWebtoonRefra
           reframeStatus: undefined,
           reframedImageRef: undefined,
           imageUrl: undefined,
+          placement: undefined,
+          baseImageRef: undefined,
+          basePlacement: undefined,
+          containScaleX: undefined,
+          containScaleY: undefined,
         },
       });
       await deleteWebtoonReframe(projectId, panel.pageIndex, panelIndex).catch(console.error);
+    },
+    [projectId]
+  );
+
+  // ── Manually resize the panel art within its white portrait frame ─────
+  // wFrac/hFrac are 0–1: the fraction of the frame WIDTH and HEIGHT the art
+  // occupies, set independently (so the art can be stretched horizontally and
+  // vertically on its own). The first adjustment snapshots the current canonical
+  // reframe as the immutable re-bake source, so repeated resizing never compounds
+  // quality loss.
+  const adjustPanelSize = useCallback(
+    async (panelIndex: number, wFrac: number, hFrac: number) => {
+      const panel = stateRef.current.panels.find((p) => p.panelIndex === panelIndex);
+      if (!panel) return;
+
+      // Resolve the canonical source: a prior snapshot if present, otherwise the
+      // current completed reframe (which is itself canonical).
+      const baseRef = panel.baseImageRef ?? panel.imageUrl ?? panel.reframedImageRef;
+      const basePlacement = panel.basePlacement ?? panel.placement;
+      if (!baseRef || !basePlacement) {
+        console.warn(
+          `Panel ${panelIndex} has no placement to resize (older data — re-reframe first).`
+        );
+        return;
+      }
+
+      const w = Math.max(0.05, Math.min(1, wFrac));
+      const h = Math.max(0.05, Math.min(1, hFrac));
+      dispatch({
+        type: 'UPDATE_PANEL',
+        panelIndex,
+        updates: { containScaleX: w, containScaleY: h },
+      });
+
+      try {
+        const baseUrl = baseRef.startsWith('http')
+          ? `/api/mithril/s3/proxy?url=${encodeURIComponent(baseRef)}`
+          : baseRef;
+        const { blob, placement, width, height } = await rebakeContainedPanel(
+          baseUrl,
+          basePlacement,
+          w,
+          h
+        );
+
+        const { url, key } = await uploadWebtoonReframeFramedImage(
+          projectId,
+          panel.pageIndex,
+          panelIndex,
+          Math.round(w * 100),
+          Math.round(h * 100),
+          blob
+        );
+
+        dispatch({
+          type: 'UPDATE_PANEL',
+          panelIndex,
+          updates: {
+            reframedImageRef: key,
+            imageUrl: url,
+            placement,
+            imageW: width,
+            imageH: height,
+            // Persist the snapshot so future re-bakes use the canonical source.
+            baseImageRef: baseRef,
+            basePlacement,
+            containScaleX: w,
+            containScaleY: h,
+          },
+        });
+
+        await saveWebtoonReframe(projectId, panel.pageIndex, panelIndex, {
+          reframedImageRef: key,
+          imageUrl: url,
+          reframeStatus: 'completed',
+          placement,
+          imageW: width,
+          imageH: height,
+          baseImageRef: baseRef,
+          basePlacement,
+          containScaleX: w,
+          containScaleY: h,
+        }).catch(console.error);
+      } catch (err) {
+        console.error(`Failed to resize panel ${panelIndex}:`, err);
+      }
     },
     [projectId]
   );
@@ -483,6 +599,7 @@ export function useWebtoonReframe({ projectId, isNsfw = false }: UseWebtoonRefra
     runReframe,
     retryPanel,
     clearPanel,
+    adjustPanelSize,
     cancelAll,
     downloadAll,
     refreshSources,
