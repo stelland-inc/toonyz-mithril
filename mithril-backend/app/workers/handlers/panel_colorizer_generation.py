@@ -244,19 +244,75 @@ Apply this lighting as a color tint over the scene while keeping all line art in
 
     palette_section = f"\n\n{character_palette_text}" if character_palette_text else ""
 
-    prompt = f"""You are a manga colorist. Your only job is to add flat color to a black-and-white manga panel.
+    prompt = f"""You are a manga colorist. You add flat color to a black-and-white manga panel — nothing else.
+
+THE ONE RULE: Change color only; add nothing and remove nothing. Every line, shape, mark, bubble, piece of text, border, and the framing/aspect ratio stay exactly as drawn. Do not crop, outpaint, redraw, soften, or invent.
 
 {reference_section}
 {lighting_section}
-STRICT RULES — FOLLOW EXACTLY:
-1. PRESERVE EVERY LINE: Do not move, erase, redraw, or soften any line from the original panel.
-2. PRESERVE ALL CONTENT: Keep all text, speech bubbles, sound effects, panel borders, and gutters exactly as they appear.
-3. PRESERVE COMPOSITION: Do not crop, expand, outpaint, or change the aspect ratio or framing.
-4. COLORIZE ONLY: Fill the white/grey areas between the existing lines with color. The line art itself stays black.
-5. NO NEW ELEMENTS OR TEXTURES: Do not add characters, objects, or any detail not already drawn in the line art. Never add clouds, sky gradients, foliage, water, or environmental textures to plain/white areas — color them with a flat color only. Ignore all dialogue and text when deciding what to draw; scene context comes from the drawn lines only, not from words. CRITICAL: Do NOT embed or inset the reference images (or any part of them) anywhere in the output — they are invisible to the viewer and exist only as internal color guides.
-6. COLOR FIDELITY: Use the reference images as the authoritative color source for each character.{extra}{palette_section}"""
+HOW TO COLOR:
+- Fill the areas between the existing black lines with flat color; the lines stay black. Light or grey areas stay light — never darken them.
+- Match the original's shading density. Faint grey shading or stubble stays light skin with only subtle shadow — it never becomes solid hair. Do not add, thicken, or extend any hair, beard, moustache, or eyebrows beyond the strokes actually drawn.
+- A shape with NO internal lines (a flat black or back-lit silhouette) stays a flat dark shape — invent no face, eyes, or detail inside it. A shape WITH internal lines (visible face, folds, hands, weapon) is a normal figure — colorize it fully, even when dark or back-lit; never flatten it into a featureless silhouette. When unsure, colorize.
+
+ADD NOTHING NEW:
+- No new characters, objects, clouds, foliage, water, gradients, or textures. Empty, white, and sky areas stay empty — flat color only.
+- No new text of ANY kind: no speech or thought bubbles, no narration or caption boxes, no dialogue, letters, numbers, CJK characters, sound effects, logos, watermarks, stamps, seals, branding, or page numbers — even if the scene "looks like" it should have them. Ignore the meaning of any existing dialogue; draw only what the lines show.{extra}{palette_section}"""
 
     return prompt
+
+
+# Aspect ratios Gemini reliably accepts via image_config. Maps label -> W/H.
+_SUPPORTED_ASPECT_RATIOS = {
+    "1:1": 1.0,
+    "4:3": 4 / 3,
+    "3:4": 3 / 4,
+    "16:9": 16 / 9,
+    "9:16": 9 / 16,
+}
+
+
+def nearest_supported_aspect_ratio(
+    width: int,
+    height: int,
+    max_log_distance: float = 0.12,
+) -> str | None:
+    """Return the supported Gemini aspect-ratio label closest to width/height.
+
+    Gemini image-to-image does NOT preserve the input aspect ratio on its own —
+    for busy panels it recomposes into its webtoon-portrait prior, flipping a
+    landscape panel to portrait. Locking the output to the source panel's own
+    native ratio (the nearest discrete ratio the API supports) prevents the
+    framing from flipping. This is PER-PANEL: a landscape source maps to a
+    landscape ratio (16:9), a portrait source to a portrait ratio (9:16/3:4),
+    so mixed-orientation chapters are each preserved in their own orientation.
+
+    TOLERANCE GATE: locking only helps when a supported ratio is nearly the same
+    SHAPE as the source — then it just anchors the orientation with negligible
+    crop/pad. When the source is far from every supported ratio (e.g. an
+    ultra-wide eye-strip or a tall banner), forcing the nearest ratio would make
+    the model outpaint to fill the new shape — inventing content (a 2.15:1 face
+    crop forced to 16:9 grew a whole forehead/nose/mouth). So if the closest
+    match is farther than `max_log_distance` (log-ratio units; 0.12 ≈ a 13%
+    shape change), return None and let the caller fall back to "original" rather
+    than force a harmful outpaint.
+
+    Uses log-distance so 16:9 and 9:16 are treated as equally far from 1:1.
+    Returns None when dimensions are invalid OR no supported ratio is close
+    enough (caller falls back to "original").
+    """
+    import math
+
+    if not width or not height or width <= 0 or height <= 0:
+        return None
+    ratio = width / height
+    label, ar = min(
+        _SUPPORTED_ASPECT_RATIOS.items(),
+        key=lambda kv: abs(math.log(ratio / kv[1])),
+    )
+    if abs(math.log(ratio / ar)) > max_log_distance:
+        return None
+    return label
 
 
 async def _generate_colorized_image_flux_klein(
@@ -634,12 +690,44 @@ async def _stage_generate(
         else:
             if not image_base64:
                 raise VideoJobError.invalid_request("No source image provided")
+            # Colorization must stay in the panel's native orientation. Sending
+            # no image_config lets Gemini recompose busy panels into its
+            # webtoon-portrait prior (flipping landscape -> portrait), and an
+            # arbitrary user-selected ratio makes it outpaint. Instead lock the
+            # output to the nearest supported ratio in the SOURCE panel's own
+            # orientation — per-panel, so landscape stays landscape and portrait
+            # stays portrait. Reframing belongs to the dedicated WebtoonReframe stage.
+            effective_aspect_ratio = job.aspect_ratio
+            if (job.colorizer_mode or "colorize") == "colorize":
+                try:
+                    from PIL import Image
+                    src_w, src_h = Image.open(io.BytesIO(base64.b64decode(image_base64))).size
+                    matched = nearest_supported_aspect_ratio(src_w, src_h)
+                    if matched:
+                        if matched != job.aspect_ratio:
+                            logger.info(
+                                f"[PANEL-COLORIZER] {job.id} - Locking aspect ratio to source "
+                                f"orientation: {src_w}x{src_h} -> '{matched}' (was '{job.aspect_ratio}')"
+                            )
+                        effective_aspect_ratio = matched
+                    else:
+                        logger.info(
+                            f"[PANEL-COLORIZER] {job.id} - Source {src_w}x{src_h} is far from any "
+                            f"supported ratio; using 'original' (no lock) to avoid forced outpaint"
+                        )
+                        effective_aspect_ratio = "original"
+                except Exception as exc:
+                    logger.warning(
+                        f"[PANEL-COLORIZER] {job.id} - Could not derive source aspect ratio, "
+                        f"using 'original': {exc!r}"
+                    )
+                    effective_aspect_ratio = "original"
             image_bytes = await generate_colorized_image_for_provider(
                 provider_id=provider_id,
                 image_base64=image_base64,
                 mime_type=job.source_mime_type or "image/jpeg",
                 prompt=prompt,
-                aspect_ratio=job.aspect_ratio,
+                aspect_ratio=effective_aspect_ratio,
                 reference_images=reference_images,
                 api_key=api_key,
             )

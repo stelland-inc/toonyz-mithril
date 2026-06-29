@@ -190,6 +190,7 @@ export default function WebtoonReframe() {
     downloadAll,
     refreshSources,
     isRefreshing,
+    isLoading,
     completedCount,
     hasResults,
   } = useWebtoonReframe({ projectId, isNsfw });
@@ -198,8 +199,6 @@ export default function WebtoonReframe() {
     pages,
     panels,
     targetWidth,
-    targetAspectRatio,
-    stylePrompt,
     isDetecting,
     isReframing,
   } = state;
@@ -234,68 +233,38 @@ export default function WebtoonReframe() {
       </div>
 
       {/* Config bar */}
-      <div className="p-4 bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-lg space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {/* Target width */}
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              Target Width (px)
-            </label>
-            <input
-              type="number"
-              min={200}
-              max={4000}
-              step={50}
-              value={targetWidth}
-              onChange={(e) =>
-                dispatch({
-                  type: 'SET_CONFIG',
-                  targetWidth: Math.max(200, Number(e.target.value)),
-                })
-              }
-              className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-
-          {/* Aspect ratio */}
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              Target Aspect Ratio (W/H)
-            </label>
-            <input
-              type="number"
-              min={0.1}
-              max={3.0}
-              step={0.05}
-              value={targetAspectRatio}
-              onChange={(e) =>
-                dispatch({
-                  type: 'SET_CONFIG',
-                  targetAspectRatio: Math.max(0.1, Number(e.target.value)),
-                })
-              }
-              className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            <p className="text-[10px] text-gray-400 mt-1">
-              e.g. 0.75 = 3:4 webtoon portrait
-            </p>
-          </div>
-
-          {/* Style prompt */}
-          <div>
-            <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
-              Style Prompt (Optional)
-            </label>
-            <input
-              type="text"
-              value={stylePrompt}
-              onChange={(e) =>
-                dispatch({ type: 'SET_CONFIG', stylePrompt: e.target.value })
-              }
-              placeholder="e.g. colorful webtoon style, clean lines"
-              className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
+      {/*
+        Only the target column WIDTH is exposed. The backend now scales each panel
+        to this width and keeps the panel's OWN native aspect ratio (height derived
+        from the source), so the old "Target Aspect Ratio" and "Style Prompt" inputs
+        no longer affect output and were removed. Those values still live in reducer
+        state (targetAspectRatio defaults to 0.75) because the backend uses the
+        aspect ratio solely as a fallback when a source panel's pixel dimensions
+        can't be decoded.
+      */}
+      <div className="p-4 bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-lg">
+        <div className="max-w-xs">
+          {/* Target width — the webtoon column width (the only meaningful control) */}
+          <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">
+            Target Width (px)
+          </label>
+          <input
+            type="number"
+            min={200}
+            max={4000}
+            step={50}
+            value={targetWidth}
+            onChange={(e) =>
+              dispatch({
+                type: 'SET_CONFIG',
+                targetWidth: Math.max(200, Number(e.target.value)),
+              })
+            }
+            className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <p className="text-[10px] text-gray-400 mt-1">
+            Panels are scaled to this column width and keep their native aspect ratio.
+          </p>
         </div>
       </div>
 
@@ -369,7 +338,12 @@ export default function WebtoonReframe() {
       </div>
 
       {/* Panel grid */}
-      {panels.length === 0 ? (
+      {isLoading ? (
+        <div className="flex flex-col items-center justify-center py-16 text-gray-500 dark:text-gray-400">
+          <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mb-3" />
+          <p className="text-sm">Loading panels…</p>
+        </div>
+      ) : panels.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-gray-500 dark:text-gray-400">
           <p className="text-lg">No panels found.</p>
           <p className="text-sm mt-1">

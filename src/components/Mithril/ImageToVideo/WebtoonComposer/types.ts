@@ -81,6 +81,10 @@ export interface ComposerPanel {
    * output coordinates for accurate initial bubble seeding.
    */
   placement?: WebtoonPlacement;
+  /** Native pixel width (from Firestore; absent on older data). */
+  naturalW?: number;
+  /** Native pixel height (from Firestore; absent on older data). */
+  naturalH?: number;
 }
 
 /** A computed slice boundary over the composed strip. */
@@ -88,8 +92,12 @@ export interface SliceBoundary {
   index: number;
   /** Y offset (in composed strip px) where this slice starts. */
   startY: number;
-  /** Height of this slice in composed strip px. */
+  /** Height of this slice in composed strip px. Grows past the baseline content
+   *  end to cover any member panel dragged downward (so it never clips). */
   height: number;
+  /** Baseline (pre-offset) content end of the slice in strip px. Page membership
+   *  is decided on this, so dragging a panel never moves it onto another page. */
+  baselineBottom: number;
   /** First panelIndex (in reading order position) included in the slice. */
   startPanel: number;
   /** Last panelIndex (in reading order position) included in the slice. */

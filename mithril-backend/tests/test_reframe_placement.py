@@ -1,15 +1,11 @@
 """Deterministic pytest for webtoon reframe placement consistency.
 
-PIL-only, CPU-only, no network and no API calls. Pins the fix for the reframe
-placement anisotropy: Gemini's cleanup pass does not preserve the input aspect
-ratio, so the cleaned panel can come back at a different aspect than the source.
-`_compose_reframe_canvas` stores the ORIGINAL dims in the placement while scaling
-the CLEANED panel, so an aspect-drifted cleaned panel yields a placement where
-scaleX (scaledWidth/origWidth) != scaleY (scaledHeight/origHeight) — which
-stretches bubble crops into ellipses downstream.
-
-`_normalize_cleaned_to_orig` resizes the cleaned panel back to the original dims
-before composition, restoring scaleX == scaleY.
+PIL-only, CPU-only, no network and no API calls. Pins the "don't force" reframe:
+`_scale_panel_to_width` resizes the cleaned panel to the target column width with
+its height taken from the ORIGINAL panel's aspect ratio. The result is full-bleed
+(no margins) and the placement is isotropic by construction — scaleX (scaledWidth/
+origWidth) == scaleY (scaledHeight/origHeight) — so bubble crops map back without
+stretching downstream.
 
 Run: python -m pytest tests/test_reframe_placement.py -v   (from mithril-backend/)
 """
@@ -26,8 +22,8 @@ _BACKEND_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _BACKEND_ROOT)
 
 from app.workers.handlers.webtoon_reframe_generation import (  # noqa: E402
-    _compose_reframe_canvas,
-    _normalize_cleaned_to_orig,
+    _MAX_TARGET_HEIGHT,
+    _scale_panel_to_width,
 )
 
 
@@ -44,65 +40,86 @@ def _decode_size(image_bytes: bytes) -> tuple[int, int]:
         return img.size
 
 
-def test_normalize_resizes_drifted_aspect_to_orig():
-    """A cleaned panel whose aspect differs from the original is resized back."""
-    orig_w, orig_h = 400, 600
-    cleaned = _png_bytes(512, 512)  # square — different aspect than 400x600
+def test_height_follows_native_aspect():
+    """Output height is target_width * origH / origW (native orientation kept)."""
+    orig_w, orig_h = 400, 600  # portrait 2:3
+    target_width = 800
 
-    normalized = _normalize_cleaned_to_orig(cleaned, orig_w, orig_h)
-
-    assert _decode_size(normalized) == (orig_w, orig_h)
-
-
-def test_normalize_unknown_dims_returns_unchanged():
-    """Unknown source dims (0,0) preserve the existing fallback — bytes unchanged."""
-    cleaned = _png_bytes(512, 512)
-
-    result = _normalize_cleaned_to_orig(cleaned, 0, 0)
-
-    assert result is cleaned
-
-
-def test_normalize_matching_dims_returns_unchanged():
-    """Cleaned panel already at original dims is returned unchanged (no re-encode)."""
-    cleaned = _png_bytes(400, 600)
-
-    result = _normalize_cleaned_to_orig(cleaned, 400, 600)
-
-    assert result is cleaned
-
-
-def test_placement_isotropic_after_normalization():
-    """Normalized cleaned bytes yield a placement with scaleX == scaleY."""
-    orig_w, orig_h = 400, 600
-    target_width, target_height = 800, 1200
-    cleaned = _png_bytes(512, 512)  # aspect-drifted
-
-    normalized = _normalize_cleaned_to_orig(cleaned, orig_w, orig_h)
-    _, placement = _compose_reframe_canvas(
-        normalized, target_width, target_height, orig_w, orig_h
+    out_bytes, placement = _scale_panel_to_width(
+        _png_bytes(orig_w, orig_h), target_width, orig_w, orig_h
     )
+
+    assert _decode_size(out_bytes) == (800, 1200)
+    assert placement["targetWidth"] == 800
+    assert placement["targetHeight"] == 1200
+
+
+def test_landscape_stays_landscape():
+    """A wide source produces a wide (short) output — no forced portrait flip."""
+    orig_w, orig_h = 1000, 400  # landscape 2.5:1
+    target_width = 800
+
+    out_bytes, placement = _scale_panel_to_width(
+        _png_bytes(orig_w, orig_h), target_width, orig_w, orig_h
+    )
+
+    assert _decode_size(out_bytes) == (800, 320)
+    assert placement["targetHeight"] < placement["targetWidth"]
+
+
+def test_placement_is_full_bleed_and_isotropic():
+    """Placement has zero offset, scaled == target, and scaleX == scaleY."""
+    orig_w, orig_h = 400, 600
+    target_width = 800
+
+    _, placement = _scale_panel_to_width(
+        _png_bytes(orig_w, orig_h), target_width, orig_w, orig_h
+    )
+
+    assert placement["offsetX"] == 0
+    assert placement["offsetY"] == 0
+    assert placement["scaledWidth"] == placement["targetWidth"]
+    assert placement["scaledHeight"] == placement["targetHeight"]
 
     scale_x = placement["scaledWidth"] / placement["origWidth"]
     scale_y = placement["scaledHeight"] / placement["origHeight"]
-    # Within int-rounding tolerance — the anisotropy is gone.
     assert abs(scale_x - scale_y) < 1e-3
 
 
-def test_placement_anisotropic_without_normalization():
-    """Contrast guard: feeding the raw drifted cleaned bytes is anisotropic.
-
-    Documents exactly what the normalization prevents — mixing cleaned-panel
-    scale (from 512x512) with original-panel size (400x600) makes scaleX != scaleY.
-    """
+def test_cleanup_drift_is_resized_to_native_aspect():
+    """A cleaned panel at a drifted aspect is conformed to the native aspect."""
     orig_w, orig_h = 400, 600
-    target_width, target_height = 800, 1200
-    cleaned = _png_bytes(512, 512)  # aspect-drifted, fed UNMODIFIED
+    target_width = 800
+    drifted = _png_bytes(512, 512)  # square — different aspect than 2:3
 
-    _, placement = _compose_reframe_canvas(
-        cleaned, target_width, target_height, orig_w, orig_h
+    out_bytes, _ = _scale_panel_to_width(drifted, target_width, orig_w, orig_h)
+
+    # Output follows the ORIGINAL aspect, not the drifted square.
+    assert _decode_size(out_bytes) == (800, 1200)
+
+
+def test_unknown_dims_fall_back_to_ratio():
+    """With unknown source dims, height comes from the fallback W/H ratio."""
+    target_width = 800
+
+    out_bytes, placement = _scale_panel_to_width(
+        _png_bytes(400, 600), target_width, 0, 0, fallback_ratio=0.5
     )
 
-    scale_x = placement["scaledWidth"] / placement["origWidth"]
-    scale_y = placement["scaledHeight"] / placement["origHeight"]
-    assert abs(scale_x - scale_y) > 1e-2
+    # ratio 0.5 (W/H) -> height = width / 0.5 = 1600
+    assert _decode_size(out_bytes) == (800, 1600)
+    assert placement["targetHeight"] == 1600
+
+
+def test_height_clamped_to_max():
+    """An extreme aspect cannot produce a height past the clamp."""
+    orig_w, orig_h = 100, 5000  # very tall
+    target_width = 800
+
+    out_bytes, placement = _scale_panel_to_width(
+        _png_bytes(orig_w, orig_h), target_width, orig_w, orig_h
+    )
+
+    _, out_h = _decode_size(out_bytes)
+    assert out_h == _MAX_TARGET_HEIGHT
+    assert placement["targetHeight"] == _MAX_TARGET_HEIGHT

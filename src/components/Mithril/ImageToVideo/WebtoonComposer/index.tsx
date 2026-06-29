@@ -336,6 +336,10 @@ function DraggableBubble({
         height: overlay.height,
         touchAction: 'none',
         outline: `${overlay.hasOverride ? '1px solid' : '1px dashed'} ${outlineColor}`,
+        // Bubbles/SFX must sit above the panel overlays (which set zIndex 1, or 5
+        // while dragging) so their pointer area wins — otherwise the panel's
+        // full-area move surface swallows the click and the panel drags instead.
+        zIndex: active ? 20 : 10,
       }}
     >
       {overlay.kind === 'sfx' && sfxItem ? (
@@ -505,10 +509,22 @@ function DraggableBubble({
 function DraggablePanel({
   overlay,
   previewScale,
+  containerWidth,
+  containerHeight,
+  onDragStart,
   onCommit,
 }: {
   overlay: PanelOverlay;
   previewScale: number;
+  /** Visible preview-container size (preview px). The resize grip is pinned to
+   *  the panel's VISIBLE bottom-right (intersection with the container) so it
+   *  stays reachable even when the panel extends past the clipped container. */
+  containerWidth: number;
+  containerHeight: number;
+  /** Fired when a move/resize starts, so the parent can re-render the preview
+   *  with this panel omitted from the bake (its overlay ghost stands in for it
+   *  while dragging — otherwise the baked copy stays frozen at the old spot). */
+  onDragStart: (panelIndex: number) => void;
   /** Persist a panel transform (uniform scale and/or horizontal offset). */
   onCommit: (
     panelIndex: number,
@@ -545,9 +561,10 @@ function DraggablePanel({
         startOffsetX: overlay.offsetX,
         startOffsetY: overlay.offsetY,
       };
+      onDragStart(overlay.panelIndex);
       setDrag({ tx: 0, ty: 0, sf: 1 });
     },
-    [overlay.offsetX, overlay.offsetY]
+    [overlay.offsetX, overlay.offsetY, overlay.panelIndex, onDragStart]
   );
   const moveMove = useCallback((e: React.PointerEvent<Element>) => {
     if (!moveRef.current) return;
@@ -588,9 +605,10 @@ function DraggablePanel({
         startH: Math.max(1, overlay.height),
         startScale: overlay.scale,
       };
+      onDragStart(overlay.panelIndex);
       setDrag({ tx: 0, ty: 0, sf: 1 });
     },
-    [overlay.width, overlay.height, overlay.scale]
+    [overlay.width, overlay.height, overlay.scale, overlay.panelIndex, onDragStart]
   );
   const resizeMove = useCallback((e: React.PointerEvent<Element>) => {
     const st = resizeRef.current;
@@ -623,6 +641,27 @@ function DraggablePanel({
     },
     [onCommit, overlay.panelIndex]
   );
+
+  // Pin the resize grip to the panel's VISIBLE bottom-right corner. The preview
+  // container is overflow:hidden, so a panel scaled/moved past its right or
+  // bottom edge would have a grip placed beyond the clip and unreachable. Clamp
+  // the grip (box-local px) to the intersection of the panel box and the
+  // container, leaving a small inset so it never sits flush against the seam.
+  const GRIP = 14; // w-3.5 / h-3.5
+  const INSET = 2;
+  const hasBounds = containerWidth > 0 && containerHeight > 0;
+  const gripLeft = hasBounds
+    ? Math.max(
+        INSET,
+        Math.min(overlay.width, containerWidth - overlay.left) - GRIP - INSET
+      )
+    : overlay.width - GRIP - INSET;
+  const gripTop = hasBounds
+    ? Math.max(
+        INSET,
+        Math.min(overlay.height, containerHeight - overlay.top) - GRIP - INSET
+      )
+    : overlay.height - GRIP - INSET;
 
   return (
     <div
@@ -658,9 +697,9 @@ function DraggablePanel({
         />
       )}
       {/* Whole-panel move surface — grab anywhere on the panel art to drag it,
-          just like a bubble. Bubbles render after panels (so they stack on top)
-          and keep their own pointer area, so dragging a bubble still moves the
-          bubble; empty panel space moves the panel. */}
+          just like a bubble. Bubbles carry a higher zIndex than this panel box,
+          so a bubble's own pointer area wins over this surface; empty panel space
+          (not covered by any bubble) moves the panel. */}
       <div
         title="Drag to move panel"
         onPointerDown={startMove}
@@ -669,14 +708,16 @@ function DraggablePanel({
         className="absolute inset-0 cursor-move"
         style={{ pointerEvents: 'auto', touchAction: 'none' }}
       />
-      {/* Resize grip — bottom-right, uniform scale. */}
+      {/* Resize grip — uniform scale. Pinned to the panel's VISIBLE bottom-right
+          (clamped to the container) so it stays reachable even when the panel
+          extends past the preview container's overflow:hidden clip. */}
       <div
         title="Drag to resize panel (keeps proportion)"
         onPointerDown={startResize}
         onPointerMove={resizeMove}
         onPointerUp={endResize}
-        className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 rounded-sm border border-white shadow bg-emerald-500 cursor-nwse-resize"
-        style={{ pointerEvents: 'auto', touchAction: 'none' }}
+        className="absolute w-3.5 h-3.5 rounded-sm border border-white shadow bg-emerald-500 cursor-nwse-resize"
+        style={{ left: gripLeft, top: gripTop, pointerEvents: 'auto', touchAction: 'none' }}
       />
     </div>
   );
@@ -1674,6 +1715,7 @@ export default function WebtoonComposer() {
     moveBubbleFromPreview,
     resizeBubble,
     commitPanelTransform,
+    renderPanelDragPreview,
     setPanelBorder,
     resetPanelOverrides,
     hasPanelOverrides,
@@ -2169,7 +2211,7 @@ export default function WebtoonComposer() {
             >
               {previewDataUrl ? (
                 <div
-                  className="relative"
+                  className="relative overflow-hidden"
                   style={{
                     width: Math.round(webtoonWidth * previewScale),
                   }}
@@ -2186,6 +2228,11 @@ export default function WebtoonComposer() {
                       key={`panel-${overlay.panelIndex}`}
                       overlay={overlay}
                       previewScale={previewScale}
+                      containerWidth={Math.round(webtoonWidth * previewScale)}
+                      containerHeight={Math.round(
+                        (sliceBoundaries[currentPage]?.height ?? 0) * previewScale
+                      )}
+                      onDragStart={renderPanelDragPreview}
                       onCommit={commitPanelTransform}
                     />
                   ))}

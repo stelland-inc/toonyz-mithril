@@ -4,6 +4,11 @@ export const initialState: WebtoonReframeState = {
   pages: [],
   panels: [],
   targetWidth: 800,
+  // targetAspectRatio/stylePrompt are no longer exposed in the UI. The backend
+  // scales each panel to targetWidth keeping its native aspect ratio, so neither
+  // shapes normal output. They're retained in state (and the submit payload) only
+  // because the backend uses targetAspectRatio as a fallback when a source panel's
+  // pixel dimensions can't be decoded; stylePrompt is sent but currently unused.
   targetAspectRatio: 0.75,
   stylePrompt: '',
   isDetecting: false,

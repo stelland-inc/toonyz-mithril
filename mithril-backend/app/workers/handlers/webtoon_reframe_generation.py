@@ -1,12 +1,19 @@
 """Webtoon panel reframe generation task handler.
 
 Two-step pipeline:
-  1. Clean  — remove speech bubbles, text, and panel borders (SFX/onomatopoeia is
-              preserved); fill removed areas with background.
-  2. Reframe — outpaint the cleaned art to the target webtoon dimensions. The
-               result is uploaded as produced by Gemini (no white blanking of
-               bubble regions); the placement transform is persisted so masked
-               bubble crops can be composited back over the clean background later.
+  1. Clean — remove speech bubbles, text, and panel borders (SFX/onomatopoeia is
+             preserved); fill removed areas with background. (Gemini)
+  2. Scale-to-width — resize the cleaned panel to the target webtoon column width,
+             taking its height from the panel's OWN aspect ratio. This is the
+             "don't force" reframe: the panel keeps its native orientation and the
+             output is full-bleed, so there is no blank margin for a generative
+             outpaint to invent into. The previous forced-aspect outpaint pass was
+             removed because the invented region drove hallucination, content
+             clipping, and portrait<->landscape flips; the WebtoonComposer
+             normalizes panels by width and stacks varied heights, so a uniform
+             target aspect was never required. The placement transform is persisted
+             so masked bubble crops can be composited back over the clean
+             background later.
 """
 
 import logging
@@ -16,7 +23,6 @@ from io import BytesIO
 
 from app.config import get_settings
 from app.core.errors import (
-    ErrorCode,
     VideoJobError,
     classify_exception,
 )
@@ -90,34 +96,6 @@ PRESERVE PERFECTLY:
 - All background effects (lighting, shadows, atmosphere, color grading)
 
 Fill every removed bubble, text box, and border area by seamlessly continuing the background artwork that logically exists behind them. The result must look like a clean, text-free illustration.{nsfw_note}"""
-
-
-def _build_reframe_prompt(
-    style_prompt: str | None,
-    is_nsfw: bool = False,
-) -> str:
-    """
-    Build the Gemini prompt for step 2: outpaint the pre-padded canvas.
-
-    Kept deliberately short. A long, heavily-structured instruction (explicit
-    pixel dimensions, numbered rules, reserved-region coordinates) drove this
-    model to ~12% success — it intermittently drops off the image path and the
-    SDK surfaces a generic 400 INVALID_ARGUMENT. A plain outpaint instruction
-    measured ~100% success on the same image, so the prompt is kept minimal and
-    reserved-region blanking is applied to the result, not described here.
-    """
-    style_hint = f" Style guidance: {style_prompt.strip()}." if style_prompt else ""
-
-    nsfw_note = (
-        " The art may include mature content; extend it naturally without censoring or blurring."
-    ) if is_nsfw else ""
-
-    return (
-        "Outpaint this image to fill the entire canvas. Naturally extend the existing "
-        "background, colors, lighting, and atmosphere to every edge, keeping the original "
-        "art style and characters exactly as they are. Do not add new characters, objects, "
-        "or text." + style_hint + nsfw_note
-    )
 
 
 # Default aspect ratio (W/H) used when the job's value is missing or invalid.
@@ -203,55 +181,49 @@ def _image_dimensions(image_bytes: bytes) -> tuple[int, int] | None:
         return None
 
 
-def _is_valid_image(image_bytes: bytes) -> bool:
-    """Return True if the bytes decode as a valid, non-empty image."""
-    from PIL import Image
-
-    if not image_bytes:
-        return False
-    try:
-        with Image.open(BytesIO(image_bytes)) as img:
-            img.verify()
-        return True
-    except Exception:
-        return False
-
-
-def _compose_reframe_canvas(
+def _scale_panel_to_width(
     panel_bytes: bytes,
     target_width: int,
-    target_height: int,
     orig_width: int,
     orig_height: int,
+    fallback_ratio: float = _DEFAULT_ASPECT_RATIO,
 ) -> tuple[bytes, dict]:
     """
-    Paste the cleaned panel, centered, onto a white target-dimension canvas.
+    Scale the cleaned panel to the target column width — the "don't force" reframe.
 
-    The panel is scaled to *contain* (preserve aspect, fit within bounds) so the
-    limiting edge fills the canvas and the other edge leaves white margins for the
-    model to outpaint into. Because the returned image already has the exact target
-    aspect ratio, the Gemini call needs no `image_config` aspect_ratio override —
-    forcing one on an image-to-image request is what triggers 400 INVALID_ARGUMENT.
+    Instead of padding the panel into a fixed global frame and outpainting the
+    blank margins (which let the model recompose/hallucinate), the panel is simply
+    resized to exactly `target_width`, with its height derived from its OWN aspect
+    ratio. The result is full-bleed (no margins, nothing to invent) and stays in
+    the panel's native orientation. The WebtoonComposer normalizes panels by width
+    and stacks varied heights, so a uniform target aspect is not needed.
 
     Args:
-        panel_bytes: PNG bytes of the (cleaned) panel to paste.
-        target_width: Width of the output canvas in pixels.
-        target_height: Height of the output canvas in pixels.
-        orig_width: Width of the ORIGINAL source panel (before cleaning), in pixels.
-                    Stored in the placement so callers can map original-local coords.
-        orig_height: Height of the ORIGINAL source panel, in pixels.
+        panel_bytes: PNG bytes of the (cleaned) panel.
+        target_width: Webtoon column width in pixels.
+        orig_width: Width of the ORIGINAL source panel, in pixels (0 if unknown).
+        orig_height: Height of the ORIGINAL source panel, in pixels (0 if unknown).
+        fallback_ratio: W/H aspect used ONLY to pick a height when the source dims
+            are unknown (cannot derive native aspect).
 
     Returns:
-        (canvas_bytes, placement) where canvas_bytes is PNG at exactly
-        target_width x target_height, and placement is a dict with keys:
-            targetWidth, targetHeight, offsetX, offsetY,
-            scaledWidth, scaledHeight, origWidth, origHeight
-        On any decode/compose failure, falls back to the original bytes with a
-        sane placement (offset 0,0; scaled == target; orig == passed-in orig).
+        (image_bytes, placement). Placement is isotropic by construction when the
+        source dims are known (offset 0,0; scaled == target; scaleX == scaleY),
+        satisfying the downstream bubble-compositing contract. On any decode/resize
+        failure, falls back to the original bytes with the same sane placement.
     """
     from PIL import Image
 
-    fallback_placement: dict = {
+    # Height from the panel's native aspect; fall back to the configured ratio
+    # only when the source dims could not be decoded.
+    if orig_width > 0 and orig_height > 0:
+        target_height = int(round(target_width * orig_height / orig_width))
+    else:
+        safe_ratio, _ = _resolve_aspect_ratio(fallback_ratio)
+        target_height = _compute_target_height(target_width, safe_ratio)
+    target_height = max(1, min(target_height, _MAX_TARGET_HEIGHT))
+
+    placement: dict = {
         "targetWidth": target_width,
         "targetHeight": target_height,
         "offsetX": 0,
@@ -265,85 +237,19 @@ def _compose_reframe_canvas(
     try:
         with Image.open(BytesIO(panel_bytes)) as img:
             panel = img.convert("RGB")
-            pw, ph = panel.size
-            scale = min(target_width / pw, target_height / ph)
-            new_size = (max(1, int(pw * scale)), max(1, int(ph * scale)))
-            resized = panel.resize(new_size, Image.Resampling.LANCZOS)
-
-            canvas = Image.new("RGB", (target_width, target_height), (255, 255, 255))
-            offset = ((target_width - new_size[0]) // 2, (target_height - new_size[1]) // 2)
-            canvas.paste(resized, offset)
-
-            buf = BytesIO()
-            canvas.save(buf, format="PNG")
-
-            placement: dict = {
-                "targetWidth": target_width,
-                "targetHeight": target_height,
-                "offsetX": offset[0],
-                "offsetY": offset[1],
-                "scaledWidth": new_size[0],
-                "scaledHeight": new_size[1],
-                "origWidth": orig_width,
-                "origHeight": orig_height,
-            }
-            return buf.getvalue(), placement
-    except Exception as exc:
-        logger.warning(f"[WEBTOON-REFRAME] _compose_reframe_canvas failed, using original bytes: {exc!r}")
-        return panel_bytes, fallback_placement
-
-
-def _normalize_cleaned_to_orig(cleaned_bytes: bytes, orig_w: int, orig_h: int) -> bytes:
-    """
-    Resize the Gemini-cleaned panel back to the ORIGINAL source dimensions.
-
-    The cleanup pass is meant to reconstruct the same panel with text/bubbles
-    removed, but Gemini does not preserve the input aspect ratio — the cleaned
-    panel can come back at a different pw x ph than the source. Feeding that
-    aspect-drifted panel into `_compose_reframe_canvas` (which stores the ORIGINAL
-    dims in the placement) yields an internally inconsistent placement where
-    scaleX != scaleY, stretching bubble crops into ellipses downstream.
-
-    Undoing the drift here forces pw == orig_w and ph == orig_h, so the placement
-    naturally satisfies scaledWidth/origWidth == scaledHeight/origHeight.
-
-    Args:
-        cleaned_bytes: PNG bytes returned by the cleanup step.
-        orig_w: Width of the ORIGINAL source panel in pixels (0 if unknown).
-        orig_h: Height of the ORIGINAL source panel in pixels (0 if unknown).
-
-    Returns:
-        PNG bytes resized to exactly (orig_w, orig_h), or `cleaned_bytes`
-        unchanged when dims are unknown, already match, or any decode/resize
-        fails (never breaks the job for this normalization).
-    """
-    from PIL import Image
-
-    # Unknown source dims — preserve the existing fallback behavior, don't crash.
-    if orig_w <= 0 or orig_h <= 0:
-        return cleaned_bytes
-
-    try:
-        with Image.open(BytesIO(cleaned_bytes)) as img:
-            cleaned = img.convert("RGB")
-            cw, ch = cleaned.size
-            if (cw, ch) == (orig_w, orig_h):
-                return cleaned_bytes
-
-            logger.info(
-                f"[WEBTOON-REFRAME] Normalizing cleaned panel: Gemini aspect drift "
-                f"{cw}x{ch} -> {orig_w}x{orig_h} (resizing back to original dims)"
-            )
-            resized = cleaned.resize((orig_w, orig_h), Image.Resampling.LANCZOS)
+            resized = panel.resize((target_width, target_height), Image.Resampling.LANCZOS)
             buf = BytesIO()
             resized.save(buf, format="PNG")
-            return buf.getvalue()
+            return buf.getvalue(), placement
     except Exception as exc:
-        logger.warning(
-            f"[WEBTOON-REFRAME] _normalize_cleaned_to_orig failed, using cleaned bytes "
-            f"unchanged: {exc!r}"
-        )
-        return cleaned_bytes
+        # Graceful degradation only: on a PIL decode/resize failure (very rare for
+        # a PNG we just produced) the returned bytes keep their original size, so
+        # the image dims may not match placement.target*. The composer still maps
+        # bubbles proportionally via target*, so alignment stays consistent — the
+        # art may just be anisotropically stretched into the column. No worse than
+        # the prior fallback behavior.
+        logger.warning(f"[WEBTOON-REFRAME] _scale_panel_to_width failed, using original bytes: {exc!r}")
+        return panel_bytes, placement
 
 
 def _build_nsfw_safety_settings() -> list:
@@ -383,10 +289,11 @@ async def _call_gemini_generate(
                       the primary source; additional entries are style references.
         prompt: Text instruction for Gemini.
         api_key: Gemini API key.
-        aspect_ratio: Optional Gemini aspect ratio hint.
+        aspect_ratio: Optional Gemini aspect ratio hint (unused by the current
+                      single caller — the cleanup step sends none).
         is_nsfw: When True, all safety categories are set to BLOCK_NONE.
         job_id: Job id, for log correlation.
-        step: Pipeline step name ("cleanup"/"reframe"), for log correlation.
+        step: Pipeline step name (currently only "cleanup"), for log correlation.
 
     Returns:
         Tuple of (generated image bytes, actual mime_type from response).
@@ -541,7 +448,7 @@ async def process_webtoon_reframe_generation(
 
         await job_queue_service.update_job(job_id, progress=0.15)
 
-        # ── Stage 2: GENERATING — step 1 (clean) then step 2 (reframe) ──────
+        # ── Stage 2: GENERATING — step 1 (clean) then step 2 (scale-to-width) ──
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Stage 2: GENERATING")
         state_machine.transition_to(JobStatus.GENERATING)
         await job_queue_service.update_job_status(job_id, JobStatus.GENERATING, progress=0.2)
@@ -564,8 +471,9 @@ async def process_webtoon_reframe_generation(
         logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1: cleaning panel (removing text/bubbles)")
         cleanup_prompt = _build_cleanup_prompt(reserved_regions, is_nsfw=is_nsfw)
 
-        # Record original source dimensions here — they are needed later to map
-        # reserved regions from original-panel-local pixels into output canvas pixels.
+        # Record original source dimensions here — the scale step derives the
+        # output height from this native aspect, and the placement maps bubble
+        # bboxes from original-panel-local pixels into output pixels.
         source_dims = _image_dimensions(source_bytes)
         orig_w, orig_h = source_dims if source_dims else (0, 0)
 
@@ -601,131 +509,46 @@ async def process_webtoon_reframe_generation(
             cost_usd=get_credit_cost(job.type.value, "gemini_flash"),
         )
 
-        # Gemini cleanup does not preserve the input aspect ratio. Normalize the
-        # cleaned panel back to the original source dims so the placement computed
-        # by _compose_reframe_canvas stays self-consistent (scaleX == scaleY) and
-        # bubble crops aren't stretched into ellipses downstream.
-        cleaned_bytes = _normalize_cleaned_to_orig(cleaned_bytes, orig_w, orig_h)
+        # Gemini cleanup does not preserve the input aspect ratio, but no separate
+        # normalization is needed: _scale_panel_to_width below resizes the cleaned
+        # panel straight to the target width at the ORIGINAL panel's aspect, which
+        # both undoes any cleanup drift and produces an isotropic placement in a
+        # single resample.
 
         await job_queue_service.update_job(job_id, progress=0.5)
 
         # === CHECKPOINT 3 ===
         await _check_cancellation(job_id)
 
-        # ── Step 2: Reframe (outpaint to webtoon dimensions) ─────────────────
-        logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 2: reframing to {target_width}px @ {target_aspect_ratio}")
-        reframe_prompt = _build_reframe_prompt(
-            style_prompt=job.style_prompt,
-            is_nsfw=is_nsfw,
+        # ── Step 2: Scale to webtoon column width (no forced reframe) ─────────
+        # "Don't force" strategy: keep the panel in its native orientation. The
+        # cleaned panel is scaled to the target column width with its height taken
+        # from its own aspect ratio, producing a full-bleed image with NO blank
+        # margins. There is nothing for a generative outpaint to invent — which is
+        # what previously drove the hallucination, content clipping, and
+        # portrait<->landscape flips. The WebtoonComposer normalizes panels by
+        # width and stacks varied heights, so a uniform target aspect ratio is
+        # unnecessary and the second (outpaint) Gemini call is dropped entirely.
+        #
+        # target_aspect_ratio is now only a fallback for the rare case where the
+        # source panel's pixel dimensions could not be decoded. job.style_prompt
+        # and job.webtoon_previous_reframed_ref are intentionally unused here —
+        # both only mattered to the removed outpaint pass.
+        logger.info(
+            f"[WEBTOON-REFRAME] {job_id} - Step 2: scaling to {target_width}px width "
+            f"(native aspect, no outpaint); orig={orig_w}x{orig_h}"
         )
 
-        # Resolve target dimensions first — the canvas is built at exactly these
-        # dims. Frontend aspect ratio is W/H, so height = width / ratio.
-        safe_ratio, was_fallback = _resolve_aspect_ratio(target_aspect_ratio)
-        if was_fallback:
-            logger.warning(
-                f"[WEBTOON-REFRAME] {job_id} - Invalid target_aspect_ratio "
-                f"({target_aspect_ratio!r}), falling back to {safe_ratio}"
-            )
-        target_height = _compute_target_height(target_width, safe_ratio)
-
-        # Pre-pad the cleaned panel onto a white target-dimension canvas, centered.
-        # The input then already carries the target aspect ratio, so the Gemini call
-        # omits image_config entirely — forcing an aspect_ratio on an image-to-image
-        # request is what triggers 400 INVALID_ARGUMENT. The model outpaints into the
-        # white margins to produce the final framed panel.
-        # Also capture the placement so reserved regions (which are in original-panel-local
-        # pixels) can be correctly mapped to output canvas pixels before blanking.
-        canvas_bytes, placement = _compose_reframe_canvas(
-            cleaned_bytes, target_width, target_height, orig_w, orig_h
+        reframed_bytes, placement = _scale_panel_to_width(
+            cleaned_bytes, target_width, orig_w, orig_h, fallback_ratio=target_aspect_ratio
         )
         logger.info(
-            f"[WEBTOON-REFRAME] {job_id} - Canvas placement: "
+            f"[WEBTOON-REFRAME] {job_id} - Scaled placement: "
             f"offset=({placement['offsetX']}, {placement['offsetY']}), "
             f"scaled=({placement['scaledWidth']}x{placement['scaledHeight']}), "
             f"orig=({placement['origWidth']}x{placement['origHeight']}), "
             f"target=({placement['targetWidth']}x{placement['targetHeight']})"
         )
-        canvas_dl_mime, canvas_dl_bytes = _downscale_for_gemini(canvas_bytes, "image/png")
-        reframe_inputs: list[tuple[bytes, str]] = [
-            (canvas_dl_bytes, canvas_dl_mime)
-        ]
-        has_style_ref = False
-
-        if job.webtoon_previous_reframed_ref:
-            prev_ref = job.webtoon_previous_reframed_ref
-            prev_url = prev_ref if prev_ref.startswith("https://") else get_image_url(prev_ref)
-            try:
-                logger.info(
-                    f"[WEBTOON-REFRAME] {job_id} - Downloading previous reframe for style reference: "
-                    f"{job.webtoon_previous_reframed_ref}"
-                )
-                prev_bytes = await download_image(prev_url)
-                # Validate before attaching — a corrupt/empty ref is a likely 400 trigger.
-                if _is_valid_image(prev_bytes):
-                    prev_dl_mime, prev_dl_bytes = _downscale_for_gemini(prev_bytes, "image/png")
-                    reframe_inputs.append((prev_dl_bytes, prev_dl_mime))
-                    has_style_ref = True
-                    logger.info(
-                        f"[WEBTOON-REFRAME] {job_id} - Style reference loaded: {len(prev_bytes)} bytes"
-                    )
-                else:
-                    logger.warning(
-                        f"[WEBTOON-REFRAME] {job_id} - Style reference did not decode as a valid "
-                        f"image ({len(prev_bytes)} bytes), skipping"
-                    )
-            except Exception as ref_err:
-                # Non-fatal: log and continue without style reference
-                logger.warning(
-                    f"[WEBTOON-REFRAME] {job_id} - Could not load style reference, skipping: {ref_err}"
-                )
-
-        # Canvas already encodes the target aspect ratio, so no image_config override
-        # is sent. The style reference (when present) rides along as a second image.
-        logger.info(
-            f"[WEBTOON-REFRAME] {job_id} - Reframe output: {target_width}x{target_height} "
-            f"(ratio={safe_ratio:.3f}), pre-padded canvas, no image_config "
-            f"(style_ref={has_style_ref})"
-        )
-
-        # Diagnostic: dump each input image's decoded dims + size + mime.
-        logger.info(
-            f"[WEBTOON-REFRAME] {job_id} - Reframe inputs: {len(reframe_inputs)} image(s); "
-            f"target_width={target_width}, target_height={target_height}"
-        )
-        for idx, (img_bytes, mime) in enumerate(reframe_inputs):
-            dims = _image_dimensions(img_bytes)
-            logger.info(
-                f"[WEBTOON-REFRAME] {job_id} - Reframe input[{idx}]: "
-                f"dims={dims}, bytes={len(img_bytes)}, mime={mime}"
-            )
-
-        try:
-            reframed_bytes, _ = await _call_gemini_generate(
-                input_images=reframe_inputs,
-                prompt=reframe_prompt,
-                api_key=api_key,
-                is_nsfw=is_nsfw,
-                job_id=job_id,
-                step="reframe",
-            )
-        except Exception as e:
-            logger.error(f"[WEBTOON-REFRAME] {job_id} - Gemini reframe step failed: {e!r}")
-            _log_gemini_error_details(job_id, e)
-            raise classify_exception(e)
-
-        logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 2 done: reframed image = {len(reframed_bytes)} bytes")
-        await get_credits_service().record_credit(
-            user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-            job_type=job.type.value, provider_id="gemini_flash",
-            cost_usd=get_credit_cost(job.type.value, "gemini_flash"),
-        )
-
-        # Per #218: the reframe result is uploaded as produced by Gemini (the
-        # cleaned/outpainted canvas). Reserved bubble regions are NO LONGER blanked
-        # to white here — the masked bubble crops' transparent areas must reveal the
-        # clean-step-reconstructed background, not a white box. The placement is still
-        # computed + persisted so the composer can seed bubbles.
 
         await job_queue_service.update_job(job_id, progress=0.75)
 

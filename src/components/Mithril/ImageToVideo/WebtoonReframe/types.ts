@@ -66,6 +66,10 @@ export interface WebtoonPanelState {
   imageUrl?: string;
   /** Placement transform written by the backend on reframe completion. */
   placement?: WebtoonPlacement;
+  /** Native pixel width of the reframed image. Absent on older data. */
+  imageW?: number;
+  /** Native pixel height of the reframed image. Absent on older data. */
+  imageH?: number;
 }
 
 export interface WebtoonReframeState {

@@ -40,6 +40,8 @@ export interface WebtoonReframeDocument {
   reframedImageRef?: string;
   imageUrl?: string;
   placement?: WebtoonPlacement;
+  imageW?: number;
+  imageH?: number;
   updatedAt: Timestamp;
 }
 
@@ -90,6 +92,8 @@ export async function getWebtoonReframe(
       reframedImageRef,
       imageUrl,
       placement: data.placement,
+      imageW: typeof data.imageW === 'number' ? data.imageW : undefined,
+      imageH: typeof data.imageH === 'number' ? data.imageH : undefined,
     } satisfies WebtoonPanelState;
   });
 }
@@ -112,6 +116,21 @@ export async function deleteWebtoonReframe(
 ): Promise<void> {
   const ref = getWebtoonReframeDocRef(projectId, pageIndex, panelIndex);
   await deleteDoc(ref);
+}
+
+/**
+ * Persist the measured native pixel dims for a single panel, so future loads
+ * can compute layout without decoding the image (measure-once write-back).
+ */
+export async function persistWebtoonPanelDims(
+  projectId: string,
+  pageIndex: number,
+  panelIndex: number,
+  imageW: number,
+  imageH: number
+): Promise<void> {
+  const ref = getWebtoonReframeDocRef(projectId, pageIndex, panelIndex);
+  await setDoc(ref, { imageW, imageH, updatedAt: Timestamp.now() }, { merge: true });
 }
 
 /**

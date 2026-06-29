@@ -102,7 +102,8 @@ export type WebtoonComposerAction =
       bubbleId: string;
       imageRef: string;
       bboxOnPage: { x: number; y: number; w: number; h: number };
-    };
+    }
+  | { type: 'PATCH_PANEL_DIMS'; imageRef: string; naturalW: number; naturalH: number };
 
 export function webtoonComposerReducer(
   state: WebtoonComposerState,
@@ -277,6 +278,16 @@ export function webtoonComposerReducer(
         panels: updatedPanels,
       };
     }
+
+    case 'PATCH_PANEL_DIMS':
+      return {
+        ...state,
+        panels: state.panels.map((p) =>
+          p.imageRef === action.imageRef
+            ? { ...p, naturalW: action.naturalW, naturalH: action.naturalH }
+            : p
+        ),
+      };
 
     default:
       return state;

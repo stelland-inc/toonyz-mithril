@@ -63,6 +63,7 @@ export default function PanelColorizer() {
   const {
     state,
     isLoadingSplitterPanels,
+    isLoadingPanels,
     addFilesToLibrary,
     importAllFromLibrary,
     importFromLibrary,
@@ -399,13 +400,12 @@ export default function PanelColorizer() {
             </SelectTrigger>
             <SelectContent className="bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600">
               <SelectItem value="original" className="cursor-pointer">Original</SelectItem>
-              <SelectItem value="16:9" className="cursor-pointer">16:9 (Landscape)</SelectItem>
-              <SelectItem value="9:16" className="cursor-pointer">9:16 (Portrait)</SelectItem>
-              <SelectItem value="1:1" className="cursor-pointer">1:1 (Square)</SelectItem>
-              <SelectItem value="4:3" className="cursor-pointer">4:3 (Standard)</SelectItem>
-              <SelectItem value="3:4" className="cursor-pointer">3:4 (Wide)</SelectItem>
             </SelectContent>
           </Select>
+          <p className="mt-1.5 text-[11px] text-gray-400 dark:text-gray-500">
+            Colorization preserves the panel&apos;s original framing. Reframing to a
+            different ratio would force the model to outpaint and invent content.
+          </p>
         </div>
 
         {/* AI Provider */}
@@ -876,7 +876,12 @@ export default function PanelColorizer() {
           </div>
         )}
 
-        {panels.length === 0 ? (
+        {isLoadingPanels ? (
+          <div className="flex flex-col items-center justify-center py-16 text-gray-500 dark:text-gray-400">
+            <div className="w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mb-3" />
+            <p className="text-sm">Loading panels…</p>
+          </div>
+        ) : panels.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-gray-500 dark:text-gray-400">
             <p className="text-lg">
               Upload manga panels and add to workspace to begin colorization

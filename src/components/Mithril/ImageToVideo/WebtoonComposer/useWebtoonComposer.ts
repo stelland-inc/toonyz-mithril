@@ -13,7 +13,10 @@ import type {
   WebtoonSliceManifestItem,
 } from './types';
 import type { BubbleItem, WebtoonPanelState, WebtoonPlacement } from '../WebtoonReframe/types';
-import { getWebtoonReframe } from '../../services/firestore/webtoonReframe';
+import {
+  getWebtoonReframe,
+  persistWebtoonPanelDims,
+} from '../../services/firestore/webtoonReframe';
 import { getWebtoonBubbles, saveWebtoonBubbles } from '../../services/firestore/webtoonBubbles';
 import { getMangaPages, getMangaPanels } from '../../services/firestore/imageSplitter';
 import { getPanelColorizerPanels } from '../../services/firestore/panelColorizer';
@@ -116,6 +119,31 @@ async function preloadSfxFonts(sfxItems: SfxItem[]): Promise<void> {
 }
 
 /**
+ * Build the set of image refs (panels + visible bubbles) belonging to a single
+ * slice. Used by the lazy-decode path so `ensureImages` only fetches what the
+ * current page needs before first paint.
+ */
+function refsForSlice(
+  layouts: PanelLayout[],
+  boundary: SliceBoundary,
+  hidden: Set<string>
+): Set<string> {
+  const refs = new Set<string>();
+  let collecting = false;
+  for (const layout of layouts) {
+    if (layout.panel.panelIndex === boundary.startPanel) collecting = true;
+    if (collecting) {
+      refs.add(layout.panel.imageRef);
+      for (const bubble of layout.panel.bubbles) {
+        if (!hidden.has(bubble.id) && bubble.imageRef) refs.add(bubble.imageRef);
+      }
+      if (layout.panel.panelIndex === boundary.endPanel) break;
+    }
+  }
+  return refs;
+}
+
+/**
  * Map a bubble's `bboxOnPanel` (original-panel-local pixels) into the
  * reframed output image coordinate space using the backend-provided placement.
  *
@@ -146,6 +174,9 @@ export function mapBboxToOutput(
  */
 interface PanelLayout {
   panel: ComposerPanel;
+  /** Stacked baseline top (ignoring manual offsetY) in strip px. Page slicing
+   *  keys off this so dragging a panel never reflows page geometry. */
+  baselineTop: number;
   /** Top Y of the panel block (including top padding) in strip px. */
   top: number;
   /** Total height of the panel block (padding + drawn art) in strip px. */
@@ -368,6 +399,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const previewSlicesRef = useRef<SliceBoundary[]>([]);
   // Total strip height of the last successful stitch (for section fills).
   const previewTotalHeightRef = useRef(0);
+  // Object URL of the transient panel-drag preview (current page rendered with
+  // the dragged panel omitted). Owned here; revoked when a real render replaces
+  // it. Kept out of the page cache so it never persists past the drag.
+  const dragPreviewUrlRef = useRef<string | null>(null);
   // Bump to force overlay recomputation after a stitch.
   const [previewVersion, setPreviewVersion] = useState(0);
   // True once a preview/slice plan reflects the current settings + order.
@@ -600,6 +635,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           imageRef: (p.imageUrl || p.reframedImageRef) as string,
           bubbles: bubblesByOwner.get(p.panelIndex) ?? [],
           placement: p.placement,
+          naturalW: p.imageW,
+          naturalH: p.imageH,
         }));
 
         // ── Debug: one-line bubble match summary ─────────────────────────
@@ -708,6 +745,11 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     load();
     return () => {
       cancelled = true;
+      // Drop any in-flight transient drag preview so it can't outlive the page.
+      if (dragPreviewUrlRef.current) {
+        URL.revokeObjectURL(dragPreviewUrlRef.current);
+        dragPreviewUrlRef.current = null;
+      }
     };
   }, [projectId]);
 
@@ -769,30 +811,83 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   ]);
 
   // ── Ensure all ordered panel images are decoded and cached ──────────────
-  const ensureImages = useCallback(async (): Promise<void> => {
+  const ensureImages = useCallback(async (refsFilter?: Set<string>): Promise<void> => {
     const { panels, panelOrder, hiddenBubbleIds } = stateRef.current;
     const hidden = new Set(hiddenBubbleIds);
     const ordered = panelOrder
       .map((idx) => panels.find((p) => p.panelIndex === idx))
       .filter((p): p is ComposerPanel => p !== undefined);
 
+    // Collect all missing refs up front, dedupe. Panel tasks carry their
+    // page/panel index and whether dims are already known, so a measure-once
+    // decode can write the native dims back to Firestore for next session.
+    // When refsFilter is provided only refs in that set are loaded (lazy path).
+    type LoadTask = {
+      ref: string;
+      isBubble: boolean;
+      panelIndex?: number;
+      pageIndex?: number;
+      hasDims?: boolean;
+    };
+    const seen = new Set<string>();
+    const tasks: LoadTask[] = [];
     for (const panel of ordered) {
-      if (!imageCacheRef.current.has(panel.imageRef)) {
-        const img = await loadImage(toProxyUrl(panel.imageRef));
-        imageCacheRef.current.set(panel.imageRef, img);
+      if (!refsFilter || refsFilter.has(panel.imageRef)) {
+        if (!imageCacheRef.current.has(panel.imageRef) && !seen.has(panel.imageRef)) {
+          seen.add(panel.imageRef);
+          tasks.push({
+            ref: panel.imageRef,
+            isBubble: false,
+            panelIndex: panel.panelIndex,
+            pageIndex: panel.pageIndex,
+            hasDims: panel.naturalW !== undefined && panel.naturalH !== undefined,
+          });
+        }
       }
       for (const bubble of panel.bubbles) {
-        if (hidden.has(bubble.id)) continue;
-        if (bubble.imageRef && !imageCacheRef.current.has(bubble.imageRef)) {
-          try {
-            const bImg = await loadImage(toProxyUrl(bubble.imageRef));
-            imageCacheRef.current.set(bubble.imageRef, bImg);
-          } catch (err) {
-            console.warn(`Skipping bubble image ${bubble.imageRef}:`, err);
+        if (hidden.has(bubble.id) || !bubble.imageRef) continue;
+        if (!refsFilter || refsFilter.has(bubble.imageRef)) {
+          if (!imageCacheRef.current.has(bubble.imageRef) && !seen.has(bubble.imageRef)) {
+            seen.add(bubble.imageRef);
+            tasks.push({ ref: bubble.imageRef, isBubble: true });
           }
         }
       }
     }
+
+    // Load with bounded concurrency (~10 in-flight at a time).
+    const CONCURRENCY = 10;
+    let idx = 0;
+    const pid = projectIdRef.current;
+    async function worker() {
+      while (idx < tasks.length) {
+        const task = tasks[idx++];
+        try {
+          const img = await loadImage(toProxyUrl(task.ref));
+          imageCacheRef.current.set(task.ref, img);
+          // Measure-once write-back: a panel image without stored dims gets its
+          // native size recorded in state + Firestore, so future loads compute
+          // layout without decoding.
+          if (!task.isBubble && !task.hasDims) {
+            const w = img.naturalWidth;
+            const h = img.naturalHeight;
+            dispatch({ type: 'PATCH_PANEL_DIMS', imageRef: task.ref, naturalW: w, naturalH: h });
+            if (pid && task.pageIndex !== undefined && task.panelIndex !== undefined) {
+              persistWebtoonPanelDims(pid, task.pageIndex, task.panelIndex, w, h).catch(
+                (err) => console.warn('[WebtoonComposer] Failed to persist panel dims:', err)
+              );
+            }
+          }
+        } catch (err) {
+          if (task.isBubble) {
+            console.warn(`Skipping bubble image ${task.ref}:`, err);
+          } else {
+            throw err;
+          }
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tasks.length) }, worker));
   }, []);
 
   /**
@@ -817,9 +912,12 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     const contentWidth = Math.max(1, webtoonWidth - perPanelPadding * 2);
 
     ordered.forEach((panel, i) => {
+      // Prefer dims persisted in Firestore so layout is pure math (no decode);
+      // fall back to the decoded image (older data) then a default aspect.
       const img = imageCacheRef.current.get(panel.imageRef);
-      const naturalW = img?.naturalWidth || webtoonWidth;
-      const naturalH = img?.naturalHeight || Math.round(webtoonWidth * 0.75);
+      const naturalW = panel.naturalW ?? img?.naturalWidth ?? webtoonWidth;
+      const naturalH =
+        panel.naturalH ?? img?.naturalHeight ?? Math.round(webtoonWidth * 0.75);
       const fitScale = contentWidth / naturalW;
       // Per-panel manual transform: uniform scale (aspect preserved) + free move.
       const override = panelOverrides[panel.panelIndex];
@@ -832,11 +930,15 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const maxX = Math.max(0, webtoonWidth - artWidth);
       const artX = Math.min(Math.max(0, perPanelPadding + (override?.offsetX ?? 0)), maxX);
       // Vertical: stacked baseline + free offsetY, clamped so a panel never
-      // moves above the strip top (avoids negative-coordinate clipping).
+      // moves above the strip top (avoids negative-coordinate clipping). The
+      // baseline (pre-offset) is recorded so page slicing stays fixed while the
+      // panel is dragged — only the dragged panel moves, pages don't reflow.
+      const baselineTop = cursorY;
       const top = Math.max(0, cursorY + (override?.offsetY ?? 0));
 
       layouts.push({
         panel,
+        baselineTop,
         top,
         blockHeight,
         artX,
@@ -867,45 +969,64 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const slices: SliceBoundary[] = [];
       if (layouts.length === 0) return slices;
 
-      let sliceStartY = layouts[0].top;
+      // Page geometry (start + break points) is derived from the BASELINE
+      // (pre-offset) stack, never the moved tops, so dragging a panel never
+      // reflows the pages or shifts a page origin. Each page's HEIGHT, however,
+      // grows past its baseline content end to cover any member dragged downward
+      // — so the panel stays fully visible and extends its own page instead of
+      // clipping at the seam. Membership stays fixed (by baseline), so growth
+      // never pulls the next page's panels in. The first slice starts at 0.
+      const baseBottom = (l: PanelLayout) => l.baselineTop + l.blockHeight;
+      const movedBottom = (l: PanelLayout) => l.top + l.blockHeight;
+      let sliceStartY = layouts[0].baselineTop;
       let sliceStartPanelArrIdx = 0;
-      let lastBlockBottom = layouts[0].top + layouts[0].blockHeight;
+      // Running maxima for the currently-open slice: baseline content end (for
+      // membership) and the lowest moved art bottom (for the grown height).
+      let sliceBaselineBottom = 0;
+      let sliceMovedBottom = 0;
+
+      const pushSlice = (endArrIdx: number, heightCapped: boolean) => {
+        slices.push({
+          index: slices.length,
+          startY: sliceStartY,
+          baselineBottom: sliceBaselineBottom,
+          // Height follows the LOWEST actual (moved) content across members:
+          // `sliceMovedBottom` already covers every at-rest member (whose moved
+          // bottom == its baseline bottom) AND any panel dragged down (grows the
+          // page). Dragging the bottom panel UP lowers only its own moved bottom,
+          // so the page shrinks to the next-lowest content instead of leaving a
+          // dead whitespace band down to the old baseline. Membership is still
+          // keyed off `baselineBottom`, so geometry/pages don't reflow.
+          height: sliceMovedBottom - sliceStartY,
+          startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
+          endPanel: layouts[endArrIdx].panel.panelIndex,
+          panelCount: endArrIdx - sliceStartPanelArrIdx + 1,
+          heightCapped,
+        });
+      };
 
       for (let i = 0; i < layouts.length; i++) {
         const layout = layouts[i];
-        const blockBottom = layout.top + layout.blockHeight;
-        const projectedHeight = blockBottom - sliceStartY;
+        const projectedHeight = baseBottom(layout) - sliceStartY;
         const projectedCount = i - sliceStartPanelArrIdx + 1;
 
         const heightExceeded = projectedHeight > maxSliceHeight && i > sliceStartPanelArrIdx;
         const countExceeded = projectedCount > panelsPerPage && i > sliceStartPanelArrIdx;
 
         if (heightExceeded || countExceeded) {
-          slices.push({
-            index: slices.length,
-            startY: sliceStartY,
-            height: lastBlockBottom - sliceStartY,
-            startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
-            endPanel: layouts[i - 1].panel.panelIndex,
-            panelCount: i - sliceStartPanelArrIdx,
-            heightCapped: heightExceeded,
-          });
-          sliceStartY = layout.top;
+          pushSlice(i - 1, heightExceeded);
+          sliceStartY = layout.baselineTop;
           sliceStartPanelArrIdx = i;
+          sliceBaselineBottom = 0;
+          sliceMovedBottom = 0;
         }
-        lastBlockBottom = blockBottom;
+        // Members are contiguous with increasing baselines, so each panel's
+        // baseline bottom is the running max; moved bottoms can be in any order.
+        sliceBaselineBottom = baseBottom(layout);
+        sliceMovedBottom = Math.max(sliceMovedBottom, movedBottom(layout));
       }
 
-      // Final slice.
-      slices.push({
-        index: slices.length,
-        startY: sliceStartY,
-        height: lastBlockBottom - sliceStartY,
-        startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
-        endPanel: layouts[layouts.length - 1].panel.panelIndex,
-        panelCount: layouts.length - sliceStartPanelArrIdx,
-        heightCapped: false,
-      });
+      pushSlice(layouts.length - 1, false);
 
       return slices;
     },
@@ -950,8 +1071,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const hidden = new Set(hiddenBubbleIds);
       for (const layout of layouts) {
         const img = imageCacheRef.current.get(layout.panel.imageRef);
-        const naturalW = img?.naturalWidth || layout.artWidth;
-        const naturalH = img?.naturalHeight || layout.artHeight;
+        const naturalW = layout.panel.naturalW ?? img?.naturalWidth ?? layout.artWidth;
+        const naturalH = layout.panel.naturalH ?? img?.naturalHeight ?? layout.artHeight;
         for (const bubble of layout.panel.bubbles) {
           if (hidden.has(bubble.id)) continue;
           const bImg = bubble.imageRef
@@ -1062,7 +1183,12 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       layouts: PanelLayout[],
       boundary: SliceBoundary,
       totalHeight: number,
-      bakeOverlays = true
+      bakeOverlays = true,
+      // Panel indices to LEAVE OUT of the bake (art + border). Used by the live
+      // panel-drag preview so the dragged panel has no baked copy left behind
+      // (only its moving overlay ghost represents it), matching how bubbles —
+      // which are never baked — drag cleanly.
+      excludePanelIndices?: Set<number>
     ): HTMLCanvasElement => {
       const { webtoonWidth } = stateRef.current;
 
@@ -1087,18 +1213,25 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       // Pass 0: equal-height canvas sections (the slab overlapping this slice).
       fillCanvasSections(ctx, sliceTop, sliceBottom, sliceTop, totalHeight, layouts.length);
 
-      // Pass 1: panel art for blocks overlapping this slice.
+      // Page membership is by BASELINE slot, not moved position, so a member
+      // dragged down draws (and grows this page) without a neighbouring page's
+      // panel ever leaking in. Art is still drawn at its moved artY; the grown
+      // canvas height keeps it from clipping.
+      const isMember = (layout: PanelLayout) =>
+        layout.baselineTop >= sliceTop &&
+        layout.baselineTop < boundary.baselineBottom &&
+        !excludePanelIndices?.has(layout.panel.panelIndex);
+
+      // Pass 1: panel art for this slice's member panels.
       for (const layout of layouts) {
-        const blockBottom = layout.top + layout.blockHeight;
-        if (blockBottom <= sliceTop || layout.top >= sliceBottom) continue;
+        if (!isMember(layout)) continue;
         drawPanelArt(ctx, layout, sliceTop);
       }
 
       // Pass 2: per-panel borders drawn inset over the art rect.
       const { panelOverrides } = stateRef.current;
       for (const layout of layouts) {
-        const blockBottom = layout.top + layout.blockHeight;
-        if (blockBottom <= sliceTop || layout.top >= sliceBottom) continue;
+        if (!isMember(layout)) continue;
         const override = panelOverrides[layout.panel.panelIndex];
         const bw = override?.borderWidth ?? 0;
         if (bw <= 0) continue;
@@ -1213,6 +1346,11 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         liveEntry.pages.set(clamped, url);
         liveEntry.currentPage = clamped;
       }
+      // A real (full) render supersedes any transient drag preview; drop it.
+      if (dragPreviewUrlRef.current) {
+        URL.revokeObjectURL(dragPreviewUrlRef.current);
+        dragPreviewUrlRef.current = null;
+      }
       setPreviewDataUrl(url);
       setPreviewScale(computeDisplayScale());
       setPreviewVersion((v) => v + 1);
@@ -1220,17 +1358,66 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     [projectId, renderSliceCanvas, computeDisplayScale]
   );
 
+  /**
+   * Render a TRANSIENT preview of the current page with one panel left out of
+   * the bake, shown only while that panel is being dragged/resized. Without this
+   * the dragged panel's baked copy would stay frozen at its old spot while the
+   * overlay ghost moves — looking like the panel "won't move". The blob is owned
+   * by `dragPreviewUrlRef` and revoked when the next render (drag-end re-stitch
+   * or a fresh page) replaces it. It is NOT memoized into the page cache.
+   */
+  const renderPanelDragPreview = useCallback(
+    (excludePanelIndex: number) => {
+      const layouts = previewLayoutsRef.current;
+      const slices = previewSlicesRef.current;
+      if (layouts.length === 0 || slices.length === 0) return;
+      const boundary = slices[Math.min(Math.max(0, currentPage), slices.length - 1)];
+      if (!boundary) return;
+      const canvas = renderSliceCanvas(
+        layouts,
+        boundary,
+        previewTotalHeightRef.current,
+        false,
+        new Set([excludePanelIndex])
+      );
+      // Tag this transient render. If a REAL render (drag-end re-stitch, page
+      // change, invalidation) bumps the token before this async toBlob resolves,
+      // discard the stale blob — otherwise a late drag preview (panel omitted)
+      // could clobber the freshly-committed full render and blank the panel.
+      const token = ++renderTokenRef.current;
+      canvas.toBlob((blob) => {
+        if (!blob || token !== renderTokenRef.current) return;
+        const url = URL.createObjectURL(blob);
+        if (dragPreviewUrlRef.current) URL.revokeObjectURL(dragPreviewUrlRef.current);
+        dragPreviewUrlRef.current = url;
+        setPreviewDataUrl(url);
+      }, 'image/png');
+    },
+    [currentPage, renderSliceCanvas]
+  );
+
   // ── Stitch / Preview: compose the strip, then show the current page only ──
   const stitchPreview = useCallback(async () => {
     if (stateRef.current.panels.length === 0) return;
     dispatch({ type: 'SET_STITCHING', isStitching: true });
-    dispatch({ type: 'SET_STATUS', statusMessage: 'Loading panels…' });
+    dispatch({ type: 'SET_STATUS', statusMessage: 'Composing…' });
     try {
-      await ensureImages();
+      // Layout is pure math (uses stored dims from #401) — no decode needed here.
       await preloadSfxFonts(stateRef.current.sfxItems);
       const { layouts, totalHeight } = computeLayout();
       const boundaries = computeSlices(layouts);
       setSliceBoundaries(boundaries);
+
+      // Clamp the active page before decoding so we load the right page first.
+      const page = Math.min(Math.max(0, currentPage), Math.max(0, boundaries.length - 1));
+      if (page !== currentPage) setCurrentPage(page);
+
+      // Decode only the current page's assets for first paint.
+      dispatch({ type: 'SET_STATUS', statusMessage: 'Loading page…' });
+      const hidden = new Set(stateRef.current.hiddenBubbleIds);
+      if (boundaries.length > 0) {
+        await ensureImages(refsForSlice(layouts, boundaries[page], hidden));
+      }
 
       // ── Placement-based bubble position seeding ──────────────────────────
       // After the layout is known, compute initial strip-space positions for
@@ -1257,11 +1444,6 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       previewLayoutsRef.current = layouts;
       previewSlicesRef.current = boundaries;
       previewTotalHeightRef.current = totalHeight;
-
-      // Clamp the active page into range (panels may have been removed/reordered
-      // since the last stitch, shrinking the slice count).
-      const page = Math.min(Math.max(0, currentPage), Math.max(0, boundaries.length - 1));
-      if (page !== currentPage) setCurrentPage(page);
 
       // (Re)seed the in-session render cache: install a fresh skeleton with an
       // empty page map. renderPage fills pages lazily; a remount rehydrates
@@ -1290,6 +1472,25 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         type: 'SET_STATUS',
         statusMessage: `Composed ${layouts.length} panels into ${boundaries.length} slice(s).`,
       });
+
+      // Background-decode remaining pages so navigation is instant when the user
+      // gets there. Uses requestIdleCallback when available so it doesn't compete
+      // with the just-rendered page or any pending interaction.
+      if (boundaries.length > 1) {
+        const remaining = boundaries.map((_, i) => i).filter((i) => i !== page);
+        let idx = 0;
+        const decodeNext = async () => {
+          if (idx >= remaining.length) return;
+          const i = remaining[idx++];
+          await ensureImages(refsForSlice(layouts, boundaries[i], hidden)).catch(console.warn);
+          void decodeNext();
+        };
+        const schedule =
+          typeof requestIdleCallback !== 'undefined'
+            ? (fn: () => void) => requestIdleCallback(fn)
+            : (fn: () => void) => setTimeout(fn, 0);
+        schedule(() => { void decodeNext(); });
+      }
     } catch (err) {
       console.error('Stitch preview failed:', err);
       dispatch({ type: 'SET_STATUS', statusMessage: 'Stitch failed. See console.' });
@@ -1314,9 +1515,13 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       if (slices.length === 0) return;
       const clamped = Math.min(Math.max(0, pageIndex), slices.length - 1);
       setCurrentPage(clamped);
-      void renderPage(clamped);
+      // Ensure this page's images are decoded before rendering. Already-cached
+      // refs are skipped instantly; only truly missing ones are fetched.
+      const hidden = new Set(stateRef.current.hiddenBubbleIds);
+      const refs = refsForSlice(previewLayoutsRef.current, slices[clamped], hidden);
+      void ensureImages(refs).then(() => renderPage(clamped)).catch(console.error);
     },
-    [renderPage]
+    [ensureImages, renderPage]
   );
 
   /**
@@ -1347,9 +1552,30 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       setSliceBoundaries(boundaries);
 
       const zip = new JSZip();
-      const manifest: WebtoonSliceManifestItem[] = [];
 
-      for (const boundary of boundaries) {
+      // Pipeline render → encode → upload: as soon as a blob is ready, kick off its
+      // upload (bounded to 3 concurrent S3 calls) while the next slice is rendering.
+      const UPLOAD_CONCURRENCY = 3;
+      let activeUploads = 0;
+      const uploadWaiters: Array<() => void> = [];
+      function acquireUploadSlot(): Promise<void> {
+        if (activeUploads < UPLOAD_CONCURRENCY) {
+          activeUploads++;
+          return Promise.resolve();
+        }
+        return new Promise<void>((resolve) => uploadWaiters.push(() => { activeUploads++; resolve(); }));
+      }
+      function releaseUploadSlot() {
+        activeUploads--;
+        uploadWaiters.shift()?.();
+      }
+
+      const results: (WebtoonSliceManifestItem | null)[] = new Array(boundaries.length).fill(null);
+      const uploadPromises: Promise<void>[] = [];
+      let uploadDone = 0;
+
+      for (let i = 0; i < boundaries.length; i++) {
+        const boundary = boundaries[i];
         dispatch({
           type: 'SET_STATUS',
           statusMessage: `Rendering slice ${boundary.index + 1}/${boundaries.length}…`,
@@ -1362,30 +1588,47 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           console.warn(`Slice ${boundary.index} produced no blob; skipping.`);
           continue;
         }
-
         zip.file(`slice_${boundary.index + 1}.png`, blob);
 
-        dispatch({
-          type: 'SET_STATUS',
-          statusMessage: `Uploading slice ${boundary.index + 1}/${boundaries.length}…`,
-        });
-        const { url, key } = await uploadWebtoonSliceImage(
-          projectId,
-          boundary.index,
-          blob,
-          'image/png'
+        // Fire upload without awaiting — next render starts immediately.
+        const slotIndex = i;
+        const { width, height } = canvas;
+        uploadPromises.push(
+          (async () => {
+            await acquireUploadSlot();
+            try {
+              const done = ++uploadDone;
+              dispatch({
+                type: 'SET_STATUS',
+                statusMessage: `Uploading slice ${done}/${boundaries.length}…`,
+              });
+              const { url, key } = await uploadWebtoonSliceImage(
+                projectId,
+                boundary.index,
+                blob,
+                'image/png'
+              );
+              results[slotIndex] = {
+                index: boundary.index,
+                url,
+                key,
+                width,
+                height,
+                startPanel: boundary.startPanel,
+                endPanel: boundary.endPanel,
+              };
+            } finally {
+              releaseUploadSlot();
+            }
+          })()
         );
-
-        manifest.push({
-          index: boundary.index,
-          url,
-          key,
-          width: canvas.width,
-          height: canvas.height,
-          startPanel: boundary.startPanel,
-          endPanel: boundary.endPanel,
-        });
       }
+
+      // Wait for all in-flight uploads to finish.
+      await Promise.all(uploadPromises);
+      const manifest = results.filter((r): r is WebtoonSliceManifestItem => r !== null).sort(
+        (a, b) => a.index - b.index
+      );
 
       dispatch({ type: 'SET_SLICES', slices: manifest });
 
@@ -1561,23 +1804,28 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const panelOverlays = useMemo<PanelOverlay[]>(() => {
     const layouts = previewLayoutsRef.current;
     if (layouts.length === 0) return [];
-    // Restrict to panels whose block overlaps the current page's band and
-    // position them in PAGE space (top = (artY − pageStartY) × display scale).
+    // Restrict to the page's MEMBER panels (by baseline slot, matching the baked
+    // art) and position them in PAGE space (top = (artY − pageStartY) × scale).
+    // Using baseline membership keeps a downward-dragged panel's box on its own
+    // page and never shows a neighbouring page's box here.
     const slice = previewSlicesRef.current[currentPage];
     const pageTop = slice ? slice.startY : 0;
-    const pageBottom = slice ? slice.startY + slice.height : Infinity;
+    const pageBaselineBottom = slice ? slice.baselineBottom : Infinity;
     return layouts
-      .filter((layout) => {
-        const blockBottom = layout.top + layout.blockHeight;
-        return blockBottom > pageTop && layout.top < pageBottom;
-      })
+      .filter(
+        (layout) =>
+          layout.baselineTop >= pageTop && layout.baselineTop < pageBaselineBottom
+      )
       .map((layout) => {
         const override = state.panelOverrides[layout.panel.panelIndex];
+        // Clamp top to 0 so panels with a negative artY offset (e.g. moved upward
+        // on page 1+) don't render above the preview image and block adjacent UI.
+        const top = Math.max(0, (layout.artY - pageTop) * previewScale);
         return {
           panelIndex: layout.panel.panelIndex,
           src: toProxyUrl(layout.panel.imageRef),
           left: layout.artX * previewScale,
-          top: (layout.artY - pageTop) * previewScale,
+          top,
           width: layout.artWidth * previewScale,
           height: layout.artHeight * previewScale,
           hasOverride: !!override,
@@ -2031,6 +2279,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     moveBubbleFromPreview,
     resizeBubble,
     commitPanelTransform,
+    renderPanelDragPreview,
     setPanelBorder,
     resetPanelOverrides,
     hasPanelOverrides,
