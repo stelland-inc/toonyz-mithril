@@ -511,6 +511,7 @@ function DraggablePanel({
   previewScale,
   containerWidth,
   containerHeight,
+  onDragStart,
   onCommit,
 }: {
   overlay: PanelOverlay;
@@ -520,6 +521,10 @@ function DraggablePanel({
    *  stays reachable even when the panel extends past the clipped container. */
   containerWidth: number;
   containerHeight: number;
+  /** Fired when a move/resize starts, so the parent can re-render the preview
+   *  with this panel omitted from the bake (its overlay ghost stands in for it
+   *  while dragging — otherwise the baked copy stays frozen at the old spot). */
+  onDragStart: (panelIndex: number) => void;
   /** Persist a panel transform (uniform scale and/or horizontal offset). */
   onCommit: (
     panelIndex: number,
@@ -556,9 +561,10 @@ function DraggablePanel({
         startOffsetX: overlay.offsetX,
         startOffsetY: overlay.offsetY,
       };
+      onDragStart(overlay.panelIndex);
       setDrag({ tx: 0, ty: 0, sf: 1 });
     },
-    [overlay.offsetX, overlay.offsetY]
+    [overlay.offsetX, overlay.offsetY, overlay.panelIndex, onDragStart]
   );
   const moveMove = useCallback((e: React.PointerEvent<Element>) => {
     if (!moveRef.current) return;
@@ -599,9 +605,10 @@ function DraggablePanel({
         startH: Math.max(1, overlay.height),
         startScale: overlay.scale,
       };
+      onDragStart(overlay.panelIndex);
       setDrag({ tx: 0, ty: 0, sf: 1 });
     },
-    [overlay.width, overlay.height, overlay.scale]
+    [overlay.width, overlay.height, overlay.scale, overlay.panelIndex, onDragStart]
   );
   const resizeMove = useCallback((e: React.PointerEvent<Element>) => {
     const st = resizeRef.current;
@@ -1708,6 +1715,7 @@ export default function WebtoonComposer() {
     moveBubbleFromPreview,
     resizeBubble,
     commitPanelTransform,
+    renderPanelDragPreview,
     setPanelBorder,
     resetPanelOverrides,
     hasPanelOverrides,
@@ -2224,6 +2232,7 @@ export default function WebtoonComposer() {
                       containerHeight={Math.round(
                         (sliceBoundaries[currentPage]?.height ?? 0) * previewScale
                       )}
+                      onDragStart={renderPanelDragPreview}
                       onCommit={commitPanelTransform}
                     />
                   ))}

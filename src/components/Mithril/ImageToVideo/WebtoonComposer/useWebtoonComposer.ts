@@ -399,6 +399,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const previewSlicesRef = useRef<SliceBoundary[]>([]);
   // Total strip height of the last successful stitch (for section fills).
   const previewTotalHeightRef = useRef(0);
+  // Object URL of the transient panel-drag preview (current page rendered with
+  // the dragged panel omitted). Owned here; revoked when a real render replaces
+  // it. Kept out of the page cache so it never persists past the drag.
+  const dragPreviewUrlRef = useRef<string | null>(null);
   // Bump to force overlay recomputation after a stitch.
   const [previewVersion, setPreviewVersion] = useState(0);
   // True once a preview/slice plan reflects the current settings + order.
@@ -741,6 +745,11 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     load();
     return () => {
       cancelled = true;
+      // Drop any in-flight transient drag preview so it can't outlive the page.
+      if (dragPreviewUrlRef.current) {
+        URL.revokeObjectURL(dragPreviewUrlRef.current);
+        dragPreviewUrlRef.current = null;
+      }
     };
   }, [projectId]);
 
@@ -981,8 +990,14 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           index: slices.length,
           startY: sliceStartY,
           baselineBottom: sliceBaselineBottom,
-          // Grow to fit a downward-moved member; never shrink below baseline.
-          height: Math.max(sliceBaselineBottom, sliceMovedBottom) - sliceStartY,
+          // Height follows the LOWEST actual (moved) content across members:
+          // `sliceMovedBottom` already covers every at-rest member (whose moved
+          // bottom == its baseline bottom) AND any panel dragged down (grows the
+          // page). Dragging the bottom panel UP lowers only its own moved bottom,
+          // so the page shrinks to the next-lowest content instead of leaving a
+          // dead whitespace band down to the old baseline. Membership is still
+          // keyed off `baselineBottom`, so geometry/pages don't reflow.
+          height: sliceMovedBottom - sliceStartY,
           startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
           endPanel: layouts[endArrIdx].panel.panelIndex,
           panelCount: endArrIdx - sliceStartPanelArrIdx + 1,
@@ -1168,7 +1183,12 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       layouts: PanelLayout[],
       boundary: SliceBoundary,
       totalHeight: number,
-      bakeOverlays = true
+      bakeOverlays = true,
+      // Panel indices to LEAVE OUT of the bake (art + border). Used by the live
+      // panel-drag preview so the dragged panel has no baked copy left behind
+      // (only its moving overlay ghost represents it), matching how bubbles —
+      // which are never baked — drag cleanly.
+      excludePanelIndices?: Set<number>
     ): HTMLCanvasElement => {
       const { webtoonWidth } = stateRef.current;
 
@@ -1198,7 +1218,9 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       // panel ever leaking in. Art is still drawn at its moved artY; the grown
       // canvas height keeps it from clipping.
       const isMember = (layout: PanelLayout) =>
-        layout.baselineTop >= sliceTop && layout.baselineTop < boundary.baselineBottom;
+        layout.baselineTop >= sliceTop &&
+        layout.baselineTop < boundary.baselineBottom &&
+        !excludePanelIndices?.has(layout.panel.panelIndex);
 
       // Pass 1: panel art for this slice's member panels.
       for (const layout of layouts) {
@@ -1324,11 +1346,54 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         liveEntry.pages.set(clamped, url);
         liveEntry.currentPage = clamped;
       }
+      // A real (full) render supersedes any transient drag preview; drop it.
+      if (dragPreviewUrlRef.current) {
+        URL.revokeObjectURL(dragPreviewUrlRef.current);
+        dragPreviewUrlRef.current = null;
+      }
       setPreviewDataUrl(url);
       setPreviewScale(computeDisplayScale());
       setPreviewVersion((v) => v + 1);
     },
     [projectId, renderSliceCanvas, computeDisplayScale]
+  );
+
+  /**
+   * Render a TRANSIENT preview of the current page with one panel left out of
+   * the bake, shown only while that panel is being dragged/resized. Without this
+   * the dragged panel's baked copy would stay frozen at its old spot while the
+   * overlay ghost moves — looking like the panel "won't move". The blob is owned
+   * by `dragPreviewUrlRef` and revoked when the next render (drag-end re-stitch
+   * or a fresh page) replaces it. It is NOT memoized into the page cache.
+   */
+  const renderPanelDragPreview = useCallback(
+    (excludePanelIndex: number) => {
+      const layouts = previewLayoutsRef.current;
+      const slices = previewSlicesRef.current;
+      if (layouts.length === 0 || slices.length === 0) return;
+      const boundary = slices[Math.min(Math.max(0, currentPage), slices.length - 1)];
+      if (!boundary) return;
+      const canvas = renderSliceCanvas(
+        layouts,
+        boundary,
+        previewTotalHeightRef.current,
+        false,
+        new Set([excludePanelIndex])
+      );
+      // Tag this transient render. If a REAL render (drag-end re-stitch, page
+      // change, invalidation) bumps the token before this async toBlob resolves,
+      // discard the stale blob — otherwise a late drag preview (panel omitted)
+      // could clobber the freshly-committed full render and blank the panel.
+      const token = ++renderTokenRef.current;
+      canvas.toBlob((blob) => {
+        if (!blob || token !== renderTokenRef.current) return;
+        const url = URL.createObjectURL(blob);
+        if (dragPreviewUrlRef.current) URL.revokeObjectURL(dragPreviewUrlRef.current);
+        dragPreviewUrlRef.current = url;
+        setPreviewDataUrl(url);
+      }, 'image/png');
+    },
+    [currentPage, renderSliceCanvas]
   );
 
   // ── Stitch / Preview: compose the strip, then show the current page only ──
@@ -2214,6 +2279,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     moveBubbleFromPreview,
     resizeBubble,
     commitPanelTransform,
+    renderPanelDragPreview,
     setPanelBorder,
     resetPanelOverrides,
     hasPanelOverrides,
