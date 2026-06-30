@@ -1757,6 +1757,7 @@ export default function WebtoonComposer() {
   // Show/hide the read-only original-page reference column beside the preview.
   const [showOriginal, setShowOriginal] = useState(true);
   const [editingState, setEditingState] = useState<{ bubbleId: string; pageIndex: number } | null>(null);
+  const [jumpDraft, setJumpDraft] = useState('');
 
   // The preview viewport, measured so the hook can fit the current page to its
   // width (downscale-only). A ResizeObserver keeps the display scale current as
@@ -2098,14 +2099,45 @@ export default function WebtoonComposer() {
           {/* Live preview + draggable bubble overlay + slice boundaries */}
           <div className="lg:overflow-y-auto lg:scrollbar-hide">
             <div className="flex items-center justify-between mb-2">
-              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
-                Preview
-                {pageCount > 0 && (
-                  <span className="ml-2 text-[11px] font-normal text-gray-400">
-                    page {currentPage + 1} / {pageCount} (original size)
-                  </span>
+              <div className="flex items-center gap-3">
+                <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+                  Preview
+                  {pageCount > 0 && (
+                    <span className="ml-2 text-[11px] font-normal text-gray-400">
+                      page {currentPage + 1} / {pageCount} (original size)
+                    </span>
+                  )}
+                </h3>
+                {pageCount > 1 && (
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-[10px] text-gray-400 whitespace-nowrap">Go to page</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={pageCount}
+                      value={jumpDraft}
+                      placeholder={`1–${pageCount}`}
+                      onChange={(e) => setJumpDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          const n = Number(jumpDraft);
+                          if (!Number.isNaN(n) && n >= 1) goToPage(Math.min(pageCount - 1, n - 1));
+                          setJumpDraft('');
+                          (e.target as HTMLInputElement).blur();
+                        }
+                      }}
+                      onBlur={() => {
+                        const n = Number(jumpDraft);
+                        if (jumpDraft.trim() && !Number.isNaN(n) && n >= 1) {
+                          goToPage(Math.min(pageCount - 1, n - 1));
+                        }
+                        setJumpDraft('');
+                      }}
+                      className="w-16 px-1.5 py-0.5 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-blue-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    />
+                  </div>
                 )}
-              </h3>
+              </div>
               {!showOriginal && !sfxOpen && (
                 <button
                   onClick={() => setShowOriginal(true)}
