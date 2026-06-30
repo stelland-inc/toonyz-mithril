@@ -734,6 +734,7 @@ function PanelRow({
   borderWidth,
   borderColor,
   borderSides,
+  borderTarget,
   onBorderChange,
   onDragStart,
   onDragOver,
@@ -750,7 +751,13 @@ function PanelRow({
   borderWidth: number;
   borderColor: string;
   borderSides: 'all' | 'top-bottom';
-  onBorderChange: (width: number, color: string, sides: 'all' | 'top-bottom') => void;
+  borderTarget: 'art' | 'content';
+  onBorderChange: (
+    width: number,
+    color: string,
+    sides: 'all' | 'top-bottom',
+    target: 'art' | 'content'
+  ) => void;
   onDragStart: () => void;
   onDragOver: (e: React.DragEvent) => void;
   onDrop: () => void;
@@ -868,7 +875,7 @@ function PanelRow({
                   step={1}
                   value={borderWidth}
                   onPointerDown={(e) => e.stopPropagation()}
-                  onChange={(e) => onBorderChange(Math.min(20, Math.max(0, Number(e.target.value))), borderColor, borderSides)}
+                  onChange={(e) => onBorderChange(Math.min(20, Math.max(0, Number(e.target.value))), borderColor, borderSides, borderTarget)}
                   className="w-14 px-1.5 py-0.5 text-[11px] bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-300 focus:outline-none"
                 />
                 <span className="text-[10px] text-gray-400">px</span>
@@ -882,7 +889,7 @@ function PanelRow({
                       type="color"
                       value={borderColor}
                       onPointerDown={(e) => e.stopPropagation()}
-                      onChange={(e) => onBorderChange(borderWidth, e.target.value, borderSides)}
+                      onChange={(e) => onBorderChange(borderWidth, e.target.value, borderSides, borderTarget)}
                       className="w-7 h-7 rounded cursor-pointer bg-transparent border border-gray-300 dark:border-gray-600"
                     />
                   </div>
@@ -891,7 +898,7 @@ function PanelRow({
                     <div className="flex rounded overflow-hidden border border-gray-300 dark:border-gray-600 text-[10px]">
                       <button
                         type="button"
-                        onClick={() => onBorderChange(borderWidth, borderColor, 'top-bottom')}
+                        onClick={() => onBorderChange(borderWidth, borderColor, 'top-bottom', borderTarget)}
                         className={`px-2 py-1 transition-colors ${
                           borderSides === 'top-bottom'
                             ? 'bg-blue-500 text-white'
@@ -902,7 +909,7 @@ function PanelRow({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onBorderChange(borderWidth, borderColor, 'all')}
+                        onClick={() => onBorderChange(borderWidth, borderColor, 'all', borderTarget)}
                         className={`px-2 py-1 border-l border-gray-300 dark:border-gray-600 transition-colors ${
                           borderSides === 'all'
                             ? 'bg-blue-500 text-white'
@@ -910,6 +917,35 @@ function PanelRow({
                         }`}
                       >
                         ▦ All 4
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="text-[11px] text-gray-500 dark:text-gray-400 w-10 shrink-0">Frame</label>
+                    <div className="flex rounded overflow-hidden border border-gray-300 dark:border-gray-600 text-[10px]">
+                      <button
+                        type="button"
+                        title="Outline the full panel image"
+                        onClick={() => onBorderChange(borderWidth, borderColor, borderSides, 'art')}
+                        className={`px-2 py-1 transition-colors ${
+                          borderTarget === 'art'
+                            ? 'bg-blue-500 text-white'
+                            : 'bg-white dark:bg-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-600'
+                        }`}
+                      >
+                        ▢ Image
+                      </button>
+                      <button
+                        type="button"
+                        title="Trim white margins and outline only the artwork"
+                        onClick={() => onBorderChange(borderWidth, borderColor, borderSides, 'content')}
+                        className={`px-2 py-1 border-l border-gray-300 dark:border-gray-600 transition-colors ${
+                          borderTarget === 'content'
+                            ? 'bg-blue-500 text-white'
+                            : 'bg-white dark:bg-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-600'
+                        }`}
+                      >
+                        ⊡ Content
                       </button>
                     </div>
                   </div>
@@ -2073,7 +2109,8 @@ export default function WebtoonComposer() {
                     borderWidth={state.panelOverrides[panel.panelIndex]?.borderWidth ?? 0}
                     borderColor={state.panelOverrides[panel.panelIndex]?.borderColor ?? '#000000'}
                     borderSides={state.panelOverrides[panel.panelIndex]?.borderSides ?? 'top-bottom'}
-                    onBorderChange={(w, c, s) => setPanelBorder(panel.panelIndex, w, c, s)}
+                    borderTarget={state.panelOverrides[panel.panelIndex]?.borderTarget ?? 'art'}
+                    onBorderChange={(w, c, s, t) => setPanelBorder(panel.panelIndex, w, c, s, t)}
                     onDragStart={() => setDragIndex(position)}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={() => handleDrop(position)}

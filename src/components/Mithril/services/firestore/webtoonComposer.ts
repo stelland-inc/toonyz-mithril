@@ -67,6 +67,7 @@ export interface WebtoonPanelOverride {
   borderWidth?: number;
   borderColor?: string;
   borderSides?: 'all' | 'top-bottom';
+  borderTarget?: 'art' | 'content';
 }
 
 /** Serialised layout for a single panel in a saved preview (plain numbers only). */
@@ -252,7 +253,7 @@ function sanitizePanelOverrides(
     const idx = Number(key);
     if (!Number.isFinite(idx)) continue;
     if (!value || typeof value !== 'object') continue;
-    const v = value as { scale?: unknown; offsetX?: unknown; offsetY?: unknown; borderWidth?: unknown; borderColor?: unknown; borderSides?: unknown };
+    const v = value as { scale?: unknown; offsetX?: unknown; offsetY?: unknown; borderWidth?: unknown; borderColor?: unknown; borderSides?: unknown; borderTarget?: unknown };
     const entry: WebtoonPanelOverride = {};
     if (typeof v.scale === 'number' && Number.isFinite(v.scale)) entry.scale = v.scale;
     if (typeof v.offsetX === 'number' && Number.isFinite(v.offsetX)) entry.offsetX = v.offsetX;
@@ -260,6 +261,7 @@ function sanitizePanelOverrides(
     if (typeof v.borderWidth === 'number' && Number.isFinite(v.borderWidth)) entry.borderWidth = v.borderWidth;
     if (typeof v.borderColor === 'string' && v.borderColor) entry.borderColor = v.borderColor;
     if (v.borderSides === 'all' || v.borderSides === 'top-bottom') entry.borderSides = v.borderSides;
+    if (v.borderTarget === 'art' || v.borderTarget === 'content') entry.borderTarget = v.borderTarget;
     if (entry.scale !== undefined || entry.offsetX !== undefined || entry.offsetY !== undefined ||
         entry.borderWidth !== undefined || entry.borderColor !== undefined) {
       result[idx] = entry;

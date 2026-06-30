@@ -114,6 +114,69 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+// ── Content-aware border trim ────────────────────────────────────────────────
+// Tunables for `computeContentBounds`. Not exposed in the UI by design — adjust
+// the constants here. `CONTENT_TRIM_WHITE_LUMA`: a pixel at/above this luminance
+// (0–255) counts as trimmable white background. `CONTENT_TRIM_MIN_COVERAGE`: a
+// row/column must carry at least this FRACTION of content pixels to count as an
+// edge, so stray specks / scan-dust in the margin can't inflate the box.
+const CONTENT_TRIM_WHITE_LUMA = 245;
+const CONTENT_TRIM_MIN_COVERAGE = 0.02;
+
+/**
+ * Bounding box (natural px) of the non-white, non-transparent content inside an
+ * image, trimming uniform white margins. Returns the FULL image rect when no
+ * white margin is found (dark / full-bleed art) or on any failure — so the
+ * 'content' border degrades to the 'art' border instead of vanishing.
+ * Deterministic per image; callers memoize by imageRef.
+ */
+function computeContentBounds(
+  img: HTMLImageElement
+): { x: number; y: number; w: number; h: number } {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const full = { x: 0, y: 0, w, h };
+  if (w <= 0 || h <= 0) return full;
+  try {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return full;
+    ctx.drawImage(img, 0, 0, w, h);
+    const { data } = ctx.getImageData(0, 0, w, h);
+    // Count content pixels per row/column, then trim from each edge inward until
+    // a row/column carries enough content to be a real boundary.
+    const rowCount = new Int32Array(h);
+    const colCount = new Int32Array(w);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (data[i + 3] === 0) continue; // transparent → background
+        const luma = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        if (luma >= CONTENT_TRIM_WHITE_LUMA) continue; // white → background
+        rowCount[y]++;
+        colCount[x]++;
+      }
+    }
+    const minRow = Math.max(1, Math.floor(w * CONTENT_TRIM_MIN_COVERAGE));
+    const minCol = Math.max(1, Math.floor(h * CONTENT_TRIM_MIN_COVERAGE));
+    let top = 0;
+    while (top < h && rowCount[top] < minRow) top++;
+    let bottom = h - 1;
+    while (bottom > top && rowCount[bottom] < minRow) bottom--;
+    let left = 0;
+    while (left < w && colCount[left] < minCol) left++;
+    let right = w - 1;
+    while (right > left && colCount[right] < minCol) right--;
+    // No content found (e.g. a blank panel) → keep the full rect.
+    if (right <= left || bottom <= top) return full;
+    return { x: left, y: top, w: right - left + 1, h: bottom - top + 1 };
+  } catch {
+    return full;
+  }
+}
+
 /** Preload SFX fonts so canvas text renders correctly. */
 async function preloadSfxFonts(sfxItems: SfxItem[]): Promise<void> {
   const needed = [...new Set(sfxItems.map((s) => `${s.fontSize}px ${s.fontFamily}`))];
@@ -411,6 +474,25 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
 
   // Cache decoded panel images so layout + render reuse them.
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  // Memoized non-white content bounds (natural px) per panel imageRef, used by
+  // the 'content' border target. The scan is O(w·h) but deterministic per image,
+  // so it runs once per ref. A new imageRef (re-crop/reframe) is a new key, so a
+  // stale entry is naturally bypassed.
+  const contentBoundsCacheRef = useRef<Map<string, { x: number; y: number; w: number; h: number }>>(
+    new Map()
+  );
+  const getContentBounds = useCallback(
+    (imageRef: string): { x: number; y: number; w: number; h: number } | null => {
+      const cached = contentBoundsCacheRef.current.get(imageRef);
+      if (cached) return cached;
+      const img = imageCacheRef.current.get(imageRef);
+      if (!img) return null; // not decoded yet → caller falls back to art rect
+      const bounds = computeContentBounds(img);
+      contentBoundsCacheRef.current.set(imageRef, bounds);
+      return bounds;
+    },
+    []
+  );
 
   const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
   // Bumped by `reloadFromReframe` to force the load effect to re-pull reframe
@@ -1388,14 +1470,32 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         if (bw <= 0) continue;
         const bc = override?.borderColor ?? '#000000';
         const sides = override?.borderSides ?? 'top-bottom';
+        const target = override?.borderTarget ?? 'art';
         ctx.save();
         ctx.strokeStyle = bc;
         ctx.lineWidth = bw;
         const half = bw / 2;
-        const x = layout.artX;
-        const y = layout.artY - sliceTop;
-        const w = layout.artWidth;
-        const h = layout.artHeight;
+        // Default: outline the full drawn art rect. For 'content', trim uniform
+        // white margins by scaling the image's non-white bounds (natural px) into
+        // art space; falls back to the art rect if the image isn't decoded yet.
+        let x = layout.artX;
+        let y = layout.artY - sliceTop;
+        let w = layout.artWidth;
+        let h = layout.artHeight;
+        if (target === 'content') {
+          const img = imageCacheRef.current.get(layout.panel.imageRef);
+          const bounds = getContentBounds(layout.panel.imageRef);
+          if (img && bounds) {
+            const naturalW = img.naturalWidth || layout.panel.naturalW || layout.artWidth;
+            const naturalH = img.naturalHeight || layout.panel.naturalH || layout.artHeight;
+            const sx = layout.artWidth / Math.max(1, naturalW);
+            const sy = layout.artHeight / Math.max(1, naturalH);
+            x = layout.artX + bounds.x * sx;
+            y = layout.artY - sliceTop + bounds.y * sy;
+            w = bounds.w * sx;
+            h = bounds.h * sy;
+          }
+        }
         if (sides === 'all') {
           ctx.strokeRect(x + half, y + half, w - bw, h - bw);
         } else {
@@ -1422,7 +1522,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
 
       return canvas;
     },
-    [fillCanvasSections, drawPanelArt, drawBubblesForSlice, drawSfxForSlice]
+    [fillCanvasSections, drawPanelArt, drawBubblesForSlice, drawSfxForSlice, getContentBounds]
   );
 
   /**
@@ -2308,14 +2408,15 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       panelIndex: number,
       borderWidth: number,
       borderColor: string,
-      borderSides: 'all' | 'top-bottom' = 'top-bottom'
+      borderSides: 'all' | 'top-bottom' = 'top-bottom',
+      borderTarget: 'art' | 'content' = 'art'
     ) => {
       const existing = stateRef.current.panelOverrides[panelIndex];
       pendingPanelRestitchRef.current = true;
       dispatch({
         type: 'SET_PANEL_OVERRIDE',
         panelIndex,
-        override: { ...existing, borderWidth, borderColor, borderSides },
+        override: { ...existing, borderWidth, borderColor, borderSides, borderTarget },
       });
     },
     []
