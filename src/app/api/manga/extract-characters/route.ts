@@ -12,7 +12,16 @@ interface RosterMember {
 
 interface InputPanel {
   panel_id: string;
-  crop_image: string; // low-res base64
+  crop_url?: string; // S3/CloudFront URL of the panel crop (preferred — keeps the request body small)
+  crop_image?: string; // low-res base64 fallback for panels without an S3 crop
+  script_text: string;
+}
+
+// Panel with its crop already resolved to inline bytes, ready for Gemini.
+interface ResolvedPanel {
+  panel_id: string;
+  data: string; // base64
+  mime_type: string;
   script_text: string;
 }
 
@@ -86,10 +95,42 @@ const windowSchema = {
 
 const WINDOW_SIZE = 12;
 
+// Resolve a single input panel's crop to inline base64 bytes. Prefers fetching
+// the S3 crop URL server-side (so the request body stays tiny); falls back to an
+// inline base64 crop when no URL is available.
+async function resolvePanel(panel: InputPanel): Promise<ResolvedPanel | null> {
+  if (panel.crop_url) {
+    try {
+      const res = await fetch(panel.crop_url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buf = Buffer.from(await res.arrayBuffer());
+      const mime = res.headers.get("content-type") || "image/webp";
+      return {
+        panel_id: panel.panel_id,
+        data: buf.toString("base64"),
+        mime_type: mime,
+        script_text: panel.script_text,
+      };
+    } catch (e) {
+      console.warn(`[extract-characters] Failed to fetch crop for ${panel.panel_id}:`, e);
+      // fall through to inline crop if present
+    }
+  }
+  if (panel.crop_image) {
+    return {
+      panel_id: panel.panel_id,
+      data: panel.crop_image,
+      mime_type: "image/jpeg",
+      script_text: panel.script_text,
+    };
+  }
+  return null;
+}
+
 async function processWindow(
   apiKey: string,
   rosterSoFar: RosterMember[],
-  panels: InputPanel[]
+  panels: ResolvedPanel[]
 ): Promise<WindowResult> {
   const rosterJson = JSON.stringify(rosterSoFar, null, 2);
   const panelSummaries = panels
@@ -124,8 +165,8 @@ Return the complete updated roster plus one assignment entry per panel.`;
     parts.push({ text: `Panel ${panel.panel_id} crop:` });
     parts.push({
       inlineData: {
-        data: panel.crop_image,
-        mimeType: "image/jpeg",
+        data: panel.data,
+        mimeType: panel.mime_type,
       },
     });
   }
@@ -170,9 +211,9 @@ export async function POST(request: NextRequest) {
     }
 
     for (const p of panels) {
-      if (!p.panel_id || !p.crop_image || typeof p.script_text !== "string") {
+      if (!p.panel_id || (!p.crop_url && !p.crop_image) || typeof p.script_text !== "string") {
         return NextResponse.json(
-          { error: "Each panel must have panel_id, crop_image, and script_text" },
+          { error: "Each panel must have panel_id, a crop (crop_url or crop_image), and script_text" },
           { status: 400 }
         );
       }
@@ -186,11 +227,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Resolve every panel crop to inline bytes (fetch S3 URLs server-side). Bound
+    // the concurrency so a large chapter doesn't open hundreds of sockets at once.
+    const resolved: ResolvedPanel[] = [];
+    const FETCH_CONCURRENCY = 8;
+    for (let i = 0; i < panels.length; i += FETCH_CONCURRENCY) {
+      const batch = panels.slice(i, i + FETCH_CONCURRENCY);
+      const settled = await Promise.all(batch.map(resolvePanel));
+      for (const r of settled) {
+        if (r) resolved.push(r);
+      }
+    }
+
+    if (resolved.length === 0) {
+      return NextResponse.json(
+        { error: "No panel crops could be resolved" },
+        { status: 400 }
+      );
+    }
+
     let currentRoster: RosterMember[] = [...roster_so_far];
     const allAssignments: PanelAssignment[] = [];
 
-    for (let i = 0; i < panels.length; i += WINDOW_SIZE) {
-      const window = panels.slice(i, i + WINDOW_SIZE);
+    for (let i = 0; i < resolved.length; i += WINDOW_SIZE) {
+      const window = resolved.slice(i, i + WINDOW_SIZE);
       const result = await processWindow(apiKey, currentRoster, window);
 
       currentRoster = result.roster;

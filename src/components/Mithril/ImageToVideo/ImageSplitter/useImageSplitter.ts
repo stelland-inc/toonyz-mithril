@@ -1982,17 +1982,29 @@ export function useImageSplitter() {
     setExtractProgress('0');
 
     try {
-      // Build flat InputPanel list from all pages, cropping each panel from its page preview.
-      type InputPanel = { panel_id: string; crop_image: string; script_text: string };
+      // Build flat InputPanel list from all pages. Prefer the panel's existing S3
+      // crop URL (panel.imageUrl) so the request body stays small — sending every
+      // panel's base64 inline overflows Vercel's 4.5 MB request limit (HTTP 413).
+      // Only crop client-side as a fallback for panels without an S3 crop.
+      type InputPanel = { panel_id: string; crop_url?: string; crop_image?: string; script_text: string };
       const inputPanels: InputPanel[] = [];
 
       for (const page of pagesWithPanels) {
-        if (!page.width || !page.height || !page.previewUrl) continue;
-
         for (let i = 0; i < page.panels.length; i++) {
           const panel = page.panels[i];
           if (!panel.storyboard?.text) continue;
 
+          if (panel.imageUrl) {
+            inputPanels.push({
+              panel_id: panel.id,
+              crop_url: panel.imageUrl,
+              script_text: panel.storyboard.text,
+            });
+            continue;
+          }
+
+          // Fallback: no S3 crop — crop from the page preview and send base64.
+          if (!page.width || !page.height || !page.previewUrl) continue;
           try {
             const croppedBase64 = await cropPanelFromSource(
               page.previewUrl,
