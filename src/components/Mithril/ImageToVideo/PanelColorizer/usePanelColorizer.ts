@@ -94,6 +94,9 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
   // Prevents pending Firestore updates from overwriting a restored result with stale job data
   const restoredWithResultRef = useRef<Set<string>>(new Set());
 
+  // Maps splitter panel s3Url -> characterIds extracted by ImageSplitter; populated on mount
+  const splitterCharacterIdsRef = useRef<Map<string, string[]>>(new Map());
+
   // Cleanup on unmount
   useEffect(() => {
     const activeJobs = activeJobsRef.current;
@@ -111,6 +114,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     dispatch({ type: 'RESET_STATE' });
     activeJobsRef.current.clear();
     restoredWithResultRef.current.clear();
+    splitterCharacterIdsRef.current.clear();
     isLoadingRef.current = false;
     setSessionId('');
     sessionIdRef.current = '';
@@ -248,7 +252,12 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
               const panels = await getMangaPanels(projectId, page.pageIndex);
               const sortedPanels = [...panels].sort((a, b) => a.panelIndex - b.panelIndex);
               for (const panel of sortedPanels) {
-                if (!panel.imageRef || knownS3Keys.has(panel.imageRef)) continue;
+                if (!panel.imageRef) continue;
+                // Always record character tags so importFromLibrary and existing-panel hydration can use them
+                if (panel.characterIds && panel.characterIds.length > 0) {
+                  splitterCharacterIdsRef.current.set(panel.imageRef, panel.characterIds);
+                }
+                if (knownS3Keys.has(panel.imageRef)) continue;
                 try {
                   const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.imageRef)}`;
                   const res = await fetch(proxyUrl);
@@ -267,6 +276,21 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
             }
             if (files.length > 0 && !cancelled) {
               dispatch({ type: 'ADD_FILES_TO_LIBRARY', files });
+            }
+            // Backfill characterIds on already-imported panels that were tagged after import
+            if (!cancelled && splitterCharacterIdsRef.current.size > 0) {
+              const panelsToTag = stateRef.current.panels.filter(
+                (p) =>
+                  p.originalImageRef &&
+                  splitterCharacterIdsRef.current.has(p.originalImageRef) &&
+                  (!p.characterIds || p.characterIds.length === 0)
+              );
+              for (const p of panelsToTag) {
+                if (cancelled) break;
+                const cids = splitterCharacterIdsRef.current.get(p.originalImageRef!)!;
+                dispatch({ type: 'UPDATE_PANEL', id: p.id, updates: { characterIds: cids } });
+                updatePanelColorizerPanelTags(projectId, p.id, cids).catch(console.error);
+              }
             }
           }
         } catch {
@@ -438,14 +462,19 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         return !existingFileNames.has(file.name);
       });
     if (libraryFiles.length === 0) return;
-    const newPanels: PanelData[] = libraryFiles.map((file) => ({
-      id: uuidv4(),
-      file,
-      previewUrl: URL.createObjectURL(file),
-      fileName: file.name,
-      status: ProcessingStatus.Idle,
-      originalImageRef: file._s3Url,
-    }));
+    const newPanels: PanelData[] = libraryFiles.map((file) => {
+      const s3Url = file._s3Url;
+      const characterIds = s3Url ? splitterCharacterIdsRef.current.get(s3Url) : undefined;
+      return {
+        id: uuidv4(),
+        file,
+        previewUrl: URL.createObjectURL(file),
+        fileName: file.name,
+        status: ProcessingStatus.Idle,
+        originalImageRef: s3Url,
+        ...(characterIds ? { characterIds } : {}),
+      };
+    });
     dispatch({ type: 'ADD_PANELS', panels: newPanels });
     newPanels.forEach((p) => persistNewPanel(p));
   }, [persistNewPanel]);
