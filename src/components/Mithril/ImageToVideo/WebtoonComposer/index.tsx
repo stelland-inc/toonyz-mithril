@@ -1763,6 +1763,7 @@ export default function WebtoonComposer() {
   // width (downscale-only). A ResizeObserver keeps the display scale current as
   // the layout/window changes.
   const previewBoxRef = useRef<HTMLDivElement>(null);
+  const previewScrollRef = useRef<HTMLDivElement>(null);
   // The preview box only mounts once panels exist; gate the observer on that so
   // it (re)attaches when the box appears, not just on first mount.
   const previewBoxMounted = !isLoading && orderedPanels.length > 0;
@@ -1777,6 +1778,10 @@ export default function WebtoonComposer() {
     ro.observe(el);
     return () => ro.disconnect();
   }, [setPreviewContainerWidth, previewBoxMounted]);
+
+  useEffect(() => {
+    previewScrollRef.current?.scrollTo({ top: 0, behavior: 'instant' });
+  }, [currentPage]);
 
   const handleDrop = useCallback(
     (toIndex: number) => {
@@ -2097,7 +2102,7 @@ export default function WebtoonComposer() {
           )}
 
           {/* Live preview + draggable bubble overlay + slice boundaries */}
-          <div className="lg:overflow-y-auto lg:scrollbar-hide">
+          <div ref={previewScrollRef} className="lg:overflow-y-auto lg:scrollbar-hide">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-3">
                 <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
