@@ -2181,31 +2181,6 @@ export default function WebtoonComposer() {
                 </div>
               </>
             )}
-            {/* Page navigation — pages share the export slice boundaries, so
-                the page shown here matches its exported slice (WYSIWYG). */}
-            {pageCount > 1 && (
-              <div className="flex items-center justify-center gap-2 mb-2">
-                <button
-                  type="button"
-                  onClick={() => goToPage(currentPage - 1)}
-                  disabled={currentPage <= 0}
-                  className="px-2.5 py-1 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  ‹ Prev
-                </button>
-                <span className="text-xs text-gray-600 dark:text-gray-300 tabular-nums">
-                  Page {currentPage + 1} / {pageCount}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => goToPage(currentPage + 1)}
-                  disabled={currentPage >= pageCount - 1}
-                  className="px-2.5 py-1 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  Next ›
-                </button>
-              </div>
-            )}
             <div
               ref={previewBoxRef}
               className="border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-100 dark:bg-gray-900 p-3 flex justify-center"
@@ -2262,6 +2237,41 @@ export default function WebtoonComposer() {
                 </div>
               )}
             </div>
+
+            {/* Floating page pager — sticks to the bottom of the preview
+                viewport so pages stay reachable without scrolling back to the
+                top. Pages are WYSIWYG export slices. The wrapper ignores
+                pointer events so it never blocks dragging panels/bubbles behind
+                it; only the pill itself is interactive. */}
+            {previewDataUrl && pageCount > 1 && (
+              <div className="sticky bottom-3 z-30 flex justify-center pointer-events-none">
+                <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-gray-300 dark:border-gray-600 shadow-lg px-1.5 py-1">
+                  <button
+                    type="button"
+                    onClick={() => goToPage(currentPage - 1)}
+                    disabled={currentPage <= 0}
+                    title="Previous page"
+                    aria-label="Previous page"
+                    className="px-2 py-0.5 text-sm font-medium text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                  >
+                    ‹
+                  </button>
+                  <span className="px-1 text-xs text-gray-600 dark:text-gray-300 tabular-nums select-none">
+                    {currentPage + 1} / {pageCount}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => goToPage(currentPage + 1)}
+                    disabled={currentPage >= pageCount - 1}
+                    title="Next page"
+                    aria-label="Next page"
+                    className="px-2 py-0.5 text-sm font-medium text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                  >
+                    ›
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Slice manifest list */}
             {/* {sliceBoundaries.length > 0 && (
