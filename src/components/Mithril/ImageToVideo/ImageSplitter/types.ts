@@ -11,6 +11,7 @@ export interface MangaPanel {
   label?: string;
   imageUrl?: string; // Cropped base64 image
   storyboard?: { text: string }; // Transcription/storyboard text
+  characterIds?: string[]; // Roster IDs of characters appearing in this panel
 }
 
 // A single manga/comic page with its detected panels

@@ -1461,6 +1461,35 @@ export async function deleteI2VPanelColorizerImage(
 }
 
 /**
+ * Upload a tight-cropped character reference image for the roster to S3
+ */
+export async function uploadI2VCharacterRefImage(
+  projectId: string,
+  characterId: string,
+  base64: string,
+  mimeType = 'image/jpeg'
+): Promise<string> {
+  const request: UploadImageRequest = {
+    projectId,
+    imageType: 'i2v',
+    i2vSubtype: 'character-ref',
+    panelColorizerId: characterId,
+    base64,
+    mimeType,
+  };
+
+  const response = await fetch(IMAGE_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+
+  const result: UploadImageResponse = await response.json();
+  if (!result.success) throw new Error(result.error || 'Failed to upload character ref image');
+  return result.url;
+}
+
+/**
  * Delete a panel colorizer reference image from S3
  */
 export async function deleteI2VPanelColorizerRefImage(

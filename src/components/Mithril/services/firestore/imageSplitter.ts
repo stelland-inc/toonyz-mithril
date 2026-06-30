@@ -185,6 +185,7 @@ export async function saveMangaPanel(
     label: input.label,
     imageRef: input.imageRef || '',
     ...(input.storyboard ? { storyboard: input.storyboard } : {}),
+    ...(input.characterIds !== undefined ? { characterIds: input.characterIds } : {}),
   });
 
   return panelId;
@@ -215,6 +216,7 @@ export async function replaceMangaPanels(
       label: String(panelIndex + 1),
       imageRef: panel.imageRef || '',
       ...(panel.storyboard ? { storyboard: panel.storyboard } : {}),
+      ...(panel.characterIds !== undefined ? { characterIds: panel.characterIds } : {}),
     });
   });
 
@@ -342,6 +344,59 @@ export async function resetMangaPageAnalysis(
   );
 
   await batch.commit();
+}
+
+/**
+ * Remap character IDs across all panels in a set of pages using an idMapping.
+ * idMapping keys are source character IDs:
+ *   - null value  → remove that character ID from the panel
+ *   - string value → replace with the target character ID
+ * Only writes panels that actually changed. Commits in one batch if any changed.
+ */
+export async function updateCharacterIdsAcrossPanels(
+  projectId: string,
+  pages: { pageIndex?: number; panels: { id: string; characterIds?: string[] }[] }[],
+  idMapping: Record<string, string | null>
+): Promise<void> {
+  const batch = writeBatch(db);
+  let changed = false;
+
+  for (const page of pages) {
+    if (page.pageIndex === undefined) continue;
+
+    for (let panelIndex = 0; panelIndex < page.panels.length; panelIndex++) {
+      const panel = page.panels[panelIndex];
+      const currentIds = panel.characterIds ?? [];
+
+      // Determine if this panel has any IDs that need remapping
+      const hasAffectedId = currentIds.some((id) => id in idMapping);
+      if (!hasAffectedId) continue;
+
+      // Build the new characterIds array
+      const newIds: string[] = [];
+      for (const id of currentIds) {
+        if (id in idMapping) {
+          const replacement = idMapping[id];
+          if (replacement !== null && !newIds.includes(replacement)) {
+            newIds.push(replacement);
+          }
+          // null → skip (remove)
+        } else {
+          if (!newIds.includes(id)) {
+            newIds.push(id);
+          }
+        }
+      }
+
+      const panelRef = getPanelRef(projectId, page.pageIndex, panelIndex);
+      batch.set(panelRef, { characterIds: newIds }, { merge: true });
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    await batch.commit();
+  }
 }
 
 /**

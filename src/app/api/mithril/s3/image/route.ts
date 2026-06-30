@@ -36,6 +36,7 @@ import {
   getI2VPanelEditorKey,
   getI2VPanelColorizerKey,
   getI2VPanelColorizerRefKey,
+  getI2VCharacterRefKey,
   getCsvFrameImageKey,
 } from "@/components/Mithril/services/s3/types";
 
@@ -233,6 +234,15 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
               );
             }
             s3Key = getI2VPanelColorizerRefKey(projectId, panelColorizerId);
+            break;
+          case "character-ref":
+            if (!panelColorizerId) {
+              return NextResponse.json(
+                { success: false, s3Key: "", url: "", error: "panelColorizerId is required for character-ref images" },
+                { status: 400 }
+              );
+            }
+            s3Key = getI2VCharacterRefKey(projectId, panelColorizerId);
             break;
           case "page":
             if (pageIndex === undefined) {
@@ -554,6 +564,11 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<DeleteI
           case "panel-colorizer-ref":
             if (panelColorizerId) {
               keysToDelete = [getI2VPanelColorizerRefKey(projectId, panelColorizerId)];
+            }
+            break;
+          case "character-ref":
+            if (panelColorizerId) {
+              keysToDelete = [getI2VCharacterRefKey(projectId, panelColorizerId)];
             }
             break;
           case "panel":
