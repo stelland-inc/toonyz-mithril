@@ -83,7 +83,20 @@ export default function ImageSplitter() {
     cropPanelFromSource,
   } = useImageSplitter();
 
-  const { roster, isMutating: isRosterMutating, reloadRoster, renameCharacter, deleteCharacter, mergeCharacters, rePickReference } = useCharacterRoster({
+  const {
+    roster,
+    isMutating: isRosterMutating,
+    isSuggestingPalette,
+    artDirection,
+    setArtDirection,
+    reloadRoster,
+    renameCharacter,
+    deleteCharacter,
+    mergeCharacters,
+    rePickReference,
+    suggestPalette,
+    updateColor,
+  } = useCharacterRoster({
     projectId: currentProjectId,
     pages: state.pages,
     cropPanelFromSource,
@@ -92,6 +105,17 @@ export default function ImageSplitter() {
   });
 
   const [isRosterOpen, setIsRosterOpen] = useState(false);
+
+  // Reload roster after extraction completes so CharacterRosterPanel picks up
+  // the colors that were just written by the auto-suggest palette pass.
+  const prevIsExtractingCharactersRef = useRef(false);
+  useEffect(() => {
+    const was = prevIsExtractingCharactersRef.current;
+    prevIsExtractingCharactersRef.current = isExtractingCharacters;
+    if (was && !isExtractingCharacters) {
+      void reloadRoster();
+    }
+  }, [isExtractingCharacters, reloadRoster]);
 
   const { pages, isProcessing, readingDirection, processingStats } = state;
 
@@ -625,7 +649,7 @@ export default function ImageSplitter() {
 
           <button
             onClick={async () => {
-              await extractCharactersAll();
+              await extractCharactersAll({ artDirection });
               await reloadRoster();
               if (roster.length > 0) setIsRosterOpen(true);
             }}
@@ -697,6 +721,12 @@ export default function ImageSplitter() {
                   roster={roster}
                   isMutating={isRosterMutating}
                   pages={state.pages}
+                  artDirection={artDirection}
+                  onArtDirectionChange={setArtDirection}
+                  isSuggestingPalette={isSuggestingPalette}
+                  onSuggestCast={() => void suggestPalette()}
+                  onRerollCharacter={(id) => void suggestPalette({ characterId: id })}
+                  onUpdateColor={updateColor}
                   onRename={renameCharacter}
                   onDelete={deleteCharacter}
                   onMerge={mergeCharacters}

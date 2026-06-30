@@ -14,6 +14,7 @@ export interface CharacterRosterEntry {
   name: string;
   description?: string;
   referenceS3Url?: string;
+  colors?: { role: string; hex: string }[];
 }
 import { db } from '@/lib/firestore';
 
@@ -87,13 +88,28 @@ export async function saveCharacterRoster(
     name: r.name,
     description: r.description,
     referenceS3Url: r.referenceS3Url,
-    colors: [],
+    colors: r.colors ?? [],
   }));
   await setDoc(
     getPanelColorizerRef(projectId),
     { characterPalettes: palettes, updatedAt: Timestamp.now() },
     { merge: true }
   );
+}
+
+export async function updateCharacterPaletteColors(
+  projectId: string,
+  updates: Array<{ id: string; colors: { role: string; hex: string }[] }>
+): Promise<void> {
+  const ref = getPanelColorizerRef(projectId);
+  const snap = await getDoc(ref);
+  const existing = snap.exists() ? (snap.data() as PanelColorizerDocument) : null;
+  if (!existing) return;
+  const updated = (existing.characterPalettes ?? []).map((p) => {
+    const patch = updates.find((u) => u.id === p.id);
+    return patch ? { ...p, colors: patch.colors } : p;
+  });
+  await setDoc(ref, { characterPalettes: updated }, { merge: true });
 }
 
 export async function getPanelColorizerPanels(

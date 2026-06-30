@@ -9,6 +9,12 @@ interface CharacterRosterPanelProps {
   roster: CharacterRosterEntry[];
   isMutating: boolean;
   pages: MangaPage[];
+  artDirection: string;
+  onArtDirectionChange: (v: string) => void;
+  isSuggestingPalette: boolean;
+  onSuggestCast: () => void;
+  onRerollCharacter: (characterId: string) => void;
+  onUpdateColor: (characterId: string, role: string, hex: string) => void;
   onRename: (id: string, newName: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onMerge: (sourceId: string, targetId: string) => Promise<void>;
@@ -45,6 +51,12 @@ export default function CharacterRosterPanel({
   roster,
   isMutating,
   pages,
+  artDirection,
+  onArtDirectionChange,
+  isSuggestingPalette,
+  onSuggestCast,
+  onRerollCharacter,
+  onUpdateColor,
   onRename,
   onDelete,
   onMerge,
@@ -115,6 +127,28 @@ export default function CharacterRosterPanel({
           <SpinnerIcon className="w-6 h-6 text-blue-400" />
         </div>
       )}
+
+      {/* Art direction + Suggest Colors row */}
+      <div className="flex items-center gap-1 px-2 pt-2">
+        <input
+          type="text"
+          value={artDirection}
+          onChange={(e) => onArtDirectionChange(e.target.value)}
+          placeholder="Art direction hint (e.g. 'shounen bright')"
+          className="flex-1 min-w-0 text-[10px] bg-gray-800 border border-gray-600 rounded px-1.5 py-1 text-gray-200 placeholder-gray-500 outline-none focus:border-blue-500"
+        />
+        <button
+          onClick={onSuggestCast}
+          disabled={isSuggestingPalette || isMutating}
+          className="inline-flex items-center gap-1 text-[10px] px-2 py-1 rounded bg-blue-700 hover:bg-blue-600 text-white disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0"
+          title="Suggest palette colors for all characters"
+        >
+          {isSuggestingPalette ? (
+            <SpinnerIcon className="w-3 h-3" />
+          ) : null}
+          Suggest Colors
+        </button>
+      </div>
 
       <div className="space-y-2 px-2 py-2">
         {roster.map((entry) => {
@@ -237,6 +271,21 @@ export default function CharacterRosterPanel({
                       Re-pick
                     </button>
 
+                    {/* Reroll palette button */}
+                    <button
+                      onClick={() => onRerollCharacter(entry.id)}
+                      disabled={isSuggestingPalette || isMutating}
+                      className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-gray-700 hover:bg-blue-700 text-gray-300 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                      title="Re-suggest colors for this character"
+                    >
+                      {isSuggestingPalette ? (
+                        <SpinnerIcon className="w-2.5 h-2.5" />
+                      ) : (
+                        <RefreshCw className="w-2.5 h-2.5" />
+                      )}
+                      Reroll
+                    </button>
+
                     {/* Delete button */}
                     <button
                       onClick={() => handleDelete(entry)}
@@ -247,6 +296,33 @@ export default function CharacterRosterPanel({
                       <Trash2 className="w-2.5 h-2.5" />
                     </button>
                   </div>
+
+                  {/* Color swatches row */}
+                  {entry.colors && entry.colors.length > 0 && (
+                    <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                      {entry.colors.map((color) => (
+                        <label
+                          key={color.role}
+                          className="flex flex-col items-center gap-0.5 cursor-pointer group/swatch"
+                          title={`${color.role}: ${color.hex}`}
+                        >
+                          <div
+                            className="w-5 h-5 rounded-full border-2 border-gray-600 group-hover/swatch:border-blue-400 transition-colors"
+                            style={{ backgroundColor: color.hex }}
+                          />
+                          <span className="text-[8px] text-gray-500 group-hover/swatch:text-gray-300 leading-none">
+                            {color.role}
+                          </span>
+                          <input
+                            type="color"
+                            value={color.hex}
+                            onChange={(e) => onUpdateColor(entry.id, color.role, e.target.value)}
+                            className="sr-only"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 

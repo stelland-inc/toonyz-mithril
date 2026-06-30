@@ -2,7 +2,7 @@
 
 import { useState, useCallback } from 'react';
 import type { MangaPage } from './types';
-import { CharacterRosterEntry, getPanelColorizerMeta, saveCharacterRoster } from '../../services/firestore/panelColorizer';
+import { CharacterRosterEntry, getPanelColorizerMeta, saveCharacterRoster, updateCharacterPaletteColors } from '../../services/firestore/panelColorizer';
 import { updateCharacterIdsAcrossPanels } from '../../services/firestore/imageSplitter';
 import { uploadI2VCharacterRefImage } from '../../services/s3/images';
 
@@ -17,11 +17,16 @@ interface UseCharacterRosterParams {
 interface UseCharacterRosterReturn {
   roster: CharacterRosterEntry[];
   isMutating: boolean;
+  isSuggestingPalette: boolean;
+  artDirection: string;
+  setArtDirection: (v: string) => void;
   reloadRoster: () => Promise<void>;
   renameCharacter: (id: string, newName: string) => Promise<void>;
   deleteCharacter: (id: string) => Promise<void>;
   mergeCharacters: (sourceId: string, targetId: string) => Promise<void>;
   rePickReference: (characterId: string, panelId: string) => Promise<void>;
+  suggestPalette: (opts?: { characterId?: string }) => Promise<void>;
+  updateColor: (characterId: string, role: string, hex: string) => Promise<void>;
 }
 
 /**
@@ -78,6 +83,8 @@ export function useCharacterRoster({
 }: UseCharacterRosterParams): UseCharacterRosterReturn {
   const [roster, setRoster] = useState<CharacterRosterEntry[]>([]);
   const [isMutating, setIsMutating] = useState(false);
+  const [isSuggestingPalette, setIsSuggestingPalette] = useState(false);
+  const [artDirection, setArtDirection] = useState('');
 
   const reloadRoster = useCallback(async () => {
     if (!projectId) return;
@@ -90,6 +97,7 @@ export function useCharacterRoster({
             name: p.name,
             description: p.description,
             referenceS3Url: p.referenceS3Url,
+            colors: p.colors ?? [],
           }))
         );
       }
@@ -272,13 +280,120 @@ export function useCharacterRoster({
     }
   }, [projectId, pages, cropPanelFromSource, customApiKey, toast]);
 
+  const suggestPalette = useCallback(async (opts?: { characterId?: string }) => {
+    if (!projectId) return;
+    setIsSuggestingPalette(true);
+    try {
+      let targets: CharacterRosterEntry[];
+      if (opts?.characterId) {
+        targets = roster.filter((e) => e.id === opts.characterId);
+      } else {
+        targets = roster;
+      }
+
+      const characters: Array<{ id: string; name: string; description: string; reference_crop: string }> = [];
+
+      for (const entry of targets) {
+        if (!entry.referenceS3Url) continue;
+        try {
+          const proxyRes = await fetch(`/api/mithril/s3/proxy?url=${encodeURIComponent(entry.referenceS3Url)}`);
+          const blob = await proxyRes.blob();
+          const base64 = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              const result = reader.result as string;
+              resolve(result.includes(',') ? result.split(',')[1] : result);
+            };
+            reader.onerror = reject;
+            reader.readAsDataURL(blob);
+          });
+          characters.push({
+            id: entry.id,
+            name: entry.name,
+            description: entry.description ?? '',
+            reference_crop: base64,
+          });
+        } catch (fetchErr) {
+          console.warn(`[useCharacterRoster] Failed to fetch reference for ${entry.id}:`, fetchErr);
+        }
+      }
+
+      if (characters.length === 0) {
+        toast({ variant: 'destructive', title: 'No reference images', description: 'Characters need reference images before suggesting a palette.' });
+        return;
+      }
+
+      const res = await fetch('/api/manga/suggest-palette', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ characters, artDirection, apiKey: customApiKey }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({})) as { error?: string };
+        throw new Error(err.error || 'Palette suggestion failed');
+      }
+
+      const result = await res.json() as { success: boolean; palettes: Array<{ character_id: string; colors: { role: string; hex: string }[] }> };
+      if (!result.success) throw new Error('Palette suggestion failed');
+
+      const patches = result.palettes.map((p) => ({ id: p.character_id, colors: p.colors }));
+
+      await updateCharacterPaletteColors(projectId, patches);
+
+      // Optimistically update local roster state
+      setRoster((prev) =>
+        prev.map((entry) => {
+          const patch = patches.find((p) => p.id === entry.id);
+          return patch ? { ...entry, colors: patch.colors } : entry;
+        })
+      );
+
+      toast({ title: 'Palette suggested', description: `Colors assigned to ${patches.length} character${patches.length !== 1 ? 's' : ''}.` });
+    } catch (err) {
+      console.error('[useCharacterRoster] suggestPalette failed:', err);
+      toast({ variant: 'destructive', title: 'Palette suggestion failed', description: String(err) });
+    } finally {
+      setIsSuggestingPalette(false);
+    }
+  }, [projectId, roster, artDirection, customApiKey, toast]);
+
+  const updateColor = useCallback(async (characterId: string, role: string, hex: string) => {
+    if (!projectId) return;
+    setRoster((prev) =>
+      prev.map((entry) =>
+        entry.id === characterId
+          ? {
+              ...entry,
+              colors: entry.colors
+                ? entry.colors.map((c) => (c.role === role ? { ...c, hex } : c))
+                : [{ role, hex }],
+            }
+          : entry
+      )
+    );
+    // Persist after local update
+    const updatedEntry = roster.find((e) => e.id === characterId);
+    if (updatedEntry) {
+      const newColors = updatedEntry.colors
+        ? updatedEntry.colors.map((c) => (c.role === role ? { ...c, hex } : c))
+        : [{ role, hex }];
+      await updateCharacterPaletteColors(projectId, [{ id: characterId, colors: newColors }]);
+    }
+  }, [projectId, roster]);
+
   return {
     roster,
     isMutating,
+    isSuggestingPalette,
+    artDirection,
+    setArtDirection,
     reloadRoster,
     renameCharacter,
     deleteCharacter,
     mergeCharacters,
     rePickReference,
+    suggestPalette,
+    updateColor,
   };
 }

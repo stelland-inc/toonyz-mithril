@@ -31,7 +31,7 @@ import {
   uploadI2VCharacterRefImage,
 } from '../../services/s3/images';
 import { cropBase64ByBox2d } from './useCharacterRoster';
-import { saveCharacterRoster } from '../../services/firestore/panelColorizer';
+import { saveCharacterRoster, updateCharacterPaletteColors } from '../../services/firestore/panelColorizer';
 import { compressImage } from '../ImageToScriptWriter/utils/imageCompression';
 import { usePanelSplitterOrchestrator, PanelSplitterJobUpdate } from './usePanelSplitterOrchestrator';
 import {
@@ -1963,7 +1963,7 @@ export function useImageSplitter() {
   // Extract stable character roster from transcribed panels and persist characterIds +
   // project-level roster to Firestore. `skipExtracted` skips pages where every panel
   // already has characterIds (idempotency guard for auto-runs).
-  const extractCharactersAll = useCallback(async (opts?: { skipExtracted?: boolean }) => {
+  const extractCharactersAll = useCallback(async (opts?: { skipExtracted?: boolean; artDirection?: string }) => {
     if (isExtractingCharacters) return;
 
     const pagesWithPanels = stateRef.current.pages.filter(
@@ -2063,6 +2063,7 @@ export function useImageSplitter() {
 
         // Tight-crop pass: for each roster member, detect a tight character bbox
         // within their reference panel crop and upload the result to S3.
+        const cropBase64Map = new Map<string, string>();
         const rosterEntries = await Promise.all(
           roster.map(async (member) => {
             // Find the reference panel's page and box_2d
@@ -2115,6 +2116,8 @@ export function useImageSplitter() {
                   finalBase64 = panelCropBase64;
                 }
 
+                if (finalBase64) cropBase64Map.set(member.id, finalBase64);
+
                 // 4. Upload tight crop to S3
                 const s3Url = await uploadI2VCharacterRefImage(
                   currentProjectId,
@@ -2133,6 +2136,72 @@ export function useImageSplitter() {
         );
 
         await saveCharacterRoster(currentProjectId, rosterEntries);
+
+        // Auto-suggest palette for the newly extracted roster (non-fatal)
+        try {
+          // Fill cropBase64Map for characters whose tight-crop was skipped (missing
+          // previewUrl / dimensions on reload) by proxy-fetching their S3 panel crop.
+          const missingCrops = rosterEntries.filter(
+            (e) => !cropBase64Map.has(e.id) && e.referenceS3Url
+          );
+          if (missingCrops.length > 0) {
+            await Promise.all(
+              missingCrops.map(async (entry) => {
+                try {
+                  const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(entry.referenceS3Url!)}`;
+                  const res = await fetch(proxyUrl);
+                  if (res.ok) {
+                    const blob = await res.blob();
+                    const base64 = await new Promise<string>((resolve) => {
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        const dataUrl = reader.result as string;
+                        resolve(dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl);
+                      };
+                      reader.readAsDataURL(blob);
+                    });
+                    if (base64) cropBase64Map.set(entry.id, base64);
+                  }
+                } catch {
+                  // skip on individual failure
+                }
+              })
+            );
+          }
+
+          const paletteCharacters = rosterEntries
+            .map((entry) => ({
+              id: entry.id,
+              name: entry.name,
+              description: entry.description ?? '',
+              reference_crop: cropBase64Map.get(entry.id) ?? '',
+            }))
+            .filter((c) => c.reference_crop !== '');
+
+          if (paletteCharacters.length > 0) {
+            const paletteRes = await fetch('/api/manga/suggest-palette', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ characters: paletteCharacters, apiKey: customApiKey, artDirection: opts?.artDirection }),
+            });
+            if (paletteRes.ok) {
+              const paletteResult = await paletteRes.json();
+              if (paletteResult.success && Array.isArray(paletteResult.palettes)) {
+                await updateCharacterPaletteColors(
+                  currentProjectId,
+                  paletteResult.palettes.map(
+                    (p: { character_id: string; colors: { role: string; hex: string }[] }) => ({
+                      id: p.character_id,
+                      colors: p.colors,
+                    })
+                  )
+                );
+              }
+            }
+          }
+        } catch (paletteErr) {
+          console.warn('[ImageSplitter] Auto-suggest palette failed (non-fatal):', paletteErr);
+        }
       }
 
       toast({
