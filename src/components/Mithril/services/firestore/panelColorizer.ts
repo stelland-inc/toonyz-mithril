@@ -8,6 +8,13 @@ import {
   writeBatch,
   Timestamp,
 } from 'firebase/firestore';
+
+export interface CharacterRosterEntry {
+  id: string;
+  name: string;
+  description?: string;
+  referenceS3Url?: string;
+}
 import { db } from '@/lib/firestore';
 
 export interface PanelColorizerDocument {
@@ -65,6 +72,28 @@ export async function savePanelColorizerMeta(
     ...data,
     updatedAt: Timestamp.now(),
   });
+}
+
+/**
+ * Merge-write the character roster into panelColorizerMeta without touching other fields.
+ * Safe to call from ImageSplitter before PanelColorizer is configured.
+ */
+export async function saveCharacterRoster(
+  projectId: string,
+  roster: CharacterRosterEntry[]
+): Promise<void> {
+  const palettes = roster.map((r) => ({
+    id: r.id,
+    name: r.name,
+    description: r.description,
+    referenceS3Url: r.referenceS3Url,
+    colors: [],
+  }));
+  await setDoc(
+    getPanelColorizerRef(projectId),
+    { characterPalettes: palettes, updatedAt: Timestamp.now() },
+    { merge: true }
+  );
 }
 
 export async function getPanelColorizerPanels(

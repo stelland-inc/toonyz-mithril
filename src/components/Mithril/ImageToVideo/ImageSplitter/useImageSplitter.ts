@@ -29,6 +29,7 @@ import {
   uploadI2VPageImage,
   uploadI2VPanelImage,
 } from '../../services/s3/images';
+import { saveCharacterRoster } from '../../services/firestore/panelColorizer';
 import { compressImage } from '../ImageToScriptWriter/utils/imageCompression';
 import { usePanelSplitterOrchestrator, PanelSplitterJobUpdate } from './usePanelSplitterOrchestrator';
 import {
@@ -207,6 +208,10 @@ export function useImageSplitter() {
   const [scriptProgress, setScriptProgress] = useState('');
   // Per-panel re-transcribe in-flight tracking (panelId or null)
   const [retranscribingPanelId, setRetranscribingPanelId] = useState<string | null>(null);
+
+  // Character extraction state
+  const [isExtractingCharacters, setIsExtractingCharacters] = useState(false);
+  const [extractProgress, setExtractProgress] = useState('');
 
   // Auto-pipeline (uiMode-derived) — wire upload → detect → transcribe.
   // `autoDetectArmed` is set true by `upload()` when a fresh batch lands; an
@@ -490,6 +495,7 @@ export function useImageSplitter() {
             label: p.label,
             imageUrl: p.imageRef, // S3 URL stored as imageRef
             storyboard: p.storyboard, // Load storyboard data if exists
+            characterIds: p.characterIds, // Load character roster assignments if extracted
           }));
 
           // Load dimensions from Firestore or get from image if missing
@@ -1948,6 +1954,159 @@ export function useImageSplitter() {
     analyzeScriptAllRef.current = analyzeScriptAll;
   }, [analyzeScriptAll]);
 
+  // Stable ref so the auto-run effect below can call extractCharactersAll without
+  // listing it as a dependency (avoids a temporal-dead-zone error).
+  const extractCharactersAllRef = useRef<((opts?: { skipExtracted?: boolean }) => Promise<void>) | null>(null);
+
+  // Extract stable character roster from transcribed panels and persist characterIds +
+  // project-level roster to Firestore. `skipExtracted` skips pages where every panel
+  // already has characterIds (idempotency guard for auto-runs).
+  const extractCharactersAll = useCallback(async (opts?: { skipExtracted?: boolean }) => {
+    if (isExtractingCharacters) return;
+
+    const pagesWithPanels = stateRef.current.pages.filter(
+      (p) => p.status === 'completed' && p.panels.length > 0
+    );
+    if (pagesWithPanels.length === 0) return;
+
+    if (opts?.skipExtracted) {
+      const allHaveIds = pagesWithPanels.every((p) =>
+        p.panels.every((panel) => panel.storyboard?.text && panel.characterIds && panel.characterIds.length >= 0)
+      );
+      if (allHaveIds) return;
+    }
+
+    setIsExtractingCharacters(true);
+    setExtractProgress('0');
+
+    try {
+      // Build flat InputPanel list from all pages, cropping each panel from its page preview.
+      type InputPanel = { panel_id: string; crop_image: string; script_text: string };
+      const inputPanels: InputPanel[] = [];
+
+      for (const page of pagesWithPanels) {
+        if (!page.width || !page.height || !page.previewUrl) continue;
+
+        for (let i = 0; i < page.panels.length; i++) {
+          const panel = page.panels[i];
+          if (!panel.storyboard?.text) continue;
+
+          try {
+            const croppedBase64 = await cropPanelFromSource(
+              page.previewUrl,
+              panel.box_2d,
+              page.width,
+              page.height
+            );
+            inputPanels.push({
+              panel_id: panel.id,
+              crop_image: croppedBase64.includes(',') ? croppedBase64.split(',')[1] : croppedBase64,
+              script_text: panel.storyboard.text,
+            });
+          } catch (e) {
+            console.error(`Failed to crop panel ${panel.id} for extraction:`, e);
+          }
+        }
+      }
+
+      if (inputPanels.length === 0) return;
+
+      setExtractProgress(`0/${inputPanels.length}`);
+
+      const response = await fetch('/api/manga/extract-characters', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roster_so_far: [],
+          panels: inputPanels,
+          apiKey: customApiKey,
+        }),
+      });
+
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.error || 'Character extraction failed');
+      }
+
+      const result = await response.json();
+      if (!result.success) throw new Error(result.error || 'Extraction failed');
+
+      const { roster, panel_assignments } = result as {
+        roster: { id: string; name: string; description: string; reference_panel_id: string }[];
+        panel_assignments: { panel_id: string; character_ids: string[] }[];
+      };
+
+      const assignMap = new Map<string, string[]>(
+        panel_assignments.map((a) => [a.panel_id, a.character_ids])
+      );
+
+      if (currentProjectId) {
+        // Persist characterIds to each panel in Firestore
+        for (const page of pagesWithPanels) {
+          if (page.pageIndex === undefined) continue;
+          for (let i = 0; i < page.panels.length; i++) {
+            const panel = page.panels[i];
+            const ids = assignMap.get(panel.id);
+            if (ids !== undefined) {
+              await saveMangaPanel(currentProjectId, page.pageIndex, i, {
+                box_2d: panel.box_2d,
+                label: panel.label || '',
+                imageRef: panel.imageUrl || '',
+                storyboard: panel.storyboard,
+                characterIds: ids,
+              });
+            }
+          }
+        }
+
+        // Persist roster to panelColorizerMeta (merge — preserves existing colorizer config)
+        const rosterEntries = roster.map((member) => {
+          let referenceS3Url: string | undefined;
+          for (const page of pagesWithPanels) {
+            const match = page.panels.find((p) => p.id === member.reference_panel_id);
+            if (match?.imageUrl) {
+              referenceS3Url = match.imageUrl;
+              break;
+            }
+          }
+          return { id: member.id, name: member.name, description: member.description, referenceS3Url };
+        });
+
+        await saveCharacterRoster(currentProjectId, rosterEntries);
+      }
+
+      toast({
+        title: 'Characters extracted',
+        description: `Roster: ${roster.length} character${roster.length !== 1 ? 's' : ''} across ${inputPanels.length} panels.`,
+      });
+    } catch (error) {
+      console.error('Character extraction failed:', error);
+      toast({
+        variant: 'destructive',
+        title: 'Character extraction failed',
+        description: String(error),
+      });
+    } finally {
+      setIsExtractingCharacters(false);
+      setExtractProgress('');
+    }
+  }, [isExtractingCharacters, cropPanelFromSource, customApiKey, currentProjectId, toast]);
+
+  useEffect(() => {
+    extractCharactersAllRef.current = extractCharactersAll;
+  }, [extractCharactersAll]);
+
+  // Auto-run character extraction after a full transcription pass completes.
+  // Fires only when isAnalyzingScript flips from true → false, guarded by skipExtracted.
+  const prevIsAnalyzingScriptRef = useRef(false);
+  useEffect(() => {
+    const wasAnalyzing = prevIsAnalyzingScriptRef.current;
+    prevIsAnalyzingScriptRef.current = isAnalyzingScript;
+    if (wasAnalyzing && !isAnalyzingScript) {
+      void extractCharactersAllRef.current?.({ skipExtracted: true });
+    }
+  }, [isAnalyzingScript]);
+
   // Re-transcribe a single panel. Factored from analyzeScriptAll but with
   // exactly one entry in `panels`/`panelCrops`. The crop and the panels entry
   // share the same numeric label — that panel's 1-based index within the page —
@@ -2097,6 +2256,10 @@ export function useImageSplitter() {
     scriptProgress,
     retranscribingPanelId,
 
+    // Character extraction state
+    isExtractingCharacters,
+    extractProgress,
+
     // PDF parsing state
     pdfParseProgress,
     // Upload persist (S3 + Firestore) state
@@ -2127,5 +2290,6 @@ export function useImageSplitter() {
     saveToStageResult,
     analyzeScriptAll,
     analyzeScriptForPanel,
+    extractCharactersAll,
   };
 }

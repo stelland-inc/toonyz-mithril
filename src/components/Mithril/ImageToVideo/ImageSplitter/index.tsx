@@ -52,6 +52,9 @@ export default function ImageSplitter() {
     scriptProgress,
     retranscribingPanelId,
     analyzeScriptForPanel,
+    isExtractingCharacters,
+    extractProgress,
+    extractCharactersAll,
     upload,
     process,
     remove,
@@ -598,6 +601,24 @@ export default function ImageSplitter() {
               <>
                 <Check className="w-4 h-4 mr-2" />
                 Analyze & Transcribe
+              </>
+            )}
+          </button>
+
+          <button
+            onClick={() => extractCharactersAll()}
+            disabled={!hasResults || isAnalyzingScript || isExtractingCharacters}
+            className="w-full flex items-center justify-center bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700 disabled:text-gray-500 text-white py-2 rounded font-bold shadow transition-colors text-sm"
+          >
+            {isExtractingCharacters ? (
+              <>
+                <SpinnerIcon className="w-4 h-4 mr-2" />
+                Extracting Characters{extractProgress ? ` (${extractProgress})` : ''}...
+              </>
+            ) : (
+              <>
+                <Check className="w-4 h-4 mr-2" />
+                Extract Characters
               </>
             )}
           </button>

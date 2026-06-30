@@ -987,6 +987,7 @@ export interface MangaPanelDocument {
   label: string;
   imageRef?: string; // S3 URL for cropped panel image
   storyboard?: { text: string }; // Auto-generated script/transcription
+  characterIds?: string[]; // Roster IDs of characters appearing in this panel
 }
 
 export interface MangaPageDocument {
@@ -1025,6 +1026,7 @@ export interface SaveMangaPanelInput {
   label: string;
   imageRef?: string;
   storyboard?: { text: string }; // Auto-generated script/transcription
+  characterIds?: string[]; // Roster IDs of characters appearing in this panel
 }
 
 // ============================================

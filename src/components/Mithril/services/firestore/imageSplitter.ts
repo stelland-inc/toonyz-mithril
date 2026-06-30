@@ -185,6 +185,7 @@ export async function saveMangaPanel(
     label: input.label,
     imageRef: input.imageRef || '',
     ...(input.storyboard ? { storyboard: input.storyboard } : {}),
+    ...(input.characterIds !== undefined ? { characterIds: input.characterIds } : {}),
   });
 
   return panelId;
@@ -215,6 +216,7 @@ export async function replaceMangaPanels(
       label: String(panelIndex + 1),
       imageRef: panel.imageRef || '',
       ...(panel.storyboard ? { storyboard: panel.storyboard } : {}),
+      ...(panel.characterIds !== undefined ? { characterIds: panel.characterIds } : {}),
     });
   });
 
