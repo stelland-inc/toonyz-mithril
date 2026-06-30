@@ -8,6 +8,7 @@ import type {
   ComposerPanel,
   OriginalPageReference,
   PanelOverlay,
+  PanelTransformOverride,
   SfxItem,
   SliceBoundary,
   WebtoonSliceManifestItem,
@@ -25,7 +26,8 @@ import {
   getWebtoonComposer,
   saveWebtoonComposer,
 } from '../../services/firestore/webtoonComposer';
-import { uploadWebtoonSliceImage, resolveS3Url } from '../../services/s3/images';
+import type { SavedPreviewLayout } from '../../services/firestore/webtoonComposer';
+import { uploadWebtoonSliceImage, uploadWebtoonPreviewPageImage, resolveS3Url } from '../../services/s3/images';
 import {
   applySfxTransform,
   getSfxRaster,
@@ -208,6 +210,8 @@ interface ComposerRenderCacheEntry {
   pages: Map<number, string>;
   /** The page the user was last viewing, restored on rehydrate. */
   currentPage: number;
+  /** Scroll offset (px) within the preview column, restored on rehydrate. */
+  scrollTop?: number;
   /** Decoded panel/bubble images, snapshotted so a rehydrate skips re-fetching. */
   images: Map<string, HTMLImageElement>;
   /**
@@ -250,6 +254,37 @@ function composerPanelsSignature(panels: ComposerPanel[]): string {
       return `${p.panelIndex}@${p.pageIndex}#${p.imageRef}~${p.naturalW ?? ''}x${p.naturalH ?? ''}[${place}]{${bubbles}}`;
     })
     .join(';');
+}
+
+/**
+ * Combined signature covering all inputs that affect the BAKED preview canvas
+ * (panel art, borders, background). Bubbles/SFX overlays are not baked into
+ * the preview (bakeOverlays=false), so they are excluded.
+ */
+function buildPreviewSignature(
+  panels: ComposerPanel[],
+  panelOrder: number[],
+  gutterPx: number,
+  backgroundColor: string,
+  canvasSectionColors: Record<number, string>,
+  perPanelPadding: number,
+  webtoonWidth: number,
+  maxSliceHeight: number,
+  panelsPerPage: number,
+  panelOverrides: Record<number, PanelTransformOverride>
+): string {
+  return [
+    composerPanelsSignature(panels),
+    panelOrder.join(','),
+    gutterPx,
+    backgroundColor,
+    JSON.stringify(canvasSectionColors),
+    perPanelPadding,
+    webtoonWidth,
+    maxSliceHeight,
+    panelsPerPage,
+    JSON.stringify(panelOverrides),
+  ].join('|');
 }
 
 /** Drop a project's cached render, revoking all its page object URLs. */
@@ -404,6 +439,9 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   // Which slice (== page) the preview currently shows, 0-based. Pages share the
   // same boundaries as the exported slices, so a preview page is WYSIWYG.
   const [currentPage, setCurrentPage] = useState(0);
+  // Scroll offset (px) to restore when the preview is rehydrated from cache.
+  // Reset to 0 after consumption so it only fires once.
+  const [restoredScrollTop, setRestoredScrollTop] = useState(0);
   // The strip-space top (startY) of the currently-rendered page, so overlay
   // memos and drag/resize math can convert preview↔strip in page space
   // (localY = stripY − pageStartY). Mirrors currentPage's slice boundary.
@@ -439,6 +477,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const sfxSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Debounce timer for persisting panel transforms on drag-end.
   const panelSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [isSavingPreview, setIsSavingPreview] = useState(false);
   // Debounce timer for persisting per-section canvas colours.
   const sectionColorSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Latest projectId, so the unmount flush targets the correct project.
@@ -699,13 +738,16 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           bubblesByPage,
         });
 
+        // Compute the effective panel order once (used by RESTORE_SETTINGS and
+        // the savedPreview signature check below).
+        let effectivePanelOrder = defaultOrder;
         if (saved) {
-          // Keep only saved order entries that still exist; append any new panels.
           const valid = new Set(defaultOrder);
           const restoredOrder = saved.panelOrder.filter((i) => valid.has(i));
           for (const i of defaultOrder) {
             if (!restoredOrder.includes(i)) restoredOrder.push(i);
           }
+          effectivePanelOrder = restoredOrder;
           dispatch({
             type: 'RESTORE_SETTINGS',
             gutterPx: saved.gutterPx,
@@ -722,6 +764,59 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             sfxItems: saved.sfxItems ?? [],
             slices: saved.slices,
           });
+        }
+
+        // If there is no in-memory render cache (fresh page load / first visit)
+        // but a saved preview exists in Firestore, seed the cache from it so the
+        // existing rehydration check below picks it up and restores the preview
+        // instantly — without requiring a re-stitch.
+        if (!composerRenderCache.has(projectId) && saved?.savedPreview) {
+          const sp = saved.savedPreview;
+          const currentSig = buildPreviewSignature(
+            panels,
+            effectivePanelOrder,
+            saved.gutterPx,
+            saved.backgroundColor,
+            saved.canvasSectionColors ?? {},
+            saved.perPanelPadding,
+            saved.webtoonWidth,
+            saved.maxSliceHeight,
+            saved.panelsPerPage,
+            saved.panelOverrides ?? {}
+          );
+          if (sp.signature === currentSig && sp.pageUrls.length > 0 && sp.layouts.length > 0) {
+            const restoredLayouts: PanelLayout[] = sp.layouts
+              .map((sl) => {
+                const panel = panels.find((p) => p.panelIndex === sl.panelIndex);
+                if (!panel) return null;
+                return {
+                  panel,
+                  baselineTop: sl.baselineTop,
+                  top: sl.top,
+                  blockHeight: sl.blockHeight,
+                  artX: sl.artX,
+                  artY: sl.artY,
+                  artWidth: sl.artWidth,
+                  artHeight: sl.artHeight,
+                };
+              })
+              .filter((l): l is PanelLayout => l !== null);
+
+            if (restoredLayouts.length === sp.layouts.length) {
+              const pages = new Map<number, string>();
+              sp.pageUrls.forEach((key, i) => pages.set(i, toProxyUrl(key)));
+              composerRenderCache.set(projectId, {
+                scale: 1,
+                layouts: restoredLayouts,
+                slices: sp.slices,
+                totalHeight: sp.totalHeight,
+                pages,
+                currentPage: 0,
+                images: new Map(),
+                signature: composerPanelsSignature(panels),
+              });
+            }
+          }
         }
 
         // Rehydrate the cached render iff the freshly-loaded panels/bubbles still
@@ -748,6 +843,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             setPreviewScale(cached.scale);
             setPreviewFresh(true);
             setPreviewVersion((v) => v + 1);
+            if (cached.scrollTop) setRestoredScrollTop(cached.scrollTop);
           } else if (cached) {
             evictComposerRender(projectId);
           }
@@ -1791,6 +1887,92 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     }
   }, []);
 
+  /**
+   * Upload the current preview pages to S3 and persist them in Firestore so
+   * the preview survives a page refresh. Only available when the preview is
+   * fresh (i.e. after a stitch). Pages already rendered are fetched from the
+   * object-URL cache; unrendered pages are rendered on demand.
+   */
+  const savePreviewCache = useCallback(async () => {
+    if (!previewFresh || stateRef.current.panels.length === 0) return;
+    const layouts = previewLayoutsRef.current;
+    const slices = previewSlicesRef.current;
+    const totalHeight = previewTotalHeightRef.current;
+    if (layouts.length === 0 || slices.length === 0) return;
+
+    setIsSavingPreview(true);
+    dispatch({ type: 'SET_STATUS', statusMessage: 'Saving preview…' });
+    try {
+      const hidden = new Set(stateRef.current.hiddenBubbleIds);
+      const entry = composerRenderCache.get(projectId);
+      const pageUrls: string[] = [];
+
+      for (let i = 0; i < slices.length; i++) {
+        let blob: Blob | null = null;
+        const cachedUrl = entry?.pages.get(i);
+        // Prefer the already-rendered blob URL so we don't re-render.
+        if (cachedUrl && cachedUrl.startsWith('blob:')) {
+          const res = await fetch(cachedUrl);
+          if (res.ok) blob = await res.blob();
+        }
+        // Fall back to rendering this page fresh (not yet visited by the user).
+        if (!blob) {
+          await ensureImages(refsForSlice(layouts, slices[i], hidden));
+          const canvas = renderSliceCanvas(layouts, slices[i], totalHeight, false);
+          blob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob((b) => resolve(b), 'image/png')
+          );
+        }
+        if (!blob) continue;
+
+        dispatch({
+          type: 'SET_STATUS',
+          statusMessage: `Saving page ${i + 1}/${slices.length}…`,
+        });
+        const { key } = await uploadWebtoonPreviewPageImage(projectId, i, blob);
+        pageUrls.push(key);
+      }
+
+      const s = stateRef.current;
+      const signature = buildPreviewSignature(
+        s.panels,
+        s.panelOrder,
+        s.gutterPx,
+        s.backgroundColor,
+        s.canvasSectionColors,
+        s.perPanelPadding,
+        s.webtoonWidth,
+        s.maxSliceHeight,
+        s.panelsPerPage,
+        s.panelOverrides
+      );
+      const serializedLayouts: SavedPreviewLayout[] = layouts.map((l) => ({
+        panelIndex: l.panel.panelIndex,
+        baselineTop: l.baselineTop,
+        top: l.top,
+        blockHeight: l.blockHeight,
+        artX: l.artX,
+        artY: l.artY,
+        artWidth: l.artWidth,
+        artHeight: l.artHeight,
+      }));
+
+      await saveWebtoonComposer(projectId, {
+        savedPreview: { signature, layouts: serializedLayouts, slices, totalHeight, pageUrls },
+      });
+
+      dispatch({
+        type: 'SET_STATUS',
+        statusMessage: `Preview saved (${pageUrls.length} page(s)).`,
+      });
+    } catch (err) {
+      console.error('Save preview failed:', err);
+      dispatch({ type: 'SET_STATUS', statusMessage: 'Save preview failed. See console.' });
+    } finally {
+      setIsSavingPreview(false);
+    }
+  }, [projectId, previewFresh, ensureImages, renderSliceCanvas]);
+
   // ── Drag-to-reorder: move panelIndex `from` to before/at `to` position ───
   const reorderPanels = useCallback((fromIndex: number, toIndex: number) => {
     const order = [...stateRef.current.panelOrder];
@@ -2355,6 +2537,14 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       }));
   }, [originalPageRefs, state.bubblesByPage]);
 
+  const savePreviewScrollTop = useCallback(
+    (top: number) => {
+      const entry = projectId ? composerRenderCache.get(projectId) : undefined;
+      if (entry) entry.scrollTop = top;
+    },
+    [projectId]
+  );
+
   return {
     state,
     dispatch,
@@ -2409,5 +2599,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     },
     scheduleSfxSave,
     recropBubble,
+    restoredScrollTop,
+    clearRestoredScrollTop: () => setRestoredScrollTop(0),
+    savePreviewScrollTop,
+    savePreviewCache,
+    isSavingPreview,
   };
 }

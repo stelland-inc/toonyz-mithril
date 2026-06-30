@@ -1735,6 +1735,11 @@ export default function WebtoonComposer() {
     deleteSfx,
     scheduleSfxSave,
     recropBubble,
+    restoredScrollTop,
+    clearRestoredScrollTop,
+    savePreviewScrollTop,
+    savePreviewCache,
+    isSavingPreview,
   } = useWebtoonComposer({ projectId });
 
   const {
@@ -1782,6 +1787,23 @@ export default function WebtoonComposer() {
   useEffect(() => {
     previewScrollRef.current?.scrollTo({ top: 0, behavior: 'instant' });
   }, [currentPage]);
+
+  // Restore the last scroll position when the preview is rehydrated from cache.
+  useEffect(() => {
+    if (!restoredScrollTop) return;
+    const el = previewScrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: restoredScrollTop, behavior: 'instant' });
+    clearRestoredScrollTop();
+  }, [restoredScrollTop, clearRestoredScrollTop]);
+
+  // Persist scroll position to the render cache while the user scrolls.
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handlePreviewScroll = useCallback(() => {
+    const top = previewScrollRef.current?.scrollTop ?? 0;
+    if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+    scrollSaveTimerRef.current = setTimeout(() => savePreviewScrollTop(top), 150);
+  }, [savePreviewScrollTop]);
 
   const handleDrop = useCallback(
     (toIndex: number) => {
@@ -2102,7 +2124,7 @@ export default function WebtoonComposer() {
           )}
 
           {/* Live preview + draggable bubble overlay + slice boundaries */}
-          <div ref={previewScrollRef} className="lg:overflow-y-auto lg:scrollbar-hide">
+          <div ref={previewScrollRef} onScroll={handlePreviewScroll} className="lg:overflow-y-auto lg:scrollbar-hide">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-3">
                 <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
@@ -2307,6 +2329,28 @@ export default function WebtoonComposer() {
                     ›
                   </button>
                 </div>
+              </div>
+            )}
+
+            {/* Floating save button — same sticky pattern as the page pager above */}
+            {previewDataUrl && (
+              <div className="sticky bottom-3 z-30 flex justify-end pr-3 pointer-events-none">
+                <button
+                  type="button"
+                  onClick={savePreviewCache}
+                  disabled={busy || isSavingPreview || !previewFresh}
+                  title={!previewFresh ? 'Stitch first to enable save' : 'Persist this preview to S3 so it survives a page refresh'}
+                  className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-emerald-300 dark:border-emerald-700 shadow-lg px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  {isSavingPreview ? (
+                    <span className="w-3 h-3 border border-emerald-500 border-t-transparent rounded-full animate-spin" />
+                  ) : (
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" className="w-3 h-3">
+                      <path d="M2.5 1A1.5 1.5 0 0 0 1 2.5v11A1.5 1.5 0 0 0 2.5 15h11a1.5 1.5 0 0 0 1.5-1.5V5.621a1.5 1.5 0 0 0-.44-1.06l-3.12-3.122A1.5 1.5 0 0 0 10.378 1H2.5Zm3 7.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0ZM11 3a1 1 0 0 1 1 1v1.5a.5.5 0 0 1-.5.5h-7A.5.5 0 0 1 4 5.5V4a1 1 0 0 1 1-1h6Z" />
+                    </svg>
+                  )}
+                  {isSavingPreview ? 'Saving…' : 'Save'}
+                </button>
               </div>
             )}
 

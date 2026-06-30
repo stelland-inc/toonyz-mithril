@@ -1912,6 +1912,49 @@ export async function uploadWebtoonSliceImage(
 }
 
 /**
+ * S3 key for a composer preview page (preview cache, not the final export).
+ *   mithril/{projectId}/webtoon/preview-cache/page_{index}.png
+ */
+export function getWebtoonPreviewPageKey(projectId: string, pageIndex: number): string {
+  return `mithril/${projectId}/webtoon/preview-cache/page_${pageIndex}.png`;
+}
+
+/**
+ * Upload a composer preview page to S3 (preview cache path, distinct from slices).
+ * Uses the presigned PUT route — mirrors uploadWebtoonSliceImage.
+ */
+export async function uploadWebtoonPreviewPageImage(
+  projectId: string,
+  pageIndex: number,
+  blob: Blob,
+): Promise<{ url: string; key: string }> {
+  const key = getWebtoonPreviewPageKey(projectId, pageIndex);
+
+  const presignRes = await fetch('/api/mithril/s3/presign', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, contentType: 'image/png' }),
+  });
+
+  const presignData = await presignRes.json();
+  if (!presignRes.ok) {
+    throw new Error(presignData.error || 'Failed to get presigned upload URL for preview page');
+  }
+
+  const uploadRes = await fetch(presignData.presignedUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'image/png' },
+    body: blob,
+  });
+
+  if (!uploadRes.ok) {
+    throw new Error('Failed to upload webtoon preview page to S3');
+  }
+
+  return { url: presignData.fileUrl as string, key };
+}
+
+/**
  * S3 key for a manually re-framed (resized) webtoon reframe panel.
  *   mithril/{projectId}/webtoon/reframe-framed/page_{p}/panel_{i}_w{wPct}h{hPct}.png
  *
