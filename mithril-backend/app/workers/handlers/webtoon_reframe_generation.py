@@ -3,17 +3,16 @@
 Two-step pipeline:
   1. Clean — remove speech bubbles, text, and panel borders (SFX/onomatopoeia is
              preserved); fill removed areas with background. (Gemini)
-  2. Scale-to-width — resize the cleaned panel to the target webtoon column width,
-             taking its height from the panel's OWN aspect ratio. This is the
-             "don't force" reframe: the panel keeps its native orientation and the
-             output is full-bleed, so there is no blank margin for a generative
-             outpaint to invent into. The previous forced-aspect outpaint pass was
-             removed because the invented region drove hallucination, content
-             clipping, and portrait<->landscape flips; the WebtoonComposer
-             normalizes panels by width and stacks varied heights, so a uniform
-             target aspect was never required. The placement transform is persisted
-             so masked bubble crops can be composited back over the clean
-             background later.
+  2. Contain-in-portrait — scale the cleaned panel to FIT inside a uniform
+             portrait frame (target column width × portrait height), centered on a
+             solid white background, preserving the panel's native aspect (no crop,
+             no stretch). This normalizes every panel — landscape, square, or tall
+             — to the same portrait orientation. The white margin is inert: there
+             is no blank region for a generative outpaint to invent into, so the
+             hallucination, content clipping, and portrait<->landscape flips of the
+             old forced-outpaint pass cannot recur. The placement transform records
+             the centered offset and contained art size so masked bubble crops can
+             be composited back over the clean background later.
 """
 
 import logging
@@ -181,55 +180,71 @@ def _image_dimensions(image_bytes: bytes) -> tuple[int, int] | None:
         return None
 
 
-def _scale_panel_to_width(
+def _contain_panel_in_portrait_frame(
     panel_bytes: bytes,
     target_width: int,
+    target_ratio: float,
     orig_width: int,
     orig_height: int,
-    fallback_ratio: float = _DEFAULT_ASPECT_RATIO,
 ) -> tuple[bytes, dict]:
     """
-    Scale the cleaned panel to the target column width — the "don't force" reframe.
+    Contain the cleaned panel inside a fixed PORTRAIT frame on a white background.
 
-    Instead of padding the panel into a fixed global frame and outpainting the
-    blank margins (which let the model recompose/hallucinate), the panel is simply
-    resized to exactly `target_width`, with its height derived from its OWN aspect
-    ratio. The result is full-bleed (no margins, nothing to invent) and stays in
-    the panel's native orientation. The WebtoonComposer normalizes panels by width
-    and stacks varied heights, so a uniform target aspect is not needed.
+    Every panel — landscape, square, or tall — is normalized to the SAME portrait
+    canvas so the WebtoonComposer stacks uniform-orientation tiles. The panel art
+    is never cropped and never stretched: it is scaled to fit ("contain") inside
+    the `target_width × target_height` frame, preserving its native aspect ratio,
+    and centered. Any leftover margin (top/bottom for a landscape panel,
+    left/right for a very tall panel) is filled with solid white — no blur, no
+    generative outpaint, so there is nothing for a model to hallucinate.
+
+    The frame height comes from `target_ratio` (W/H), clamped so the frame is
+    always at least square (portrait guaranteed even if a stray landscape ratio is
+    configured). The placement records the centered offset and the contained art
+    size, so the downstream bubble-compositing math
+    (`offset + bbox * scaled/orig`) maps bubbles onto the art exactly.
 
     Args:
         panel_bytes: PNG bytes of the (cleaned) panel.
-        target_width: Webtoon column width in pixels.
+        target_width: Webtoon column width in pixels (the frame width).
+        target_ratio: Target frame aspect ratio as W/H (e.g. 0.75 == 3:4 portrait).
         orig_width: Width of the ORIGINAL source panel, in pixels (0 if unknown).
         orig_height: Height of the ORIGINAL source panel, in pixels (0 if unknown).
-        fallback_ratio: W/H aspect used ONLY to pick a height when the source dims
-            are unknown (cannot derive native aspect).
 
     Returns:
-        (image_bytes, placement). Placement is isotropic by construction when the
-        source dims are known (offset 0,0; scaled == target; scaleX == scaleY),
-        satisfying the downstream bubble-compositing contract. On any decode/resize
-        failure, falls back to the original bytes with the same sane placement.
+        (image_bytes, placement). On any decode/resize failure, falls back to the
+        original bytes with a sane full-frame placement.
     """
     from PIL import Image
 
-    # Height from the panel's native aspect; fall back to the configured ratio
-    # only when the source dims could not be decoded.
-    if orig_width > 0 and orig_height > 0:
-        target_height = int(round(target_width * orig_height / orig_width))
-    else:
-        safe_ratio, _ = _resolve_aspect_ratio(fallback_ratio)
-        target_height = _compute_target_height(target_width, safe_ratio)
-    target_height = max(1, min(target_height, _MAX_TARGET_HEIGHT))
+    safe_ratio, _ = _resolve_aspect_ratio(target_ratio)
+    # Guarantee a portrait (or at worst square) frame regardless of the configured
+    # ratio: cap W/H at 1.0 so the height is never shorter than the width.
+    safe_ratio = min(safe_ratio, 1.0)
+    target_height = _compute_target_height(target_width, safe_ratio)
+
+    # Derive the contained art size from the panel's native aspect. Prefer the
+    # original source dims (so bubble bboxes, which are in original-panel pixels,
+    # map cleanly); fall back to the cleaned panel's own dims when unknown.
+    art_w, art_h = orig_width, orig_height
+    if art_w <= 0 or art_h <= 0:
+        cleaned_dims = _image_dimensions(panel_bytes)
+        art_w, art_h = cleaned_dims if cleaned_dims else (target_width, target_height)
+
+    # "contain": scale by the binding dimension so the whole panel fits in-frame.
+    scale = min(target_width / art_w, target_height / art_h)
+    scaled_width = max(1, int(round(art_w * scale)))
+    scaled_height = max(1, int(round(art_h * scale)))
+    offset_x = (target_width - scaled_width) // 2
+    offset_y = (target_height - scaled_height) // 2
 
     placement: dict = {
         "targetWidth": target_width,
         "targetHeight": target_height,
-        "offsetX": 0,
-        "offsetY": 0,
-        "scaledWidth": target_width,
-        "scaledHeight": target_height,
+        "offsetX": offset_x,
+        "offsetY": offset_y,
+        "scaledWidth": scaled_width,
+        "scaledHeight": scaled_height,
         "origWidth": orig_width,
         "origHeight": orig_height,
     }
@@ -237,18 +252,18 @@ def _scale_panel_to_width(
     try:
         with Image.open(BytesIO(panel_bytes)) as img:
             panel = img.convert("RGB")
-            resized = panel.resize((target_width, target_height), Image.Resampling.LANCZOS)
+            resized = panel.resize((scaled_width, scaled_height), Image.Resampling.LANCZOS)
+            canvas = Image.new("RGB", (target_width, target_height), (255, 255, 255))
+            canvas.paste(resized, (offset_x, offset_y))
             buf = BytesIO()
-            resized.save(buf, format="PNG")
+            canvas.save(buf, format="PNG")
             return buf.getvalue(), placement
     except Exception as exc:
         # Graceful degradation only: on a PIL decode/resize failure (very rare for
-        # a PNG we just produced) the returned bytes keep their original size, so
-        # the image dims may not match placement.target*. The composer still maps
-        # bubbles proportionally via target*, so alignment stays consistent — the
-        # art may just be anisotropically stretched into the column. No worse than
-        # the prior fallback behavior.
-        logger.warning(f"[WEBTOON-REFRAME] _scale_panel_to_width failed, using original bytes: {exc!r}")
+        # a PNG we just produced) the returned bytes keep their original size. The
+        # composer still maps bubbles proportionally via the placement, so
+        # alignment stays consistent.
+        logger.warning(f"[WEBTOON-REFRAME] _contain_panel_in_portrait_frame failed, using original bytes: {exc!r}")
         return panel_bytes, placement
 
 
@@ -520,27 +535,24 @@ async def process_webtoon_reframe_generation(
         # === CHECKPOINT 3 ===
         await _check_cancellation(job_id)
 
-        # ── Step 2: Scale to webtoon column width (no forced reframe) ─────────
-        # "Don't force" strategy: keep the panel in its native orientation. The
-        # cleaned panel is scaled to the target column width with its height taken
-        # from its own aspect ratio, producing a full-bleed image with NO blank
-        # margins. There is nothing for a generative outpaint to invent — which is
-        # what previously drove the hallucination, content clipping, and
-        # portrait<->landscape flips. The WebtoonComposer normalizes panels by
-        # width and stacks varied heights, so a uniform target aspect ratio is
-        # unnecessary and the second (outpaint) Gemini call is dropped entirely.
-        #
-        # target_aspect_ratio is now only a fallback for the rare case where the
-        # source panel's pixel dimensions could not be decoded. job.style_prompt
-        # and job.webtoon_previous_reframed_ref are intentionally unused here —
-        # both only mattered to the removed outpaint pass.
+        # ── Step 2: Contain into a uniform PORTRAIT frame (white fill) ────────
+        # Every panel is normalized to the same portrait canvas: the cleaned panel
+        # is scaled to FIT ("contain") inside a `target_width × target_height`
+        # frame at its native aspect, centered, with any leftover margin filled
+        # solid white. Nothing is cropped, nothing is stretched, and there is no
+        # blank region for a generative outpaint to invent — so the hallucination,
+        # content clipping, and portrait<->landscape flips of the old forced
+        # outpaint pass cannot recur. The frame height comes from
+        # target_aspect_ratio (W/H), capped to portrait. job.style_prompt and
+        # job.webtoon_previous_reframed_ref remain unused — both only mattered to
+        # the removed outpaint pass.
         logger.info(
-            f"[WEBTOON-REFRAME] {job_id} - Step 2: scaling to {target_width}px width "
-            f"(native aspect, no outpaint); orig={orig_w}x{orig_h}"
+            f"[WEBTOON-REFRAME] {job_id} - Step 2: containing into portrait frame "
+            f"(width={target_width}px, ratio={target_aspect_ratio}, white fill); orig={orig_w}x{orig_h}"
         )
 
-        reframed_bytes, placement = _scale_panel_to_width(
-            cleaned_bytes, target_width, orig_w, orig_h, fallback_ratio=target_aspect_ratio
+        reframed_bytes, placement = _contain_panel_in_portrait_frame(
+            cleaned_bytes, target_width, target_aspect_ratio, orig_w, orig_h
         )
         logger.info(
             f"[WEBTOON-REFRAME] {job_id} - Scaled placement: "

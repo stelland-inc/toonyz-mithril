@@ -1882,6 +1882,69 @@ export async function uploadWebtoonSliceImage(
   return { url: presignData.fileUrl as string, key };
 }
 
+/**
+ * S3 key for a manually re-framed (resized) webtoon reframe panel.
+ *   mithril/{projectId}/webtoon/reframe-framed/page_{p}/panel_{i}_w{wPct}h{hPct}.png
+ *
+ * The width/height percentages are baked into the key so each distinct size maps
+ * to its own immutable object — switching back to a previously used size reuses
+ * the existing (identical) object, and a new size yields a fresh URL so
+ * CloudFront never serves a stale edge copy.
+ */
+export function getWebtoonReframeFramedKey(
+  projectId: string,
+  pageIndex: number,
+  panelIndex: number,
+  widthPct: number,
+  heightPct: number
+): string {
+  const w = Math.max(0, Math.min(100, Math.round(widthPct)));
+  const h = Math.max(0, Math.min(100, Math.round(heightPct)));
+  return `mithril/${projectId}/webtoon/reframe-framed/page_${pageIndex}/panel_${panelIndex}_w${w}h${h}.png`;
+}
+
+/**
+ * Upload a manually re-framed webtoon panel (resized, white-padded) to S3.
+ *
+ * Uses the presigned PUT route to bypass the ~4 MB Next.js body limit, since a
+ * portrait panel PNG can be several MB — mirrors uploadWebtoonSliceImage.
+ *
+ * @returns S3/CloudFront URL + key for the uploaded image
+ */
+export async function uploadWebtoonReframeFramedImage(
+  projectId: string,
+  pageIndex: number,
+  panelIndex: number,
+  widthPct: number,
+  heightPct: number,
+  blob: Blob
+): Promise<{ url: string; key: string }> {
+  const key = getWebtoonReframeFramedKey(projectId, pageIndex, panelIndex, widthPct, heightPct);
+
+  const presignRes = await fetch('/api/mithril/s3/presign', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, contentType: 'image/png' }),
+  });
+
+  const presignData = await presignRes.json();
+  if (!presignRes.ok) {
+    throw new Error(presignData.error || 'Failed to get presigned upload URL');
+  }
+
+  const uploadRes = await fetch(presignData.presignedUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'image/png' },
+    body: blob,
+  });
+
+  if (!uploadRes.ok) {
+    throw new Error('Failed to upload re-framed webtoon panel to S3');
+  }
+
+  return { url: presignData.fileUrl as string, key };
+}
+
 // ============================================================================
 // Dataset Upload
 // ============================================================================

@@ -1,10 +1,123 @@
 "use client";
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useWebtoonReframe } from './useWebtoonReframe';
 import { useMithril } from '../../MithrilContext';
 import { getProjectTypeConfig } from '../../config/projectTypes';
-import type { WebtoonPanelState } from './types';
+import { frameFractions } from './rebake';
+import type { WebtoonPanelState, WebtoonPlacement } from './types';
+
+/** One labeled resize slider (width or height). */
+function AxisSlider({
+  label,
+  pct,
+  disabled,
+  onInput,
+  onCommit,
+}: {
+  label: string;
+  pct: number;
+  disabled: boolean;
+  onInput: (pct: number) => void;
+  onCommit: (pct: number) => void;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-[10px] text-gray-500 dark:text-gray-400 w-3">{label}</span>
+      <input
+        type="range"
+        min={20}
+        max={100}
+        step={5}
+        value={pct}
+        disabled={disabled}
+        onChange={(e) => onInput(Number(e.target.value))}
+        onPointerUp={(e) => onCommit(Number((e.target as HTMLInputElement).value))}
+        onKeyUp={(e) => onCommit(Number((e.target as HTMLInputElement).value))}
+        className="flex-1 accent-indigo-500 disabled:opacity-50"
+      />
+      <span className="text-[10px] tabular-nums text-gray-600 dark:text-gray-300 w-8 text-right">
+        {pct}%
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Independent width/height resize of the panel art within its white portrait
+ * frame. Each slider is a fraction of the frame dimension. Re-bakes on release
+ * (not on every drag tick) so we don't spam S3 uploads while dragging. Defaults
+ * come from the canonical "contain" size when the panel hasn't been resized yet.
+ */
+function ResizeControls({
+  panelIndex,
+  basePlacement,
+  containScaleX,
+  containScaleY,
+  onAdjustSize,
+}: {
+  panelIndex: number;
+  basePlacement: WebtoonPlacement;
+  containScaleX?: number;
+  containScaleY?: number;
+  onAdjustSize: (panelIndex: number, wFrac: number, hFrac: number) => Promise<void>;
+}) {
+  const defaults = frameFractions(basePlacement);
+  const committedW = Math.round((containScaleX ?? defaults.wFrac) * 100);
+  const committedH = Math.round((containScaleY ?? defaults.hFrac) * 100);
+
+  const [wPct, setWPct] = useState(committedW);
+  const [hPct, setHPct] = useState(committedH);
+  const [busy, setBusy] = useState(false);
+
+  // Resync when the stored size changes elsewhere (reload, re-reframe reset),
+  // but not mid-rebake.
+  useEffect(() => {
+    if (!busy) {
+      setWPct(committedW);
+      setHPct(committedH);
+    }
+  }, [committedW, committedH, busy]);
+
+  const commit = useCallback(
+    async (w: number, h: number) => {
+      setBusy(true);
+      try {
+        await onAdjustSize(panelIndex, w / 100, h / 100);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [onAdjustSize, panelIndex]
+  );
+
+  return (
+    <div className="px-3 py-2 border-t border-gray-200 dark:border-gray-700 space-y-1.5">
+      <div className="flex items-center justify-between">
+        <span className="text-[10px] font-medium text-gray-500 dark:text-gray-400">
+          Resize art
+        </span>
+        {busy && (
+          <span className="inline-block w-3 h-3 border border-indigo-500 border-t-transparent rounded-full animate-spin" />
+        )}
+      </div>
+      <AxisSlider
+        label="W"
+        pct={wPct}
+        disabled={busy}
+        onInput={setWPct}
+        onCommit={(w) => commit(w, hPct)}
+      />
+      <AxisSlider
+        label="H"
+        pct={hPct}
+        disabled={busy}
+        onInput={setHPct}
+        onCommit={(h) => commit(wPct, h)}
+      />
+    </div>
+  );
+}
 
 function StatusBadge({ status }: { status: string | undefined }) {
   if (!status || status === 'idle') return null;
@@ -45,12 +158,14 @@ function PanelCard({
   onRetry,
   onReframe,
   onClear,
+  onAdjustSize,
 }: {
   panel: WebtoonPanelState;
   bubbleStatus?: string;
   onRetry: (panelIndex: number) => void;
   onReframe: (panelIndex: number) => void;
   onClear: (panelIndex: number) => void;
+  onAdjustSize: (panelIndex: number, wFrac: number, hFrac: number) => Promise<void>;
 }) {
   const sourceSrc = panel.sourceImageRef?.startsWith('http')
     ? `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.sourceImageRef)}`
@@ -129,7 +244,7 @@ function PanelCard({
               <span className="text-[10px] text-green-600 dark:text-green-400">✓ bubbles</span>
             )}
           </div>
-          <div className="aspect-video bg-gray-100 dark:bg-gray-900 flex items-center justify-center overflow-hidden">
+          <div className="aspect-[3/4] bg-gray-100 dark:bg-gray-900 flex items-center justify-center overflow-hidden">
             {sourceSrc ? (
               <img
                 src={sourceSrc}
@@ -149,7 +264,7 @@ function PanelCard({
           <div className="px-2 py-1 bg-gray-100 dark:bg-gray-900/40 text-center">
             <span className="text-[10px] text-gray-400">Reframed</span>
           </div>
-          <div className="aspect-video bg-gray-100 dark:bg-gray-900 flex items-center justify-center overflow-hidden">
+          <div className="aspect-[3/4] bg-gray-100 dark:bg-gray-900 flex items-center justify-center overflow-hidden">
             {isGenerating ? (
               <div className="flex flex-col items-center gap-2">
                 <div className="w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
@@ -171,6 +286,17 @@ function PanelCard({
           </div>
         </div>
       </div>
+
+      {/* Resize control — independent W/H of the art within the white frame */}
+      {!isGenerating && resultSrc && (panel.basePlacement || panel.placement) && (
+        <ResizeControls
+          panelIndex={panel.panelIndex}
+          basePlacement={(panel.basePlacement || panel.placement) as WebtoonPlacement}
+          containScaleX={panel.containScaleX}
+          containScaleY={panel.containScaleY}
+          onAdjustSize={onAdjustSize}
+        />
+      )}
     </div>
   );
 }
@@ -187,6 +313,7 @@ export default function WebtoonReframe() {
     runReframe,
     retryPanel,
     clearPanel,
+    adjustPanelSize,
     downloadAll,
     refreshSources,
     isRefreshing,
@@ -234,13 +361,12 @@ export default function WebtoonReframe() {
 
       {/* Config bar */}
       {/*
-        Only the target column WIDTH is exposed. The backend now scales each panel
-        to this width and keeps the panel's OWN native aspect ratio (height derived
-        from the source), so the old "Target Aspect Ratio" and "Style Prompt" inputs
-        no longer affect output and were removed. Those values still live in reducer
-        state (targetAspectRatio defaults to 0.75) because the backend uses the
-        aspect ratio solely as a fallback when a source panel's pixel dimensions
-        can't be decoded.
+        Only the target column WIDTH is exposed. The backend contains each panel
+        inside a uniform PORTRAIT frame of this width (height from the
+        targetAspectRatio in reducer state, default 0.75 == 3:4), centered on a
+        white background with the panel's native aspect preserved. The old "Target
+        Aspect Ratio" and "Style Prompt" inputs were removed; targetAspectRatio
+        still lives in reducer state and now drives the portrait frame's height.
       */}
       <div className="p-4 bg-gray-50 dark:bg-gray-800/50 border border-gray-200 dark:border-gray-700 rounded-lg">
         <div className="max-w-xs">
@@ -263,7 +389,7 @@ export default function WebtoonReframe() {
             className="w-full px-3 py-1.5 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
           <p className="text-[10px] text-gray-400 mt-1">
-            Panels are scaled to this column width and keep their native aspect ratio.
+            Panels are fit into a portrait frame of this width, centered on a white background.
           </p>
         </div>
       </div>
@@ -360,6 +486,7 @@ export default function WebtoonReframe() {
               onRetry={retryPanel}
               onReframe={runReframe}
               onClear={clearPanel}
+              onAdjustSize={adjustPanelSize}
             />
           ))}
         </div>

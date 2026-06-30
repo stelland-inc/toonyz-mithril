@@ -1757,6 +1757,7 @@ export default function WebtoonComposer() {
   // Show/hide the read-only original-page reference column beside the preview.
   const [showOriginal, setShowOriginal] = useState(true);
   const [editingState, setEditingState] = useState<{ bubbleId: string; pageIndex: number } | null>(null);
+  const [jumpDraft, setJumpDraft] = useState('');
 
   // The preview viewport, measured so the hook can fit the current page to its
   // width (downscale-only). A ResizeObserver keeps the display scale current as
@@ -2098,14 +2099,45 @@ export default function WebtoonComposer() {
           {/* Live preview + draggable bubble overlay + slice boundaries */}
           <div className="lg:overflow-y-auto lg:scrollbar-hide">
             <div className="flex items-center justify-between mb-2">
-              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
-                Preview
-                {pageCount > 0 && (
-                  <span className="ml-2 text-[11px] font-normal text-gray-400">
-                    page {currentPage + 1} / {pageCount} (original size)
-                  </span>
+              <div className="flex items-center gap-3">
+                <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+                  Preview
+                  {pageCount > 0 && (
+                    <span className="ml-2 text-[11px] font-normal text-gray-400">
+                      page {currentPage + 1} / {pageCount} (original size)
+                    </span>
+                  )}
+                </h3>
+                {pageCount > 1 && (
+                  <div className="flex items-center gap-1.5">
+                    <label className="text-[10px] text-gray-400 whitespace-nowrap">Go to page</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={pageCount}
+                      value={jumpDraft}
+                      placeholder={`1–${pageCount}`}
+                      onChange={(e) => setJumpDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          const n = Number(jumpDraft);
+                          if (!Number.isNaN(n) && n >= 1) goToPage(Math.min(pageCount - 1, n - 1));
+                          setJumpDraft('');
+                          (e.target as HTMLInputElement).blur();
+                        }
+                      }}
+                      onBlur={() => {
+                        const n = Number(jumpDraft);
+                        if (jumpDraft.trim() && !Number.isNaN(n) && n >= 1) {
+                          goToPage(Math.min(pageCount - 1, n - 1));
+                        }
+                        setJumpDraft('');
+                      }}
+                      className="w-16 px-1.5 py-0.5 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-blue-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    />
+                  </div>
                 )}
-              </h3>
+              </div>
               {!showOriginal && !sfxOpen && (
                 <button
                   onClick={() => setShowOriginal(true)}
@@ -2181,31 +2213,6 @@ export default function WebtoonComposer() {
                 </div>
               </>
             )}
-            {/* Page navigation — pages share the export slice boundaries, so
-                the page shown here matches its exported slice (WYSIWYG). */}
-            {pageCount > 1 && (
-              <div className="flex items-center justify-center gap-2 mb-2">
-                <button
-                  type="button"
-                  onClick={() => goToPage(currentPage - 1)}
-                  disabled={currentPage <= 0}
-                  className="px-2.5 py-1 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  ‹ Prev
-                </button>
-                <span className="text-xs text-gray-600 dark:text-gray-300 tabular-nums">
-                  Page {currentPage + 1} / {pageCount}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => goToPage(currentPage + 1)}
-                  disabled={currentPage >= pageCount - 1}
-                  className="px-2.5 py-1 text-xs font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md hover:bg-gray-50 dark:hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  Next ›
-                </button>
-              </div>
-            )}
             <div
               ref={previewBoxRef}
               className="border border-gray-200 dark:border-gray-700 rounded-lg bg-gray-100 dark:bg-gray-900 p-3 flex justify-center"
@@ -2262,6 +2269,41 @@ export default function WebtoonComposer() {
                 </div>
               )}
             </div>
+
+            {/* Floating page pager — sticks to the bottom of the preview
+                viewport so pages stay reachable without scrolling back to the
+                top. Pages are WYSIWYG export slices. The wrapper ignores
+                pointer events so it never blocks dragging panels/bubbles behind
+                it; only the pill itself is interactive. */}
+            {previewDataUrl && pageCount > 1 && (
+              <div className="sticky bottom-3 z-30 flex justify-center pointer-events-none">
+                <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-gray-300 dark:border-gray-600 shadow-lg px-1.5 py-1">
+                  <button
+                    type="button"
+                    onClick={() => goToPage(currentPage - 1)}
+                    disabled={currentPage <= 0}
+                    title="Previous page"
+                    aria-label="Previous page"
+                    className="px-2 py-0.5 text-sm font-medium text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                  >
+                    ‹
+                  </button>
+                  <span className="px-1 text-xs text-gray-600 dark:text-gray-300 tabular-nums select-none">
+                    {currentPage + 1} / {pageCount}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => goToPage(currentPage + 1)}
+                    disabled={currentPage >= pageCount - 1}
+                    title="Next page"
+                    aria-label="Next page"
+                    className="px-2 py-0.5 text-sm font-medium text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                  >
+                    ›
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Slice manifest list */}
             {/* {sliceBoundaries.length > 0 && (
