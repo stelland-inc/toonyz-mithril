@@ -1,0 +1,297 @@
+"use client";
+
+import React, { useState, useRef } from 'react';
+import { Trash2, Pencil, RefreshCw, Check, X } from 'lucide-react';
+import type { CharacterRosterEntry } from '../../services/firestore/panelColorizer';
+import type { MangaPage } from './types';
+
+interface CharacterRosterPanelProps {
+  roster: CharacterRosterEntry[];
+  isMutating: boolean;
+  pages: MangaPage[];
+  onRename: (id: string, newName: string) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+  onMerge: (sourceId: string, targetId: string) => Promise<void>;
+  onRePickReference: (characterId: string, panelId: string) => Promise<void>;
+}
+
+// SpinnerIcon inline to avoid dependency on lucide-react (matches ImageSplitter style)
+const SpinnerIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg
+    className={`animate-spin ${className}`}
+    xmlns="http://www.w3.org/2000/svg"
+    fill="none"
+    viewBox="0 0 24 24"
+  >
+    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+    <path
+      className="opacity-75"
+      fill="currentColor"
+      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+    />
+  </svg>
+);
+
+interface EditingNameState {
+  id: string;
+  value: string;
+}
+
+interface RePickState {
+  characterId: string;
+}
+
+export default function CharacterRosterPanel({
+  roster,
+  isMutating,
+  pages,
+  onRename,
+  onDelete,
+  onMerge,
+  onRePickReference,
+}: CharacterRosterPanelProps) {
+  const [editingName, setEditingName] = useState<EditingNameState | null>(null);
+  const [rePickFor, setRePickFor] = useState<RePickState | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const handleRenameStart = (entry: CharacterRosterEntry) => {
+    setEditingName({ id: entry.id, value: entry.name });
+    // Focus input on next frame
+    setTimeout(() => inputRef.current?.focus(), 0);
+  };
+
+  const handleRenameCommit = async () => {
+    if (!editingName) return;
+    const trimmed = editingName.value.trim();
+    if (trimmed) {
+      await onRename(editingName.id, trimmed);
+    }
+    setEditingName(null);
+  };
+
+  const handleRenameKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') void handleRenameCommit();
+    if (e.key === 'Escape') setEditingName(null);
+  };
+
+  const handleDelete = (entry: CharacterRosterEntry) => {
+    if (window.confirm(`Delete "${entry.name}" from the roster? This will remove them from all panel assignments.`)) {
+      void onDelete(entry.id);
+    }
+  };
+
+  const handleMergeChange = (sourceId: string, targetId: string) => {
+    if (!targetId) return;
+    const target = roster.find((e) => e.id === targetId);
+    if (
+      window.confirm(
+        `Merge this character into "${target?.name ?? targetId}"? All their panel assignments will move to "${target?.name ?? targetId}".`
+      )
+    ) {
+      void onMerge(sourceId, targetId);
+    }
+  };
+
+  // Collect all panels across all completed pages for the re-pick picker
+  const allPanelsWithPage = pages.flatMap((page) =>
+    page.status === 'completed'
+      ? page.panels.map((panel) => ({ panel, page }))
+      : []
+  );
+
+  if (roster.length === 0) {
+    return (
+      <div className="px-4 py-3 text-xs text-gray-500 italic">
+        No characters extracted yet. Run Extract Characters to populate the roster.
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative">
+      {/* Loading overlay */}
+      {isMutating && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-gray-900/60 rounded">
+          <SpinnerIcon className="w-6 h-6 text-blue-400" />
+        </div>
+      )}
+
+      <div className="space-y-2 px-2 py-2">
+        {roster.map((entry) => {
+          const isRePickOpen = rePickFor?.characterId === entry.id;
+          const otherCharacters = roster.filter((e) => e.id !== entry.id);
+          const isEditingThis = editingName?.id === entry.id;
+
+          return (
+            <div
+              key={entry.id}
+              className="bg-gray-900 border border-gray-700 rounded-lg overflow-hidden"
+            >
+              <div className="flex items-start gap-2 p-2">
+                {/* Thumbnail */}
+                <div className="w-12 h-14 bg-gray-800 rounded border border-gray-700 overflow-hidden flex-shrink-0">
+                  {entry.referenceS3Url ? (
+                    <img
+                      src={`/api/mithril/s3/proxy?url=${encodeURIComponent(entry.referenceS3Url)}`}
+                      alt={entry.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-gray-600 text-[10px] text-center leading-tight px-1">
+                      No image
+                    </div>
+                  )}
+                </div>
+
+                {/* Info */}
+                <div className="flex-1 min-w-0">
+                  {/* Name row */}
+                  {isEditingThis ? (
+                    <div className="flex items-center gap-1">
+                      <input
+                        ref={inputRef}
+                        type="text"
+                        value={editingName.value}
+                        onChange={(e) => setEditingName((prev) => prev ? { ...prev, value: e.target.value } : prev)}
+                        onBlur={handleRenameCommit}
+                        onKeyDown={handleRenameKeyDown}
+                        className="flex-1 min-w-0 text-xs bg-gray-800 border border-blue-500 rounded px-1.5 py-0.5 text-white outline-none"
+                      />
+                      <button
+                        onClick={handleRenameCommit}
+                        className="p-0.5 text-green-400 hover:text-green-300"
+                        title="Save"
+                      >
+                        <Check className="w-3 h-3" />
+                      </button>
+                      <button
+                        onClick={() => setEditingName(null)}
+                        className="p-0.5 text-gray-500 hover:text-gray-300"
+                        title="Cancel"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1">
+                      <span
+                        className="text-xs font-semibold text-white truncate flex-1 min-w-0"
+                        title={entry.name}
+                      >
+                        {entry.name}
+                      </span>
+                      <button
+                        onClick={() => handleRenameStart(entry)}
+                        className="p-0.5 text-gray-500 hover:text-gray-300 flex-shrink-0"
+                        title="Rename"
+                        disabled={isMutating}
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Description */}
+                  {entry.description && (
+                    <p
+                      className="text-[10px] text-gray-400 mt-0.5 truncate"
+                      title={entry.description}
+                    >
+                      {entry.description}
+                    </p>
+                  )}
+
+                  {/* Action row */}
+                  <div className="flex items-center gap-1 mt-1 flex-wrap">
+                    {/* Merge select */}
+                    {otherCharacters.length > 0 && (
+                      <select
+                        defaultValue=""
+                        onChange={(e) => {
+                          handleMergeChange(entry.id, e.target.value);
+                          e.target.value = '';
+                        }}
+                        disabled={isMutating}
+                        className="text-[10px] bg-gray-800 border border-gray-600 text-gray-300 rounded px-1 py-0.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                        title="Merge into another character"
+                      >
+                        <option value="" disabled>Merge into...</option>
+                        {otherCharacters.map((other) => (
+                          <option key={other.id} value={other.id}>
+                            {other.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {/* Re-pick reference button */}
+                    <button
+                      onClick={() =>
+                        setRePickFor(isRePickOpen ? null : { characterId: entry.id })
+                      }
+                      disabled={isMutating || allPanelsWithPage.length === 0}
+                      className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-gray-700 hover:bg-gray-600 text-gray-300 disabled:opacity-50 disabled:cursor-not-allowed"
+                      title="Re-pick reference panel"
+                    >
+                      <RefreshCw className="w-2.5 h-2.5" />
+                      Re-pick
+                    </button>
+
+                    {/* Delete button */}
+                    <button
+                      onClick={() => handleDelete(entry)}
+                      disabled={isMutating}
+                      className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-gray-700 hover:bg-red-700 text-gray-400 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed ml-auto"
+                      title="Delete character"
+                    >
+                      <Trash2 className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Re-pick panel grid (collapsed/expanded) */}
+              {isRePickOpen && (
+                <div className="border-t border-gray-700 p-2">
+                  <p className="text-[10px] text-gray-400 mb-1.5">
+                    Click a panel to use it as the new reference image:
+                  </p>
+                  <div className="grid grid-cols-4 gap-1 max-h-36 overflow-y-auto" style={{ scrollbarWidth: 'thin', scrollbarColor: '#4B5563 #1F2937' }}>
+                    {allPanelsWithPage.map(({ panel, page }) => (
+                      <button
+                        key={panel.id}
+                        onClick={() => {
+                          setRePickFor(null);
+                          void onRePickReference(entry.id, panel.id);
+                        }}
+                        disabled={isMutating}
+                        className="w-full aspect-square bg-gray-800 border border-gray-700 rounded overflow-hidden hover:border-blue-500 transition-colors disabled:cursor-not-allowed"
+                        title={`Page: ${page.fileName}`}
+                      >
+                        {panel.imageUrl ? (
+                          <img
+                            src={
+                              panel.imageUrl.startsWith('http')
+                                ? `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.imageUrl)}`
+                                : panel.imageUrl
+                            }
+                            alt={`Panel ${panel.label}`}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-gray-600 text-[9px]">
+                            {panel.label}
+                          </div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

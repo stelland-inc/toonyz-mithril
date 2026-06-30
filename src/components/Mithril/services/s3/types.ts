@@ -27,7 +27,7 @@ export type CharacterImageSubtype = 'profile' | 'mastersheet' | 'legacy' | 'mode
 
 export type ImageGenImageSubtype = 'frame' | 'remix' | 'edited' | 'inpaint';
 
-export type I2VImageSubtype = 'page' | 'panel' | 'panel-editor' | 'panel-colorizer' | 'panel-colorizer-ref' | 'storyboard-frame' | 'storyboard-frame-end' | 'storyboard-asset' | 'storyboard-reference';
+export type I2VImageSubtype = 'page' | 'panel' | 'panel-editor' | 'panel-colorizer' | 'panel-colorizer-ref' | 'character-ref' | 'storyboard-frame' | 'storyboard-frame-end' | 'storyboard-asset' | 'storyboard-reference';
 
 export interface UploadImageRequest {
   projectId: string;
@@ -399,6 +399,13 @@ export function getI2VPanelColorizerKey(projectId: string, panelColorizerId: str
  */
 export function getI2VPanelColorizerRefKey(projectId: string, panelColorizerId: string): string {
   return `${S3_BASE_PATH}/${projectId}/i2v/panel-colorizer-ref/${panelColorizerId}.webp`;
+}
+
+/**
+ * Get S3 key for I2V character reference image (tight-cropped figure for roster)
+ */
+export function getI2VCharacterRefKey(projectId: string, characterId: string): string {
+  return `${S3_BASE_PATH}/${projectId}/i2v/character-refs/${characterId}.jpg`;
 }
 
 /**

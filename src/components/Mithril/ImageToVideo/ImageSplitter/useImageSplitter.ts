@@ -28,7 +28,9 @@ import {
   clearAllI2VImages,
   uploadI2VPageImage,
   uploadI2VPanelImage,
+  uploadI2VCharacterRefImage,
 } from '../../services/s3/images';
+import { cropBase64ByBox2d } from './useCharacterRoster';
 import { saveCharacterRoster } from '../../services/firestore/panelColorizer';
 import { compressImage } from '../ImageToScriptWriter/utils/imageCompression';
 import { usePanelSplitterOrchestrator, PanelSplitterJobUpdate } from './usePanelSplitterOrchestrator';
@@ -2059,18 +2061,76 @@ export function useImageSplitter() {
           }
         }
 
-        // Persist roster to panelColorizerMeta (merge — preserves existing colorizer config)
-        const rosterEntries = roster.map((member) => {
-          let referenceS3Url: string | undefined;
-          for (const page of pagesWithPanels) {
-            const match = page.panels.find((p) => p.id === member.reference_panel_id);
-            if (match?.imageUrl) {
-              referenceS3Url = match.imageUrl;
-              break;
+        // Tight-crop pass: for each roster member, detect a tight character bbox
+        // within their reference panel crop and upload the result to S3.
+        const rosterEntries = await Promise.all(
+          roster.map(async (member) => {
+            // Find the reference panel's page and box_2d
+            let referenceS3Url: string | undefined;
+            let refPage: typeof pagesWithPanels[number] | undefined;
+            let refPanel: (typeof pagesWithPanels[number]['panels'])[number] | undefined;
+
+            for (const page of pagesWithPanels) {
+              const match = page.panels.find((p) => p.id === member.reference_panel_id);
+              if (match) {
+                refPage = page;
+                refPanel = match;
+                referenceS3Url = match.imageUrl;
+                break;
+              }
             }
-          }
-          return { id: member.id, name: member.name, description: member.description, referenceS3Url };
-        });
+
+            // Attempt tight crop + S3 upload
+            if (refPage?.previewUrl && refPage.width && refPage.height && refPanel) {
+              try {
+                // 1. Crop the full panel from the page source
+                const panelCropDataUri = await cropPanelFromSource(
+                  refPage.previewUrl,
+                  refPanel.box_2d,
+                  refPage.width,
+                  refPage.height
+                );
+                const panelCropBase64 = panelCropDataUri.includes(',')
+                  ? panelCropDataUri.split(',')[1]
+                  : panelCropDataUri;
+
+                // 2. Ask Gemini for a tight character bounding box
+                const detectRes = await fetch('/api/manga/detect-character-bbox', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    image: panelCropBase64,
+                    character_name: member.name,
+                    character_description: member.description,
+                    apiKey: customApiKey,
+                  }),
+                });
+                const detectData = await detectRes.json() as { success: boolean; box_2d: number[] | null };
+
+                let finalBase64: string;
+                if (detectData.success && detectData.box_2d) {
+                  // 3. Crop tight within the panel crop
+                  finalBase64 = await cropBase64ByBox2d(panelCropBase64, detectData.box_2d);
+                } else {
+                  finalBase64 = panelCropBase64;
+                }
+
+                // 4. Upload tight crop to S3
+                const s3Url = await uploadI2VCharacterRefImage(
+                  currentProjectId,
+                  member.id,
+                  finalBase64,
+                  'image/jpeg'
+                );
+                referenceS3Url = s3Url;
+              } catch (cropErr) {
+                console.warn(`[ImageSplitter] Tight-crop failed for ${member.id}, using panel crop URL:`, cropErr);
+              }
+            }
+
+            return { id: member.id, name: member.name, description: member.description, referenceS3Url };
+          })
+        );
 
         await saveCharacterRoster(currentProjectId, rosterEntries);
       }
@@ -2291,5 +2351,6 @@ export function useImageSplitter() {
     analyzeScriptAll,
     analyzeScriptForPanel,
     extractCharactersAll,
+    cropPanelFromSource,
   };
 }

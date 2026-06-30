@@ -1,0 +1,104 @@
+import { NextRequest, NextResponse } from "next/server";
+import { Type } from "@google/genai";
+import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
+import { recordTextCredit } from "@/lib/ai/recordCredit";
+
+interface DetectCharacterBboxRequest {
+  image: string; // base64 jpeg of the panel crop
+  character_name: string;
+  character_description: string;
+  apiKey?: string;
+}
+
+interface DetectCharacterBboxResponse {
+  success: boolean;
+  box_2d: number[] | null;
+  error?: string;
+}
+
+const bboxSchema = {
+  type: Type.OBJECT,
+  properties: {
+    found: {
+      type: Type.BOOLEAN,
+      description: "Whether the character was found in the image",
+    },
+    box_2d: {
+      type: Type.ARRAY,
+      description: "Bounding box [ymin, xmin, ymax, xmax] in 0-1000 scale",
+      items: { type: Type.NUMBER },
+    },
+  },
+  required: ["found", "box_2d"],
+};
+
+export async function POST(request: NextRequest): Promise<NextResponse<DetectCharacterBboxResponse>> {
+  try {
+    const body: DetectCharacterBboxRequest = await request.json();
+    const { image, character_name, character_description, apiKey: customApiKey } = body;
+
+    if (!image || !character_name || !character_description) {
+      return NextResponse.json(
+        { success: false, box_2d: null, error: "image, character_name, and character_description are required" },
+        { status: 400 }
+      );
+    }
+
+    const apiKey = customApiKey || process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json(
+        { success: false, box_2d: null, error: "GEMINI_API_KEY is not configured" },
+        { status: 500 }
+      );
+    }
+
+    const prompt = `Find "${character_name}" (${character_description}) in this image. Return found=true and a tight box_2d [ymin,xmin,ymax,xmax] 0-1000 around the character figure. If not found, return found=false and box_2d=[0,0,1000,1000].`;
+
+    const response = await callGeminiText({
+      apiKey,
+      params: {
+        model: "gemini-2.0-flash",
+        contents: {
+          parts: [
+            { inlineData: { data: image, mimeType: "image/jpeg" } },
+            { text: prompt },
+          ],
+        },
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: bboxSchema,
+          temperature: 0.1,
+        },
+      },
+      meta: { stage: "manga-detect-character-bbox", routeKind: "direct" },
+    });
+
+    void recordTextCredit({
+      model: "gemini-2.0-flash",
+      usageMetadata: response.usageMetadata,
+      jobType: "manga_detect_character_bbox",
+    });
+
+    const responseText = response.text?.trim();
+    if (!responseText) {
+      return NextResponse.json({ success: false, box_2d: null, error: "No response from AI" }, { status: 500 });
+    }
+
+    const result = JSON.parse(responseText.replace(/```json|```/g, "").trim()) as {
+      found: boolean;
+      box_2d: number[];
+    };
+
+    if (!result.found || !Array.isArray(result.box_2d) || result.box_2d.length !== 4) {
+      return NextResponse.json({ success: true, box_2d: null });
+    }
+
+    return NextResponse.json({ success: true, box_2d: result.box_2d });
+  } catch (error: unknown) {
+    console.error("[detect-character-bbox] Error:", error);
+    return NextResponse.json(
+      { success: false, box_2d: null, error: normalizeGeminiError(error) },
+      { status: 500 }
+    );
+  }
+}
