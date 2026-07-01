@@ -1,6 +1,6 @@
-import { useReducer, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
-import { webtoonComposerReducer, initialState } from './reducer';
+import { useWebtoonComposerHistory } from './historyReducer';
 import type {
   BubbleOverlay,
   BubblePositionOverride,
@@ -481,7 +481,7 @@ function getBubbleRect(
 }
 
 export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
-  const [state, dispatch] = useReducer(webtoonComposerReducer, initialState);
+  const { state, dispatch } = useWebtoonComposerHistory();
   const stateRef = useRef(state);
   stateRef.current = state;
 
