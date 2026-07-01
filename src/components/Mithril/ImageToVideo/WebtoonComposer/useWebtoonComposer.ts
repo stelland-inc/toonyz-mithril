@@ -27,7 +27,12 @@ import {
   saveWebtoonComposer,
 } from '../../services/firestore/webtoonComposer';
 import type { SavedPreviewLayout } from '../../services/firestore/webtoonComposer';
-import { uploadWebtoonSliceImage, uploadWebtoonPreviewPageImage, resolveS3Url } from '../../services/s3/images';
+import {
+  uploadWebtoonSliceImage,
+  uploadWebtoonPreviewPageImage,
+  deleteWebtoonPreviewPageImage,
+  resolveS3Url,
+} from '../../services/s3/images';
 import {
   applySfxTransform,
   getSfxRaster,
@@ -574,6 +579,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   // Debounce timer for persisting panel transforms on drag-end.
   const panelSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isSavingPreview, setIsSavingPreview] = useState(false);
+  // Number of preview pages persisted to S3 by the last successful save (or on
+  // load). Used to delete now-orphaned page_<i> objects when a later save
+  // produces fewer pages than the previous one.
+  const savedPageCountRef = useRef(0);
   // Debounce timer for persisting per-section canvas colours.
   const sectionColorSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Latest projectId, so the unmount flush targets the correct project.
@@ -861,6 +870,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             slices: saved.slices,
           });
         }
+
+        // Seed the persisted page count so the next save can clean up any pages
+        // that become orphaned when the page count shrinks.
+        savedPageCountRef.current = saved?.savedPreview?.pageUrls?.length ?? 0;
 
         // If there is no in-memory render cache (fresh page load / first visit)
         // but a saved preview exists in Firestore, seed the cache from it so the
@@ -2153,6 +2166,21 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       await saveWebtoonComposer(projectId, {
         savedPreview: { signature, layouts: serializedLayouts, slices, totalHeight, pageUrls },
       });
+
+      // Delete pages orphaned by a shrink in page count. The Firestore doc now
+      // references page_0..page_{N-1}; any page_i with i >= N from a previous,
+      // larger save is no longer referenced and must be removed from S3.
+      const prevCount = savedPageCountRef.current;
+      if (prevCount > pageUrls.length) {
+        await Promise.all(
+          Array.from({ length: prevCount - pageUrls.length }, (_, k) =>
+            deleteWebtoonPreviewPageImage(projectId, pageUrls.length + k).catch((err) =>
+              console.error(`Failed to delete orphaned preview page ${pageUrls.length + k}:`, err)
+            )
+          )
+        );
+      }
+      savedPageCountRef.current = pageUrls.length;
 
       dispatch({
         type: 'SET_STATUS',
