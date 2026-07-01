@@ -12,9 +12,19 @@ export interface WebtoonComposerHistoryState {
   past: WebtoonComposerState[];
   present: WebtoonComposerState;
   future: WebtoonComposerState[];
+  /** `present` snapshot captured at `BEGIN_GESTURE`; non-null while a gesture
+   *  (drag/resize/rotate) is in progress. While active, all intervening
+   *  actions are treated as passthrough regardless of their classification
+   *  below — `COMMIT_GESTURE` pushes this single baseline as one checkpoint. */
+  gestureBaseline: WebtoonComposerState | null;
 }
 
-export type HistoryAction = WebtoonComposerAction | { type: 'UNDO' } | { type: 'REDO' };
+export type HistoryAction =
+  | WebtoonComposerAction
+  | { type: 'UNDO' }
+  | { type: 'REDO' }
+  | { type: 'BEGIN_GESTURE' }
+  | { type: 'COMMIT_GESTURE' };
 
 /** Max number of past snapshots retained; oldest entries drop first. */
 const MAX_HISTORY = 50;
@@ -23,6 +33,7 @@ const initialHistoryState: WebtoonComposerHistoryState = {
   past: [],
   present: initialState,
   future: [],
+  gestureBaseline: null,
 };
 
 /**
@@ -73,10 +84,10 @@ const actionClassification: Record<WebtoonComposerAction['type'], HistoryClassif
   TOGGLE_BUBBLE_HIDDEN: 'checkpoint',
   CLEAR_HIDDEN_BUBBLES: 'checkpoint',
   ADD_SFX: 'checkpoint',
-  // TODO(#458): gesture coalescing — mid-drag SET_PANEL_OVERRIDE/SET_BUBBLE_OVERRIDE
-  // and UPDATE_SFX updates should collapse into a single checkpoint on commit
-  // instead of one per intermediate update. Until #458 lands, every UPDATE_SFX
-  // dispatch is its own checkpoint.
+  // Mid-gesture dispatches of these are coalesced into a single checkpoint by
+  // BEGIN_GESTURE/COMMIT_GESTURE (see the `gestureBaseline` override in the
+  // `default` branch below) — this classification only applies when no
+  // gesture is active (e.g. a non-drag programmatic update).
   UPDATE_SFX: 'checkpoint',
   DELETE_SFX: 'checkpoint',
 };
@@ -102,6 +113,7 @@ export function webtoonComposerHistoryReducer(
         past: newPast,
         present: previous,
         future: [state.present, ...state.future],
+        gestureBaseline: null,
       };
     }
 
@@ -113,11 +125,51 @@ export function webtoonComposerHistoryReducer(
         past: pushPast(state.past, state.present),
         present: next,
         future: newFuture,
+        gestureBaseline: null,
+      };
+    }
+
+    case 'BEGIN_GESTURE': {
+      // First begin wins — a stray/duplicate begin before the matching commit
+      // must not overwrite the true starting snapshot of the gesture.
+      if (state.gestureBaseline !== null) return state;
+      return {
+        ...state,
+        gestureBaseline: state.present,
+      };
+    }
+
+    case 'COMMIT_GESTURE': {
+      if (state.gestureBaseline === null) return state;
+      // No net change during the gesture (e.g. a plain click) — don't create
+      // a spurious no-op undo entry.
+      if (state.gestureBaseline === state.present) {
+        return {
+          ...state,
+          gestureBaseline: null,
+        };
+      }
+      return {
+        past: pushPast(state.past, state.gestureBaseline),
+        present: state.present,
+        future: [],
+        gestureBaseline: null,
       };
     }
 
     default: {
       const composerAction = action as WebtoonComposerAction;
+
+      // While a gesture is active, every intervening action is a passthrough
+      // regardless of its classification below — the single checkpoint is
+      // created later by COMMIT_GESTURE using the captured baseline.
+      if (state.gestureBaseline !== null) {
+        return {
+          ...state,
+          present: webtoonComposerReducer(state.present, composerAction),
+        };
+      }
+
       const classification = actionClassification[composerAction.type];
 
       switch (classification) {
@@ -126,6 +178,7 @@ export function webtoonComposerHistoryReducer(
             past: [],
             present: webtoonComposerReducer(state.present, composerAction),
             future: [],
+            gestureBaseline: null,
           };
 
         case 'passthrough':
@@ -140,6 +193,7 @@ export function webtoonComposerHistoryReducer(
             past: pushPast(state.past, state.present),
             present: webtoonComposerReducer(state.present, composerAction),
             future: [],
+            gestureBaseline: null,
           };
       }
     }
@@ -157,6 +211,14 @@ export function useWebtoonComposerHistory() {
     dispatch({ type: 'REDO' });
   }, []);
 
+  const beginGesture = useCallback(() => {
+    dispatch({ type: 'BEGIN_GESTURE' });
+  }, []);
+
+  const commitGesture = useCallback(() => {
+    dispatch({ type: 'COMMIT_GESTURE' });
+  }, []);
+
   return {
     state: historyState.present,
     dispatch,
@@ -164,5 +226,7 @@ export function useWebtoonComposerHistory() {
     redo,
     canUndo: historyState.past.length > 0,
     canRedo: historyState.future.length > 0,
+    beginGesture,
+    commitGesture,
   };
 }

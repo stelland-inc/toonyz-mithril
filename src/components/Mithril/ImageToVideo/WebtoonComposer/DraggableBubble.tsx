@@ -23,6 +23,8 @@ export function DraggableBubble({
   onTransform,
   onTransformEnd,
   onBubbleResize,
+  onGestureStart,
+  onGestureEnd,
 }: {
   overlay: BubbleOverlay;
   sfxItem?: SfxItem;
@@ -42,6 +44,12 @@ export function DraggableBubble({
     bubbleId: string,
     patch: { scaleX?: number; scaleY?: number; x?: number; y?: number }
   ) => void;
+  /** Marks the start of an undoable gesture (drag/resize/rotate) so every
+   *  intervening state update collapses into a single undo step. */
+  onGestureStart: () => void;
+  /** Marks the end of the gesture started by `onGestureStart`, pushing the
+   *  single coalesced checkpoint (or a no-op if nothing actually changed). */
+  onGestureEnd: () => void;
 }) {
   // Offset between pointer and bubble top-left, captured on drag start.
   const grabRef = useRef<{ dx: number; dy: number } | null>(null);
@@ -91,8 +99,9 @@ export function DraggableBubble({
         dy: e.clientY - parent.top - overlay.top,
       };
       setActive(true);
+      onGestureStart();
     },
-    [overlay.left, overlay.top]
+    [overlay.left, overlay.top, onGestureStart]
   );
 
   const moveDrag = useCallback(
@@ -118,8 +127,9 @@ export function DraggableBubble({
         /* ignore */
       }
       onMoveEnd();
+      onGestureEnd();
     },
-    [onMoveEnd]
+    [onMoveEnd, onGestureEnd]
   );
 
   // Center of the overlay box in client (viewport) coordinates.
@@ -146,9 +156,10 @@ export function DraggableBubble({
       e.preventDefault();
       e.stopPropagation();
       (e.target as Element).setPointerCapture(e.pointerId);
+      onGestureStart();
       rotateMove(e);
     },
-    [rotateMove]
+    [rotateMove, onGestureStart]
   );
 
   // ── Resize handles ───────────────────────────────────────────────────────
@@ -161,6 +172,7 @@ export function DraggableBubble({
       e.preventDefault();
       e.stopPropagation();
       (e.target as Element).setPointerCapture(e.pointerId);
+      onGestureStart();
       const { cx, cy } = boxCenter();
       const r = boxRef.current?.getBoundingClientRect();
       const ps = previewScale || 1;
@@ -194,7 +206,7 @@ export function DraggableBubble({
         startSfxDy: Math.abs(e.clientY - cy) || 1,
       };
     },
-    [boxCenter, previewScale, sfxItem, overlay.scaleX, overlay.scaleY, overlay.left, overlay.top, overlay.width, overlay.height]
+    [boxCenter, previewScale, sfxItem, overlay.scaleX, overlay.scaleY, overlay.left, overlay.top, overlay.width, overlay.height, onGestureStart]
   );
 
   const resizeMove = useCallback(
@@ -279,8 +291,9 @@ export function DraggableBubble({
       // SFX persist via the SFX save path; bubbles via the override save path.
       if (overlay.kind === 'sfx') onTransformEnd();
       else onMoveEnd();
+      onGestureEnd();
     },
-    [onTransformEnd, onMoveEnd, overlay.kind]
+    [onTransformEnd, onMoveEnd, overlay.kind, onGestureEnd]
   );
 
   const outlineColor = KIND_OUTLINE[overlay.kind];

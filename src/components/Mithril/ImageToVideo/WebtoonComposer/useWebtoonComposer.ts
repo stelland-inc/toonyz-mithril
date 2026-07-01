@@ -481,7 +481,7 @@ function getBubbleRect(
 }
 
 export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
-  const { state, dispatch } = useWebtoonComposerHistory();
+  const { state, dispatch, beginGesture, commitGesture } = useWebtoonComposerHistory();
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -2802,6 +2802,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     moveBubbleFromPreview,
     resizeBubble,
     commitPanelTransform,
+    beginGesture,
+    commitGesture,
     renderPanelDragPreview,
     reloadFromReframe,
     setPanelBorder,

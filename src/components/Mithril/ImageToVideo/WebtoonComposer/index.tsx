@@ -41,6 +41,8 @@ export default function WebtoonComposer() {
     moveBubbleFromPreview,
     resizeBubble,
     commitPanelTransform,
+    beginGesture,
+    commitGesture,
     renderPanelDragPreview,
     setPanelBorder,
     resetPanelOverrides,
@@ -124,15 +126,17 @@ export default function WebtoonComposer() {
       const ps = previewScale || 1;
       const dxStrip = dxPreview / ps;
       const dyStrip = dyPreview / ps;
+      beginGesture();
       for (const panelIndex of indices) {
         const existing = state.panelOverrides[panelIndex];
         const offsetX = (existing?.offsetX ?? 0) + dxStrip;
         const offsetY = (existing?.offsetY ?? 0) + dyStrip;
         commitPanelTransform(panelIndex, { offsetX, offsetY });
       }
+      commitGesture();
       setGroupMove(null);
     },
-    [previewScale, state.panelOverrides, commitPanelTransform]
+    [previewScale, state.panelOverrides, commitPanelTransform, beginGesture, commitGesture]
   );
 
   const [selectedSfxId, setSelectedSfxId] = useState<string | null>(null);
@@ -741,6 +745,8 @@ export default function WebtoonComposer() {
                       onTransform={updateSfx}
                       onTransformEnd={scheduleSfxSave}
                       onBubbleResize={resizeBubble}
+                      onGestureStart={beginGesture}
+                      onGestureEnd={commitGesture}
                     />
                   ))}
                 </div>
