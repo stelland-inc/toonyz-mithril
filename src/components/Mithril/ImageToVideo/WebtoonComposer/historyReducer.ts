@@ -26,27 +26,60 @@ const initialHistoryState: WebtoonComposerHistoryState = {
 };
 
 /**
- * Action types that must NOT become undo checkpoints and instead reset
- * history entirely (project-load / restore-from-save actions).
+ * How each `WebtoonComposerAction` type affects the undo/redo envelope:
  *
- * STAND-IN NOTE: per the epic doc, `SEED_BUBBLE_OVERRIDES` and
- * `PATCH_PANEL_DIMS` are also load/self-heal actions and are included here
- * since it's a trivial addition. Every other action type is currently
- * treated as a checkpoint (pushed to `past`) regardless of whether it's a
- * "real" user edit. This everything-else-is-a-checkpoint split is a
- * temporary stand-in until issue #457 lands a proper action classification
- * map — replace this set-based check with that classification then.
+ * - `checkpoint`: push the OLD `present` onto `past` (capped at
+ *   `MAX_HISTORY`), apply the action to get the new `present`, clear
+ *   `future`. This is a "real" user edit that should be undoable.
+ * - `passthrough`: apply the action to get the new `present`, but leave
+ *   `past`/`future` completely untouched. Used for transient UI/loading
+ *   state that should never create an undo step nor clobber an existing
+ *   redo stack.
+ * - `reset`: clear both `past` and `future`, then apply the action. Used
+ *   for project-load / restore-from-save actions where undoing past the
+ *   load doesn't make sense.
+ *
+ * This is a `Record` over the full `WebtoonComposerAction['type']` union, so
+ * adding a new action type to `reducer.ts` without adding an entry here is a
+ * compile error (exhaustiveness is enforced by the type system).
  */
-const HISTORY_RESET_ACTION_TYPES = new Set<HistoryAction['type']>([
-  'SET_DATA',
-  'RESTORE_SETTINGS',
-  'SEED_BUBBLE_OVERRIDES',
-  'PATCH_PANEL_DIMS',
-]);
+type HistoryClassification = 'checkpoint' | 'passthrough' | 'reset';
 
-function isHistoryResetAction(type: HistoryAction['type']): boolean {
-  return HISTORY_RESET_ACTION_TYPES.has(type);
-}
+const actionClassification: Record<WebtoonComposerAction['type'], HistoryClassification> = {
+  // Project-load / restore-from-save: reset history entirely.
+  SET_DATA: 'reset',
+  RESTORE_SETTINGS: 'reset',
+  SEED_BUBBLE_OVERRIDES: 'reset',
+  PATCH_PANEL_DIMS: 'reset',
+
+  // Transient UI/loading state: never an undo step, never clears redo.
+  SET_LOADING: 'passthrough',
+  SET_STITCHING: 'passthrough',
+  SET_EXPORTING: 'passthrough',
+  SET_STATUS: 'passthrough',
+  SET_SLICES: 'passthrough',
+  // Excluded from history in v1 per the epic (external S3 side effects).
+  UPDATE_BUBBLE_IMAGE: 'passthrough',
+
+  // Real user edits: undoable checkpoints.
+  SET_PANEL_ORDER: 'checkpoint',
+  SET_CONFIG: 'checkpoint',
+  SET_CANVAS_SECTION_COLOR: 'checkpoint',
+  RESET_CANVAS_SECTION_COLORS: 'checkpoint',
+  SET_BUBBLE_OVERRIDE: 'checkpoint',
+  RESET_BUBBLE_OVERRIDES: 'checkpoint',
+  SET_PANEL_OVERRIDE: 'checkpoint',
+  RESET_PANEL_OVERRIDES: 'checkpoint',
+  TOGGLE_BUBBLE_HIDDEN: 'checkpoint',
+  CLEAR_HIDDEN_BUBBLES: 'checkpoint',
+  ADD_SFX: 'checkpoint',
+  // TODO(#458): gesture coalescing — mid-drag SET_PANEL_OVERRIDE/SET_BUBBLE_OVERRIDE
+  // and UPDATE_SFX updates should collapse into a single checkpoint on commit
+  // instead of one per intermediate update. Until #458 lands, every UPDATE_SFX
+  // dispatch is its own checkpoint.
+  UPDATE_SFX: 'checkpoint',
+  DELETE_SFX: 'checkpoint',
+};
 
 function pushPast(past: WebtoonComposerState[], entry: WebtoonComposerState): WebtoonComposerState[] {
   const next = [...past, entry];
@@ -85,20 +118,30 @@ export function webtoonComposerHistoryReducer(
 
     default: {
       const composerAction = action as WebtoonComposerAction;
+      const classification = actionClassification[composerAction.type];
 
-      if (isHistoryResetAction(composerAction.type)) {
-        return {
-          past: [],
-          present: webtoonComposerReducer(state.present, composerAction),
-          future: [],
-        };
+      switch (classification) {
+        case 'reset':
+          return {
+            past: [],
+            present: webtoonComposerReducer(state.present, composerAction),
+            future: [],
+          };
+
+        case 'passthrough':
+          return {
+            ...state,
+            present: webtoonComposerReducer(state.present, composerAction),
+          };
+
+        case 'checkpoint':
+        default:
+          return {
+            past: pushPast(state.past, state.present),
+            present: webtoonComposerReducer(state.present, composerAction),
+            future: [],
+          };
       }
-
-      return {
-        past: pushPast(state.past, state.present),
-        present: webtoonComposerReducer(state.present, composerAction),
-        future: [],
-      };
     }
   }
 }
