@@ -57,11 +57,19 @@ const initialHistoryState: WebtoonComposerHistoryState = {
 type HistoryClassification = 'checkpoint' | 'passthrough' | 'reset';
 
 const actionClassification: Record<WebtoonComposerAction['type'], HistoryClassification> = {
-  // Project-load / restore-from-save: reset history entirely.
+  // Project-load / restore-from-save: reset history entirely. These fire ONLY
+  // in the load effect (per projectId), so resetting is safe.
   SET_DATA: 'reset',
   RESTORE_SETTINGS: 'reset',
-  SEED_BUBBLE_OVERRIDES: 'reset',
-  PATCH_PANEL_DIMS: 'reset',
+
+  // System-driven, non-user actions that can fire on ANY stitch/decode — not
+  // just at load — so they must NOT touch history. SEED_BUBBLE_OVERRIDES seeds
+  // auto-positions on every stitch; PATCH_PANEL_DIMS self-heals natural dims on
+  // image decode. Classifying these as `reset` (as they once were) wiped the
+  // undo stack right after each edit-triggered restitch, so no edit was ever
+  // undoable. They are idempotent state writes: apply, but leave history alone.
+  SEED_BUBBLE_OVERRIDES: 'passthrough',
+  PATCH_PANEL_DIMS: 'passthrough',
 
   // Transient UI/loading state: never an undo step, never clears redo.
   SET_LOADING: 'passthrough',
