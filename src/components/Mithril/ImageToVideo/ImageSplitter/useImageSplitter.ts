@@ -2027,32 +2027,49 @@ export function useImageSplitter() {
 
       setExtractProgress(`0/${inputPanels.length}`);
 
-      const response = await fetch('/api/manga/extract-characters', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          roster_so_far: [],
-          panels: inputPanels,
-          apiKey: customApiKey,
-        }),
-      });
+      // Window the panels on the CLIENT, one Gemini call per request, carrying the
+      // accumulating roster forward. Processing the whole chapter in a single
+      // request runs many sequential Gemini calls server-side and overruns the
+      // function timeout (HTTP 504). One window per request keeps each call short
+      // and lets us show real progress.
+      const EXTRACT_WINDOW_SIZE = 12;
+      type RosterMember = { id: string; name: string; description: string; reference_panel_id: string };
+      let roster: RosterMember[] = [];
+      const assignMap = new Map<string, string[]>();
 
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({}));
-        throw new Error(err.error || 'Character extraction failed');
+      for (let start = 0; start < inputPanels.length; start += EXTRACT_WINDOW_SIZE) {
+        const window = inputPanels.slice(start, start + EXTRACT_WINDOW_SIZE);
+
+        const response = await fetch('/api/manga/extract-characters', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            roster_so_far: roster,
+            panels: window,
+            apiKey: customApiKey,
+          }),
+        });
+
+        if (!response.ok) {
+          const err = await response.json().catch(() => ({}));
+          throw new Error(err.error || 'Character extraction failed');
+        }
+
+        const result = await response.json();
+        if (!result.success) throw new Error(result.error || 'Extraction failed');
+
+        const windowResult = result as {
+          roster: RosterMember[];
+          panel_assignments: { panel_id: string; character_ids: string[] }[];
+        };
+
+        roster = windowResult.roster;
+        for (const a of windowResult.panel_assignments) {
+          assignMap.set(a.panel_id, a.character_ids);
+        }
+
+        setExtractProgress(`${Math.min(start + window.length, inputPanels.length)}/${inputPanels.length}`);
       }
-
-      const result = await response.json();
-      if (!result.success) throw new Error(result.error || 'Extraction failed');
-
-      const { roster, panel_assignments } = result as {
-        roster: { id: string; name: string; description: string; reference_panel_id: string }[];
-        panel_assignments: { panel_id: string; character_ids: string[] }[];
-      };
-
-      const assignMap = new Map<string, string[]>(
-        panel_assignments.map((a) => [a.panel_id, a.character_ids])
-      );
 
       if (currentProjectId) {
         // Persist characterIds to each panel in Firestore

@@ -127,9 +127,13 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
       try {
         const meta = await getPanelColorizerMeta(projectId);
         if (cancelled) return;
-        let sid: string;
-        if (meta?.sessionId) {
-          sid = meta.sessionId;
+        // Restore from meta whenever the doc exists — not only when a sessionId
+        // was saved. ImageSplitter's character extraction (saveCharacterRoster)
+        // merge-writes characterPalettes BEFORE PanelColorizer is ever opened, so
+        // that doc has no sessionId yet. Gating restoration on sessionId here left
+        // the character panel empty after extraction.
+        let sid: string = meta?.sessionId || uuidv4();
+        if (meta) {
           if (meta.targetAspectRatio) {
             dispatch({ type: 'SET_CONFIG', config: { targetAspectRatio: meta.targetAspectRatio as AspectRatio } });
           }
@@ -201,8 +205,6 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
               dispatch({ type: 'SET_CHARACTERS', characters: restoredCharacters });
             }
           }
-        } else {
-          sid = uuidv4();
         }
         if (cancelled) return;
         sessionIdRef.current = sid;

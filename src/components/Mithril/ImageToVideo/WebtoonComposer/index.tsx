@@ -734,6 +734,7 @@ function PanelRow({
   borderWidth,
   borderColor,
   borderSides,
+  borderTarget,
   onBorderChange,
   onDragStart,
   onDragOver,
@@ -750,7 +751,13 @@ function PanelRow({
   borderWidth: number;
   borderColor: string;
   borderSides: 'all' | 'top-bottom';
-  onBorderChange: (width: number, color: string, sides: 'all' | 'top-bottom') => void;
+  borderTarget: 'art' | 'content';
+  onBorderChange: (
+    width: number,
+    color: string,
+    sides: 'all' | 'top-bottom',
+    target: 'art' | 'content'
+  ) => void;
   onDragStart: () => void;
   onDragOver: (e: React.DragEvent) => void;
   onDrop: () => void;
@@ -868,7 +875,7 @@ function PanelRow({
                   step={1}
                   value={borderWidth}
                   onPointerDown={(e) => e.stopPropagation()}
-                  onChange={(e) => onBorderChange(Math.min(20, Math.max(0, Number(e.target.value))), borderColor, borderSides)}
+                  onChange={(e) => onBorderChange(Math.min(20, Math.max(0, Number(e.target.value))), borderColor, borderSides, borderTarget)}
                   className="w-14 px-1.5 py-0.5 text-[11px] bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded text-gray-700 dark:text-gray-300 focus:outline-none"
                 />
                 <span className="text-[10px] text-gray-400">px</span>
@@ -882,7 +889,7 @@ function PanelRow({
                       type="color"
                       value={borderColor}
                       onPointerDown={(e) => e.stopPropagation()}
-                      onChange={(e) => onBorderChange(borderWidth, e.target.value, borderSides)}
+                      onChange={(e) => onBorderChange(borderWidth, e.target.value, borderSides, borderTarget)}
                       className="w-7 h-7 rounded cursor-pointer bg-transparent border border-gray-300 dark:border-gray-600"
                     />
                   </div>
@@ -891,7 +898,7 @@ function PanelRow({
                     <div className="flex rounded overflow-hidden border border-gray-300 dark:border-gray-600 text-[10px]">
                       <button
                         type="button"
-                        onClick={() => onBorderChange(borderWidth, borderColor, 'top-bottom')}
+                        onClick={() => onBorderChange(borderWidth, borderColor, 'top-bottom', borderTarget)}
                         className={`px-2 py-1 transition-colors ${
                           borderSides === 'top-bottom'
                             ? 'bg-blue-500 text-white'
@@ -902,7 +909,7 @@ function PanelRow({
                       </button>
                       <button
                         type="button"
-                        onClick={() => onBorderChange(borderWidth, borderColor, 'all')}
+                        onClick={() => onBorderChange(borderWidth, borderColor, 'all', borderTarget)}
                         className={`px-2 py-1 border-l border-gray-300 dark:border-gray-600 transition-colors ${
                           borderSides === 'all'
                             ? 'bg-blue-500 text-white'
@@ -910,6 +917,35 @@ function PanelRow({
                         }`}
                       >
                         ▦ All 4
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="text-[11px] text-gray-500 dark:text-gray-400 w-10 shrink-0">Frame</label>
+                    <div className="flex rounded overflow-hidden border border-gray-300 dark:border-gray-600 text-[10px]">
+                      <button
+                        type="button"
+                        title="Outline the full panel image"
+                        onClick={() => onBorderChange(borderWidth, borderColor, borderSides, 'art')}
+                        className={`px-2 py-1 transition-colors ${
+                          borderTarget === 'art'
+                            ? 'bg-blue-500 text-white'
+                            : 'bg-white dark:bg-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-600'
+                        }`}
+                      >
+                        ▢ Image
+                      </button>
+                      <button
+                        type="button"
+                        title="Trim white margins and outline only the artwork"
+                        onClick={() => onBorderChange(borderWidth, borderColor, borderSides, 'content')}
+                        className={`px-2 py-1 border-l border-gray-300 dark:border-gray-600 transition-colors ${
+                          borderTarget === 'content'
+                            ? 'bg-blue-500 text-white'
+                            : 'bg-white dark:bg-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-600'
+                        }`}
+                      >
+                        ⊡ Content
                       </button>
                     </div>
                   </div>
@@ -1699,6 +1735,8 @@ export default function WebtoonComposer() {
     orderedPanels,
     originalPages,
     previewDataUrl,
+    exportPreviewDataUrl,
+    setExportPreviewActive,
     previewScale,
     sliceBoundaries,
     previewFresh,
@@ -1735,6 +1773,11 @@ export default function WebtoonComposer() {
     deleteSfx,
     scheduleSfxSave,
     recropBubble,
+    restoredScrollTop,
+    clearRestoredScrollTop,
+    savePreviewScrollTop,
+    savePreviewCache,
+    isSavingPreview,
   } = useWebtoonComposer({ projectId });
 
   const {
@@ -1756,6 +1799,24 @@ export default function WebtoonComposer() {
   const [sfxOpen, setSfxOpen] = useState(false);
   // Show/hide the read-only original-page reference column beside the preview.
   const [showOriginal, setShowOriginal] = useState(true);
+  // Popup showing the baked "export preview" — the current slice exactly as
+  // Slice & Export writes it (bubbles + SFX baked in) — with zoom controls.
+  const [showExportModal, setShowExportModal] = useState(false);
+  // Zoom factor for the export popup: image width = webtoonWidth × exportZoom.
+  const [exportZoom, setExportZoom] = useState(0.5);
+
+  // Close the export popup on Escape (and stop its render loop).
+  useEffect(() => {
+    if (!showExportModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowExportModal(false);
+        setExportPreviewActive(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showExportModal, setExportPreviewActive]);
   const [editingState, setEditingState] = useState<{ bubbleId: string; pageIndex: number } | null>(null);
   const [jumpDraft, setJumpDraft] = useState('');
 
@@ -1782,6 +1843,23 @@ export default function WebtoonComposer() {
   useEffect(() => {
     previewScrollRef.current?.scrollTo({ top: 0, behavior: 'instant' });
   }, [currentPage]);
+
+  // Restore the last scroll position when the preview is rehydrated from cache.
+  useEffect(() => {
+    if (!restoredScrollTop) return;
+    const el = previewScrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: restoredScrollTop, behavior: 'instant' });
+    clearRestoredScrollTop();
+  }, [restoredScrollTop, clearRestoredScrollTop]);
+
+  // Persist scroll position to the render cache while the user scrolls.
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handlePreviewScroll = useCallback(() => {
+    const top = previewScrollRef.current?.scrollTop ?? 0;
+    if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+    scrollSaveTimerRef.current = setTimeout(() => savePreviewScrollTop(top), 150);
+  }, [savePreviewScrollTop]);
 
   const handleDrop = useCallback(
     (toIndex: number) => {
@@ -2051,7 +2129,8 @@ export default function WebtoonComposer() {
                     borderWidth={state.panelOverrides[panel.panelIndex]?.borderWidth ?? 0}
                     borderColor={state.panelOverrides[panel.panelIndex]?.borderColor ?? '#000000'}
                     borderSides={state.panelOverrides[panel.panelIndex]?.borderSides ?? 'top-bottom'}
-                    onBorderChange={(w, c, s) => setPanelBorder(panel.panelIndex, w, c, s)}
+                    borderTarget={state.panelOverrides[panel.panelIndex]?.borderTarget ?? 'art'}
+                    onBorderChange={(w, c, s, t) => setPanelBorder(panel.panelIndex, w, c, s, t)}
                     onDragStart={() => setDragIndex(position)}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={() => handleDrop(position)}
@@ -2102,7 +2181,7 @@ export default function WebtoonComposer() {
           )}
 
           {/* Live preview + draggable bubble overlay + slice boundaries */}
-          <div ref={previewScrollRef} className="lg:overflow-y-auto lg:scrollbar-hide">
+          <div ref={previewScrollRef} onScroll={handlePreviewScroll} className="lg:overflow-y-auto lg:scrollbar-hide">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-3">
                 <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">
@@ -2113,6 +2192,22 @@ export default function WebtoonComposer() {
                     </span>
                   )}
                 </h3>
+                {pageCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowExportModal(true);
+                      setExportPreviewActive(true);
+                    }}
+                    title="Open a zoomable popup showing the current slice exactly as Slice & Export writes it"
+                    className="text-[11px] px-2 py-0.5 rounded border text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-700 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 flex items-center gap-1"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" className="w-3 h-3">
+                      <path d="M6.5 1a5.5 5.5 0 0 1 4.383 8.823l3.896 3.897a.75.75 0 0 1-1.06 1.06l-3.897-3.896A5.5 5.5 0 1 1 6.5 1Zm0 1.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM6.5 4a.75.75 0 0 1 .75.75v1h1a.75.75 0 0 1 0 1.5h-1v1a.75.75 0 0 1-1.5 0v-1h-1a.75.75 0 0 1 0-1.5h1v-1A.75.75 0 0 1 6.5 4Z" />
+                    </svg>
+                    Export view
+                  </button>
+                )}
                 {pageCount > 1 && (
                   <div className="flex items-center gap-1.5">
                     <label className="text-[10px] text-gray-400 whitespace-nowrap">Go to page</label>
@@ -2310,6 +2405,28 @@ export default function WebtoonComposer() {
               </div>
             )}
 
+            {/* Floating save button — same sticky pattern as the page pager above */}
+            {previewDataUrl && (
+              <div className="sticky bottom-3 z-30 flex justify-end pr-3 pointer-events-none">
+                <button
+                  type="button"
+                  onClick={savePreviewCache}
+                  disabled={busy || isSavingPreview || !previewFresh}
+                  title={!previewFresh ? 'Stitch first to enable save' : 'Persist this preview to S3 so it survives a page refresh'}
+                  className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-emerald-300 dark:border-emerald-700 shadow-lg px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/40 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  {isSavingPreview ? (
+                    <span className="w-3 h-3 border border-emerald-500 border-t-transparent rounded-full animate-spin" />
+                  ) : (
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" className="w-3 h-3">
+                      <path d="M2.5 1A1.5 1.5 0 0 0 1 2.5v11A1.5 1.5 0 0 0 2.5 15h11a1.5 1.5 0 0 0 1.5-1.5V5.621a1.5 1.5 0 0 0-.44-1.06l-3.12-3.122A1.5 1.5 0 0 0 10.378 1H2.5Zm3 7.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0ZM11 3a1 1 0 0 1 1 1v1.5a.5.5 0 0 1-.5.5h-7A.5.5 0 0 1 4 5.5V4a1 1 0 0 1 1-1h6Z" />
+                    </svg>
+                  )}
+                  {isSavingPreview ? 'Saving…' : 'Save'}
+                </button>
+              </div>
+            )}
+
             {/* Slice manifest list */}
             {/* {sliceBoundaries.length > 0 && (
               <div className="mt-3 space-y-1">
@@ -2329,6 +2446,123 @@ export default function WebtoonComposer() {
           </div>
         </div>
       )}
+
+      {/* Export preview popup — the current slice exactly as Slice & Export
+          writes it (bubbles + SFX baked in), with zoom controls. */}
+      {showExportModal && (() => {
+        const close = () => {
+          setShowExportModal(false);
+          setExportPreviewActive(false);
+        };
+        const clampZoom = (z: number) => Math.min(4, Math.max(0.1, Number(z.toFixed(2))));
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Export preview"
+            onClick={close}
+          >
+           <div
+             className="flex flex-col w-[min(90vw,640px)] h-[min(85vh,900px)] bg-white dark:bg-gray-800 rounded-xl shadow-2xl overflow-hidden"
+             onClick={(e) => e.stopPropagation()}
+           >
+            {/* Toolbar */}
+            <div
+              className="flex items-center justify-between gap-3 px-4 py-2.5 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-100 truncate">
+                  Export preview
+                </h3>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {pageCount > 1 && (
+                  <div className="flex items-center gap-1 mr-2">
+                    <button
+                      type="button"
+                      onClick={() => goToPage(currentPage - 1)}
+                      disabled={currentPage <= 0}
+                      title="Previous slice"
+                      className="px-2 py-1 text-sm text-gray-700 dark:text-gray-200 rounded hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                    >
+                      ‹
+                    </button>
+                    <span className="text-xs tabular-nums text-gray-600 dark:text-gray-300 select-none">
+                      {currentPage + 1} / {pageCount}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => goToPage(currentPage + 1)}
+                      disabled={currentPage >= pageCount - 1}
+                      title="Next slice"
+                      className="px-2 py-1 text-sm text-gray-700 dark:text-gray-200 rounded hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                    >
+                      ›
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setExportZoom((z) => clampZoom(z - 0.25))}
+                  title="Zoom out"
+                  className="px-2.5 py-1 text-sm font-medium text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
+                >
+                  −
+                </button>
+                <span className="text-xs tabular-nums text-gray-600 dark:text-gray-300 w-12 text-center select-none">
+                  {Math.round(exportZoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setExportZoom((z) => clampZoom(z + 0.25))}
+                  title="Zoom in"
+                  className="px-2.5 py-1 text-sm font-medium text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExportZoom(0.5)}
+                  title="Reset zoom"
+                  className="ml-1 px-2 py-1 text-[11px] font-medium text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600"
+                >
+                  Reset
+                </button>
+                <button
+                  type="button"
+                  onClick={close}
+                  title="Close (Esc)"
+                  className="ml-2 px-2.5 py-1 text-sm font-medium text-white bg-red-600 hover:bg-gray-700 rounded"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            {/* Scrollable canvas area */}
+            <div className="flex-1 overflow-auto p-6 flex justify-center items-start bg-gray-100 dark:bg-gray-900">
+              {exportPreviewDataUrl ? (
+                <div className="shadow-2xl" style={{ width: Math.round(webtoonWidth * exportZoom) }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={exportPreviewDataUrl}
+                    alt={`Export preview of slice ${currentPage + 1}`}
+                    draggable={false}
+                    className="block w-full select-none"
+                  />
+                </div>
+              ) : (
+                <div className="mt-24 flex flex-col items-center gap-3 text-gray-500 dark:text-gray-400">
+                  <span className="w-8 h-8 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                  <span className="text-sm">Rendering export preview…</span>
+                </div>
+              )}
+            </div>
+           </div>
+          </div>
+        );
+      })()}
 
       {editingState && (() => {
         const page = originalPages.find((p) => p.pageIndex === editingState.pageIndex);

@@ -3,6 +3,10 @@ import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 
+// The client sends one window (~12 panels) per request, so each call is a single
+// vision request to Gemini. Give it headroom — vision calls can run 30-60s.
+export const maxDuration = 120;
+
 interface RosterMember {
   id: string;
   name: string;
