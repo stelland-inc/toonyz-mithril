@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
 /**
  * DELETE /api/mithril/s3/presign
  * Delete a previously uploaded temporary file from S3.
- * Only allows deletion of keys under mithril/3d-screenshots/ for safety.
+ * Only allows deletion of keys under an allowlisted set of prefixes for safety.
  *
  * Request: { key: string }
  */
@@ -71,7 +71,11 @@ export async function DELETE(request: NextRequest) {
     }
 
     const { key } = await request.json();
-    if (!key || !key.startsWith("mithril/3d-screenshots/")) {
+    const isAllowed =
+      typeof key === "string" &&
+      (key.startsWith("mithril/3d-screenshots/") ||
+        /^mithril\/[^/]+\/webtoon\/preview-cache\//.test(key));
+    if (!isAllowed) {
       return NextResponse.json({ error: "Invalid key" }, { status: 400 });
     }
 

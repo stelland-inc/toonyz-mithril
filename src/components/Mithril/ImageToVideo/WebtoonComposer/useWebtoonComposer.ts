@@ -1,6 +1,6 @@
-import { useReducer, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
-import { webtoonComposerReducer, initialState } from './reducer';
+import { useWebtoonComposerHistory } from './historyReducer';
 import type {
   BubbleOverlay,
   BubblePositionOverride,
@@ -27,7 +27,12 @@ import {
   saveWebtoonComposer,
 } from '../../services/firestore/webtoonComposer';
 import type { SavedPreviewLayout } from '../../services/firestore/webtoonComposer';
-import { uploadWebtoonSliceImage, uploadWebtoonPreviewPageImage, resolveS3Url } from '../../services/s3/images';
+import {
+  uploadWebtoonSliceImage,
+  uploadWebtoonPreviewPageImage,
+  deleteWebtoonPreviewPageImage,
+  resolveS3Url,
+} from '../../services/s3/images';
 import {
   applySfxTransform,
   getSfxRaster,
@@ -42,6 +47,14 @@ interface UseWebtoonComposerOptions {
 
 /** Browser canvas dimension cap; keep a safety margin below 32k. */
 const MAX_CANVAS_DIMENSION = 16000;
+
+/**
+ * Fixed empty (background-filled) band appended to the bottom of every page so
+ * pages don't feel tightly packed. Baked into each slice's rendered height, so
+ * it flows through the canvas size, the preview container, and the saved slices
+ * without affecting page membership (which is keyed off baseline geometry).
+ */
+const PAGE_BOTTOM_PADDING_PX = 200;
 
 /**
  * Resolve a stored image reference (raw S3 key OR absolute URL) to a CORS-safe
@@ -468,7 +481,16 @@ function getBubbleRect(
 }
 
 export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
-  const [state, dispatch] = useReducer(webtoonComposerReducer, initialState);
+  const {
+    state,
+    dispatch,
+    beginGesture,
+    commitGesture,
+    undo: historyUndo,
+    redo: historyRedo,
+    canUndo,
+    canRedo,
+  } = useWebtoonComposerHistory();
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -574,8 +596,15 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   // Debounce timer for persisting panel transforms on drag-end.
   const panelSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isSavingPreview, setIsSavingPreview] = useState(false);
+  // Number of preview pages persisted to S3 by the last successful save (or on
+  // load). Used to delete now-orphaned page_<i> objects when a later save
+  // produces fewer pages than the previous one.
+  const savedPageCountRef = useRef(0);
   // Debounce timer for persisting per-section canvas colours.
   const sectionColorSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Debounce timer for persisting the full undo/redo-affected slice set after
+  // UNDO/REDO (see scheduleHistorySave below).
+  const historySaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Latest projectId, so the unmount flush targets the correct project.
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
@@ -861,6 +890,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             slices: saved.slices,
           });
         }
+
+        // Seed the persisted page count so the next save can clean up any pages
+        // that become orphaned when the page count shrinks.
+        savedPageCountRef.current = saved?.savedPreview?.pageUrls?.length ?? 0;
 
         // If there is no in-memory render cache (fresh page load / first visit)
         // but a saved preview exists in Firestore, seed the cache from it so the
@@ -1249,7 +1282,9 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           // so the page shrinks to the next-lowest content instead of leaving a
           // dead whitespace band down to the old baseline. Membership is still
           // keyed off `baselineBottom`, so geometry/pages don't reflow.
-          height: sliceMovedBottom - sliceStartY,
+          // A fixed empty band is appended so pages have breathing room at the
+          // bottom instead of ending flush against the last panel.
+          height: sliceMovedBottom - sliceStartY + PAGE_BOTTOM_PADDING_PX,
           startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
           endPanel: layouts[endArrIdx].panel.panelIndex,
           panelCount: endArrIdx - sliceStartPanelArrIdx + 1,
@@ -1637,18 +1672,21 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
    * or a fresh page) replaces it. It is NOT memoized into the page cache.
    */
   const renderPanelDragPreview = useCallback(
-    (excludePanelIndex: number) => {
+    (excludePanelIndex: number | number[]) => {
       const layouts = previewLayoutsRef.current;
       const slices = previewSlicesRef.current;
       if (layouts.length === 0 || slices.length === 0) return;
       const boundary = slices[Math.min(Math.max(0, currentPage), slices.length - 1)];
       if (!boundary) return;
+      const excludeSet = new Set(
+        Array.isArray(excludePanelIndex) ? excludePanelIndex : [excludePanelIndex]
+      );
       const canvas = renderSliceCanvas(
         layouts,
         boundary,
         previewTotalHeightRef.current,
         false,
-        new Set([excludePanelIndex])
+        excludeSet
       );
       // Tag this transient render. If a REAL render (drag-end re-stitch, page
       // change, invalidation) bumps the token before this async toBlob resolves,
@@ -2151,6 +2189,21 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         savedPreview: { signature, layouts: serializedLayouts, slices, totalHeight, pageUrls },
       });
 
+      // Delete pages orphaned by a shrink in page count. The Firestore doc now
+      // references page_0..page_{N-1}; any page_i with i >= N from a previous,
+      // larger save is no longer referenced and must be removed from S3.
+      const prevCount = savedPageCountRef.current;
+      if (prevCount > pageUrls.length) {
+        await Promise.all(
+          Array.from({ length: prevCount - pageUrls.length }, (_, k) =>
+            deleteWebtoonPreviewPageImage(projectId, pageUrls.length + k).catch((err) =>
+              console.error(`Failed to delete orphaned preview page ${pageUrls.length + k}:`, err)
+            )
+          )
+        );
+      }
+      savedPageCountRef.current = pageUrls.length;
+
       dispatch({
         type: 'SET_STATUS',
         statusMessage: `Preview saved (${pageUrls.length} page(s)).`,
@@ -2339,6 +2392,59 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   }, [projectId]);
 
   /**
+   * Persist the full undo/redo-affected slice set after UNDO/REDO (debounced).
+   * Writes the whole persisted-slice subset rather than a diff, so rapid
+   * undo/redo bursts collapse into one write and nothing is missed — the
+   * config fields (panelOrder/gutterPx/etc.) are already re-persisted by the
+   * effect above on every state change including UNDO/REDO, so re-saving them
+   * here is harmless redundancy, not a correctness requirement.
+   */
+  const scheduleHistorySave = useCallback(() => {
+    if (historySaveTimerRef.current) clearTimeout(historySaveTimerRef.current);
+    historySaveTimerRef.current = setTimeout(() => {
+      const s = stateRef.current;
+      saveWebtoonComposer(projectId, {
+        bubbleOverrides: s.bubbleOverrides,
+        panelOverrides: s.panelOverrides,
+        sfxItems: s.sfxItems,
+        hiddenBubbleIds: s.hiddenBubbleIds,
+        canvasSectionColors: s.canvasSectionColors,
+        panelOrder: s.panelOrder,
+        gutterPx: s.gutterPx,
+        backgroundColor: s.backgroundColor,
+        perPanelPadding: s.perPanelPadding,
+        webtoonWidth: s.webtoonWidth,
+        maxSliceHeight: s.maxSliceHeight,
+        panelsPerPage: s.panelsPerPage,
+      }).catch(console.error);
+    }, 600);
+  }, [projectId]);
+
+  // Set when a panel transform changes so the post-render effect re-stitches the
+  // baked preview (panels are drawn into the canvas, so a move/scale needs a
+  // re-bake — and panels below must re-stack via computeLayout). Declared here
+  // (rather than solely at its original site further down) so undo/redo can
+  // set it before the ref's declaration would otherwise be reached.
+  const pendingPanelRestitchRef = useRef(false);
+
+  /** Undo the last checkpointed edit, then persist the reverted slices. */
+  const undo = useCallback(() => {
+    // A panel-transform undo needs the ref-gated restitch effect (below) to
+    // fire even though it bypasses commitPanelTransform/setPanelBorder/
+    // resetPanelOverrides, which are the only other places that set this flag.
+    pendingPanelRestitchRef.current = true;
+    historyUndo();
+    scheduleHistorySave();
+  }, [historyUndo, scheduleHistorySave]);
+
+  /** Redo the last undone edit, then persist the restored slices. */
+  const redo = useCallback(() => {
+    pendingPanelRestitchRef.current = true;
+    historyRedo();
+    scheduleHistorySave();
+  }, [historyRedo, scheduleHistorySave]);
+
+  /**
    * Update a bubble's override from a PREVIEW-space delta drag. dxPreview/
    * dyPreview are pixel deltas in preview space; they are converted back to
    * absolute strip space via previewScale. The starting strip position is the
@@ -2462,11 +2568,6 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     if (overrideSaveTimerRef.current) clearTimeout(overrideSaveTimerRef.current);
     saveWebtoonComposer(projectId, { bubbleOverrides: {} }).catch(console.error);
   }, [projectId]);
-
-  // Set when a panel transform changes so the post-render effect re-stitches the
-  // baked preview (panels are drawn into the canvas, so a move/scale needs a
-  // re-bake — and panels below must re-stack via computeLayout).
-  const pendingPanelRestitchRef = useRef(false);
 
   /**
    * Commit a panel's transform (uniform `scale` and/or horizontal `offsetX`),
@@ -2630,6 +2731,27 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           }).catch(console.error);
         }
       }
+      if (historySaveTimerRef.current) {
+        clearTimeout(historySaveTimerRef.current);
+        historySaveTimerRef.current = null;
+        if (projectIdRef.current) {
+          const s = stateRef.current;
+          saveWebtoonComposer(projectIdRef.current, {
+            bubbleOverrides: s.bubbleOverrides,
+            panelOverrides: s.panelOverrides,
+            sfxItems: s.sfxItems,
+            hiddenBubbleIds: s.hiddenBubbleIds,
+            canvasSectionColors: s.canvasSectionColors,
+            panelOrder: s.panelOrder,
+            gutterPx: s.gutterPx,
+            backgroundColor: s.backgroundColor,
+            perPanelPadding: s.perPanelPadding,
+            webtoonWidth: s.webtoonWidth,
+            maxSliceHeight: s.maxSliceHeight,
+            panelsPerPage: s.panelsPerPage,
+          }).catch(console.error);
+        }
+      }
       clearSfxRasterCache();
     };
   }, []);
@@ -2761,6 +2883,12 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     moveBubbleFromPreview,
     resizeBubble,
     commitPanelTransform,
+    beginGesture,
+    commitGesture,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
     renderPanelDragPreview,
     reloadFromReframe,
     setPanelBorder,

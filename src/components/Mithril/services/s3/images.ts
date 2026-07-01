@@ -1955,6 +1955,28 @@ export async function uploadWebtoonPreviewPageImage(
 }
 
 /**
+ * Delete a composer preview page from S3 (preview cache path).
+ * Used to clean up pages orphaned when a later save produces fewer pages.
+ */
+export async function deleteWebtoonPreviewPageImage(
+  projectId: string,
+  pageIndex: number,
+): Promise<void> {
+  const key = getWebtoonPreviewPageKey(projectId, pageIndex);
+
+  const res = await fetch('/api/mithril/s3/presign', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key }),
+  });
+
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || 'Failed to delete webtoon preview page from S3');
+  }
+}
+
+/**
  * S3 key for a manually re-framed (resized) webtoon reframe panel.
  *   mithril/{projectId}/webtoon/reframe-framed/page_{p}/panel_{i}_w{wPct}h{hPct}.png
  *
