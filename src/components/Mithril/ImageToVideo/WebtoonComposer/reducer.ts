@@ -115,7 +115,7 @@ export type WebtoonComposerAction =
  * range (0, panelCount). Position 0 is the implicit first page and is never
  * stored; a break at/after panelCount is out of range.
  */
-function normalizePageBreaks(breaks: number[], panelCount: number): number[] {
+export function normalizePageBreaks(breaks: number[], panelCount: number): number[] {
   return Array.from(new Set(breaks))
     .filter((p) => Number.isInteger(p) && p > 0 && p < panelCount)
     .sort((a, b) => a - b);

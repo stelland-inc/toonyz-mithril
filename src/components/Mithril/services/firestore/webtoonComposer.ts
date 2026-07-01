@@ -80,6 +80,8 @@ export interface SavedPreviewLayout {
   artY: number;
   artWidth: number;
   artHeight: number;
+  /** Page (0-based) this panel belongs to. Coordinates are page-local. */
+  pageIndex: number;
 }
 
 /** Persisted preview cache — survives refresh if the source panels/settings match. */
@@ -187,6 +189,7 @@ function sanitizeSavedPreview(raw: unknown): SavedPreview | undefined {
       artY: l.artY as number,
       artWidth: l.artWidth as number,
       artHeight: l.artHeight as number,
+      pageIndex: fin(l.pageIndex) ? (l.pageIndex as number) : 0,
     });
   }
   const slices: SliceBoundary[] = [];
