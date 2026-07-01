@@ -43,6 +43,10 @@ export default function WebtoonComposer() {
     commitPanelTransform,
     beginGesture,
     commitGesture,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
     renderPanelDragPreview,
     setPanelBorder,
     resetPanelOverrides,
@@ -161,6 +165,42 @@ export default function WebtoonComposer() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [showExportModal, setExportPreviewActive]);
+  // Undo/redo keyboard shortcuts: Ctrl/Cmd+Z to undo, Ctrl/Cmd+Shift+Z or
+  // Ctrl+Y (Windows convention) to redo. Ignored while typing in an
+  // input/textarea/contentEditable so it doesn't clobber native text undo.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTypingTarget =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable;
+      if (isTypingTarget) return;
+
+      const key = e.key.toLowerCase();
+      const isUndo = (e.ctrlKey || e.metaKey) && !e.shiftKey && key === 'z';
+      const isRedo =
+        ((e.ctrlKey || e.metaKey) && e.shiftKey && key === 'z') ||
+        (e.ctrlKey && !e.shiftKey && key === 'y');
+
+      if (isUndo) {
+        if (canUndo) {
+          e.preventDefault();
+          undo();
+        }
+        return;
+      }
+      if (isRedo) {
+        if (canRedo) {
+          e.preventDefault();
+          redo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo, canUndo, canRedo]);
+
   const [editingState, setEditingState] = useState<{ bubbleId: string; pageIndex: number } | null>(null);
   const [jumpDraft, setJumpDraft] = useState('');
 
@@ -787,6 +827,35 @@ export default function WebtoonComposer() {
                     className="px-2 py-0.5 text-sm font-medium text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
                   >
                     ›
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Floating undo/redo group — same sticky pattern as the page pager,
+                placed opposite the Save button so they don't collide. */}
+            {previewDataUrl && (
+              <div className="sticky bottom-3 z-30 flex justify-start pl-3 pointer-events-none">
+                <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-gray-300 dark:border-gray-600 shadow-lg px-1.5 py-1">
+                  <button
+                    type="button"
+                    onClick={undo}
+                    disabled={!canUndo}
+                    title="Undo (Ctrl+Z / Cmd+Z)"
+                    aria-label="Undo"
+                    className="px-2 py-0.5 text-sm font-medium text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                  >
+                    ↶
+                  </button>
+                  <button
+                    type="button"
+                    onClick={redo}
+                    disabled={!canRedo}
+                    title="Redo (Ctrl+Shift+Z / Cmd+Shift+Z / Ctrl+Y)"
+                    aria-label="Redo"
+                    className="px-2 py-0.5 text-sm font-medium text-gray-700 dark:text-gray-200 rounded-full hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-30 disabled:cursor-not-allowed"
+                  >
+                    ↷
                   </button>
                 </div>
               </div>
