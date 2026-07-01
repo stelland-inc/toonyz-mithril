@@ -49,6 +49,14 @@ interface UseWebtoonComposerOptions {
 const MAX_CANVAS_DIMENSION = 16000;
 
 /**
+ * Fixed empty (background-filled) band appended to the bottom of every page so
+ * pages don't feel tightly packed. Baked into each slice's rendered height, so
+ * it flows through the canvas size, the preview container, and the saved slices
+ * without affecting page membership (which is keyed off baseline geometry).
+ */
+const PAGE_BOTTOM_PADDING_PX = 200;
+
+/**
  * Resolve a stored image reference (raw S3 key OR absolute URL) to a CORS-safe
  * proxy URL suitable for loading into a canvas without tainting it.
  * Raw keys are first promoted to an absolute CDN URL via resolveS3Url, then
@@ -1262,7 +1270,9 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           // so the page shrinks to the next-lowest content instead of leaving a
           // dead whitespace band down to the old baseline. Membership is still
           // keyed off `baselineBottom`, so geometry/pages don't reflow.
-          height: sliceMovedBottom - sliceStartY,
+          // A fixed empty band is appended so pages have breathing room at the
+          // bottom instead of ending flush against the last panel.
+          height: sliceMovedBottom - sliceStartY + PAGE_BOTTOM_PADDING_PX,
           startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
           endPanel: layouts[endArrIdx].panel.panelIndex,
           panelCount: endArrIdx - sliceStartPanelArrIdx + 1,
