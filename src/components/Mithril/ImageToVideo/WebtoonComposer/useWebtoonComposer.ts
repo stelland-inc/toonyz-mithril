@@ -2420,14 +2420,26 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     }, 600);
   }, [projectId]);
 
+  // Set when a panel transform changes so the post-render effect re-stitches the
+  // baked preview (panels are drawn into the canvas, so a move/scale needs a
+  // re-bake — and panels below must re-stack via computeLayout). Declared here
+  // (rather than solely at its original site further down) so undo/redo can
+  // set it before the ref's declaration would otherwise be reached.
+  const pendingPanelRestitchRef = useRef(false);
+
   /** Undo the last checkpointed edit, then persist the reverted slices. */
   const undo = useCallback(() => {
+    // A panel-transform undo needs the ref-gated restitch effect (below) to
+    // fire even though it bypasses commitPanelTransform/setPanelBorder/
+    // resetPanelOverrides, which are the only other places that set this flag.
+    pendingPanelRestitchRef.current = true;
     historyUndo();
     scheduleHistorySave();
   }, [historyUndo, scheduleHistorySave]);
 
   /** Redo the last undone edit, then persist the restored slices. */
   const redo = useCallback(() => {
+    pendingPanelRestitchRef.current = true;
     historyRedo();
     scheduleHistorySave();
   }, [historyRedo, scheduleHistorySave]);
@@ -2556,11 +2568,6 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     if (overrideSaveTimerRef.current) clearTimeout(overrideSaveTimerRef.current);
     saveWebtoonComposer(projectId, { bubbleOverrides: {} }).catch(console.error);
   }, [projectId]);
-
-  // Set when a panel transform changes so the post-render effect re-stitches the
-  // baked preview (panels are drawn into the canvas, so a move/scale needs a
-  // re-bake — and panels below must re-stack via computeLayout).
-  const pendingPanelRestitchRef = useRef(false);
 
   /**
    * Commit a panel's transform (uniform `scale` and/or horizontal `offsetX`),
