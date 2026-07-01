@@ -106,6 +106,11 @@ export function webtoonComposerHistoryReducer(
 ): WebtoonComposerHistoryState {
   switch (action.type) {
     case 'UNDO': {
+      // A gesture (drag/resize/rotate) is in progress — its checkpoint hasn't
+      // been pushed yet, so undoing now would pop the wrong entry and, once
+      // COMMIT_GESTURE later pushes the stale baseline, corrupt history
+      // ordering. Treat as a no-op until the gesture commits.
+      if (state.gestureBaseline !== null) return state;
       if (state.past.length === 0) return state;
       const previous = state.past[state.past.length - 1];
       const newPast = state.past.slice(0, -1);
@@ -118,6 +123,8 @@ export function webtoonComposerHistoryReducer(
     }
 
     case 'REDO': {
+      // Same rationale as UNDO above — don't redo mid-gesture.
+      if (state.gestureBaseline !== null) return state;
       if (state.future.length === 0) return state;
       const next = state.future[0];
       const newFuture = state.future.slice(1);

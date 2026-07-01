@@ -481,7 +481,16 @@ function getBubbleRect(
 }
 
 export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
-  const { state, dispatch, beginGesture, commitGesture } = useWebtoonComposerHistory();
+  const {
+    state,
+    dispatch,
+    beginGesture,
+    commitGesture,
+    undo: historyUndo,
+    redo: historyRedo,
+    canUndo,
+    canRedo,
+  } = useWebtoonComposerHistory();
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -593,6 +602,9 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const savedPageCountRef = useRef(0);
   // Debounce timer for persisting per-section canvas colours.
   const sectionColorSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Debounce timer for persisting the full undo/redo-affected slice set after
+  // UNDO/REDO (see scheduleHistorySave below).
+  const historySaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Latest projectId, so the unmount flush targets the correct project.
   const projectIdRef = useRef(projectId);
   projectIdRef.current = projectId;
@@ -2380,6 +2392,47 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   }, [projectId]);
 
   /**
+   * Persist the full undo/redo-affected slice set after UNDO/REDO (debounced).
+   * Writes the whole persisted-slice subset rather than a diff, so rapid
+   * undo/redo bursts collapse into one write and nothing is missed — the
+   * config fields (panelOrder/gutterPx/etc.) are already re-persisted by the
+   * effect above on every state change including UNDO/REDO, so re-saving them
+   * here is harmless redundancy, not a correctness requirement.
+   */
+  const scheduleHistorySave = useCallback(() => {
+    if (historySaveTimerRef.current) clearTimeout(historySaveTimerRef.current);
+    historySaveTimerRef.current = setTimeout(() => {
+      const s = stateRef.current;
+      saveWebtoonComposer(projectId, {
+        bubbleOverrides: s.bubbleOverrides,
+        panelOverrides: s.panelOverrides,
+        sfxItems: s.sfxItems,
+        hiddenBubbleIds: s.hiddenBubbleIds,
+        canvasSectionColors: s.canvasSectionColors,
+        panelOrder: s.panelOrder,
+        gutterPx: s.gutterPx,
+        backgroundColor: s.backgroundColor,
+        perPanelPadding: s.perPanelPadding,
+        webtoonWidth: s.webtoonWidth,
+        maxSliceHeight: s.maxSliceHeight,
+        panelsPerPage: s.panelsPerPage,
+      }).catch(console.error);
+    }, 600);
+  }, [projectId]);
+
+  /** Undo the last checkpointed edit, then persist the reverted slices. */
+  const undo = useCallback(() => {
+    historyUndo();
+    scheduleHistorySave();
+  }, [historyUndo, scheduleHistorySave]);
+
+  /** Redo the last undone edit, then persist the restored slices. */
+  const redo = useCallback(() => {
+    historyRedo();
+    scheduleHistorySave();
+  }, [historyRedo, scheduleHistorySave]);
+
+  /**
    * Update a bubble's override from a PREVIEW-space delta drag. dxPreview/
    * dyPreview are pixel deltas in preview space; they are converted back to
    * absolute strip space via previewScale. The starting strip position is the
@@ -2671,6 +2724,27 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           }).catch(console.error);
         }
       }
+      if (historySaveTimerRef.current) {
+        clearTimeout(historySaveTimerRef.current);
+        historySaveTimerRef.current = null;
+        if (projectIdRef.current) {
+          const s = stateRef.current;
+          saveWebtoonComposer(projectIdRef.current, {
+            bubbleOverrides: s.bubbleOverrides,
+            panelOverrides: s.panelOverrides,
+            sfxItems: s.sfxItems,
+            hiddenBubbleIds: s.hiddenBubbleIds,
+            canvasSectionColors: s.canvasSectionColors,
+            panelOrder: s.panelOrder,
+            gutterPx: s.gutterPx,
+            backgroundColor: s.backgroundColor,
+            perPanelPadding: s.perPanelPadding,
+            webtoonWidth: s.webtoonWidth,
+            maxSliceHeight: s.maxSliceHeight,
+            panelsPerPage: s.panelsPerPage,
+          }).catch(console.error);
+        }
+      }
       clearSfxRasterCache();
     };
   }, []);
@@ -2804,6 +2878,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     commitPanelTransform,
     beginGesture,
     commitGesture,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
     renderPanelDragPreview,
     reloadFromReframe,
     setPanelBorder,
