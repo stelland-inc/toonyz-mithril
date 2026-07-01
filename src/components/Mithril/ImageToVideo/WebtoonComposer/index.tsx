@@ -513,6 +513,12 @@ function DraggablePanel({
   containerHeight,
   onDragStart,
   onCommit,
+  isSelected,
+  onSelect,
+  onBeginDrag,
+  onGroupDragMove,
+  onGroupDragEnd,
+  groupMove,
 }: {
   overlay: PanelOverlay;
   previewScale: number;
@@ -522,22 +528,44 @@ function DraggablePanel({
   containerWidth: number;
   containerHeight: number;
   /** Fired when a move/resize starts, so the parent can re-render the preview
-   *  with this panel omitted from the bake (its overlay ghost stands in for it
-   *  while dragging — otherwise the baked copy stays frozen at the old spot). */
-  onDragStart: (panelIndex: number) => void;
+   *  with this panel (or the whole selected group, for a group drag) omitted
+   *  from the bake (its overlay ghost stands in for it while dragging —
+   *  otherwise the baked copy stays frozen at the old spot). */
+  onDragStart: (panelIndex: number | number[]) => void;
   /** Persist a panel transform (uniform scale and/or horizontal offset). */
   onCommit: (
     panelIndex: number,
     patch: { scale?: number; offsetX?: number; offsetY?: number }
   ) => void;
+  /** Whether this panel is part of the active multi-select. */
+  isSelected: boolean;
+  /** Toggle/set selection on a plain (non-dragged) click. `additive` is true
+   *  when shift/ctrl/cmd was held. */
+  onSelect: (panelIndex: number, additive: boolean) => void;
+  /** Called once a pointer-down on the move surface crosses the drag threshold.
+   *  Returns the indices that will move together — either the current
+   *  multi-selection (if this panel is part of one) or just this panel
+   *  (collapsing the selection). */
+  onBeginDrag: (panelIndex: number) => number[];
+  /** Broadcasts the live group-drag offset (preview px) so every selected
+   *  panel renders the same ghost translate, not just the one under the pointer. */
+  onGroupDragMove: (dx: number, dy: number, indices: number[]) => void;
+  /** Fired on release of a group drag — parent commits each panel's offset
+   *  and re-stitches once. */
+  onGroupDragEnd: (indices: number[], dx: number, dy: number) => void;
+  /** The active group drag broadcast from the parent, if any. */
+  groupMove: { indices: number[]; dx: number; dy: number } | null;
 }) {
-  // Live drag feedback in preview space: 2D translate + scale factor.
+  // Live drag feedback in preview space: 2D translate + scale factor. Used for
+  // solo drags/resizes; group drags instead read `groupMove` from the parent.
   const [drag, setDrag] = useState<{ tx: number; ty: number; sf: number } | null>(null);
   const moveRef = useRef<{
     startX: number;
     startY: number;
     startOffsetX: number;
     startOffsetY: number;
+    moved: boolean;
+    groupIndices: number[] | null;
   } | null>(null);
   const resizeRef = useRef<{
     startX: number;
@@ -548,8 +576,10 @@ function DraggablePanel({
   } | null>(null);
 
   const clampScale = (n: number) => Math.min(3, Math.max(0.2, n));
+  const MOVE_THRESHOLD = 4; // screen px before a pointer-down is treated as a drag, not a click
 
-  // ── Move handle: free 2D move from the panel's stacked baseline ───────────
+  // ── Move handle: free 2D move from the panel's stacked baseline, or a click
+  //    to select if the pointer never moves past the threshold ─────────────
   const startMove = useCallback(
     (e: React.PointerEvent<Element>) => {
       e.preventDefault();
@@ -560,36 +590,67 @@ function DraggablePanel({
         startY: e.clientY,
         startOffsetX: overlay.offsetX,
         startOffsetY: overlay.offsetY,
+        moved: false,
+        groupIndices: null,
       };
-      onDragStart(overlay.panelIndex);
-      setDrag({ tx: 0, ty: 0, sf: 1 });
     },
-    [overlay.offsetX, overlay.offsetY, overlay.panelIndex, onDragStart]
+    [overlay.offsetX, overlay.offsetY]
   );
-  const moveMove = useCallback((e: React.PointerEvent<Element>) => {
-    if (!moveRef.current) return;
-    setDrag({
-      tx: e.clientX - moveRef.current.startX,
-      ty: e.clientY - moveRef.current.startY,
-      sf: 1,
-    });
-  }, []);
+  const moveMove = useCallback(
+    (e: React.PointerEvent<Element>) => {
+      const st = moveRef.current;
+      if (!st) return;
+      const dx = e.clientX - st.startX;
+      const dy = e.clientY - st.startY;
+      if (!st.moved) {
+        if (Math.hypot(dx, dy) < MOVE_THRESHOLD) return;
+        st.moved = true;
+        const indices = onBeginDrag(overlay.panelIndex);
+        if (indices.length > 1) {
+          st.groupIndices = indices;
+          onDragStart(indices);
+        } else {
+          st.groupIndices = null;
+          onDragStart(overlay.panelIndex);
+          setDrag({ tx: 0, ty: 0, sf: 1 });
+        }
+      }
+      if (st.groupIndices) {
+        onGroupDragMove(dx, dy, st.groupIndices);
+      } else {
+        setDrag({ tx: dx, ty: dy, sf: 1 });
+      }
+    },
+    [onBeginDrag, onDragStart, onGroupDragMove, overlay.panelIndex]
+  );
   const endMove = useCallback(
     (e: React.PointerEvent<Element>) => {
-      if (!moveRef.current) return;
-      const ps = previewScale || 1;
-      const offsetX = moveRef.current.startOffsetX + (e.clientX - moveRef.current.startX) / ps;
-      const offsetY = moveRef.current.startOffsetY + (e.clientY - moveRef.current.startY) / ps;
+      const st = moveRef.current;
+      if (!st) return;
       moveRef.current = null;
-      setDrag(null);
       try {
         (e.target as Element).releasePointerCapture(e.pointerId);
       } catch {
         /* ignore */
       }
-      onCommit(overlay.panelIndex, { offsetX, offsetY });
+      if (!st.moved) {
+        // Plain click — select only, no offset/re-stitch.
+        onSelect(overlay.panelIndex, e.shiftKey || e.ctrlKey || e.metaKey);
+        return;
+      }
+      const dx = e.clientX - st.startX;
+      const dy = e.clientY - st.startY;
+      if (st.groupIndices) {
+        onGroupDragEnd(st.groupIndices, dx, dy);
+      } else {
+        const ps = previewScale || 1;
+        const offsetX = st.startOffsetX + dx / ps;
+        const offsetY = st.startOffsetY + dy / ps;
+        setDrag(null);
+        onCommit(overlay.panelIndex, { offsetX, offsetY });
+      }
     },
-    [onCommit, overlay.panelIndex, previewScale]
+    [onCommit, onGroupDragEnd, onSelect, overlay.panelIndex, previewScale]
   );
 
   // ── Resize handle: uniform scale anchored at the panel's top-left corner ──
@@ -663,6 +724,18 @@ function DraggablePanel({
       )
     : overlay.height - GRIP - INSET;
 
+  // Group members (other than the one under the pointer) have no local `drag`
+  // state of their own — they render the parent-broadcast `groupMove` offset
+  // instead, so the whole selection visibly moves together.
+  const liveDrag =
+    groupMove && groupMove.indices.includes(overlay.panelIndex)
+      ? { tx: groupMove.dx, ty: groupMove.dy, sf: 1 }
+      : drag;
+
+  const outline = isSelected
+    ? '2px solid rgba(59,130,246,0.95)'
+    : `${overlay.hasOverride ? '1px solid' : '1px dashed'} rgba(16,185,129,0.8)`;
+
   return (
     <div
       style={{
@@ -672,16 +745,16 @@ function DraggablePanel({
         width: overlay.width,
         height: overlay.height,
         pointerEvents: 'none',
-        outline: `${overlay.hasOverride ? '1px solid' : '1px dashed'} rgba(16,185,129,0.8)`,
-        transform: drag
-          ? `translate(${drag.tx}px, ${drag.ty}px) scale(${drag.sf})`
+        outline,
+        transform: liveDrag
+          ? `translate(${liveDrag.tx}px, ${liveDrag.ty}px) scale(${liveDrag.sf})`
           : undefined,
         transformOrigin: 'top left',
-        zIndex: drag ? 5 : 1,
+        zIndex: liveDrag ? 5 : 1,
       }}
     >
       {/* Live ghost of the panel art while dragging (the baked copy stays put). */}
-      {drag && (
+      {liveDrag && (
         /* eslint-disable-next-line @next/next/no-img-element */
         <img
           src={overlay.src}
@@ -1795,6 +1868,58 @@ export default function WebtoonComposer() {
   } = state;
 
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  // Multi-select for panels in the Preview: shift/ctrl/cmd-click adds/removes
+  // a panel from the selection; dragging any selected panel moves the whole
+  // selection together, dragging an unselected panel moves it alone (and
+  // collapses the selection to just that panel).
+  const [selectedPanelIndices, setSelectedPanelIndices] = useState<number[]>([]);
+  const selectedPanelIndicesRef = useRef<number[]>([]);
+  useEffect(() => {
+    selectedPanelIndicesRef.current = selectedPanelIndices;
+  }, [selectedPanelIndices]);
+  // Live broadcast of an in-progress group drag's offset, so every selected
+  // panel (not just the one under the pointer) renders the same ghost delta.
+  const [groupMove, setGroupMove] = useState<{ indices: number[]; dx: number; dy: number } | null>(
+    null
+  );
+
+  const clearSelection = useCallback(() => setSelectedPanelIndices([]), []);
+
+  const selectPanel = useCallback((panelIndex: number, additive: boolean) => {
+    setSelectedPanelIndices((prev) => {
+      if (!additive) return [panelIndex];
+      return prev.includes(panelIndex)
+        ? prev.filter((i) => i !== panelIndex)
+        : [...prev, panelIndex];
+    });
+  }, []);
+
+  // Decides single vs group drag when a panel-drag crosses the move threshold.
+  // Collapses the selection to just panelIndex when it isn't part of an
+  // existing multi-panel selection. Returns the indices that will move together.
+  const beginPanelDrag = useCallback((panelIndex: number): number[] => {
+    const current = selectedPanelIndicesRef.current;
+    if (current.includes(panelIndex) && current.length > 1) return current;
+    setSelectedPanelIndices([panelIndex]);
+    return [panelIndex];
+  }, []);
+
+  const handlePanelGroupDragEnd = useCallback(
+    (indices: number[], dxPreview: number, dyPreview: number) => {
+      const ps = previewScale || 1;
+      const dxStrip = dxPreview / ps;
+      const dyStrip = dyPreview / ps;
+      for (const panelIndex of indices) {
+        const existing = state.panelOverrides[panelIndex];
+        const offsetX = (existing?.offsetX ?? 0) + dxStrip;
+        const offsetY = (existing?.offsetY ?? 0) + dyStrip;
+        commitPanelTransform(panelIndex, { offsetX, offsetY });
+      }
+      setGroupMove(null);
+    },
+    [previewScale, state.panelOverrides, commitPanelTransform]
+  );
+
   const [selectedSfxId, setSelectedSfxId] = useState<string | null>(null);
   const [sfxOpen, setSfxOpen] = useState(false);
   // Show/hide the read-only original-page reference column beside the preview.
@@ -1843,6 +1968,22 @@ export default function WebtoonComposer() {
   useEffect(() => {
     previewScrollRef.current?.scrollTo({ top: 0, behavior: 'instant' });
   }, [currentPage]);
+
+  // Clear panel selection whenever the visible page changes — a selection
+  // spanning panels no longer on screen would be confusing to drag.
+  useEffect(() => {
+    clearSelection();
+  }, [currentPage, clearSelection]);
+
+  // Clear panel selection on Escape (mirrors the export-modal Escape handler).
+  useEffect(() => {
+    if (selectedPanelIndices.length === 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') clearSelection();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedPanelIndices.length, clearSelection]);
 
   // Restore the last scroll position when the preview is rehydrated from cache.
   useEffect(() => {
@@ -2310,6 +2451,13 @@ export default function WebtoonComposer() {
                     />
                     panel (drag ✥ grip to move, corner to resize)
                   </span>
+                  <span className="flex items-center gap-1">
+                    <span
+                      className="inline-block w-3 h-2 rounded-sm"
+                      style={{ outline: '2px solid rgba(59,130,246,0.95)' }}
+                    />
+                    selected (shift/ctrl/cmd-click to multi-select, drag to move together, Esc to clear)
+                  </span>
                 </div>
               </>
             )}
@@ -2320,6 +2468,18 @@ export default function WebtoonComposer() {
               {previewDataUrl ? (
                 <div
                   className="relative overflow-hidden"
+                  onClick={(e) => {
+                    // Native `click` bubbles from panel/bubble children even
+                    // though their pointerdown handlers stopPropagation (that
+                    // only stops the pointerdown dispatch, not the separate
+                    // click dispatch that follows pointerup). Only clear the
+                    // selection when the click lands on genuinely empty space
+                    // (this container or the baked preview `<img>` itself),
+                    // not when it bubbled up from a child overlay.
+                    if (e.target === e.currentTarget || (e.target as Element).tagName === 'IMG') {
+                      clearSelection();
+                    }
+                  }}
                   style={{
                     width: Math.round(webtoonWidth * previewScale),
                   }}
@@ -2342,6 +2502,12 @@ export default function WebtoonComposer() {
                       )}
                       onDragStart={renderPanelDragPreview}
                       onCommit={commitPanelTransform}
+                      isSelected={selectedPanelIndices.includes(overlay.panelIndex)}
+                      onSelect={selectPanel}
+                      onBeginDrag={beginPanelDrag}
+                      onGroupDragMove={(dx, dy, indices) => setGroupMove({ indices, dx, dy })}
+                      onGroupDragEnd={handlePanelGroupDragEnd}
+                      groupMove={groupMove}
                     />
                   ))}
                   {bubbleOverlays.map((overlay) => (

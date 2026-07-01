@@ -1637,18 +1637,21 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
    * or a fresh page) replaces it. It is NOT memoized into the page cache.
    */
   const renderPanelDragPreview = useCallback(
-    (excludePanelIndex: number) => {
+    (excludePanelIndex: number | number[]) => {
       const layouts = previewLayoutsRef.current;
       const slices = previewSlicesRef.current;
       if (layouts.length === 0 || slices.length === 0) return;
       const boundary = slices[Math.min(Math.max(0, currentPage), slices.length - 1)];
       if (!boundary) return;
+      const excludeSet = new Set(
+        Array.isArray(excludePanelIndex) ? excludePanelIndex : [excludePanelIndex]
+      );
       const canvas = renderSliceCanvas(
         layouts,
         boundary,
         previewTotalHeightRef.current,
         false,
-        new Set([excludePanelIndex])
+        excludeSet
       );
       // Tag this transient render. If a REAL render (drag-end re-stitch, page
       // change, invalidation) bumps the token before this async toBlob resolves,
