@@ -543,6 +543,20 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   // the dragged panel omitted). Owned here; revoked when a real render replaces
   // it. Kept out of the page cache so it never persists past the drag.
   const dragPreviewUrlRef = useRef<string | null>(null);
+  // Object URL of the baked "export preview": the current page rendered exactly
+  // as it will be written out (panel art + borders + baked bubbles/SFX, no
+  // draggable overlays). Distinct from previewDataUrl, which omits the bake so
+  // overlays stay draggable. Owned here; revoked when replaced or on unmount.
+  const [exportPreviewDataUrl, setExportPreviewDataUrl] = useState<string | null>(
+    null
+  );
+  const exportPreviewUrlRef = useRef<string | null>(null);
+  // Guards async export-preview encodes so a superseded run can't clobber a newer one.
+  const exportRenderTokenRef = useRef(0);
+  // Whether the export popup is open. The baked export render only runs while
+  // this is true, so a full-res PNG encode isn't paid on every edit when the
+  // popup is closed. Consumer flips it via `setExportPreviewActive`.
+  const exportPreviewActiveRef = useRef(false);
   // Bump to force overlay recomputation after a stitch.
   const [previewVersion, setPreviewVersion] = useState(0);
   // True once a preview/slice plan reflects the current settings + order.
@@ -947,6 +961,11 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       if (dragPreviewUrlRef.current) {
         URL.revokeObjectURL(dragPreviewUrlRef.current);
         dragPreviewUrlRef.current = null;
+      }
+      // Drop the baked export preview so its blob can't leak across projects.
+      if (exportPreviewUrlRef.current) {
+        URL.revokeObjectURL(exportPreviewUrlRef.current);
+        exportPreviewUrlRef.current = null;
       }
     };
     // reloadNonce re-runs this loader on demand (reloadFromReframe) so reframe
@@ -1646,6 +1665,77 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     },
     [currentPage, renderSliceCanvas]
   );
+
+  /**
+   * Render the current page exactly as it will be EXPORTED — panel art, borders,
+   * and BAKED bubble/SFX overlays — into a standalone image shown beside the
+   * editor. Mirrors the export renderer (`bakeOverlays = true`), so it is a true
+   * WYSIWYG of the slice that gets written out. The previous URL is revoked when
+   * a newer render replaces it; token-guarded so a superseded async encode can
+   * never clobber a fresher one.
+   */
+  const renderExportPreview = useCallback(async () => {
+    const layouts = previewLayoutsRef.current;
+    const slices = previewSlicesRef.current;
+    if (layouts.length === 0 || slices.length === 0) return;
+    const boundary =
+      slices[Math.min(Math.max(0, currentPage), slices.length - 1)];
+    if (!boundary) return;
+    const token = ++exportRenderTokenRef.current;
+    const canvas = renderSliceCanvas(
+      layouts,
+      boundary,
+      previewTotalHeightRef.current,
+      true
+    );
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/png')
+    );
+    if (token !== exportRenderTokenRef.current || !blob) return;
+    const url = URL.createObjectURL(blob);
+    if (exportPreviewUrlRef.current)
+      URL.revokeObjectURL(exportPreviewUrlRef.current);
+    exportPreviewUrlRef.current = url;
+    setExportPreviewDataUrl(url);
+  }, [currentPage, renderSliceCanvas]);
+
+  /**
+   * Open/close the export popup's render loop. Turning it on renders the current
+   * slice immediately; turning it off stops further re-renders (so edits with the
+   * popup closed don't pay a full-res PNG encode).
+   */
+  const setExportPreviewActive = useCallback(
+    (active: boolean) => {
+      exportPreviewActiveRef.current = active;
+      if (active) void renderExportPreview();
+    },
+    [renderExportPreview]
+  );
+
+  // Keep the baked export preview in sync with anything that changes the
+  // exported pixels — page changes, re-stitches, and live bubble/SFX/panel/
+  // colour edits (which mutate state without bumping previewVersion). Debounced
+  // so dragging doesn't re-encode a full-resolution canvas on every move. Only
+  // runs while the popup is open (see `setExportPreviewActive`).
+  useEffect(() => {
+    if (!exportPreviewActiveRef.current) return;
+    if (previewLayoutsRef.current.length === 0) return;
+    const t = setTimeout(() => {
+      void renderExportPreview();
+    }, 200);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    renderExportPreview,
+    previewVersion,
+    currentPage,
+    state.bubbleOverrides,
+    state.panelOverrides,
+    state.sfxItems,
+    state.hiddenBubbleIds,
+    state.canvasSectionColors,
+    state.backgroundColor,
+  ]);
 
   // ── Stitch / Preview: compose the strip, then show the current page only ──
   const stitchPreview = useCallback(async () => {
@@ -2652,6 +2742,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     orderedPanels,
     originalPages,
     previewDataUrl,
+    exportPreviewDataUrl,
+    setExportPreviewActive,
     previewScale,
     sliceBoundaries,
     previewFresh,
