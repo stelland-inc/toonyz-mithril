@@ -347,7 +347,8 @@ function buildPreviewSignature(
   webtoonWidth: number,
   maxSliceHeight: number,
   panelsPerPage: number,
-  panelOverrides: Record<number, PanelTransformOverride>
+  panelOverrides: Record<number, PanelTransformOverride>,
+  pageBreaks: number[]
 ): string {
   return [
     composerPanelsSignature(panels),
@@ -360,6 +361,7 @@ function buildPreviewSignature(
     maxSliceHeight,
     panelsPerPage,
     JSON.stringify(panelOverrides),
+    pageBreaks.join(','),
   ].join('|');
 }
 
@@ -883,6 +885,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             maxSliceHeight: saved.maxSliceHeight,
             panelsPerPage: saved.panelsPerPage,
             panelOrder: restoredOrder,
+            pageBreaks: saved.pageBreaks,
             bubbleOverrides: saved.bubbleOverrides,
             panelOverrides: saved.panelOverrides ?? {},
             hiddenBubbleIds: saved.hiddenBubbleIds,
@@ -911,7 +914,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             saved.webtoonWidth,
             saved.maxSliceHeight,
             saved.panelsPerPage,
-            saved.panelOverrides ?? {}
+            saved.panelOverrides ?? {},
+            saved.pageBreaks
           );
           if (sp.signature === currentSig && sp.pageUrls.length > 0 && sp.layouts.length > 0) {
             const restoredLayouts: PanelLayout[] = sp.layouts
@@ -1057,6 +1061,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         maxSliceHeight: s.maxSliceHeight,
         panelsPerPage: s.panelsPerPage,
         panelOrder: s.panelOrder,
+        pageBreaks: s.pageBreaks,
       }).catch(console.error);
     }, 600);
     return () => clearTimeout(timer);
@@ -1069,6 +1074,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     state.maxSliceHeight,
     state.panelsPerPage,
     state.panelOrder,
+    state.pageBreaks,
     projectId,
   ]);
 
@@ -2058,6 +2064,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const s = stateRef.current;
       await saveWebtoonComposer(projectId, {
         panelOrder: s.panelOrder,
+        pageBreaks: s.pageBreaks,
         gutterPx: s.gutterPx,
         backgroundColor: s.backgroundColor,
         canvasSectionColors: s.canvasSectionColors,
@@ -2172,7 +2179,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         s.webtoonWidth,
         s.maxSliceHeight,
         s.panelsPerPage,
-        s.panelOverrides
+        s.panelOverrides,
+        s.pageBreaks
       );
       const serializedLayouts: SavedPreviewLayout[] = layouts.map((l) => ({
         panelIndex: l.panel.panelIndex,
@@ -2410,6 +2418,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         hiddenBubbleIds: s.hiddenBubbleIds,
         canvasSectionColors: s.canvasSectionColors,
         panelOrder: s.panelOrder,
+        pageBreaks: s.pageBreaks,
         gutterPx: s.gutterPx,
         backgroundColor: s.backgroundColor,
         perPanelPadding: s.perPanelPadding,
@@ -2743,6 +2752,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             hiddenBubbleIds: s.hiddenBubbleIds,
             canvasSectionColors: s.canvasSectionColors,
             panelOrder: s.panelOrder,
+            pageBreaks: s.pageBreaks,
             gutterPx: s.gutterPx,
             backgroundColor: s.backgroundColor,
             perPanelPadding: s.perPanelPadding,

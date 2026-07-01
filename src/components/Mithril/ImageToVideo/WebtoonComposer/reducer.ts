@@ -11,6 +11,7 @@ import type {
 export const initialState: WebtoonComposerState = {
   panels: [],
   panelOrder: [],
+  pageBreaks: [],
   bubblesByPage: {},
   gutterPx: 0,
   backgroundColor: '#ffffff',
@@ -47,6 +48,9 @@ export type WebtoonComposerAction =
       panelsPerPage?: number;
     }
   | { type: 'SET_PANEL_ORDER'; panelOrder: number[] }
+  | { type: 'SET_PAGE_BREAKS'; pageBreaks: number[] }
+  | { type: 'ADD_PAGE_BREAK'; position: number }
+  | { type: 'REMOVE_PAGE_BREAK'; position: number }
   | { type: 'SET_CANVAS_SECTION_COLOR'; sectionIndex: number; color: string }
   | { type: 'RESET_CANVAS_SECTION_COLORS' }
   | {
@@ -82,6 +86,7 @@ export type WebtoonComposerAction =
       panelsPerPage: number;
       canvasSectionColors: Record<number, string>;
       panelOrder: number[];
+      pageBreaks: number[];
       bubbleOverrides: Record<string, BubblePositionOverride>;
       panelOverrides: Record<number, PanelTransformOverride>;
       hiddenBubbleIds: string[];
@@ -105,6 +110,17 @@ export type WebtoonComposerAction =
     }
   | { type: 'PATCH_PANEL_DIMS'; imageRef: string; naturalW: number; naturalH: number };
 
+/**
+ * Sort ascending, dedupe, and clamp page-break positions to the valid open
+ * range (0, panelCount). Position 0 is the implicit first page and is never
+ * stored; a break at/after panelCount is out of range.
+ */
+function normalizePageBreaks(breaks: number[], panelCount: number): number[] {
+  return Array.from(new Set(breaks))
+    .filter((p) => Number.isInteger(p) && p > 0 && p < panelCount)
+    .sort((a, b) => a - b);
+}
+
 export function webtoonComposerReducer(
   state: WebtoonComposerState,
   action: WebtoonComposerAction
@@ -118,6 +134,7 @@ export function webtoonComposerReducer(
         ...state,
         panels: action.panels,
         panelOrder: action.panelOrder,
+        pageBreaks: initialState.pageBreaks,
         bubblesByPage: action.bubblesByPage,
         gutterPx: initialState.gutterPx,
         backgroundColor: initialState.backgroundColor,
@@ -146,6 +163,27 @@ export function webtoonComposerReducer(
 
     case 'SET_PANEL_ORDER':
       return { ...state, panelOrder: action.panelOrder };
+
+    case 'SET_PAGE_BREAKS':
+      return {
+        ...state,
+        pageBreaks: normalizePageBreaks(action.pageBreaks, state.panelOrder.length),
+      };
+
+    case 'ADD_PAGE_BREAK':
+      return {
+        ...state,
+        pageBreaks: normalizePageBreaks(
+          [...state.pageBreaks, action.position],
+          state.panelOrder.length
+        ),
+      };
+
+    case 'REMOVE_PAGE_BREAK':
+      return {
+        ...state,
+        pageBreaks: state.pageBreaks.filter((p) => p !== action.position),
+      };
 
     case 'SET_CANVAS_SECTION_COLOR':
       return {
@@ -220,6 +258,7 @@ export function webtoonComposerReducer(
         maxSliceHeight: action.maxSliceHeight,
         panelsPerPage: action.panelsPerPage,
         panelOrder: action.panelOrder,
+        pageBreaks: normalizePageBreaks(action.pageBreaks, action.panelOrder.length),
         bubbleOverrides: action.bubbleOverrides,
         panelOverrides: action.panelOverrides,
         hiddenBubbleIds: action.hiddenBubbleIds,

@@ -98,6 +98,12 @@ export interface SavedPreview {
 
 export interface WebtoonComposerData {
   panelOrder: number[];
+  /**
+   * Ordered positions in `panelOrder` at which a new page begins (position 0 is
+   * implicit and never stored). Range-clamping against live panelOrder happens
+   * client-side when consumed.
+   */
+  pageBreaks: number[];
   gutterPx: number;
   backgroundColor: string;
   /** Per-section canvas colour overrides, keyed by section index (0-based). */
@@ -136,6 +142,7 @@ export async function getWebtoonComposer(
   const data = snap.data() as Partial<WebtoonComposerDocument>;
   return {
     panelOrder: Array.isArray(data.panelOrder) ? data.panelOrder : [],
+    pageBreaks: sanitizePageBreaks(data.pageBreaks),
     gutterPx: typeof data.gutterPx === 'number' ? data.gutterPx : 0,
     backgroundColor:
       typeof data.backgroundColor === 'string' ? data.backgroundColor : '#ffffff',
@@ -284,6 +291,13 @@ function sanitizeCanvasSectionColors(raw: unknown): Record<number, string> {
     if (typeof value === 'string' && value) result[idx] = value;
   }
   return result;
+}
+
+function sanitizePageBreaks(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  return Array.from(
+    new Set(raw.filter((v): v is number => typeof v === 'number' && Number.isInteger(v)))
+  ).sort((a, b) => a - b);
 }
 
 const num = (v: unknown, f: number) => (typeof v === 'number' && Number.isFinite(v) ? v : f);
