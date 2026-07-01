@@ -83,6 +83,10 @@ const actionClassification: Record<WebtoonComposerAction['type'], HistoryClassif
   // Real user edits: undoable checkpoints.
   SET_PANEL_ORDER: 'checkpoint',
   SET_CONFIG: 'checkpoint',
+  // New in #463: explicit page-break edits are real user edits.
+  SET_PAGE_BREAKS: 'checkpoint',
+  ADD_PAGE_BREAK: 'checkpoint',
+  REMOVE_PAGE_BREAK: 'checkpoint',
   SET_CANVAS_SECTION_COLOR: 'checkpoint',
   RESET_CANVAS_SECTION_COLORS: 'checkpoint',
   SET_BUBBLE_OVERRIDE: 'checkpoint',

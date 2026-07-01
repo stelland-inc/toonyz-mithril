@@ -274,6 +274,12 @@ export interface WebtoonComposerState {
   panels: ComposerPanel[];
   /** Reading order as a list of panelIndex values. */
   panelOrder: number[];
+  /**
+   * Ordered positions in `panelOrder` (index space) at which a new page begins.
+   * Position 0 is the implicit first page and is never stored. A break "before
+   * position k" means `panelOrder[k]` starts a new page.
+   */
+  pageBreaks: number[];
   /** Bubbles keyed by pageIndex (raw from Firestore). */
   bubblesByPage: Record<number, BubbleItem[]>;
 
