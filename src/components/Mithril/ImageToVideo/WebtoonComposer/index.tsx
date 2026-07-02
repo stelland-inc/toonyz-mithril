@@ -777,9 +777,7 @@ export default function WebtoonComposer() {
                       previewScale={previewScale}
                       onMove={moveBubbleFromPreview}
                       onMoveEnd={
-                        overlay.kind === 'sfx'
-                          ? () => { scheduleOverrideSave(); scheduleSfxSave(); }
-                          : scheduleOverrideSave
+                        overlay.kind === 'sfx' ? scheduleSfxSave : scheduleOverrideSave
                       }
                       onHide={toggleBubbleHidden}
                       onTransform={updateSfx}

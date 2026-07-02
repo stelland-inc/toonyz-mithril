@@ -113,6 +113,13 @@ export interface WebtoonComposerData {
    * the #467 legacy-pagination migration to decide whether to seed breaks.
    */
   pageBreaksSeeded: boolean;
+  /**
+   * One-shot flag: `true` once the #465 SFX page-scoped re-anchoring migration
+   * has run for this doc. Absent/false on docs saved before #465 — the loader
+   * migrates SFX position from absolute `bubbleOverrides` coords onto each
+   * SfxItem's `posPage/posX/posY`, then sets this so it never runs again.
+   */
+  sfxPageScoped: boolean;
   gutterPx: number;
   backgroundColor: string;
   /** Per-section canvas colour overrides, keyed by section index (0-based). */
@@ -153,6 +160,7 @@ export async function getWebtoonComposer(
     panelOrder: Array.isArray(data.panelOrder) ? data.panelOrder : [],
     pageBreaks: sanitizePageBreaks(data.pageBreaks),
     pageBreaksSeeded: Array.isArray(data.pageBreaks),
+    sfxPageScoped: data.sfxPageScoped === true,
     gutterPx: typeof data.gutterPx === 'number' ? data.gutterPx : 0,
     backgroundColor:
       typeof data.backgroundColor === 'string' ? data.backgroundColor : '#ffffff',
@@ -382,6 +390,17 @@ function sanitizeSfxItems(raw: unknown[]): SfxItem[] {
       };
       if (typeof e.width === 'number' && Number.isFinite(e.width)) item.width = e.width;
       if (typeof e.height === 'number' && Number.isFinite(e.height)) item.height = e.height;
+      // Page-scoped position anchor (#465). All three must be present + finite
+      // to be usable; otherwise fall back to the owner-panel-center default.
+      if (
+        typeof e.posPage === 'number' && Number.isFinite(e.posPage) &&
+        typeof e.posX === 'number' && Number.isFinite(e.posX) &&
+        typeof e.posY === 'number' && Number.isFinite(e.posY)
+      ) {
+        item.posPage = e.posPage;
+        item.posX = e.posX;
+        item.posY = e.posY;
+      }
       result.push(item);
     }
   }

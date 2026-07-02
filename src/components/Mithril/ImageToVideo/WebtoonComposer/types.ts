@@ -27,6 +27,15 @@ export interface SfxItem {
   /** Warped-raster box size (composed-strip px). Only set when warped. */
   width?: number;
   height?: number;
+  /**
+   * Page-scoped position anchor (#465). When set, the SFX center is drawn at
+   * `posX` (absolute strip X — X is not paginated) and `posY` (page-local Y,
+   * i.e. absolute Y minus the owning page's origin) on page `posPage`. When
+   * absent, position falls back to the owner-panel center on its page.
+   */
+  posPage?: number;
+  posX?: number;
+  posY?: number;
 }
 
 export const DEFAULT_SFX_GRADIENT: SfxGradient = { enabled: false, from: '#ffffff', to: '#000000', angle: 0 };
