@@ -35,7 +35,13 @@ import { StyleWarningBadge } from "../../shared/StyleWarningBadge";
 import GenrePresets, { type GenrePreset } from "./GenrePresets";
 import { useGenrePresets } from "../hooks/useGenrePresets";
 import { uploadFileToDrive } from "../services";
-import { getChapter, getIdConverter } from "../../services/firestore";
+import {
+  assembleCharacterPrompt,
+  getChapter,
+  getEpisodeOverrides,
+  getIdConverter,
+  getMasterCharacters,
+} from "../../services/firestore";
 import { getCharacters } from "../../services/firestore/characterSheet";
 import { resolveStyle } from "@/lib/ai/directing-style";
 import { useProject } from "@/contexts/ProjectContext";
@@ -400,6 +406,28 @@ export default function StoryboardGenerator() {
         }
       } catch {
         // non-fatal: continue without character appearance data
+      }
+    }
+
+    if (currentProjectId && currentProject?.seriesId) {
+      try {
+        const [masters, overrides] = await Promise.all([
+          getMasterCharacters(currentProject.seriesId),
+          getEpisodeOverrides(currentProject.seriesId, currentProjectId),
+        ]);
+        const overridesByCharacterId = new Map(overrides.map((override) => [override.characterId, override]));
+        const masterAppearances = Object.fromEntries(
+          masters.map((master) => [
+            master.id,
+            assembleCharacterPrompt(master, overridesByCharacterId.get(master.id), []),
+          ])
+        );
+        characterAppearances = {
+          ...characterAppearances,
+          ...masterAppearances,
+        };
+      } catch (error) {
+        console.warn("Failed to load character master prompts for storyboard generation:", error);
       }
     }
 

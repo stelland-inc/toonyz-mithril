@@ -20,8 +20,17 @@ import { useMithril } from "../MithrilContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { useToast } from "@/hooks/use-toast";
+import { useProject } from "@/contexts/ProjectContext";
 import type { Scene, Continuity } from "../StoryboardGenerator/types";
 import type { BgSheetResultMetadata } from "../BgSheetGenerator/types";
+import {
+  appendCharacterPromptContext,
+  assembleReferencedCharacterPrompts,
+  getEpisodeOverrides,
+  getMasterCharacters,
+  type EpisodeOverrideDocument,
+  type MasterCharacterDocument,
+} from "../services/firestore";
 import type {
   ImageGenFrame,
   ImageGenFrameMetadata,
@@ -148,6 +157,7 @@ export default function ImageGeneratorOrchestrator() {
     storyboardGenerator,
   } = useMithril();
 const { language, dictionary } = useLanguage();
+  const { currentProject } = useProject();
   const { toast } = useToast();
   const { trackImageGeneration, isClockedIn } = useCostTracker();
 
@@ -160,6 +170,8 @@ const { language, dictionary } = useLanguage();
   });
   const [characterAssets, setCharacterAssets] = useState<CharacterAssetRef[]>([]);
   const [backgroundAssets, setBackgroundAssets] = useState<BackgroundAssetRef[]>([]);
+  const [masterCharacters, setMasterCharacters] = useState<MasterCharacterDocument[]>([]);
+  const [episodeOverrides, setEpisodeOverrides] = useState<EpisodeOverrideDocument[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [isBatchRunning, setIsBatchRunning] = useState(false);
@@ -213,6 +225,41 @@ const { language, dictionary } = useLanguage();
   useEffect(() => {
     currentProjectIdRef.current = currentProjectId;
   }, [currentProjectId]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadCharacterPromptContext = async () => {
+      if (!currentProjectId || !currentProject?.seriesId) {
+        setMasterCharacters([]);
+        setEpisodeOverrides([]);
+        return;
+      }
+
+      try {
+        const [masters, overrides] = await Promise.all([
+          getMasterCharacters(currentProject.seriesId),
+          getEpisodeOverrides(currentProject.seriesId, currentProjectId),
+        ]);
+        if (!cancelled) {
+          setMasterCharacters(masters);
+          setEpisodeOverrides(overrides);
+        }
+      } catch (error) {
+        console.warn("Failed to load character master prompt context:", error);
+        if (!cancelled) {
+          setMasterCharacters([]);
+          setEpisodeOverrides([]);
+        }
+      }
+    };
+
+    void loadCharacterPromptContext();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProjectId, currentProject?.seriesId]);
 
   useEffect(() => {
     isBatchRunningRef.current = isBatchRunning;
@@ -322,6 +369,20 @@ const { language, dictionary } = useLanguage();
       createdAt: Date.now(),
     };
   }, [getFrameMetadataKey, frameToMetadata, getStageResult, settings]);
+
+  const buildCharacterMergedPrompt = useCallback((frame: ImageGenFrame): string => {
+    const assemblies = assembleReferencedCharacterPrompts({
+      prompt: frame.prompt,
+      masters: masterCharacters,
+      overrides: episodeOverrides,
+      emotionLabels: {
+        frame: frame.frameLabel,
+        attention: frame.attentionLabel,
+      },
+    });
+
+    return appendCharacterPromptContext(frame.prompt, assemblies);
+  }, [masterCharacters, episodeOverrides]);
 
   // Save a single completed frame to Firestore (called from onFrameUpdate)
   const saveCompletedFrame = useCallback(
@@ -1229,9 +1290,10 @@ const { language, dictionary } = useLanguage();
 
         // Prepend background spatial description to anchor the model to the reference image
         const backgroundDescription = buildBackgroundDescription(frame);
+        const characterMergedPrompt = buildCharacterMergedPrompt(frame);
         const finalPrompt = backgroundDescription
-          ? `${backgroundDescription}\n\n${frame.prompt}`
-          : frame.prompt;
+          ? `${backgroundDescription}\n\n${characterMergedPrompt}`
+          : characterMergedPrompt;
 
         // Resolve per-scene styleId override (falls back to project-level settings.stylePrompt)
         const sceneStyleId = storyboardGenerator.scenes[frame.sceneIndex]?.styleId;
@@ -1279,7 +1341,7 @@ const { language, dictionary } = useLanguage();
         }
       }
     },
-    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, submitJob, toast, isClockedIn]
+    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, buildCharacterMergedPrompt, submitJob, toast, isClockedIn]
   );
 
   // Parse batch range string

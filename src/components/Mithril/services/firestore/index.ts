@@ -38,6 +38,7 @@ export * from './characterSheet';
 
 // Series-scoped Character Master
 export * from './characterMasters';
+export * from './characterPromptAssembly';
 
 // Stage 4: Storyboard
 export * from './storyboard';
