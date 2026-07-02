@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { useWebtoonComposerHistory } from './historyReducer';
+import { normalizePageBreaks, initialState } from './reducer';
 import type {
   BubbleOverlay,
   BubblePositionOverride,
@@ -264,6 +265,149 @@ interface PanelLayout {
   artY: number;
   artWidth: number;
   artHeight: number;
+  /** Which page (0-based) this panel belongs to. baselineTop/top/artY are
+   *  page-local: origin 0 at the start of this page. */
+  pageIndex: number;
+}
+
+/**
+ * Pure page-local layout computation. Takes explicit inputs (rather than reading
+ * from a hook ref) so it can be run mid-`load()` — before the loaded state has
+ * committed — for the #467 legacy-pagination migration. `computeLayout` (below)
+ * is a thin wrapper that feeds it `stateRef.current`.
+ *
+ * Each panel is scaled to fit (webtoonWidth - 2*padding), preserving aspect. A
+ * gutter is inserted between panels. `pageBreaks` positions reset the vertical
+ * cursor so each page's geometry is page-local (origin 0).
+ */
+function buildLayouts(
+  panels: ComposerPanel[],
+  panelOrder: number[],
+  opts: {
+    webtoonWidth: number;
+    perPanelPadding: number;
+    gutterPx: number;
+    panelOverrides: Record<number, PanelTransformOverride>;
+    pageBreaks: number[];
+  },
+  imageCache: Map<string, HTMLImageElement>
+): { layouts: PanelLayout[]; totalHeight: number } {
+  const { webtoonWidth, perPanelPadding, gutterPx, panelOverrides, pageBreaks } = opts;
+
+  const ordered = panelOrder
+    .map((idx) => panels.find((p) => p.panelIndex === idx))
+    .filter((p): p is ComposerPanel => p !== undefined);
+
+  // Page boundaries are positions in the ordered-panel index space. A break at
+  // position k means ordered[k] starts a new page. Normalize defensively so a
+  // stale/corrupt pageBreaks value can't produce out-of-range cuts.
+  const breakSet = new Set(normalizePageBreaks(pageBreaks, ordered.length));
+
+  const layouts: PanelLayout[] = [];
+  let cursorY = 0;
+  // Per-page moved bottom (page-local) and the global max across pages.
+  let pageMaxBottom = 0;
+  let globalMaxPageHeight = 0;
+  let currentPageIndex = 0;
+  const contentWidth = Math.max(1, webtoonWidth - perPanelPadding * 2);
+
+  ordered.forEach((panel, i) => {
+    // At each page boundary reset the vertical cursor to 0 so page-local
+    // geometry never depends on other pages, and roll the finished page's
+    // max-bottom into the global max.
+    if (i !== 0 && breakSet.has(i)) {
+      globalMaxPageHeight = Math.max(globalMaxPageHeight, pageMaxBottom);
+      cursorY = 0;
+      pageMaxBottom = 0;
+      currentPageIndex++;
+    }
+    // Prefer dims persisted in Firestore so layout is pure math (no decode);
+    // fall back to the decoded image (older data) then a default aspect.
+    const img = imageCache.get(panel.imageRef);
+    // Decoded pixels are ground truth. Persisted dims exist ONLY to avoid a
+    // decode, so when the image IS already decoded prefer its real size — this
+    // self-heals stale persisted dims (e.g. left over from a re-reframe whose
+    // new image has a different aspect). Fall back to persisted dims (off-screen
+    // pages, not yet decoded), then a default aspect.
+    const naturalW = img?.naturalWidth ?? panel.naturalW ?? webtoonWidth;
+    const naturalH =
+      img?.naturalHeight ?? panel.naturalH ?? Math.round(webtoonWidth * 0.75);
+    const fitScale = contentWidth / naturalW;
+    // Per-panel manual transform: uniform scale (aspect preserved) + free move.
+    const override = panelOverrides[panel.panelIndex];
+    const userScale = override?.scale ?? 1;
+    const artWidth = Math.max(1, Math.round(contentWidth * userScale));
+    const artHeight = Math.max(1, Math.round(naturalH * fitScale * userScale));
+    const blockHeight = artHeight + perPanelPadding * 2;
+    // Horizontal: default left = padding; offsetX nudges within the strip,
+    // clamped so the panel stays fully inside [0, webtoonWidth].
+    const maxX = Math.max(0, webtoonWidth - artWidth);
+    const artX = Math.min(Math.max(0, perPanelPadding + (override?.offsetX ?? 0)), maxX);
+    // Vertical: stacked baseline + free offsetY, clamped so a panel never
+    // moves above the strip top (avoids negative-coordinate clipping). The
+    // baseline (pre-offset) is recorded so page slicing stays fixed while the
+    // panel is dragged — only the dragged panel moves, pages don't reflow.
+    const baselineTop = cursorY;
+    const top = Math.max(0, cursorY + (override?.offsetY ?? 0));
+
+    layouts.push({
+      panel,
+      baselineTop,
+      top,
+      blockHeight,
+      artX,
+      artY: top + perPanelPadding,
+      artWidth,
+      artHeight,
+      pageIndex: currentPageIndex,
+    });
+
+    pageMaxBottom = Math.max(pageMaxBottom, top + blockHeight, cursorY + blockHeight);
+    cursorY += blockHeight;
+    // Gutter after every panel except the last, and never across a page
+    // boundary (the next panel opening a new page resets the cursor anyway).
+    if (i < ordered.length - 1 && !breakSet.has(i + 1)) cursorY += gutterPx;
+  });
+
+  // Fold in the final page and return the tallest page height. Pages have
+  // independent origins, so a single whole-strip height is no longer
+  // meaningful; the max page height is what canvas/cache sizing needs.
+  globalMaxPageHeight = Math.max(globalMaxPageHeight, pageMaxBottom);
+  return { layouts, totalHeight: globalMaxPageHeight };
+}
+
+/**
+ * Reproduce the OLD (pre-#464) threshold-cutting pagination against a CONTINUOUS
+ * layout (built with `pageBreaks: []`), returning only the break POSITIONS
+ * (indices in panelOrder/layouts space) where the old algorithm would have
+ * started a new page. A value `i` means "break before position i", matching the
+ * `pageBreaks` position-space contract from #463 (valid range > 0 && < count).
+ * Used once by the #467 migration to seed breaks for pre-#463 docs so they open
+ * with their historical pagination preserved.
+ */
+function deriveLegacyPageBreaks(
+  layouts: PanelLayout[],
+  maxSliceHeight: number,
+  panelsPerPage: number
+): number[] {
+  if (layouts.length === 0) return [];
+  const baseBottom = (l: PanelLayout) => l.baselineTop + l.blockHeight;
+  const breaks: number[] = [];
+  let sliceStartY = layouts[0].baselineTop;
+  let sliceStartIdx = 0;
+  for (let i = 0; i < layouts.length; i++) {
+    const layout = layouts[i];
+    const projectedHeight = baseBottom(layout) - sliceStartY;
+    const projectedCount = i - sliceStartIdx + 1;
+    const heightExceeded = projectedHeight > maxSliceHeight && i > sliceStartIdx;
+    const countExceeded = projectedCount > panelsPerPage && i > sliceStartIdx;
+    if (heightExceeded || countExceeded) {
+      breaks.push(i);
+      sliceStartY = layout.baselineTop;
+      sliceStartIdx = i;
+    }
+  }
+  return breaks;
 }
 
 /**
@@ -347,7 +491,8 @@ function buildPreviewSignature(
   webtoonWidth: number,
   maxSliceHeight: number,
   panelsPerPage: number,
-  panelOverrides: Record<number, PanelTransformOverride>
+  panelOverrides: Record<number, PanelTransformOverride>,
+  pageBreaks: number[]
 ): string {
   return [
     composerPanelsSignature(panels),
@@ -360,6 +505,7 @@ function buildPreviewSignature(
     maxSliceHeight,
     panelsPerPage,
     JSON.stringify(panelOverrides),
+    pageBreaks.join(','),
   ].join('|');
 }
 
@@ -550,6 +696,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   // memos and drag/resize math can convert preview↔strip in page space
   // (localY = stripY − pageStartY). Mirrors currentPage's slice boundary.
   const pageStartYRef = useRef(0);
+  // The pageIndex of the currently-rendered page. Mirrors `currentPage` state so
+  // stable-deps callbacks (e.g. moveBubble) can read the live page without a
+  // reactive dependency. Kept in sync wherever the page is rendered/restored.
+  const currentPageRef = useRef(0);
   // Measured width (CSS px) of the preview container, so the display scale can
   // be derived as min(1, containerWidth / webtoonWidth) — downscale to fit only.
   const previewContainerWidthRef = useRef(0);
@@ -866,6 +1016,13 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         // Compute the effective panel order once (used by RESTORE_SETTINGS and
         // the savedPreview signature check below).
         let effectivePanelOrder = defaultOrder;
+        // ── #467 legacy-pagination migration state ───────────────────────
+        // Docs saved before #463 have no `pageBreaks` field at all
+        // (pageBreaksSeeded === false). We seed their breaks ONCE from the OLD
+        // count/height pagination so they open with their historical pagination
+        // preserved. Declared here so the savedPreview guard below can see them.
+        let didMigrate = false;
+        let seededBreaks: number[] = [];
         if (saved) {
           const valid = new Set(defaultOrder);
           const restoredOrder = saved.panelOrder.filter((i) => valid.has(i));
@@ -873,6 +1030,134 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             if (!restoredOrder.includes(i)) restoredOrder.push(i);
           }
           effectivePanelOrder = restoredOrder;
+
+          // Derive the seeded breaks BEFORE dispatching RESTORE_SETTINGS so the
+          // migrated value can be folded into that action's own `pageBreaks`.
+          // RESTORE_SETTINGS is classified 'reset' (clears history), so folding
+          // the seed in means NO separate checkpoint is created — history starts
+          // clean with the migrated pagination already in place, so a legacy
+          // project doesn't open with `canUndo` true / Undo wiping the seed.
+          // Runs against PERSISTED naturalW/H dims (buildLayouts falls back
+          // gracefully); no image decode is awaited here. A brand-new project
+          // (no saved doc) has nothing to migrate — its pageBreaks starts at [].
+          // Seed explicit page breaks whenever the doc has no usable set yet.
+          // Two cases are covered:
+          //  1. Pre-#463 docs (no `pageBreaks` field → `pageBreaksSeeded` false).
+          //  2. Docs LOCKED with an empty `pageBreaks` array. `pageBreaksSeeded`
+          //     is derived from `Array.isArray`, so an empty array counts as
+          //     "already seeded" — which pins the whole strip to a single page
+          //     and hides the pager. If the legacy algorithm WOULD split this
+          //     doc, re-seed so pagination isn't silently missing. A genuinely
+          //     single-page doc derives [] and is left alone (no re-seed loop).
+          if (effectivePanelOrder.length > 0) {
+            const { layouts: legacyLayouts } = buildLayouts(
+              panels,
+              effectivePanelOrder,
+              {
+                webtoonWidth: saved.webtoonWidth,
+                perPanelPadding: saved.perPanelPadding,
+                gutterPx: saved.gutterPx,
+                panelOverrides: saved.panelOverrides ?? {},
+                pageBreaks: [],
+              },
+              imageCacheRef.current
+            );
+            const derived = deriveLegacyPageBreaks(
+              legacyLayouts,
+              saved.maxSliceHeight,
+              saved.panelsPerPage
+            );
+            const lockedEmpty = saved.pageBreaks.length === 0 && derived.length > 0;
+            if (!saved.pageBreaksSeeded || lockedEmpty) {
+              didMigrate = true;
+              seededBreaks = derived;
+            }
+          }
+
+          // ── #465 SFX page-scoped re-anchoring migration ──────────────────
+          // SFX position used to be stored as an ABSOLUTE whole-strip center in
+          // bubbleOverrides[sfx.id]. Under page-local layout (#464) that absolute
+          // Y drifts when a page's origin changes. Migrate ONCE (gated on the
+          // persisted `sfxPageScoped` flag): recover the OLD absolute coords from
+          // a CONTINUOUS layout, find each SFX's owning page + that page's
+          // absolute origin, and move its position onto the SfxItem as
+          // posPage/posX/posY (posY = absolute Y − page origin). Folded into the
+          // RESTORE_SETTINGS 'reset' below so NO undo checkpoint is created.
+          // Visual position is unchanged, so no re-stitch is forced.
+          let migratedSfxItems = saved.sfxItems ?? [];
+          const willMigrateSfx =
+            !saved.sfxPageScoped && effectivePanelOrder.length > 0;
+          if (willMigrateSfx && migratedSfxItems.length > 0) {
+            const layoutOpts = {
+              webtoonWidth: saved.webtoonWidth,
+              perPanelPadding: saved.perPanelPadding,
+              gutterPx: saved.gutterPx,
+              panelOverrides: saved.panelOverrides ?? {},
+            };
+            const finalBreaks = didMigrate ? seededBreaks : saved.pageBreaks;
+            // Continuous layout recovers pre-pagination absolute strip coords.
+            const { layouts: continuousLayouts } = buildLayouts(
+              panels,
+              effectivePanelOrder,
+              { ...layoutOpts, pageBreaks: [] },
+              imageCacheRef.current
+            );
+            // Paginated layout tells us each panel's page.
+            const { layouts: paginatedLayouts } = buildLayouts(
+              panels,
+              effectivePanelOrder,
+              { ...layoutOpts, pageBreaks: finalBreaks },
+              imageCacheRef.current
+            );
+            const absTopByPanel = new Map<number, number>();
+            for (const l of continuousLayouts) {
+              absTopByPanel.set(l.panel.panelIndex, l.baselineTop);
+            }
+            const pageByPanel = new Map<number, number>();
+            const pageOrigin = new Map<number, number>();
+            for (const l of paginatedLayouts) {
+              pageByPanel.set(l.panel.panelIndex, l.pageIndex);
+              // A page's absolute origin is the continuous baselineTop of its
+              // first (top-most) panel.
+              const abs = absTopByPanel.get(l.panel.panelIndex);
+              if (abs === undefined) continue;
+              const cur = pageOrigin.get(l.pageIndex);
+              if (cur === undefined || abs < cur) pageOrigin.set(l.pageIndex, abs);
+            }
+            // Sorted origins for the Y-band containment fallback (used when an
+            // SFX's owner panel can't be located in the paginated layout).
+            const sortedOrigins = [...pageOrigin.entries()].sort(
+              (a, b) => a[1] - b[1]
+            );
+            const pageForY = (y: number): number => {
+              let page = sortedOrigins.length > 0 ? sortedOrigins[0][0] : 0;
+              for (const [p, origin] of sortedOrigins) {
+                if (y >= origin) page = p;
+                else break;
+              }
+              return page;
+            };
+            migratedSfxItems = migratedSfxItems.map((sfx) => {
+              // Already anchored (e.g. a partial prior migration) — leave as-is.
+              if (
+                sfx.posPage !== undefined &&
+                sfx.posX !== undefined &&
+                sfx.posY !== undefined
+              ) {
+                return sfx;
+              }
+              const ov = saved.bubbleOverrides[sfx.id];
+              if (!ov || !Number.isFinite(ov.x) || !Number.isFinite(ov.y)) {
+                return sfx;
+              }
+              const absX = ov.x as number;
+              const absY = ov.y as number;
+              const page = pageByPanel.get(sfx.ownerPanelIndex) ?? pageForY(absY);
+              const origin = pageOrigin.get(page) ?? 0;
+              return { ...sfx, posPage: page, posX: absX, posY: absY - origin };
+            });
+          }
+
           dispatch({
             type: 'RESTORE_SETTINGS',
             gutterPx: saved.gutterPx,
@@ -883,12 +1168,78 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             maxSliceHeight: saved.maxSliceHeight,
             panelsPerPage: saved.panelsPerPage,
             panelOrder: restoredOrder,
+            pageBreaks: didMigrate ? seededBreaks : saved.pageBreaks,
             bubbleOverrides: saved.bubbleOverrides,
             panelOverrides: saved.panelOverrides ?? {},
             hiddenBubbleIds: saved.hiddenBubbleIds,
-            sfxItems: saved.sfxItems ?? [],
+            sfxItems: migratedSfxItems,
             slices: saved.slices,
           });
+
+          // Persist the migrated anchors + the one-shot flag so this never runs
+          // again (mirrors #467's seededBreaks persistence). Only persistence
+          // happens here; state was already set via the RESTORE_SETTINGS reset.
+          if (willMigrateSfx) {
+            saveWebtoonComposer(projectId, {
+              sfxItems: migratedSfxItems,
+              sfxPageScoped: true,
+            }).catch(console.error);
+          }
+
+          // Persist the seeded breaks (even an empty result) so `pageBreaksSeeded`
+          // becomes true next load — marks the doc migrated, so this never runs
+          // again. Only the persistence happens here; the STATE was already set
+          // via RESTORE_SETTINGS above (no separate checkpoint dispatch).
+          if (didMigrate) {
+            saveWebtoonComposer(projectId, { pageBreaks: seededBreaks }).catch(
+              console.error
+            );
+          }
+        } else if (defaultOrder.length > 0) {
+          // Brand-new project (no saved settings doc). Without seeding, its
+          // `pageBreaks` stays [] and the whole strip collapses onto a single
+          // page (no pager). Seed from the default pagination so a multi-page
+          // strip shows correctly. RESTORE_SETTINGS is classified 'reset', so
+          // this creates no undo entry; persist so it's stable next load.
+          const { layouts: freshLayouts } = buildLayouts(
+            panels,
+            defaultOrder,
+            {
+              webtoonWidth: initialState.webtoonWidth,
+              perPanelPadding: initialState.perPanelPadding,
+              gutterPx: initialState.gutterPx,
+              panelOverrides: {},
+              pageBreaks: [],
+            },
+            imageCacheRef.current
+          );
+          const freshBreaks = deriveLegacyPageBreaks(
+            freshLayouts,
+            initialState.maxSliceHeight,
+            initialState.panelsPerPage
+          );
+          if (freshBreaks.length > 0) {
+            dispatch({
+              type: 'RESTORE_SETTINGS',
+              gutterPx: initialState.gutterPx,
+              backgroundColor: initialState.backgroundColor,
+              canvasSectionColors: {},
+              perPanelPadding: initialState.perPanelPadding,
+              webtoonWidth: initialState.webtoonWidth,
+              maxSliceHeight: initialState.maxSliceHeight,
+              panelsPerPage: initialState.panelsPerPage,
+              panelOrder: defaultOrder,
+              pageBreaks: freshBreaks,
+              bubbleOverrides: {},
+              panelOverrides: {},
+              hiddenBubbleIds: [],
+              sfxItems: [],
+              slices: [],
+            });
+            saveWebtoonComposer(projectId, { pageBreaks: freshBreaks }).catch(
+              console.error
+            );
+          }
         }
 
         // Seed the persisted page count so the next save can clean up any pages
@@ -899,7 +1250,16 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         // but a saved preview exists in Firestore, seed the cache from it so the
         // existing rehydration check below picks it up and restores the preview
         // instantly — without requiring a re-stitch.
-        if (!composerRenderCache.has(projectId) && saved?.savedPreview) {
+        // Skip rehydration when this load just migrated the doc to non-empty
+        // breaks: `saved.pageBreaks` here is the STALE pre-migration value ([]),
+        // so `currentSig` would be built from the old single-page layout and
+        // could wrongly rehydrate that stale preview. Leaving `previewFresh`
+        // false forces a re-stitch under the new page-local layout.
+        if (
+          !composerRenderCache.has(projectId) &&
+          saved?.savedPreview &&
+          !(didMigrate && seededBreaks.length > 0)
+        ) {
           const sp = saved.savedPreview;
           const currentSig = buildPreviewSignature(
             panels,
@@ -911,7 +1271,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             saved.webtoonWidth,
             saved.maxSliceHeight,
             saved.panelsPerPage,
-            saved.panelOverrides ?? {}
+            saved.panelOverrides ?? {},
+            saved.pageBreaks
           );
           if (sp.signature === currentSig && sp.pageUrls.length > 0 && sp.layouts.length > 0) {
             const restoredLayouts: PanelLayout[] = sp.layouts
@@ -927,6 +1288,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
                   artY: sl.artY,
                   artWidth: sl.artWidth,
                   artHeight: sl.artHeight,
+                  pageIndex: sl.pageIndex ?? 0,
                 };
               })
               .filter((l): l is PanelLayout => l !== null);
@@ -966,6 +1328,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             previewSlicesRef.current = cached.slices;
             previewTotalHeightRef.current = cached.totalHeight;
             pageStartYRef.current = cached.slices[page]?.startY ?? 0;
+            currentPageRef.current = page;
             setSliceBoundaries(cached.slices);
             setCurrentPage(page);
             setPreviewDataUrl(url);
@@ -1057,6 +1420,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         maxSliceHeight: s.maxSliceHeight,
         panelsPerPage: s.panelsPerPage,
         panelOrder: s.panelOrder,
+        pageBreaks: s.pageBreaks,
       }).catch(console.error);
     }, 600);
     return () => clearTimeout(timer);
@@ -1069,6 +1433,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     state.maxSliceHeight,
     state.panelsPerPage,
     state.panelOrder,
+    state.pageBreaks,
     projectId,
   ]);
 
@@ -1171,149 +1536,75 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   }, []);
 
   /**
-   * Compute the full vertical layout of the composed strip.
-   * Each panel is scaled to fit (webtoonWidth - 2*padding), preserving aspect.
-   * A gutter is inserted between panels (and acts as the cut boundary).
+   * Compute the full vertical layout of the composed strip from live state.
+   * Thin wrapper over the pure `buildLayouts` (see its docs for the geometry).
    */
   const computeLayout = useCallback((): {
     layouts: PanelLayout[];
     totalHeight: number;
   } => {
-    const { panels, panelOrder, webtoonWidth, perPanelPadding, gutterPx, panelOverrides } =
+    const { panels, panelOrder, webtoonWidth, perPanelPadding, gutterPx, panelOverrides, pageBreaks } =
       stateRef.current;
-
-    const ordered = panelOrder
-      .map((idx) => panels.find((p) => p.panelIndex === idx))
-      .filter((p): p is ComposerPanel => p !== undefined);
-
-    const layouts: PanelLayout[] = [];
-    let cursorY = 0;
-    let maxBottom = 0;
-    const contentWidth = Math.max(1, webtoonWidth - perPanelPadding * 2);
-
-    ordered.forEach((panel, i) => {
-      // Prefer dims persisted in Firestore so layout is pure math (no decode);
-      // fall back to the decoded image (older data) then a default aspect.
-      const img = imageCacheRef.current.get(panel.imageRef);
-      // Decoded pixels are ground truth. Persisted dims exist ONLY to avoid a
-      // decode, so when the image IS already decoded prefer its real size — this
-      // self-heals stale persisted dims (e.g. left over from a re-reframe whose
-      // new image has a different aspect). Fall back to persisted dims (off-screen
-      // pages, not yet decoded), then a default aspect.
-      const naturalW = img?.naturalWidth ?? panel.naturalW ?? webtoonWidth;
-      const naturalH =
-        img?.naturalHeight ?? panel.naturalH ?? Math.round(webtoonWidth * 0.75);
-      const fitScale = contentWidth / naturalW;
-      // Per-panel manual transform: uniform scale (aspect preserved) + free move.
-      const override = panelOverrides[panel.panelIndex];
-      const userScale = override?.scale ?? 1;
-      const artWidth = Math.max(1, Math.round(contentWidth * userScale));
-      const artHeight = Math.max(1, Math.round(naturalH * fitScale * userScale));
-      const blockHeight = artHeight + perPanelPadding * 2;
-      // Horizontal: default left = padding; offsetX nudges within the strip,
-      // clamped so the panel stays fully inside [0, webtoonWidth].
-      const maxX = Math.max(0, webtoonWidth - artWidth);
-      const artX = Math.min(Math.max(0, perPanelPadding + (override?.offsetX ?? 0)), maxX);
-      // Vertical: stacked baseline + free offsetY, clamped so a panel never
-      // moves above the strip top (avoids negative-coordinate clipping). The
-      // baseline (pre-offset) is recorded so page slicing stays fixed while the
-      // panel is dragged — only the dragged panel moves, pages don't reflow.
-      const baselineTop = cursorY;
-      const top = Math.max(0, cursorY + (override?.offsetY ?? 0));
-
-      layouts.push({
-        panel,
-        baselineTop,
-        top,
-        blockHeight,
-        artX,
-        artY: top + perPanelPadding,
-        artWidth,
-        artHeight,
-      });
-
-      maxBottom = Math.max(maxBottom, top + blockHeight);
-      cursorY += blockHeight;
-      // Gutter after every panel except the last.
-      if (i < ordered.length - 1) cursorY += gutterPx;
-    });
-
-    // With free vertical moves a panel may extend past the stacked baseline, so
-    // the strip height is the lowest panel bottom (at least the baseline sum).
-    return { layouts, totalHeight: Math.max(cursorY, maxBottom) };
+    return buildLayouts(
+      panels,
+      panelOrder,
+      { webtoonWidth, perPanelPadding, gutterPx, panelOverrides, pageBreaks },
+      imageCacheRef.current
+    );
   }, []);
 
   /**
-   * Group panels into slices so each slice height <= maxSliceHeight.
-   * Cuts fall only on gutter boundaries (i.e. between whole panel blocks).
-   * A single panel taller than maxSliceHeight becomes its own (oversized) slice.
+   * Derive one slice per PAGE, 1:1 from `pageBreaks`. Each page is an
+   * independent layout unit: its panels' coordinates are page-local (origin 0),
+   * so a slice always starts at 0 and its height is that page's own content.
+   * `maxSliceHeight`/`panelsPerPage` no longer cut pages here — they only drive
+   * an informational `heightCapped` warning.
    */
   const computeSlices = useCallback(
     (layouts: PanelLayout[]): SliceBoundary[] => {
-      const { maxSliceHeight, panelsPerPage } = stateRef.current;
+      const { maxSliceHeight, pageBreaks } = stateRef.current;
       const slices: SliceBoundary[] = [];
       if (layouts.length === 0) return slices;
 
-      // Page geometry (start + break points) is derived from the BASELINE
-      // (pre-offset) stack, never the moved tops, so dragging a panel never
-      // reflows the pages or shifts a page origin. Each page's HEIGHT, however,
-      // grows past its baseline content end to cover any member dragged downward
-      // — so the panel stays fully visible and extends its own page instead of
-      // clipping at the seam. Membership stays fixed (by baseline), so growth
-      // never pulls the next page's panels in. The first slice starts at 0.
+      // Contiguous page ranges [start_k, start_{k+1}) in layouts index space.
+      const starts = [
+        0,
+        ...normalizePageBreaks(pageBreaks, layouts.length),
+        layouts.length,
+      ];
+
+      // Coordinates on each layout are already page-local, so baseline/moved
+      // bottoms measure directly from the page's own top (0).
       const baseBottom = (l: PanelLayout) => l.baselineTop + l.blockHeight;
       const movedBottom = (l: PanelLayout) => l.top + l.blockHeight;
-      let sliceStartY = layouts[0].baselineTop;
-      let sliceStartPanelArrIdx = 0;
-      // Running maxima for the currently-open slice: baseline content end (for
-      // membership) and the lowest moved art bottom (for the grown height).
-      let sliceBaselineBottom = 0;
-      let sliceMovedBottom = 0;
 
-      const pushSlice = (endArrIdx: number, heightCapped: boolean) => {
-        slices.push({
-          index: slices.length,
-          startY: sliceStartY,
-          baselineBottom: sliceBaselineBottom,
-          // Height follows the LOWEST actual (moved) content across members:
-          // `sliceMovedBottom` already covers every at-rest member (whose moved
-          // bottom == its baseline bottom) AND any panel dragged down (grows the
-          // page). Dragging the bottom panel UP lowers only its own moved bottom,
-          // so the page shrinks to the next-lowest content instead of leaving a
-          // dead whitespace band down to the old baseline. Membership is still
-          // keyed off `baselineBottom`, so geometry/pages don't reflow.
-          // A fixed empty band is appended so pages have breathing room at the
-          // bottom instead of ending flush against the last panel.
-          height: sliceMovedBottom - sliceStartY + PAGE_BOTTOM_PADDING_PX,
-          startPanel: layouts[sliceStartPanelArrIdx].panel.panelIndex,
-          endPanel: layouts[endArrIdx].panel.panelIndex,
-          panelCount: endArrIdx - sliceStartPanelArrIdx + 1,
-          heightCapped,
-        });
-      };
+      for (let k = 0; k < starts.length - 1; k++) {
+        const start = starts[k];
+        const end = starts[k + 1]; // exclusive
+        if (end <= start) continue;
 
-      for (let i = 0; i < layouts.length; i++) {
-        const layout = layouts[i];
-        const projectedHeight = baseBottom(layout) - sliceStartY;
-        const projectedCount = i - sliceStartPanelArrIdx + 1;
-
-        const heightExceeded = projectedHeight > maxSliceHeight && i > sliceStartPanelArrIdx;
-        const countExceeded = projectedCount > panelsPerPage && i > sliceStartPanelArrIdx;
-
-        if (heightExceeded || countExceeded) {
-          pushSlice(i - 1, heightExceeded);
-          sliceStartY = layout.baselineTop;
-          sliceStartPanelArrIdx = i;
-          sliceBaselineBottom = 0;
-          sliceMovedBottom = 0;
+        let baselineBottom = 0;
+        let movedMax = 0;
+        for (let i = start; i < end; i++) {
+          baselineBottom = Math.max(baselineBottom, baseBottom(layouts[i]));
+          movedMax = Math.max(movedMax, movedBottom(layouts[i]));
         }
-        // Members are contiguous with increasing baselines, so each panel's
-        // baseline bottom is the running max; moved bottoms can be in any order.
-        sliceBaselineBottom = baseBottom(layout);
-        sliceMovedBottom = Math.max(sliceMovedBottom, movedBottom(layout));
-      }
 
-      pushSlice(layouts.length - 1, false);
+        slices.push({
+          index: k,
+          startY: 0,
+          baselineBottom,
+          // Grow past the baseline to cover any panel dragged downward; append a
+          // fixed empty band so pages aren't flush against the last panel.
+          height: movedMax + PAGE_BOTTOM_PADDING_PX,
+          startPanel: layouts[start].panel.panelIndex,
+          endPanel: layouts[end - 1].panel.panelIndex,
+          panelCount: end - start,
+          // Informational only: this page's baseline content exceeds the soft
+          // max height. Drives a status warning, never an auto-split.
+          heightCapped: baselineBottom > maxSliceHeight,
+        });
+      }
 
       return slices;
     },
@@ -1352,11 +1643,13 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       ctx: CanvasRenderingContext2D,
       layouts: PanelLayout[],
       sliceTop: number,
-      sliceBottom: number
+      sliceBottom: number,
+      pageIndex: number
     ) => {
       const { bubbleOverrides, webtoonWidth, hiddenBubbleIds } = stateRef.current;
       const hidden = new Set(hiddenBubbleIds);
       for (const layout of layouts) {
+        if (layout.pageIndex !== pageIndex) continue;
         const img = imageCacheRef.current.get(layout.panel.imageRef);
         const naturalW = layout.panel.naturalW ?? img?.naturalWidth ?? layout.artWidth;
         const naturalH = layout.panel.naturalH ?? img?.naturalHeight ?? layout.artHeight;
@@ -1392,20 +1685,34 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       ctx: CanvasRenderingContext2D,
       layouts: PanelLayout[],
       sliceTop: number,
-      sliceBottom: number
+      sliceBottom: number,
+      pageIndex: number
     ) => {
-      const { sfxItems, bubbleOverrides, hiddenBubbleIds, webtoonWidth } = stateRef.current;
+      const { sfxItems, hiddenBubbleIds } = stateRef.current;
       const hidden = new Set(hiddenBubbleIds);
       for (const sfx of sfxItems) {
         if (hidden.has(sfx.id)) continue;
-        const layout = layouts.find((l) => l.panel.panelIndex === sfx.ownerPanelIndex);
-        const defaultX = layout ? layout.artX + layout.artWidth / 2 : webtoonWidth / 2;
-        const defaultY = layout
-          ? layout.artY + layout.artHeight / 2
-          : sliceTop + (sliceBottom - sliceTop) / 2;
-        const override = bubbleOverrides[sfx.id];
-        const x = override?.x ?? defaultX;
-        const y = override?.y ?? defaultY;
+        let x: number;
+        let y: number;
+        // Page-scoped anchor (#465): posX is absolute strip X (X is not
+        // paginated), posY is already page-local. Only draw on the anchored page.
+        if (
+          sfx.posPage !== undefined &&
+          sfx.posX !== undefined &&
+          sfx.posY !== undefined
+        ) {
+          if (sfx.posPage !== pageIndex) continue;
+          x = sfx.posX;
+          y = sfx.posY;
+        } else {
+          // Default: owner-panel center on its page (page-local coords).
+          const layout = layouts.find(
+            (l) => l.panel.panelIndex === sfx.ownerPanelIndex && l.pageIndex === pageIndex
+          );
+          if (!layout) continue;
+          x = layout.artX + layout.artWidth / 2;
+          y = layout.artY + layout.artHeight / 2;
+        }
 
         const raster = getSfxRaster(sfx);
         const box = resolveWarpedSfxBox(sfx, raster);
@@ -1494,19 +1801,18 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
 
       if (sliceScale !== 1) ctx.scale(sliceScale, sliceScale);
 
-      const sliceTop = boundary.startY;
+      // Page coordinates are page-local, so a page always starts at 0.
+      const sliceTop = boundary.startY; // always 0 now
       const sliceBottom = boundary.startY + boundary.height;
 
-      // Pass 0: equal-height canvas sections (the slab overlapping this slice).
-      fillCanvasSections(ctx, sliceTop, sliceBottom, sliceTop, totalHeight, layouts.length);
+      // Pass 0: equal-height canvas sections, page-local. Section colour keys are
+      // now this page's own section indices (0..panelCount-1), not whole-strip.
+      fillCanvasSections(ctx, 0, boundary.height, 0, boundary.height, boundary.panelCount);
 
-      // Page membership is by BASELINE slot, not moved position, so a member
-      // dragged down draws (and grows this page) without a neighbouring page's
-      // panel ever leaking in. Art is still drawn at its moved artY; the grown
-      // canvas height keeps it from clipping.
+      // Page membership is by pageIndex, so a member dragged down draws (and
+      // grows this page) without a neighbouring page's panel ever leaking in.
       const isMember = (layout: PanelLayout) =>
-        layout.baselineTop >= sliceTop &&
-        layout.baselineTop < boundary.baselineBottom &&
+        layout.pageIndex === boundary.index &&
         !excludePanelIndices?.has(layout.panel.panelIndex);
 
       // Pass 1: panel art for this slice's member panels.
@@ -1567,11 +1873,11 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       // Passes 3–4 bake the bubble/SFX images in. Skipped for the interactive
       // preview, where the draggable overlays are the visible (and only) copy.
       if (bakeOverlays) {
-        // Pass 3: all bubbles intersecting this slice (cross-slice safe).
-        drawBubblesForSlice(ctx, layouts, sliceTop, sliceBottom);
+        // Pass 3: bubbles belonging to this page.
+        drawBubblesForSlice(ctx, layouts, 0, boundary.height, boundary.index);
 
-        // Pass 4: SFX text overlays intersecting this slice.
-        drawSfxForSlice(ctx, layouts, sliceTop, sliceBottom);
+        // Pass 4: SFX text overlays belonging to this page.
+        drawSfxForSlice(ctx, layouts, 0, boundary.height, boundary.index);
       }
 
       return canvas;
@@ -1610,6 +1916,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const clamped = Math.min(Math.max(0, pageIndex), slices.length - 1);
       const boundary = slices[clamped];
       pageStartYRef.current = boundary.startY;
+      currentPageRef.current = clamped;
 
       // Cache hit: this page was already rendered this session — show its blob
       // instantly, no re-render. (The display scale is applied via CSS, so a
@@ -1812,6 +2119,18 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         if (boundaries.length > 0) {
           await ensureImages(refsForSlice(layouts, boundaries[page], hidden));
         }
+      }
+
+      // Warn (non-blocking) if any page's baseline content exceeds the soft max
+      // height. Pages are never auto-split; the user adds a break if desired.
+      const cappedPages = boundaries
+        .filter((b) => b.heightCapped)
+        .map((b) => b.index + 1);
+      if (cappedPages.length > 0) {
+        dispatch({
+          type: 'SET_STATUS',
+          statusMessage: `Page(s) ${cappedPages.join(', ')} exceed max height — consider adding a page break.`,
+        });
       }
 
       // ── Placement-based bubble position seeding ──────────────────────────
@@ -2058,6 +2377,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const s = stateRef.current;
       await saveWebtoonComposer(projectId, {
         panelOrder: s.panelOrder,
+        pageBreaks: s.pageBreaks,
         gutterPx: s.gutterPx,
         backgroundColor: s.backgroundColor,
         canvasSectionColors: s.canvasSectionColors,
@@ -2172,7 +2492,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         s.webtoonWidth,
         s.maxSliceHeight,
         s.panelsPerPage,
-        s.panelOverrides
+        s.panelOverrides,
+        s.pageBreaks
       );
       const serializedLayouts: SavedPreviewLayout[] = layouts.map((l) => ({
         panelIndex: l.panel.panelIndex,
@@ -2183,6 +2504,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         artY: l.artY,
         artWidth: l.artWidth,
         artHeight: l.artHeight,
+        pageIndex: l.pageIndex,
       }));
 
       await saveWebtoonComposer(projectId, {
@@ -2223,6 +2545,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     if (toIndex < 0 || toIndex >= order.length) return;
     const [moved] = order.splice(fromIndex, 1);
     order.splice(toIndex, 0, moved);
+    // A major reorder can leave stored `pageBreaks` positions stale (a break now
+    // falls at a different panel). #467/v1 intentionally does NOT auto-re-seed
+    // breaks here (out of scope); `normalizePageBreaks` still drops any break
+    // that ends up out-of-range if the panel count shrinks.
     dispatch({ type: 'SET_PANEL_ORDER', panelOrder: order });
   }, []);
 
@@ -2232,15 +2558,13 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const bubbleOverlays = useMemo<BubbleOverlay[]>(() => {
     const layouts = previewLayoutsRef.current;
     if (layouts.length === 0) return [];
-    // Only the current page's vertical band is in the DOM. Position overlays in
-    // PAGE space: localY = stripY − pageStartY, then × the display scale. Items
-    // outside the band (their owner panel lives on another page) are skipped.
-    const slice = previewSlicesRef.current[currentPage];
-    const pageTop = slice ? slice.startY : 0;
-    const pageBottom = slice ? slice.startY + slice.height : Infinity;
+    // Only the current page's panels are in the DOM, and their coordinates are
+    // already page-local (origin 0), so no pageTop subtraction is needed —
+    // filter by pageIndex and scale directly to preview px.
     const hidden = new Set(state.hiddenBubbleIds);
     const overlays: BubbleOverlay[] = [];
     for (const layout of layouts) {
+      if (layout.pageIndex !== currentPage) continue;
       const img = imageCacheRef.current.get(layout.panel.imageRef);
       const naturalW = img?.naturalWidth || layout.artWidth;
       const naturalH = img?.naturalHeight || layout.artHeight;
@@ -2255,13 +2579,11 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           state.bubbleOverrides[bubble.id],
           state.webtoonWidth
         );
-        // Skip bubbles entirely outside the current page's band.
-        if (rect.y + rect.h <= pageTop || rect.y >= pageBottom) continue;
         overlays.push({
           bubbleId: bubble.id,
           src: toProxyUrl(bubble.imageRef),
           left: rect.x * previewScale,
-          top: (rect.y - pageTop) * previewScale,
+          top: rect.y * previewScale,
           width: rect.w * previewScale,
           height: rect.h * previewScale,
           hasOverride: !!state.bubbleOverrides[bubble.id],
@@ -2278,30 +2600,39 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         });
       }
     }
-    // Append SFX overlays for the current page only.
+    // Append SFX overlays for the current page only (owner panel on this page).
     for (const sfx of state.sfxItems) {
       if (hidden.has(sfx.id)) continue;
-      const layout = previewLayoutsRef.current.find(
-        (l) => l.panel.panelIndex === sfx.ownerPanelIndex
-      );
-      const defaultX = layout ? layout.artX + layout.artWidth / 2 : 0;
-      const defaultY = layout ? layout.artY + layout.artHeight / 2 : 0;
-      const override = state.bubbleOverrides[sfx.id];
-      const stripX = override?.x ?? defaultX;
-      const stripY = override?.y ?? defaultY;
+      let stripX: number;
+      let stripY: number;
+      const hasAnchor =
+        sfx.posPage !== undefined &&
+        sfx.posX !== undefined &&
+        sfx.posY !== undefined;
+      // Page-scoped anchor (#465): posX absolute strip X, posY page-local Y.
+      if (hasAnchor) {
+        if (sfx.posPage !== currentPage) continue;
+        stripX = sfx.posX as number;
+        stripY = sfx.posY as number;
+      } else {
+        const layout = previewLayoutsRef.current.find(
+          (l) => l.panel.panelIndex === sfx.ownerPanelIndex && l.pageIndex === currentPage
+        );
+        if (!layout) continue;
+        stripX = layout.artX + layout.artWidth / 2;
+        stripY = layout.artY + layout.artHeight / 2;
+      }
       const box = resolveWarpedSfxBox(sfx, getSfxRaster(sfx));
       const stripW = box.width;
       const stripH = box.height;
-      // Skip SFX whose box is entirely outside the current page's band.
-      if (stripY + stripH / 2 <= pageTop || stripY - stripH / 2 >= pageBottom) continue;
       overlays.push({
         bubbleId: sfx.id,
         src: '',
         left: (stripX - stripW / 2) * previewScale,
-        top: (stripY - stripH / 2 - pageTop) * previewScale,
+        top: (stripY - stripH / 2) * previewScale,
         width: stripW * previewScale,
         height: stripH * previewScale,
-        hasOverride: !!override,
+        hasOverride: hasAnchor,
         kind: 'sfx',
         scale: 1,
         scaleX: 1,
@@ -2327,23 +2658,16 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   const panelOverlays = useMemo<PanelOverlay[]>(() => {
     const layouts = previewLayoutsRef.current;
     if (layouts.length === 0) return [];
-    // Restrict to the page's MEMBER panels (by baseline slot, matching the baked
-    // art) and position them in PAGE space (top = (artY − pageStartY) × scale).
-    // Using baseline membership keeps a downward-dragged panel's box on its own
-    // page and never shows a neighbouring page's box here.
-    const slice = previewSlicesRef.current[currentPage];
-    const pageTop = slice ? slice.startY : 0;
-    const pageBaselineBottom = slice ? slice.baselineBottom : Infinity;
+    // Restrict to the current page's panels (by pageIndex). Coordinates are
+    // already page-local, so position directly (top = artY × scale) with no
+    // pageTop subtraction.
     return layouts
-      .filter(
-        (layout) =>
-          layout.baselineTop >= pageTop && layout.baselineTop < pageBaselineBottom
-      )
+      .filter((layout) => layout.pageIndex === currentPage)
       .map((layout) => {
         const override = state.panelOverrides[layout.panel.panelIndex];
-        // Clamp top to 0 so panels with a negative artY offset (e.g. moved upward
-        // on page 1+) don't render above the preview image and block adjacent UI.
-        const top = Math.max(0, (layout.artY - pageTop) * previewScale);
+        // Clamp top to 0 so panels with a negative artY offset (e.g. moved upward)
+        // don't render above the preview image and block adjacent UI.
+        const top = Math.max(0, layout.artY * previewScale);
         return {
           panelIndex: layout.panel.panelIndex,
           src: toProxyUrl(layout.panel.imageRef),
@@ -2410,6 +2734,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         hiddenBubbleIds: s.hiddenBubbleIds,
         canvasSectionColors: s.canvasSectionColors,
         panelOrder: s.panelOrder,
+        pageBreaks: s.pageBreaks,
         gutterPx: s.gutterPx,
         backgroundColor: s.backgroundColor,
         perPanelPadding: s.perPanelPadding,
@@ -2452,7 +2777,23 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
    */
   const moveBubble = useCallback(
     (bubbleId: string, stripX: number, stripY: number) => {
-      const { webtoonWidth, bubbleOverrides } = stateRef.current;
+      const { webtoonWidth, bubbleOverrides, sfxItems } = stateRef.current;
+      // SFX (#465): position lives on the SfxItem as a page-scoped anchor, not in
+      // bubbleOverrides. posX is absolute strip X (unpaginated); posY is page-local
+      // (stripY − the current page's strip-space top). posPage is the live page.
+      if (sfxItems.some((s) => s.id === bubbleId)) {
+        const clampedX = Math.min(Math.max(0, stripX), webtoonWidth);
+        dispatch({
+          type: 'UPDATE_SFX',
+          id: bubbleId,
+          patch: {
+            posPage: currentPageRef.current,
+            posX: clampedX,
+            posY: stripY - pageStartYRef.current,
+          },
+        });
+        return;
+      }
       // Preserve any existing scale so dragging never resets a resized bubble.
       const existing = bubbleOverrides[bubbleId];
       const sx = existing?.scaleX ?? existing?.scale ?? 1;
@@ -2473,8 +2814,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       }
       const maxX = Math.max(0, webtoonWidth - width);
       const x = Math.min(Math.max(0, stripX), maxX);
-      // Bubbles store panel-relative position so they follow panel moves/scales;
-      // SFX (no owner layout in panel.bubbles) keep absolute coords.
+      // Bubbles store panel-relative position so they follow panel moves/scales.
+      // (SFX are handled above via the page-scoped anchor and never reach here.)
       const override = ownerLayout
         ? { ...toRelPos(x, stripY, ownerLayout), scaleX: sx, scaleY: sy }
         : { x, y: stripY, scaleX: sx, scaleY: sy };
@@ -2743,6 +3084,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             hiddenBubbleIds: s.hiddenBubbleIds,
             canvasSectionColors: s.canvasSectionColors,
             panelOrder: s.panelOrder,
+            pageBreaks: s.pageBreaks,
             gutterPx: s.gutterPx,
             backgroundColor: s.backgroundColor,
             perPanelPadding: s.perPanelPadding,

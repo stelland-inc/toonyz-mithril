@@ -80,6 +80,8 @@ export interface SavedPreviewLayout {
   artY: number;
   artWidth: number;
   artHeight: number;
+  /** Page (0-based) this panel belongs to. Coordinates are page-local. */
+  pageIndex: number;
 }
 
 /** Persisted preview cache — survives refresh if the source panels/settings match. */
@@ -98,6 +100,26 @@ export interface SavedPreview {
 
 export interface WebtoonComposerData {
   panelOrder: number[];
+  /**
+   * Ordered positions in `panelOrder` at which a new page begins (position 0 is
+   * implicit and never stored). Range-clamping against live panelOrder happens
+   * client-side when consumed.
+   */
+  pageBreaks: number[];
+  /**
+   * READ-ONLY derived flag: `true` if the raw Firestore `pageBreaks` field
+   * exists as an array at all (even `[]`), `false` only for docs saved before
+   * #463 shipped. Never written/persisted directly — inferred on read. Used by
+   * the #467 legacy-pagination migration to decide whether to seed breaks.
+   */
+  pageBreaksSeeded: boolean;
+  /**
+   * One-shot flag: `true` once the #465 SFX page-scoped re-anchoring migration
+   * has run for this doc. Absent/false on docs saved before #465 — the loader
+   * migrates SFX position from absolute `bubbleOverrides` coords onto each
+   * SfxItem's `posPage/posX/posY`, then sets this so it never runs again.
+   */
+  sfxPageScoped: boolean;
   gutterPx: number;
   backgroundColor: string;
   /** Per-section canvas colour overrides, keyed by section index (0-based). */
@@ -136,6 +158,9 @@ export async function getWebtoonComposer(
   const data = snap.data() as Partial<WebtoonComposerDocument>;
   return {
     panelOrder: Array.isArray(data.panelOrder) ? data.panelOrder : [],
+    pageBreaks: sanitizePageBreaks(data.pageBreaks),
+    pageBreaksSeeded: Array.isArray(data.pageBreaks),
+    sfxPageScoped: data.sfxPageScoped === true,
     gutterPx: typeof data.gutterPx === 'number' ? data.gutterPx : 0,
     backgroundColor:
       typeof data.backgroundColor === 'string' ? data.backgroundColor : '#ffffff',
@@ -180,6 +205,7 @@ function sanitizeSavedPreview(raw: unknown): SavedPreview | undefined {
       artY: l.artY as number,
       artWidth: l.artWidth as number,
       artHeight: l.artHeight as number,
+      pageIndex: fin(l.pageIndex) ? (l.pageIndex as number) : 0,
     });
   }
   const slices: SliceBoundary[] = [];
@@ -286,6 +312,13 @@ function sanitizeCanvasSectionColors(raw: unknown): Record<number, string> {
   return result;
 }
 
+function sanitizePageBreaks(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  return Array.from(
+    new Set(raw.filter((v): v is number => typeof v === 'number' && Number.isInteger(v)))
+  ).sort((a, b) => a - b);
+}
+
 const num = (v: unknown, f: number) => (typeof v === 'number' && Number.isFinite(v) ? v : f);
 const bool = (v: unknown, f: boolean) => (typeof v === 'boolean' ? v : f);
 const str = (v: unknown, f: string) => (typeof v === 'string' ? v : f);
@@ -357,6 +390,17 @@ function sanitizeSfxItems(raw: unknown[]): SfxItem[] {
       };
       if (typeof e.width === 'number' && Number.isFinite(e.width)) item.width = e.width;
       if (typeof e.height === 'number' && Number.isFinite(e.height)) item.height = e.height;
+      // Page-scoped position anchor (#465). All three must be present + finite
+      // to be usable; otherwise fall back to the owner-panel-center default.
+      if (
+        typeof e.posPage === 'number' && Number.isFinite(e.posPage) &&
+        typeof e.posX === 'number' && Number.isFinite(e.posX) &&
+        typeof e.posY === 'number' && Number.isFinite(e.posY)
+      ) {
+        item.posPage = e.posPage;
+        item.posX = e.posX;
+        item.posY = e.posY;
+      }
       result.push(item);
     }
   }
