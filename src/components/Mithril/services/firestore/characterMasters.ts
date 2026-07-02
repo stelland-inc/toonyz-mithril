@@ -11,12 +11,15 @@ import { db } from '@/lib/firestore';
 import {
   CharacterMasterImportDataset,
   EpisodeOverrideDocument,
+  EpisodeOverrideAttribute,
+  MasterCharacterAttribute,
   MasterCharacterDocument,
   SeriesDocument,
   UpsertEpisodeOverrideInput,
   UpsertMasterCharacterInput,
   UpsertSeriesInput,
 } from './types';
+import type { CharacterLabelingProposal as CharacterLabelingJobProposal } from './jobQueue';
 
 const WRITE_BATCH_LIMIT = 450;
 
@@ -300,4 +303,267 @@ export async function importMasterDataset(
   }
 
   await commitBatchIfNeeded(batchState, true);
+}
+
+export type CharacterLabelingConflictPolicy =
+  | 'episode_override'
+  | 'propose_master_update'
+  | 'reject';
+
+export interface CharacterLabelingApprovalDecision {
+  proposal: CharacterLabelingJobProposal;
+  action?: 'approve' | 'reject';
+  resolvedCharacterId?: string;
+  conflictPolicy?: CharacterLabelingConflictPolicy;
+}
+
+export interface CharacterLabelingApprovalResult {
+  approved: number;
+  rejected: number;
+  skippedAmbiguous: number;
+}
+
+/**
+ * Apply reviewed character-labeling proposals to the series master and the
+ * project-specific episode override docs.
+ *
+ * Existing master fixed traits are inherited by default. For matched/changed
+ * characters, extracted fixed-trait differences are written as episode override
+ * attributes unless the reviewer explicitly selects `propose_master_update`.
+ */
+export async function approveCharacterLabelingProposals(
+  seriesId: string,
+  projectId: string,
+  decisions: CharacterLabelingApprovalDecision[]
+): Promise<CharacterLabelingApprovalResult> {
+  let approved = 0;
+  let rejected = 0;
+  let skippedAmbiguous = 0;
+
+  for (const decision of decisions) {
+    if (decision.action === 'reject' || decision.conflictPolicy === 'reject') {
+      rejected += 1;
+      continue;
+    }
+
+    const proposal = decision.proposal;
+    const status = getProposalStatus(proposal);
+    const needsConfirmation = getBooleanProposalField(proposal, 'needs_confirmation', 'needsConfirmation');
+    const resolvedCharacterId = decision.resolvedCharacterId || getStringProposalField(
+      proposal,
+      'matched_character_id',
+      'matchedCharacterId'
+    );
+
+    if ((status === 'ambiguous' || needsConfirmation) && !resolvedCharacterId) {
+      skippedAmbiguous += 1;
+      continue;
+    }
+
+    const proposedCharacterId = getStringProposalField(
+      proposal,
+      'proposed_character_id',
+      'proposedCharacterId'
+    );
+    const characterId = resolvedCharacterId || proposedCharacterId;
+    if (!characterId) {
+      skippedAmbiguous += 1;
+      continue;
+    }
+
+    const policy = decision.conflictPolicy ?? 'episode_override';
+    const existing = await getMasterCharacter(seriesId, characterId);
+    const masterPatch = getObjectProposalField(proposal, 'master_patch', 'masterPatch');
+    const overridePatch = getObjectProposalField(proposal, 'episode_override_patch', 'episodeOverridePatch');
+
+    const extractedFixedAttributes = normalizeMasterAttributes(
+      getArrayField(masterPatch, 'fixed_attributes', 'fixedAttributes')
+    );
+    const overrideAttributes = normalizeEpisodeAttributes(
+      getArrayField(overridePatch, 'attributes', 'attributes'),
+      getStringField(overridePatch, 'episode_label', 'episodeLabel') || ''
+    );
+
+    if (status === 'new' || policy === 'propose_master_update') {
+      await upsertMasterCharacter(
+        seriesId,
+        buildMasterUpsertInput(characterId, masterPatch, existing, extractedFixedAttributes)
+      );
+    } else if (!existing) {
+      await upsertMasterCharacter(
+        seriesId,
+        buildMasterUpsertInput(characterId, masterPatch, existing, [])
+      );
+    }
+
+    const fixedTraitOverrides =
+      status !== 'new' && policy === 'episode_override'
+        ? extractedFixedAttributes.map((attribute) =>
+            masterAttributeToEpisodeAttribute(
+              attribute,
+              getStringField(overridePatch, 'episode_label', 'episodeLabel') || ''
+            )
+          )
+        : [];
+
+    await upsertEpisodeOverride(seriesId, characterId, projectId, {
+      characterName:
+        getStringField(overridePatch, 'character_name', 'characterName') ||
+        getStringField(masterPatch, 'name', 'name') ||
+        existing?.name ||
+        characterId,
+      attributes: [...overrideAttributes, ...fixedTraitOverrides],
+    });
+
+    approved += 1;
+  }
+
+  return { approved, rejected, skippedAmbiguous };
+}
+
+function buildMasterUpsertInput(
+  characterId: string,
+  patch: Record<string, unknown>,
+  existing: MasterCharacterDocument | null,
+  fixedAttributes: MasterCharacterAttribute[]
+): UpsertMasterCharacterInput {
+  return {
+    id: characterId,
+    name: getStringField(patch, 'name', 'name') || existing?.name || characterId,
+    aliases: getStringArrayField(patch, 'aliases') ?? existing?.aliases ?? [],
+    role: getStringField(patch, 'role', 'role') || existing?.role || 'minor',
+    firstAppearance: existing?.firstAppearance || '',
+    summary: getStringField(patch, 'summary', 'summary') || existing?.summary || '',
+    latestBatch: existing?.latestBatch ?? null,
+    referenceImagePath: existing?.referenceImagePath ?? null,
+    fixedAttributes: mergeAttributes(existing?.fixedAttributes ?? [], fixedAttributes),
+    items: existing?.items ?? [],
+    relationships: existing?.relationships ?? [],
+    promptAssemblies: existing?.promptAssemblies ?? [],
+  };
+}
+
+function normalizeMasterAttributes(values: unknown[]): MasterCharacterAttribute[] {
+  return values
+    .filter((value): value is Record<string, unknown> => Boolean(value) && typeof value === 'object')
+    .map((value) => ({
+      category: getStringField(value, 'category', 'category'),
+      attributeName:
+        getStringField(value, 'attribute_name', 'attributeName') ||
+        getStringField(value, 'category', 'category'),
+      value: getStringField(value, 'value', 'value'),
+      evidenceStatus: getStringField(value, 'evidence_status', 'evidenceStatus') || 'ai_proposed',
+      quote: getNullableStringField(value, 'quote', 'quote'),
+      location: getNullableStringField(value, 'location', 'location'),
+      creativeSupplement: getNullableStringField(value, 'creative_supplement', 'creativeSupplement'),
+      creativeRationale: getNullableStringField(value, 'creative_rationale', 'creativeRationale'),
+      registeredBatch: getNullableStringField(value, 'registered_batch', 'registeredBatch'),
+      status: getNullableStringField(value, 'status', 'status'),
+    }))
+    .filter((attribute) => attribute.value);
+}
+
+function normalizeEpisodeAttributes(values: unknown[], fallbackEpisodeLabel: string): EpisodeOverrideAttribute[] {
+  return values
+    .filter((value): value is Record<string, unknown> => Boolean(value) && typeof value === 'object')
+    .map((value) => ({
+      episodeLabel: getStringField(value, 'episode_label', 'episodeLabel') || fallbackEpisodeLabel,
+      batch: getStringField(value, 'batch', 'batch'),
+      category: getStringField(value, 'category', 'category'),
+      attributeName:
+        getStringField(value, 'attribute_name', 'attributeName') ||
+        getStringField(value, 'category', 'category'),
+      value: getStringField(value, 'value', 'value'),
+      evidenceStatus: getStringField(value, 'evidence_status', 'evidenceStatus') || 'ai_proposed',
+      quote: getNullableStringField(value, 'quote', 'quote'),
+      creativeSupplement: getNullableStringField(value, 'creative_supplement', 'creativeSupplement'),
+      creativeRationale: getNullableStringField(value, 'creative_rationale', 'creativeRationale'),
+    }))
+    .filter((attribute) => attribute.value);
+}
+
+function masterAttributeToEpisodeAttribute(
+  attribute: MasterCharacterAttribute,
+  episodeLabel: string
+): EpisodeOverrideAttribute {
+  return {
+    episodeLabel,
+    batch: attribute.registeredBatch || '',
+    category: attribute.category,
+    attributeName: attribute.attributeName,
+    value: attribute.value,
+    evidenceStatus: 'ai_proposed_episode_override',
+    quote: attribute.quote,
+    creativeSupplement: attribute.creativeSupplement,
+    creativeRationale: attribute.creativeRationale,
+  };
+}
+
+function mergeAttributes(
+  existing: MasterCharacterAttribute[],
+  incoming: MasterCharacterAttribute[]
+): MasterCharacterAttribute[] {
+  const byKey = new Map<string, MasterCharacterAttribute>();
+  for (const attribute of existing) {
+    byKey.set(`${attribute.category}:${attribute.attributeName}`, attribute);
+  }
+  for (const attribute of incoming) {
+    byKey.set(`${attribute.category}:${attribute.attributeName}`, attribute);
+  }
+  return Array.from(byKey.values());
+}
+
+function getProposalStatus(proposal: CharacterLabelingJobProposal): string {
+  return proposal.match_status || proposal.matchStatus || 'new';
+}
+
+function getStringProposalField(
+  proposal: CharacterLabelingJobProposal,
+  snakeKey: keyof CharacterLabelingJobProposal,
+  camelKey: keyof CharacterLabelingJobProposal
+): string {
+  const value = proposal[snakeKey] ?? proposal[camelKey];
+  return typeof value === 'string' ? value : '';
+}
+
+function getBooleanProposalField(
+  proposal: CharacterLabelingJobProposal,
+  snakeKey: keyof CharacterLabelingJobProposal,
+  camelKey: keyof CharacterLabelingJobProposal
+): boolean {
+  return Boolean(proposal[snakeKey] ?? proposal[camelKey]);
+}
+
+function getObjectProposalField(
+  proposal: CharacterLabelingJobProposal,
+  snakeKey: keyof CharacterLabelingJobProposal,
+  camelKey: keyof CharacterLabelingJobProposal
+): Record<string, unknown> {
+  const value = proposal[snakeKey] ?? proposal[camelKey];
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function getArrayField(
+  value: Record<string, unknown>,
+  snakeKey: string,
+  camelKey: string
+): unknown[] {
+  const nested = value[snakeKey] ?? value[camelKey];
+  return Array.isArray(nested) ? nested : [];
+}
+
+function getStringArrayField(value: Record<string, unknown>, key: string): string[] | null {
+  const nested = value[key];
+  if (!Array.isArray(nested)) return null;
+  return nested.filter((item): item is string => typeof item === 'string');
+}
+
+function getStringField(value: Record<string, unknown>, snakeKey: string, camelKey: string): string {
+  const nested = value[snakeKey] ?? value[camelKey];
+  return typeof nested === 'string' ? nested : '';
+}
+
+function getNullableStringField(value: Record<string, unknown>, snakeKey: string, camelKey: string): string | null {
+  const nested = value[snakeKey] ?? value[camelKey];
+  return typeof nested === 'string' && nested ? nested : null;
 }

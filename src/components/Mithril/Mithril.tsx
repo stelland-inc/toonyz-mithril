@@ -11,6 +11,7 @@ import UploadManager from "./UploadManager";
 import IdConverter from "./IdConverter";
 import StorySplitter from "./StorySplitter";
 import CharacterSheetGenerator from "./CharacterSheetGenerator";
+import CharacterLabeling from "./CharacterLabeling";
 import StoryboardGenerator from "./StoryboardGenerator";
 import PropDesigner from "./PropDesigner";
 import BgSheetGenerator from "./BgSheetGenerator";
@@ -56,6 +57,7 @@ const STAGE_COMPONENTS: Record<string, ComponentType> = {
   'IdConverter': IdConverter,
   'StorySplitter': StorySplitter,
   'CharacterSheetGenerator': CharacterSheetGenerator,
+  'CharacterLabeling': CharacterLabeling,
   'StoryboardGenerator': StoryboardGenerator,
   'PropDesigner': PropDesigner,
   'BgSheetGenerator': BgSheetGenerator,
