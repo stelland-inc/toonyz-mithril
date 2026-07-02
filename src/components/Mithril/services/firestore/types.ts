@@ -29,6 +29,8 @@ export interface ProjectMetadata {
   id: string;
   name: string;
   projectType: ProjectType;
+  /** User-assigned IP/series scope for shared character master data (#444). */
+  seriesId?: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   currentStage: number;
@@ -45,6 +47,7 @@ export interface CreateProjectInput {
   name: string;
   projectType: ProjectType;
   ownerId: string; // User ID who is creating the project
+  seriesId?: string;
 }
 
 export interface UpdateProjectInput {
@@ -55,6 +58,7 @@ export interface UpdateProjectInput {
   projectType?: ProjectType; // Updated by the guided Type & Genre step (PR4)
   guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
   styleId?: string | null;
+  seriesId?: string | null;
 }
 
 // ============================================
@@ -254,6 +258,123 @@ export interface CharacterDocument {
   // the ID form instead of the human name.
   canonicalIds?: string[];
 }
+
+// ============================================
+// Character Master (Series-scoped, #444)
+// ============================================
+
+export interface SeriesDocument {
+  id: string;
+  name: string;
+  ipCode?: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface UpsertSeriesInput {
+  name: string;
+  ipCode?: string;
+}
+
+export interface MasterCharacterAttribute {
+  category: string;              // 카테고리
+  attributeName: string;         // 속성명
+  value: string;                 // 값
+  evidenceStatus: string;        // 근거상태
+  quote?: string | null;         // 원문인용
+  location?: string | null;      // 위치
+  creativeSupplement?: string | null; // 창작보완
+  creativeRationale?: string | null;  // 창작근거
+  registeredBatch?: string | null;    // 등록배치
+  status?: string | null;             // 상태
+}
+
+export interface MasterCharacterItem {
+  itemName: string;              // 아이템명
+  category: string;              // 분류
+  description: string;           // 설명
+  evidenceStatus: string;        // 근거상태
+  quote?: string | null;         // 원문인용
+  location?: string | null;      // 위치
+  creativeSupplement?: string | null; // 창작보완
+  registeredBatch?: string | null;    // 등록배치
+}
+
+export interface MasterCharacterRelationship {
+  targetName: string;            // 관계대상
+  targetCharacterId?: string | null;
+  relationshipType: string;      // 관계유형
+  description: string;           // 설명
+  evidenceStatus: string;        // 근거상태
+  quote?: string | null;         // 원문인용
+  location?: string | null;      // 위치
+  creativeSupplement?: string | null; // 창작보완
+  registeredBatch?: string | null;    // 등록배치
+}
+
+export interface MasterCharacterPromptAssembly {
+  episodeLabel: string;          // 화
+  batch: string;                 // 배치
+  prompt: string;                // 조립된 프롬프트
+  actionEmotionLabel?: string | null; // 행동/감정 라벨(직접 입력)
+  referenceImagePath?: string | null; // 레퍼런스 이미지 경로
+  evidenceMemo?: string | null;       // 근거 메모
+}
+
+export interface MasterCharacterDocument {
+  id: string;                    // 고유ID
+  name: string;                  // 캐릭터명
+  aliases: string[];             // 별칭
+  role: string;                  // 역할
+  firstAppearance: string;       // 첫 등장
+  summary: string;               // 요약
+  latestBatch?: string | null;   // 최근 갱신 배치
+  referenceImagePath?: string | null; // 레퍼런스 이미지 경로
+  fixedAttributes: MasterCharacterAttribute[]; // 속성_고정
+  items: MasterCharacterItem[];  // 아이템
+  relationships: MasterCharacterRelationship[]; // 인물관계
+  promptAssemblies?: MasterCharacterPromptAssembly[]; // 프롬프트조립
+  importedAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface EpisodeOverrideAttribute {
+  episodeLabel: string;          // 화
+  batch: string;                 // 배치
+  category: string;              // 카테고리
+  attributeName: string;         // 속성명
+  value: string;                 // 값
+  evidenceStatus: string;        // 근거상태
+  quote?: string | null;         // 원문인용
+  creativeSupplement?: string | null; // 창작보완
+  creativeRationale?: string | null;  // 창작근거
+}
+
+export interface EpisodeOverrideDocument {
+  id: string;                    // projectId
+  projectId: string;
+  characterId: string;
+  characterName: string;
+  attributes: EpisodeOverrideAttribute[]; // 속성_화별변동 subset
+  importedAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface CharacterMasterImportDataset {
+  series?: UpsertSeriesInput;
+  characters: MasterCharacterDocument[];
+  episodeOverrides?: EpisodeOverrideDocument[];
+}
+
+export type UpsertMasterCharacterInput = Omit<
+  MasterCharacterDocument,
+  'importedAt' | 'updatedAt'
+>;
+
+export type UpsertEpisodeOverrideInput = Omit<
+  EpisodeOverrideDocument,
+  'id' | 'projectId' | 'characterId' | 'importedAt' | 'updatedAt'
+>;
 
 // ============================================
 // Background Sheet (Stage 6 - was Stage 5)
