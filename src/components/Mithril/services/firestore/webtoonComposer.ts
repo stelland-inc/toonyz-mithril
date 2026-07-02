@@ -106,6 +106,13 @@ export interface WebtoonComposerData {
    * client-side when consumed.
    */
   pageBreaks: number[];
+  /**
+   * READ-ONLY derived flag: `true` if the raw Firestore `pageBreaks` field
+   * exists as an array at all (even `[]`), `false` only for docs saved before
+   * #463 shipped. Never written/persisted directly — inferred on read. Used by
+   * the #467 legacy-pagination migration to decide whether to seed breaks.
+   */
+  pageBreaksSeeded: boolean;
   gutterPx: number;
   backgroundColor: string;
   /** Per-section canvas colour overrides, keyed by section index (0-based). */
@@ -145,6 +152,7 @@ export async function getWebtoonComposer(
   return {
     panelOrder: Array.isArray(data.panelOrder) ? data.panelOrder : [],
     pageBreaks: sanitizePageBreaks(data.pageBreaks),
+    pageBreaksSeeded: Array.isArray(data.pageBreaks),
     gutterPx: typeof data.gutterPx === 'number' ? data.gutterPx : 0,
     backgroundColor:
       typeof data.backgroundColor === 'string' ? data.backgroundColor : '#ffffff',
