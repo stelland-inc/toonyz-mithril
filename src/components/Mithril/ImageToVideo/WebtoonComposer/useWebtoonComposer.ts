@@ -271,6 +271,146 @@ interface PanelLayout {
 }
 
 /**
+ * Pure page-local layout computation. Takes explicit inputs (rather than reading
+ * from a hook ref) so it can be run mid-`load()` — before the loaded state has
+ * committed — for the #467 legacy-pagination migration. `computeLayout` (below)
+ * is a thin wrapper that feeds it `stateRef.current`.
+ *
+ * Each panel is scaled to fit (webtoonWidth - 2*padding), preserving aspect. A
+ * gutter is inserted between panels. `pageBreaks` positions reset the vertical
+ * cursor so each page's geometry is page-local (origin 0).
+ */
+function buildLayouts(
+  panels: ComposerPanel[],
+  panelOrder: number[],
+  opts: {
+    webtoonWidth: number;
+    perPanelPadding: number;
+    gutterPx: number;
+    panelOverrides: Record<number, PanelTransformOverride>;
+    pageBreaks: number[];
+  },
+  imageCache: Map<string, HTMLImageElement>
+): { layouts: PanelLayout[]; totalHeight: number } {
+  const { webtoonWidth, perPanelPadding, gutterPx, panelOverrides, pageBreaks } = opts;
+
+  const ordered = panelOrder
+    .map((idx) => panels.find((p) => p.panelIndex === idx))
+    .filter((p): p is ComposerPanel => p !== undefined);
+
+  // Page boundaries are positions in the ordered-panel index space. A break at
+  // position k means ordered[k] starts a new page. Normalize defensively so a
+  // stale/corrupt pageBreaks value can't produce out-of-range cuts.
+  const breakSet = new Set(normalizePageBreaks(pageBreaks, ordered.length));
+
+  const layouts: PanelLayout[] = [];
+  let cursorY = 0;
+  // Per-page moved bottom (page-local) and the global max across pages.
+  let pageMaxBottom = 0;
+  let globalMaxPageHeight = 0;
+  let currentPageIndex = 0;
+  const contentWidth = Math.max(1, webtoonWidth - perPanelPadding * 2);
+
+  ordered.forEach((panel, i) => {
+    // At each page boundary reset the vertical cursor to 0 so page-local
+    // geometry never depends on other pages, and roll the finished page's
+    // max-bottom into the global max.
+    if (i !== 0 && breakSet.has(i)) {
+      globalMaxPageHeight = Math.max(globalMaxPageHeight, pageMaxBottom);
+      cursorY = 0;
+      pageMaxBottom = 0;
+      currentPageIndex++;
+    }
+    // Prefer dims persisted in Firestore so layout is pure math (no decode);
+    // fall back to the decoded image (older data) then a default aspect.
+    const img = imageCache.get(panel.imageRef);
+    // Decoded pixels are ground truth. Persisted dims exist ONLY to avoid a
+    // decode, so when the image IS already decoded prefer its real size — this
+    // self-heals stale persisted dims (e.g. left over from a re-reframe whose
+    // new image has a different aspect). Fall back to persisted dims (off-screen
+    // pages, not yet decoded), then a default aspect.
+    const naturalW = img?.naturalWidth ?? panel.naturalW ?? webtoonWidth;
+    const naturalH =
+      img?.naturalHeight ?? panel.naturalH ?? Math.round(webtoonWidth * 0.75);
+    const fitScale = contentWidth / naturalW;
+    // Per-panel manual transform: uniform scale (aspect preserved) + free move.
+    const override = panelOverrides[panel.panelIndex];
+    const userScale = override?.scale ?? 1;
+    const artWidth = Math.max(1, Math.round(contentWidth * userScale));
+    const artHeight = Math.max(1, Math.round(naturalH * fitScale * userScale));
+    const blockHeight = artHeight + perPanelPadding * 2;
+    // Horizontal: default left = padding; offsetX nudges within the strip,
+    // clamped so the panel stays fully inside [0, webtoonWidth].
+    const maxX = Math.max(0, webtoonWidth - artWidth);
+    const artX = Math.min(Math.max(0, perPanelPadding + (override?.offsetX ?? 0)), maxX);
+    // Vertical: stacked baseline + free offsetY, clamped so a panel never
+    // moves above the strip top (avoids negative-coordinate clipping). The
+    // baseline (pre-offset) is recorded so page slicing stays fixed while the
+    // panel is dragged — only the dragged panel moves, pages don't reflow.
+    const baselineTop = cursorY;
+    const top = Math.max(0, cursorY + (override?.offsetY ?? 0));
+
+    layouts.push({
+      panel,
+      baselineTop,
+      top,
+      blockHeight,
+      artX,
+      artY: top + perPanelPadding,
+      artWidth,
+      artHeight,
+      pageIndex: currentPageIndex,
+    });
+
+    pageMaxBottom = Math.max(pageMaxBottom, top + blockHeight, cursorY + blockHeight);
+    cursorY += blockHeight;
+    // Gutter after every panel except the last, and never across a page
+    // boundary (the next panel opening a new page resets the cursor anyway).
+    if (i < ordered.length - 1 && !breakSet.has(i + 1)) cursorY += gutterPx;
+  });
+
+  // Fold in the final page and return the tallest page height. Pages have
+  // independent origins, so a single whole-strip height is no longer
+  // meaningful; the max page height is what canvas/cache sizing needs.
+  globalMaxPageHeight = Math.max(globalMaxPageHeight, pageMaxBottom);
+  return { layouts, totalHeight: globalMaxPageHeight };
+}
+
+/**
+ * Reproduce the OLD (pre-#464) threshold-cutting pagination against a CONTINUOUS
+ * layout (built with `pageBreaks: []`), returning only the break POSITIONS
+ * (indices in panelOrder/layouts space) where the old algorithm would have
+ * started a new page. A value `i` means "break before position i", matching the
+ * `pageBreaks` position-space contract from #463 (valid range > 0 && < count).
+ * Used once by the #467 migration to seed breaks for pre-#463 docs so they open
+ * with their historical pagination preserved.
+ */
+function deriveLegacyPageBreaks(
+  layouts: PanelLayout[],
+  maxSliceHeight: number,
+  panelsPerPage: number
+): number[] {
+  if (layouts.length === 0) return [];
+  const baseBottom = (l: PanelLayout) => l.baselineTop + l.blockHeight;
+  const breaks: number[] = [];
+  let sliceStartY = layouts[0].baselineTop;
+  let sliceStartIdx = 0;
+  for (let i = 0; i < layouts.length; i++) {
+    const layout = layouts[i];
+    const projectedHeight = baseBottom(layout) - sliceStartY;
+    const projectedCount = i - sliceStartIdx + 1;
+    const heightExceeded = projectedHeight > maxSliceHeight && i > sliceStartIdx;
+    const countExceeded = projectedCount > panelsPerPage && i > sliceStartIdx;
+    if (heightExceeded || countExceeded) {
+      breaks.push(i);
+      sliceStartY = layout.baselineTop;
+      sliceStartIdx = i;
+    }
+  }
+  return breaks;
+}
+
+/**
  * One project's last fresh stitch, kept in a module-level (in-session) cache so
  * navigating away from the composer and back rehydrates the preview instantly
  * instead of re-decoding panels and re-rendering. Pages are rendered lazily
@@ -872,6 +1012,13 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         // Compute the effective panel order once (used by RESTORE_SETTINGS and
         // the savedPreview signature check below).
         let effectivePanelOrder = defaultOrder;
+        // ── #467 legacy-pagination migration state ───────────────────────
+        // Docs saved before #463 have no `pageBreaks` field at all
+        // (pageBreaksSeeded === false). We seed their breaks ONCE from the OLD
+        // count/height pagination so they open with their historical pagination
+        // preserved. Declared here so the savedPreview guard below can see them.
+        let didMigrate = false;
+        let seededBreaks: number[] = [];
         if (saved) {
           const valid = new Set(defaultOrder);
           const restoredOrder = saved.panelOrder.filter((i) => valid.has(i));
@@ -879,6 +1026,37 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             if (!restoredOrder.includes(i)) restoredOrder.push(i);
           }
           effectivePanelOrder = restoredOrder;
+
+          // Derive the seeded breaks BEFORE dispatching RESTORE_SETTINGS so the
+          // migrated value can be folded into that action's own `pageBreaks`.
+          // RESTORE_SETTINGS is classified 'reset' (clears history), so folding
+          // the seed in means NO separate checkpoint is created — history starts
+          // clean with the migrated pagination already in place, so a legacy
+          // project doesn't open with `canUndo` true / Undo wiping the seed.
+          // Runs against PERSISTED naturalW/H dims (buildLayouts falls back
+          // gracefully); no image decode is awaited here. A brand-new project
+          // (no saved doc) has nothing to migrate — its pageBreaks starts at [].
+          didMigrate = !saved.pageBreaksSeeded && effectivePanelOrder.length > 0;
+          if (didMigrate) {
+            const { layouts: legacyLayouts } = buildLayouts(
+              panels,
+              effectivePanelOrder,
+              {
+                webtoonWidth: saved.webtoonWidth,
+                perPanelPadding: saved.perPanelPadding,
+                gutterPx: saved.gutterPx,
+                panelOverrides: saved.panelOverrides ?? {},
+                pageBreaks: [],
+              },
+              imageCacheRef.current
+            );
+            seededBreaks = deriveLegacyPageBreaks(
+              legacyLayouts,
+              saved.maxSliceHeight,
+              saved.panelsPerPage
+            );
+          }
+
           dispatch({
             type: 'RESTORE_SETTINGS',
             gutterPx: saved.gutterPx,
@@ -889,13 +1067,23 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             maxSliceHeight: saved.maxSliceHeight,
             panelsPerPage: saved.panelsPerPage,
             panelOrder: restoredOrder,
-            pageBreaks: saved.pageBreaks,
+            pageBreaks: didMigrate ? seededBreaks : saved.pageBreaks,
             bubbleOverrides: saved.bubbleOverrides,
             panelOverrides: saved.panelOverrides ?? {},
             hiddenBubbleIds: saved.hiddenBubbleIds,
             sfxItems: saved.sfxItems ?? [],
             slices: saved.slices,
           });
+
+          // Persist the seeded breaks (even an empty result) so `pageBreaksSeeded`
+          // becomes true next load — marks the doc migrated, so this never runs
+          // again. Only the persistence happens here; the STATE was already set
+          // via RESTORE_SETTINGS above (no separate checkpoint dispatch).
+          if (didMigrate) {
+            saveWebtoonComposer(projectId, { pageBreaks: seededBreaks }).catch(
+              console.error
+            );
+          }
         }
 
         // Seed the persisted page count so the next save can clean up any pages
@@ -906,7 +1094,16 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         // but a saved preview exists in Firestore, seed the cache from it so the
         // existing rehydration check below picks it up and restores the preview
         // instantly — without requiring a re-stitch.
-        if (!composerRenderCache.has(projectId) && saved?.savedPreview) {
+        // Skip rehydration when this load just migrated the doc to non-empty
+        // breaks: `saved.pageBreaks` here is the STALE pre-migration value ([]),
+        // so `currentSig` would be built from the old single-page layout and
+        // could wrongly rehydrate that stale preview. Leaving `previewFresh`
+        // false forces a re-stitch under the new page-local layout.
+        if (
+          !composerRenderCache.has(projectId) &&
+          saved?.savedPreview &&
+          !(didMigrate && seededBreaks.length > 0)
+        ) {
           const sp = saved.savedPreview;
           const currentSig = buildPreviewSignature(
             panels,
@@ -1182,9 +1379,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   }, []);
 
   /**
-   * Compute the full vertical layout of the composed strip.
-   * Each panel is scaled to fit (webtoonWidth - 2*padding), preserving aspect.
-   * A gutter is inserted between panels (and acts as the cut boundary).
+   * Compute the full vertical layout of the composed strip from live state.
+   * Thin wrapper over the pure `buildLayouts` (see its docs for the geometry).
    */
   const computeLayout = useCallback((): {
     layouts: PanelLayout[];
@@ -1192,87 +1388,12 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   } => {
     const { panels, panelOrder, webtoonWidth, perPanelPadding, gutterPx, panelOverrides, pageBreaks } =
       stateRef.current;
-
-    const ordered = panelOrder
-      .map((idx) => panels.find((p) => p.panelIndex === idx))
-      .filter((p): p is ComposerPanel => p !== undefined);
-
-    // Page boundaries are positions in the ordered-panel index space. A break at
-    // position k means ordered[k] starts a new page. Normalize defensively so a
-    // stale/corrupt pageBreaks value can't produce out-of-range cuts.
-    const breakSet = new Set(normalizePageBreaks(pageBreaks, ordered.length));
-
-    const layouts: PanelLayout[] = [];
-    let cursorY = 0;
-    // Per-page moved bottom (page-local) and the global max across pages.
-    let pageMaxBottom = 0;
-    let globalMaxPageHeight = 0;
-    let currentPageIndex = 0;
-    const contentWidth = Math.max(1, webtoonWidth - perPanelPadding * 2);
-
-    ordered.forEach((panel, i) => {
-      // At each page boundary reset the vertical cursor to 0 so page-local
-      // geometry never depends on other pages, and roll the finished page's
-      // max-bottom into the global max.
-      if (i !== 0 && breakSet.has(i)) {
-        globalMaxPageHeight = Math.max(globalMaxPageHeight, pageMaxBottom);
-        cursorY = 0;
-        pageMaxBottom = 0;
-        currentPageIndex++;
-      }
-      // Prefer dims persisted in Firestore so layout is pure math (no decode);
-      // fall back to the decoded image (older data) then a default aspect.
-      const img = imageCacheRef.current.get(panel.imageRef);
-      // Decoded pixels are ground truth. Persisted dims exist ONLY to avoid a
-      // decode, so when the image IS already decoded prefer its real size — this
-      // self-heals stale persisted dims (e.g. left over from a re-reframe whose
-      // new image has a different aspect). Fall back to persisted dims (off-screen
-      // pages, not yet decoded), then a default aspect.
-      const naturalW = img?.naturalWidth ?? panel.naturalW ?? webtoonWidth;
-      const naturalH =
-        img?.naturalHeight ?? panel.naturalH ?? Math.round(webtoonWidth * 0.75);
-      const fitScale = contentWidth / naturalW;
-      // Per-panel manual transform: uniform scale (aspect preserved) + free move.
-      const override = panelOverrides[panel.panelIndex];
-      const userScale = override?.scale ?? 1;
-      const artWidth = Math.max(1, Math.round(contentWidth * userScale));
-      const artHeight = Math.max(1, Math.round(naturalH * fitScale * userScale));
-      const blockHeight = artHeight + perPanelPadding * 2;
-      // Horizontal: default left = padding; offsetX nudges within the strip,
-      // clamped so the panel stays fully inside [0, webtoonWidth].
-      const maxX = Math.max(0, webtoonWidth - artWidth);
-      const artX = Math.min(Math.max(0, perPanelPadding + (override?.offsetX ?? 0)), maxX);
-      // Vertical: stacked baseline + free offsetY, clamped so a panel never
-      // moves above the strip top (avoids negative-coordinate clipping). The
-      // baseline (pre-offset) is recorded so page slicing stays fixed while the
-      // panel is dragged — only the dragged panel moves, pages don't reflow.
-      const baselineTop = cursorY;
-      const top = Math.max(0, cursorY + (override?.offsetY ?? 0));
-
-      layouts.push({
-        panel,
-        baselineTop,
-        top,
-        blockHeight,
-        artX,
-        artY: top + perPanelPadding,
-        artWidth,
-        artHeight,
-        pageIndex: currentPageIndex,
-      });
-
-      pageMaxBottom = Math.max(pageMaxBottom, top + blockHeight, cursorY + blockHeight);
-      cursorY += blockHeight;
-      // Gutter after every panel except the last, and never across a page
-      // boundary (the next panel opening a new page resets the cursor anyway).
-      if (i < ordered.length - 1 && !breakSet.has(i + 1)) cursorY += gutterPx;
-    });
-
-    // Fold in the final page and return the tallest page height. Pages have
-    // independent origins, so a single whole-strip height is no longer
-    // meaningful; the max page height is what canvas/cache sizing needs.
-    globalMaxPageHeight = Math.max(globalMaxPageHeight, pageMaxBottom);
-    return { layouts, totalHeight: globalMaxPageHeight };
+    return buildLayouts(
+      panels,
+      panelOrder,
+      { webtoonWidth, perPanelPadding, gutterPx, panelOverrides, pageBreaks },
+      imageCacheRef.current
+    );
   }, []);
 
   /**
@@ -2256,6 +2377,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     if (toIndex < 0 || toIndex >= order.length) return;
     const [moved] = order.splice(fromIndex, 1);
     order.splice(toIndex, 0, moved);
+    // A major reorder can leave stored `pageBreaks` positions stale (a break now
+    // falls at a different panel). #467/v1 intentionally does NOT auto-re-seed
+    // breaks here (out of scope); `normalizePageBreaks` still drops any break
+    // that ends up out-of-range if the panel count shrinks.
     dispatch({ type: 'SET_PANEL_ORDER', panelOrder: order });
   }, []);
 
