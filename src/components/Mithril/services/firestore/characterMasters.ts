@@ -253,6 +253,13 @@ export async function upsertEpisodeOverride(
   );
 }
 
+export interface ImportMasterDatasetSummary {
+  seriesId: string;
+  seriesCreated: boolean;
+  charactersImported: number;
+  episodeOverridesImported: number;
+}
+
 /**
  * Bulk-load a normalized initial master dataset from the user's character bible.
  * The app does not parse spreadsheets here; callers convert XLSX/CSV into this
@@ -261,7 +268,7 @@ export async function upsertEpisodeOverride(
 export async function importMasterDataset(
   seriesId: string,
   dataset: CharacterMasterImportDataset
-): Promise<void> {
+): Promise<ImportMasterDatasetSummary> {
   const now = Timestamp.now();
 
   if (dataset.series) {
@@ -303,6 +310,13 @@ export async function importMasterDataset(
   }
 
   await commitBatchIfNeeded(batchState, true);
+
+  return {
+    seriesId,
+    seriesCreated: Boolean(dataset.series),
+    charactersImported: dataset.characters.length,
+    episodeOverridesImported: dataset.episodeOverrides?.length ?? 0,
+  };
 }
 
 export type CharacterLabelingConflictPolicy =
