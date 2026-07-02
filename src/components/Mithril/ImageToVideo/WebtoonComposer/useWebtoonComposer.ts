@@ -696,6 +696,10 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   // memos and drag/resize math can convert preview↔strip in page space
   // (localY = stripY − pageStartY). Mirrors currentPage's slice boundary.
   const pageStartYRef = useRef(0);
+  // The pageIndex of the currently-rendered page. Mirrors `currentPage` state so
+  // stable-deps callbacks (e.g. moveBubble) can read the live page without a
+  // reactive dependency. Kept in sync wherever the page is rendered/restored.
+  const currentPageRef = useRef(0);
   // Measured width (CSS px) of the preview container, so the display scale can
   // be derived as min(1, containerWidth / webtoonWidth) — downscale to fit only.
   const previewContainerWidthRef = useRef(0);
@@ -1057,6 +1061,90 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             );
           }
 
+          // ── #465 SFX page-scoped re-anchoring migration ──────────────────
+          // SFX position used to be stored as an ABSOLUTE whole-strip center in
+          // bubbleOverrides[sfx.id]. Under page-local layout (#464) that absolute
+          // Y drifts when a page's origin changes. Migrate ONCE (gated on the
+          // persisted `sfxPageScoped` flag): recover the OLD absolute coords from
+          // a CONTINUOUS layout, find each SFX's owning page + that page's
+          // absolute origin, and move its position onto the SfxItem as
+          // posPage/posX/posY (posY = absolute Y − page origin). Folded into the
+          // RESTORE_SETTINGS 'reset' below so NO undo checkpoint is created.
+          // Visual position is unchanged, so no re-stitch is forced.
+          let migratedSfxItems = saved.sfxItems ?? [];
+          const willMigrateSfx =
+            !saved.sfxPageScoped && effectivePanelOrder.length > 0;
+          if (willMigrateSfx && migratedSfxItems.length > 0) {
+            const layoutOpts = {
+              webtoonWidth: saved.webtoonWidth,
+              perPanelPadding: saved.perPanelPadding,
+              gutterPx: saved.gutterPx,
+              panelOverrides: saved.panelOverrides ?? {},
+            };
+            const finalBreaks = didMigrate ? seededBreaks : saved.pageBreaks;
+            // Continuous layout recovers pre-pagination absolute strip coords.
+            const { layouts: continuousLayouts } = buildLayouts(
+              panels,
+              effectivePanelOrder,
+              { ...layoutOpts, pageBreaks: [] },
+              imageCacheRef.current
+            );
+            // Paginated layout tells us each panel's page.
+            const { layouts: paginatedLayouts } = buildLayouts(
+              panels,
+              effectivePanelOrder,
+              { ...layoutOpts, pageBreaks: finalBreaks },
+              imageCacheRef.current
+            );
+            const absTopByPanel = new Map<number, number>();
+            for (const l of continuousLayouts) {
+              absTopByPanel.set(l.panel.panelIndex, l.baselineTop);
+            }
+            const pageByPanel = new Map<number, number>();
+            const pageOrigin = new Map<number, number>();
+            for (const l of paginatedLayouts) {
+              pageByPanel.set(l.panel.panelIndex, l.pageIndex);
+              // A page's absolute origin is the continuous baselineTop of its
+              // first (top-most) panel.
+              const abs = absTopByPanel.get(l.panel.panelIndex);
+              if (abs === undefined) continue;
+              const cur = pageOrigin.get(l.pageIndex);
+              if (cur === undefined || abs < cur) pageOrigin.set(l.pageIndex, abs);
+            }
+            // Sorted origins for the Y-band containment fallback (used when an
+            // SFX's owner panel can't be located in the paginated layout).
+            const sortedOrigins = [...pageOrigin.entries()].sort(
+              (a, b) => a[1] - b[1]
+            );
+            const pageForY = (y: number): number => {
+              let page = sortedOrigins.length > 0 ? sortedOrigins[0][0] : 0;
+              for (const [p, origin] of sortedOrigins) {
+                if (y >= origin) page = p;
+                else break;
+              }
+              return page;
+            };
+            migratedSfxItems = migratedSfxItems.map((sfx) => {
+              // Already anchored (e.g. a partial prior migration) — leave as-is.
+              if (
+                sfx.posPage !== undefined &&
+                sfx.posX !== undefined &&
+                sfx.posY !== undefined
+              ) {
+                return sfx;
+              }
+              const ov = saved.bubbleOverrides[sfx.id];
+              if (!ov || !Number.isFinite(ov.x) || !Number.isFinite(ov.y)) {
+                return sfx;
+              }
+              const absX = ov.x as number;
+              const absY = ov.y as number;
+              const page = pageByPanel.get(sfx.ownerPanelIndex) ?? pageForY(absY);
+              const origin = pageOrigin.get(page) ?? 0;
+              return { ...sfx, posPage: page, posX: absX, posY: absY - origin };
+            });
+          }
+
           dispatch({
             type: 'RESTORE_SETTINGS',
             gutterPx: saved.gutterPx,
@@ -1071,9 +1159,19 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             bubbleOverrides: saved.bubbleOverrides,
             panelOverrides: saved.panelOverrides ?? {},
             hiddenBubbleIds: saved.hiddenBubbleIds,
-            sfxItems: saved.sfxItems ?? [],
+            sfxItems: migratedSfxItems,
             slices: saved.slices,
           });
+
+          // Persist the migrated anchors + the one-shot flag so this never runs
+          // again (mirrors #467's seededBreaks persistence). Only persistence
+          // happens here; state was already set via the RESTORE_SETTINGS reset.
+          if (willMigrateSfx) {
+            saveWebtoonComposer(projectId, {
+              sfxItems: migratedSfxItems,
+              sfxPageScoped: true,
+            }).catch(console.error);
+          }
 
           // Persist the seeded breaks (even an empty result) so `pageBreaksSeeded`
           // becomes true next load — marks the doc migrated, so this never runs
@@ -1172,6 +1270,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             previewSlicesRef.current = cached.slices;
             previewTotalHeightRef.current = cached.totalHeight;
             pageStartYRef.current = cached.slices[page]?.startY ?? 0;
+            currentPageRef.current = page;
             setSliceBoundaries(cached.slices);
             setCurrentPage(page);
             setPreviewDataUrl(url);
@@ -1531,21 +1630,31 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       sliceBottom: number,
       pageIndex: number
     ) => {
-      const { sfxItems, bubbleOverrides, hiddenBubbleIds, webtoonWidth } = stateRef.current;
+      const { sfxItems, hiddenBubbleIds } = stateRef.current;
       const hidden = new Set(hiddenBubbleIds);
       for (const sfx of sfxItems) {
         if (hidden.has(sfx.id)) continue;
-        // Only draw SFX whose owner panel belongs to this page.
-        const layout = layouts.find(
-          (l) => l.panel.panelIndex === sfx.ownerPanelIndex && l.pageIndex === pageIndex
-        );
-        if (!layout) continue;
-        const defaultX = layout.artX + layout.artWidth / 2;
-        const defaultY = layout.artY + layout.artHeight / 2;
-        const override = bubbleOverrides[sfx.id];
-        // TODO(#465): absolute SFX overrides don't re-anchor per page yet
-        const x = override?.x ?? defaultX;
-        const y = override?.y ?? defaultY;
+        let x: number;
+        let y: number;
+        // Page-scoped anchor (#465): posX is absolute strip X (X is not
+        // paginated), posY is already page-local. Only draw on the anchored page.
+        if (
+          sfx.posPage !== undefined &&
+          sfx.posX !== undefined &&
+          sfx.posY !== undefined
+        ) {
+          if (sfx.posPage !== pageIndex) continue;
+          x = sfx.posX;
+          y = sfx.posY;
+        } else {
+          // Default: owner-panel center on its page (page-local coords).
+          const layout = layouts.find(
+            (l) => l.panel.panelIndex === sfx.ownerPanelIndex && l.pageIndex === pageIndex
+          );
+          if (!layout) continue;
+          x = layout.artX + layout.artWidth / 2;
+          y = layout.artY + layout.artHeight / 2;
+        }
 
         const raster = getSfxRaster(sfx);
         const box = resolveWarpedSfxBox(sfx, raster);
@@ -1749,6 +1858,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       const clamped = Math.min(Math.max(0, pageIndex), slices.length - 1);
       const boundary = slices[clamped];
       pageStartYRef.current = boundary.startY;
+      currentPageRef.current = clamped;
 
       // Cache hit: this page was already rendered this session — show its blob
       // instantly, no re-render. (The display scale is applied via CSS, so a
@@ -2435,16 +2545,25 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     // Append SFX overlays for the current page only (owner panel on this page).
     for (const sfx of state.sfxItems) {
       if (hidden.has(sfx.id)) continue;
-      const layout = previewLayoutsRef.current.find(
-        (l) => l.panel.panelIndex === sfx.ownerPanelIndex && l.pageIndex === currentPage
-      );
-      if (!layout) continue;
-      const defaultX = layout.artX + layout.artWidth / 2;
-      const defaultY = layout.artY + layout.artHeight / 2;
-      const override = state.bubbleOverrides[sfx.id];
-      // TODO(#465): absolute SFX overrides don't re-anchor per page yet
-      const stripX = override?.x ?? defaultX;
-      const stripY = override?.y ?? defaultY;
+      let stripX: number;
+      let stripY: number;
+      const hasAnchor =
+        sfx.posPage !== undefined &&
+        sfx.posX !== undefined &&
+        sfx.posY !== undefined;
+      // Page-scoped anchor (#465): posX absolute strip X, posY page-local Y.
+      if (hasAnchor) {
+        if (sfx.posPage !== currentPage) continue;
+        stripX = sfx.posX as number;
+        stripY = sfx.posY as number;
+      } else {
+        const layout = previewLayoutsRef.current.find(
+          (l) => l.panel.panelIndex === sfx.ownerPanelIndex && l.pageIndex === currentPage
+        );
+        if (!layout) continue;
+        stripX = layout.artX + layout.artWidth / 2;
+        stripY = layout.artY + layout.artHeight / 2;
+      }
       const box = resolveWarpedSfxBox(sfx, getSfxRaster(sfx));
       const stripW = box.width;
       const stripH = box.height;
@@ -2455,7 +2574,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         top: (stripY - stripH / 2) * previewScale,
         width: stripW * previewScale,
         height: stripH * previewScale,
-        hasOverride: !!override,
+        hasOverride: hasAnchor,
         kind: 'sfx',
         scale: 1,
         scaleX: 1,
@@ -2600,7 +2719,23 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
    */
   const moveBubble = useCallback(
     (bubbleId: string, stripX: number, stripY: number) => {
-      const { webtoonWidth, bubbleOverrides } = stateRef.current;
+      const { webtoonWidth, bubbleOverrides, sfxItems } = stateRef.current;
+      // SFX (#465): position lives on the SfxItem as a page-scoped anchor, not in
+      // bubbleOverrides. posX is absolute strip X (unpaginated); posY is page-local
+      // (stripY − the current page's strip-space top). posPage is the live page.
+      if (sfxItems.some((s) => s.id === bubbleId)) {
+        const clampedX = Math.min(Math.max(0, stripX), webtoonWidth);
+        dispatch({
+          type: 'UPDATE_SFX',
+          id: bubbleId,
+          patch: {
+            posPage: currentPageRef.current,
+            posX: clampedX,
+            posY: stripY - pageStartYRef.current,
+          },
+        });
+        return;
+      }
       // Preserve any existing scale so dragging never resets a resized bubble.
       const existing = bubbleOverrides[bubbleId];
       const sx = existing?.scaleX ?? existing?.scale ?? 1;
@@ -2621,8 +2756,8 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       }
       const maxX = Math.max(0, webtoonWidth - width);
       const x = Math.min(Math.max(0, stripX), maxX);
-      // Bubbles store panel-relative position so they follow panel moves/scales;
-      // SFX (no owner layout in panel.bubbles) keep absolute coords.
+      // Bubbles store panel-relative position so they follow panel moves/scales.
+      // (SFX are handled above via the page-scoped anchor and never reach here.)
       const override = ownerLayout
         ? { ...toRelPos(x, stripY, ownerLayout), scaleX: sx, scaleY: sy }
         : { x, y: stripY, scaleX: sx, scaleY: sy };
