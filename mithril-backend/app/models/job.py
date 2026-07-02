@@ -892,7 +892,12 @@ class CharacterLabelingProposal(CamelCompatModel):
 
     character_name: str
     proposed_character_id: str
-    match_status: Literal["new", "existing", "ambiguous"] = "new"
+    match_status: Literal["new", "changed", "unchanged", "ambiguous"] = "new"
+    confidence_score: float = 0.0
+    needs_confirmation: bool = False
+    matched_character_id: str | None = None
+    match_reason: str = ""
+    candidates: list[dict] = Field(default_factory=list)
     master_patch: dict = Field(default_factory=dict)
     episode_override_patch: dict = Field(default_factory=dict)
     evidence: str = ""

@@ -2,6 +2,8 @@
 
 import logging
 import re
+from difflib import SequenceMatcher
+from typing import Any
 
 from google import genai
 
@@ -12,13 +14,16 @@ from app.models.job import JobDocument, JobStatus
 from app.services import s3 as s3_service
 from app.services.credits import get_credits_service, get_text_cost
 from app.services.gemini import call_gemini
-from app.services.firestore import get_job_queue_service
+from app.services.firestore import get_db, get_job_queue_service
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
 MODEL_NAME = "gemini-2.5-pro"
 PROMPT_VERSION = "character-labeling-v1.0.0"
+MATCH_CONFIRMATION_THRESHOLD = 0.9
+MATCH_SUGGESTION_THRESHOLD = 0.68
+AMBIGUOUS_DELTA = 0.04
 
 
 class CancellationRequested(Exception):
@@ -80,6 +85,7 @@ async def process_character_labeling(
         episode_text = await _load_episode_text(job)
         if not episode_text.strip():
             raise VideoJobError.invalid_request("Episode text is empty")
+        master_characters = await _load_master_characters(job.series_id or "")
 
         await check_cancellation(job_id)
 
@@ -92,7 +98,14 @@ async def process_character_labeling(
             episode_label=job.episode_label or "",
             api_key=api_key,
         )
-        proposals = [_build_upsert_proposal(character, job) for character in extracted]
+        proposals = [
+            _build_upsert_proposal(
+                character,
+                job,
+                _resolve_identity(character, master_characters),
+            )
+            for character in extracted
+        ]
 
         try:
             cost = get_text_cost(
@@ -197,6 +210,32 @@ async def _load_episode_text(job: JobDocument) -> str:
     if isinstance(body, bytes):
         return body.decode("utf-8")
     return str(body)
+
+
+async def _load_master_characters(series_id: str) -> list[dict[str, Any]]:
+    """Load existing master characters for deterministic identity resolution."""
+    if not series_id:
+        return []
+
+    db = get_db()
+    docs = await (
+        db.collection("characterMasters")
+        .document(series_id)
+        .collection("characters")
+        .get()
+    )
+
+    characters: list[dict[str, Any]] = []
+    for doc in docs:
+        data = doc.to_dict() or {}
+        data.setdefault("id", doc.id)
+        data["__doc_id"] = doc.id
+        characters.append(data)
+
+    logger.info(
+        f"[CHARACTER-LABELING] Loaded {len(characters)} master characters for series {series_id}"
+    )
+    return characters
 
 
 async def _extract_characters_with_gemini(
@@ -321,10 +360,13 @@ def _normalize_character(character: dict) -> dict:
     }
 
 
-def _build_upsert_proposal(character: dict, job: JobDocument) -> dict:
+def _build_upsert_proposal(character: dict, job: JobDocument, identity_match: dict) -> dict:
     """Convert extracted character data into a review-only master/override proposal."""
     character_name = character["name"]
-    proposed_character_id = _propose_character_id(character_name)
+    matched_character = identity_match.get("matched_character")
+    matched_character_id = _get_master_id(matched_character) if matched_character else None
+    proposed_character_id = matched_character_id or _propose_character_id(character_name)
+    match_status = identity_match["status"]
     fixed_attributes = []
     episode_attributes = []
 
@@ -344,25 +386,235 @@ def _build_upsert_proposal(character: dict, job: JobDocument) -> dict:
         if value:
             episode_attributes.append({"category": category, "value": value, "confidence": "ai"})
 
+    master_patch = {
+        "id": proposed_character_id,
+        "series_id": job.series_id,
+        "name": character_name,
+        "aliases": [],
+        "role": character.get("role") or "minor",
+        "summary": character.get("background_story") or "",
+        "fixed_attributes": fixed_attributes,
+    }
+
+    if matched_character:
+        master_patch = _build_existing_master_patch(
+            matched_character,
+            character,
+            fixed_attributes,
+        )
+
     return {
         "character_name": character_name,
         "proposed_character_id": proposed_character_id,
-        "match_status": "new",
-        "master_patch": {
-            "id": proposed_character_id,
-            "series_id": job.series_id,
-            "name": character_name,
-            "aliases": [],
-            "role": character.get("role") or "minor",
-            "summary": character.get("background_story") or "",
-            "fixed_attributes": fixed_attributes,
-        },
+        "match_status": match_status,
+        "confidence_score": identity_match["confidence_score"],
+        "needs_confirmation": identity_match["needs_confirmation"],
+        "matched_character_id": matched_character_id,
+        "match_reason": identity_match["reason"],
+        "candidates": identity_match["candidates"],
+        "master_patch": master_patch,
         "episode_override_patch": {
             "project_id": job.project_id,
+            "character_id": proposed_character_id,
+            "character_name": matched_character.get("name") if matched_character else character_name,
             "episode_label": job.episode_label,
             "attributes": episode_attributes,
         },
         "evidence": "Generated from episode text by character_labeling job; requires human review before master import.",
+    }
+
+
+def _resolve_identity(extracted_character: dict, master_characters: list[dict[str, Any]]) -> dict:
+    """Resolve an extracted name against master name + aliases without auto-merging."""
+    candidates = _score_identity_candidates(extracted_character, master_characters)
+    public_candidates = _public_identity_candidates(candidates)
+
+    if not candidates:
+        return {
+            "status": "new",
+            "confidence_score": 0.0,
+            "needs_confirmation": False,
+            "reason": "no_master_match",
+            "candidates": public_candidates,
+            "matched_character": None,
+        }
+
+    top = candidates[0]
+    tied = [
+        candidate
+        for candidate in candidates
+        if top["score"] - candidate["score"] <= AMBIGUOUS_DELTA
+    ]
+
+    if len(tied) > 1:
+        return {
+            "status": "ambiguous",
+            "confidence_score": top["score"],
+            "needs_confirmation": True,
+            "reason": "multiple_close_matches",
+            "candidates": public_candidates,
+            "matched_character": None,
+        }
+
+    if top["score"] < MATCH_CONFIRMATION_THRESHOLD:
+        return {
+            "status": "ambiguous",
+            "confidence_score": top["score"],
+            "needs_confirmation": True,
+            "reason": "below_confirmation_threshold",
+            "candidates": public_candidates,
+            "matched_character": None,
+        }
+
+    changed = _has_episode_character_changes(top["character"], top["extracted_character"])
+    return {
+        "status": "changed" if changed else "unchanged",
+        "confidence_score": top["score"],
+        "needs_confirmation": False,
+        "reason": top["reason"],
+        "candidates": public_candidates,
+        "matched_character": top["character"],
+    }
+
+
+def _score_identity_candidates(extracted_character: dict, master_characters: list[dict[str, Any]]) -> list[dict]:
+    """Score deterministic name/alias candidates."""
+    extracted_name = str(extracted_character.get("name") or "")
+    normalized_extracted = _normalize_identity_string(extracted_name)
+    if not normalized_extracted:
+        return []
+
+    candidates: list[dict] = []
+    for character in master_characters:
+        candidate = _score_master_character(normalized_extracted, extracted_name, character)
+        if candidate and candidate["score"] >= MATCH_SUGGESTION_THRESHOLD:
+            candidate["extracted_character"] = extracted_character
+            candidates.append(candidate)
+
+    candidates.sort(key=lambda candidate: candidate["score"], reverse=True)
+    return [
+        {
+            "character_id": candidate["character_id"],
+            "name": candidate["name"],
+            "matched_on": candidate["matched_on"],
+            "score": candidate["score"],
+            "reason": candidate["reason"],
+            "character": candidate["character"],
+            "extracted_character": candidate["extracted_character"],
+        }
+        for candidate in candidates
+    ]
+
+
+def _public_identity_candidates(candidates: list[dict]) -> list[dict]:
+    """Strip internal master/extracted payloads from candidate details."""
+    return [
+        {
+            "character_id": candidate["character_id"],
+            "name": candidate["name"],
+            "matched_on": candidate["matched_on"],
+            "score": candidate["score"],
+            "reason": candidate["reason"],
+        }
+        for candidate in candidates
+    ]
+
+
+def _score_master_character(normalized_extracted: str, extracted_name: str, character: dict[str, Any]) -> dict | None:
+    """Return the best deterministic score for one master character."""
+    names = [("name", character.get("name") or "")]
+    aliases = character.get("aliases") or []
+    if isinstance(aliases, list):
+        names.extend(("alias", alias) for alias in aliases)
+
+    best: dict | None = None
+    for source, raw_value in names:
+        value = str(raw_value or "").strip()
+        normalized_value = _normalize_identity_string(value)
+        if not normalized_value:
+            continue
+
+        score, reason = _score_normalized_identity(normalized_extracted, normalized_value, source)
+        if best is None or score > best["score"]:
+            best = {
+                "character_id": _get_master_id(character),
+                "name": character.get("name") or "",
+                "matched_on": value,
+                "score": score,
+                "reason": reason,
+                "character": character,
+            }
+
+    return best
+
+
+def _score_normalized_identity(extracted: str, candidate: str, source: str) -> tuple[float, str]:
+    """Score normalized identity strings. Exact matches are the only auto-resolve path."""
+    if extracted == candidate:
+        return (1.0, "exact_name_match") if source == "name" else (0.98, "exact_alias_match")
+
+    if extracted in candidate or candidate in extracted:
+        shorter = min(len(extracted), len(candidate))
+        longer = max(len(extracted), len(candidate))
+        containment_score = 0.72 + (shorter / longer) * 0.12
+        return min(containment_score, 0.86), f"{source}_partial_match"
+
+    ratio = SequenceMatcher(None, extracted, candidate).ratio()
+    return min(ratio * 0.86, 0.86), f"{source}_similarity_match"
+
+
+def _normalize_identity_string(value: str) -> str:
+    """Normalize names/aliases for deterministic matching."""
+    lowered = value.casefold().strip()
+    return re.sub(r"[^0-9a-z가-힣]+", "", lowered)
+
+
+def _get_master_id(character: dict[str, Any] | None) -> str | None:
+    if not character:
+        return None
+    value = character.get("id") or character.get("__doc_id")
+    return str(value) if value else None
+
+
+def _has_episode_character_changes(master_character: dict[str, Any], extracted_character: dict) -> bool:
+    """Detect whether the extracted episode data proposes any reviewable change."""
+    master_role = str(master_character.get("role") or "").strip()
+    extracted_role = str(extracted_character.get("role") or "").strip()
+    if extracted_role and master_role and extracted_role != master_role:
+        return True
+
+    master_summary = str(master_character.get("summary") or "").strip()
+    extracted_summary = str(extracted_character.get("background_story") or "").strip()
+    if extracted_summary and extracted_summary not in master_summary:
+        return True
+
+    master_attributes = master_character.get("fixedAttributes") or master_character.get("fixed_attributes") or []
+    master_attribute_text = " ".join(
+        str(attribute.get("value") or "")
+        for attribute in master_attributes
+        if isinstance(attribute, dict)
+    )
+    for key in ("gender", "traits", "appearance", "personality"):
+        value = str(extracted_character.get(key) or "").strip()
+        if value and value not in master_attribute_text:
+            return True
+
+    return False
+
+
+def _build_existing_master_patch(
+    matched_character: dict[str, Any],
+    extracted_character: dict,
+    fixed_attributes: list[dict],
+) -> dict:
+    """Build a review patch for an existing matched master character."""
+    return {
+        "id": _get_master_id(matched_character),
+        "name": matched_character.get("name") or extracted_character.get("name") or "",
+        "aliases": matched_character.get("aliases") or [],
+        "role": extracted_character.get("role") or matched_character.get("role") or "",
+        "summary": extracted_character.get("background_story") or matched_character.get("summary") or "",
+        "fixed_attributes": fixed_attributes,
     }
 
 
