@@ -16,6 +16,7 @@ from google.oauth2 import service_account
 from app.config import get_settings
 from app.models.job import (
     BgJobSubmitRequest,
+    CharacterLabelingJobSubmitRequest,
     IdConverterBatchJobSubmitRequest,
     IdConverterGlossaryJobSubmitRequest,
     ImageJobSubmitRequest,
@@ -711,6 +712,53 @@ class JobQueueService:
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
 
         logger.info(f"Created story splitter job {job_id} for project {request.project_id} with {request.num_parts} parts")
+        return job
+
+    async def create_character_labeling_job(
+        self,
+        request: CharacterLabelingJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new character labeling job in the queue.
+
+        The worker extracts episode characters and stores review-only upsert
+        proposals on the job document. It does not write to characterMasters.
+        """
+        if not request.episode_text and not request.episode_text_s3_key:
+            raise ValueError("Either episode_text or episode_text_s3_key is required")
+
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.CHARACTER_LABELING,
+            project_id=request.project_id,
+            scene_index=0,  # Not used for character labeling
+            clip_index=0,  # Not used for character labeling
+            provider_id="gemini",
+            prompt="",  # Prompt is built in the handler
+            aspect_ratio="",  # Not used for character labeling
+            api_key_hash=hash_api_key(request.api_key),
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Character labeling-specific fields
+            series_id=request.series_id,
+            episode_label=request.episode_label,
+            character_labeling_text=request.episode_text,
+            character_labeling_text_s3_key=request.episode_text_s3_key,
+            max_retries=3,
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created character labeling job {job_id} for project {request.project_id} "
+            f"and series {request.series_id}"
+        )
         return job
 
     async def create_panel_splitter_job(

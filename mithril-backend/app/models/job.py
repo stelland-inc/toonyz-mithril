@@ -33,6 +33,7 @@ class JobType(str, Enum):
     ID_CONVERTER_GLOSSARY = "id_converter_glossary"
     ID_CONVERTER_BATCH = "id_converter_batch"
     STORY_SPLITTER = "story_splitter"
+    CHARACTER_LABELING = "character_labeling"
     PANEL_SPLITTER = "panel_splitter"
     STORYBOARD = "storyboard"
     I2V_STORYBOARD = "i2v_storyboard"
@@ -234,6 +235,14 @@ class JobDocument(BaseModel):
     num_parts: int | None = None  # Number of parts to split into
     split_result: list[dict] | None = None  # Array of {text, cliffhangers} parts
     split_result_s3_key: str | None = None  # S3 key for the JSON split result
+
+    # Character Labeling-specific fields (for type=CHARACTER_LABELING)
+    series_id: str | None = None  # User-assigned series ID for character master matching
+    episode_label: str | None = None  # Optional human-readable episode/chapter label
+    character_labeling_text: str | None = None  # Inline episode text fallback
+    character_labeling_text_s3_key: str | None = None  # S3 key/ref for episode text
+    extracted_characters: list[dict] | None = None  # AI-extracted episode characters
+    proposed_upserts: list[dict] | None = None  # Review-only master/override upsert proposals
 
     # Panel Splitter-specific fields (for type=PANEL_SPLITTER)
     page_id: str | None = None  # Page ID from frontend
@@ -841,6 +850,66 @@ class StorySplitterJobStatusResponse(BaseModel):
     parts: list[StorySplitterPart] | None = None
     parts_count: int | None = None
     # Error handling
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+# ============================================================================
+# Character Labeling Job Models
+# ============================================================================
+
+
+class CharacterLabelingJobSubmitRequest(CamelCompatModel):
+    """Request model for submitting a character labeling job."""
+
+    project_id: str
+    series_id: str
+    episode_text: str | None = None  # Episode text payload, if already available inline
+    episode_text_s3_key: str | None = None  # Existing S3 key/ref for episode text
+    episode_label: str | None = None
+    api_key: str | None = None  # Custom Gemini API key (optional)
+
+
+class CharacterLabelingExtractedCharacter(CamelCompatModel):
+    """Character extracted from an episode text segment."""
+
+    name: str
+    role: str
+    is_protagonist: bool = False
+    age: str = ""
+    gender: str = ""
+    traits: str = ""
+    appearance: str = ""
+    clothing: str = ""
+    personality: str = ""
+    background_story: str = ""
+
+
+class CharacterLabelingProposal(CamelCompatModel):
+    """Review-only proposal for later character master/override upserts."""
+
+    character_name: str
+    proposed_character_id: str
+    match_status: Literal["new", "existing", "ambiguous"] = "new"
+    master_patch: dict = Field(default_factory=dict)
+    episode_override_patch: dict = Field(default_factory=dict)
+    evidence: str = ""
+
+
+class CharacterLabelingJobStatusResponse(BaseModel):
+    """Response model for character labeling job status queries."""
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    series_id: str
+    episode_label: str | None = None
+    extracted_characters: list[CharacterLabelingExtractedCharacter] | None = None
+    proposed_upserts: list[CharacterLabelingProposal] | None = None
+    extracted_count: int | None = None
+    proposal_count: int | None = None
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime

@@ -13,7 +13,7 @@ VALID_TRANSITIONS: dict[JobStatus, Set[JobStatus]] = {
     # === Common/Video job transitions ===
     JobStatus.PENDING: {
         JobStatus.SUBMITTED,  # Video: Job picked up by worker
-        JobStatus.PREPARING,  # Image: Job picked up, fetching references
+        JobStatus.PREPARING,  # Image/Character Labeling: prepare inputs
         JobStatus.GENERATING, # ID Converter: Direct to generating (no preparation needed)
         JobStatus.FAILED,     # Validation failed
         JobStatus.CANCELLED,  # Cancelled before start
@@ -31,12 +31,12 @@ VALID_TRANSITIONS: dict[JobStatus, Set[JobStatus]] = {
     },
     # === Image job transitions ===
     JobStatus.PREPARING: {
-        JobStatus.GENERATING,  # Image: References fetched, calling AI
+        JobStatus.GENERATING,  # Image/Character Labeling: inputs ready, calling AI
         JobStatus.FAILED,      # Failed to fetch references
         JobStatus.CANCELLED,   # Cancelled during preparation
     },
     JobStatus.GENERATING: {
-        JobStatus.UPLOADING,  # Image: Generation complete, uploading
+        JobStatus.UPLOADING,  # Image/Character Labeling: generation complete, persisting result
         JobStatus.COMPLETED,  # ID Converter: Direct to completed (no upload needed)
         JobStatus.FAILED,     # Generation failed
         JobStatus.CANCELLED,  # Cancelled during generation
