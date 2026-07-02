@@ -14,6 +14,8 @@ import type { BgSheetResultMetadata } from "../BgSheetGenerator/types";
 import {
   appendCharacterPromptContext,
   assembleReferencedCharacterPrompts,
+  collectReferencedCharacterImageUrls,
+  collectSuccessfulCharacterFrameRefs,
   getEpisodeOverrides,
   getMasterCharacters,
   type EpisodeOverrideDocument,
@@ -903,6 +905,32 @@ const { language, dictionary } = useLanguage();
           }
         }
 
+        const masterReferenceUrls = Array.from(new Set([
+          ...collectReferencedCharacterImageUrls({
+            prompt: frame.prompt,
+            masters: masterCharacters,
+          }),
+          ...collectSuccessfulCharacterFrameRefs({
+            prompt: frame.prompt,
+            masters: masterCharacters,
+            frames: framesRef.current.filter((candidate) => candidate.id !== frame.id),
+            getPrompt: (candidate) => candidate.prompt,
+            getImageUrl: (candidate) => candidate.imageUrl,
+          }),
+        ]));
+
+        for (const referenceUrl of masterReferenceUrls) {
+          try {
+            const compressed = await compressImage(referenceUrl, "image/webp", 768, 768, 0.7);
+            references.characters.push({
+              base64: compressed.base64,
+              mimeType: compressed.mimeType,
+            });
+          } catch (err) {
+            console.warn(`Failed to fetch/compress master character reference image ${referenceUrl}:`, err);
+          }
+        }
+
         // 3. Add reference frame if specified
         if (frame.refFrame) {
           const refFrame = framesRef.current.find((f) => f.frameLabel === frame.refFrame.trim());
@@ -1063,7 +1091,7 @@ const { language, dictionary } = useLanguage();
         });
       }
     },
-    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, toast, setStageResult, trackImageGeneration, isClockedIn, buildCharacterMergedPrompt]
+    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, toast, setStageResult, trackImageGeneration, isClockedIn, buildCharacterMergedPrompt, masterCharacters]
   );
 
   // Parse batch range string

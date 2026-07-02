@@ -26,6 +26,8 @@ import type { BgSheetResultMetadata } from "../BgSheetGenerator/types";
 import {
   appendCharacterPromptContext,
   assembleReferencedCharacterPrompts,
+  collectReferencedCharacterImageUrls,
+  collectSuccessfulCharacterFrameRefs,
   getEpisodeOverrides,
   getMasterCharacters,
   type EpisodeOverrideDocument,
@@ -1230,6 +1232,20 @@ const { language, dictionary } = useLanguage();
         }
       }
 
+      referenceUrls.push(
+        ...collectReferencedCharacterImageUrls({
+          prompt: frame.prompt,
+          masters: masterCharacters,
+        }),
+        ...collectSuccessfulCharacterFrameRefs({
+          prompt: frame.prompt,
+          masters: masterCharacters,
+          frames: framesRef.current.filter((candidate) => candidate.id !== frame.id),
+          getPrompt: (candidate) => candidate.prompt,
+          getImageUrl: (candidate) => candidate.imageUrl,
+        })
+      );
+
       // 3. Add reference frame if specified
       if (frame.refFrame) {
         const framePartIndex = frame.partIndex ?? 0;
@@ -1243,9 +1259,9 @@ const { language, dictionary } = useLanguage();
         }
       }
 
-      return referenceUrls;
+      return Array.from(new Set(referenceUrls.filter(Boolean)));
     },
-    [localAssets, backgroundAssets, characterAssets]
+    [localAssets, backgroundAssets, characterAssets, masterCharacters]
   );
 
   // Generate image for a single frame using orchestrator

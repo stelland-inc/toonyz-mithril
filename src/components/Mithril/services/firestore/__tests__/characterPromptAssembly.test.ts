@@ -3,6 +3,8 @@ import {
   appendCharacterPromptContext,
   assembleCharacterPrompt,
   assembleReferencedCharacterPrompts,
+  collectReferencedCharacterImageUrls,
+  collectSuccessfulCharacterFrameRefs,
 } from '../characterPromptAssembly';
 import type { EpisodeOverrideDocument, MasterCharacterDocument } from '../types';
 
@@ -13,6 +15,7 @@ const master: MasterCharacterDocument = {
   role: 'protagonist',
   firstAppearance: 'Episode 1',
   summary: 'A determined student.',
+  referenceImagePath: 'https://cdn.example.com/master-sora.png',
   fixedAttributes: [
     {
       category: 'appearance',
@@ -29,6 +32,14 @@ const master: MasterCharacterDocument = {
   ],
   items: [],
   relationships: [],
+  promptAssemblies: [
+    {
+      episodeLabel: 'Episode 1',
+      batch: 'batch-1',
+      prompt: 'Sora in the library.',
+      referenceImagePath: 'https://cdn.example.com/sora-library.png',
+    },
+  ],
 };
 
 function makeOverride(value: string): EpisodeOverrideDocument {
@@ -78,8 +89,43 @@ describe('assembleCharacterPrompt', () => {
     const finalPrompt = appendCharacterPromptContext('Close-up of SORA.', assemblies);
 
     expect(assemblies).toHaveLength(1);
+    expect(assemblies[0].referenceImageUrls).toEqual([
+      'https://cdn.example.com/master-sora.png',
+      'https://cdn.example.com/sora-library.png',
+    ]);
     expect(finalPrompt).toContain('Character continuity');
     expect(finalPrompt).toContain('library cardigan');
     expect(finalPrompt).toContain('action: reaching');
+  });
+
+  it('collects concise top reference URLs for referenced master characters', () => {
+    const refs = collectReferencedCharacterImageUrls({
+      prompt: 'KIM_SORA turns toward the camera.',
+      masters: [master],
+    });
+
+    expect(refs).toEqual([
+      'https://cdn.example.com/master-sora.png',
+      'https://cdn.example.com/sora-library.png',
+    ]);
+  });
+
+  it('accumulates prior successful image refs by master character', () => {
+    const refs = collectSuccessfulCharacterFrameRefs({
+      prompt: 'SORA smiles in close-up.',
+      masters: [master],
+      frames: [
+        { prompt: 'KIM_SORA enters the classroom.', imageUrl: 'https://cdn.example.com/frame-1.png' },
+        { prompt: 'Background hallway.', imageUrl: 'https://cdn.example.com/frame-bg.png' },
+        { prompt: 'Kim Sora reaches for a book.', imageUrl: 'https://cdn.example.com/frame-2.png' },
+      ],
+      getPrompt: (frame) => frame.prompt,
+      getImageUrl: (frame) => frame.imageUrl,
+    });
+
+    expect(refs).toEqual([
+      'https://cdn.example.com/frame-2.png',
+      'https://cdn.example.com/frame-1.png',
+    ]);
   });
 });

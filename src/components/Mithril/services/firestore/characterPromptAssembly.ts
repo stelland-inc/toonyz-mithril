@@ -11,6 +11,7 @@ export interface ReferencedCharacterPromptAssembly {
   characterId: string;
   characterName: string;
   prompt: string;
+  referenceImageUrls: string[];
 }
 
 interface AssembleReferencedCharacterPromptsInput {
@@ -18,6 +19,23 @@ interface AssembleReferencedCharacterPromptsInput {
   masters: MasterCharacterDocument[];
   overrides: EpisodeOverrideDocument[];
   emotionLabels?: CharacterPromptEmotionLabels;
+}
+
+interface CollectReferencedCharacterImageUrlsInput {
+  prompt: string;
+  masters: MasterCharacterDocument[];
+  maxPerCharacter?: number;
+  maxTotal?: number;
+}
+
+interface CollectSuccessfulCharacterFrameRefsInput<TFrame> {
+  prompt: string;
+  masters: MasterCharacterDocument[];
+  frames: TFrame[];
+  getPrompt: (frame: TFrame) => string;
+  getImageUrl: (frame: TFrame) => string | null | undefined;
+  maxPerCharacter?: number;
+  maxTotal?: number;
 }
 
 /**
@@ -48,15 +66,14 @@ export function assembleReferencedCharacterPrompts({
   overrides,
   emotionLabels = [],
 }: AssembleReferencedCharacterPromptsInput): ReferencedCharacterPromptAssembly[] {
-  const normalizedPrompt = normalizeForMatch(prompt);
   const overridesByCharacterId = new Map(overrides.map((override) => [override.characterId, override]));
 
-  return masters
-    .filter((master) => characterMatchesPrompt(master, normalizedPrompt))
+  return findReferencedMasterCharacters(prompt, masters)
     .map((master) => ({
       characterId: master.id,
       characterName: master.name,
       prompt: assembleCharacterPrompt(master, overridesByCharacterId.get(master.id), emotionLabels),
+      referenceImageUrls: getMasterReferenceImageUrls(master),
     }));
 }
 
@@ -75,12 +92,76 @@ export function appendCharacterPromptContext(
   return `${basePrompt.trim()}\n\nCharacter continuity:\n${block}`.trim();
 }
 
+export function findReferencedMasterCharacters(
+  prompt: string,
+  masters: MasterCharacterDocument[]
+): MasterCharacterDocument[] {
+  const normalizedPrompt = normalizeForMatch(prompt);
+  return masters.filter((master) => characterMatchesPrompt(master, normalizedPrompt));
+}
+
+export function collectReferencedCharacterImageUrls({
+  prompt,
+  masters,
+  maxPerCharacter = 2,
+  maxTotal = 4,
+}: CollectReferencedCharacterImageUrlsInput): string[] {
+  const urls = findReferencedMasterCharacters(prompt, masters)
+    .flatMap((master) => getMasterReferenceImageUrls(master).slice(0, maxPerCharacter));
+
+  return uniqueStrings(urls).slice(0, maxTotal);
+}
+
+export function collectSuccessfulCharacterFrameRefs<TFrame>({
+  prompt,
+  masters,
+  frames,
+  getPrompt,
+  getImageUrl,
+  maxPerCharacter = 2,
+  maxTotal = 4,
+}: CollectSuccessfulCharacterFrameRefsInput<TFrame>): string[] {
+  const referencedMasters = findReferencedMasterCharacters(prompt, masters);
+  if (referencedMasters.length === 0) {
+    return [];
+  }
+
+  const urls: string[] = [];
+  for (const master of referencedMasters) {
+    const masterUrls = frames
+      .filter((frame) => {
+        const imageUrl = getImageUrl(frame);
+        return Boolean(imageUrl) && characterMatchesPrompt(master, normalizeForMatch(getPrompt(frame)));
+      })
+      .map((frame) => getImageUrl(frame))
+      .filter((url): url is string => Boolean(url))
+      .slice(-maxPerCharacter)
+      .reverse();
+
+    urls.push(...masterUrls);
+  }
+
+  return uniqueStrings(urls).slice(0, maxTotal);
+}
+
 function characterMatchesPrompt(master: MasterCharacterDocument, normalizedPrompt: string): boolean {
   const candidates = [master.id, master.name, ...(master.aliases ?? [])]
     .map(normalizeForMatch)
     .filter(Boolean);
 
   return candidates.some((candidate) => containsNormalizedPhrase(normalizedPrompt, candidate));
+}
+
+function getMasterReferenceImageUrls(master: MasterCharacterDocument): string[] {
+  const promptAssemblyUrls = (master.promptAssemblies ?? [])
+    .map((assembly) => assembly.referenceImagePath)
+    .filter((url): url is string => Boolean(url?.trim()))
+    .reverse();
+
+  return uniqueStrings([
+    master.referenceImagePath ?? '',
+    ...promptAssemblyUrls,
+  ]);
 }
 
 function buildLine(label: string, value: string | null | undefined): string {
@@ -142,4 +223,8 @@ function normalizeForMatch(value: string): string {
 
 function containsNormalizedPhrase(normalizedText: string, normalizedPhrase: string): boolean {
   return ` ${normalizedText} `.includes(` ${normalizedPhrase} `);
+}
+
+function uniqueStrings(values: string[]): string[] {
+  return Array.from(new Set(values.map((value) => value.trim()).filter(Boolean)));
 }
