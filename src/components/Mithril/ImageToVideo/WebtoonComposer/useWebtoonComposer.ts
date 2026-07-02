@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { useWebtoonComposerHistory } from './historyReducer';
-import { normalizePageBreaks } from './reducer';
+import { normalizePageBreaks, initialState } from './reducer';
 import type {
   BubbleOverlay,
   BubblePositionOverride,
@@ -1040,8 +1040,16 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           // Runs against PERSISTED naturalW/H dims (buildLayouts falls back
           // gracefully); no image decode is awaited here. A brand-new project
           // (no saved doc) has nothing to migrate — its pageBreaks starts at [].
-          didMigrate = !saved.pageBreaksSeeded && effectivePanelOrder.length > 0;
-          if (didMigrate) {
+          // Seed explicit page breaks whenever the doc has no usable set yet.
+          // Two cases are covered:
+          //  1. Pre-#463 docs (no `pageBreaks` field → `pageBreaksSeeded` false).
+          //  2. Docs LOCKED with an empty `pageBreaks` array. `pageBreaksSeeded`
+          //     is derived from `Array.isArray`, so an empty array counts as
+          //     "already seeded" — which pins the whole strip to a single page
+          //     and hides the pager. If the legacy algorithm WOULD split this
+          //     doc, re-seed so pagination isn't silently missing. A genuinely
+          //     single-page doc derives [] and is left alone (no re-seed loop).
+          if (effectivePanelOrder.length > 0) {
             const { layouts: legacyLayouts } = buildLayouts(
               panels,
               effectivePanelOrder,
@@ -1054,11 +1062,16 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
               },
               imageCacheRef.current
             );
-            seededBreaks = deriveLegacyPageBreaks(
+            const derived = deriveLegacyPageBreaks(
               legacyLayouts,
               saved.maxSliceHeight,
               saved.panelsPerPage
             );
+            const lockedEmpty = saved.pageBreaks.length === 0 && derived.length > 0;
+            if (!saved.pageBreaksSeeded || lockedEmpty) {
+              didMigrate = true;
+              seededBreaks = derived;
+            }
           }
 
           // ── #465 SFX page-scoped re-anchoring migration ──────────────────
@@ -1179,6 +1192,51 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
           // via RESTORE_SETTINGS above (no separate checkpoint dispatch).
           if (didMigrate) {
             saveWebtoonComposer(projectId, { pageBreaks: seededBreaks }).catch(
+              console.error
+            );
+          }
+        } else if (defaultOrder.length > 0) {
+          // Brand-new project (no saved settings doc). Without seeding, its
+          // `pageBreaks` stays [] and the whole strip collapses onto a single
+          // page (no pager). Seed from the default pagination so a multi-page
+          // strip shows correctly. RESTORE_SETTINGS is classified 'reset', so
+          // this creates no undo entry; persist so it's stable next load.
+          const { layouts: freshLayouts } = buildLayouts(
+            panels,
+            defaultOrder,
+            {
+              webtoonWidth: initialState.webtoonWidth,
+              perPanelPadding: initialState.perPanelPadding,
+              gutterPx: initialState.gutterPx,
+              panelOverrides: {},
+              pageBreaks: [],
+            },
+            imageCacheRef.current
+          );
+          const freshBreaks = deriveLegacyPageBreaks(
+            freshLayouts,
+            initialState.maxSliceHeight,
+            initialState.panelsPerPage
+          );
+          if (freshBreaks.length > 0) {
+            dispatch({
+              type: 'RESTORE_SETTINGS',
+              gutterPx: initialState.gutterPx,
+              backgroundColor: initialState.backgroundColor,
+              canvasSectionColors: {},
+              perPanelPadding: initialState.perPanelPadding,
+              webtoonWidth: initialState.webtoonWidth,
+              maxSliceHeight: initialState.maxSliceHeight,
+              panelsPerPage: initialState.panelsPerPage,
+              panelOrder: defaultOrder,
+              pageBreaks: freshBreaks,
+              bubbleOverrides: {},
+              panelOverrides: {},
+              hiddenBubbleIds: [],
+              sfxItems: [],
+              slices: [],
+            });
+            saveWebtoonComposer(projectId, { pageBreaks: freshBreaks }).catch(
               console.error
             );
           }
