@@ -11,10 +11,27 @@ interface AnalyzeStoryboardRequest {
   isNsfw?: boolean;
 }
 
+type ShotSize = 'ECU' | 'CU' | 'MCU' | 'MS' | 'MLS' | 'WS' | 'EWS';
+type CameraAngle = 'low' | 'eye-level' | 'high' | 'birds-eye' | 'worms-eye' | 'dutch';
+type SubjectPlacement = 'left' | 'center' | 'right' | 'foreground' | 'background';
+
+interface CameraComposition {
+  shotSize: ShotSize;
+  angle: CameraAngle;
+  framing: string;
+  subjectPlacement: SubjectPlacement[];
+  confidence: number;
+}
+
+const SHOT_SIZE_VALUES: ShotSize[] = ['ECU', 'CU', 'MCU', 'MS', 'MLS', 'WS', 'EWS'];
+const CAMERA_ANGLE_VALUES: CameraAngle[] = ['low', 'eye-level', 'high', 'birds-eye', 'worms-eye', 'dutch'];
+const SUBJECT_PLACEMENT_VALUES: SubjectPlacement[] = ['left', 'center', 'right', 'foreground', 'background'];
+
 interface StoryboardResult {
   panels: Array<{
     label: string;
     script: string;
+    cameraComposition?: CameraComposition;
   }>;
 }
 
@@ -36,8 +53,41 @@ const storyboardSchema = {
             type: Type.STRING,
             description: "Full script text for this panel including VISUAL, DIALOGUE, NARRATION, SFX",
           },
+          cameraComposition: {
+            type: Type.OBJECT,
+            description: "Structured single-panel camera composition, separate from the prose VISUAL line",
+            properties: {
+              shotSize: {
+                type: Type.STRING,
+                enum: SHOT_SIZE_VALUES,
+                description: "Shot size of the panel",
+              },
+              angle: {
+                type: Type.STRING,
+                enum: CAMERA_ANGLE_VALUES,
+                description: "Camera angle of the panel",
+              },
+              framing: {
+                type: Type.STRING,
+                description: "Framing notes, e.g. 'rule-of-thirds, high headroom'",
+              },
+              subjectPlacement: {
+                type: Type.ARRAY,
+                description: "Where the subject sits in the frame",
+                items: {
+                  type: Type.STRING,
+                  enum: SUBJECT_PLACEMENT_VALUES,
+                },
+              },
+              confidence: {
+                type: Type.NUMBER,
+                description: "Confidence 0..1; lower when the composition is uncertain",
+              },
+            },
+            required: ["shotSize", "angle", "framing", "subjectPlacement", "confidence"],
+          },
         },
-        required: ["label", "script"],
+        required: ["label", "script", "cameraComposition"],
       },
     },
   },
@@ -106,6 +156,12 @@ Video Model: [Recommended Video Model] (if NSFW)` : '';
    - Specify Camera Shot (e.g., Close Up, Wide Shot, Low Angle).
    - Describe the action/scene.
    - **Peak Emotion**: If a character is in a peak volatile emotion, specify **WHICH** emotion explicitly (e.g., "Peak WRATH emotion", "Peak SORROW emotion", "Peak TERROR emotion").
+   - **Structured cameraComposition**: In ADDITION to the prose VISUAL line above (keep that unchanged), return a separate structured "cameraComposition" object per panel using ONLY these constrained values:
+     - shotSize: one of ECU, CU, MCU, MS, MLS, WS, EWS.
+     - angle: one of low, eye-level, high, birds-eye, worms-eye, dutch.
+     - framing: a short free-text note, e.g. "rule-of-thirds, high headroom".
+     - subjectPlacement: an array of one or more of left, center, right, foreground, background.
+     - confidence: a number 0..1. Manga is stylized: shot size and angle are usually reliable to infer, but framing and subject placement are more of a stylistic hint — set confidence lower when you are uncertain.
 3. **Dialogue & Text - OCR First, No Rewriting**:
    - Extract dialogue, narration, captions, and SFX from the original image text as literally as possible.
    - DO NOT paraphrase, summarize, reinterpret, translate, complete, clean up, or invent missing words.
@@ -131,6 +187,7 @@ SFX: [Sound Effects]${nsfwOutputFormat}
 Return a JSON object with a "panels" array where each panel has:
 - label: the panel number (matching the green box)
 - script: the full formatted script text
+- cameraComposition: the structured camera object described above (shotSize, angle, framing, subjectPlacement, confidence)
 
 Analyze all ${panels.length} panels shown in the image.`;
 
@@ -187,17 +244,32 @@ Analyze all ${panels.length} panels shown in the image.`;
 
     const result: StoryboardResult = JSON.parse(responseText);
 
-    const panelMap = new Map<string, string>();
+    const fallbackComposition: CameraComposition = {
+      shotSize: 'MS',
+      angle: 'eye-level',
+      framing: '',
+      subjectPlacement: [],
+      confidence: 0,
+    };
+
+    const panelMap = new Map<string, { script: string; cameraComposition: CameraComposition }>();
     for (const panel of result.panels || []) {
       if (!panelMap.has(panel.label)) {
-        panelMap.set(panel.label, panel.script || '');
+        panelMap.set(panel.label, {
+          script: panel.script || '',
+          cameraComposition: panel.cameraComposition || fallbackComposition,
+        });
       }
     }
 
-    const normalizedPanels = expectedLabels.map((label) => ({
-      label,
-      script: panelMap.get(label) || 'VISUAL: [Analysis missing]\nDIALOGUE: \nNARRATION: \nSFX: ',
-    }));
+    const normalizedPanels = expectedLabels.map((label) => {
+      const entry = panelMap.get(label);
+      return {
+        label,
+        script: entry?.script || 'VISUAL: [Analysis missing]\nDIALOGUE: \nNARRATION: \nSFX: ',
+        cameraComposition: entry?.cameraComposition || fallbackComposition,
+      };
+    });
 
     return NextResponse.json({
       success: true,
