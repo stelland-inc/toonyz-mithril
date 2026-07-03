@@ -912,6 +912,7 @@ export interface PanelUpdate {
   s3FileName: string | null;
   error?: string;
   progress: number;
+  refinementMode?: string;
 }
 
 /**
@@ -992,6 +993,7 @@ export function mapPanelJobToPanelUpdate(job: JobQueueDocument): PanelUpdate {
     s3FileName: job.s3_file_name || null,
     error: job.error_message,
     progress: job.progress,
+    refinementMode: job.refinement_mode,
   };
 }
 

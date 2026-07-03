@@ -17,7 +17,7 @@ interface SubmitPanelJobParams {
   imageBase64?: string;
   mimeType: string;
   targetAspectRatio: AspectRatio;
-  refinementMode: 'default' | 'zoom' | 'expand' | 'inpaint';
+  refinementMode: 'default' | 'zoom' | 'expand' | 'inpaint' | 'background';
   apiKey?: string;
   provider?: 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev';
   // Inpaint fields

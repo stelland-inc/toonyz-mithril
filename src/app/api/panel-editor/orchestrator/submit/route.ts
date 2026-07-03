@@ -14,7 +14,7 @@ interface PanelJobSubmitRequest {
   imageBase64?: string; // Base64 encoded source image (empty for inpaint mode)
   mimeType: string;
   targetAspectRatio: "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
-  refinementMode: "default" | "zoom" | "expand" | "inpaint";
+  refinementMode: "default" | "zoom" | "expand" | "inpaint" | "background";
   apiKey?: string;
   provider?: "gemini" | "gemini_flash" | "grok" | "z_image_turbo" | "flux2_dev";
   // Inpaint fields
