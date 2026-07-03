@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from 'react';
-import { FileUp, Link2, Loader2, Play, X } from 'lucide-react';
+import { ArrowLeft, FileUp, Link2, Loader2, Play, X } from 'lucide-react';
 import { useMithril } from '../MithrilContext';
 import { useProject } from '@/contexts/ProjectContext';
 import { getSeries, updateProject } from '../services/firestore';
@@ -29,7 +29,7 @@ function isReviewImport(value: unknown): value is CharacterLabelingReviewImport 
 }
 
 export default function CharacterLabeling() {
-  const { currentProjectId, customApiKey } = useMithril();
+  const { currentProjectId, customApiKey, previousStage, setCurrentStage } = useMithril();
   const { currentProject, setCurrentProject } = useProject();
   const [seriesId, setSeriesId] = useState('');
   const [episodeLabel, setEpisodeLabel] = useState('');
@@ -185,6 +185,16 @@ export default function CharacterLabeling() {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4">
+      {previousStage !== null && (
+        <button
+          type="button"
+          onClick={() => setCurrentStage(previousStage)}
+          className="inline-flex w-fit items-center gap-1.5 rounded-md border border-gray-300 px-2.5 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+        >
+          <ArrowLeft size={16} />
+          Back
+        </button>
+      )}
       <section className="w-full border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
         <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto]">
           <label className="block">
