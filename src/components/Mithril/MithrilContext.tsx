@@ -233,6 +233,10 @@ interface MithrilContextProps {
   // Navigation
   currentStage: number;
   setCurrentStage: (stage: number) => void;
+  /** The stage the user was on before the most recent setCurrentStage jump.
+   *  Null until a navigation has occurred (e.g. a fresh load). Lets tool stages
+   *  (like Character Labeling) offer a "back to where I came from" action. */
+  previousStage: number | null;
   goToNextStage: () => void;
   goToPreviousStage: () => void;
 
@@ -383,6 +387,14 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Navigation state
   const [currentStage, setCurrentStageState] = useState(1);
+  // The stage we last navigated away from (for "back" from tool stages).
+  const [previousStage, setPreviousStage] = useState<number | null>(null);
+  // Mirror of currentStage for reading the outgoing stage inside setCurrentStage
+  // without adding currentStage to its dependency array.
+  const currentStageRef = useRef(currentStage);
+  useEffect(() => {
+    currentStageRef.current = currentStage;
+  }, [currentStage]);
 
   // Track if we've initialized from URL to avoid overwriting with Firestore value
   const initializedFromUrl = useRef(false);
@@ -827,6 +839,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Wrapper for setCurrentStage that also updates Firestore and URL
   const setCurrentStage = useCallback(async (stage: number) => {
+    // Remember the stage we're leaving so tool stages can navigate back to it.
+    if (currentStageRef.current !== stage) {
+      setPreviousStage(currentStageRef.current);
+    }
     setCurrentStageState(stage);
 
     // Update URL with new stage (using router.push for browser history)
@@ -2246,6 +2262,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         // Navigation
         currentStage,
         setCurrentStage,
+        previousStage,
         goToNextStage,
         goToPreviousStage,
         // File management

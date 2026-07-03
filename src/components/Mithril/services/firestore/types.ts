@@ -1,6 +1,7 @@
 import { Timestamp } from 'firebase/firestore';
 import type { ProjectType, UiMode } from '../../config/projectTypes';
 import type { DirectionGoal } from '@/components/Mithril/config/directionGrammar';
+import type { CameraComposition } from '@/components/Mithril/ImageToVideo/ImageToScriptWriter/types';
 
 // ============================================
 // Project Metadata
@@ -1130,7 +1131,7 @@ export interface MangaPanelDocument {
   box_2d: number[]; // [ymin, xmin, ymax, xmax] in 0-1000 scale
   label: string;
   imageRef?: string; // S3 URL for cropped panel image
-  storyboard?: { text: string }; // Auto-generated script/transcription
+  storyboard?: { text: string; cameraComposition?: CameraComposition }; // Auto-generated script/transcription
   characterIds?: string[]; // Roster IDs of characters appearing in this panel
 }
 
@@ -1169,7 +1170,7 @@ export interface SaveMangaPanelInput {
   box_2d: number[];
   label: string;
   imageRef?: string;
-  storyboard?: { text: string }; // Auto-generated script/transcription
+  storyboard?: { text: string; cameraComposition?: CameraComposition }; // Auto-generated script/transcription
   characterIds?: string[]; // Roster IDs of characters appearing in this panel
 }
 
@@ -1227,6 +1228,8 @@ export interface I2VClipDocument {
   // Timing
   length: string;
   accumulatedTime: string;
+  // Structured per-panel camera composition (#483)
+  cameraComposition?: CameraComposition;
 }
 
 export interface I2VVoicePromptDocument {
@@ -1276,6 +1279,8 @@ export interface SaveI2VClipInput {
   bgmEn: string;
   length: string;
   accumulatedTime: string;
+  // Structured per-panel camera composition (#483)
+  cameraComposition?: CameraComposition;
 }
 
 // ============================================
@@ -1400,6 +1405,8 @@ export interface I2VStoryboardClipDocument {
   // Generated images (S3 URLs)
   generatedImageUrl?: string;
   generatedImageEndUrl?: string;
+  // Structured per-panel camera composition (#483)
+  cameraComposition?: CameraComposition;
 }
 
 export interface I2VStoryboardAssetDocument {
@@ -1438,6 +1445,8 @@ export interface SaveI2VStoryboardClipInput {
   referenceImageUrl?: string; // S3 URL
   generatedImageUrl?: string; // S3 URL
   generatedImageEndUrl?: string; // S3 URL
+  // Structured per-panel camera composition (#483)
+  cameraComposition?: CameraComposition;
 }
 
 export interface SaveI2VStoryboardAssetInput {

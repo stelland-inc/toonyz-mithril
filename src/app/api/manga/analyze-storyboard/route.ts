@@ -2,6 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import { recordTextCredit } from '@/lib/ai/recordCredit';
+import type {
+  ShotSize,
+  CameraAngle,
+  SubjectPlacement,
+  ImpliedMovement,
+  CutTransition,
+  CameraComposition,
+} from '@/components/Mithril/ImageToVideo/ImageToScriptWriter/types';
 
 interface AnalyzeStoryboardRequest {
   image: string; // base64 encoded annotated image with panel boxes
@@ -11,12 +19,23 @@ interface AnalyzeStoryboardRequest {
   isNsfw?: boolean;
 }
 
+const SHOT_SIZE_VALUES: ShotSize[] = ['ECU', 'CU', 'MCU', 'MS', 'MLS', 'WS', 'EWS'];
+const CAMERA_ANGLE_VALUES: CameraAngle[] = ['low', 'eye-level', 'high', 'birds-eye', 'worms-eye', 'dutch'];
+const SUBJECT_PLACEMENT_VALUES: SubjectPlacement[] = ['left', 'center', 'right', 'foreground', 'background'];
+const IMPLIED_MOVEMENT_VALUES: ImpliedMovement[] = ['static', 'push-in', 'pull-out', 'pan-left', 'pan-right', 'tilt-up', 'tilt-down', 'handheld', 'whip-pan', 'crane'];
+const CUT_TRANSITION_VALUES: CutTransition[] = ['new-setup', 'match-cut', 'continuous', 'reverse', 'jump-cut'];
+
 interface StoryboardResult {
   panels: Array<{
     label: string;
     script: string;
+    cameraComposition?: CameraComposition;
   }>;
 }
+
+// Above this many panels, a single one-shot call degrades; split into overlapping windows.
+const BATCH_THRESHOLD = 20;
+const BATCH_SIZE = 15;
 
 // Schema for structured output
 const storyboardSchema = {
@@ -36,8 +55,51 @@ const storyboardSchema = {
             type: Type.STRING,
             description: "Full script text for this panel including VISUAL, DIALOGUE, NARRATION, SFX",
           },
+          cameraComposition: {
+            type: Type.OBJECT,
+            description: "Structured single-panel camera composition, separate from the prose VISUAL line",
+            properties: {
+              shotSize: {
+                type: Type.STRING,
+                enum: SHOT_SIZE_VALUES,
+                description: "Shot size of the panel",
+              },
+              angle: {
+                type: Type.STRING,
+                enum: CAMERA_ANGLE_VALUES,
+                description: "Camera angle of the panel",
+              },
+              framing: {
+                type: Type.STRING,
+                description: "Framing notes, e.g. 'rule-of-thirds, high headroom'",
+              },
+              subjectPlacement: {
+                type: Type.ARRAY,
+                description: "Where the subject sits in the frame",
+                items: {
+                  type: Type.STRING,
+                  enum: SUBJECT_PLACEMENT_VALUES,
+                },
+              },
+              confidence: {
+                type: Type.NUMBER,
+                description: "Confidence 0..1; lower when the composition is uncertain",
+              },
+              impliedMovement: {
+                type: Type.STRING,
+                enum: IMPLIED_MOVEMENT_VALUES,
+                description: "Implied camera movement inferred relative to the previous panel in reading order",
+              },
+              transitionFromPrev: {
+                type: Type.STRING,
+                enum: CUT_TRANSITION_VALUES,
+                description: "Cut transition type from the previous panel in reading order; must be 'new-setup' for the first panel",
+              },
+            },
+            required: ["shotSize", "angle", "framing", "subjectPlacement", "confidence", "impliedMovement", "transitionFromPrev"],
+          },
         },
-        required: ["label", "script"],
+        required: ["label", "script", "cameraComposition"],
       },
     },
   },
@@ -64,7 +126,6 @@ export async function POST(request: NextRequest) {
     }
 
     const expectedLabels = panels.map((panel) => panel.label);
-    const cropLabels = new Set(panelCrops.map((panel) => panel.label));
 
     const apiKey = customApiKey || process.env.GEMINI_API_KEY;
     if (!apiKey) {
@@ -94,7 +155,28 @@ export async function POST(request: NextRequest) {
 Video Prompt: [Generated Video Prompt] (if NSFW)
 Video Model: [Recommended Video Model] (if NSFW)` : '';
 
-    const prompt = `Analyze this manga/comic page.
+    const fallbackComposition: CameraComposition = {
+      shotSize: 'MS',
+      angle: 'eye-level',
+      framing: '',
+      subjectPlacement: [],
+      confidence: 0,
+      impliedMovement: 'static',
+      transitionFromPrev: 'new-setup',
+    };
+
+    const analyzeWindow = async (
+      windowLabels: string[],
+      windowCrops: Array<{ label: string; image: string }>,
+      isTrueFirst: boolean
+    ): Promise<StoryboardResult['panels']> => {
+      const cropLabels = new Set(windowCrops.map((panel) => panel.label));
+
+      const firstPanelInstruction = isTrueFirst
+        ? `The FIRST panel has no predecessor, so its transitionFromPrev MUST be "new-setup" (and its impliedMovement should default to "static" unless the panel itself clearly implies motion).`
+        : `The FIRST panel listed here continues from an earlier panel of the same page (its predecessor exists in reading order but is not repeated in this batch), so compute its transitionFromPrev and impliedMovement normally relative to that prior context — do NOT force "new-setup" just because it is first in this list.`;
+
+      const prompt = `Analyze this manga/comic page.
   There are numbered green boxes drawn on the full page image representing the target panels.
   You are also given cropped images for the panels. Use the cropped panel images as the primary source for OCR/text extraction, and use the full page only for context.
 
@@ -106,6 +188,20 @@ Video Model: [Recommended Video Model] (if NSFW)` : '';
    - Specify Camera Shot (e.g., Close Up, Wide Shot, Low Angle).
    - Describe the action/scene.
    - **Peak Emotion**: If a character is in a peak volatile emotion, specify **WHICH** emotion explicitly (e.g., "Peak WRATH emotion", "Peak SORROW emotion", "Peak TERROR emotion").
+   - **Structured cameraComposition**: In ADDITION to the prose VISUAL line above (keep that unchanged), return a separate structured "cameraComposition" object per panel using ONLY these constrained values:
+     - shotSize: one of ECU, CU, MCU, MS, MLS, WS, EWS.
+     - angle: one of low, eye-level, high, birds-eye, worms-eye, dutch.
+     - framing: a short free-text note, e.g. "rule-of-thirds, high headroom".
+     - subjectPlacement: an array of one or more of left, center, right, foreground, background.
+     - confidence: a number 0..1. Manga is stylized: shot size and angle are usually reliable to infer, but framing and subject placement are more of a stylistic hint — set confidence lower when you are uncertain.
+     - impliedMovement: one of static, push-in, pull-out, pan-left, pan-right, tilt-up, tilt-down, handheld, whip-pan, crane.
+     - transitionFromPrev: one of new-setup, match-cut, continuous, reverse, jump-cut.
+   - **Sequence-aware fields (impliedMovement, transitionFromPrev)**: These are computed RELATIVE TO THE PREVIOUS PANEL in reading order (the panels are given to you ordered). ${firstPanelInstruction} Reason from concrete cross-panel cues:
+     - Subject/scene gets larger between panels → push-in; gets smaller → pull-out (scale delta ⇒ dolly).
+     - Subject shifts horizontally across frames → pan-left / pan-right; vertical angle change → tilt-up / tilt-down.
+     - Same subject continues with a clean shot-size jump (subject continuity) → match-cut; smooth ongoing action in the same setup → continuous.
+     - Camera flips to the opposite side of the same conversation/scene → reverse.
+     - No clear geometric relation, or a different scene/location/time → new-setup; a jarring same-subject cut → jump-cut.
 3. **Dialogue & Text - OCR First, No Rewriting**:
    - Extract dialogue, narration, captions, and SFX from the original image text as literally as possible.
    - DO NOT paraphrase, summarize, reinterpret, translate, complete, clean up, or invent missing words.
@@ -119,8 +215,8 @@ Video Model: [Recommended Video Model] (if NSFW)` : '';
    - Return exactly one result for every requested panel label.
    - Do not omit any label.
    - Do not duplicate any label.
-   - The required labels are: ${expectedLabels.join(', ')}.
-   - Cropped panel images are provided for these labels: ${expectedLabels.map((label) => `${label}${cropLabels.has(label) ? '' : ' (no crop provided)'}`).join(', ')}.
+   - The required labels are: ${windowLabels.join(', ')}.
+   - Cropped panel images are provided for these labels: ${windowLabels.map((label) => `${label}${cropLabels.has(label) ? '' : ' (no crop provided)'}`).join(', ')}.
 
 **Output Format**:
 VISUAL: [Camera Shot] [Description + Peak Emotion if applicable]
@@ -131,73 +227,103 @@ SFX: [Sound Effects]${nsfwOutputFormat}
 Return a JSON object with a "panels" array where each panel has:
 - label: the panel number (matching the green box)
 - script: the full formatted script text
+- cameraComposition: the structured camera object described above (shotSize, angle, framing, subjectPlacement, confidence, impliedMovement, transitionFromPrev)
 
-Analyze all ${panels.length} panels shown in the image.`;
+Analyze all ${windowLabels.length} panels listed above.`;
 
-    const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [
-      {
-        text: `Full page with green numbered boxes. Required labels: ${expectedLabels.join(', ')}.`,
-      },
-      {
-        inlineData: {
-          data: image,
-          mimeType: 'image/jpeg',
+      const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [
+        {
+          text: `Full page with green numbered boxes. Required labels: ${windowLabels.join(', ')}.`,
         },
-      },
-    ];
-
-    for (const panelCrop of panelCrops) {
-      parts.push({ text: `Panel ${panelCrop.label} crop:` });
-      parts.push({
-        inlineData: {
-          data: panelCrop.image,
-          mimeType: 'image/jpeg',
+        {
+          inlineData: {
+            data: image,
+            mimeType: 'image/jpeg',
+          },
         },
+      ];
+
+      for (const panelCrop of windowCrops) {
+        parts.push({ text: `Panel ${panelCrop.label} crop:` });
+        parts.push({
+          inlineData: {
+            data: panelCrop.image,
+            mimeType: 'image/jpeg',
+          },
+        });
+      }
+
+      parts.push({ text: prompt });
+
+      const response = await callGeminiText({
+        apiKey,
+        params: {
+          model: "gemini-3.1-pro-preview",
+          contents: {
+            parts,
+          },
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: storyboardSchema,
+            temperature: 0.2,
+          },
+        },
+        meta: { stage: 'manga-analyze-storyboard', routeKind: 'direct' },
       });
-    }
 
-    parts.push({ text: prompt });
-
-    const response = await callGeminiText({
-      apiKey,
-      params: {
+      await recordTextCredit({
         model: "gemini-3.1-pro-preview",
-        contents: {
-          parts,
-        },
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: storyboardSchema,
-          temperature: 0.2,
-        },
-      },
-      meta: { stage: 'manga-analyze-storyboard', routeKind: 'direct' },
-    });
+        usageMetadata: response.usageMetadata,
+        jobType: "i2v_analyze_storyboard",
+      });
 
-    await recordTextCredit({
-      model: "gemini-3.1-pro-preview",
-      usageMetadata: response.usageMetadata,
-      jobType: "i2v_analyze_storyboard",
-    });
+      const responseText = response.text?.trim();
+      if (!responseText) {
+        throw new Error("No response text from AI");
+      }
 
-    const responseText = response.text?.trim();
-    if (!responseText) {
-      throw new Error("No response text from AI");
-    }
+      const result: StoryboardResult = JSON.parse(responseText);
+      return result.panels || [];
+    };
 
-    const result: StoryboardResult = JSON.parse(responseText);
-
-    const panelMap = new Map<string, string>();
-    for (const panel of result.panels || []) {
-      if (!panelMap.has(panel.label)) {
-        panelMap.set(panel.label, panel.script || '');
+    // Each window (after the first) starts with the last label of the previous window (1-panel overlap),
+    // so a batch-first panel still has its true predecessor in context for transitionFromPrev.
+    const windows: string[][] = [];
+    if (expectedLabels.length <= BATCH_THRESHOLD) {
+      windows.push(expectedLabels);
+    } else {
+      for (let start = 0; start < expectedLabels.length; start += BATCH_SIZE - 1) {
+        windows.push(expectedLabels.slice(start, start + BATCH_SIZE));
+        if (start + BATCH_SIZE >= expectedLabels.length) break;
       }
     }
 
-    const normalizedPanels = expectedLabels.map((label) => ({
-      label,
-      script: panelMap.get(label) || 'VISUAL: [Analysis missing]\nDIALOGUE: \nNARRATION: \nSFX: ',
-    }));
+    const panelMap = new Map<string, { script: string; cameraComposition: CameraComposition }>();
+    for (let w = 0; w < windows.length; w++) {
+      const windowLabels = windows[w];
+      const windowLabelSet = new Set(windowLabels);
+      const windowCrops = panelCrops.filter((crop) => windowLabelSet.has(crop.label));
+      const windowPanels = await analyzeWindow(windowLabels, windowCrops, w === 0);
+      for (const panel of windowPanels) {
+        // First-seen wins: an overlap panel keeps its earlier-window version, where it had a
+        // genuine predecessor in context rather than being treated as a batch-first panel.
+        if (!panelMap.has(panel.label)) {
+          panelMap.set(panel.label, {
+            script: panel.script || '',
+            cameraComposition: panel.cameraComposition || fallbackComposition,
+          });
+        }
+      }
+    }
+
+    const normalizedPanels = expectedLabels.map((label) => {
+      const entry = panelMap.get(label);
+      return {
+        label,
+        script: entry?.script || 'VISUAL: [Analysis missing]\nDIALOGUE: \nNARRATION: \nSFX: ',
+        cameraComposition: entry?.cameraComposition || fallbackComposition,
+      };
+    });
 
     return NextResponse.json({
       success: true,

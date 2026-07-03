@@ -2,7 +2,17 @@
 
 import React, { useState, useMemo } from 'react';
 import { Upload, Trash2 } from 'lucide-react';
-import type { Scene, VoicePrompt, Continuity } from './types';
+import type {
+  CameraComposition,
+  CameraAngle,
+  Continuity,
+  CutTransition,
+  ImpliedMovement,
+  Scene,
+  ShotSize,
+  SubjectPlacement,
+  VoicePrompt,
+} from './types';
 
 interface StoryboardTableProps {
   data: Scene[];
@@ -18,6 +28,42 @@ type RowItem =
   | { type: 'clip'; sceneIndex: number; clipIndex: number; globalClipIndex: number; clip: Continuity; isNewBg: boolean; prevBgPrompt?: string };
 
 const ITEMS_PER_PAGE = 20;
+const SHOT_SIZE_OPTIONS: ShotSize[] = ['ECU', 'CU', 'MCU', 'MS', 'MLS', 'WS', 'EWS'];
+const ANGLE_OPTIONS: CameraAngle[] = ['low', 'eye-level', 'high', 'birds-eye', 'worms-eye', 'dutch'];
+const MOVEMENT_OPTIONS: ImpliedMovement[] = [
+  'static',
+  'push-in',
+  'pull-out',
+  'pan-left',
+  'pan-right',
+  'tilt-up',
+  'tilt-down',
+  'handheld',
+  'whip-pan',
+  'crane',
+];
+const TRANSITION_OPTIONS: CutTransition[] = ['new-setup', 'match-cut', 'continuous', 'reverse', 'jump-cut'];
+const SUBJECT_PLACEMENT_OPTIONS: SubjectPlacement[] = ['left', 'center', 'right', 'foreground', 'background'];
+
+const DEFAULT_CAMERA_COMPOSITION: CameraComposition = {
+  shotSize: 'MS',
+  angle: 'eye-level',
+  framing: '',
+  subjectPlacement: ['center'],
+  confidence: 0,
+  impliedMovement: 'static',
+  transitionFromPrev: 'new-setup',
+};
+
+function getCameraComposition(clip: Continuity): CameraComposition {
+  return {
+    ...DEFAULT_CAMERA_COMPOSITION,
+    ...clip.cameraComposition,
+    subjectPlacement: clip.cameraComposition?.subjectPlacement?.length
+      ? clip.cameraComposition.subjectPlacement
+      : DEFAULT_CAMERA_COMPOSITION.subjectPlacement,
+  };
+}
 
 export const StoryboardTable: React.FC<StoryboardTableProps> = ({ data, voicePrompts, hasEndPrompt, onUpdateClip, onReplaceReferenceImage }) => {
   const [currentPage, setCurrentPage] = useState(1);
@@ -25,6 +71,7 @@ export const StoryboardTable: React.FC<StoryboardTableProps> = ({ data, voicePro
 
   const clipHeaders = [
     "Clip", "Length", "Acc. Time", "BG ID", "Reference", "Story",
+    "Composition",
     "Image Prompt (Start)",
     ...(hasEndPrompt ? ["Image Prompt (End)"] : []),
     "Video Prompt",
@@ -170,6 +217,25 @@ export const StoryboardTable: React.FC<StoryboardTableProps> = ({ data, voicePro
               }
 
               const { sceneIndex, clipIndex, globalClipIndex, clip, isNewBg } = row;
+              const composition = getCameraComposition(clip);
+              const confidence = Math.max(0, Math.min(1, composition.confidence ?? 0));
+              const isLowConfidence = confidence > 0 && confidence < 0.6;
+              const updateCameraComposition = (changes: Partial<CameraComposition>) => {
+                onUpdateClip?.(sceneIndex, clipIndex, {
+                  cameraComposition: {
+                    ...composition,
+                    ...changes,
+                  },
+                });
+              };
+              const toggleSubjectPlacement = (placement: SubjectPlacement) => {
+                const nextPlacements = composition.subjectPlacement.includes(placement)
+                  ? composition.subjectPlacement.filter((item) => item !== placement)
+                  : [...composition.subjectPlacement, placement];
+                updateCameraComposition({
+                  subjectPlacement: nextPlacements.length ? nextPlacements : ['center'],
+                });
+              };
 
               return (
                 <React.Fragment key={`c-${sceneIndex}-${clipIndex}`}>
@@ -245,6 +311,87 @@ export const StoryboardTable: React.FC<StoryboardTableProps> = ({ data, voicePro
                         <div className="text-[10px] uppercase tracking-wide text-cyan-300/80 mb-1">{clip.storyGroupLabel}</div>
                       )}
                       {clip.story}
+                    </td>
+
+                    <td className="px-3 py-3 min-w-[280px] border-r border-gray-800">
+                      <div className={`space-y-2 ${isLowConfidence ? 'opacity-70' : ''}`}>
+                        <div className="grid grid-cols-2 gap-2">
+                          <select
+                            value={composition.shotSize}
+                            onChange={(e) => updateCameraComposition({ shotSize: e.target.value as ShotSize })}
+                            disabled={!onUpdateClip}
+                            className="w-full bg-gray-800 text-gray-200 border border-gray-700 rounded px-2 py-1 text-[11px] disabled:opacity-60"
+                            title="Shot size"
+                          >
+                            {SHOT_SIZE_OPTIONS.map((option) => (
+                              <option key={option} value={option}>{option}</option>
+                            ))}
+                          </select>
+                          <select
+                            value={composition.angle}
+                            onChange={(e) => updateCameraComposition({ angle: e.target.value as CameraAngle })}
+                            disabled={!onUpdateClip}
+                            className="w-full bg-gray-800 text-gray-200 border border-gray-700 rounded px-2 py-1 text-[11px] disabled:opacity-60"
+                            title="Camera angle"
+                          >
+                            {ANGLE_OPTIONS.map((option) => (
+                              <option key={option} value={option}>{option}</option>
+                            ))}
+                          </select>
+                          <select
+                            value={composition.impliedMovement}
+                            onChange={(e) => updateCameraComposition({ impliedMovement: e.target.value as ImpliedMovement })}
+                            disabled={!onUpdateClip}
+                            className="w-full bg-gray-800 text-gray-200 border border-gray-700 rounded px-2 py-1 text-[11px] disabled:opacity-60"
+                            title="Implied movement"
+                          >
+                            {MOVEMENT_OPTIONS.map((option) => (
+                              <option key={option} value={option}>{option}</option>
+                            ))}
+                          </select>
+                          <select
+                            value={composition.transitionFromPrev}
+                            onChange={(e) => updateCameraComposition({ transitionFromPrev: e.target.value as CutTransition })}
+                            disabled={!onUpdateClip}
+                            className="w-full bg-gray-800 text-gray-200 border border-gray-700 rounded px-2 py-1 text-[11px] disabled:opacity-60"
+                            title="Transition from previous panel"
+                          >
+                            {TRANSITION_OPTIONS.map((option) => (
+                              <option key={option} value={option}>{option}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <input
+                          value={composition.framing}
+                          onChange={(e) => updateCameraComposition({ framing: e.target.value })}
+                          disabled={!onUpdateClip}
+                          placeholder="framing"
+                          className="w-full bg-gray-800 text-gray-200 placeholder:text-gray-600 border border-gray-700 rounded px-2 py-1 text-[11px] disabled:opacity-60"
+                        />
+                        <div className="flex flex-wrap gap-1">
+                          {SUBJECT_PLACEMENT_OPTIONS.map((placement) => {
+                            const selected = composition.subjectPlacement.includes(placement);
+                            return (
+                              <button
+                                key={placement}
+                                type="button"
+                                onClick={() => toggleSubjectPlacement(placement)}
+                                disabled={!onUpdateClip}
+                                className={`px-2 py-0.5 rounded border text-[10px] transition-colors disabled:cursor-not-allowed ${
+                                  selected
+                                    ? 'border-cyan-500 bg-cyan-500/15 text-cyan-200'
+                                    : 'border-gray-700 bg-gray-800 text-gray-500 hover:text-gray-300'
+                                }`}
+                              >
+                                {placement}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="text-[10px] text-gray-500">
+                          Confidence: <span className={isLowConfidence ? 'text-amber-300/80' : 'text-gray-400'}>{Math.round(confidence * 100)}%</span>
+                        </div>
+                      </div>
                     </td>
 
                     <td className="px-3 py-3 text-[11px] text-gray-500 italic min-w-[180px] border-r border-gray-800">{clip.imagePrompt}</td>

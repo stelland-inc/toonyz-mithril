@@ -33,6 +33,7 @@ import {
 import { cropBase64ByBox2d } from './useCharacterRoster';
 import { saveCharacterRoster, updateCharacterPaletteColors } from '../../services/firestore/panelColorizer';
 import { compressImage } from '../ImageToScriptWriter/utils/imageCompression';
+import type { CameraComposition } from '../ImageToScriptWriter/types';
 import { usePanelSplitterOrchestrator, PanelSplitterJobUpdate } from './usePanelSplitterOrchestrator';
 import {
   PanelSplitterJobStatus,
@@ -1891,20 +1892,22 @@ export function useImageSplitter() {
 
         // Update panels with storyboard data
         if (result.success && result.panels) {
-          const storyboardMap: Record<string, string> = {};
-          result.panels.forEach((p: { label: string; script: string }) => {
-            storyboardMap[p.label] = p.script;
+          const storyboardMap: Record<string, { script: string; cameraComposition?: CameraComposition }> = {};
+          result.panels.forEach((p: { label: string; script: string; cameraComposition?: CameraComposition }) => {
+            storyboardMap[p.label] = { script: p.script, cameraComposition: p.cameraComposition };
           });
 
 
           // Create updated panels with storyboard - match by index position
           const updatedPanels = page.panels.map((panel, idx) => {
             const numericLabel = String(idx + 1); // 1, 2, 3...
-            const script = storyboardMap[numericLabel];
-            const hasStoryboard = !!script;
+            const entry = storyboardMap[numericLabel];
+            const script = entry?.script;
             return {
               ...panel,
-              storyboard: script ? { text: script } : panel.storyboard,
+              storyboard: script
+                ? { text: script, cameraComposition: entry?.cameraComposition }
+                : panel.storyboard,
             };
           });
 
@@ -2344,17 +2347,18 @@ export function useImageSplitter() {
         throw new Error('Storyboard analysis returned no panels');
       }
 
-      const match = (result.panels as { label: string; script: string }[]).find(
-        (p) => p.label === label
-      );
+      const match = (
+        result.panels as { label: string; script: string; cameraComposition?: CameraComposition }[]
+      ).find((p) => p.label === label);
       const script = match?.script;
       if (!script) {
         throw new Error('No script returned for this panel');
       }
+      const cameraComposition = match?.cameraComposition;
 
       // Dispatch the storyboard update for this specific page (do not rely on
       // activePageId).
-      dispatch({ type: 'UPDATE_PANEL_STORYBOARD', pageId, panelId, text: script });
+      dispatch({ type: 'UPDATE_PANEL_STORYBOARD', pageId, panelId, text: script, cameraComposition });
 
       // Persist to Firestore if the page has a pageIndex.
       if (currentProjectId && page.pageIndex !== undefined) {
@@ -2363,7 +2367,7 @@ export function useImageSplitter() {
             box_2d: panel.box_2d,
             label: panel.label || '',
             imageRef: panel.imageUrl || '',
-            storyboard: { text: script },
+            storyboard: { text: script, cameraComposition },
           });
         } catch (error) {
           console.error('Failed to persist re-transcribed panel to Firestore:', error);

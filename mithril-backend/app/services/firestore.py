@@ -979,6 +979,7 @@ class JobQueueService:
             # I2V Storyboard-specific fields
             panel_urls=request.panel_urls,
             panel_labels=request.panel_labels,
+            camera_compositions=request.camera_compositions,
             target_duration=request.target_duration,
             source_text=request.source_text,
             story_condition=request.story_condition,
@@ -2665,6 +2666,7 @@ class I2VScriptService:
                     "bgmEn": clip.get("bgmEn", ""),
                     "length": clip.get("length", ""),
                     "accumulatedTime": clip.get("accumulatedTime", ""),
+                    "cameraComposition": clip.get("cameraComposition"),
                 }
                 await self._clip_ref(project_id, scene_index, clip_index).set(clip_data)
 

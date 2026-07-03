@@ -10,6 +10,7 @@ interface I2VStoryboardSubmitRequest {
   projectId: string;
   panelUrls: string[];
   panelLabels: string[];
+  panelCompositions?: Array<Record<string, unknown> | null>;
   sourceText?: string;
   // Conditions
   storyCondition?: string;
@@ -53,6 +54,7 @@ export async function POST(request: NextRequest) {
       project_id: body.projectId,
       panel_urls: body.panelUrls,
       panel_labels: body.panelLabels || [],
+      camera_compositions: body.panelCompositions || [],
       source_text: body.sourceText || "",
       // Conditions
       story_condition: body.storyCondition || "",

@@ -18,8 +18,19 @@ import { v4 as uuidv4 } from "uuid";
 import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { useProject } from "@/contexts/ProjectContext";
 import { phrase } from "@/utils/phrases";
 import { useToast } from "@/hooks/use-toast";
+import {
+  appendCharacterPromptContext,
+  assembleReferencedCharacterPrompts,
+  collectReferencedCharacterImageUrls,
+  collectSuccessfulCharacterFrameRefs,
+  getEpisodeOverrides,
+  getMasterCharacters,
+  type EpisodeOverrideDocument,
+  type MasterCharacterDocument,
+} from "../services/firestore";
 import type { Continuity } from "../StoryboardGenerator/types";
 import type { BgSheetResultMetadata } from "../BgSheetGenerator/types";
 import type {
@@ -138,6 +149,7 @@ export default function ImageGeneratorOrchestrator() {
     renameProp,
   } = useMithril();
   const { language, dictionary } = useLanguage();
+  const { currentProject } = useProject();
   const { toast } = useToast();
   const { trackImageGeneration, isClockedIn } = useCostTracker();
 
@@ -149,6 +161,8 @@ export default function ImageGeneratorOrchestrator() {
   });
   const [characterAssets, setCharacterAssets] = useState<CharacterAssetRef[]>([]);
   const [backgroundAssets, setBackgroundAssets] = useState<BackgroundAssetRef[]>([]);
+  const [masterCharacters, setMasterCharacters] = useState<MasterCharacterDocument[]>([]);
+  const [episodeOverrides, setEpisodeOverrides] = useState<EpisodeOverrideDocument[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [isBatchRunning, setIsBatchRunning] = useState(false);
@@ -197,6 +211,58 @@ export default function ImageGeneratorOrchestrator() {
   useEffect(() => {
     isBatchRunningRef.current = isBatchRunning;
   }, [isBatchRunning]);
+
+  // Load series-scoped character masters + episode overrides so generation can
+  // inject canonical character continuity (text) and reference images (#443).
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadCharacterPromptContext = async () => {
+      if (!currentProjectId || !currentProject?.seriesId) {
+        setMasterCharacters([]);
+        setEpisodeOverrides([]);
+        return;
+      }
+
+      try {
+        const [masters, overrides] = await Promise.all([
+          getMasterCharacters(currentProject.seriesId),
+          getEpisodeOverrides(currentProject.seriesId, currentProjectId),
+        ]);
+        if (!cancelled) {
+          setMasterCharacters(masters);
+          setEpisodeOverrides(overrides);
+        }
+      } catch (error) {
+        console.warn("Failed to load character master prompt context:", error);
+        if (!cancelled) {
+          setMasterCharacters([]);
+          setEpisodeOverrides([]);
+        }
+      }
+    };
+
+    void loadCharacterPromptContext();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProjectId, currentProject?.seriesId]);
+
+  // Merge canonical master-character continuity text into a frame's prompt.
+  const buildCharacterMergedPrompt = useCallback((frame: ImageGenFrame): string => {
+    const assemblies = assembleReferencedCharacterPrompts({
+      prompt: frame.prompt,
+      masters: masterCharacters,
+      overrides: episodeOverrides,
+      emotionLabels: {
+        frame: frame.frameLabel,
+        attention: frame.attentionLabel,
+      },
+    });
+
+    return appendCharacterPromptContext(frame.prompt, assemblies);
+  }, [masterCharacters, episodeOverrides]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -817,6 +883,23 @@ export default function ImageGeneratorOrchestrator() {
         }
       }
 
+      // 2b. Master character references (#443): canonical reference images plus
+      // prior successful frames of the same character, matched via master
+      // id/name/aliases/canonicalIds (covers PropDesigner-linked ID tokens).
+      referenceUrls.push(
+        ...collectReferencedCharacterImageUrls({
+          prompt: promptText,
+          masters: masterCharacters,
+        }),
+        ...collectSuccessfulCharacterFrameRefs({
+          prompt: promptText,
+          masters: masterCharacters,
+          frames: framesRef.current.filter((candidate) => candidate.id !== frame.id),
+          getPrompt: (candidate) => candidate.prompt,
+          getImageUrl: (candidate) => candidate.imageUrl,
+        })
+      );
+
       // 3. Add reference frame if specified
       if (frame.refFrame) {
         const refFrame = framesRef.current.find((f) => f.frameLabel === frame.refFrame.trim());
@@ -825,9 +908,9 @@ export default function ImageGeneratorOrchestrator() {
         }
       }
 
-      return referenceUrls;
+      return Array.from(new Set(referenceUrls.filter(Boolean)));
     },
-    [localAssets, backgroundAssets, characterAssets]
+    [localAssets, backgroundAssets, characterAssets, masterCharacters]
   );
 
   // Generate image for a single frame using orchestrator
@@ -870,6 +953,9 @@ export default function ImageGeneratorOrchestrator() {
         // Collect reference URLs
         const referenceUrls = await collectReferenceUrls(frame);
 
+        // Inject canonical master-character continuity into the prompt (#443).
+        const finalPrompt = buildCharacterMergedPrompt(frame);
+
         // Submit to orchestrator
         const response = await submitJob({
           projectId: currentProjectId,
@@ -877,7 +963,7 @@ export default function ImageGeneratorOrchestrator() {
           sceneIndex: frame.sceneIndex,
           clipIndex: frame.clipIndex,
           frameLabel: frame.frameLabel,
-          prompt: frame.prompt,
+          prompt: finalPrompt,
           stylePrompt: settings.stylePrompt,
           referenceUrls,
           aspectRatio: settings.aspectRatio,
@@ -910,7 +996,7 @@ export default function ImageGeneratorOrchestrator() {
         }
       }
     },
-    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, submitJob, toast, isClockedIn]
+    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, buildCharacterMergedPrompt, submitJob, toast, isClockedIn]
   );
 
   // Parse batch range string

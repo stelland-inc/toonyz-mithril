@@ -17,7 +17,9 @@ import type {
   GenerationInstructions,
   StyleGuides,
   Continuity,
+  CameraComposition,
 } from './types';
+import type { SaveI2VClipInput } from '../../services/firestore/types';
 import type { MangaPage } from '../ImageSplitter';
 import {
   getI2VScriptMeta,
@@ -38,6 +40,36 @@ import { uploadI2VPanelImage, uploadI2VStoryboardReferenceImage } from '../../se
 
 function getPanelSplitterStyleFileName(index: number): string {
   return `${String(index + 1).padStart(3, '0')}.png`;
+}
+
+function toSaveI2VClipInput(clip: Continuity): SaveI2VClipInput {
+  return {
+    referenceImageIndex: clip.referenceImageIndex ?? 0,
+    referenceImageUrl: clip.referenceImageUrl,
+    refFileName: clip.refFileName,
+    pixAiPrompt: clip.pixAiPrompt,
+    facePresent: clip.facePresent,
+    story: clip.story || '',
+    storyDetailKo: clip.storyDetailKo,
+    storyGroupLabel: clip.storyGroupLabel,
+    storyGroupSize: clip.storyGroupSize,
+    imagePrompt: clip.imagePrompt || '',
+    imagePromptEnd: clip.imagePromptEnd || '',
+    videoPrompt: clip.videoPrompt || '',
+    videoApi: clip.videoApi || 'Grok',
+    soraVideoPrompt: clip.soraVideoPrompt || '',
+    dialogue: clip.dialogue || '',
+    dialogueEn: clip.dialogueEn || '',
+    sfx: clip.sfx || '',
+    sfxEn: clip.sfxEn || '',
+    bgm: clip.bgm || '',
+    bgmEn: clip.bgmEn || '',
+    length: clip.length || '',
+    accumulatedTime: clip.accumulatedTime || '',
+    backgroundPrompt: clip.backgroundPrompt || '',
+    backgroundId: clip.backgroundId || '',
+    ...(clip.cameraComposition ? { cameraComposition: clip.cameraComposition } : {}),
+  };
 }
 
 export function useScriptWriter() {
@@ -192,6 +224,7 @@ export function useScriptWriter() {
             referenceImageUrl: c.referenceImageUrl,
             refFileName: c.refFileName || '',
             facePresent: c.facePresent,
+            cameraComposition: c.cameraComposition,
             // If a custom reference image URL was saved, use it directly (skip panel index lookup)
             referenceImage: c.referenceImageUrl || undefined,
           }));
@@ -351,6 +384,7 @@ export function useScriptWriter() {
               id: panel.id,
               imageBase64: panel.imageUrl,
               label: panel.label || `Panel ${panels.length + 1}`,
+              cameraComposition: panel.storyboard?.cameraComposition,
             });
           }
         });
@@ -551,32 +585,7 @@ export function useScriptWriter() {
 
       for (let clipIndex = 0; clipIndex < scene.clips.length; clipIndex++) {
         const clip = scene.clips[clipIndex];
-        await saveI2VClip(projectId, sceneIndex, clipIndex, {
-          referenceImageIndex: clip.referenceImageIndex ?? 0,
-          referenceImageUrl: clip.referenceImageUrl,
-          refFileName: clip.refFileName,
-          pixAiPrompt: clip.pixAiPrompt,
-          facePresent: clip.facePresent,
-          story: clip.story || '',
-          storyDetailKo: clip.storyDetailKo,
-          storyGroupLabel: clip.storyGroupLabel,
-          storyGroupSize: clip.storyGroupSize,
-          imagePrompt: clip.imagePrompt || '',
-          imagePromptEnd: clip.imagePromptEnd || '',
-          videoPrompt: clip.videoPrompt || '',
-          videoApi: clip.videoApi || 'Grok',
-          soraVideoPrompt: clip.soraVideoPrompt || '',
-          dialogue: clip.dialogue || '',
-          dialogueEn: clip.dialogueEn || '',
-          sfx: clip.sfx || '',
-          sfxEn: clip.sfxEn || '',
-          bgm: clip.bgm || '',
-          bgmEn: clip.bgmEn || '',
-          length: clip.length || '',
-          accumulatedTime: clip.accumulatedTime || '',
-          backgroundPrompt: clip.backgroundPrompt || '',
-          backgroundId: clip.backgroundId || '',
-        });
+        await saveI2VClip(projectId, sceneIndex, clipIndex, toSaveI2VClipInput(clip));
       }
     }
   };
@@ -601,6 +610,7 @@ export function useScriptWriter() {
       // uploaded to S3 first.
       const panelUrls: string[] = [];
       const panelLabels: string[] = [];
+      const panelCompositions: (CameraComposition | null)[] = [];
 
       for (const panel of allPanels) {
         let panelUrl = '';
@@ -626,12 +636,14 @@ export function useScriptWriter() {
         panelUrls.push(panelUrl);
         const idx = allPanels.indexOf(panel);
         panelLabels.push(getPanelSplitterStyleFileName(idx));
+        panelCompositions.push(panel.cameraComposition ?? null);
       }
 
       // Submit job to orchestrator
       const result = await orchestratorRef.current.submitJob({
         panelUrls,
         panelLabels,
+        panelCompositions,
         sourceText: currentState.config.sourceText || undefined,
         storyCondition: currentState.config.conditions.story,
         imageCondition: currentState.config.conditions.image,
@@ -780,32 +792,7 @@ export function useScriptWriter() {
       // Persist the URL to Firestore immediately
       const clip = updatedScenes[sceneIndex]?.clips[clipIndex];
       if (clip) {
-        await saveI2VClip(currentProjectId, sceneIndex, clipIndex, {
-          referenceImageIndex: clip.referenceImageIndex ?? 0,
-          referenceImageUrl: url,
-          refFileName: clip.refFileName,
-          pixAiPrompt: clip.pixAiPrompt,
-          facePresent: clip.facePresent,
-          story: clip.story || '',
-          storyDetailKo: clip.storyDetailKo,
-          storyGroupLabel: clip.storyGroupLabel,
-          storyGroupSize: clip.storyGroupSize,
-          imagePrompt: clip.imagePrompt || '',
-          imagePromptEnd: clip.imagePromptEnd || '',
-          videoPrompt: clip.videoPrompt || '',
-          videoApi: clip.videoApi || 'Grok',
-          soraVideoPrompt: clip.soraVideoPrompt || '',
-          dialogue: clip.dialogue || '',
-          dialogueEn: clip.dialogueEn || '',
-          sfx: clip.sfx || '',
-          sfxEn: clip.sfxEn || '',
-          bgm: clip.bgm || '',
-          bgmEn: clip.bgmEn || '',
-          length: clip.length || '',
-          accumulatedTime: clip.accumulatedTime || '',
-          backgroundPrompt: clip.backgroundPrompt || '',
-          backgroundId: clip.backgroundId || '',
-        });
+        await saveI2VClip(currentProjectId, sceneIndex, clipIndex, toSaveI2VClipInput(clip));
       }
     },
     [currentProjectId, setStageResult]
@@ -830,8 +817,15 @@ export function useScriptWriter() {
 
       dispatch({ type: 'UPDATE_SCENES', scenes: updatedScenes });
       setStageResult(2, { scenes: updatedScenes, voicePrompts: currentState.result.voicePrompts });
+
+      const clip = updatedScenes[sceneIndex]?.clips[clipIndex];
+      if (currentProjectId && clip) {
+        saveI2VClip(currentProjectId, sceneIndex, clipIndex, toSaveI2VClipInput(clip)).catch((error) => {
+          console.error('Error saving updated I2V clip to Firestore:', error);
+        });
+      }
     },
-    [setStageResult]
+    [currentProjectId, setStageResult]
   );
 
   // Cancel ongoing operations

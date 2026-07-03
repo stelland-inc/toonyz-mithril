@@ -1,3 +1,5 @@
+import type { CameraComposition } from '../ImageToScriptWriter/types';
+
 // Processing status for each page
 export type ProcessingStatus = 'pending' | 'processing' | 'completed' | 'error';
 
@@ -10,7 +12,7 @@ export interface MangaPanel {
   box_2d: number[]; // [ymin, xmin, ymax, xmax] 0-1000 scale
   label?: string;
   imageUrl?: string; // Cropped base64 image
-  storyboard?: { text: string }; // Transcription/storyboard text
+  storyboard?: { text: string; cameraComposition?: CameraComposition }; // Transcription/storyboard text
   characterIds?: string[]; // Roster IDs of characters appearing in this panel
 }
 

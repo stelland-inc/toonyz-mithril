@@ -144,6 +144,7 @@ export function useStoryboardEditor() {
                 referenceImageIndex: c.referenceImageIndex,
                 generatedImage: c.generatedImageUrl || undefined,
                 generatedImageEnd: c.generatedImageEndUrl || undefined,
+                cameraComposition: c.cameraComposition,
               })),
             }));
 
@@ -265,6 +266,7 @@ export function useStoryboardEditor() {
                     referenceImage: undefined,
                     generatedImage: undefined,
                     generatedImageEnd: undefined,
+                    cameraComposition: c.cameraComposition,
                   })),
                 };
               })
@@ -314,6 +316,7 @@ export function useStoryboardEditor() {
                   referenceImageUrl: '',
                   generatedImageUrl: '',
                   generatedImageEndUrl: '',
+                  ...(clip.cameraComposition ? { cameraComposition: clip.cameraComposition } : {}),
                 })),
               })),
               voicePrompts: voicePrompts.map((v) => ({
@@ -475,6 +478,7 @@ export function useStoryboardEditor() {
                   referenceImageUrl: isUrl(clip.referenceImage) ? clip.referenceImage : '',
                   generatedImageUrl: isUrl(generatedImageUrl) ? generatedImageUrl : '',
                   generatedImageEndUrl: isUrl(generatedImageEndUrl) ? generatedImageEndUrl : '',
+                  ...(clip.cameraComposition ? { cameraComposition: clip.cameraComposition } : {}),
                 };
               })
             ),

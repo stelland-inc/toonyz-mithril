@@ -1,3 +1,5 @@
+import type { CameraComposition } from '../ImageToScriptWriter/types';
+
 // Continuity data for each clip in the storyboard
 export interface Continuity {
   story: string;
@@ -20,6 +22,7 @@ export interface Continuity {
   referenceImageIndex?: number;
   generatedImage?: string; // base64 (local) or URL (from S3)
   generatedImageEnd?: string; // base64 (local) or URL (from S3)
+  cameraComposition?: CameraComposition;
 }
 
 // Voice prompt for character voice guide

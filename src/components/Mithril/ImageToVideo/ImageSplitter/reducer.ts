@@ -6,6 +6,7 @@ import type {
   ReadingDirection,
   ProcessingStats,
 } from './types';
+import type { CameraComposition } from '../ImageToScriptWriter/types';
 
 function normalizePanelLabels(panels: MangaPanel[]): MangaPanel[] {
   return panels.map((panel, idx) => ({
@@ -26,7 +27,7 @@ export type ImageSplitterAction =
   | { type: 'ADD_PANEL'; pageId: string; panel: MangaPanel }
   | { type: 'DELETE_PANEL'; pageId: string; panelId: string }
   | { type: 'UPDATE_PANEL'; pageId: string; panelId: string; panel: Partial<MangaPanel> }
-  | { type: 'UPDATE_PANEL_STORYBOARD'; pageId: string; panelId: string; text: string }
+  | { type: 'UPDATE_PANEL_STORYBOARD'; pageId: string; panelId: string; text: string; cameraComposition?: CameraComposition }
   | { type: 'SET_READING_DIRECTION'; direction: ReadingDirection }
   | { type: 'START_PROCESSING'; total: number }
   | { type: 'INCREMENT_PROGRESS' }
@@ -183,7 +184,14 @@ export function imageSplitterReducer(
                 ...p,
                 panels: p.panels.map((panel) =>
                   panel.id === action.panelId
-                    ? { ...panel, storyboard: { text: action.text } }
+                    ? {
+                        ...panel,
+                        storyboard: {
+                          text: action.text,
+                          cameraComposition:
+                            action.cameraComposition ?? panel.storyboard?.cameraComposition,
+                        },
+                      }
                     : panel
                 ),
               }
