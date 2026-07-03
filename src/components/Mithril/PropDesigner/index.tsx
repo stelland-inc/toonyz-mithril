@@ -537,6 +537,7 @@ export default function PropDesigner() {
         variantVisuals: p.variantVisuals,
         pushedToAssets: p.pushedToAssets,
         masterCharacterId: p.masterCharacterId,
+        descriptionBeforeMaster: p.descriptionBeforeMaster,
         isGenerating: false,
       }));
 
@@ -575,6 +576,7 @@ export default function PropDesigner() {
             variantVisuals: p.variantVisuals,
             pushedToAssets: p.pushedToAssets,
             masterCharacterId: p.masterCharacterId,
+            descriptionBeforeMaster: p.descriptionBeforeMaster,
             isGenerating: false,
           })),
         }));
@@ -795,6 +797,7 @@ export default function PropDesigner() {
     variantVisuals: p.variantVisuals,
     pushedToAssets: p.pushedToAssets,
     masterCharacterId: p.masterCharacterId,
+    descriptionBeforeMaster: p.descriptionBeforeMaster,
   }), []);
 
   const persistPropDesignerSnapshot = useCallback(async (updatedSessions: DetectionSession[]) => {
@@ -850,6 +853,8 @@ export default function PropDesigner() {
         isVariant: prop.isVariant,
         variantDetails: prop.variantDetails,
         variantVisuals: prop.variantVisuals,
+        masterCharacterId: prop.masterCharacterId,
+        descriptionBeforeMaster: prop.descriptionBeforeMaster,
       });
     }
   }, [currentProjectId, detectedIds, genre, styleKeyword]);
@@ -1187,6 +1192,7 @@ export default function PropDesigner() {
           variantVisuals: char.variantVisuals || undefined,
           // Character master link (#443) — preserve across re-detection
           masterCharacterId: existing?.masterCharacterId,
+          descriptionBeforeMaster: existing?.descriptionBeforeMaster,
         };
       });
 
@@ -1431,29 +1437,58 @@ export default function PropDesigner() {
   const handleLinkMasterCharacter = useCallback(
     async (sessionId: string, propId: string, masterCharacterId: string) => {
       const seriesId = currentProject?.seriesId;
-      const master = masterCharacters.find((m) => m.id === masterCharacterId);
-      if (!seriesId || !master) return;
+      if (!seriesId) return;
 
       const prop = sessions.find((s) => s.id === sessionId)?.props.find((p) => p.id === propId);
       if (!prop) return;
 
-      const updates: Partial<Prop> = { masterCharacterId: master.id };
-      const seed = buildMasterAppearanceSeed(master);
-      if (seed && !prop.description?.includes(seed)) {
-        const seededDescription = prop.description ? `${seed}. ${prop.description}` : seed;
-        updates.description = seededDescription;
-        // Always use the description-only prompt builder (not Easy Mode's
-        // structured-field template) once a character is linked to a master —
-        // Easy Mode's hairColor/eyeColor/etc. fields aren't populated from
-        // master data, so mixing them with the master's appearance text would
-        // produce a self-contradictory prompt. The master seed becomes the
-        // single source of truth for this character's appearance.
-        updates.designSheetPrompt = getCharacterDesignSheetPrompt(
-          { ...prop, description: seededDescription },
+      // An empty id means "Not linked" (unlink). A non-empty id must resolve to
+      // a known master; bail on an unknown id so we never clear the link by
+      // accident (e.g. a stale option not in the loaded list).
+      const master = masterCharacterId
+        ? masterCharacters.find((m) => m.id === masterCharacterId)
+        : undefined;
+      if (masterCharacterId && !master) return;
+      if (master && master.id === prop.masterCharacterId) return; // no-op re-select
+
+      // While linked, the master's canonical appearance seed is the SINGLE source
+      // of truth for this character's appearance and fully REPLACES the prop's own
+      // description (mixing the two produced contradictions, e.g. silver vs black
+      // hair). The pre-link description is preserved in descriptionBeforeMaster so
+      // unlinking restores it.
+      const wasLinked = Boolean(prop.masterCharacterId);
+      // The prop's own description before any master ever replaced it: the stashed
+      // original if currently linked, otherwise the live description.
+      const baseDescription = wasLinked ? (prop.descriptionBeforeMaster ?? "") : (prop.description ?? "");
+
+      const newSeed = master ? buildMasterAppearanceSeed(master) : "";
+      const nextDescription = master ? newSeed : baseDescription;
+
+      const updates: Partial<Prop> = {
+        masterCharacterId: master ? master.id : "",
+        description: nextDescription,
+        // Stash the original on the first link; keep it while switching masters;
+        // clear it on unlink (it has just been restored into description).
+        descriptionBeforeMaster: master ? baseDescription : "",
+        // Rebuild the design-sheet prompt from whichever description now applies.
+        designSheetPrompt: getCharacterDesignSheetPrompt(
+          { ...prop, description: nextDescription },
           genre,
           styleKeyword
-        );
-      }
+        ),
+      };
+
+      console.log("[PromptDebug] master link change", {
+        propId: prop.id,
+        propName: prop.name,
+        action: master ? `link -> ${master.id} (${master.name})` : "unlink",
+        previousMasterId: prop.masterCharacterId || "(none)",
+        newSeed: newSeed || "(empty)",
+        baseDescription,
+        oldDescription: prop.description ?? "",
+        newDescription: nextDescription,
+        newDesignSheetPrompt: updates.designSheetPrompt,
+      });
 
       // Update local state first so the controlled <select> reflects the
       // selection immediately; the Firestore writes below are best-effort and
@@ -1461,7 +1496,9 @@ export default function PropDesigner() {
       handleUpdateProp(sessionId, propId, updates);
 
       try {
-        await linkMasterCharacterCanonicalId(seriesId, master.id, prop.id);
+        if (master) {
+          await linkMasterCharacterCanonicalId(seriesId, master.id, prop.id);
+        }
         if (currentProjectId) {
           await updateProp(currentProjectId, propId, updates);
         }

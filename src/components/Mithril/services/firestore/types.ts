@@ -495,6 +495,9 @@ export interface PropDocument {
 
   // Explicit human-confirmed link to a series-scoped character master (#443).
   masterCharacterId?: string;
+
+  // Original description saved before a master replaced it; restored on unlink.
+  descriptionBeforeMaster?: string;
 }
 
 export interface DetectedIdDocument {
@@ -543,6 +546,9 @@ export interface SavePropInput {
 
   // Explicit human-confirmed link to a series-scoped character master (#443).
   masterCharacterId?: string;
+
+  // Original description saved before a master replaced it; restored on unlink.
+  descriptionBeforeMaster?: string;
 }
 
 export interface UpdatePropInput {
@@ -577,6 +583,9 @@ export interface UpdatePropInput {
 
   // Explicit human-confirmed link to a series-scoped character master (#443).
   masterCharacterId?: string;
+
+  // Original description saved before a master replaced it; restored on unlink.
+  descriptionBeforeMaster?: string;
 }
 
 // ============================================
