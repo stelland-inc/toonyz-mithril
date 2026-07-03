@@ -642,6 +642,23 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<DeleteI
         }
         break;
       }
+      case "raw": {
+        const { rawKey } = body;
+        if (!rawKey) {
+          return NextResponse.json(
+            { success: false, deletedKeys: [], error: "rawKey is required for raw deletes" },
+            { status: 400 }
+          );
+        }
+        if (!rawKey.startsWith(`mithril/${projectId}/`)) {
+          return NextResponse.json(
+            { success: false, deletedKeys: [], error: "rawKey must be scoped to the project" },
+            { status: 403 }
+          );
+        }
+        keysToDelete = [rawKey];
+        break;
+      }
       default:
         return NextResponse.json(
           { success: false, deletedKeys: [], error: `Invalid imageType: ${imageType}` },

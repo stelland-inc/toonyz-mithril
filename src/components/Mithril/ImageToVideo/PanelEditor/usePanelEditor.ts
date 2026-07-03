@@ -26,10 +26,23 @@ import {
   uploadI2VPanelEditorImage,
   overwriteS3Image,
   deleteI2VPanelEditorImage,
+  deleteRawS3Image,
 } from '../../services/s3/images';
 
 interface UsePanelEditorOptions {
   projectId: string;  // Project ID from MithrilContext for S3 storage
+}
+
+function getProjectScopedS3KeyFromUrl(url: string | undefined, projectId: string): string | null {
+  if (!url || !projectId || url.startsWith('data:') || url.startsWith('blob:')) return null;
+
+  try {
+    const parsed = new URL(url.split('?')[0]);
+    const key = decodeURIComponent(parsed.pathname.replace(/^\/+/, ''));
+    return key.startsWith(`mithril/${projectId}/`) ? key : null;
+  } catch {
+    return null;
+  }
 }
 
 export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
@@ -286,7 +299,11 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
         panelIndex: stateRef.current.panels.findIndex((p) => p.id === panel.id),
         fileName: panel.fileName,
         originalImageRef,
+        resultImageRef: panel.resultUrl,
         status: panel.status,
+        backgroundImageRef: panel.backgroundUrl,
+        backgroundStatus: panel.backgroundStatus,
+        backgroundError: panel.backgroundError,
       });
 
       // Save/update meta
@@ -547,15 +564,33 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
 
   // ── Remove a panel ───────────────────────────────────────────────────
   const removePanel = useCallback((id: string) => {
+    const panel = stateRef.current.panels.find((p) => p.id === id);
+
     // Cancel any active job for this panel
     const jobId = activeJobsRef.current.get(id);
     if (jobId) {
       cancelJob({ jobId }).catch(console.error);
       activeJobsRef.current.delete(id);
     }
+    const backgroundJobId = activeBackgroundJobsRef.current.get(id);
+    if (backgroundJobId) {
+      cancelJob({ jobId: backgroundJobId }).catch(console.error);
+      activeBackgroundJobsRef.current.delete(id);
+    }
     dispatch({ type: 'REMOVE_PANEL', id });
     // Remove from Firestore
     if (projectId) {
+      deleteI2VPanelEditorImage(projectId, id).catch((err) =>
+        console.warn(`Failed to delete panel editor image ${id} from S3:`, err)
+      );
+
+      const backgroundKey = getProjectScopedS3KeyFromUrl(panel?.backgroundUrl, projectId);
+      if (backgroundKey) {
+        deleteRawS3Image(projectId, backgroundKey).catch((err) =>
+          console.warn(`Failed to delete panel background image ${id} from S3:`, err)
+        );
+      }
+
       deletePanelEditorPanel(projectId, id).catch(console.error);
     }
   }, [cancelJob, projectId]);
@@ -806,8 +841,12 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
     activeJobsRef.current.forEach((jobId) => {
       cancelPromises.push(cancelJob({ jobId }).catch(console.error));
     });
+    activeBackgroundJobsRef.current.forEach((jobId) => {
+      cancelPromises.push(cancelJob({ jobId }).catch(console.error));
+    });
     await Promise.all(cancelPromises);
     activeJobsRef.current.clear();
+    activeBackgroundJobsRef.current.clear();
 
     // Read current state to avoid resetting panels that already completed
     stateRef.current.panels.forEach((p) => {
@@ -937,14 +976,27 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
 
     dispatch({ type: 'CLEAR_ALL_DATA' });
 
-    // Delete panel editor originals from S3 (best-effort)
+    // Delete panel editor originals and background plates from S3 (best-effort)
     if (projectId && panelsToDelete.length > 0) {
       await Promise.all(
-        panelsToDelete.map((panel) =>
-          deleteI2VPanelEditorImage(projectId, panel.id).catch((err) =>
-            console.warn(`Failed to delete panel editor image ${panel.id} from S3:`, err)
-          )
-        )
+        panelsToDelete.flatMap((panel) => {
+          const deletions: Promise<void>[] = [
+            deleteI2VPanelEditorImage(projectId, panel.id).catch((err) =>
+              console.warn(`Failed to delete panel editor image ${panel.id} from S3:`, err)
+            ),
+          ];
+
+          const backgroundKey = getProjectScopedS3KeyFromUrl(panel.backgroundUrl, projectId);
+          if (backgroundKey) {
+            deletions.push(
+              deleteRawS3Image(projectId, backgroundKey).catch((err) =>
+                console.warn(`Failed to delete panel background image ${panel.id} from S3:`, err)
+              )
+            );
+          }
+
+          return deletions;
+        })
       );
     }
 
