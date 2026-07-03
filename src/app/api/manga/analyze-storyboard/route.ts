@@ -14,6 +14,8 @@ interface AnalyzeStoryboardRequest {
 type ShotSize = 'ECU' | 'CU' | 'MCU' | 'MS' | 'MLS' | 'WS' | 'EWS';
 type CameraAngle = 'low' | 'eye-level' | 'high' | 'birds-eye' | 'worms-eye' | 'dutch';
 type SubjectPlacement = 'left' | 'center' | 'right' | 'foreground' | 'background';
+type ImpliedMovement = 'static' | 'push-in' | 'pull-out' | 'pan-left' | 'pan-right' | 'tilt-up' | 'tilt-down' | 'handheld' | 'whip-pan' | 'crane';
+type CutTransition = 'new-setup' | 'match-cut' | 'continuous' | 'reverse' | 'jump-cut';
 
 interface CameraComposition {
   shotSize: ShotSize;
@@ -21,11 +23,15 @@ interface CameraComposition {
   framing: string;
   subjectPlacement: SubjectPlacement[];
   confidence: number;
+  impliedMovement: ImpliedMovement;
+  transitionFromPrev: CutTransition;
 }
 
 const SHOT_SIZE_VALUES: ShotSize[] = ['ECU', 'CU', 'MCU', 'MS', 'MLS', 'WS', 'EWS'];
 const CAMERA_ANGLE_VALUES: CameraAngle[] = ['low', 'eye-level', 'high', 'birds-eye', 'worms-eye', 'dutch'];
 const SUBJECT_PLACEMENT_VALUES: SubjectPlacement[] = ['left', 'center', 'right', 'foreground', 'background'];
+const IMPLIED_MOVEMENT_VALUES: ImpliedMovement[] = ['static', 'push-in', 'pull-out', 'pan-left', 'pan-right', 'tilt-up', 'tilt-down', 'handheld', 'whip-pan', 'crane'];
+const CUT_TRANSITION_VALUES: CutTransition[] = ['new-setup', 'match-cut', 'continuous', 'reverse', 'jump-cut'];
 
 interface StoryboardResult {
   panels: Array<{
@@ -83,8 +89,18 @@ const storyboardSchema = {
                 type: Type.NUMBER,
                 description: "Confidence 0..1; lower when the composition is uncertain",
               },
+              impliedMovement: {
+                type: Type.STRING,
+                enum: IMPLIED_MOVEMENT_VALUES,
+                description: "Implied camera movement inferred relative to the previous panel in reading order",
+              },
+              transitionFromPrev: {
+                type: Type.STRING,
+                enum: CUT_TRANSITION_VALUES,
+                description: "Cut transition type from the previous panel in reading order; must be 'new-setup' for the first panel",
+              },
             },
-            required: ["shotSize", "angle", "framing", "subjectPlacement", "confidence"],
+            required: ["shotSize", "angle", "framing", "subjectPlacement", "confidence", "impliedMovement", "transitionFromPrev"],
           },
         },
         required: ["label", "script", "cameraComposition"],
@@ -162,6 +178,14 @@ Video Model: [Recommended Video Model] (if NSFW)` : '';
      - framing: a short free-text note, e.g. "rule-of-thirds, high headroom".
      - subjectPlacement: an array of one or more of left, center, right, foreground, background.
      - confidence: a number 0..1. Manga is stylized: shot size and angle are usually reliable to infer, but framing and subject placement are more of a stylistic hint — set confidence lower when you are uncertain.
+     - impliedMovement: one of static, push-in, pull-out, pan-left, pan-right, tilt-up, tilt-down, handheld, whip-pan, crane.
+     - transitionFromPrev: one of new-setup, match-cut, continuous, reverse, jump-cut.
+   - **Sequence-aware fields (impliedMovement, transitionFromPrev)**: These are computed RELATIVE TO THE PREVIOUS PANEL in reading order (the panels are given to you ordered). The FIRST panel has no predecessor, so its transitionFromPrev MUST be "new-setup" (and its impliedMovement should default to "static" unless the panel itself clearly implies motion). Reason from concrete cross-panel cues:
+     - Subject/scene gets larger between panels → push-in; gets smaller → pull-out (scale delta ⇒ dolly).
+     - Subject shifts horizontally across frames → pan-left / pan-right; vertical angle change → tilt-up / tilt-down.
+     - Same subject continues with a clean shot-size jump (subject continuity) → match-cut; smooth ongoing action in the same setup → continuous.
+     - Camera flips to the opposite side of the same conversation/scene → reverse.
+     - No clear geometric relation, or a different scene/location/time → new-setup; a jarring same-subject cut → jump-cut.
 3. **Dialogue & Text - OCR First, No Rewriting**:
    - Extract dialogue, narration, captions, and SFX from the original image text as literally as possible.
    - DO NOT paraphrase, summarize, reinterpret, translate, complete, clean up, or invent missing words.
@@ -187,7 +211,7 @@ SFX: [Sound Effects]${nsfwOutputFormat}
 Return a JSON object with a "panels" array where each panel has:
 - label: the panel number (matching the green box)
 - script: the full formatted script text
-- cameraComposition: the structured camera object described above (shotSize, angle, framing, subjectPlacement, confidence)
+- cameraComposition: the structured camera object described above (shotSize, angle, framing, subjectPlacement, confidence, impliedMovement, transitionFromPrev)
 
 Analyze all ${panels.length} panels shown in the image.`;
 
@@ -250,6 +274,8 @@ Analyze all ${panels.length} panels shown in the image.`;
       framing: '',
       subjectPlacement: [],
       confidence: 0,
+      impliedMovement: 'static',
+      transitionFromPrev: 'new-setup',
     };
 
     const panelMap = new Map<string, { script: string; cameraComposition: CameraComposition }>();
