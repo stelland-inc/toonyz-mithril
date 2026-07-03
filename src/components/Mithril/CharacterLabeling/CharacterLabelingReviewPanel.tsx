@@ -69,7 +69,7 @@ export function CharacterLabelingReviewPanel({
         action: 'approve',
         resolvedCharacterId: '',
         conflictPolicy: 'episode_override',
-        ...current[key],
+        ...(current[key] ?? {}),
         ...patch,
       },
     }));
