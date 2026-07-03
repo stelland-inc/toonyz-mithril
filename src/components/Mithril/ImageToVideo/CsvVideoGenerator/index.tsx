@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useMithril } from "../../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
+import { useProject } from "@/contexts/ProjectContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus } from "lucide-react";
@@ -11,6 +12,8 @@ import { detectSeedanceAlert } from "../../VideoGenerator/apiSelector";
 import { compressBase64Image } from "../ImageToScriptWriter/utils/imageCompression";
 import { ASPECT_RATIOS } from "../../VideoGenerator/types";
 import type { AspectRatio } from "../../VideoGenerator/providers/types";
+import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
+import { updateProject } from "../../services/firestore/projects";
 import {
   getCsvVideoMeta,
   getCsvVideoClips,
@@ -445,7 +448,24 @@ export default function CsvVideoGenerator() {
     isLoading: isContextLoading,
   } = useMithril();
   const { toast } = useToast();
+  const { currentProject } = useProject();
   const { language, dictionary } = useLanguage();
+
+  // ── Directing style ──────────────────────────────────────
+  // styleId lives on the project root (same field VideoGenerator reads), so it
+  // stays in sync across the manual VideoGenerator, WebnovelTrailer and here.
+  const [selectedStyleId, setSelectedStyleId] = useState<string | undefined>(currentProject?.styleId ?? undefined);
+  useEffect(() => { setSelectedStyleId(currentProject?.styleId ?? undefined); }, [currentProject?.styleId]);
+
+  const handlePresetSelect = useCallback((styleId: string) => {
+    setSelectedStyleId(styleId);
+    if (currentProjectId) void updateProject(currentProjectId, { styleId });
+  }, [currentProjectId]);
+
+  const handleClearPreset = useCallback(() => {
+    setSelectedStyleId(undefined);
+    if (currentProjectId) void updateProject(currentProjectId, { styleId: null });
+  }, [currentProjectId]);
 
   // ── Loading ──────────────────────────────────────────────
   const [isLoadingData, setIsLoadingData] = useState(true);
@@ -916,12 +936,20 @@ export default function CsvVideoGenerator() {
           if (result.success && result.url) resolvedEndImageUrl = result.url;
         }
 
+        // Prepend directing-style movement tokens (M1–M6) when a style is active.
+        const movementTokens = selectedStyleId
+          ? resolveStyle(selectedStyleId, { projectFormat: aspectRatio === '9:16' ? 'portrait' : 'landscape' }).movementTokens
+          : [];
+        const promptWithStyle = movementTokens.length > 0
+          ? `${movementTokens.join("; ")}. ${frame.veoPrompt}`
+          : frame.veoPrompt;
+
         const response = await submitJob({
           projectId:   currentProjectId,
           sceneIndex:  0,
           clipIndex:   frame.rowIndex,
           providerId:  effectiveProvider as 'sora' | 'veo3' | 'seedance' | 'grok_i2v' | 'grok_imagine_i2v' | 'wan_i2v' | 'wan22_i2v',
-          prompt:      frame.veoPrompt,
+          prompt:      promptWithStyle,
           imageUrl:    resolvedStartImageUrl,
           imageEndUrl: resolvedEndImageUrl,
           duration,
@@ -977,7 +1005,7 @@ export default function CsvVideoGenerator() {
         }
       }
     },
-    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, toast, dictionary, language]
+    [frames, currentProjectId, selectedProvider, aspectRatio, selectedStyleId, videoApiKey, submitJob, toast, dictionary, language]
   );
 
   const regenerateFrame = useCallback(
@@ -1572,6 +1600,24 @@ export default function CsvVideoGenerator() {
             </div>
 
             <div className="flex items-center gap-2 flex-wrap justify-end">
+              {/* Directing style preset */}
+              <select
+                value={selectedStyleId ?? ''}
+                onChange={(e) => e.target.value ? handlePresetSelect(e.target.value) : handleClearPreset()}
+                className="bg-gray-800 text-xs text-gray-300 border border-gray-600 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-0 focus:border-purple-400"
+              >
+                <option value="">Style: None</option>
+                {ALL_STYLE_IDS.map((id) => {
+                  const entry = getStyleEntry(id);
+                  if (!entry) return null;
+                  return (
+                    <option key={id} value={id}>
+                      {entry.preset.displayName} / {entry.card.filmTitle}
+                    </option>
+                  );
+                })}
+              </select>
+
               {/* Aspect ratio toggle */}
               <div className="bg-gray-800 rounded-lg p-1 flex text-xs font-bold">
                 {ASPECT_RATIOS.map((ar) => (
