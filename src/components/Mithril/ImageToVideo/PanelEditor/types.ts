@@ -25,6 +25,9 @@ export interface PanelData {
   resultUrl?: string;
   error?: string;
   originalImageRef?: string; // S3 URL for original image (for persistence across navigation)
+  backgroundUrl?: string;
+  backgroundStatus?: ProcessingStatus;
+  backgroundError?: string;
 }
 
 // App configuration
