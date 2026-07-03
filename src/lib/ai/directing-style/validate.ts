@@ -3,12 +3,12 @@ export interface ValidationResult {
   warnings: string[];
 }
 
-interface NonNegotiableCheck {
+export interface NonNegotiableCheck {
   label: string;
   keywords: string[];
 }
 
-const CHECKS: NonNegotiableCheck[] = [
+export const WKW_CHECKS: NonNegotiableCheck[] = [
   {
     label: "Visible practical light source",
     keywords: ["practical", "tungsten", "neon", "lamp", "candle", "sodium"],
@@ -51,12 +51,15 @@ const CHECKS: NonNegotiableCheck[] = [
   },
 ];
 
-export function validate(prompt: string): ValidationResult {
+export function validate(
+  prompt: string,
+  checks: NonNegotiableCheck[] = WKW_CHECKS
+): ValidationResult {
   const lower = prompt.toLowerCase();
   const passed: string[] = [];
   const warnings: string[] = [];
 
-  for (const check of CHECKS) {
+  for (const check of checks) {
     const hit = check.keywords.some((kw) => lower.includes(kw.toLowerCase()));
     if (hit) {
       passed.push(check.label);

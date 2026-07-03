@@ -57,17 +57,13 @@ export function assemble(preset: StylePreset, card: Card, sceneBlock?: string): 
         break;
 
       case "attribution":
-        slots.push(
-          "anime style, hand-drawn animation, Wong Kar-wai animated film, Christopher Doyle cinematography reimagined in anime, lush painterly backgrounds, expressive linework, cinematic anime still"
-        );
+        slots.push(preset.attribution);
         break;
 
       case "negative":
         // Negative tokens are intentionally left here as raw text and will be
         // folded into positive language by translateForGemini()
-        slots.push(
-          "avoid flat unmotivated lighting, avoid neutral grey palette, avoid centred composition, avoid clean digital sharpness"
-        );
+        slots.push(preset.negativeCues.join(", "));
         break;
     }
   }

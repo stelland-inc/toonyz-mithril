@@ -57,4 +57,43 @@ describe("directing-style module", () => {
       expect(result.stylePrompt).toContain("Subject:");
     });
   });
+
+  describe("piccoma preset", () => {
+    it("piccoma-koushaku returns a non-empty stylePrompt", () => {
+      const result = resolveStyle("piccoma-koushaku", { projectFormat: "landscape" });
+      expect(result.stylePrompt.length).toBeGreaterThan(100);
+    });
+
+    it("piccoma-koushaku passes its own checks with zero warnings", () => {
+      const result = resolveStyle("piccoma-koushaku", { projectFormat: "landscape" });
+      expect(result.warnings).toHaveLength(0);
+    });
+
+    it("piccoma look is high-key / grainless (not the WKW look)", () => {
+      const result = resolveStyle("piccoma-daredare", { projectFormat: "portrait" });
+      const lower = result.stylePrompt.toLowerCase();
+      expect(lower).toContain("high-key");
+      expect(lower).not.toContain("silver-halide");
+      expect(lower).not.toContain("anamorphic");
+    });
+
+    it("piccoma movementTokens are the 3 M1-M3 principles", () => {
+      const result = resolveStyle("piccoma-koushaku", { projectFormat: "landscape" });
+      expect(result.movementTokens).toHaveLength(3);
+    });
+
+    it("all 6 piccoma cards resolve", () => {
+      const ids = [
+        "piccoma-koushaku",
+        "piccoma-akuyaku",
+        "piccoma-ryokuin",
+        "piccoma-daredare",
+        "piccoma-jamamono",
+        "piccoma-osusume",
+      ];
+      for (const id of ids) {
+        expect(resolveStyle(id, { projectFormat: "landscape" }).stylePrompt.length).toBeGreaterThan(80);
+      }
+    });
+  });
 });
