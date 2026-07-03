@@ -63,16 +63,17 @@ export function CharacterLabelingReviewPanel({
   }, [normalized]);
 
   const updateDraft = (key: string, patch: Partial<DraftDecision>) => {
-    setDrafts((current) => ({
-      ...current,
-      [key]: {
+    setDrafts((current) => {
+      const base: DraftDecision = current[key] ?? {
         action: 'approve',
         resolvedCharacterId: '',
         conflictPolicy: 'episode_override',
-        ...(current[key] ?? {}),
-        ...patch,
-      },
-    }));
+      };
+      return {
+        ...current,
+        [key]: { ...base, ...patch },
+      };
+    });
   };
 
   const approveAll = async () => {
