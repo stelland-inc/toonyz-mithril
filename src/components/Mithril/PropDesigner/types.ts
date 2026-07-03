@@ -69,6 +69,9 @@ export interface Prop {
   // Asset approval
   pushedToAssets?: boolean;
 
+  // Explicit human-confirmed link to a series-scoped character master (#443).
+  masterCharacterId?: string;
+
   // Style consistency — runtime-only (from job doc, not written to PropDocument)
   runId?: string;
   styleScore?: number;
@@ -130,6 +133,9 @@ export interface PropMetadata {
 
   // Asset approval
   pushedToAssets?: boolean;
+
+  // Explicit human-confirmed link to a series-scoped character master (#443).
+  masterCharacterId?: string;
 }
 
 // Settings for the PropDesigner stage

@@ -8,6 +8,7 @@ import { updatePropDesignSheetImage } from "../services/firestore";
 import MannequinTemplatesPanel from "./MannequinTemplatesPanel";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
 import { getSuggestedTemplates } from "./characterTemplates";
+import type { MasterCharacterDocument } from "../services/firestore/types";
 
 // Status badge component for job statuses
 function JobStatusBadge({ status }: { status: PropJobStatus | null }) {
@@ -67,6 +68,8 @@ interface PropListViewProps {
   onAddToTemplates?: (prop: Prop) => void;
   onDeleteCustomTemplate?: (id: string) => void;
   onDeleteProp?: (propId: string) => void;
+  masterCharacters?: MasterCharacterDocument[]; // Series-scoped character masters (#443), for linking
+  onLinkMasterCharacter?: (propId: string, masterCharacterId: string) => void;
 }
 
 export default function PropListView({
@@ -93,6 +96,8 @@ export default function PropListView({
   onAddToTemplates,
   onDeleteCustomTemplate,
   onDeleteProp,
+  masterCharacters,
+  onLinkMasterCharacter,
 }: PropListViewProps) {
   // Sort props: Protagonist first, then other defaults, then variants
   const sortedProps = useMemo(() => {
@@ -391,6 +396,12 @@ export default function PropListView({
         // Apply Easy Mode Template
         const newPrompts: Record<string, string> = {};
         sortedProps.forEach((prop) => {
+          if (prop.masterCharacterId) {
+            // Linked to a character master: keep its description-only prompt as-is —
+            // Easy Mode's structured template isn't populated from master data and
+            // would contradict the master-seeded description.
+            return;
+          }
           if (prop.category === "character") {
             newPrompts[prop.id] = getEasyModeCharacterPrompt(prop, genre);
           } else {
@@ -1081,6 +1092,44 @@ export default function PropListView({
                     </span>
                   </div>
                 )}
+
+                {/* Link to Character Master (#443) — human-confirmed, never inferred */}
+                {isCharacter && masterCharacters && masterCharacters.length > 0 && onLinkMasterCharacter && (() => {
+                  // A controlled <select> renders as a blank box when its value
+                  // matches no <option> (selectedIndex === -1). That happens when
+                  // a previously-linked master is no longer in the loaded list
+                  // (series changed, master deleted, or list not yet loaded when
+                  // the id was saved). Render a fallback option for such a value
+                  // so the box shows the stale link instead of going blank.
+                  const linkedId = prop.masterCharacterId || "";
+                  const isKnown = !linkedId || masterCharacters.some((m) => m.id === linkedId);
+                  return (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[8px] font-black text-indigo-400 uppercase tracking-widest shrink-0">
+                      Character Master:
+                    </span>
+                    <select
+                      value={linkedId}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        if (value) onLinkMasterCharacter(prop.id, value);
+                      }}
+                      className="flex-1 h-6 bg-black/40 border border-indigo-800/50 rounded text-[10px] text-gray-200 px-1"
+                      title="Link this character to a series character master, seeding its appearance and recording this ID for prompt matching"
+                    >
+                      <option value="">Not linked</option>
+                      {!isKnown && (
+                        <option value={linkedId}>⚠ {linkedId} (not in this series)</option>
+                      )}
+                      {masterCharacters.map((master) => (
+                        <option key={master.id} value={master.id}>
+                          {master.name} ({master.id})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  );
+                })()}
 
                 {/* Starting References — selected mannequin templates (Easy Mode only) */}
                 {isEasyMode && isCharacter && (startingImages[prop.id]?.length ?? 0) > 0 && (

@@ -358,6 +358,15 @@ export function isValidStage(type: ProjectType, stageId: number): boolean {
 }
 
 /**
+ * Resolve a stage's numeric ID from its stable `key` (e.g. 'character-labeling').
+ * Useful for cross-stage links that need to call setCurrentStage() without
+ * hardcoding an ID that may differ (or be absent) across project types.
+ */
+export function getStageIdByKey(type: ProjectType, key: string): number | undefined {
+  return PROJECT_TYPE_CONFIGS[type]?.stages.find(s => s.key === key)?.id;
+}
+
+/**
  * Get all available (non-deprecated) project types for the creation UI
  */
 export function getAvailableProjectTypes(): ProjectType[] {

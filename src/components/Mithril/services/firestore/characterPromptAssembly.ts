@@ -145,11 +145,27 @@ export function collectSuccessfulCharacterFrameRefs<TFrame>({
 }
 
 function characterMatchesPrompt(master: MasterCharacterDocument, normalizedPrompt: string): boolean {
-  const candidates = [master.id, master.name, ...(master.aliases ?? [])]
+  const candidates = [
+    master.id,
+    master.name,
+    ...(master.aliases ?? []),
+    ...(master.canonicalIds ?? []),
+  ]
     .map(normalizeForMatch)
     .filter(Boolean);
 
   return candidates.some((candidate) => containsNormalizedPhrase(normalizedPrompt, candidate));
+}
+
+/**
+ * Build just the fixed-appearance seed text for a master character — no role,
+ * summary, or emotion labels — suitable as a starting point for a visual
+ * design-sheet prompt (e.g. in PropDesigner), so generated art stays grounded
+ * in the same canonical description used for prompt continuity elsewhere.
+ */
+export function buildMasterAppearanceSeed(master: MasterCharacterDocument): string {
+  const attributes = (master.fixedAttributes ?? []).map(formatMasterAttribute).filter(Boolean);
+  return attributes.join('; ');
 }
 
 function getMasterReferenceImageUrls(master: MasterCharacterDocument): string[] {

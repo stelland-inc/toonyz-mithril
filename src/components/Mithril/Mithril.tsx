@@ -48,7 +48,7 @@ import { CostProvider, useCostTracker } from "./CostContext";
 import { StageSidebarProvider, useStageSidebar } from "./StageSidebarContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
-import { getProjectTypeConfig, getPipelineStages, isTextToVideoType, isImageToVideoType } from "./config/projectTypes";
+import { getProjectTypeConfig, getPipelineStages, getStageConfig, isTextToVideoType, isImageToVideoType } from "./config/projectTypes";
 import SidebarAssetSection from "./SidebarAssetSection";
 
 // Component mapping for dynamic rendering
@@ -301,7 +301,21 @@ function MithrilContent() {
     router.push(category ? `/projects?category=${category}` : "/projects");
   };
 
-  const currentStageConfig = stages.find(s => s.id === currentStage);
+  // Tool-only stages (visibility: 'tool') are excluded from `stages` (the stepper),
+  // but are still reachable via direct navigation (e.g. a link from another stage).
+  // Fall back to the raw project-type config so those stages still render.
+  const toolStageConfig = useMemo(() => {
+    const toolStage = getStageConfig(projectType, currentStage);
+    if (!toolStage || (toolStage.visibility ?? 'pipeline') === 'pipeline') return null;
+    return {
+      id: toolStage.id,
+      stepNumber: 0,
+      label: phrase(dictionary, toolStage.labelKey, language),
+      component: toolStage.component,
+      color: stageColors[0],
+    };
+  }, [projectType, currentStage, dictionary, language]);
+  const currentStageConfig = stages.find(s => s.id === currentStage) ?? toolStageConfig ?? undefined;
   const StageComponent = currentStageConfig ? STAGE_COMPONENTS[currentStageConfig.component] : null;
 
   const isTextToVideo = isTextToVideoType(projectType);

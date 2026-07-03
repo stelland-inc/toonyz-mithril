@@ -1,4 +1,5 @@
 import {
+  arrayUnion,
   collection,
   doc,
   getDoc,
@@ -249,6 +250,27 @@ export async function upsertEpisodeOverride(
       ...(existing.exists() ? {} : { importedAt: now }),
       updatedAt: now,
     }),
+    { merge: true }
+  );
+}
+
+/**
+ * Human-confirmed link: record a canonical ID token (e.g. an IdConverter
+ * variant ID, or a PropDesigner prop's UPPERCASE_ID) as referring to this
+ * master character. Never inferred by fuzzy matching — only called when a
+ * user explicitly links a PropDesigner character to a master character.
+ */
+export async function linkMasterCharacterCanonicalId(
+  seriesId: string,
+  characterId: string,
+  canonicalId: string
+): Promise<void> {
+  const trimmed = canonicalId.trim();
+  if (!trimmed) return;
+
+  await setDoc(
+    getCharacterRef(seriesId, characterId),
+    { canonicalIds: arrayUnion(trimmed), updatedAt: Timestamp.now() },
     { merge: true }
   );
 }

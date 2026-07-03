@@ -325,6 +325,11 @@ export interface MasterCharacterDocument {
   id: string;                    // 고유ID
   name: string;                  // 캐릭터명
   aliases: string[];             // 별칭
+  // IdConverter/PropDesigner canonical ID tokens (e.g. "ELISA_BEFORE_30") that
+  // refer to this character. Populated by explicit human linking in PropDesigner
+  // (never inferred by fuzzy name matching), so prompt-text matching also
+  // recognizes the ID-token form storyboard prompts actually use.
+  canonicalIds?: string[];
   role: string;                  // 역할
   firstAppearance: string;       // 첫 등장
   summary: string;               // 요약
@@ -487,6 +492,9 @@ export interface PropDocument {
 
   // Asset approval
   pushedToAssets?: boolean;
+
+  // Explicit human-confirmed link to a series-scoped character master (#443).
+  masterCharacterId?: string;
 }
 
 export interface DetectedIdDocument {
@@ -532,6 +540,9 @@ export interface SavePropInput {
   isVariant?: boolean;
   variantDetails?: string;
   variantVisuals?: string;
+
+  // Explicit human-confirmed link to a series-scoped character master (#443).
+  masterCharacterId?: string;
 }
 
 export interface UpdatePropInput {
@@ -563,6 +574,9 @@ export interface UpdatePropInput {
 
   // Asset approval
   pushedToAssets?: boolean;
+
+  // Explicit human-confirmed link to a series-scoped character master (#443).
+  masterCharacterId?: string;
 }
 
 // ============================================

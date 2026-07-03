@@ -6,6 +6,8 @@ import { useProject } from "@/contexts/ProjectContext";
 import { Prop, DetectedId, DetectionSession, getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt, getEasyModeCharacterPrompt } from "./types";
 import type { IdConverterEntity } from "../services/firestore/types";
 import { getSuggestedTemplates } from "./characterTemplates";
+import { getStageIdByKey } from "../config/projectTypes";
+import { Tag } from "lucide-react";
 import DetectionPanel from "./DetectionPanel";
 import PropListView from "./PropListView";
 import StoryboardTable from "./StoryboardTable";
@@ -21,9 +23,12 @@ import {
   getProps,
   deleteProp,
   getIdConverter,
+  getMasterCharacters,
+  linkMasterCharacterCanonicalId,
+  buildMasterAppearanceSeed,
 } from "../services/firestore";
 import { getStyleProfile, saveStyleProfile } from "../services/firestore/propDesigner";
-import type { StyleProfile } from "../services/firestore/types";
+import type { StyleProfile, MasterCharacterDocument } from "../services/firestore/types";
 import {
   getCustomMannequinTemplates,
   addCustomMannequinTemplate,
@@ -140,7 +145,7 @@ const areDetectedIdsEqual = (left: DetectedId[], right: DetectedId[]): boolean =
 };
 
 export default function PropDesigner() {
-  const { currentProjectId } = useProject();
+  const { currentProjectId, currentProject } = useProject();
   const {
     storyboardGenerator,
     getScenesForPart,
@@ -151,7 +156,14 @@ export default function PropDesigner() {
     clearPropDesignerData,
     pushPropsToAssets,
     customApiKey,
+    setCurrentStage,
+    projectType,
   } = useMithril();
+
+  const characterLabelingStageId = useMemo(
+    () => getStageIdByKey(projectType, 'character-labeling'),
+    [projectType]
+  );
 
   // File input ref for CSV import
   const csvInputRef = useRef<HTMLInputElement>(null);
@@ -173,6 +185,27 @@ export default function PropDesigner() {
   // Session counters for auto-naming
   const [characterSessionCount, setCharacterSessionCount] = useState(0);
   const [objectSessionCount, setObjectSessionCount] = useState(0);
+
+  // Series-scoped character masters (#443), for the "Link to Character Master" picker
+  const [masterCharacters, setMasterCharacters] = useState<MasterCharacterDocument[]>([]);
+  useEffect(() => {
+    const seriesId = currentProject?.seriesId;
+    if (!seriesId) {
+      setMasterCharacters([]);
+      return;
+    }
+    let cancelled = false;
+    void getMasterCharacters(seriesId)
+      .then((masters) => {
+        if (!cancelled) setMasterCharacters(masters);
+      })
+      .catch(() => {
+        if (!cancelled) setMasterCharacters([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProject?.seriesId]);
 
   // Style profile for this project
   const [styleProfile, setStyleProfile] = useState<StyleProfile | null>(null);
@@ -503,6 +536,7 @@ export default function PropDesigner() {
         variantDetails: p.variantDetails,
         variantVisuals: p.variantVisuals,
         pushedToAssets: p.pushedToAssets,
+        masterCharacterId: p.masterCharacterId,
         isGenerating: false,
       }));
 
@@ -540,6 +574,7 @@ export default function PropDesigner() {
             variantDetails: p.variantDetails,
             variantVisuals: p.variantVisuals,
             pushedToAssets: p.pushedToAssets,
+            masterCharacterId: p.masterCharacterId,
             isGenerating: false,
           })),
         }));
@@ -759,6 +794,7 @@ export default function PropDesigner() {
     variantDetails: p.variantDetails,
     variantVisuals: p.variantVisuals,
     pushedToAssets: p.pushedToAssets,
+    masterCharacterId: p.masterCharacterId,
   }), []);
 
   const persistPropDesignerSnapshot = useCallback(async (updatedSessions: DetectionSession[]) => {
@@ -1149,6 +1185,8 @@ export default function PropDesigner() {
           isVariant: char.isVariant || false,
           variantDetails: char.variantDetails || undefined,
           variantVisuals: char.variantVisuals || undefined,
+          // Character master link (#443) — preserve across re-detection
+          masterCharacterId: existing?.masterCharacterId,
         };
       });
 
@@ -1382,6 +1420,56 @@ export default function PropDesigner() {
       });
     },
     [syncToContext]
+  );
+
+  // Explicit human-confirmed link between a PropDesigner character and a
+  // series-scoped character master (#443). Writes the prop's canonical ID
+  // token into the master's canonicalIds (so downstream prompt matching
+  // recognizes it), and seeds the design-sheet prompt from the master's
+  // fixed appearance so PropDesigner art stays grounded in the same
+  // canonical description used elsewhere in the pipeline.
+  const handleLinkMasterCharacter = useCallback(
+    async (sessionId: string, propId: string, masterCharacterId: string) => {
+      const seriesId = currentProject?.seriesId;
+      const master = masterCharacters.find((m) => m.id === masterCharacterId);
+      if (!seriesId || !master) return;
+
+      const prop = sessions.find((s) => s.id === sessionId)?.props.find((p) => p.id === propId);
+      if (!prop) return;
+
+      const updates: Partial<Prop> = { masterCharacterId: master.id };
+      const seed = buildMasterAppearanceSeed(master);
+      if (seed && !prop.description?.includes(seed)) {
+        const seededDescription = prop.description ? `${seed}. ${prop.description}` : seed;
+        updates.description = seededDescription;
+        // Always use the description-only prompt builder (not Easy Mode's
+        // structured-field template) once a character is linked to a master —
+        // Easy Mode's hairColor/eyeColor/etc. fields aren't populated from
+        // master data, so mixing them with the master's appearance text would
+        // produce a self-contradictory prompt. The master seed becomes the
+        // single source of truth for this character's appearance.
+        updates.designSheetPrompt = getCharacterDesignSheetPrompt(
+          { ...prop, description: seededDescription },
+          genre,
+          styleKeyword
+        );
+      }
+
+      // Update local state first so the controlled <select> reflects the
+      // selection immediately; the Firestore writes below are best-effort and
+      // must not block (or, on failure, silently revert) the visible choice.
+      handleUpdateProp(sessionId, propId, updates);
+
+      try {
+        await linkMasterCharacterCanonicalId(seriesId, master.id, prop.id);
+        if (currentProjectId) {
+          await updateProp(currentProjectId, propId, updates);
+        }
+      } catch (err) {
+        console.error("Failed to persist character master link:", err);
+      }
+    },
+    [currentProject?.seriesId, masterCharacters, sessions, genre, styleKeyword, handleUpdateProp, currentProjectId]
   );
 
   // Update prop name in memory + persist to Firestore
@@ -1672,6 +1760,17 @@ export default function PropDesigner() {
 
         {/* Genre selector and CSV import */}
         <div className="flex items-center gap-4">
+          {characterLabelingStageId !== undefined && (
+            <button
+              onClick={() => setCurrentStage(characterLabelingStageId)}
+              className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600 rounded text-sm font-bold transition-colors flex items-center gap-2"
+              title="Jump to the Character Labeling tool to sync this series' master characters against an episode"
+            >
+              <Tag className="w-4 h-4" />
+              Character Labeling
+            </button>
+          )}
+
           {/* CSV Import Button */}
           <div>
             <input
@@ -1978,6 +2077,10 @@ export default function PropDesigner() {
               onAddToTemplates={handleAddToTemplates}
               onDeleteCustomTemplate={handleDeleteCustomTemplate}
               onDeleteProp={(propId) => handleDeleteProp(session.id, propId)}
+              masterCharacters={masterCharacters}
+              onLinkMasterCharacter={(propId, masterCharacterId) =>
+                handleLinkMasterCharacter(session.id, propId, masterCharacterId)
+              }
             />
           ))}
         </>

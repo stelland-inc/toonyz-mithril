@@ -1,15 +1,32 @@
 "use client";
 
-import { useEffect, useState } from 'react';
-import { Link2, Loader2, Play, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { FileUp, Link2, Loader2, Play, X } from 'lucide-react';
 import { useMithril } from '../MithrilContext';
 import { useProject } from '@/contexts/ProjectContext';
 import { getSeries, updateProject } from '../services/firestore';
 import { CharacterLabelingReviewPanel } from './CharacterLabelingReviewPanel';
 import {
+  CharacterLabelingExtractedCharacter,
   CharacterLabelingJobUpdate,
-  useCharacterLabelingOrchestrator,
-} from './useCharacterLabelingOrchestrator';
+  CharacterLabelingProposal,
+} from '../services/firestore/jobQueue';
+import { useCharacterLabelingOrchestrator } from './useCharacterLabelingOrchestrator';
+
+interface CharacterLabelingReviewImport {
+  seriesId?: string;
+  episodeLabel?: string;
+  extractedCharacters?: CharacterLabelingExtractedCharacter[];
+  proposedUpserts?: CharacterLabelingProposal[];
+}
+
+function isReviewImport(value: unknown): value is CharacterLabelingReviewImport {
+  return (
+    Boolean(value) &&
+    typeof value === 'object' &&
+    Array.isArray((value as CharacterLabelingReviewImport).proposedUpserts)
+  );
+}
 
 export default function CharacterLabeling() {
   const { currentProjectId, customApiKey } = useMithril();
@@ -23,6 +40,7 @@ export default function CharacterLabeling() {
   const [linkedSeriesName, setLinkedSeriesName] = useState<string | null>(null);
   const [isLinking, setIsLinking] = useState(false);
   const [linkMessage, setLinkMessage] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const {
     submitJob,
@@ -131,7 +149,38 @@ export default function CharacterLabeling() {
     await cancelJob(activeJob.jobId);
   };
 
-  const isRunning = activeJob && !['completed', 'failed', 'cancelled'].includes(activeJob.status);
+  const handleLoadReviewFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setError(null);
+    setApprovalMessage(null);
+
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!isReviewImport(parsed)) {
+        throw new Error('File does not look like a character labeling review JSON (missing "proposedUpserts" array).');
+      }
+
+      if (parsed.seriesId) setSeriesId(parsed.seriesId);
+      if (parsed.episodeLabel) setEpisodeLabel(parsed.episodeLabel);
+
+      setActiveJob({
+        jobId: `local-import-${Date.now()}`,
+        status: 'completed',
+        progress: 1,
+        seriesId: parsed.seriesId ?? seriesId.trim(),
+        episodeLabel: parsed.episodeLabel ?? episodeLabel.trim(),
+        extractedCharacters: parsed.extractedCharacters ?? [],
+        proposals: parsed.proposedUpserts ?? [],
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load review JSON');
+    }
+  };
+
+  const isRunning = Boolean(activeJob && !['completed', 'failed', 'cancelled'].includes(activeJob.status));
   const canSubmit = Boolean(currentProjectId && seriesId.trim() && episodeText.trim() && !isRunning);
 
   return (
@@ -203,6 +252,23 @@ export default function CharacterLabeling() {
                 Cancel
               </button>
             )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json"
+              onChange={handleLoadReviewFile}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isRunning}
+              title="Load a character-qa-xlsx-to-json.ts review JSON directly into the panel below, skipping the AI extraction job"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-gray-300 px-2.5 text-sm font-medium text-gray-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:text-gray-200"
+            >
+              <FileUp size={14} />
+              Load Review JSON
+            </button>
           </div>
         </div>
 
