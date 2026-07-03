@@ -78,6 +78,7 @@ export default function PanelEditor() {
     refinePanel,
     inpaintPanel,
     remixPanel,
+    extractBackground,
     clearPanels,
     successCount,
   } = usePanelEditor({ projectId: currentProjectId || '' });
@@ -351,6 +352,7 @@ export default function PanelEditor() {
                   onRefine={refinePanel}
                   onInpaint={inpaintPanel}
                   onRemix={remixPanel}
+                  onExtractBackground={extractBackground}
                   targetRatio={config.targetAspectRatio}
                 />
               ))}
