@@ -93,6 +93,36 @@ STRICT NEGATIVE CONSTRAINTS (YOU MUST NOT DO THESE):
     return prompt
 
 
+def build_background_prompt(target_aspect_ratio: str) -> str:
+    """
+    Build the prompt for background-plate extraction.
+
+    Produces a clean environment plate with all characters and foreground
+    subjects removed and the occluded background reconstructed.
+
+    Args:
+        target_aspect_ratio: Target aspect ratio (e.g., "16:9", "1:1")
+
+    Returns:
+        The complete prompt string
+    """
+    return f"""
+Transform this comic panel into a pure, text-free background plate that completely fills a {target_aspect_ratio} canvas.
+
+CRITICAL INSTRUCTIONS (ZERO TOLERANCE):
+1. **REMOVE ALL SUBJECTS:** Remove ALL characters, people, animals, and foreground subjects. The output must contain ONLY the environment/background.
+2. **RECONSTRUCT THE ENVIRONMENT:** Reconstruct the complete background scene. Inpaint every region that was occluded by the removed subjects, seamlessly extending the surrounding textures, structures, lighting, and perspective so the scene looks whole and natural.
+3. **CLEANUP:** Remove ALL speech bubbles, text boxes, sound effects, and panel borders. Inpaint gaps seamlessly using the surrounding texture.
+4. **FILL STRATEGY:** The output MUST contain NO empty space. Fill the {target_aspect_ratio} canvas edge-to-edge, extending the environment as needed.
+
+STRICT NEGATIVE CONSTRAINTS (YOU MUST NOT DO THESE):
+- **NEVER LEAVE SUBJECTS:** No characters, silhouettes, or ghosting of removed figures may remain.
+- **NEVER LEAVE TEXT:** All text bubbles must be removed.
+- **NEVER LEAVE BORDERS:** The image must extend to the very edge of the canvas.
+- **NO LETTERBOXING:** Do not leave white/black bars.
+"""
+
+
 async def _generate_panel_image_gemini(
     image_base64: str,
     mime_type: str,
@@ -432,6 +462,8 @@ async def _stage_prepare(
     # Build the transformation prompt (no intermediate progress write — saves 1 Firestore write)
     if job.refinement_mode == "inpaint":
         prompt = job.inpaint_prompt or ""
+    elif job.refinement_mode == "background":
+        prompt = build_background_prompt(target_aspect_ratio=job.aspect_ratio)
     else:
         prompt = build_panel_prompt(
             target_aspect_ratio=job.aspect_ratio,
