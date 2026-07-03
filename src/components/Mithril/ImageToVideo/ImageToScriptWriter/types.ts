@@ -134,6 +134,7 @@ export interface PanelData {
   id: string;
   imageBase64: string;
   label: string;
+  cameraComposition?: CameraComposition;
 }
 
 // Panel payload sent to the API (URL or base64, not both)

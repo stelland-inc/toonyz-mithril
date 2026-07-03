@@ -253,6 +253,7 @@ class JobDocument(BaseModel):
     # I2V Storyboard-specific fields (for type=I2V_STORYBOARD)
     panel_urls: list[str] = []  # S3 URLs of panel images
     panel_labels: list[str] = []  # Labels for each panel
+    camera_compositions: list[dict | None] = []  # Structured per-panel camera composition (same index as panel_urls)
     target_duration: str | None = None  # Target duration (MM:SS format)
 
     # Storyboard Editor-specific fields (for type=STORYBOARD_EDITOR)
@@ -1085,6 +1086,7 @@ class StoryboardClip(BaseModel):
     storyGroupSize: int | None = None
     patternBeat: str | None = None        # e.g. 'consequence_shown_first'
     patternBeatIndex: int | None = None   # ordinal within the scene's sequence
+    cameraComposition: dict | None = None  # Structured per-panel camera composition (I2V)
 
 
 class StoryboardScene(BaseModel):
@@ -1141,6 +1143,7 @@ class I2VStoryboardJobSubmitRequest(BaseModel):
     project_id: str
     panel_urls: list[str]  # S3 URLs of panel images
     panel_labels: list[str]  # Labels for each panel
+    camera_compositions: list[dict | None] = []  # Structured per-panel camera composition (same index as panel_urls)
     source_text: str = ""  # Optional context text
     target_duration: str = "03:00"  # Target duration (MM:SS format)
     # Conditions

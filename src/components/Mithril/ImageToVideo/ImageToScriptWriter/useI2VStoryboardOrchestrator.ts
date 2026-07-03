@@ -7,12 +7,14 @@ import {
   JobQueueDocument,
   StoryboardJobUpdate,
 } from '../../services/firestore/jobQueue';
+import type { CameraComposition } from './types';
 
 export type { StoryboardJobUpdate };
 
 interface SubmitI2VStoryboardParams {
   panelUrls: string[];
   panelLabels: string[];
+  panelCompositions?: (CameraComposition | null)[];
   sourceText?: string;
   // Conditions
   storyCondition?: string;
@@ -168,6 +170,7 @@ export function useI2VStoryboardOrchestrator({
           projectId,
           panelUrls: params.panelUrls,
           panelLabels: params.panelLabels,
+          panelCompositions: params.panelCompositions,
           sourceText: params.sourceText,
           // Conditions
           storyCondition: params.storyCondition,

@@ -735,6 +735,88 @@ def _apply_panel_metadata_to_result(
     return result
 
 
+_MOVEMENT_PHRASES = {
+    "static": "camera fixed, locked-off",
+    "push-in": "camera slow push-in",
+    "pull-out": "camera slow pull-out",
+    "pan-left": "camera pans left",
+    "pan-right": "camera pans right",
+    "tilt-up": "camera tilts up",
+    "tilt-down": "camera tilts down",
+    "handheld": "subtle handheld camera movement",
+    "whip-pan": "camera whip pan",
+    "crane": "camera crane movement",
+}
+
+_SHOT_SIZE_PHRASES = {
+    "ECU": "close-up",
+    "CU": "close-up",
+    "MCU": "close-up",
+    "MS": "medium shot",
+    "MLS": "medium shot",
+    "WS": "wide shot",
+    "EWS": "wide shot",
+}
+
+
+def _camera_phrase_from_composition(composition: dict) -> str:
+    """Deterministically map a structured camera composition to a short camera-instruction phrase."""
+    movement = str(composition.get("impliedMovement", "") or "").strip()
+    shot_size = str(composition.get("shotSize", "") or "").strip()
+
+    movement_phrase = _MOVEMENT_PHRASES.get(movement, "")
+    shot_phrase = _SHOT_SIZE_PHRASES.get(shot_size, "")
+
+    parts = [p for p in (shot_phrase, movement_phrase) if p]
+    return ", ".join(parts)
+
+
+def _apply_camera_composition_to_result(
+    result: dict[str, Any],
+    camera_compositions: list[dict | None],
+) -> dict[str, Any]:
+    """Inject deterministic camera-instruction language from structured per-panel compositions.
+
+    For panels with a structured composition, this is the final authority on camera language:
+    it strips any existing camera terms from the videoPrompt and appends the derived phrase.
+    Panels without a composition are left untouched (legacy regex-based path stands).
+    """
+    if not camera_compositions:
+        return result
+
+    for scene in result.get("scenes", []):
+        for clip_index, clip in enumerate(scene.get("clips", [])):
+            panel_index = clip.get("referenceImageIndex", clip_index)
+            try:
+                panel_index = int(panel_index)
+            except (TypeError, ValueError):
+                panel_index = clip_index
+
+            composition = (
+                camera_compositions[panel_index]
+                if 0 <= panel_index < len(camera_compositions)
+                else None
+            )
+            if not composition:
+                continue
+
+            clip["cameraComposition"] = composition
+
+            phrase = _camera_phrase_from_composition(composition)
+            if not phrase:
+                continue
+
+            base = _sanitize_video_prompt(
+                clip.get("videoPrompt", ""),
+                remove_speech=False,
+                remove_camera=True,
+            ).strip(" ,")
+
+            clip["videoPrompt"] = f"{base}, {phrase}".strip(" ,") if base else phrase
+
+    return result
+
+
 async def _download_panel_images(panel_urls: list[str]) -> list[bytes]:
     """Download panel images from S3 URLs."""
     async with httpx.AsyncClient(timeout=30.0) as client:
@@ -1182,6 +1264,8 @@ async def _generate_i2v_storyboard_with_gemini(
     for scene in result.get("scenes", []):
         for clip in scene.get("clips", []):
             clip["videoPrompt"] = _ensure_seedance_i2v_prompt(clip.get("videoPrompt", ""))
+    # Structured per-panel camera composition has final say over camera language.
+    result = _apply_camera_composition_to_result(result, job.camera_compositions or [])
     result = _enforce_required_clip_count(result, required_clip_count, total_panels)
     result = _normalize_clip_defaults(result, total_panels)
     result = _dedupe_background_ids(result)

@@ -17,6 +17,7 @@ import type {
   GenerationInstructions,
   StyleGuides,
   Continuity,
+  CameraComposition,
 } from './types';
 import type { SaveI2VClipInput } from '../../services/firestore/types';
 import type { MangaPage } from '../ImageSplitter';
@@ -383,6 +384,7 @@ export function useScriptWriter() {
               id: panel.id,
               imageBase64: panel.imageUrl,
               label: panel.label || `Panel ${panels.length + 1}`,
+              cameraComposition: panel.storyboard?.cameraComposition,
             });
           }
         });
@@ -608,6 +610,7 @@ export function useScriptWriter() {
       // uploaded to S3 first.
       const panelUrls: string[] = [];
       const panelLabels: string[] = [];
+      const panelCompositions: (CameraComposition | null)[] = [];
 
       for (const panel of allPanels) {
         let panelUrl = '';
@@ -633,12 +636,14 @@ export function useScriptWriter() {
         panelUrls.push(panelUrl);
         const idx = allPanels.indexOf(panel);
         panelLabels.push(getPanelSplitterStyleFileName(idx));
+        panelCompositions.push(panel.cameraComposition ?? null);
       }
 
       // Submit job to orchestrator
       const result = await orchestratorRef.current.submitJob({
         panelUrls,
         panelLabels,
+        panelCompositions,
         sourceText: currentState.config.sourceText || undefined,
         storyCondition: currentState.config.conditions.story,
         imageCondition: currentState.config.conditions.image,
