@@ -17,6 +17,7 @@ import {
   getPanelEditorPanels,
   savePanelEditorPanel,
   updatePanelEditorPanelResult,
+  updatePanelEditorPanelBackground,
   updatePanelEditorPanelStatus,
   deletePanelEditorPanel,
   clearPanelEditorData,
@@ -58,6 +59,10 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
   // Track active jobs: panelId -> jobId mapping
   const activeJobsRef = useRef<Map<string, string>>(new Map());
 
+  // Track active background-extraction jobs separately so a panel can have a main
+  // job and a background job running concurrently without collision.
+  const activeBackgroundJobsRef = useRef<Map<string, string>>(new Map());
+
   // Tracks panel IDs restored from storage that already have a result.
   // Prevents pendingUpdates from overwriting a remixed resultUrl with stale job data.
   const restoredWithResultRef = useRef<Set<string>>(new Set());
@@ -68,6 +73,7 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
     return () => {
       isMountedRef.current = false;
       activeJobsRef.current.clear();
+      activeBackgroundJobsRef.current.clear();
     };
   }, []);
 
@@ -112,6 +118,9 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
               resultUrl: saved.resultImageRef,
               error: saved.error,
               originalImageRef: saved.originalImageRef,
+              backgroundUrl: saved.backgroundImageRef,
+              backgroundStatus: saved.backgroundStatus as ProcessingStatus | undefined,
+              backgroundError: saved.backgroundError,
             }));
 
           if (panels.length > 0 && isMountedRef.current) {
@@ -296,6 +305,61 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
   const handlePanelUpdate = useCallback((update: PanelUpdate) => {
     if (!isMountedRef.current) return;
 
+    // ── Background-extraction lane ─────────────────────────────────────
+    // Routed entirely separately from the main result lane so it never
+    // touches resultUrl / status.
+    if (update.refinementMode === 'background') {
+      const trackedBgJobId = activeBackgroundJobsRef.current.get(update.panelId);
+      if (!trackedBgJobId || trackedBgJobId !== update.jobId) {
+        return;
+      }
+
+      let bgStatus: ProcessingStatus;
+      switch (update.status) {
+        case 'completed':
+          bgStatus = ProcessingStatus.Success;
+          break;
+        case 'failed':
+        case 'cancelled':
+          bgStatus = ProcessingStatus.Error;
+          break;
+        case 'pending':
+        case 'preparing':
+        case 'generating':
+        case 'uploading':
+        case 'retrying':
+          bgStatus = ProcessingStatus.Pending;
+          break;
+        default:
+          bgStatus = ProcessingStatus.Idle;
+      }
+
+      dispatch({
+        type: 'UPDATE_PANEL',
+        id: update.panelId,
+        updates: {
+          backgroundStatus: bgStatus,
+          backgroundUrl: update.imageUrl || undefined,
+          backgroundError: update.error,
+        },
+      });
+
+      // Persist to Firestore on terminal states
+      if (update.status === 'completed' && update.imageUrl && projectId) {
+        updatePanelEditorPanelBackground(projectId, update.panelId, update.imageUrl, ProcessingStatus.Success)
+          .catch((err) => console.error('Failed to persist panel background:', err));
+      } else if ((update.status === 'failed' || update.status === 'cancelled') && projectId) {
+        updatePanelEditorPanelBackground(projectId, update.panelId, '', ProcessingStatus.Error, update.error)
+          .catch((err) => console.error('Failed to persist panel background status:', err));
+      }
+
+      // Clean up tracking on terminal states
+      if (update.status === 'completed' || update.status === 'failed' || update.status === 'cancelled') {
+        activeBackgroundJobsRef.current.delete(update.panelId);
+      }
+      return;
+    }
+
     // Only process updates for panels we're tracking
     const trackedJobId = activeJobsRef.current.get(update.panelId);
     console.log('[PanelEditor] handlePanelUpdate:', { panelId: update.panelId, jobId: update.jobId, trackedJobId, status: update.status, accepted: !!trackedJobId && trackedJobId === update.jobId });
@@ -361,6 +425,15 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
     if (pendingUpdates.length === 0) return;
 
     pendingUpdates.forEach((update) => {
+      // Route into the correct lane based on refinementMode.
+      if (update.refinementMode === 'background') {
+        // Re-track so handlePanelUpdate's background guard accepts the update.
+        activeBackgroundJobsRef.current.set(update.panelId, update.jobId);
+        handlePanelUpdate(update);
+        // handlePanelUpdate already deletes terminal jobs from activeBackgroundJobsRef
+        return;
+      }
+
       // Always set activeJobsRef so handlePanelUpdate's guard doesn't filter out the update.
       // For in-flight jobs this also re-tracks them for subsequent snapshots.
       activeJobsRef.current.set(update.panelId, update.jobId);
@@ -582,6 +655,88 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
           updates: {
             status: ProcessingStatus.Error,
             error: error instanceof Error ? error.message : 'Processing failed',
+          },
+        });
+      }
+    },
+    [projectId, customApiKey, provider, submitJob, cancelJob]
+  );
+
+  // ── Extract background plate from a panel ─────────────────────────────
+  const extractBackground = useCallback(
+    async (id: string) => {
+      const panel = stateRef.current.panels.find((p) => p.id === id);
+      if (!panel) return;
+
+      // Cancel any existing background job for this panel
+      const existingJobId = activeBackgroundJobsRef.current.get(id);
+      if (existingJobId) {
+        try {
+          await cancelJob({ jobId: existingJobId });
+        } catch {
+          // Ignore cancel errors
+        }
+        activeBackgroundJobsRef.current.delete(id);
+      }
+
+      // Set the independent background spinner/status
+      dispatch({
+        type: 'UPDATE_PANEL',
+        id,
+        updates: { backgroundStatus: ProcessingStatus.Pending, backgroundError: undefined },
+      });
+
+      try {
+        // Source image: prefer the generated result, else fall back to the
+        // original panel image (mirror processSinglePanel's lazy blob fetch).
+        let file: File | undefined;
+        if (panel.resultUrl) {
+          const proxyUrl = panel.resultUrl.startsWith('data:')
+            ? panel.resultUrl
+            : `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.resultUrl)}`;
+          const res = await fetch(proxyUrl);
+          if (!res.ok) throw new Error('Failed to fetch panel result image');
+          const blob = await res.blob();
+          file = new File([blob], panel.fileName, { type: blob.type || 'image/jpeg' });
+        } else {
+          file = panel.file;
+          if (!file) {
+            if (!panel.originalImageRef) return;
+            const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.originalImageRef)}`;
+            const res = await fetch(proxyUrl);
+            if (!res.ok) throw new Error('Failed to fetch panel image');
+            const blob = await res.blob();
+            file = new File([blob], panel.fileName, { type: blob.type || 'image/jpeg' });
+          }
+        }
+
+        // Compress image to stay within Firestore's ~1MB document size limit
+        const imageBase64 = await compressImage(file, 1500, 0.8);
+
+        // Submit background-extraction job to orchestrator
+        const response = await submitJob({
+          projectId,
+          sessionId: sessionIdRef.current,
+          panelId: panel.id,
+          fileName: panel.fileName,
+          imageBase64,
+          mimeType: 'image/jpeg',
+          targetAspectRatio: stateRef.current.config.targetAspectRatio,
+          refinementMode: 'background',
+          apiKey: customApiKey || undefined,
+          provider,
+        });
+
+        // Track this background job in its own lane
+        activeBackgroundJobsRef.current.set(id, response.jobId);
+      } catch (error: unknown) {
+        if (!isMountedRef.current) return;
+        dispatch({
+          type: 'UPDATE_PANEL',
+          id,
+          updates: {
+            backgroundStatus: ProcessingStatus.Error,
+            backgroundError: error instanceof Error ? error.message : 'Background extraction failed',
           },
         });
       }
@@ -887,6 +1042,7 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
     removePanel,
     updateConfig,
     processSinglePanel,
+    extractBackground,
     processAllPanels,
     cancelProcessing,
     cancelPanel,
