@@ -192,6 +192,7 @@ export function useScriptWriter() {
             referenceImageUrl: c.referenceImageUrl,
             refFileName: c.refFileName || '',
             facePresent: c.facePresent,
+            cameraComposition: c.cameraComposition,
             // If a custom reference image URL was saved, use it directly (skip panel index lookup)
             referenceImage: c.referenceImageUrl || undefined,
           }));
@@ -576,6 +577,7 @@ export function useScriptWriter() {
           accumulatedTime: clip.accumulatedTime || '',
           backgroundPrompt: clip.backgroundPrompt || '',
           backgroundId: clip.backgroundId || '',
+          ...(clip.cameraComposition ? { cameraComposition: clip.cameraComposition } : {}),
         });
       }
     }
@@ -805,6 +807,7 @@ export function useScriptWriter() {
           accumulatedTime: clip.accumulatedTime || '',
           backgroundPrompt: clip.backgroundPrompt || '',
           backgroundId: clip.backgroundId || '',
+          ...(clip.cameraComposition ? { cameraComposition: clip.cameraComposition } : {}),
         });
       }
     },

@@ -2,6 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import { recordTextCredit } from '@/lib/ai/recordCredit';
+import type {
+  ShotSize,
+  CameraAngle,
+  SubjectPlacement,
+  ImpliedMovement,
+  CutTransition,
+  CameraComposition,
+} from '@/components/Mithril/ImageToVideo/ImageToScriptWriter/types';
 
 interface AnalyzeStoryboardRequest {
   image: string; // base64 encoded annotated image with panel boxes
@@ -9,22 +17,6 @@ interface AnalyzeStoryboardRequest {
   panelCrops?: Array<{ label: string; image: string }>;
   apiKey?: string; // Optional custom API key
   isNsfw?: boolean;
-}
-
-type ShotSize = 'ECU' | 'CU' | 'MCU' | 'MS' | 'MLS' | 'WS' | 'EWS';
-type CameraAngle = 'low' | 'eye-level' | 'high' | 'birds-eye' | 'worms-eye' | 'dutch';
-type SubjectPlacement = 'left' | 'center' | 'right' | 'foreground' | 'background';
-type ImpliedMovement = 'static' | 'push-in' | 'pull-out' | 'pan-left' | 'pan-right' | 'tilt-up' | 'tilt-down' | 'handheld' | 'whip-pan' | 'crane';
-type CutTransition = 'new-setup' | 'match-cut' | 'continuous' | 'reverse' | 'jump-cut';
-
-interface CameraComposition {
-  shotSize: ShotSize;
-  angle: CameraAngle;
-  framing: string;
-  subjectPlacement: SubjectPlacement[];
-  confidence: number;
-  impliedMovement: ImpliedMovement;
-  transitionFromPrev: CutTransition;
 }
 
 const SHOT_SIZE_VALUES: ShotSize[] = ['ECU', 'CU', 'MCU', 'MS', 'MLS', 'WS', 'EWS'];

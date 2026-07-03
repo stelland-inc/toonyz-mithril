@@ -1,3 +1,30 @@
+// Structured per-panel camera composition (shared with the analyze-storyboard API route)
+export type ShotSize = 'ECU' | 'CU' | 'MCU' | 'MS' | 'MLS' | 'WS' | 'EWS';
+export type CameraAngle = 'low' | 'eye-level' | 'high' | 'birds-eye' | 'worms-eye' | 'dutch';
+export type SubjectPlacement = 'left' | 'center' | 'right' | 'foreground' | 'background';
+export type ImpliedMovement =
+  | 'static'
+  | 'push-in'
+  | 'pull-out'
+  | 'pan-left'
+  | 'pan-right'
+  | 'tilt-up'
+  | 'tilt-down'
+  | 'handheld'
+  | 'whip-pan'
+  | 'crane';
+export type CutTransition = 'new-setup' | 'match-cut' | 'continuous' | 'reverse' | 'jump-cut';
+
+export interface CameraComposition {
+  shotSize: ShotSize;
+  angle: CameraAngle;
+  framing: string;
+  subjectPlacement: SubjectPlacement[];
+  confidence: number;
+  impliedMovement: ImpliedMovement;
+  transitionFromPrev: CutTransition;
+}
+
 // Continuity data for each clip in the storyboard
 export interface Continuity {
   story: string;
@@ -27,6 +54,7 @@ export interface Continuity {
   refFileName?: string;
   facePresent?: boolean;
   panelCoordinates?: number[];
+  cameraComposition?: CameraComposition;
 }
 
 // Voice prompt for character voice guide
