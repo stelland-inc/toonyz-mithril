@@ -1540,6 +1540,32 @@ export async function deleteI2VPanelEditorImage(
   }
 }
 
+/**
+ * Delete a project-scoped S3 object by its raw key.
+ */
+export async function deleteRawS3Image(
+  projectId: string,
+  rawKey: string
+): Promise<void> {
+  const request: DeleteImageRequest = {
+    projectId,
+    imageType: 'raw',
+    rawKey,
+  };
+
+  const response = await fetch(IMAGE_API_URL, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+
+  const result: DeleteImageResponse = await response.json();
+
+  if (!result.success) {
+    throw new Error(result.error || 'Failed to delete raw S3 image');
+  }
+}
+
 // ============================================================================
 // URL Generators (for reference, primarily used server-side)
 // ============================================================================

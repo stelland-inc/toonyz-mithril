@@ -55,6 +55,7 @@ const TEXT_TO_VIDEO_STAGES: StageDefinition[] = [
   { id: 2, key: 'story-splitter', labelKey: 'mithril_stage2', component: 'StorySplitter' },
   // Tool-only: kept for backwards compatibility + on-demand usage, but removed from the pipeline stepper.
   { id: 3, key: 'character-sheet', labelKey: 'mithril_stage3', component: 'CharacterSheetGenerator', visibility: 'tool' },
+  { id: 37, key: 'character-labeling', labelKey: 'mithril_stage_character_labeling', component: 'CharacterLabeling', visibility: 'tool' },
   { id: 35, key: 'story-adaptation', labelKey: 'mithril_stage_story_adaptation', component: 'StoryAdaptation' },
   { id: 4, key: 'storyboard', labelKey: 'mithril_stage4', component: 'WebnovelStoryboardGenerator' },
   { id: 36, key: 'direction-analysis', labelKey: 'mithril_stage_direction_analysis', component: 'DirectionAnalysis', visibility: 'tool' },
@@ -69,6 +70,7 @@ const TEXT_TO_VIDEO_NSFW_STAGES: StageDefinition[] = [
   { id: 1, key: 'id-converter', labelKey: 'mithril_stage_id_converter', component: 'IdConverter' },
   { id: 2, key: 'story-splitter', labelKey: 'mithril_stage2', component: 'StorySplitter' },
   { id: 3, key: 'character-sheet', labelKey: 'mithril_stage3', component: 'CharacterSheetGenerator', visibility: 'tool' },
+  { id: 37, key: 'character-labeling', labelKey: 'mithril_stage_character_labeling', component: 'CharacterLabeling', visibility: 'tool' },
   { id: 35, key: 'story-adaptation', labelKey: 'mithril_stage_story_adaptation', component: 'StoryAdaptation' },
   { id: 4, key: 'storyboard', labelKey: 'mithril_stage4', component: 'WebnovelStoryboardGenerator' },
   { id: 36, key: 'direction-analysis', labelKey: 'mithril_stage_direction_analysis', component: 'DirectionAnalysis', visibility: 'tool' },
@@ -83,6 +85,7 @@ const TEXT_TO_VIDEO_3D_BG_STAGES: StageDefinition[] = [
   { id: 1, key: 'id-converter', labelKey: 'mithril_stage_id_converter', component: 'IdConverter' },
   { id: 2, key: 'story-splitter', labelKey: 'mithril_stage2', component: 'StorySplitter' },
   { id: 3, key: 'character-sheet', labelKey: 'mithril_stage3', component: 'CharacterSheetGenerator', visibility: 'tool' },
+  { id: 37, key: 'character-labeling', labelKey: 'mithril_stage_character_labeling', component: 'CharacterLabeling', visibility: 'tool' },
   { id: 4, key: 'storyboard', labelKey: 'mithril_stage4', component: 'StoryboardGenerator' },
   { id: 5, key: 'prop-designer', labelKey: 'mithril_stage5_prop', component: 'PropDesigner' },
   { id: 6, key: 'anime-bg-studio', labelKey: 'mithril_stage5_3d_bg', component: 'AnimeBgStudio' },
@@ -162,6 +165,7 @@ const WEBNOVEL_TRAILER_STAGES: StageDefinition[] = [
   { id: 1, key: 'id-converter',    labelKey: 'mithril_stage_id_converter',      component: 'IdConverter' },
   { id: 2, key: 'story-splitter',  labelKey: 'mithril_stage2',                  component: 'StorySplitter',           visibility: 'tool' },
   { id: 3, key: 'character-sheet', labelKey: 'mithril_stage3',                  component: 'CharacterSheetGenerator', visibility: 'tool' },
+  { id: 37, key: 'character-labeling', labelKey: 'mithril_stage_character_labeling', component: 'CharacterLabeling', visibility: 'tool' },
   { id: 35, key: 'story-adaptation', labelKey: 'mithril_stage_story_adaptation', component: 'StoryAdaptation' },
   { id: 4, key: 'storyboard',      labelKey: 'mithril_stage4',                  component: 'WebnovelTrailerStoryboardGenerator' },
   { id: 36, key: 'direction-analysis', labelKey: 'mithril_stage_direction_analysis', component: 'DirectionAnalysis', visibility: 'tool' },
@@ -351,6 +355,15 @@ export function getStageConfig(type: ProjectType, stageId: number): StageDefinit
 export function isValidStage(type: ProjectType, stageId: number): boolean {
   // IDs are not guaranteed to be contiguous anymore.
   return getStageConfig(type, stageId) != null;
+}
+
+/**
+ * Resolve a stage's numeric ID from its stable `key` (e.g. 'character-labeling').
+ * Useful for cross-stage links that need to call setCurrentStage() without
+ * hardcoding an ID that may differ (or be absent) across project types.
+ */
+export function getStageIdByKey(type: ProjectType, key: string): number | undefined {
+  return PROJECT_TYPE_CONFIGS[type]?.stages.find(s => s.key === key)?.id;
 }
 
 /**

@@ -745,6 +745,54 @@ async def retry_failed_story_splitter_job(
 
 
 # ============================================================================
+# Character Labeling Tasks
+# ============================================================================
+
+
+@broker.task
+async def process_character_labeling_job(job_id: str, api_key: str | None = None) -> dict:
+    """
+    Character labeling task.
+
+    Extracts episode characters and stores a review-only proposal payload.
+    It does not write to the character master collections.
+    """
+    from app.workers.handlers.character_labeling import process_character_labeling
+
+    worker_id = get_worker_id()
+    logger.info(f"[{worker_id}] Processing character labeling job: {job_id} (custom_key: {bool(api_key)})")
+
+    try:
+        result = await process_character_labeling(job_id, worker_id, api_key)
+        logger.info(f"[{worker_id}] Character labeling job {job_id} finished with status: {result.get('status')}")
+        return result
+
+    except Exception as e:
+        logger.exception(f"[{worker_id}] Unhandled error in character labeling job {job_id}")
+        return {
+            "job_id": job_id,
+            "status": "error",
+            "error": str(e),
+        }
+
+
+@broker.task
+async def retry_failed_character_labeling_job(
+    job_id: str,
+    delay_seconds: float = 0,
+    api_key: str | None = None,
+) -> dict:
+    """Retry a failed character labeling job after a delay."""
+    import asyncio
+
+    if delay_seconds > 0:
+        logger.info(f"Waiting {delay_seconds}s before retrying character labeling job {job_id}")
+        await asyncio.sleep(delay_seconds)
+
+    return await process_character_labeling_job(job_id, api_key)
+
+
+# ============================================================================
 # Storyboard Generation Tasks
 # ============================================================================
 

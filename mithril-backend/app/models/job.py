@@ -33,6 +33,7 @@ class JobType(str, Enum):
     ID_CONVERTER_GLOSSARY = "id_converter_glossary"
     ID_CONVERTER_BATCH = "id_converter_batch"
     STORY_SPLITTER = "story_splitter"
+    CHARACTER_LABELING = "character_labeling"
     PANEL_SPLITTER = "panel_splitter"
     STORYBOARD = "storyboard"
     I2V_STORYBOARD = "i2v_storyboard"
@@ -178,7 +179,7 @@ class JobDocument(BaseModel):
     file_name: str | None = None  # Original filename
     source_image_base64: str | None = None  # Base64 encoded source image
     source_mime_type: str | None = None  # MIME type of source image
-    refinement_mode: str | None = None  # "default", "zoom", "expand", or "inpaint"
+    refinement_mode: str | None = None  # "default", "zoom", "expand", "inpaint", or "background"
 
     # Inpaint-specific fields (for type=PANEL with refinement_mode="inpaint")
     inpaint_prompt: str | None = None
@@ -234,6 +235,14 @@ class JobDocument(BaseModel):
     num_parts: int | None = None  # Number of parts to split into
     split_result: list[dict] | None = None  # Array of {text, cliffhangers} parts
     split_result_s3_key: str | None = None  # S3 key for the JSON split result
+
+    # Character Labeling-specific fields (for type=CHARACTER_LABELING)
+    series_id: str | None = None  # User-assigned series ID for character master matching
+    episode_label: str | None = None  # Optional human-readable episode/chapter label
+    character_labeling_text: str | None = None  # Inline episode text fallback
+    character_labeling_text_s3_key: str | None = None  # S3 key/ref for episode text
+    extracted_characters: list[dict] | None = None  # AI-extracted episode characters
+    proposed_upserts: list[dict] | None = None  # Review-only master/override upsert proposals
 
     # Panel Splitter-specific fields (for type=PANEL_SPLITTER)
     page_id: str | None = None  # Page ID from frontend
@@ -550,7 +559,7 @@ class PanelJobSubmitRequest(BaseModel):
     image_base64: str = ""  # Base64 encoded source image (empty for inpaint mode)
     mime_type: str = "image/png"  # MIME type of source image
     target_aspect_ratio: Literal["1:1", "16:9", "9:16", "4:3", "3:4"] = "16:9"
-    refinement_mode: Literal["default", "zoom", "expand", "inpaint"] = "default"
+    refinement_mode: Literal["default", "zoom", "expand", "inpaint", "background"] = "default"
     api_key: str | None = None  # Custom API key (optional)
     provider: Literal["gemini", "gemini_flash", "grok", "z_image_turbo", "flux2_dev"] = "gemini"  # Image generation provider
     # Inpaint fields (only used when refinement_mode="inpaint")
@@ -841,6 +850,71 @@ class StorySplitterJobStatusResponse(BaseModel):
     parts: list[StorySplitterPart] | None = None
     parts_count: int | None = None
     # Error handling
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+# ============================================================================
+# Character Labeling Job Models
+# ============================================================================
+
+
+class CharacterLabelingJobSubmitRequest(CamelCompatModel):
+    """Request model for submitting a character labeling job."""
+
+    project_id: str
+    series_id: str
+    episode_text: str | None = None  # Episode text payload, if already available inline
+    episode_text_s3_key: str | None = None  # Existing S3 key/ref for episode text
+    episode_label: str | None = None
+    api_key: str | None = None  # Custom Gemini API key (optional)
+
+
+class CharacterLabelingExtractedCharacter(CamelCompatModel):
+    """Character extracted from an episode text segment."""
+
+    name: str
+    role: str
+    is_protagonist: bool = False
+    age: str = ""
+    gender: str = ""
+    traits: str = ""
+    appearance: str = ""
+    clothing: str = ""
+    personality: str = ""
+    background_story: str = ""
+
+
+class CharacterLabelingProposal(CamelCompatModel):
+    """Review-only proposal for later character master/override upserts."""
+
+    character_name: str
+    proposed_character_id: str
+    match_status: Literal["new", "changed", "unchanged", "ambiguous"] = "new"
+    confidence_score: float = 0.0
+    needs_confirmation: bool = False
+    matched_character_id: str | None = None
+    match_reason: str = ""
+    candidates: list[dict] = Field(default_factory=list)
+    master_patch: dict = Field(default_factory=dict)
+    episode_override_patch: dict = Field(default_factory=dict)
+    evidence: str = ""
+
+
+class CharacterLabelingJobStatusResponse(BaseModel):
+    """Response model for character labeling job status queries."""
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    series_id: str
+    episode_label: str | None = None
+    extracted_characters: list[CharacterLabelingExtractedCharacter] | None = None
+    proposed_upserts: list[CharacterLabelingProposal] | None = None
+    extracted_count: int | None = None
+    proposal_count: int | None = None
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime

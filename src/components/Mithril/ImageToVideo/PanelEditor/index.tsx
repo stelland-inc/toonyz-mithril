@@ -52,6 +52,23 @@ export type {
   PanelEditorState,
 } from './types';
 
+const addImageToZip = async (zip: JSZip, fileName: string, imageUrl: string): Promise<void> => {
+  if (imageUrl.startsWith('data:')) {
+    const base64Data = imageUrl.split(',')[1];
+    zip.file(fileName, base64Data, { base64: true });
+    return;
+  }
+
+  if (imageUrl.startsWith('blob:') || imageUrl.startsWith('http')) {
+    const fetchUrl = imageUrl.startsWith('http')
+      ? `/api/mithril/s3/proxy?url=${encodeURIComponent(imageUrl)}`
+      : imageUrl;
+    const response = await fetch(fetchUrl);
+    const blob = await response.blob();
+    zip.file(fileName, blob);
+  }
+};
+
 export default function PanelEditor() {
   const { currentProjectId } = useMithril();
 
@@ -78,6 +95,7 @@ export default function PanelEditor() {
     refinePanel,
     inpaintPanel,
     remixPanel,
+    extractBackground,
     clearPanels,
     successCount,
   } = usePanelEditor({ projectId: currentProjectId || '' });
@@ -87,35 +105,32 @@ export default function PanelEditor() {
 
   // Bulk Download ZIP
   const handleDownloadAll = useCallback(async () => {
-    const successfulPanels = panels.filter(
-      (p) => p.status === ProcessingStatus.Success && p.resultUrl
+    const exportablePanels = panels.filter(
+      (p) => (p.status === ProcessingStatus.Success && p.resultUrl) || p.backgroundUrl
     );
-    if (successfulPanels.length === 0) return;
+    if (exportablePanels.length === 0) return;
 
     const zip = new JSZip();
-    const usedNames = new Set<string>();
 
-    for (let i = 0; i < successfulPanels.length; i++) {
-      const panel = successfulPanels[i];
+    for (let i = 0; i < exportablePanels.length; i++) {
+      const panel = exportablePanels[i];
       const globalIndex = panels.indexOf(panel);
       const fileName = `${String(globalIndex + 1).padStart(3, '0')}.png`;
-      usedNames.add(fileName);
 
-      // resultUrl can be data:image/png;base64,..., blob:, or https:// (S3)
-      if (panel.resultUrl?.startsWith('data:')) {
-        const base64Data = panel.resultUrl.split(',')[1];
-        zip.file(fileName, base64Data, { base64: true });
-      } else if (panel.resultUrl?.startsWith('blob:') || panel.resultUrl?.startsWith('http')) {
-        // Handle blob URLs and remote URLs (S3)
+      if (panel.status === ProcessingStatus.Success && panel.resultUrl) {
         try {
-          const fetchUrl = panel.resultUrl.startsWith('http')
-            ? `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.resultUrl)}`
-            : panel.resultUrl;
-          const response = await fetch(fetchUrl);
-          const blob = await response.blob();
-          zip.file(fileName, blob);
+          await addImageToZip(zip, fileName, panel.resultUrl);
         } catch (err) {
           console.error(`Failed to fetch image for ${fileName}`, err);
+        }
+      }
+
+      if (panel.backgroundUrl) {
+        const bgFileName = `${String(globalIndex + 1).padStart(3, '0')}_bg.png`;
+        try {
+          await addImageToZip(zip, bgFileName, panel.backgroundUrl);
+        } catch (err) {
+          console.error(`Failed to fetch background image for ${bgFileName}`, err);
         }
       }
     }
@@ -156,6 +171,9 @@ export default function PanelEditor() {
             id: p.id,
             status: p.status,
             resultUrl: p.resultUrl,
+            backgroundUrl: p.backgroundUrl,
+            backgroundStatus: p.backgroundStatus,
+            backgroundError: p.backgroundError,
             error: p.error,
             originalData: base64Original,
             originalName: p.fileName,
@@ -211,6 +229,9 @@ export default function PanelEditor() {
               fileName: p.originalName,
               status: p.status || ProcessingStatus.Idle,
               resultUrl: p.resultUrl,
+              backgroundUrl: p.backgroundUrl,
+              backgroundStatus: p.backgroundStatus,
+              backgroundError: p.backgroundError,
               error: p.error,
             };
           });
@@ -351,6 +372,7 @@ export default function PanelEditor() {
                   onRefine={refinePanel}
                   onInpaint={inpaintPanel}
                   onRemix={remixPanel}
+                  onExtractBackground={extractBackground}
                   targetRatio={config.targetAspectRatio}
                 />
               ))}

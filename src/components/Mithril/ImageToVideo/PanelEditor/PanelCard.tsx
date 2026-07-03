@@ -12,6 +12,7 @@ import {
   ArrowsExpandIcon,
   XMarkIcon,
   PaintBrushIcon,
+  PhotoIcon,
 } from './Icons';
 
 import { InteractiveCanvas, InteractiveCanvasHandle } from './InteractiveCanvas';
@@ -26,6 +27,7 @@ interface PanelCardProps {
   onRefine: (id: string, mode: 'zoom' | 'expand') => void;
   onInpaint: (id: string, maskDataUrl: string, prompt: string, strength: number, width: number, height: number) => void;
   onRemix?: (id: string, remixPrompt: string) => Promise<void>;
+  onExtractBackground: (id: string) => void;
   targetRatio: AspectRatio;
 }
 
@@ -38,6 +40,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
   onRefine,
   onInpaint,
   onRemix,
+  onExtractBackground,
   targetRatio,
 }) => {
   const isIdle = panel.status === ProcessingStatus.Idle;
@@ -76,6 +79,20 @@ export const PanelCard: React.FC<PanelCardProps> = ({
       link.click();
       document.body.removeChild(link);
     }
+  };
+
+  const handleDownloadBackground = () => {
+    if (!panel.backgroundUrl) return;
+    const fileName = `${String(index + 1).padStart(3, '0')}_bg.png`;
+    const href = panel.backgroundUrl.startsWith('http')
+      ? `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.backgroundUrl)}`
+      : panel.backgroundUrl;
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   return (
@@ -279,6 +296,59 @@ export const PanelCard: React.FC<PanelCardProps> = ({
                 <PaintBrushIcon className="w-4 h-4" />
                 Inpaint
               </button>
+              <button
+                onClick={() => onExtractBackground(panel.id)}
+                className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-white dark:bg-gray-800 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-gray-700 dark:text-gray-300 hover:text-emerald-600 dark:hover:text-emerald-300 rounded-lg border border-gray-300 dark:border-gray-700 hover:border-emerald-500/50 transition-all text-xs font-medium"
+                title="AI: Extract the background plate (remove characters)"
+              >
+                <PhotoIcon className="w-4 h-4" />
+                Extract Background
+              </button>
+            </div>
+          )}
+
+          {/* Background Plate Section */}
+          {isSuccess && (panel.backgroundStatus || panel.backgroundUrl) && (
+            <div className="relative flex flex-col items-center justify-center min-h-[120px] bg-white dark:bg-gray-900 rounded-lg border border-gray-300 dark:border-gray-700 p-2">
+              <div className="absolute top-2 left-2 bg-black/60 backdrop-blur text-white text-[10px] px-2 py-0.5 rounded font-medium z-10">
+                BACKGROUND
+              </div>
+              {panel.backgroundStatus === ProcessingStatus.Success && panel.backgroundUrl ? (
+                <>
+                  <img
+                    src={
+                      panel.backgroundUrl.startsWith('http')
+                        ? `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.backgroundUrl)}`
+                        : panel.backgroundUrl
+                    }
+                    alt="Background plate"
+                    className="w-full h-full object-contain max-h-[400px] rounded"
+                  />
+                  <button
+                    onClick={handleDownloadBackground}
+                    className="absolute top-2 right-2 p-2 bg-white dark:bg-gray-800/90 hover:bg-[#619CD1] text-gray-700 dark:text-white hover:text-white rounded-lg shadow-lg transition-colors backdrop-blur-sm z-20 border border-gray-300 dark:border-gray-600"
+                    title="Download Background Plate"
+                  >
+                    <DownloadIcon />
+                  </button>
+                </>
+              ) : panel.backgroundStatus === ProcessingStatus.Pending ? (
+                <div className="flex flex-col items-center gap-2 p-6 text-center">
+                  <div className="w-full max-w-[120px] h-1 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
+                    <div className="h-full bg-[#619CD1] animate-[loading_1.5s_ease-in-out_infinite] w-1/2"></div>
+                  </div>
+                  <span className="text-xs text-gray-500 dark:text-gray-500 animate-pulse">
+                    Extracting background...
+                  </span>
+                </div>
+              ) : panel.backgroundStatus === ProcessingStatus.Error ? (
+                <div className="p-4 text-center">
+                  <p className="text-sm text-red-500 dark:text-red-400 mb-2">Background Extraction Failed</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-500">
+                    {panel.backgroundError || 'Unknown error'}
+                  </p>
+                </div>
+              ) : null}
             </div>
           )}
 

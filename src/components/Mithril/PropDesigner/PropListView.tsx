@@ -8,6 +8,7 @@ import { updatePropDesignSheetImage } from "../services/firestore";
 import MannequinTemplatesPanel from "./MannequinTemplatesPanel";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
 import { getSuggestedTemplates } from "./characterTemplates";
+import type { MasterCharacterDocument } from "../services/firestore/types";
 
 // Status badge component for job statuses
 function JobStatusBadge({ status }: { status: PropJobStatus | null }) {
@@ -67,6 +68,8 @@ interface PropListViewProps {
   onAddToTemplates?: (prop: Prop) => void;
   onDeleteCustomTemplate?: (id: string) => void;
   onDeleteProp?: (propId: string) => void;
+  masterCharacters?: MasterCharacterDocument[]; // Series-scoped character masters (#443), for linking
+  onLinkMasterCharacter?: (propId: string, masterCharacterId: string) => void;
 }
 
 export default function PropListView({
@@ -93,6 +96,8 @@ export default function PropListView({
   onAddToTemplates,
   onDeleteCustomTemplate,
   onDeleteProp,
+  masterCharacters,
+  onLinkMasterCharacter,
 }: PropListViewProps) {
   // Sort props: Protagonist first, then other defaults, then variants
   const sortedProps = useMemo(() => {
@@ -284,6 +289,11 @@ export default function PropListView({
     return initial;
   });
 
+  // Tracks the master link per prop so we can detect a link/unlink and force the
+  // editable prompt to re-seed from the (now rebuilt) designSheetPrompt — the
+  // sync effect below otherwise never overwrites an existing editable value.
+  const prevMasterByPropRef = useRef<Record<string, string | undefined>>({});
+
   useEffect(() => {
     setEditablePrompts((prev) => {
       const next = { ...prev };
@@ -291,17 +301,28 @@ export default function PropListView({
       const currentIds = new Set(sortedProps.map((prop) => prop.id));
 
       sortedProps.forEach((prop) => {
-        if (next[prop.id] !== undefined) return;
-        const desc = prop.description ? ` ${prop.description}` : "";
-        next[prop.id] = prop.designSheetPrompt.includes(prop.description)
+        const seededPrompt = prop.designSheetPrompt.includes(prop.description)
           ? prop.designSheetPrompt
-          : `${prop.designSheetPrompt}${desc}`;
-        changed = true;
+          : `${prop.designSheetPrompt}${prop.description ? ` ${prop.description}` : ""}`;
+
+        // A changed master link means the master handler just replaced the
+        // description and rebuilt designSheetPrompt — re-seed the editable box so
+        // generation sends the current prompt, not a stale pre-link one.
+        const masterChanged = prevMasterByPropRef.current[prop.id] !== prop.masterCharacterId;
+        prevMasterByPropRef.current[prop.id] = prop.masterCharacterId;
+
+        if (next[prop.id] === undefined || masterChanged) {
+          if (next[prop.id] !== seededPrompt) {
+            next[prop.id] = seededPrompt;
+            changed = true;
+          }
+        }
       });
 
       Object.keys(next).forEach((propId) => {
         if (currentIds.has(propId)) return;
         delete next[propId];
+        delete prevMasterByPropRef.current[propId];
         changed = true;
       });
 
@@ -391,8 +412,27 @@ export default function PropListView({
         // Apply Easy Mode Template
         const newPrompts: Record<string, string> = {};
         sortedProps.forEach((prop) => {
+          if (prop.masterCharacterId) {
+            // Linked to a character master: keep its description-only prompt as-is —
+            // Easy Mode's structured template isn't populated from master data and
+            // would contradict the master-seeded description.
+            console.log("[PromptDebug] EasyMode toggle: SKIP (linked to master)", {
+              propId: prop.id,
+              propName: prop.name,
+              masterCharacterId: prop.masterCharacterId,
+              keptPrompt: editablePrompts[prop.id] ?? prop.designSheetPrompt ?? "",
+              description: prop.description ?? "",
+            });
+            return;
+          }
           if (prop.category === "character") {
             newPrompts[prop.id] = getEasyModeCharacterPrompt(prop, genre);
+            console.log("[PromptDebug] EasyMode toggle: BUILD (not linked)", {
+              propId: prop.id,
+              propName: prop.name,
+              description: prop.description ?? "",
+              easyModePrompt: newPrompts[prop.id],
+            });
           } else {
             newPrompts[prop.id] = getObjectDesignSheetPrompt(prop, genre, styleKeyword);
           }
@@ -1081,6 +1121,41 @@ export default function PropListView({
                     </span>
                   </div>
                 )}
+
+                {/* Link to Character Master (#443) — human-confirmed, never inferred */}
+                {isCharacter && masterCharacters && masterCharacters.length > 0 && onLinkMasterCharacter && (() => {
+                  // A controlled <select> renders as a blank box when its value
+                  // matches no <option> (selectedIndex === -1). That happens when
+                  // a previously-linked master is no longer in the loaded list
+                  // (series changed, master deleted, or list not yet loaded when
+                  // the id was saved). Render a fallback option for such a value
+                  // so the box shows the stale link instead of going blank.
+                  const linkedId = prop.masterCharacterId || "";
+                  const isKnown = !linkedId || masterCharacters.some((m) => m.id === linkedId);
+                  return (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[8px] font-black text-indigo-400 uppercase tracking-widest shrink-0">
+                      Character Master:
+                    </span>
+                    <select
+                      value={linkedId}
+                      onChange={(e) => onLinkMasterCharacter(prop.id, e.target.value)}
+                      className="flex-1 h-8 bg-slate-900 border border-indigo-800/50 rounded text-[10px] text-gray-200 px-2 [color-scheme:dark] [appearance:auto] ![background-image:none]"
+                      title="Link this character to a series character master, seeding its appearance and recording this ID for prompt matching"
+                    >
+                      <option value="">Not linked</option>
+                      {!isKnown && (
+                        <option value={linkedId}>⚠ {linkedId} (not in this series)</option>
+                      )}
+                      {masterCharacters.map((master) => (
+                        <option key={master.id} value={master.id}>
+                          {master.name} ({master.id})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  );
+                })()}
 
                 {/* Starting References — selected mannequin templates (Easy Mode only) */}
                 {isEasyMode && isCharacter && (startingImages[prop.id]?.length ?? 0) > 0 && (

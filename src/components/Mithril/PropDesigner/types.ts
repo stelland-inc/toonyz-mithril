@@ -69,6 +69,15 @@ export interface Prop {
   // Asset approval
   pushedToAssets?: boolean;
 
+  // Explicit human-confirmed link to a series-scoped character master (#443).
+  masterCharacterId?: string;
+
+  // The prop's own `description` as it was just before being linked to a master.
+  // While linked, `description` is replaced by the master's canonical appearance
+  // seed (master = single source of truth); this preserves the original so
+  // unlinking can restore it. Undefined when not (and never) linked.
+  descriptionBeforeMaster?: string;
+
   // Style consistency — runtime-only (from job doc, not written to PropDocument)
   runId?: string;
   styleScore?: number;
@@ -130,6 +139,12 @@ export interface PropMetadata {
 
   // Asset approval
   pushedToAssets?: boolean;
+
+  // Explicit human-confirmed link to a series-scoped character master (#443).
+  masterCharacterId?: string;
+
+  // Original description saved before a master replaced it; restored on unlink.
+  descriptionBeforeMaster?: string;
 }
 
 // Settings for the PropDesigner stage

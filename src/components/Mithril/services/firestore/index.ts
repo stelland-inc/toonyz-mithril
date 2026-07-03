@@ -36,6 +36,10 @@ export * from './storySplitter';
 // Stage 3: Character Sheet
 export * from './characterSheet';
 
+// Series-scoped Character Master
+export * from './characterMasters';
+export * from './characterPromptAssembly';
+
 // Stage 4: Storyboard
 export * from './storyboard';
 

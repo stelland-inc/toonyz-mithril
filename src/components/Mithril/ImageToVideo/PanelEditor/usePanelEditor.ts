@@ -17,6 +17,7 @@ import {
   getPanelEditorPanels,
   savePanelEditorPanel,
   updatePanelEditorPanelResult,
+  updatePanelEditorPanelBackground,
   updatePanelEditorPanelStatus,
   deletePanelEditorPanel,
   clearPanelEditorData,
@@ -25,10 +26,23 @@ import {
   uploadI2VPanelEditorImage,
   overwriteS3Image,
   deleteI2VPanelEditorImage,
+  deleteRawS3Image,
 } from '../../services/s3/images';
 
 interface UsePanelEditorOptions {
   projectId: string;  // Project ID from MithrilContext for S3 storage
+}
+
+function getProjectScopedS3KeyFromUrl(url: string | undefined, projectId: string): string | null {
+  if (!url || !projectId || url.startsWith('data:') || url.startsWith('blob:')) return null;
+
+  try {
+    const parsed = new URL(url.split('?')[0]);
+    const key = decodeURIComponent(parsed.pathname.replace(/^\/+/, ''));
+    return key.startsWith(`mithril/${projectId}/`) ? key : null;
+  } catch {
+    return null;
+  }
 }
 
 export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
@@ -58,6 +72,10 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
   // Track active jobs: panelId -> jobId mapping
   const activeJobsRef = useRef<Map<string, string>>(new Map());
 
+  // Track active background-extraction jobs separately so a panel can have a main
+  // job and a background job running concurrently without collision.
+  const activeBackgroundJobsRef = useRef<Map<string, string>>(new Map());
+
   // Tracks panel IDs restored from storage that already have a result.
   // Prevents pendingUpdates from overwriting a remixed resultUrl with stale job data.
   const restoredWithResultRef = useRef<Set<string>>(new Set());
@@ -68,6 +86,7 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
     return () => {
       isMountedRef.current = false;
       activeJobsRef.current.clear();
+      activeBackgroundJobsRef.current.clear();
     };
   }, []);
 
@@ -112,6 +131,9 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
               resultUrl: saved.resultImageRef,
               error: saved.error,
               originalImageRef: saved.originalImageRef,
+              backgroundUrl: saved.backgroundImageRef,
+              backgroundStatus: saved.backgroundStatus as ProcessingStatus | undefined,
+              backgroundError: saved.backgroundError,
             }));
 
           if (panels.length > 0 && isMountedRef.current) {
@@ -277,7 +299,11 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
         panelIndex: stateRef.current.panels.findIndex((p) => p.id === panel.id),
         fileName: panel.fileName,
         originalImageRef,
+        resultImageRef: panel.resultUrl,
         status: panel.status,
+        backgroundImageRef: panel.backgroundUrl,
+        backgroundStatus: panel.backgroundStatus,
+        backgroundError: panel.backgroundError,
       });
 
       // Save/update meta
@@ -295,6 +321,61 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
   // ── Handle panel updates from Firestore ──────────────────────────────
   const handlePanelUpdate = useCallback((update: PanelUpdate) => {
     if (!isMountedRef.current) return;
+
+    // ── Background-extraction lane ─────────────────────────────────────
+    // Routed entirely separately from the main result lane so it never
+    // touches resultUrl / status.
+    if (update.refinementMode === 'background') {
+      const trackedBgJobId = activeBackgroundJobsRef.current.get(update.panelId);
+      if (!trackedBgJobId || trackedBgJobId !== update.jobId) {
+        return;
+      }
+
+      let bgStatus: ProcessingStatus;
+      switch (update.status) {
+        case 'completed':
+          bgStatus = ProcessingStatus.Success;
+          break;
+        case 'failed':
+        case 'cancelled':
+          bgStatus = ProcessingStatus.Error;
+          break;
+        case 'pending':
+        case 'preparing':
+        case 'generating':
+        case 'uploading':
+        case 'retrying':
+          bgStatus = ProcessingStatus.Pending;
+          break;
+        default:
+          bgStatus = ProcessingStatus.Idle;
+      }
+
+      dispatch({
+        type: 'UPDATE_PANEL',
+        id: update.panelId,
+        updates: {
+          backgroundStatus: bgStatus,
+          backgroundUrl: update.imageUrl || undefined,
+          backgroundError: update.error,
+        },
+      });
+
+      // Persist to Firestore on terminal states
+      if (update.status === 'completed' && update.imageUrl && projectId) {
+        updatePanelEditorPanelBackground(projectId, update.panelId, update.imageUrl, ProcessingStatus.Success)
+          .catch((err) => console.error('Failed to persist panel background:', err));
+      } else if ((update.status === 'failed' || update.status === 'cancelled') && projectId) {
+        updatePanelEditorPanelBackground(projectId, update.panelId, '', ProcessingStatus.Error, update.error)
+          .catch((err) => console.error('Failed to persist panel background status:', err));
+      }
+
+      // Clean up tracking on terminal states
+      if (update.status === 'completed' || update.status === 'failed' || update.status === 'cancelled') {
+        activeBackgroundJobsRef.current.delete(update.panelId);
+      }
+      return;
+    }
 
     // Only process updates for panels we're tracking
     const trackedJobId = activeJobsRef.current.get(update.panelId);
@@ -361,6 +442,15 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
     if (pendingUpdates.length === 0) return;
 
     pendingUpdates.forEach((update) => {
+      // Route into the correct lane based on refinementMode.
+      if (update.refinementMode === 'background') {
+        // Re-track so handlePanelUpdate's background guard accepts the update.
+        activeBackgroundJobsRef.current.set(update.panelId, update.jobId);
+        handlePanelUpdate(update);
+        // handlePanelUpdate already deletes terminal jobs from activeBackgroundJobsRef
+        return;
+      }
+
       // Always set activeJobsRef so handlePanelUpdate's guard doesn't filter out the update.
       // For in-flight jobs this also re-tracks them for subsequent snapshots.
       activeJobsRef.current.set(update.panelId, update.jobId);
@@ -474,15 +564,33 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
 
   // ── Remove a panel ───────────────────────────────────────────────────
   const removePanel = useCallback((id: string) => {
+    const panel = stateRef.current.panels.find((p) => p.id === id);
+
     // Cancel any active job for this panel
     const jobId = activeJobsRef.current.get(id);
     if (jobId) {
       cancelJob({ jobId }).catch(console.error);
       activeJobsRef.current.delete(id);
     }
+    const backgroundJobId = activeBackgroundJobsRef.current.get(id);
+    if (backgroundJobId) {
+      cancelJob({ jobId: backgroundJobId }).catch(console.error);
+      activeBackgroundJobsRef.current.delete(id);
+    }
     dispatch({ type: 'REMOVE_PANEL', id });
     // Remove from Firestore
     if (projectId) {
+      deleteI2VPanelEditorImage(projectId, id).catch((err) =>
+        console.warn(`Failed to delete panel editor image ${id} from S3:`, err)
+      );
+
+      const backgroundKey = getProjectScopedS3KeyFromUrl(panel?.backgroundUrl, projectId);
+      if (backgroundKey) {
+        deleteRawS3Image(projectId, backgroundKey).catch((err) =>
+          console.warn(`Failed to delete panel background image ${id} from S3:`, err)
+        );
+      }
+
       deletePanelEditorPanel(projectId, id).catch(console.error);
     }
   }, [cancelJob, projectId]);
@@ -589,6 +697,88 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
     [projectId, customApiKey, provider, submitJob, cancelJob]
   );
 
+  // ── Extract background plate from a panel ─────────────────────────────
+  const extractBackground = useCallback(
+    async (id: string) => {
+      const panel = stateRef.current.panels.find((p) => p.id === id);
+      if (!panel) return;
+
+      // Cancel any existing background job for this panel
+      const existingJobId = activeBackgroundJobsRef.current.get(id);
+      if (existingJobId) {
+        try {
+          await cancelJob({ jobId: existingJobId });
+        } catch {
+          // Ignore cancel errors
+        }
+        activeBackgroundJobsRef.current.delete(id);
+      }
+
+      // Set the independent background spinner/status
+      dispatch({
+        type: 'UPDATE_PANEL',
+        id,
+        updates: { backgroundStatus: ProcessingStatus.Pending, backgroundError: undefined },
+      });
+
+      try {
+        // Source image: prefer the generated result, else fall back to the
+        // original panel image (mirror processSinglePanel's lazy blob fetch).
+        let file: File | undefined;
+        if (panel.resultUrl) {
+          const proxyUrl = panel.resultUrl.startsWith('data:')
+            ? panel.resultUrl
+            : `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.resultUrl)}`;
+          const res = await fetch(proxyUrl);
+          if (!res.ok) throw new Error('Failed to fetch panel result image');
+          const blob = await res.blob();
+          file = new File([blob], panel.fileName, { type: blob.type || 'image/jpeg' });
+        } else {
+          file = panel.file;
+          if (!file) {
+            if (!panel.originalImageRef) return;
+            const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.originalImageRef)}`;
+            const res = await fetch(proxyUrl);
+            if (!res.ok) throw new Error('Failed to fetch panel image');
+            const blob = await res.blob();
+            file = new File([blob], panel.fileName, { type: blob.type || 'image/jpeg' });
+          }
+        }
+
+        // Compress image to stay within Firestore's ~1MB document size limit
+        const imageBase64 = await compressImage(file, 1500, 0.8);
+
+        // Submit background-extraction job to orchestrator
+        const response = await submitJob({
+          projectId,
+          sessionId: sessionIdRef.current,
+          panelId: panel.id,
+          fileName: panel.fileName,
+          imageBase64,
+          mimeType: 'image/jpeg',
+          targetAspectRatio: stateRef.current.config.targetAspectRatio,
+          refinementMode: 'background',
+          apiKey: customApiKey || undefined,
+          provider,
+        });
+
+        // Track this background job in its own lane
+        activeBackgroundJobsRef.current.set(id, response.jobId);
+      } catch (error: unknown) {
+        if (!isMountedRef.current) return;
+        dispatch({
+          type: 'UPDATE_PANEL',
+          id,
+          updates: {
+            backgroundStatus: ProcessingStatus.Error,
+            backgroundError: error instanceof Error ? error.message : 'Background extraction failed',
+          },
+        });
+      }
+    },
+    [projectId, customApiKey, provider, submitJob, cancelJob]
+  );
+
   // ── Process all panels ───────────────────────────────────────────────
   const processAllPanels = useCallback(async () => {
     cancelProcessingRef.current = false;
@@ -651,8 +841,12 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
     activeJobsRef.current.forEach((jobId) => {
       cancelPromises.push(cancelJob({ jobId }).catch(console.error));
     });
+    activeBackgroundJobsRef.current.forEach((jobId) => {
+      cancelPromises.push(cancelJob({ jobId }).catch(console.error));
+    });
     await Promise.all(cancelPromises);
     activeJobsRef.current.clear();
+    activeBackgroundJobsRef.current.clear();
 
     // Read current state to avoid resetting panels that already completed
     stateRef.current.panels.forEach((p) => {
@@ -782,14 +976,27 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
 
     dispatch({ type: 'CLEAR_ALL_DATA' });
 
-    // Delete panel editor originals from S3 (best-effort)
+    // Delete panel editor originals and background plates from S3 (best-effort)
     if (projectId && panelsToDelete.length > 0) {
       await Promise.all(
-        panelsToDelete.map((panel) =>
-          deleteI2VPanelEditorImage(projectId, panel.id).catch((err) =>
-            console.warn(`Failed to delete panel editor image ${panel.id} from S3:`, err)
-          )
-        )
+        panelsToDelete.flatMap((panel) => {
+          const deletions: Promise<void>[] = [
+            deleteI2VPanelEditorImage(projectId, panel.id).catch((err) =>
+              console.warn(`Failed to delete panel editor image ${panel.id} from S3:`, err)
+            ),
+          ];
+
+          const backgroundKey = getProjectScopedS3KeyFromUrl(panel.backgroundUrl, projectId);
+          if (backgroundKey) {
+            deletions.push(
+              deleteRawS3Image(projectId, backgroundKey).catch((err) =>
+                console.warn(`Failed to delete panel background image ${panel.id} from S3:`, err)
+              )
+            );
+          }
+
+          return deletions;
+        })
       );
     }
 
@@ -887,6 +1094,7 @@ export function usePanelEditor({ projectId }: UsePanelEditorOptions) {
     removePanel,
     updateConfig,
     processSinglePanel,
+    extractBackground,
     processAllPanels,
     cancelProcessing,
     cancelPanel,

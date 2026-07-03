@@ -13,7 +13,7 @@ import type { AdaptedClip, DirectionAnalysis, RagReference, EvalScoreDoc } from 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
  */
-export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint' | 'krea_style_converter' | 'modelslab_style_converter' | 'story_adaptation' | 'direction_analysis' | 'webtoon_bubble_detect' | 'webtoon_panel' | 'video_splitter' | 'video_restyle' | 'video_assemble';
+export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'character_labeling' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint' | 'krea_style_converter' | 'modelslab_style_converter' | 'story_adaptation' | 'direction_analysis' | 'webtoon_bubble_detect' | 'webtoon_panel' | 'video_splitter' | 'video_restyle' | 'video_assemble';
 
 /**
  * Job status from the orchestrator
@@ -237,6 +237,11 @@ export interface JobQueueDocument {
   // Direction Analysis-specific fields
   direction_analysis_clips_count?: number;
   direction_analysis_completed_count?: number;
+  // Character Labeling-specific fields
+  series_id?: string;
+  episode_label?: string;
+  extracted_characters?: CharacterLabelingExtractedCharacter[];
+  proposed_upserts?: CharacterLabelingProposal[];
   // Validation error fields (written by backend worker on AI output validation failure)
   validation_stage?: string;
 }
@@ -907,6 +912,7 @@ export interface PanelUpdate {
   s3FileName: string | null;
   error?: string;
   progress: number;
+  refinementMode?: string;
 }
 
 /**
@@ -987,6 +993,7 @@ export function mapPanelJobToPanelUpdate(job: JobQueueDocument): PanelUpdate {
     s3FileName: job.s3_file_name || null,
     error: job.error_message,
     progress: job.progress,
+    refinementMode: job.refinement_mode,
   };
 }
 
@@ -2586,4 +2593,103 @@ export function mapJobStatusToWebtoonStatus(
     default:
       return 'pending';
   }
+}
+
+
+// ============================================================================
+// Character Labeling Job Functions
+// ============================================================================
+
+export type CharacterLabelingMatchStatus = 'new' | 'changed' | 'unchanged' | 'ambiguous';
+
+export interface CharacterLabelingExtractedCharacter {
+  name: string;
+  role: string;
+  is_protagonist?: boolean;
+  isProtagonist?: boolean;
+  age?: string;
+  gender?: string;
+  traits?: string;
+  appearance?: string;
+  clothing?: string;
+  personality?: string;
+  background_story?: string;
+  backgroundStory?: string;
+}
+
+export interface CharacterLabelingCandidate {
+  character_id: string;
+  characterId?: string;
+  name: string;
+  matched_on?: string;
+  matchedOn?: string;
+  score: number;
+  reason: string;
+}
+
+export interface CharacterLabelingProposal {
+  character_name: string;
+  characterName?: string;
+  proposed_character_id: string;
+  proposedCharacterId?: string;
+  match_status: CharacterLabelingMatchStatus;
+  matchStatus?: CharacterLabelingMatchStatus;
+  confidence_score?: number;
+  confidenceScore?: number;
+  needs_confirmation?: boolean;
+  needsConfirmation?: boolean;
+  matched_character_id?: string | null;
+  matchedCharacterId?: string | null;
+  match_reason?: string;
+  matchReason?: string;
+  candidates?: CharacterLabelingCandidate[];
+  master_patch?: Record<string, unknown>;
+  masterPatch?: Record<string, unknown>;
+  episode_override_patch?: Record<string, unknown>;
+  episodeOverridePatch?: Record<string, unknown>;
+  evidence?: string;
+}
+
+export interface CharacterLabelingJobUpdate {
+  jobId: string;
+  status: JobStatus;
+  progress: number;
+  seriesId?: string;
+  episodeLabel?: string;
+  extractedCharacters: CharacterLabelingExtractedCharacter[];
+  proposals: CharacterLabelingProposal[];
+  error?: string;
+}
+
+export function subscribeToProjectCharacterLabelingJobs(
+  projectId: string,
+  callback: JobsStatusCallback
+): Unsubscribe {
+  const jobsQuery = query(
+    collection(db, 'job_queue'),
+    where('project_id', '==', projectId),
+    where('type', '==', 'character_labeling')
+  );
+
+  return onSnapshot(jobsQuery, (snapshot) => {
+    const jobs = snapshot.docs.map((docSnapshot) => ({
+      ...docSnapshot.data(),
+      id: docSnapshot.id,
+    } as JobQueueDocument));
+
+    callback(jobs);
+  });
+}
+
+export function mapCharacterLabelingJobToUpdate(job: JobQueueDocument): CharacterLabelingJobUpdate {
+  return {
+    jobId: job.id,
+    status: job.status,
+    progress: job.progress,
+    seriesId: job.series_id,
+    episodeLabel: job.episode_label,
+    extractedCharacters: job.extracted_characters ?? [],
+    proposals: job.proposed_upserts ?? [],
+    error: job.error_message,
+  };
 }

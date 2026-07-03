@@ -7,9 +7,20 @@ import { useMithril } from "../MithrilContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { useToast } from "@/hooks/use-toast";
+import { useProject } from "@/contexts/ProjectContext";
 import type { Scene, Continuity } from "../StoryboardGenerator/types";
 import type { PropDesignerResultMetadata } from "../PropDesigner/types";
 import type { BgSheetResultMetadata } from "../BgSheetGenerator/types";
+import {
+  appendCharacterPromptContext,
+  assembleReferencedCharacterPrompts,
+  collectReferencedCharacterImageUrls,
+  collectSuccessfulCharacterFrameRefs,
+  getEpisodeOverrides,
+  getMasterCharacters,
+  type EpisodeOverrideDocument,
+  type MasterCharacterDocument,
+} from "../services/firestore";
 import type {
   ImageGenFrame,
   ImageGenSettings,
@@ -102,6 +113,7 @@ export default function ImageGenerator() {
     storyboardGenerator,
   } = useMithril();
 const { language, dictionary } = useLanguage();
+  const { currentProject } = useProject();
   const { toast } = useToast();
   const { trackImageGeneration, isClockedIn } = useCostTracker();
 
@@ -114,6 +126,8 @@ const { language, dictionary } = useLanguage();
   });
   const [characterAssets, setCharacterAssets] = useState<CharacterAssetRef[]>([]);
   const [backgroundAssets, setBackgroundAssets] = useState<BackgroundAssetRef[]>([]);
+  const [masterCharacters, setMasterCharacters] = useState<MasterCharacterDocument[]>([]);
+  const [episodeOverrides, setEpisodeOverrides] = useState<EpisodeOverrideDocument[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [isBatchRunning, setIsBatchRunning] = useState(false);
@@ -158,6 +172,41 @@ const { language, dictionary } = useLanguage();
     isBatchRunningRef.current = isBatchRunning;
   }, [isBatchRunning]);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadCharacterPromptContext = async () => {
+      if (!currentProjectId || !currentProject?.seriesId) {
+        setMasterCharacters([]);
+        setEpisodeOverrides([]);
+        return;
+      }
+
+      try {
+        const [masters, overrides] = await Promise.all([
+          getMasterCharacters(currentProject.seriesId),
+          getEpisodeOverrides(currentProject.seriesId, currentProjectId),
+        ]);
+        if (!cancelled) {
+          setMasterCharacters(masters);
+          setEpisodeOverrides(overrides);
+        }
+      } catch (error) {
+        console.warn("Failed to load character master prompt context:", error);
+        if (!cancelled) {
+          setMasterCharacters([]);
+          setEpisodeOverrides([]);
+        }
+      }
+    };
+
+    void loadCharacterPromptContext();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProjectId, currentProject?.seriesId]);
+
   // Cleanup on unmount
   useEffect(() => {
     isMountedRef.current = true;
@@ -179,6 +228,20 @@ const { language, dictionary } = useLanguage();
       setSelectedPartIndex(indices[indices.length - 1] ?? 0);
     }
   }, [storyPartIndices, generatedPartIndices, selectedPartIndex]);
+
+  const buildCharacterMergedPrompt = useCallback((frame: ImageGenFrame): string => {
+    const assemblies = assembleReferencedCharacterPrompts({
+      prompt: frame.prompt,
+      masters: masterCharacters,
+      overrides: episodeOverrides,
+      emotionLabels: {
+        frame: frame.frameLabel,
+        attention: frame.attentionLabel,
+      },
+    });
+
+    return appendCharacterPromptContext(frame.prompt, assemblies);
+  }, [masterCharacters, episodeOverrides]);
 
   // Load character and background assets from previous stages
   const loadAssets = useCallback(() => {
@@ -842,6 +905,32 @@ const { language, dictionary } = useLanguage();
           }
         }
 
+        const masterReferenceUrls = Array.from(new Set([
+          ...collectReferencedCharacterImageUrls({
+            prompt: frame.prompt,
+            masters: masterCharacters,
+          }),
+          ...collectSuccessfulCharacterFrameRefs({
+            prompt: frame.prompt,
+            masters: masterCharacters,
+            frames: framesRef.current.filter((candidate) => candidate.id !== frame.id),
+            getPrompt: (candidate) => candidate.prompt,
+            getImageUrl: (candidate) => candidate.imageUrl,
+          }),
+        ]));
+
+        for (const referenceUrl of masterReferenceUrls) {
+          try {
+            const compressed = await compressImage(referenceUrl, "image/webp", 768, 768, 0.7);
+            references.characters.push({
+              base64: compressed.base64,
+              mimeType: compressed.mimeType,
+            });
+          } catch (err) {
+            console.warn(`Failed to fetch/compress master character reference image ${referenceUrl}:`, err);
+          }
+        }
+
         // 3. Add reference frame if specified
         if (frame.refFrame) {
           const refFrame = framesRef.current.find((f) => f.frameLabel === frame.refFrame.trim());
@@ -881,7 +970,7 @@ const { language, dictionary } = useLanguage();
         if (effectiveStylePrompt) {
           fullPrompt += `STYLE: ${effectiveStylePrompt.trim()}\n`;
         }
-        fullPrompt += `SCENE: ${frame.prompt.trim()}`;
+        fullPrompt += `SCENE: ${buildCharacterMergedPrompt(frame).trim()}`;
         if (bgIdForPrompt) {
           fullPrompt += `\nBG: ${bgIdForPrompt}`;
         }
@@ -1002,7 +1091,7 @@ const { language, dictionary } = useLanguage();
         });
       }
     },
-    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, toast, setStageResult, trackImageGeneration, isClockedIn]
+    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, toast, setStageResult, trackImageGeneration, isClockedIn, buildCharacterMergedPrompt, masterCharacters]
   );
 
   // Parse batch range string

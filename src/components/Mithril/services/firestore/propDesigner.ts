@@ -197,6 +197,9 @@ export async function saveProp(
   if (input.variantDetails !== undefined) data.variantDetails = input.variantDetails;
   if (input.variantVisuals !== undefined) data.variantVisuals = input.variantVisuals;
 
+  if (input.masterCharacterId !== undefined) data.masterCharacterId = input.masterCharacterId;
+  if (input.descriptionBeforeMaster !== undefined) data.descriptionBeforeMaster = input.descriptionBeforeMaster;
+
   await setDoc(docRef, data);
 
   return docRef.id;

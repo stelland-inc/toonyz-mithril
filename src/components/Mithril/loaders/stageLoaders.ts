@@ -181,6 +181,8 @@ export async function loadPropDesigner(
     variantDetails: prop.variantDetails,
     variantVisuals: prop.variantVisuals,
     pushedToAssets: prop.pushedToAssets,
+    masterCharacterId: prop.masterCharacterId,
+    descriptionBeforeMaster: prop.descriptionBeforeMaster,
   }));
 
   const reconstructedSessions: PropDesignerResultMetadata["sessions"] = [];

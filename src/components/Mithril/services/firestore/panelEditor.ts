@@ -28,6 +28,9 @@ export interface PanelEditorPanelDocument {
   resultImageRef?: string;  // S3 URL for generated result
   status: string;           // ProcessingStatus value
   error?: string;
+  backgroundImageRef?: string; // S3 URL for extracted background plate
+  backgroundStatus?: string;   // ProcessingStatus value
+  backgroundError?: string;
 }
 
 // Firestore refs
@@ -108,6 +111,24 @@ export async function updatePanelEditorPanelResult(
 ): Promise<void> {
   const docRef = getPanelRef(projectId, panelId);
   await setDoc(docRef, { resultImageRef, status }, { merge: true });
+}
+
+/**
+ * Update a panel's extracted background (after job completes)
+ */
+export async function updatePanelEditorPanelBackground(
+  projectId: string,
+  panelId: string,
+  backgroundImageRef: string,
+  status: string,
+  error?: string
+): Promise<void> {
+  const docRef = getPanelRef(projectId, panelId);
+  await setDoc(
+    docRef,
+    { backgroundImageRef, backgroundStatus: status, ...(error !== undefined ? { backgroundError: error } : {}) },
+    { merge: true }
+  );
 }
 
 /**

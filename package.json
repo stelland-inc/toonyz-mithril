@@ -14,6 +14,9 @@
     "test:watch": "vitest",
     "eval": "tsx evals/run.ts",
     "eval:route": "vitest run evals/runners/route-eval.test.ts",
+    "character-master:xlsx-to-json": "tsx scripts/character-master-xlsx-to-json.ts",
+    "character-qa:xlsx-to-json": "tsx scripts/character-qa-xlsx-to-json.ts",
+    "character-master:import": "tsx scripts/character-master-import.ts",
     "postinstall": "npx patch-package",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"
