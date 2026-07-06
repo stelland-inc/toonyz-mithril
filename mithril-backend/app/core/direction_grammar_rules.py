@@ -75,7 +75,10 @@ def _check_unknown_pattern(scenes: list[dict[str, Any]], i: int) -> str | None:
     if not pattern_id:
         return None
     if pattern_id not in DIRECTION_PATTERNS:
-        return f"Unknown directionPatternId '{pattern_id}' (not in 30-pattern catalog)."
+        return (
+            f"Scene was assigned an unrecognised direction pattern ('{pattern_id}'). "
+            "Re-run to let the AI pick a valid pattern."
+        )
     return None
 
 
@@ -90,8 +93,8 @@ def _check_goal_pattern_mismatch(scenes: list[dict[str, Any]], i: int) -> str | 
         return None  # DG_UNKNOWN_PATTERN already catches this
     if pattern["goal"] != goal:
         return (
-            f"directionGoal '{goal}' does not match pattern '{pattern_id}' "
-            f"(expected goal '{pattern['goal']}')."
+            f"The direction goal for this scene ('{goal}') doesn't match the assigned pattern '{pattern_id}'. "
+            "Re-run to resolve the mismatch."
         )
     return None
 
@@ -109,8 +112,8 @@ def _check_triple_same_goal(scenes: list[dict[str, Any]], i: int) -> str | None:
     # Fire exactly once: when this scene completes the over-long run.
     if run_length == MAX_CONSECUTIVE_SAME_GOAL + 1:
         return (
-            f"Scene completes a run of {run_length} consecutive '{goal}' scenes "
-            f"(max allowed: {MAX_CONSECUTIVE_SAME_GOAL})."
+            f"Too many consecutive scenes share the same direction goal ('{goal}'). "
+            "This can make the video feel repetitive. Re-run to get better pacing variety."
         )
     return None
 
@@ -129,8 +132,9 @@ def _check_trigger_inconsistent(scenes: list[dict[str, Any]], i: int) -> str | N
     use_when: set[str] = set(pattern.get("useWhen", []))
     if use_when and not set(triggers) & use_when:
         return (
-            f"directionMatchedTriggers {triggers} share no elements with "
-            f"pattern '{pattern_id}' useWhen triggers {sorted(use_when)}."
+            f"The direction pattern assigned to this scene ('{pattern_id}') doesn't quite fit its narrative triggers. "
+            "The cinematic style may feel slightly off. "
+            "Re-run if this scene is important."
         )
     return None
 
@@ -150,9 +154,9 @@ def _check_clip_count_vs_sequence(scenes: list[dict[str, Any]], i: int) -> str |
     clip_count = len(clips)
     if clip_count < MIN_CLIP_TO_BEAT_RATIO * beats:
         return (
-            f"Scene has {clip_count} clip(s) but pattern '{pattern_id}' "
-            f"requires at least {MIN_CLIP_TO_BEAT_RATIO * beats:.1f} clips "
-            f"({beats} beats × {MIN_CLIP_TO_BEAT_RATIO} ratio)."
+            f"This scene has too few clips ({clip_count}) for the assigned direction pattern '{pattern_id}' "
+            f"to fully play out ({beats} beats). The video will still generate but some cinematic beats may be skipped. "
+            "Re-run if this scene is important."
         )
     return None
 
@@ -163,8 +167,8 @@ def _check_low_confidence(scenes: list[dict[str, Any]], i: int) -> str | None:
         return None
     if confidence < MIN_PATTERN_CONFIDENCE:
         return (
-            f"directionPatternConfidence {confidence:.2f} is below "
-            f"threshold {MIN_PATTERN_CONFIDENCE}."
+            f"The AI wasn't confident in the direction pattern it picked for this scene (confidence: {confidence:.0%}). "
+            "The result may not match the intended cinematic style. Re-run Story Adaptation if the scene feels wrong."
         )
     return None
 
@@ -172,7 +176,7 @@ def _check_low_confidence(scenes: list[dict[str, Any]], i: int) -> str | None:
 def _check_missing_classification(scenes: list[dict[str, Any]], i: int) -> str | None:
     scene = scenes[i]
     if not scene.get("directionGoal") and not scene.get("directionPatternId"):
-        return "Classifier abstained: no directionGoal or directionPatternId present."
+        return "The AI did not assign a direction pattern to this scene. Re-run Story Adaptation to classify it."
     return None
 
 
