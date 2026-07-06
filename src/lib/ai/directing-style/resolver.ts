@@ -46,7 +46,7 @@ export function resolveStyle(styleId: string, input: ResolveStyleInput): Resolve
   // Short style cue: film title + aspect
   const storyboardHint = `${card.filmTitle} (${resolveAspect(card.aspect, input.projectFormat)})`;
 
-  const { warnings } = validate(stylePrompt);
+  const { warnings } = validate(stylePrompt, preset.validationChecks);
 
   return { stylePrompt, movementTokens, storyboardHint, warnings };
 }

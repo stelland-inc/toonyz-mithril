@@ -1,3 +1,5 @@
+import { NonNegotiableCheck } from "./validate";
+
 export type LightSource = { id: string; label: string; descriptor: string };
 export type Composition = { id: string; label: string; descriptor: string };
 export type Movement = { id: string; label: string; descriptor: string };
@@ -22,6 +24,12 @@ export interface StylePreset {
     | "composition" | "atmosphere" | "movement" | "grading"
     | "attribution" | "negative"
   >;
+  /** Positive style-attribution clause emitted for the "attribution" slot. */
+  attribution: string;
+  /** Raw negative cues; folded into positive language by translateForGemini(). */
+  negativeCues: string[];
+  /** Preset-specific non-negotiable checks; falls back to WKW_CHECKS when omitted. */
+  validationChecks?: NonNegotiableCheck[];
 }
 
 const wkwCore: CoreTokens = {
@@ -206,4 +214,177 @@ export const WKW_PRESET: StylePreset = {
     "attribution",
     "negative",
   ],
+  attribution:
+    "anime style, hand-drawn animation, Wong Kar-wai animated film, Christopher Doyle cinematography reimagined in anime, lush painterly backgrounds, expressive linework, cinematic anime still",
+  negativeCues: [
+    "avoid flat unmotivated lighting",
+    "avoid neutral grey palette",
+    "avoid centred composition",
+    "avoid clean digital sharpness",
+  ],
+  // validationChecks omitted → validate() falls back to WKW_CHECKS.
+};
+
+// ---------------------------------------------------------------------------
+// Piccoma webtoon-origin AI animation PV
+//
+// Derived from the "웹툰 원작 AI 애니메이션 PV" directing-grammar analysis of 6
+// Piccoma anime PVs. This look is deliberately the INVERSE of WKW: high-key,
+// grainless, evenly (un)motivated illustration lighting, smooth digital tween
+// motion, and a direct-to-camera gaze. Its non-negotiables and validation
+// checks are therefore distinct from WKW's.
+// ---------------------------------------------------------------------------
+
+const piccomaCore: CoreTokens = {
+  cameraSystem:
+    "static webtoon illustration animated via smooth digital tween, eye-level frontal framing, locked-off camera with zero handheld shake and smooth optical-smear-free motion",
+
+  // Illustration-native — no optical lens system. Left empty; the "lens" slot
+  // is intentionally excluded from assemblyOrder below.
+  lensChoices: [],
+
+  lightSources: [
+    {
+      id: "L1",
+      label: "even ambient glow",
+      descriptor:
+        "flat even ambient glow across the whole figure, airbrushed soft rim-light, unmotivated even illumination lighting the face uniformly",
+    },
+    {
+      id: "L2",
+      label: "magic effect emission",
+      descriptor:
+        "magic-circle, aura, and eye-highlight emission act as the dominant light source and set the scene colour temperature",
+    },
+    {
+      id: "L3",
+      label: "soft diffusion",
+      descriptor:
+        "soft diffused near-shadowless product-shot lighting, catalogue / beauty-ad even illumination",
+    },
+    {
+      id: "L4",
+      label: "power-reveal backlight",
+      descriptor:
+        "rim / back light silhouette reserved for the power-reveal hero cut",
+    },
+  ],
+
+  compositions: [
+    {
+      id: "C1",
+      label: "centered close-up",
+      descriptor:
+        "centered single-character close-up, background thrown out of focus, direct gaze toward camera",
+    },
+    {
+      id: "C2",
+      label: "symmetric two-shot",
+      descriptor:
+        "symmetric two-shot, characters mirrored left / right facing each other (romance) or back-to-back (conflict)",
+    },
+    {
+      id: "C3",
+      label: "text-image layout",
+      descriptor:
+        "text-image layout reserving lower-third negative space for title copy and dialogue",
+    },
+    {
+      id: "C4",
+      label: "power-reveal full shot",
+      descriptor:
+        "power-reveal full shot, low-angle silhouette or backlit hero framing, used once or twice for maximum impact",
+    },
+  ],
+
+  atmosphereTexture:
+    "high-key bright grade, clean digital finish, grainless and halation-free, particle overlay (light dust / petals / magic sparks) drifting in local loops, title-card space reserved in the lower third",
+
+  movementPrinciples: [
+    {
+      id: "M1",
+      label: "Ken-Burns zoom / pan",
+      descriptor:
+        "slow Ken-Burns push-in / pull-out over the static illustration, timed to the beat",
+    },
+    {
+      id: "M2",
+      label: "multi-layer parallax",
+      descriptor:
+        "multi-layer parallax — background / mid-ground / character / foreground particle layers drift at different speeds for 2.5D depth",
+    },
+    {
+      id: "M3",
+      label: "local loop animation",
+      descriptor:
+        "local loop animation — hair sway, cloth flutter, eye blink, magic-circle rotation, particle drift; a living still, not full acting",
+    },
+  ],
+
+  gradingPrinciples:
+    "high-key: keep shadows saturated and readable, never crushed to black, bright vivid tone; skin pushed bright and clear toward pastel; highest saturation reserved for magic / emotion accents",
+
+  nonNegotiables: [
+    "uniform bright lighting — even ambient / rim glow, never single-source low-key gloom",
+    "gaze by format — direct-to-camera gaze for PV cuts, eye-to-partner gaze for episode cuts",
+    "smooth digital tween motion — no handheld shake, no step-printing smear",
+    "palette as genre code — midnight-navy = action, warm-rose = villainess, low-sat green = nature fantasy, monochromatic-blue = possession",
+    "reserve title / text negative space at the framing stage, not after",
+  ],
+};
+
+const PICCOMA_CHECKS: NonNegotiableCheck[] = [
+  { label: "High-key bright grade", keywords: ["high-key", "bright", "clean digital", "vivid"] },
+  {
+    label: "Even / unmotivated lighting",
+    keywords: ["ambient", "rim-light", "rim light", "diffusion", "airbrush", "uniformly lit"],
+  },
+  {
+    label: "Digital tween motion",
+    keywords: ["tween", "ken-burns", "parallax", "push-in", "pull-out", "loop"],
+  },
+  { label: "Direct / eye-level gaze", keywords: ["gaze", "toward camera", "eye-level", "frontal"] },
+  {
+    label: "Genre-coded palette",
+    keywords: ["palette", "navy", "rose", "green", "monochromatic", "gold", "beige"],
+  },
+  { label: "Particle overlay", keywords: ["particle", "petals", "sparks", "dust", "glow"] },
+  {
+    label: "Centered / symmetric composition",
+    keywords: ["centered", "centred", "symmetric", "close-up", "two-shot", "negative space", "lower third"],
+  },
+  { label: "Clean finish (no grain)", keywords: ["clean digital", "clean finish", "high-key"] },
+  { label: "Reserved title / text space", keywords: ["title-card", "lower third", "negative space"] },
+];
+
+export const PICCOMA_PV_PRESET: StylePreset = {
+  id: "piccoma-pv",
+  displayName: "Piccoma",
+  core: piccomaCore,
+  // Note: no "lens" slot — this look is illustration-native, not lens-based.
+  assemblyOrder: [
+    "camera",
+    "aspect",
+    "lighting",
+    "palette",
+    "composition",
+    "atmosphere",
+    "movement",
+    "grading",
+    "attribution",
+    "negative",
+  ],
+  attribution:
+    "anime style, webtoon-origin AI animation PV, high-key idol-grade key art, clean cel-shaded 2D anime, bright vivid promotional anime still",
+  // Phrased positively on purpose: Gemini responds to affirmative cues, and this
+  // avoids the generic no/without → positive rewrite in translateForGemini()
+  // mangling hyphenated terms (e.g. "low-key") mid-sentence.
+  negativeCues: [
+    "grainless clean digital finish",
+    "halation-free bright highlights",
+    "locked tween motion with zero handheld shake",
+    "high-key exposure, never underexposed",
+    "bright clear pastel skin, never muddy or desaturated",
+  ],
+  validationChecks: PICCOMA_CHECKS,
 };

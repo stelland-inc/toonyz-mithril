@@ -40,4 +40,113 @@ export const CHUNGKING_CARD: Card = {
   ],
 };
 
-export const ALL_CARDS: Card[] = [ITMFL_CARD, CHUNGKING_CARD];
+// ---------------------------------------------------------------------------
+// Piccoma webtoon-origin AI animation PV — per-title palette cards.
+// Colours are the representative hex values extracted in the source analysis,
+// rendered here as descriptive names. `lensBias` is illustration-native (the
+// PICCOMA_PV_PRESET assemblyOrder has no "lens" slot, so it is unused).
+// ---------------------------------------------------------------------------
+
+export const KOUSHAKU_CARD: Card = {
+  id: "koushaku",
+  filmTitle: "The Marquis' Strongest Youngest Son",
+  aspect: "16:9",
+  palette: ["midnight navy", "slate indigo", "lavender grey", "dusty purple", "rose mauve", "silver lilac"],
+  lightingBias:
+    "dark navy-to-violet base with gold magic emission as the only high-saturation accent; glowing FX substitutes for the light source",
+  lensBias: "illustration-native framing, no optical lens",
+  signatureMotifs: [
+    "low-angle hero shot looking up at the protagonist",
+    "radial speed-lines + particle burst on spell activation",
+    "gold magic-circle emission",
+  ],
+};
+
+export const AKUYAKU_CARD: Card = {
+  id: "akuyaku",
+  filmTitle: "The Villainess Hides Her Wealth",
+  aspect: "16:9",
+  palette: ["dark brown", "warm grey", "taupe", "sand beige", "dusty rose", "blush"],
+  lightingBias:
+    "soft diffusion, near-shadowless catalogue / beauty-ad even illumination — lowest shadow contrast of the set",
+  lensBias: "illustration-native framing, no optical lens",
+  signatureMotifs: [
+    "macro-detail insert of dress embroidery and jewels",
+    "expression-acting close-ups (surprise / smile / smirk)",
+    "high-key warm product-shot framing",
+  ],
+};
+
+export const RYOKUIN_CARD: Card = {
+  id: "ryokuin",
+  filmTitle: "Crown of the Green Shade",
+  aspect: "16:9",
+  palette: ["forest black", "moss grey", "olive shadow", "dark sage"],
+  lightingBias:
+    "lowest saturation and narrowest tonal contrast of the set — consistent low-sat green-grey shade palette throughout",
+  lensBias: "illustration-native framing, no optical lens",
+  signatureMotifs: [
+    "strong foreground parallax of leaves / branches streaming past",
+    "serif gold-foil title typography",
+    "canopy shade depth",
+  ],
+};
+
+export const DAREDARE_CARD: Card = {
+  id: "daredare",
+  filmTitle: "Someone Has Possessed Me",
+  aspect: "16:9",
+  palette: ["deep navy", "midnight blue", "cobalt", "steel blue", "dusty sky", "pale blue"],
+  lightingBias:
+    "coldest monochromatic-blue tone of the set, expressing the unease and estrangement of possession",
+  lensBias: "illustration-native framing, no optical lens",
+  signatureMotifs: [
+    "symmetric two-shot mirroring the possessor and the original self",
+    "fog / light-particle layers overlapping in front of and behind the figure",
+    "blurred-boundary reflections",
+  ],
+};
+
+// NOTE: jamamono is an actual EPISODE 1, not a PV. Its grammar diverges from the
+// PV preset (partner-gaze not camera-gaze, per-scene fluid palette, longer cuts).
+// Registered under PICCOMA_PV_PRESET for now; a dedicated episode preset is TODO.
+export const JAMAMONO_CARD: Card = {
+  id: "jamamono",
+  filmTitle: "I Reincarnated as the Obstacle (Ep. 1)",
+  aspect: "16:9",
+  palette: ["wood brown", "amber wood", "slate blue", "pale cobalt", "light grey", "off-white"],
+  lightingBias:
+    "per-scene fluid colour script (interior warm / exterior cool) rather than a single mood-board — episode grammar, not PV",
+  lensBias: "illustration-native framing, no optical lens",
+  signatureMotifs: [
+    "shot / reverse-shot dialogue with gaze toward the partner, not camera",
+    "wide establishing shots + prop / document inserts",
+    "longer 3-6s narration-rhythm cuts",
+  ],
+};
+
+export const OSUSUME_CARD: Card = {
+  id: "osusume",
+  filmTitle: "Recommended 6-Title Highlight Reel",
+  aspect: "16:9",
+  palette: ["dark slate", "warm grey", "taupe", "olive gold", "sand", "off-white"],
+  lightingBias:
+    "each title keeps its own palette; ultra-fast omnibus mastered at 1080p",
+  lensBias: "illustration-native framing, no optical lens",
+  signatureMotifs: [
+    "1-2 signature cuts per title (power reveal / close-up / logo)",
+    "logo / title card between titles",
+    "fastest cut rhythm of the set (~1-2s)",
+  ],
+};
+
+export const ALL_CARDS: Card[] = [
+  ITMFL_CARD,
+  CHUNGKING_CARD,
+  KOUSHAKU_CARD,
+  AKUYAKU_CARD,
+  RYOKUIN_CARD,
+  DAREDARE_CARD,
+  JAMAMONO_CARD,
+  OSUSUME_CARD,
+];

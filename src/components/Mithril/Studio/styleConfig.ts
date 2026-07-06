@@ -28,7 +28,13 @@ export type GuidedStyleId =
   | 'live-action'
   | 'korean-webtoon'
   | 'wkw-itmfl'
-  | 'wkw-chungking';
+  | 'wkw-chungking'
+  | 'piccoma-koushaku'
+  | 'piccoma-akuyaku'
+  | 'piccoma-ryokuin'
+  | 'piccoma-daredare'
+  | 'piccoma-jamamono'
+  | 'piccoma-osusume';
 
 export interface GuidedStyleConfig {
   /** Preset key. */
@@ -104,6 +110,42 @@ export const GUIDED_STYLES: Record<GuidedStyleId, GuidedStyleConfig> = {
     description: 'Neon-soaked step-printing, 28mm ultra-wide, electric blue shadows.',
     stylePrompt: resolveStyle('wkw-chungking', { projectFormat: 'landscape' }).stylePrompt,
   },
+  'piccoma-koushaku': {
+    id: 'piccoma-koushaku',
+    label: 'Piccoma PV / Dark Fantasy Action',
+    description: 'High-key anime PV — midnight navy + gold magic, low-angle hero shots.',
+    stylePrompt: resolveStyle('piccoma-koushaku', { projectFormat: 'landscape' }).stylePrompt,
+  },
+  'piccoma-akuyaku': {
+    id: 'piccoma-akuyaku',
+    label: 'Piccoma PV / Villainess Romance',
+    description: 'Soft high-key warm rose-beige, near-shadowless beauty-ad lighting.',
+    stylePrompt: resolveStyle('piccoma-akuyaku', { projectFormat: 'landscape' }).stylePrompt,
+  },
+  'piccoma-ryokuin': {
+    id: 'piccoma-ryokuin',
+    label: 'Piccoma PV / Nature Fantasy',
+    description: 'Low-saturation green-grey shade palette, heavy foliage parallax.',
+    stylePrompt: resolveStyle('piccoma-ryokuin', { projectFormat: 'landscape' }).stylePrompt,
+  },
+  'piccoma-daredare': {
+    id: 'piccoma-daredare',
+    label: 'Piccoma PV / Possession Suspense',
+    description: 'Monochromatic blue, symmetric two-shots, blurred-boundary fog layers.',
+    stylePrompt: resolveStyle('piccoma-daredare', { projectFormat: 'landscape' }).stylePrompt,
+  },
+  'piccoma-jamamono': {
+    id: 'piccoma-jamamono',
+    label: 'Piccoma Episode / Narrative',
+    description: 'Episode grammar — fluid per-scene palette, shot/reverse-shot, longer cuts.',
+    stylePrompt: resolveStyle('piccoma-jamamono', { projectFormat: 'landscape' }).stylePrompt,
+  },
+  'piccoma-osusume': {
+    id: 'piccoma-osusume',
+    label: 'Piccoma PV / Highlight Reel',
+    description: 'Ultra-fast omnibus of signature cuts, each title keeping its palette.',
+    stylePrompt: resolveStyle('piccoma-osusume', { projectFormat: 'landscape' }).stylePrompt,
+  },
 };
 
 /** Ordered list of style presets for rendering the selector grid. */
@@ -118,6 +160,12 @@ export const GUIDED_STYLE_ORDER: GuidedStyleId[] = [
   'korean-webtoon',
   'wkw-itmfl',
   'wkw-chungking',
+  'piccoma-koushaku',
+  'piccoma-akuyaku',
+  'piccoma-ryokuin',
+  'piccoma-daredare',
+  'piccoma-jamamono',
+  'piccoma-osusume',
 ];
 
 /**
