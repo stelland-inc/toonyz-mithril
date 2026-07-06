@@ -39,6 +39,31 @@ function mapJobToUpdate(job: JobQueueDocument): WebtoonJobUpdate {
   };
 }
 
+// Key a job to its panel (reframe) or page (bubble-detect). Each key may have
+// MANY job docs — every reframe/retry creates a new one — so state must be driven
+// only by the latest job per key.
+function keyForJob(job: JobQueueDocument): string {
+  return job.type === 'webtoon_bubble_detect'
+    ? `bubble_${job.page_index ?? job.id}`
+    : `panel_${job.clip_index ?? job.id}`;
+}
+
+function computeLatestByKey(jobs: JobQueueDocument[]): Map<string, JobQueueDocument> {
+  const latestByKey = new Map<string, JobQueueDocument>();
+  jobs.forEach((job) => {
+    if (!job.id) return;
+    const key = keyForJob(job);
+    const existing = latestByKey.get(key);
+    if (
+      !existing ||
+      (job.created_at && existing.created_at && job.created_at > existing.created_at)
+    ) {
+      latestByKey.set(key, job);
+    }
+  });
+  return latestByKey;
+}
+
 interface UseWebtoonReframeOrchestratorOptions {
   projectId: string | null;
   dispatch: Dispatch<WebtoonReframeAction>;
@@ -125,27 +150,26 @@ export function useWebtoonReframeOrchestrator({
       (jobs: JobQueueDocument[]) => {
         const isInitial = initialSnapshotRef.current;
 
+        // Only the LATEST job per key drives panel/page state. A panel accumulates
+        // many job docs (every reframe/retry adds one); applying a superseded
+        // completed job would overwrite the panel with a stale OLD reframe result.
+        const latestByKey = computeLatestByKey(jobs);
+        const latestIds = new Set<string>();
+        latestByKey.forEach((job) => { if (job.id) latestIds.add(job.id); });
+
+        // Permanently suppress every superseded historical job so a later snapshot
+        // (e.g. triggered by clicking Reframe on ONE panel) can never replay them
+        // onto other panels.
+        jobs.forEach((job) => {
+          if (job.id && !latestIds.has(job.id)) {
+            processedJobIdsRef.current.add(job.id);
+          }
+        });
+
         if (isInitial) {
           initialSnapshotRef.current = false;
 
-          // On initial snapshot: build latest-per-key map, queue as pendingUpdates
-          const latestByKey = new Map<string, JobQueueDocument>();
-          jobs.forEach((job) => {
-            if (!job.id) return;
-            // Key: for bubble-detect use page_index, for reframe use panel_index
-            const key =
-              job.type === 'webtoon_bubble_detect'
-                ? `bubble_${job.page_index ?? job.id}`
-                : `panel_${job.clip_index ?? job.id}`;
-            const existing = latestByKey.get(key);
-            if (
-              !existing ||
-              (job.created_at && existing.created_at && job.created_at > existing.created_at)
-            ) {
-              latestByKey.set(key, job);
-            }
-          });
-
+          // On initial snapshot: queue latest-per-key as pendingUpdates
           const updates: WebtoonJobUpdate[] = [];
           latestByKey.forEach((job) => {
             const update = mapJobToUpdate(job);
@@ -165,8 +189,8 @@ export function useWebtoonReframeOrchestrator({
           return;
         }
 
-        // Subsequent snapshots: forward directly
-        jobs.forEach((job) => {
+        // Subsequent snapshots: apply only the latest job per key, once each.
+        latestByKey.forEach((job) => {
           if (!job.id) return;
           if (processedJobIdsRef.current.has(job.id)) return;
 
