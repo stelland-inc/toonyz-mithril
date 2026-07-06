@@ -289,6 +289,8 @@ export interface WebtoonComposerState {
    * position k" means `panelOrder[k]` starts a new page.
    */
   pageBreaks: number[];
+  /** True once the user has explicitly added or removed a page break via the UI. Prevents auto-re-seeding intentional empty pageBreaks arrays. */
+  pageBreaksUserEdited: boolean;
   /** Bubbles keyed by pageIndex (raw from Firestore). */
   bubblesByPage: Record<number, BubbleItem[]>;
 

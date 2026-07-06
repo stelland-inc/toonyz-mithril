@@ -1067,7 +1067,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
               saved.maxSliceHeight,
               saved.panelsPerPage
             );
-            const lockedEmpty = saved.pageBreaks.length === 0 && derived.length > 0;
+            const lockedEmpty = saved.pageBreaks.length === 0 && derived.length > 0 && !saved.pageBreaksUserEdited;
             if (!saved.pageBreaksSeeded || lockedEmpty) {
               didMigrate = true;
               seededBreaks = derived;
@@ -1169,6 +1169,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             panelsPerPage: saved.panelsPerPage,
             panelOrder: restoredOrder,
             pageBreaks: didMigrate ? seededBreaks : saved.pageBreaks,
+            pageBreaksUserEdited: saved.pageBreaksUserEdited,
             bubbleOverrides: saved.bubbleOverrides,
             panelOverrides: saved.panelOverrides ?? {},
             hiddenBubbleIds: saved.hiddenBubbleIds,
@@ -1230,6 +1231,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
               panelsPerPage: initialState.panelsPerPage,
               panelOrder: defaultOrder,
               pageBreaks: freshBreaks,
+              pageBreaksUserEdited: false,
               bubbleOverrides: {},
               panelOverrides: {},
               hiddenBubbleIds: [],
@@ -1396,6 +1398,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     setPreviewVersion((v) => v + 1);
   }, [
     state.panelOrder,
+    state.pageBreaks,
     state.gutterPx,
     state.backgroundColor,
     state.canvasSectionColors,
@@ -1421,6 +1424,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         panelsPerPage: s.panelsPerPage,
         panelOrder: s.panelOrder,
         pageBreaks: s.pageBreaks,
+        pageBreaksUserEdited: s.pageBreaksUserEdited,
       }).catch(console.error);
     }, 600);
     return () => clearTimeout(timer);
@@ -1434,6 +1438,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     state.panelsPerPage,
     state.panelOrder,
     state.pageBreaks,
+    state.pageBreaksUserEdited,
     projectId,
   ]);
 
@@ -2378,6 +2383,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
       await saveWebtoonComposer(projectId, {
         panelOrder: s.panelOrder,
         pageBreaks: s.pageBreaks,
+        pageBreaksUserEdited: s.pageBreaksUserEdited,
         gutterPx: s.gutterPx,
         backgroundColor: s.backgroundColor,
         canvasSectionColors: s.canvasSectionColors,
@@ -2735,6 +2741,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
         canvasSectionColors: s.canvasSectionColors,
         panelOrder: s.panelOrder,
         pageBreaks: s.pageBreaks,
+        pageBreaksUserEdited: s.pageBreaksUserEdited,
         gutterPx: s.gutterPx,
         backgroundColor: s.backgroundColor,
         perPanelPadding: s.perPanelPadding,
@@ -3085,6 +3092,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
             canvasSectionColors: s.canvasSectionColors,
             panelOrder: s.panelOrder,
             pageBreaks: s.pageBreaks,
+            pageBreaksUserEdited: s.pageBreaksUserEdited,
             gutterPx: s.gutterPx,
             backgroundColor: s.backgroundColor,
             perPanelPadding: s.perPanelPadding,
@@ -3205,6 +3213,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     dispatch,
     orderedPanels,
     originalPages,
+    pageBreaks: state.pageBreaks,
     previewDataUrl,
     exportPreviewDataUrl,
     setExportPreviewActive,

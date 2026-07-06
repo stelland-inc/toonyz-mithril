@@ -72,6 +72,7 @@ export default function WebtoonComposer() {
     savePreviewScrollTop,
     savePreviewCache,
     isSavingPreview,
+    pageBreaks,
   } = useWebtoonComposer({ projectId });
 
   const {
@@ -87,6 +88,16 @@ export default function WebtoonComposer() {
     slices,
     hiddenBubbleIds,
   } = state;
+
+  // Page-break UI derived values
+  const pageBreakSet = new Set(pageBreaks);
+  const pageStartPos = currentPage === 0 ? 0 : (pageBreaks[currentPage - 1] ?? 0);
+  const pageEndPos = currentPage < pageBreaks.length ? pageBreaks[currentPage] : state.panelOrder.length;
+  const addableBreakPositions: number[] = [];
+  for (let pos = pageStartPos + 1; pos < pageEndPos; pos++) {
+    if (!pageBreakSet.has(pos)) addableBreakPositions.push(pos);
+  }
+  const currentPageBreakPos: number | null = currentPage > 0 ? (pageBreaks[currentPage - 1] ?? null) : null;
 
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   // Multi-select for panels in the Preview: shift/ctrl/cmd-click adds/removes
@@ -750,6 +761,22 @@ export default function WebtoonComposer() {
                     draggable={false}
                     className="block w-full select-none"
                   />
+                  {currentPageBreakPos !== null && (
+                    <div
+                      className="absolute top-0 left-0 right-0 z-20 flex justify-center pointer-events-none"
+                      style={{ height: 0 }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => dispatch({ type: 'REMOVE_PAGE_BREAK', position: currentPageBreakPos })}
+                        title={`Merge page ${currentPage + 1} with page ${currentPage}`}
+                        aria-label="Remove page break"
+                        className="pointer-events-auto -translate-y-1/2 inline-flex items-center gap-1 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-red-300 dark:border-red-700 shadow px-2 py-0.5 text-xs font-medium text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-900/40 transition-colors"
+                      >
+                        ✕ merge pages
+                      </button>
+                    </div>
+                  )}
                   {panelOverlays.map((overlay) => (
                     <DraggablePanel
                       key={`panel-${overlay.panelIndex}`}
@@ -769,6 +796,29 @@ export default function WebtoonComposer() {
                       groupMove={groupMove}
                     />
                   ))}
+                  {addableBreakPositions.map((breakPos) => {
+                    const upperPanelId = state.panelOrder[breakPos - 1];
+                    const overlay = panelOverlays.find((o) => o.panelIndex === upperPanelId);
+                    if (!overlay) return null;
+                    const gapY = overlay.top + overlay.height;
+                    return (
+                      <div
+                        key={breakPos}
+                        className="absolute left-0 right-0 z-20 flex justify-center pointer-events-none"
+                        style={{ top: gapY, height: 0 }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => dispatch({ type: 'ADD_PAGE_BREAK', position: breakPos })}
+                          title="Split page here"
+                          aria-label={`Add page break before panel ${breakPos + 1}`}
+                          className="pointer-events-auto -translate-y-1/2 inline-flex items-center gap-1 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-blue-300 dark:border-blue-700 shadow px-2 py-0.5 text-xs font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/40 transition-colors"
+                        >
+                          + page break
+                        </button>
+                      </div>
+                    );
+                  })}
                   {bubbleOverlays.map((overlay) => (
                     <DraggableBubble
                       key={overlay.bubbleId}

@@ -113,6 +113,8 @@ export interface WebtoonComposerData {
    * the #467 legacy-pagination migration to decide whether to seed breaks.
    */
   pageBreaksSeeded: boolean;
+  /** True once user has explicitly added/removed a break; prevents auto-re-seed of intentional empty pageBreaks. */
+  pageBreaksUserEdited: boolean;
   /**
    * One-shot flag: `true` once the #465 SFX page-scoped re-anchoring migration
    * has run for this doc. Absent/false on docs saved before #465 — the loader
@@ -160,6 +162,7 @@ export async function getWebtoonComposer(
     panelOrder: Array.isArray(data.panelOrder) ? data.panelOrder : [],
     pageBreaks: sanitizePageBreaks(data.pageBreaks),
     pageBreaksSeeded: Array.isArray(data.pageBreaks),
+    pageBreaksUserEdited: data.pageBreaksUserEdited === true,
     sfxPageScoped: data.sfxPageScoped === true,
     gutterPx: typeof data.gutterPx === 'number' ? data.gutterPx : 0,
     backgroundColor:
