@@ -230,6 +230,7 @@ export interface JobQueueDocument {
     totalClipCount?: number;
     ragReferences?: RagReference[];
     ragSkipped?: boolean;
+    directionValidation?: Array<{ ruleId: string; severity: 'HARD' | 'WARNING' | 'INFO'; message: string; sceneIndex: number }>;
   };
   // When false, this is a throwaway comparison run (without-RAG-context A/B side);
   // the canonical orchestrator must ignore it so it never persists as the result.
@@ -2345,6 +2346,7 @@ export interface StoryAdaptationJobUpdate {
     totalClipCount?: number;
     ragReferences?: RagReference[];
     ragSkipped?: boolean;
+    directionValidation?: Array<{ ruleId: string; severity: 'HARD' | 'WARNING' | 'INFO'; message: string; sceneIndex: number }>;
   };
   error?: string;
 }

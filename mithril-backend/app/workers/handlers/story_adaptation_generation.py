@@ -9,6 +9,7 @@ from google.genai import types
 
 from app.config import get_settings
 from app.core.direction_grammar import DIRECTION_PATTERNS, GOAL_FAMILY_DESCRIPTIONS, build_classifier_context
+from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
@@ -684,6 +685,35 @@ async def process_story_adaptation(
         # Use the best result seen across gate passes (highest reorder/visualize share).
         result = best_result if best_result is not None else result
 
+        # Run direction-grammar validation on the final coerced scenes.
+        # DG_UNKNOWN_PATTERN and DG_GOAL_PATTERN_MISMATCH won't fire here because
+        # _parse_adapted_story already coerces those fields — no double-correction.
+        # HARD messages (e.g. DG_TRIPLE_SAME_GOAL) are advisory; they do not fail the job.
+        dg_result = validate_direction_sequence(result["adaptedScenes"])
+        result["directionValidation"] = [
+            {
+                "ruleId": m.rule_id,
+                "severity": m.severity.value,
+                "message": m.message,
+                "sceneIndex": m.scene_index,
+            }
+            for m in dg_result.messages
+        ]
+        severity_counts = {
+            s.value: len(msgs)
+            for s, msgs in dg_result.by_severity().items()
+            if msgs
+        }
+        if severity_counts:
+            log_fn = logger.warning if not dg_result.is_valid else logger.info
+            log_fn(
+                f"[STORY-ADAPTATION] Job {job_id} direction-grammar validation: {severity_counts}"
+            )
+        else:
+            logger.info(
+                f"[STORY-ADAPTATION] Job {job_id} direction-grammar validation: clean"
+            )
+
         _log_adaptation_action_distribution(job_id, result["adaptedScenes"])
 
         # Save result to job document
@@ -723,6 +753,7 @@ async def process_story_adaptation(
                 "totalClipCount": result["totalClipCount"],
                 "ragReferences": result["ragReferences"],
                 "ragSkipped": result["ragSkipped"],
+                "directionValidation": result.get("directionValidation", []),
                 "jobId": job_id,
                 "updatedAt": SERVER_TIMESTAMP,
             }

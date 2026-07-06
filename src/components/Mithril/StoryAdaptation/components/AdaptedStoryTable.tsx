@@ -5,7 +5,8 @@ import { HookTypeBadge } from "./HookTypeBadge";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
 import { DirectionGoalPatternControl } from "./DirectionGoalPatternControl";
 import { ClipRow } from "./ClipRow";
-import type { AdaptedScene, AdaptedClip, RagReference } from "../../services/firestore/types";
+import { useLanguage } from "../../../../contexts/LanguageContext";
+import type { AdaptedScene, AdaptedClip, RagReference, DirectionValidationMessage } from "../../services/firestore/types";
 import type { DirectionGoal } from "../../config/directionGrammar";
 
 interface AdaptedStoryTableProps {
@@ -16,6 +17,7 @@ interface AdaptedStoryTableProps {
   onUpdateClip: (sceneIndex: number, clipIndex: number, patch: Partial<AdaptedClip>) => void;
   onUpdateScene?: (sceneIndex: number, patch: Partial<AdaptedScene>) => void;
   references?: RagReference[];
+  directionValidation?: DirectionValidationMessage[];
 }
 
 /** Normalize a hook label for taxonomy matching: lowercase, trim,
@@ -32,7 +34,9 @@ export function AdaptedStoryTable({
   onUpdateClip,
   onUpdateScene,
   references,
+  directionValidation,
 }: AdaptedStoryTableProps) {
+  const { language } = useLanguage();
   const allExpanded = scenes.length > 0 && scenes.every((_, i) => expandedScenes.has(i));
 
   const handleToggleAll = () => {
@@ -61,6 +65,7 @@ export function AdaptedStoryTable({
         {scenes.map((scene, sceneIndex) => {
           const isExpanded = expandedScenes.has(sceneIndex);
           const clips = scene.clips ?? [];
+          const sceneMessages = (directionValidation ?? []).filter(m => m.sceneIndex === sceneIndex);
 
           // Tier 2 — conformance: match this scene's hookType to an approved
           // taxonomy reference by its normalized hookTypeEn.
@@ -124,6 +129,21 @@ export function AdaptedStoryTable({
                   <span className="rounded-full bg-[#619CD1]/15 px-2 py-0.5 text-[10px] font-semibold text-[#619CD1]">
                     {clips.length} {clips.length === 1 ? "clip" : "clips"}
                   </span>
+                  {sceneMessages.map((msg, i) => (
+                    <span
+                      key={i}
+                      title={msg.message}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold cursor-help ${
+                        msg.severity === 'HARD'
+                          ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300'
+                          : msg.severity === 'WARNING'
+                          ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'
+                          : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
+                      }`}
+                    >
+                      {msg.severity === 'HARD' ? (language === 'ko' ? '경고' : 'HARD') : msg.severity === 'WARNING' ? (language === 'ko' ? '주의' : 'WARN') : 'INFO'}
+                    </span>
+                  ))}
                 </div>
               </button>
 

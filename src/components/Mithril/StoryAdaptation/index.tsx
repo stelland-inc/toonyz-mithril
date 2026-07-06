@@ -13,6 +13,7 @@ import { useAdaptationComparison } from "./hooks/useAdaptationComparison";
 import { AdaptedStoryTable } from "./components/AdaptedStoryTable";
 import { RagProvenancePanel } from "./components/RagProvenancePanel";
 import { AdaptationComparisonView } from "./components/AdaptationComparisonView";
+import { useLanguage } from "../../../contexts/LanguageContext";
 import type { AdaptedScene, AdaptedClip } from "../services/firestore/types";
 import type { DirectionGoal } from "../config/directionGrammar";
 import type { StoryAdaptationJobUpdate, StoryAdaptationJobStatus } from "./hooks/useStoryAdaptationOrchestrator";
@@ -39,6 +40,7 @@ export default function StoryAdaptation() {
 
   const { currentProjectId } = useProject();
   const { toast } = useToast();
+  const { language } = useLanguage();
 
   const [splitParts, setSplitParts] = useState<string[]>([]);
   const [selectedPartIndex, setSelectedPartIndex] = useState(storyAdaptation.activePartIndex);
@@ -101,6 +103,7 @@ export default function StoryAdaptation() {
         characterSummary: update.result.characterSummary,
         ragReferences: update.result.ragReferences,
         ragSkipped: update.result.ragSkipped,
+        directionValidation: update.result.directionValidation,
         jobId: update.jobId,
       });
     } else if (update.status === "failed") {
@@ -168,6 +171,7 @@ export default function StoryAdaptation() {
       characterSummary: withUpdate.result.characterSummary,
       ragReferences: withUpdate.result.ragReferences,
       ragSkipped: withUpdate.result.ragSkipped,
+      directionValidation: withUpdate.result.directionValidation,
       jobId: comparisonRun.withId,
     });
   }, [comparisonRun, withUpdate, saveStoryAdaptationResult]);
@@ -357,6 +361,7 @@ export default function StoryAdaptation() {
       adaptationNotes: result.adaptationNotes,
       estimatedTotalDuration: result.estimatedTotalDuration,
       characterSummary: result.characterSummary,
+      directionValidation: result.directionValidation,
       jobId: result.jobId,
     });
   }, [result, selectedPartIndex, saveStoryAdaptationResult]);
@@ -373,6 +378,7 @@ export default function StoryAdaptation() {
       adaptationNotes: result.adaptationNotes,
       estimatedTotalDuration: result.estimatedTotalDuration,
       characterSummary: result.characterSummary,
+      directionValidation: result.directionValidation,
       jobId: result.jobId,
     });
   }, [result, selectedPartIndex, saveStoryAdaptationResult]);
@@ -660,6 +666,19 @@ export default function StoryAdaptation() {
             </p>
           )}
 
+          {result.directionValidation && result.directionValidation.length > 0 && (() => {
+            const counts = { HARD: 0, WARNING: 0, INFO: 0 };
+            for (const m of result.directionValidation!) counts[m.severity]++;
+            return (
+              <div className="flex flex-wrap gap-2 items-center text-xs">
+                <span className="text-gray-500 dark:text-gray-400">{language === 'ko' ? '연출 문법 검증:' : 'Direction validation:'}</span>
+                {counts.HARD > 0 && <span className="rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 px-2 py-0.5 font-semibold">{counts.HARD} HARD</span>}
+                {counts.WARNING > 0 && <span className="rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 px-2 py-0.5 font-semibold">{counts.WARNING} {language === 'ko' ? '주의' : 'WARN'}</span>}
+                {counts.INFO > 0 && <span className="rounded-full bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400 px-2 py-0.5">{counts.INFO} INFO</span>}
+              </div>
+            );
+          })()}
+
           <RagProvenancePanel references={result.ragReferences} skipped={result.ragSkipped} />
 
           <AdaptedStoryTable
@@ -670,6 +689,7 @@ export default function StoryAdaptation() {
             onUpdateClip={handleUpdateClip}
             onUpdateScene={handleUpdateScene}
             references={result.ragReferences}
+            directionValidation={result.directionValidation}
           />
           
         </div>
