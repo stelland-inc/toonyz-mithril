@@ -14,6 +14,9 @@ export interface CharacterRosterEntry {
   name: string;
   description?: string;
   referenceS3Url?: string;
+  sheetS3Url?: string;
+  // Transient UI state — derived from sheetS3Url presence, never persisted.
+  sheetStatus?: 'idle' | 'generating' | 'ready' | 'error';
   colors?: { role: string; hex: string }[];
 }
 import { db } from '@/lib/firestore';
@@ -31,6 +34,7 @@ export interface PanelColorizerDocument {
     name: string;
     description?: string;
     referenceS3Url?: string;
+    sheetS3Url?: string;
     referenceMimeType?: string;
     colors: { role: string; hex: string }[];
   }[];
@@ -88,6 +92,7 @@ export async function saveCharacterRoster(
     name: r.name,
     description: r.description,
     referenceS3Url: r.referenceS3Url,
+    sheetS3Url: r.sheetS3Url,
     colors: r.colors ?? [],
   }));
   await setDoc(
@@ -109,6 +114,21 @@ export async function updateCharacterPaletteColors(
     const patch = updates.find((u) => u.id === p.id);
     return patch ? { ...p, colors: patch.colors } : p;
   });
+  await setDoc(ref, { characterPalettes: updated }, { merge: true });
+}
+
+export async function updateCharacterSheetUrl(
+  projectId: string,
+  characterId: string,
+  url: string
+): Promise<void> {
+  const ref = getPanelColorizerRef(projectId);
+  const snap = await getDoc(ref);
+  const existing = snap.exists() ? (snap.data() as PanelColorizerDocument) : null;
+  if (!existing) return;
+  const updated = (existing.characterPalettes ?? []).map((p) =>
+    p.id === characterId ? { ...p, sheetS3Url: url } : p
+  );
   await setDoc(ref, { characterPalettes: updated }, { merge: true });
 }
 

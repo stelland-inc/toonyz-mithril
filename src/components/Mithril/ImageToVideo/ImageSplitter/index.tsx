@@ -1,14 +1,10 @@
 "use client";
 
 import React, { useRef, useEffect, useState, useMemo, MouseEvent } from "react";
-import { Upload, Check, Download, Trash2, X, ZoomIn, ZoomOut, AlertTriangle, RefreshCw, ChevronDown, ChevronUp } from "lucide-react";
+import { Upload, Check, Download, Trash2, X, ZoomIn, ZoomOut, AlertTriangle, RefreshCw } from "lucide-react";
 import { useImageSplitter } from "./useImageSplitter";
 import { analyzeBatchQuality } from "./triage";
 import type { MangaPanel } from "./types";
-import { useMithril } from '../../MithrilContext';
-import { useToast } from '@/hooks/use-toast';
-import { useCharacterRoster } from './useCharacterRoster';
-import CharacterRosterPanel from './CharacterRosterPanel';
 
 // Re-export types for external consumers
 export type { ProcessingStatus, ReadingDirection, MangaPanel, MangaPage } from "./types";
@@ -47,9 +43,6 @@ export default function ImageSplitter() {
   const workspaceRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const { currentProjectId, customApiKey } = useMithril();
-  const { toast } = useToast();
-
   const {
     state,
     hasResults,
@@ -59,9 +52,6 @@ export default function ImageSplitter() {
     scriptProgress,
     retranscribingPanelId,
     analyzeScriptForPanel,
-    isExtractingCharacters,
-    extractProgress,
-    extractCharactersAll,
     upload,
     process,
     remove,
@@ -80,42 +70,7 @@ export default function ImageSplitter() {
     clearActivePagePanels,
     pdfParseProgress,
     uploadPersistProgress,
-    cropPanelFromSource,
   } = useImageSplitter();
-
-  const {
-    roster,
-    isMutating: isRosterMutating,
-    isSuggestingPalette,
-    artDirection,
-    setArtDirection,
-    reloadRoster,
-    renameCharacter,
-    deleteCharacter,
-    mergeCharacters,
-    rePickReference,
-    suggestPalette,
-    updateColor,
-  } = useCharacterRoster({
-    projectId: currentProjectId,
-    pages: state.pages,
-    cropPanelFromSource,
-    customApiKey: customApiKey ?? undefined,
-    toast,
-  });
-
-  const [isRosterOpen, setIsRosterOpen] = useState(false);
-
-  // Reload roster after extraction completes so CharacterRosterPanel picks up
-  // the colors that were just written by the auto-suggest palette pass.
-  const prevIsExtractingCharactersRef = useRef(false);
-  useEffect(() => {
-    const was = prevIsExtractingCharactersRef.current;
-    prevIsExtractingCharactersRef.current = isExtractingCharacters;
-    if (was && !isExtractingCharacters) {
-      void reloadRoster();
-    }
-  }, [isExtractingCharacters, reloadRoster]);
 
   const { pages, isProcessing, readingDirection, processingStats } = state;
 
@@ -648,28 +603,6 @@ export default function ImageSplitter() {
           </button>
 
           <button
-            onClick={async () => {
-              await extractCharactersAll({ artDirection });
-              await reloadRoster();
-              if (roster.length > 0) setIsRosterOpen(true);
-            }}
-            disabled={!hasResults || isAnalyzingScript || isExtractingCharacters}
-            className="w-full flex items-center justify-center bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700 disabled:text-gray-500 text-white py-2 rounded font-bold shadow transition-colors text-sm"
-          >
-            {isExtractingCharacters ? (
-              <>
-                <SpinnerIcon className="w-4 h-4 mr-2" />
-                Extracting Characters{extractProgress ? ` (${extractProgress})` : ''}...
-              </>
-            ) : (
-              <>
-                <Check className="w-4 h-4 mr-2" />
-                Extract Characters
-              </>
-            )}
-          </button>
-
-          <button
             onClick={() => {
               if (confirm('Delete all analyzed panel/transcription data and start again? Uploaded pages will be kept.')) {
                 resetAnalyzedData();
@@ -704,38 +637,6 @@ export default function ImageSplitter() {
             Clear All
           </button>
         </div>
-
-        {/* -- Review Characters (collapsible) -- */}
-        {roster.length > 0 && (
-          <div className="border-t border-gray-700 flex-shrink-0">
-            <button
-              onClick={() => setIsRosterOpen((v) => !v)}
-              className="w-full flex items-center justify-between px-4 py-2 text-xs font-semibold text-gray-300 hover:text-white hover:bg-gray-700/50 transition-colors"
-            >
-              <span>Review Characters ({roster.length})</span>
-              {isRosterOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
-            {isRosterOpen && (
-              <div className="max-h-80 overflow-y-auto" style={{ scrollbarWidth: 'thin', scrollbarColor: '#4B5563 #1F2937' }}>
-                <CharacterRosterPanel
-                  roster={roster}
-                  isMutating={isRosterMutating}
-                  pages={state.pages}
-                  artDirection={artDirection}
-                  onArtDirectionChange={setArtDirection}
-                  isSuggestingPalette={isSuggestingPalette}
-                  onSuggestCast={() => void suggestPalette()}
-                  onRerollCharacter={(id) => void suggestPalette({ characterId: id })}
-                  onUpdateColor={updateColor}
-                  onRename={renameCharacter}
-                  onDelete={deleteCharacter}
-                  onMerge={mergeCharacters}
-                  onRePickReference={rePickReference}
-                />
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       {/* -- Main Workspace + Stats Banner -- */}
