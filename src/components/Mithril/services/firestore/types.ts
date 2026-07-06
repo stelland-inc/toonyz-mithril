@@ -163,6 +163,13 @@ export interface AdaptedClip {
   patternBeatIndex?: number;
 }
 
+export interface DirectionValidationMessage {
+  ruleId: string;
+  severity: 'HARD' | 'WARNING' | 'INFO';
+  message: string;
+  sceneIndex: number;
+}
+
 export interface AdaptedScene {
   sceneTitle: string;
   narrativeBeat: string;
@@ -192,6 +199,7 @@ export interface StoryAdaptationDocument {
   totalClipCount?: number;
   ragReferences?: RagReference[];
   ragSkipped?: boolean;
+  directionValidation?: DirectionValidationMessage[];
   createdAt: Timestamp;
   updatedAt: Timestamp;
   jobId?: string;
