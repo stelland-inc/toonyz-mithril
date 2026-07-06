@@ -13,6 +13,11 @@ import { OriginalPageColumn } from './OriginalPageColumn';
 import { SfxSection } from './SfxSection';
 import { NumberInput } from './NumberInput';
 
+// Manual per-seam page-break controls (#466). Hidden for now — users found the
+// mix of manual breaks + Auto-split confusing, so pagination is driven solely by
+// the "Panels/Page" Auto-split action. Flip to `true` to restore manual editing.
+const SHOW_MANUAL_PAGE_BREAKS = false;
+
 export default function WebtoonComposer() {
   const { currentProjectId } = useMithril();
   const projectId = currentProjectId || '';
@@ -54,6 +59,7 @@ export default function WebtoonComposer() {
     canvasSectionColors,
     setCanvasSectionColor,
     resetCanvasSectionColors,
+    applyAutoSplit,
     hasCanvasSectionColors,
     scheduleOverrideSave,
     resetBubbleOverrides,
@@ -358,16 +364,39 @@ export default function WebtoonComposer() {
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
               Panels/Page
             </label>
-            <NumberInput
-              min={1}
-              max={50}
-              step={1}
-              value={panelsPerPage}
-              onCommit={(panelsPerPage) =>
-                dispatch({ type: 'SET_CONFIG', panelsPerPage })
-              }
-              className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
+            {/* One-shot auto-split: the number is just the target N; nothing
+                happens until "Auto-split" seeds the durable page breaks. Manual
+                per-seam break editing exists (#466) but is hidden for now — see
+                SHOW_MANUAL_PAGE_BREAKS. */}
+            <div className="flex gap-1">
+              <NumberInput
+                min={1}
+                max={50}
+                step={1}
+                value={panelsPerPage}
+                onCommit={(panelsPerPage) =>
+                  dispatch({ type: 'SET_CONFIG', panelsPerPage })
+                }
+                className="min-w-0 flex-1 px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    pageBreaks.length === 0 ||
+                    window.confirm(
+                      'This will replace your current page numbers. You can undo this. Continue?'
+                    )
+                  ) {
+                    applyAutoSplit();
+                  }
+                }}
+                title="Split the strip into pages of ~N panels (replaces current page breaks; undoable)"
+                className="flex-none px-2 py-1 text-xs rounded-md bg-blue-600 hover:bg-blue-700 text-white transition-colors"
+              >
+                Apply
+              </button>
+            </div>
           </div>
           <div className="flex-none w-16">
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
@@ -761,7 +790,7 @@ export default function WebtoonComposer() {
                     draggable={false}
                     className="block w-full select-none"
                   />
-                  {currentPageBreakPos !== null && (
+                  {SHOW_MANUAL_PAGE_BREAKS && currentPageBreakPos !== null && (
                     <div
                       className="absolute top-0 left-0 right-0 z-20 flex justify-center pointer-events-none"
                       style={{ height: 0 }}
@@ -796,7 +825,7 @@ export default function WebtoonComposer() {
                       groupMove={groupMove}
                     />
                   ))}
-                  {addableBreakPositions.map((breakPos) => {
+                  {SHOW_MANUAL_PAGE_BREAKS && addableBreakPositions.map((breakPos) => {
                     const upperPanelId = state.panelOrder[breakPos - 1];
                     const overlay = panelOverlays.find((o) => o.panelIndex === upperPanelId);
                     if (!overlay) return null;

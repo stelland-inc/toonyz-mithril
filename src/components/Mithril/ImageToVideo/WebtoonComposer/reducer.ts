@@ -171,6 +171,10 @@ export function webtoonComposerReducer(
       return {
         ...state,
         pageBreaks: normalizePageBreaks(action.pageBreaks, state.panelOrder.length),
+        // Wholesale page-break writes (e.g. auto-split) are a user action, so
+        // mark the doc user-edited — otherwise the loader's empty-breaks re-seed
+        // could fight a high-N auto-split that legitimately yields no breaks.
+        pageBreaksUserEdited: true,
       };
 
     case 'ADD_PAGE_BREAK':
