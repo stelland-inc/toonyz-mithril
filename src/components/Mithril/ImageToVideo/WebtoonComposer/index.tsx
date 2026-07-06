@@ -13,6 +13,11 @@ import { OriginalPageColumn } from './OriginalPageColumn';
 import { SfxSection } from './SfxSection';
 import { NumberInput } from './NumberInput';
 
+// Manual per-seam page-break controls (#466). Hidden for now — users found the
+// mix of manual breaks + Auto-split confusing, so pagination is driven solely by
+// the "Panels/Page" Auto-split action. Flip to `true` to restore manual editing.
+const SHOW_MANUAL_PAGE_BREAKS = false;
+
 export default function WebtoonComposer() {
   const { currentProjectId } = useMithril();
   const projectId = currentProjectId || '';
@@ -54,6 +59,7 @@ export default function WebtoonComposer() {
     canvasSectionColors,
     setCanvasSectionColor,
     resetCanvasSectionColors,
+    applyAutoSplit,
     hasCanvasSectionColors,
     scheduleOverrideSave,
     resetBubbleOverrides,
@@ -72,6 +78,7 @@ export default function WebtoonComposer() {
     savePreviewScrollTop,
     savePreviewCache,
     isSavingPreview,
+    pageBreaks,
   } = useWebtoonComposer({ projectId });
 
   const {
@@ -87,6 +94,16 @@ export default function WebtoonComposer() {
     slices,
     hiddenBubbleIds,
   } = state;
+
+  // Page-break UI derived values
+  const pageBreakSet = new Set(pageBreaks);
+  const pageStartPos = currentPage === 0 ? 0 : (pageBreaks[currentPage - 1] ?? 0);
+  const pageEndPos = currentPage < pageBreaks.length ? pageBreaks[currentPage] : state.panelOrder.length;
+  const addableBreakPositions: number[] = [];
+  for (let pos = pageStartPos + 1; pos < pageEndPos; pos++) {
+    if (!pageBreakSet.has(pos)) addableBreakPositions.push(pos);
+  }
+  const currentPageBreakPos: number | null = currentPage > 0 ? (pageBreaks[currentPage - 1] ?? null) : null;
 
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   // Multi-select for panels in the Preview: shift/ctrl/cmd-click adds/removes
@@ -347,16 +364,39 @@ export default function WebtoonComposer() {
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
               Panels/Page
             </label>
-            <NumberInput
-              min={1}
-              max={50}
-              step={1}
-              value={panelsPerPage}
-              onCommit={(panelsPerPage) =>
-                dispatch({ type: 'SET_CONFIG', panelsPerPage })
-              }
-              className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
+            {/* One-shot auto-split: the number is just the target N; nothing
+                happens until "Auto-split" seeds the durable page breaks. Manual
+                per-seam break editing exists (#466) but is hidden for now — see
+                SHOW_MANUAL_PAGE_BREAKS. */}
+            <div className="flex gap-1">
+              <NumberInput
+                min={1}
+                max={50}
+                step={1}
+                value={panelsPerPage}
+                onCommit={(panelsPerPage) =>
+                  dispatch({ type: 'SET_CONFIG', panelsPerPage })
+                }
+                className="min-w-0 flex-1 px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md text-gray-800 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    pageBreaks.length === 0 ||
+                    window.confirm(
+                      'This will replace your current page numbers. You can undo this. Continue?'
+                    )
+                  ) {
+                    applyAutoSplit();
+                  }
+                }}
+                title="Split the strip into pages of ~N panels (replaces current page breaks; undoable)"
+                className="flex-none px-2 py-1 text-xs rounded-md bg-blue-600 hover:bg-blue-700 text-white transition-colors"
+              >
+                Apply
+              </button>
+            </div>
           </div>
           <div className="flex-none w-16">
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">
@@ -750,6 +790,22 @@ export default function WebtoonComposer() {
                     draggable={false}
                     className="block w-full select-none"
                   />
+                  {SHOW_MANUAL_PAGE_BREAKS && currentPageBreakPos !== null && (
+                    <div
+                      className="absolute top-0 left-0 right-0 z-20 flex justify-center pointer-events-none"
+                      style={{ height: 0 }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => dispatch({ type: 'REMOVE_PAGE_BREAK', position: currentPageBreakPos })}
+                        title={`Merge page ${currentPage + 1} with page ${currentPage}`}
+                        aria-label="Remove page break"
+                        className="pointer-events-auto -translate-y-1/2 inline-flex items-center gap-1 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-red-300 dark:border-red-700 shadow px-2 py-0.5 text-xs font-medium text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-900/40 transition-colors"
+                      >
+                        ✕ merge pages
+                      </button>
+                    </div>
+                  )}
                   {panelOverlays.map((overlay) => (
                     <DraggablePanel
                       key={`panel-${overlay.panelIndex}`}
@@ -769,6 +825,29 @@ export default function WebtoonComposer() {
                       groupMove={groupMove}
                     />
                   ))}
+                  {SHOW_MANUAL_PAGE_BREAKS && addableBreakPositions.map((breakPos) => {
+                    const upperPanelId = state.panelOrder[breakPos - 1];
+                    const overlay = panelOverlays.find((o) => o.panelIndex === upperPanelId);
+                    if (!overlay) return null;
+                    const gapY = overlay.top + overlay.height;
+                    return (
+                      <div
+                        key={breakPos}
+                        className="absolute left-0 right-0 z-20 flex justify-center pointer-events-none"
+                        style={{ top: gapY, height: 0 }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => dispatch({ type: 'ADD_PAGE_BREAK', position: breakPos })}
+                          title="Split page here"
+                          aria-label={`Add page break before panel ${breakPos + 1}`}
+                          className="pointer-events-auto -translate-y-1/2 inline-flex items-center gap-1 rounded-full bg-white/90 dark:bg-gray-800/90 backdrop-blur border border-blue-300 dark:border-blue-700 shadow px-2 py-0.5 text-xs font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/40 transition-colors"
+                        >
+                          + page break
+                        </button>
+                      </div>
+                    );
+                  })}
                   {bubbleOverlays.map((overlay) => (
                     <DraggableBubble
                       key={overlay.bubbleId}

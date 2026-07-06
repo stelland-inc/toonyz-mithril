@@ -12,6 +12,7 @@ export const initialState: WebtoonComposerState = {
   panels: [],
   panelOrder: [],
   pageBreaks: [],
+  pageBreaksUserEdited: false,
   bubblesByPage: {},
   gutterPx: 0,
   backgroundColor: '#ffffff',
@@ -87,6 +88,7 @@ export type WebtoonComposerAction =
       canvasSectionColors: Record<number, string>;
       panelOrder: number[];
       pageBreaks: number[];
+      pageBreaksUserEdited: boolean;
       bubbleOverrides: Record<string, BubblePositionOverride>;
       panelOverrides: Record<number, PanelTransformOverride>;
       hiddenBubbleIds: string[];
@@ -135,6 +137,7 @@ export function webtoonComposerReducer(
         panels: action.panels,
         panelOrder: action.panelOrder,
         pageBreaks: initialState.pageBreaks,
+        pageBreaksUserEdited: initialState.pageBreaksUserEdited,
         bubblesByPage: action.bubblesByPage,
         gutterPx: initialState.gutterPx,
         backgroundColor: initialState.backgroundColor,
@@ -168,6 +171,10 @@ export function webtoonComposerReducer(
       return {
         ...state,
         pageBreaks: normalizePageBreaks(action.pageBreaks, state.panelOrder.length),
+        // Wholesale page-break writes (e.g. auto-split) are a user action, so
+        // mark the doc user-edited — otherwise the loader's empty-breaks re-seed
+        // could fight a high-N auto-split that legitimately yields no breaks.
+        pageBreaksUserEdited: true,
       };
 
     case 'ADD_PAGE_BREAK':
@@ -177,12 +184,14 @@ export function webtoonComposerReducer(
           [...state.pageBreaks, action.position],
           state.panelOrder.length
         ),
+        pageBreaksUserEdited: true,
       };
 
     case 'REMOVE_PAGE_BREAK':
       return {
         ...state,
         pageBreaks: state.pageBreaks.filter((p) => p !== action.position),
+        pageBreaksUserEdited: true,
       };
 
     case 'SET_CANVAS_SECTION_COLOR':
@@ -259,6 +268,7 @@ export function webtoonComposerReducer(
         panelsPerPage: action.panelsPerPage,
         panelOrder: action.panelOrder,
         pageBreaks: normalizePageBreaks(action.pageBreaks, action.panelOrder.length),
+        pageBreaksUserEdited: action.pageBreaksUserEdited,
         bubbleOverrides: action.bubbleOverrides,
         panelOverrides: action.panelOverrides,
         hiddenBubbleIds: action.hiddenBubbleIds,
