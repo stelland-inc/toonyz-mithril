@@ -132,7 +132,10 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         // merge-writes characterPalettes BEFORE PanelColorizer is ever opened, so
         // that doc has no sessionId yet. Gating restoration on sessionId here left
         // the character panel empty after extraction.
-        let sid: string = meta?.sessionId || uuidv4();
+        const sid: string = meta?.sessionId || uuidv4();
+
+        // Apply cheap synchronous meta first (no network) so config/provider are
+        // in place before anything renders.
         if (meta) {
           if (meta.targetAspectRatio) {
             dispatch({ type: 'SET_CONFIG', config: { targetAspectRatio: meta.targetAspectRatio as AspectRatio } });
@@ -143,73 +146,13 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
           if (meta.globalPrompt) {
             dispatch({ type: 'SET_GLOBAL_PROMPT', prompt: meta.globalPrompt });
           }
-          // Restore reference images from S3
-          if (meta.referenceImageRefs?.length) {
-            const refs: ReferenceImage[] = [];
-            for (const s3Url of meta.referenceImageRefs) {
-              if (cancelled) break;
-              try {
-                const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(s3Url)}`;
-                const res = await fetch(proxyUrl);
-                if (!res.ok) continue;
-                const blob = await res.blob();
-                const mimeType = blob.type || 'image/jpeg';
-                const file = new File([blob], 'reference.jpg', { type: mimeType });
-                const base64 = await fileToBase64(file);
-                const id = s3Url.split('/').pop()?.replace('.webp', '') || uuidv4();
-                refs.push({
-                  id,
-                  previewUrl: URL.createObjectURL(blob),
-                  base64,
-                  mimeType,
-                  s3Url,
-                });
-              } catch {
-                // Skip refs that fail to load
-              }
-            }
-            if (refs.length > 0 && !cancelled) {
-              dispatch({ type: 'SET_REFERENCE_IMAGES', images: refs });
-            }
-          }
-          // Restore character palettes from Firestore and rehydrate referenceBase64
-          if (meta.characterPalettes?.length) {
-            const restoredCharacters: CharacterPalette[] = [];
-            for (const cp of meta.characterPalettes) {
-              if (cancelled) break;
-              let referenceBase64: string | undefined;
-              if (cp.referenceS3Url) {
-                try {
-                  const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(cp.referenceS3Url)}`;
-                  const res = await fetch(proxyUrl);
-                  if (res.ok) {
-                    const blob = await res.blob();
-                    const file = new File([blob], 'char-ref.jpg', { type: blob.type || 'image/jpeg' });
-                    referenceBase64 = await fileToBase64(file);
-                  }
-                } catch {
-                  // Skip if blob fetch fails
-                }
-              }
-              restoredCharacters.push({
-                id: cp.id,
-                name: cp.name,
-                description: cp.description,
-                referenceS3Url: cp.referenceS3Url,
-                referenceMimeType: cp.referenceMimeType,
-                referenceBase64,
-                colors: cp.colors.map((e) => ({ id: uuidv4(), role: e.role, hex: e.hex })),
-              });
-            }
-            if (restoredCharacters.length > 0 && !cancelled) {
-              dispatch({ type: 'SET_CHARACTERS', characters: restoredCharacters });
-            }
-          }
         }
-        if (cancelled) return;
+
         sessionIdRef.current = sid;
 
-        // Load saved panels
+        // ── Restore saved panels FIRST so the grid renders immediately. ──
+        // Panels need no blob fetch — they render from proxy-URL strings — so
+        // they must NOT wait behind the reference/character image downloads.
         const savedPanels = await getPanelColorizerPanels(projectId);
         if (cancelled) return;
 
@@ -241,8 +184,75 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
 
         if (!cancelled) setSessionId(sid);
 
-        // Always merge new splitter output into the file library (dedup by S3 key)
+        // ── Now hydrate reference images and character palettes in parallel. ──
+        // These each fetch blobs through the S3 proxy; running them concurrently
+        // (instead of the old sequential loops) means the total wait is one
+        // round-trip, not N — and the panel grid is already visible by now.
+        if (meta) {
+          const refsPromise: Promise<(ReferenceImage | null)[]> = meta.referenceImageRefs?.length
+            ? Promise.all(
+                meta.referenceImageRefs.map(async (s3Url): Promise<ReferenceImage | null> => {
+                  try {
+                    const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(s3Url)}`;
+                    const res = await fetch(proxyUrl);
+                    if (!res.ok) return null;
+                    const blob = await res.blob();
+                    const mimeType = blob.type || 'image/jpeg';
+                    const file = new File([blob], 'reference.jpg', { type: mimeType });
+                    const base64 = await fileToBase64(file);
+                    const id = s3Url.split('/').pop()?.replace('.webp', '') || uuidv4();
+                    return { id, previewUrl: URL.createObjectURL(blob), base64, mimeType, s3Url };
+                  } catch {
+                    return null;
+                  }
+                })
+              )
+            : Promise.resolve([]);
+
+          const charsPromise: Promise<CharacterPalette[]> = meta.characterPalettes?.length
+            ? Promise.all(
+                meta.characterPalettes.map(async (cp): Promise<CharacterPalette> => {
+                  let referenceBase64: string | undefined;
+                  if (cp.referenceS3Url) {
+                    try {
+                      const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(cp.referenceS3Url)}`;
+                      const res = await fetch(proxyUrl);
+                      if (res.ok) {
+                        const blob = await res.blob();
+                        const file = new File([blob], 'char-ref.jpg', { type: blob.type || 'image/jpeg' });
+                        referenceBase64 = await fileToBase64(file);
+                      }
+                    } catch {
+                      // Skip if blob fetch fails
+                    }
+                  }
+                  return {
+                    id: cp.id,
+                    name: cp.name,
+                    description: cp.description,
+                    referenceS3Url: cp.referenceS3Url,
+                    referenceMimeType: cp.referenceMimeType,
+                    referenceBase64,
+                    colors: cp.colors.map((e) => ({ id: uuidv4(), role: e.role, hex: e.hex })),
+                  };
+                })
+              )
+            : Promise.resolve([]);
+
+          const [refsResolved, restoredCharacters] = await Promise.all([refsPromise, charsPromise]);
+          if (!cancelled) {
+            const refs = refsResolved.filter((r): r is ReferenceImage => r !== null);
+            if (refs.length > 0) {
+              dispatch({ type: 'SET_REFERENCE_IMAGES', images: refs });
+            }
+            if (restoredCharacters.length > 0) {
+              dispatch({ type: 'SET_CHARACTERS', characters: restoredCharacters });
+            }
+          }
+        }
         if (cancelled) return;
+
+        // Always merge new splitter output into the file library (dedup by S3 key)
         setIsLoadingSplitterPanels(true);
         try {
           const pages = await getMangaPages(projectId);

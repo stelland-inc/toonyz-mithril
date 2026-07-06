@@ -1,8 +1,11 @@
 """Webtoon panel reframe generation task handler.
 
 Two-step pipeline:
-  1. Clean — remove speech bubbles, text, and panel borders (SFX/onomatopoeia is
-             preserved); fill removed areas with background. (Gemini)
+  1. Clean — remove speech bubbles via a MASKED inpaint: only the reserved bubble
+             regions are rasterized into a mask and regenerated (Gemini), leaving
+             the rest of the panel untouched so characters do not drift. When the
+             job has no reserved regions, this step is skipped entirely and the
+             original panel bytes flow straight to step 2.
   2. Contain-in-portrait — scale the cleaned panel to FIT inside a uniform
              portrait frame (target column width × portrait height), centered on a
              solid white background, preserving the panel's native aspect (no crop,
@@ -35,8 +38,6 @@ from app.services.s3 import get_webtoon_reframe_key, upload_image, download_imag
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-_GEMINI_MODEL = "gemini-3.1-flash-image-preview"
-
 
 class CancellationRequested(Exception):
     """Raised when job cancellation is detected."""
@@ -52,58 +53,11 @@ async def _check_cancellation(job_id: str) -> None:
         raise CancellationRequested(f"Job {job_id} was cancelled by user")
 
 
-def _build_cleanup_prompt(reserved_regions: list[dict], is_nsfw: bool = False) -> str:
-    """
-    Build the Gemini prompt for step 1: remove all text/bubbles/borders.
-
-    The reserved_regions (bubble bboxes) are named explicitly so the model
-    understands which areas to clean (the bubble shapes themselves must be
-    removed and their area filled with matching background).
-    """
-    regions_hint = ""
-    if reserved_regions:
-        region_strs = [
-            f"({r.get('x', 0)}, {r.get('y', 0)}, w={r.get('w', 0)}, h={r.get('h', 0)})"
-            for r in reserved_regions
-        ]
-        regions_hint = (
-            "\n\nSPEECH BUBBLE LOCATIONS (x, y, w, h in panel pixels): "
-            + "; ".join(region_strs)
-            + "\nPay particular attention to removing the bubble shapes at these locations and "
-            "filling them with the background art that logically exists behind them."
-        )
-
-    nsfw_note = (
-        "\n\nIMPORTANT: This panel may contain adult/mature content. "
-        "Do NOT modify, blur, or censor any artwork. Only remove text elements as instructed above."
-    ) if is_nsfw else ""
-
-    return f"""You are a manga/comic art processor. Your task is to REMOVE ALL TEXT ELEMENTS from this colorized manga panel while PRESERVING everything else perfectly.
-
-REMOVE COMPLETELY:
-- All speech bubbles (the bubble shapes AND the text inside them)
-- All thought bubbles
-- All narration boxes and caption boxes
-- All typography and lettering of any kind
-- All panel border lines and dividing lines between panels{regions_hint}
-
-PRESERVE PERFECTLY:
-- All character art, poses, and expressions
-- All sound effects (SFX / onomatopoeia — e.g. BOOM, CRASH, WHOOSH); keep them exactly as drawn
-- All colors exactly as they appear
-- All background artwork and environments
-- All background effects (lighting, shadows, atmosphere, color grading)
-
-Fill every removed bubble, text box, and border area by seamlessly continuing the background artwork that logically exists behind them. The result must look like a clean, text-free illustration.{nsfw_note}"""
-
-
 # Default aspect ratio (W/H) used when the job's value is missing or invalid.
 # 0.75 == 3:4 portrait, the standard webtoon panel orientation.
 _DEFAULT_ASPECT_RATIO = 0.75
 # Upper bound for a generated panel height, in pixels.
 _MAX_TARGET_HEIGHT = 4096
-# Longest edge (px) allowed on an image sent to Gemini; larger inputs are downscaled.
-_MAX_GEMINI_EDGE = 1536
 
 
 def _resolve_aspect_ratio(target_aspect_ratio: float | None) -> tuple[float, bool]:
@@ -135,38 +89,97 @@ def _compute_target_height(target_width: int, safe_ratio: float) -> int:
     return height
 
 
-def _downscale_for_gemini(
-    image_bytes: bytes,
-    original_mime: str = "image/png",
-    max_edge: int = _MAX_GEMINI_EDGE,
-) -> tuple[str, bytes]:
+def _rasterize_reserved_regions_mask(
+    reserved_regions: list[dict],
+    orig_width: int,
+    orig_height: int,
+    pad: int = 8,
+):
     """
-    Downscale an image so its longest edge is <= max_edge, re-encoding to PNG.
+    Rasterize the reserved (speech-bubble) regions into an L-mode PIL mask.
 
-    Returns (mime, bytes). When the image is re-encoded (resized), the mime is
-    "image/png" to match the new bytes. When the longest edge is already within
-    bounds — or decoding fails — the original mime and bytes are returned
-    unchanged (the pass-through / fall-back contract).
+    White (255) marks the areas to regenerate; black (0) is kept untouched. Each
+    region is a {x, y, w, h} dict in ORIGINAL-panel pixels; a few px of padding
+    dilates the mask so the inpaint blends at the bubble edges. Returned as a PIL
+    image so the same mask can drive both the Gemini call (encoded) and the
+    post-generation composite (as an alpha channel).
     """
-    from PIL import Image
+    from PIL import Image, ImageDraw
+
+    mask = Image.new("L", (orig_width, orig_height), 0)
+    draw = ImageDraw.Draw(mask)
+    for r in reserved_regions:
+        x, y, w, h = r.get("x", 0), r.get("y", 0), r.get("w", 0), r.get("h", 0)
+        draw.rectangle([x - pad, y - pad, x + w + pad, y + h + pad], fill=255)
+    return mask
+
+
+def _build_reserved_regions_mask(
+    reserved_regions: list[dict],
+    orig_width: int,
+    orig_height: int,
+    pad: int = 8,
+) -> str:
+    """Encode the rasterized reserved-regions mask as a base64 PNG for Gemini."""
+    import base64
+
+    mask = _rasterize_reserved_regions_mask(reserved_regions, orig_width, orig_height, pad)
+    buf = BytesIO()
+    mask.save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def _composite_masked_region(
+    original_bytes: bytes,
+    generated_bytes: bytes,
+    mask,
+    feather: int = 6,
+) -> bytes:
+    """
+    Keep only the masked (bubble) region of the Gemini output; restore the original
+    everywhere else.
+
+    Gemini's image model does not honor the mask at the pixel level — it regenerates
+    the WHOLE frame, drifting characters and inventing background. This makes the
+    edit a TRUE masked inpaint: the generated pixels are used only inside the (padded,
+    feathered) bubble mask, and every pixel outside it comes from the untouched
+    original. Feathering the mask blurs the seam so the fill blends into the kept art.
+
+    Gemini frequently returns a different resolution than the source, so the output is
+    resized back onto the original canvas before compositing. `mask` is an L-mode PIL
+    image at original-panel dimensions (white = use generated, black = keep original).
+
+    Returns PNG bytes. On any decode/resize failure, falls back to the generated bytes
+    (previous behavior) rather than raising.
+    """
+    from PIL import Image, ImageFilter
 
     try:
-        with Image.open(BytesIO(image_bytes)) as img:
-            img.load()
-            width, height = img.size
-            longest = max(width, height)
-            if longest <= max_edge:
-                return original_mime, image_bytes
+        with Image.open(BytesIO(original_bytes)) as orig_img, \
+                Image.open(BytesIO(generated_bytes)) as gen_img:
+            original = orig_img.convert("RGB")
+            generated = gen_img.convert("RGB")
 
-            scale = max_edge / float(longest)
-            new_size = (max(1, int(width * scale)), max(1, int(height * scale)))
-            resized = img.resize(new_size, Image.Resampling.LANCZOS)
+            # Align the (often resized) Gemini output to the original canvas so the
+            # mask, which is in original-panel pixels, lines up exactly.
+            if generated.size != original.size:
+                generated = generated.resize(original.size, Image.Resampling.LANCZOS)
+
+            alpha = mask
+            if alpha.size != original.size:
+                alpha = alpha.resize(original.size, Image.Resampling.NEAREST)
+            if feather > 0:
+                alpha = alpha.filter(ImageFilter.GaussianBlur(feather))
+
+            composited = Image.composite(generated, original, alpha)
             buf = BytesIO()
-            resized.save(buf, format="PNG")
-            return "image/png", buf.getvalue()
+            composited.save(buf, format="PNG")
+            return buf.getvalue()
     except Exception as exc:
-        logger.warning(f"[WEBTOON-REFRAME] _downscale_for_gemini failed, using original bytes: {exc!r}")
-        return original_mime, image_bytes
+        logger.warning(
+            f"[WEBTOON-REFRAME] _composite_masked_region failed, using generated bytes: {exc!r}"
+        )
+        return generated_bytes
 
 
 def _image_dimensions(image_bytes: bytes) -> tuple[int, int] | None:
@@ -265,106 +278,6 @@ def _contain_panel_in_portrait_frame(
         # alignment stays consistent.
         logger.warning(f"[WEBTOON-REFRAME] _contain_panel_in_portrait_frame failed, using original bytes: {exc!r}")
         return panel_bytes, placement
-
-
-def _build_nsfw_safety_settings() -> list:
-    """Return a list of SafetySetting objects that disable all content filters."""
-    from google.genai import types
-
-    categories = [
-        types.HarmCategory.HARM_CATEGORY_HARASSMENT,
-        types.HarmCategory.HARM_CATEGORY_HATE_SPEECH,
-        types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
-        types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
-        types.HarmCategory.HARM_CATEGORY_CIVIC_INTEGRITY,
-    ]
-    return [
-        types.SafetySetting(
-            category=cat,
-            threshold=types.HarmBlockThreshold.BLOCK_NONE,
-        )
-        for cat in categories
-    ]
-
-
-async def _call_gemini_generate(
-    input_images: list[tuple[bytes, str]],
-    prompt: str,
-    api_key: str,
-    aspect_ratio: str | None = None,
-    is_nsfw: bool = False,
-    job_id: str = "?",
-    step: str = "?",
-) -> tuple[bytes, str]:
-    """
-    Call Gemini Pro vision+generation with one or more input images and a text prompt.
-
-    Args:
-        input_images: List of (image_bytes, mime_type) tuples. The first entry is
-                      the primary source; additional entries are style references.
-        prompt: Text instruction for Gemini.
-        api_key: Gemini API key.
-        aspect_ratio: Optional Gemini aspect ratio hint (unused by the current
-                      single caller — the cleanup step sends none).
-        is_nsfw: When True, all safety categories are set to BLOCK_NONE.
-        job_id: Job id, for log correlation.
-        step: Pipeline step name (currently only "cleanup"), for log correlation.
-
-    Returns:
-        Tuple of (generated image bytes, actual mime_type from response).
-    """
-    from google import genai
-    from google.genai import types
-
-    # Request-shape diagnostics — emitted before every Gemini call so an
-    # intermittent 400 can be correlated with payload size / image dims in one grep.
-    total_image_bytes = sum(len(b) for b, _ in input_images)
-    image_shapes = [
-        f"[{idx}] dims={_image_dimensions(b)}, bytes={len(b)}, mime={m}"
-        for idx, (b, m) in enumerate(input_images)
-    ]
-    logger.info(
-        f"[WEBTOON-REFRAME] {job_id} - Gemini request ({step}): "
-        f"model={_GEMINI_MODEL}, images={len(input_images)}, "
-        f"total_image_bytes={total_image_bytes}, prompt_chars={len(prompt)}, "
-        f"aspect_ratio={aspect_ratio}, is_nsfw={is_nsfw}; "
-        + "; ".join(image_shapes)
-    )
-
-    client = genai.Client(api_key=api_key)
-
-    contents = []
-    for img_bytes, mime_type in input_images:
-        contents.append(
-            types.Part.from_bytes(data=img_bytes, mime_type=mime_type)
-        )
-    contents.append(types.Part.from_text(text=prompt))
-
-    config_kwargs: dict = {"response_modalities": ["IMAGE", "TEXT"]}
-    if aspect_ratio:
-        config_kwargs["image_config"] = types.ImageConfig(aspect_ratio=aspect_ratio)
-    if is_nsfw:
-        config_kwargs["safety_settings"] = _build_nsfw_safety_settings()
-
-    config = types.GenerateContentConfig(**config_kwargs)
-
-    response = await client.aio.models.generate_content(
-        model=_GEMINI_MODEL,
-        contents=contents,
-        config=config,
-    )
-
-    if (
-        response.candidates
-        and response.candidates[0].content
-        and response.candidates[0].content.parts
-    ):
-        for part in response.candidates[0].content.parts:
-            if part.inline_data and part.inline_data.data:
-                actual_mime = part.inline_data.mime_type or "image/png"
-                return part.inline_data.data, actual_mime
-
-    raise VideoJobError.provider_error("No image data returned by Gemini for webtoon reframe")
 
 
 def _log_gemini_error_details(job_id: str, exc: Exception) -> None:
@@ -469,7 +382,6 @@ async def process_webtoon_reframe_generation(
         await job_queue_service.update_job_status(job_id, JobStatus.GENERATING, progress=0.2)
 
         reserved_regions: list[dict] = job.webtoon_reserved_regions or []
-        is_nsfw: bool = bool(job.webtoon_is_nsfw)
         raw_target_width: int = job.webtoon_target_width or 800
         target_width: int = max(64, min(raw_target_width, 4096))
         if target_width != raw_target_width:
@@ -482,53 +394,77 @@ async def process_webtoon_reframe_generation(
         # === CHECKPOINT 2 ===
         await _check_cancellation(job_id)
 
-        # ── Step 1: Clean (remove bubbles/text/borders) ──────────────────────
-        logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1: cleaning panel (removing text/bubbles)")
-        cleanup_prompt = _build_cleanup_prompt(reserved_regions, is_nsfw=is_nsfw)
-
+        # ── Step 1: Clean (remove bubbles) via MASKED inpaint ─────────────────
         # Record original source dimensions here — the scale step derives the
         # output height from this native aspect, and the placement maps bubble
         # bboxes from original-panel-local pixels into output pixels.
         source_dims = _image_dimensions(source_bytes)
         orig_w, orig_h = source_dims if source_dims else (0, 0)
 
-        cleanup_dims = _image_dimensions(source_bytes)
-        logger.info(
-            f"[WEBTOON-REFRAME] {job_id} - Cleanup input (raw): 1 image, "
-            f"dims={cleanup_dims}, bytes={len(source_bytes)}, mime=image/png"
-        )
-
-        # Downscale the source to <=_MAX_GEMINI_EDGE before sending. An oversized
-        # panel payload is a likely intermittent 400 trigger; the reframe step
-        # already does this for its inputs, so mirror it here.
-        cleanup_dl_mime, cleanup_dl_bytes = _downscale_for_gemini(source_bytes, "image/png")
-
-        try:
-            cleaned_bytes, _ = await _call_gemini_generate(
-                input_images=[(cleanup_dl_bytes, cleanup_dl_mime)],
-                prompt=cleanup_prompt,
-                api_key=api_key,
-                is_nsfw=is_nsfw,
-                job_id=job_id,
-                step="cleanup",
+        if not reserved_regions:
+            # No bubbles to remove: skip Gemini entirely and pass the original
+            # panel straight through. Sending the whole frame to an image-to-image
+            # model repaints untouched art and drifts characters, so avoid it when
+            # there is nothing to clean.
+            logger.info(
+                f"[WEBTOON-REFRAME] {job_id} - Step 1: no reserved regions, "
+                f"skipping cleanup (original panel = {len(source_bytes)} bytes)"
             )
-        except Exception as e:
-            logger.error(f"[WEBTOON-REFRAME] {job_id} - Gemini cleanup step failed: {e!r}")
-            _log_gemini_error_details(job_id, e)
-            raise classify_exception(e)
+            cleaned_bytes = source_bytes
+        elif orig_w <= 0 or orig_h <= 0:
+            # Can't rasterize a mask without valid source dims; skip cleanup rather
+            # than repaint the whole frame.
+            logger.warning(
+                f"[WEBTOON-REFRAME] {job_id} - Step 1: source dims unknown "
+                f"({orig_w}x{orig_h}), skipping masked cleanup"
+            )
+            cleaned_bytes = source_bytes
+        else:
+            logger.info(
+                f"[WEBTOON-REFRAME] {job_id} - Step 1: masked inpaint of "
+                f"{len(reserved_regions)} reserved region(s) on {orig_w}x{orig_h} panel"
+            )
+            import base64 as _b64
 
-        logger.info(f"[WEBTOON-REFRAME] {job_id} - Step 1 done: cleaned image = {len(cleaned_bytes)} bytes")
-        await get_credits_service().record_credit(
-            user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-            job_type=job.type.value, provider_id="gemini_flash",
-            cost_usd=get_credit_cost(job.type.value, "gemini_flash"),
-        )
+            mask_img = _rasterize_reserved_regions_mask(reserved_regions, orig_w, orig_h)
+            _mask_buf = BytesIO()
+            mask_img.save(_mask_buf, format="PNG")
+            mask_b64 = _b64.b64encode(_mask_buf.getvalue()).decode()
+            inpaint_prompt = (
+                "Fill masked speech bubble areas with manga background art, "
+                "matching surrounding line art style and colors"
+            )
 
-        # Gemini cleanup does not preserve the input aspect ratio, but no separate
-        # normalization is needed: _scale_panel_to_width below resizes the cleaned
-        # panel straight to the target width at the ORIGINAL panel's aspect, which
-        # both undoes any cleanup drift and produces an isotropic placement in a
-        # single resample.
+            try:
+                from app.providers.image.inpaint import generate_inpaint_panel
+
+                generated_bytes = await generate_inpaint_panel(
+                    source_url=panel_url,
+                    mask_base64=mask_b64,
+                    prompt=inpaint_prompt,
+                    api_key=api_key,
+                )
+            except Exception as e:
+                logger.error(f"[WEBTOON-REFRAME] {job_id} - Masked inpaint step failed: {e!r}")
+                _log_gemini_error_details(job_id, e)
+                raise classify_exception(e)
+
+            # Gemini regenerates the whole frame and does NOT respect the mask at the
+            # pixel level, so it drifts characters and invents background. Composite:
+            # keep Gemini's fill only inside the (feathered) bubble mask and restore
+            # every original pixel elsewhere — a true masked inpaint. This is what
+            # keeps characters/background identical while still erasing bubbles.
+            cleaned_bytes = _composite_masked_region(source_bytes, generated_bytes, mask_img)
+
+            logger.info(
+                f"[WEBTOON-REFRAME] {job_id} - Step 1 done: composited masked inpaint "
+                f"(gemini={len(generated_bytes)} bytes -> composited={len(cleaned_bytes)} bytes)"
+            )
+            await get_credits_service().record_credit(
+                user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+                job_type=job.type.value, provider_id="gemini_flash",
+                cost_usd=get_credit_cost(job.type.value, "gemini_flash"),
+            )
 
         await job_queue_service.update_job(job_id, progress=0.5)
 
