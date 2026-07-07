@@ -2418,14 +2418,23 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
   // rect (pixels + 0–1 fractions), text, and kind so the crops can be repositioned
   // and re-composited. All coordinates match the exported PNG pixels (post the
   // same downscale renderSliceCanvas applies), so pages stay under the canvas cap.
-  const exportLayers = useCallback(async () => {
+  // `selectedPageIndices` (0-based boundary indices) restricts the export to those
+  // pages; undefined/empty exports every page.
+  const exportLayers = useCallback(async (selectedPageIndices?: number[]) => {
     if (stateRef.current.panels.length === 0) return;
     dispatch({ type: 'SET_EXPORTING', isExporting: true });
     try {
       await ensureImages();
       await preloadSfxFonts(stateRef.current.sfxItems);
       const { layouts, totalHeight } = computeLayout();
-      const boundaries = computeSlices(layouts);
+      const allBoundaries = computeSlices(layouts);
+      const selected =
+        selectedPageIndices && selectedPageIndices.length > 0
+          ? new Set(selectedPageIndices)
+          : null;
+      const boundaries = selected
+        ? allBoundaries.filter((b) => selected.has(b.index))
+        : allBoundaries;
       if (boundaries.length === 0) return;
 
       const zip = new JSZip();
