@@ -36,6 +36,7 @@ export default function WebtoonComposer() {
     panelOverlays,
     reloadAndStitch,
     sliceAndExport,
+    exportLayers,
     downloadZip,
     reorderPanels,
     moveBubbleFromPreview,
@@ -461,6 +462,17 @@ export default function WebtoonComposer() {
               <span className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin inline-block" />
             )}
             Slice &amp; Export
+          </button>
+          <button
+            onClick={exportLayers}
+            disabled={busy || orderedPanels.length === 0}
+            title="Export separated PNG layers (clean panels + each speech bubble) + manifest.json per page, bundled in a ZIP, for an external editor"
+            className="px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-700 rounded-md hover:bg-indigo-100 dark:hover:bg-indigo-900/40 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+          >
+            {isExporting && (
+              <span className="w-3 h-3 border border-indigo-500 border-t-transparent rounded-full animate-spin inline-block" />
+            )}
+            Export Layers
           </button>
         </div>
       </div>
