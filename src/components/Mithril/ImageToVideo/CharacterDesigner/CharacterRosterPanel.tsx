@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef } from 'react';
-import { Trash2, Pencil, RefreshCw, Check, X, Sparkles } from 'lucide-react';
+import { Trash2, Pencil, RefreshCw, Check, X, Sparkles, Plus } from 'lucide-react';
 import type { CharacterRosterEntry } from '../../services/firestore/panelColorizer';
 import type { MangaPage } from '../ImageSplitter/types';
 
@@ -12,6 +12,7 @@ interface CharacterRosterPanelProps {
   artDirection: string;
   onArtDirectionChange: (v: string) => void;
   isSuggestingPalette: boolean;
+  onAddCharacter: (name: string, description?: string) => Promise<void>;
   onSuggestCast: () => void;
   onRerollCharacter: (characterId: string) => void;
   onUpdateColor: (characterId: string, role: string, hex: string) => void;
@@ -55,6 +56,7 @@ export default function CharacterRosterPanel({
   artDirection,
   onArtDirectionChange,
   isSuggestingPalette,
+  onAddCharacter,
   onSuggestCast,
   onRerollCharacter,
   onUpdateColor,
@@ -67,7 +69,29 @@ export default function CharacterRosterPanel({
   const [editingName, setEditingName] = useState<EditingNameState | null>(null);
   const [rePickFor, setRePickFor] = useState<RePickState | null>(null);
   const [enlargedSheetUrl, setEnlargedSheetUrl] = useState<string | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
+  const [addName, setAddName] = useState('');
+  const [addDesc, setAddDesc] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const addNameRef = useRef<HTMLInputElement>(null);
+
+  const resetAddForm = () => {
+    setIsAdding(false);
+    setAddName('');
+    setAddDesc('');
+  };
+
+  const handleAddCommit = async () => {
+    const trimmed = addName.trim();
+    if (!trimmed) return;
+    await onAddCharacter(trimmed, addDesc.trim() || undefined);
+    resetAddForm();
+  };
+
+  const handleAddKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') void handleAddCommit();
+    if (e.key === 'Escape') resetAddForm();
+  };
 
   const handleRenameStart = (entry: CharacterRosterEntry) => {
     setEditingName({ id: entry.id, value: entry.name });
@@ -114,14 +138,6 @@ export default function CharacterRosterPanel({
       : []
   );
 
-  if (roster.length === 0) {
-    return (
-      <div className="px-4 py-3 text-xs text-gray-500 italic">
-        No characters extracted yet. Run Extract Characters to populate the roster.
-      </div>
-    );
-  }
-
   return (
     <div className="relative">
       {/* Loading overlay */}
@@ -142,7 +158,7 @@ export default function CharacterRosterPanel({
         />
         <button
           onClick={onSuggestCast}
-          disabled={isSuggestingPalette || isMutating}
+          disabled={isSuggestingPalette || isMutating || roster.length === 0}
           className="inline-flex items-center gap-1 text-[10px] px-2 py-1 rounded bg-blue-700 hover:bg-blue-600 text-white disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0"
           title="Suggest palette colors for all characters"
         >
@@ -153,6 +169,63 @@ export default function CharacterRosterPanel({
         </button>
       </div>
 
+      {/* Add custom character row — escape hatch for characters the AI missed */}
+      <div className="px-2 pt-1">
+        {isAdding ? (
+          <div className="flex items-center gap-1">
+            <input
+              ref={addNameRef}
+              type="text"
+              autoFocus
+              value={addName}
+              onChange={(e) => setAddName(e.target.value)}
+              onKeyDown={handleAddKeyDown}
+              placeholder="Character name"
+              className="flex-1 min-w-0 text-[10px] bg-gray-800 border border-blue-500 rounded px-1.5 py-1 text-white placeholder-gray-500 outline-none"
+            />
+            <input
+              type="text"
+              value={addDesc}
+              onChange={(e) => setAddDesc(e.target.value)}
+              onKeyDown={handleAddKeyDown}
+              placeholder="Description (optional)"
+              className="flex-1 min-w-0 text-[10px] bg-gray-800 border border-gray-600 rounded px-1.5 py-1 text-gray-200 placeholder-gray-500 outline-none focus:border-blue-500"
+            />
+            <button
+              onClick={() => void handleAddCommit()}
+              disabled={!addName.trim() || isMutating}
+              className="inline-flex items-center gap-0.5 text-[10px] px-2 py-1 rounded bg-green-700 hover:bg-green-600 text-white disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0"
+              title="Add character"
+            >
+              <Check className="w-3 h-3" />
+              Add
+            </button>
+            <button
+              onClick={resetAddForm}
+              className="p-1 text-gray-500 hover:text-gray-300 flex-shrink-0"
+              title="Cancel"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => setIsAdding(true)}
+            disabled={isMutating}
+            className="inline-flex items-center gap-1 text-[10px] px-2 py-1 rounded bg-gray-700 hover:bg-gray-600 text-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Manually add a character the AI detection missed"
+          >
+            <Plus className="w-3 h-3" />
+            Add character
+          </button>
+        )}
+      </div>
+
+      {roster.length === 0 ? (
+        <div className="px-4 py-3 text-xs text-gray-500 italic">
+          No characters yet. Run Extract Characters, or add one manually above.
+        </div>
+      ) : (
       <div className="space-y-2 px-2 py-2">
         {roster.map((entry) => {
           const isRePickOpen = rePickFor?.characterId === entry.id;
@@ -404,6 +477,7 @@ export default function CharacterRosterPanel({
           );
         })}
       </div>
+      )}
 
       {/* Character sheet lightbox */}
       {enlargedSheetUrl && (

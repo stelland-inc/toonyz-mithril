@@ -18,6 +18,9 @@ export interface CharacterRosterEntry {
   // Transient UI state — derived from sheetS3Url presence, never persisted.
   sheetStatus?: 'idle' | 'generating' | 'ready' | 'error';
   colors?: { role: string; hex: string }[];
+  // Manually added by the user (AI detection missed them). Exempt from orphan
+  // pruning and preserved across re-extraction.
+  custom?: boolean;
 }
 import { db } from '@/lib/firestore';
 
@@ -37,6 +40,7 @@ export interface PanelColorizerDocument {
     sheetS3Url?: string;
     referenceMimeType?: string;
     colors: { role: string; hex: string }[];
+    custom?: boolean;
   }[];
 }
 
@@ -104,6 +108,7 @@ export async function saveCharacterRoster(
     referenceS3Url: r.referenceS3Url ?? null,
     sheetS3Url: r.sheetS3Url ?? null,
     colors: r.colors ?? [],
+    custom: r.custom ?? false,
   }));
   await setDoc(
     getPanelColorizerRef(projectId),

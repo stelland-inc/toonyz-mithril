@@ -32,6 +32,7 @@ export default function CharacterDesigner() {
     isSuggestingPalette,
     artDirection,
     setArtDirection,
+    addCustomCharacter,
     renameCharacter,
     deleteCharacter,
     mergeCharacters,
@@ -125,6 +126,7 @@ export default function CharacterDesigner() {
         artDirection={artDirection}
         onArtDirectionChange={setArtDirection}
         isSuggestingPalette={isSuggestingPalette}
+        onAddCharacter={addCustomCharacter}
         onSuggestCast={() => void suggestPalette()}
         onRerollCharacter={(id) => void suggestPalette({ characterId: id })}
         onUpdateColor={updateColor}

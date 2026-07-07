@@ -109,7 +109,7 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
   }, [pages]);
 
   const orphanedRoster = useMemo(
-    () => roster.roster.filter((entry) => !referencedIds.has(entry.id)),
+    () => roster.roster.filter((entry) => !entry.custom && !referencedIds.has(entry.id)),
     [roster.roster, referencedIds]
   );
   // When no panel carries any characterId yet — panels still loading, loadPages
@@ -117,11 +117,13 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
   // back to the full persisted roster instead of hiding every character (which
   // made the roster look wiped on navigating back). Orphan pruning only kicks in
   // once panels are loaded and actually carry assignments.
+  // Manually added (custom) characters are always kept — they have no panel
+  // assignment by construction, so orphan pruning would otherwise hide them.
   const displayRoster = useMemo(
     () =>
       referencedIds.size === 0
         ? roster.roster
-        : roster.roster.filter((entry) => referencedIds.has(entry.id)),
+        : roster.roster.filter((entry) => entry.custom || referencedIds.has(entry.id)),
     [roster.roster, referencedIds]
   );
   // Only flag orphans once at least one panel carries an assignment — otherwise a
@@ -325,7 +327,10 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
           })
         );
 
-        await saveCharacterRoster(projectId, rosterEntries);
+        // Preserve any manually added (custom) characters — extraction rebuilds
+        // the roster from the AI pass only, which would otherwise drop them.
+        const customEntries = roster.roster.filter((e) => e.custom);
+        await saveCharacterRoster(projectId, [...rosterEntries, ...customEntries]);
 
         // Auto-suggest palette for the newly extracted roster (non-fatal)
         try {
@@ -412,7 +417,7 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
       setIsExtractingCharacters(false);
       setExtractProgress('');
     }
-  }, [isExtractingCharacters, pages, customApiKey, projectId, toast, loadPages, reloadRoster]);
+  }, [isExtractingCharacters, pages, customApiKey, projectId, toast, loadPages, reloadRoster, roster.roster]);
 
   return {
     // Persisted pages

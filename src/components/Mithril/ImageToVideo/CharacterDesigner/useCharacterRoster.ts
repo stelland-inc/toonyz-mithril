@@ -22,6 +22,7 @@ interface UseCharacterRosterReturn {
   artDirection: string;
   setArtDirection: (v: string) => void;
   reloadRoster: () => Promise<void>;
+  addCustomCharacter: (name: string, description?: string) => Promise<void>;
   renameCharacter: (id: string, newName: string) => Promise<void>;
   deleteCharacter: (id: string) => Promise<void>;
   mergeCharacters: (sourceId: string, targetId: string) => Promise<void>;
@@ -198,6 +199,7 @@ export function useCharacterRoster({
             sheetS3Url: p.sheetS3Url,
             sheetStatus: p.sheetS3Url ? 'ready' : 'idle',
             colors: p.colors ?? [],
+            custom: p.custom ?? false,
           }))
         );
       }
@@ -206,14 +208,50 @@ export function useCharacterRoster({
     }
   }, [projectId]);
 
+  const addCustomCharacter = useCallback(async (name: string, description?: string) => {
+    if (!projectId) return;
+    const trimmedName = name.trim();
+    if (!trimmedName) return;
+    const trimmedDesc = description?.trim();
+
+    // Generated id namespaced so it never collides with a Gemini-assigned id.
+    const id = `custom-${
+      typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36)
+    }`;
+    const newEntry: CharacterRosterEntry = {
+      id,
+      name: trimmedName,
+      description: trimmedDesc || undefined,
+      sheetStatus: 'idle',
+      colors: [],
+      custom: true,
+    };
+
+    // Compute from rosterRef (the committed roster), not the setRoster updater
+    // side-effect — that is not guaranteed to have run by the time we persist, and
+    // a stale empty value would wipe the whole roster in Firestore.
+    const nextRoster = [...rosterRef.current, newEntry];
+    setRoster(nextRoster);
+    try {
+      await saveCharacterRoster(projectId, nextRoster);
+      toast({
+        title: 'Character added',
+        description: `"${trimmedName}" added. Use Re-pick to give it a reference image, then Generate Sheet.`,
+      });
+    } catch (err) {
+      console.error('[useCharacterRoster] Failed to add custom character:', err);
+      toast({ variant: 'destructive', title: 'Add failed', description: String(err) });
+      await reloadRoster();
+    }
+  }, [projectId, reloadRoster, toast]);
+
   const renameCharacter = useCallback(async (id: string, newName: string) => {
     if (!projectId) return;
-    // Optimistic update — capture next roster synchronously from functional updater
-    let nextRoster: CharacterRosterEntry[] = [];
-    setRoster((prev) => {
-      nextRoster = prev.map((entry) => (entry.id === id ? { ...entry, name: newName } : entry));
-      return nextRoster;
-    });
+    // Optimistic update — compute from rosterRef (the committed roster). The
+    // setRoster updater side-effect is not guaranteed to run before we persist, so
+    // reading a captured value from it can be a stale [] and wipe the roster.
+    const nextRoster = rosterRef.current.map((entry) => (entry.id === id ? { ...entry, name: newName } : entry));
+    setRoster(nextRoster);
     try {
       await saveCharacterRoster(projectId, nextRoster);
     } catch (err) {
@@ -227,11 +265,10 @@ export function useCharacterRoster({
   const deleteCharacter = useCallback(async (id: string) => {
     if (!projectId) return;
     setIsMutating(true);
-    let nextRoster: CharacterRosterEntry[] = [];
-    setRoster((prev) => {
-      nextRoster = prev.filter((entry) => entry.id !== id);
-      return nextRoster;
-    });
+    // Compute from rosterRef (committed roster), not the setRoster updater
+    // side-effect, which may not have run yet and would persist a stale [].
+    const nextRoster = rosterRef.current.filter((entry) => entry.id !== id);
+    setRoster(nextRoster);
     try {
       // Remove this character ID from all panels
       await updateCharacterIdsAcrossPanels(
@@ -261,11 +298,10 @@ export function useCharacterRoster({
   const mergeCharacters = useCallback(async (sourceId: string, targetId: string) => {
     if (!projectId) return;
     setIsMutating(true);
-    let nextRoster: CharacterRosterEntry[] = [];
-    setRoster((prev) => {
-      nextRoster = prev.filter((entry) => entry.id !== sourceId);
-      return nextRoster;
-    });
+    // Compute from rosterRef (committed roster), not the setRoster updater
+    // side-effect, which may not have run yet and would persist a stale [].
+    const nextRoster = rosterRef.current.filter((entry) => entry.id !== sourceId);
+    setRoster(nextRoster);
     try {
       // Remap source → target in all panels
       await updateCharacterIdsAcrossPanels(
@@ -359,14 +395,20 @@ export function useCharacterRoster({
       // 5. Upload to S3
       const s3Url = await uploadI2VCharacterRefImage(projectId, characterId, finalBase64, 'image/jpeg');
 
-      // 6. Update roster entry and persist
-      let nextRoster: CharacterRosterEntry[] = [];
-      setRoster((prev) => {
-        nextRoster = prev.map((entry) =>
-          entry.id === characterId ? { ...entry, referenceS3Url: s3Url } : entry
-        );
-        return nextRoster;
-      });
+      // The S3 key is deterministic (keyed by characterId), so re-picking overwrites
+      // the same object and returns an identical URL. The proxy serves images with a
+      // long-lived immutable Cache-Control, so an unchanged URL would keep showing the
+      // old crop. Append a version param to force a fresh fetch. The proxy derives the
+      // S3 key from the path and ignores the query, so the correct object is returned.
+      const bustedUrl = `${s3Url}${s3Url.includes('?') ? '&' : '?'}v=${Date.now()}`;
+
+      // 6. Update roster entry and persist. Compute from rosterRef (committed
+      // roster), not the setRoster updater side-effect, which may not have run yet
+      // and would persist a stale [] that wipes the roster.
+      const nextRoster = rosterRef.current.map((entry) =>
+        entry.id === characterId ? { ...entry, referenceS3Url: bustedUrl } : entry
+      );
+      setRoster(nextRoster);
       await saveCharacterRoster(projectId, nextRoster);
 
       toast({ title: 'Reference updated', description: 'New reference image saved.' });
@@ -442,8 +484,12 @@ export function useCharacterRoster({
 
       trackImageGeneration();
 
-      // 3. Upload the sheet to S3 and persist the URL.
-      const s3Url = await uploadI2VCharacterSheetImage(projectId, characterId, result.imageBase64, 'image/png');
+      // 3. Upload the sheet to S3 and persist the URL. The sheet key is deterministic
+      // (keyed by characterId), so regenerating overwrites the same object and returns
+      // an identical URL — append a version param so the immutable-cached proxy image
+      // is refreshed. The proxy ignores the query when deriving the S3 key.
+      const uploadedUrl = await uploadI2VCharacterSheetImage(projectId, characterId, result.imageBase64, 'image/png');
+      const s3Url = `${uploadedUrl}${uploadedUrl.includes('?') ? '&' : '?'}v=${Date.now()}`;
       await updateCharacterSheetUrl(projectId, characterId, s3Url);
 
       // 4. Optimistic: mark ready with the new sheet URL.
@@ -574,6 +620,7 @@ export function useCharacterRoster({
     artDirection,
     setArtDirection,
     reloadRoster,
+    addCustomCharacter,
     renameCharacter,
     deleteCharacter,
     mergeCharacters,
