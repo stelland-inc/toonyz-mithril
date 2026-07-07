@@ -118,13 +118,6 @@ export default function CharacterDesigner() {
         </button>
       </div>
 
-      {hasOrphans && (
-        <div className="flex items-center gap-2 px-3 py-2 rounded bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs">
-          <RefreshCw className="w-3.5 h-3.5 flex-shrink-0" />
-          <span>Panels have changed since the last extraction. Re-extract characters to refresh the roster.</span>
-        </div>
-      )}
-
       <CharacterRosterPanel
         roster={displayRoster}
         isMutating={isMutating}

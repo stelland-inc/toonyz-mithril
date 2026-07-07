@@ -73,10 +73,20 @@ export async function savePanelColorizerMeta(
   projectId: string,
   data: Omit<PanelColorizerDocument, 'updatedAt'>
 ): Promise<void> {
-  await setDoc(getPanelColorizerRef(projectId), {
-    ...data,
-    updatedAt: Timestamp.now(),
-  });
+  const { characterPalettes, ...rest } = data;
+  // Merge-write so we never clobber sibling fields, and only write
+  // characterPalettes when non-empty. The roster is co-owned with
+  // CharacterDesigner (saveCharacterRoster); an early/stale save here with an
+  // empty characters array must not wipe a roster written by that stage.
+  await setDoc(
+    getPanelColorizerRef(projectId),
+    {
+      ...rest,
+      ...(characterPalettes && characterPalettes.length > 0 ? { characterPalettes } : {}),
+      updatedAt: Timestamp.now(),
+    },
+    { merge: true }
+  );
 }
 
 /**
@@ -90,9 +100,9 @@ export async function saveCharacterRoster(
   const palettes = roster.map((r) => ({
     id: r.id,
     name: r.name,
-    description: r.description,
-    referenceS3Url: r.referenceS3Url,
-    sheetS3Url: r.sheetS3Url,
+    description: r.description ?? null,
+    referenceS3Url: r.referenceS3Url ?? null,
+    sheetS3Url: r.sheetS3Url ?? null,
     colors: r.colors ?? [],
   }));
   await setDoc(

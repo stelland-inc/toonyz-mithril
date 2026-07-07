@@ -112,8 +112,16 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
     () => roster.roster.filter((entry) => !referencedIds.has(entry.id)),
     [roster.roster, referencedIds]
   );
+  // When no panel carries any characterId yet — panels still loading, loadPages
+  // failed, or assignments were lost — referencedIds is empty. In that case fall
+  // back to the full persisted roster instead of hiding every character (which
+  // made the roster look wiped on navigating back). Orphan pruning only kicks in
+  // once panels are loaded and actually carry assignments.
   const displayRoster = useMemo(
-    () => roster.roster.filter((entry) => referencedIds.has(entry.id)),
+    () =>
+      referencedIds.size === 0
+        ? roster.roster
+        : roster.roster.filter((entry) => referencedIds.has(entry.id)),
     [roster.roster, referencedIds]
   );
   // Only flag orphans once at least one panel carries an assignment — otherwise a
@@ -263,7 +271,6 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
               if (match) {
                 refPage = page;
                 refPanel = match;
-                referenceS3Url = match.imageUrl;
                 break;
               }
             }
@@ -292,24 +299,25 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
                 });
                 const detectData = await detectRes.json() as { success: boolean; box_2d: number[] | null };
 
-                let finalBase64: string;
+                // Only keep a reference when detection returns a tight single-character
+                // box. A failed detection would otherwise leave the whole panel crop
+                // (multiple characters), which is useless as a thumbnail and pollutes
+                // palette inference — so we leave the character with no reference image
+                // and let the user re-pick one manually.
                 if (detectData.success && detectData.box_2d) {
-                  finalBase64 = await cropBase64ByBox2d(panelCropBase64, detectData.box_2d);
-                } else {
-                  finalBase64 = panelCropBase64;
+                  const finalBase64 = await cropBase64ByBox2d(panelCropBase64, detectData.box_2d);
+                  if (finalBase64) {
+                    cropBase64Map.set(member.id, finalBase64);
+                    referenceS3Url = await uploadI2VCharacterRefImage(
+                      projectId,
+                      member.id,
+                      finalBase64,
+                      'image/jpeg'
+                    );
+                  }
                 }
-
-                if (finalBase64) cropBase64Map.set(member.id, finalBase64);
-
-                const s3Url = await uploadI2VCharacterRefImage(
-                  projectId,
-                  member.id,
-                  finalBase64,
-                  'image/jpeg'
-                );
-                referenceS3Url = s3Url;
               } catch (cropErr) {
-                console.warn(`[useCharacterDesigner] Tight-crop failed for ${member.id}, using panel crop URL:`, cropErr);
+                console.warn(`[useCharacterDesigner] Tight-crop failed for ${member.id}, leaving no reference:`, cropErr);
               }
             }
 

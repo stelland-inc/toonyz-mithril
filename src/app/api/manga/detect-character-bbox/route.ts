@@ -57,7 +57,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
     const response = await callGeminiText({
       apiKey,
       params: {
-        model: "gemini-2.0-flash",
+        model: "gemini-2.5-flash",
         contents: {
           parts: [
             { inlineData: { data: image, mimeType: "image/jpeg" } },
@@ -74,7 +74,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
     });
 
     void recordTextCredit({
-      model: "gemini-2.0-flash",
+      model: "gemini-2.5-flash",
       usageMetadata: response.usageMetadata,
       jobType: "manga_detect_character_bbox",
     });

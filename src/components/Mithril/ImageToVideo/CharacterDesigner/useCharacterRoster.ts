@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import type { MangaPage } from '../ImageSplitter/types';
 import { CharacterRosterEntry, getPanelColorizerMeta, saveCharacterRoster, updateCharacterPaletteColors, updateCharacterSheetUrl } from '../../services/firestore/panelColorizer';
 import { updateCharacterIdsAcrossPanels } from '../../services/firestore/imageSplitter';
@@ -176,6 +176,14 @@ export function useCharacterRoster({
   const [artDirection, setArtDirection] = useState('');
   const { trackImageGeneration } = useCostTracker();
 
+  // Mirror the latest roster in a ref so async callbacks can read the current
+  // entry synchronously. Reading state via a `setRoster` updater side-effect is
+  // unreliable — the updater runs during React's commit phase, not at call time.
+  const rosterRef = useRef<CharacterRosterEntry[]>([]);
+  useEffect(() => {
+    rosterRef.current = roster;
+  }, [roster]);
+
   const reloadRoster = useCallback(async () => {
     if (!projectId) return;
     try {
@@ -319,17 +327,10 @@ export function useCharacterRoster({
         ? panelCropDataUri.split(',')[1]
         : panelCropDataUri;
 
-      // 2. Find the character entry to get name and description (read from state)
-      let characterName = characterId;
-      let characterDescription = '';
-      setRoster((prev) => {
-        const entry = prev.find((e) => e.id === characterId);
-        if (entry) {
-          characterName = entry.name;
-          characterDescription = entry.description ?? '';
-        }
-        return prev; // No state change — just reading
-      });
+      // 2. Find the character entry to get name and description (read from ref)
+      const entry = rosterRef.current.find((e) => e.id === characterId);
+      const characterName = entry?.name ?? characterId;
+      const characterDescription = entry?.description ?? '';
 
       // 3. Call detect-character-bbox to get a tight bounding box
       const detectResponse = await fetch('/api/manga/detect-character-bbox', {
@@ -380,14 +381,15 @@ export function useCharacterRoster({
   const generateSheet = useCallback(async (characterId: string) => {
     if (!projectId) return;
 
-    // Read the target entry from state (name, description, reference, colors).
-    let target: CharacterRosterEntry | undefined;
-    setRoster((prev) => {
-      target = prev.find((e) => e.id === characterId);
-      return prev;
-    });
+    // Read the target entry from the ref (name, description, reference, colors).
+    const target = rosterRef.current.find((e) => e.id === characterId);
 
-    if (!target?.referenceS3Url) {
+    if (!target) {
+      toast({ variant: 'destructive', title: 'Character not found', description: 'Could not find this character in the roster. Try re-extracting.' });
+      return;
+    }
+
+    if (!target.referenceS3Url) {
       toast({ variant: 'destructive', title: 'No reference image', description: 'This character needs a reference image before generating a sheet.' });
       return;
     }
