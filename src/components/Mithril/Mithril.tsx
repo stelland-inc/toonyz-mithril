@@ -22,6 +22,7 @@ import ImageSplitter from "./ImageToVideo/ImageSplitter";
 import ImageToScriptWriter from "./ImageToVideo/ImageToScriptWriter";
 import PanelEditor from "./ImageToVideo/PanelEditor";
 import PanelColorizer from "./ImageToVideo/PanelColorizer";
+import CharacterDesigner from "./ImageToVideo/CharacterDesigner";
 import WebtoonReframe from "./ImageToVideo/WebtoonReframe";
 import WebtoonComposer from "./ImageToVideo/WebtoonComposer";
 import StoryboardEditor from "./ImageToVideo/StoryboardEditor";
@@ -65,6 +66,7 @@ const STAGE_COMPONENTS: Record<string, ComponentType> = {
   'NsfwImageGenerator': NsfwImageGeneratorWrapper,
   'VideoGenerator': VideoGeneratorWrapper,
   'ImageSplitter': ImageSplitter,
+  'CharacterDesigner': CharacterDesigner,
   'ImageToScriptWriter': ImageToScriptWriter,
   'PanelEditor': PanelEditor,
   'PanelColorizer': PanelColorizer,

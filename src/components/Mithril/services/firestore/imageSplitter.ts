@@ -186,7 +186,7 @@ export async function saveMangaPanel(
     imageRef: input.imageRef || '',
     ...(input.storyboard ? { storyboard: input.storyboard } : {}),
     ...(input.characterIds !== undefined ? { characterIds: input.characterIds } : {}),
-  });
+  }, { merge: true });
 
   return panelId;
 }

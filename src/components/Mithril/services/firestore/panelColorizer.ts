@@ -14,7 +14,13 @@ export interface CharacterRosterEntry {
   name: string;
   description?: string;
   referenceS3Url?: string;
+  sheetS3Url?: string;
+  // Transient UI state — derived from sheetS3Url presence, never persisted.
+  sheetStatus?: 'idle' | 'generating' | 'ready' | 'error';
   colors?: { role: string; hex: string }[];
+  // Manually added by the user (AI detection missed them). Exempt from orphan
+  // pruning and preserved across re-extraction.
+  custom?: boolean;
 }
 import { db } from '@/lib/firestore';
 
@@ -31,8 +37,10 @@ export interface PanelColorizerDocument {
     name: string;
     description?: string;
     referenceS3Url?: string;
+    sheetS3Url?: string;
     referenceMimeType?: string;
     colors: { role: string; hex: string }[];
+    custom?: boolean;
   }[];
 }
 
@@ -69,10 +77,20 @@ export async function savePanelColorizerMeta(
   projectId: string,
   data: Omit<PanelColorizerDocument, 'updatedAt'>
 ): Promise<void> {
-  await setDoc(getPanelColorizerRef(projectId), {
-    ...data,
-    updatedAt: Timestamp.now(),
-  });
+  const { characterPalettes, ...rest } = data;
+  // Merge-write so we never clobber sibling fields, and only write
+  // characterPalettes when non-empty. The roster is co-owned with
+  // CharacterDesigner (saveCharacterRoster); an early/stale save here with an
+  // empty characters array must not wipe a roster written by that stage.
+  await setDoc(
+    getPanelColorizerRef(projectId),
+    {
+      ...rest,
+      ...(characterPalettes && characterPalettes.length > 0 ? { characterPalettes } : {}),
+      updatedAt: Timestamp.now(),
+    },
+    { merge: true }
+  );
 }
 
 /**
@@ -86,9 +104,11 @@ export async function saveCharacterRoster(
   const palettes = roster.map((r) => ({
     id: r.id,
     name: r.name,
-    description: r.description,
-    referenceS3Url: r.referenceS3Url,
+    description: r.description ?? null,
+    referenceS3Url: r.referenceS3Url ?? null,
+    sheetS3Url: r.sheetS3Url ?? null,
     colors: r.colors ?? [],
+    custom: r.custom ?? false,
   }));
   await setDoc(
     getPanelColorizerRef(projectId),
@@ -109,6 +129,21 @@ export async function updateCharacterPaletteColors(
     const patch = updates.find((u) => u.id === p.id);
     return patch ? { ...p, colors: patch.colors } : p;
   });
+  await setDoc(ref, { characterPalettes: updated }, { merge: true });
+}
+
+export async function updateCharacterSheetUrl(
+  projectId: string,
+  characterId: string,
+  url: string
+): Promise<void> {
+  const ref = getPanelColorizerRef(projectId);
+  const snap = await getDoc(ref);
+  const existing = snap.exists() ? (snap.data() as PanelColorizerDocument) : null;
+  if (!existing) return;
+  const updated = (existing.characterPalettes ?? []).map((p) =>
+    p.id === characterId ? { ...p, sheetS3Url: url } : p
+  );
   await setDoc(ref, { characterPalettes: updated }, { merge: true });
 }
 

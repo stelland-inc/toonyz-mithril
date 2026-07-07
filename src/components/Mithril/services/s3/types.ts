@@ -27,7 +27,7 @@ export type CharacterImageSubtype = 'profile' | 'mastersheet' | 'legacy' | 'mode
 
 export type ImageGenImageSubtype = 'frame' | 'remix' | 'edited' | 'inpaint';
 
-export type I2VImageSubtype = 'page' | 'panel' | 'panel-editor' | 'panel-colorizer' | 'panel-colorizer-ref' | 'character-ref' | 'storyboard-frame' | 'storyboard-frame-end' | 'storyboard-asset' | 'storyboard-reference';
+export type I2VImageSubtype = 'page' | 'panel' | 'panel-editor' | 'panel-colorizer' | 'panel-colorizer-ref' | 'character-ref' | 'character-sheet' | 'storyboard-frame' | 'storyboard-frame-end' | 'storyboard-asset' | 'storyboard-reference';
 
 export interface UploadImageRequest {
   projectId: string;
@@ -408,6 +408,13 @@ export function getI2VPanelColorizerRefKey(projectId: string, panelColorizerId: 
  */
 export function getI2VCharacterRefKey(projectId: string, characterId: string): string {
   return `${S3_BASE_PATH}/${projectId}/i2v/character-refs/${characterId}.jpg`;
+}
+
+/**
+ * Get S3 key for I2V character sheet image (generated turnaround sheet for roster)
+ */
+export function getI2VCharacterSheetKey(projectId: string, characterId: string): string {
+  return `${S3_BASE_PATH}/${projectId}/i2v/character-sheets/${characterId}.jpg`;
 }
 
 /**

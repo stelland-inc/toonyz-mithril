@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/shadcnUI/Button';
-import { Plus, Folder, Trash2, Pencil, Palette, Copy, BookText, ArrowLeft, LayoutGrid, LayoutList, Hash, Scissors, User, Film, Box, Image, Video, SplitSquareHorizontal, PanelLeft, ScrollText, Layers, Wand2, Clapperboard, TvMinimalPlay, ImagePlay, Shell } from 'lucide-react';
+import { Plus, Folder, Trash2, Pencil, Palette, Copy, BookText, ArrowLeft, LayoutGrid, LayoutList, Hash, Scissors, User, Users, Film, Box, Image, Video, SplitSquareHorizontal, PanelLeft, ScrollText, Layers, Wand2, Clapperboard, TvMinimalPlay, ImagePlay, Shell } from 'lucide-react';
 import MithrilHeader from './MithrilHeader';
 import { listProjects, deleteProject, copyProject, ProjectMetadata } from './services/firestore';
 import { clearAllProjectFiles, copyAllProjectFiles } from './services/s3';
@@ -98,6 +98,7 @@ const STAGE_ICON_MAP: Record<string, React.ReactNode> = {
   'mithril_i2v_stage1':                   <SplitSquareHorizontal className="w-6 h-6" />,
   'mithril_i2v_stage2':                   <PanelLeft className="w-6 h-6" />,
   'mithril_i2v_stage2_colorizer':         <Palette className="w-6 h-6" />,
+  'mithril_i2v_stage_character_designer': <Users className="w-6 h-6" />,
   'mithril_i2v_stage3':                   <ScrollText className="w-6 h-6" />,
   'mithril_i2v_stage4':                   <Clapperboard className="w-6 h-6" />,
   'mithril_i2v_stage_style_converter':    <Wand2 className="w-6 h-6" />,
@@ -308,6 +309,7 @@ export default function ProjectListPage() {
       'mithril_i2v_stage1': 'Panel Splitter',
       'mithril_i2v_stage2': 'Panel Editor',
       'mithril_i2v_stage2_colorizer': 'Panel Colorizer',
+      'mithril_i2v_stage_character_designer': 'Character Designer',
       'mithril_i2v_stage3': 'Script Writer',
       'mithril_i2v_stage4': 'Storyboard Editor',
       'mithril_i2v_stage_style_converter': 'Style Converter',
