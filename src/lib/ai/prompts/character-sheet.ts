@@ -115,6 +115,34 @@ CRITICAL REQUIREMENTS:
 Additional character details: ${prompt}`,
 };
 
+export interface MangaCharacterSheetVars {
+  name: string;
+  description?: string;
+  artDirection?: string;
+  colors?: { role: string; hex: string }[];
+}
+
+export const mangaCharacterSheetV1: PromptTemplate<MangaCharacterSheetVars> = {
+  id: 'manga-character-sheet-v1',
+  version: '1.0.0',
+  model: 'gemini-3-pro-image-preview',
+  render: ({ name, description, artDirection, colors }) => {
+    const palette = colors?.length
+      ? colors.map((c) => `${c.role} ${c.hex}`).join(', ')
+      : '';
+    const lines = [
+      `Character turnaround sheet for "${name}" on a clean white background.`,
+      'Use the reference image as the identity anchor; keep the same face, hair, and outfit.',
+      'Show four full-body views in one row: front, side, back, and 3/4.',
+    ];
+    if (description) lines.push(`Character: ${description}.`);
+    if (artDirection) lines.push(`Style: ${artDirection}.`);
+    if (palette) lines.push(`Colors: ${palette}.`);
+    lines.push('Consistent proportions and colors across all views.');
+    return lines.join('\n');
+  },
+};
+
 export const characterEditProfileV1: PromptTemplate<CharacterEditProfileVars> = {
   id: 'character-edit-profile-v1',
   version: '1.0.0',

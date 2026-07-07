@@ -2417,6 +2417,219 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     }
   }, [projectId, ensureImages, computeLayout, computeSlices, renderSliceCanvas]);
 
+  // ── Export separated PNG layers + manifest.json for an external editor ────
+  // Per page: a clean background PNG, one clean panel-art PNG per panel, one PNG
+  // per speech/narration bubble crop, a combined SFX PNG, and a fully-baked
+  // composite PNG for reference. A manifest.json records every layer's page-local
+  // rect (pixels + 0–1 fractions), text, and kind so the crops can be repositioned
+  // and re-composited. All coordinates match the exported PNG pixels (post the
+  // same downscale renderSliceCanvas applies), so pages stay under the canvas cap.
+  // `selectedPageIndices` (0-based boundary indices) restricts the export to those
+  // pages; undefined/empty exports every page.
+  const exportLayers = useCallback(async (selectedPageIndices?: number[]) => {
+    if (stateRef.current.panels.length === 0) return;
+    dispatch({ type: 'SET_EXPORTING', isExporting: true });
+    try {
+      await ensureImages();
+      await preloadSfxFonts(stateRef.current.sfxItems);
+      const { layouts, totalHeight } = computeLayout();
+      const allBoundaries = computeSlices(layouts);
+      const selected =
+        selectedPageIndices && selectedPageIndices.length > 0
+          ? new Set(selectedPageIndices)
+          : null;
+      const boundaries = selected
+        ? allBoundaries.filter((b) => selected.has(b.index))
+        : allBoundaries;
+      if (boundaries.length === 0) return;
+
+      const zip = new JSZip();
+      const { webtoonWidth, bubbleOverrides, hiddenBubbleIds } = stateRef.current;
+      const hidden = new Set(hiddenBubbleIds);
+
+      const makeCanvas = (w: number, h: number) => {
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w));
+        c.height = Math.max(1, Math.round(h));
+        return c;
+      };
+      const toBlob = (c: HTMLCanvasElement): Promise<Blob | null> =>
+        new Promise((resolve) => c.toBlob((b) => resolve(b), 'image/png'));
+
+      const manifestPages: unknown[] = [];
+
+      for (const boundary of boundaries) {
+        dispatch({
+          type: 'SET_STATUS',
+          statusMessage: `Exporting page ${boundary.index + 1}/${boundaries.length}…`,
+        });
+        // Ensure this page's panel + bubble images are decoded before drawing.
+        await ensureImages(refsForSlice(layouts, boundary, hidden));
+
+        // Mirror renderSliceCanvas's downscale so layer coords match the exported
+        // PNG pixels and no page exceeds the canvas cap.
+        const sliceScale =
+          boundary.height > MAX_CANVAS_DIMENSION
+            ? MAX_CANVAS_DIMENSION / boundary.height
+            : 1;
+        const pageW = Math.max(1, Math.round(webtoonWidth * sliceScale));
+        const pageH = Math.max(1, Math.round(boundary.height * sliceScale));
+        const dir = `page_${boundary.index + 1}`;
+
+        const rectFrac = (r: { x: number; y: number; w: number; h: number }) => ({
+          x: r.x / Math.max(1, pageW),
+          y: r.y / Math.max(1, pageH),
+          w: r.w / Math.max(1, pageW),
+          h: r.h / Math.max(1, pageH),
+        });
+        const addPng = async (path: string, canvas: HTMLCanvasElement) => {
+          const blob = await toBlob(canvas);
+          if (blob) zip.file(path, blob);
+          return !!blob;
+        };
+
+        // Background (section colours / base fill), page-local.
+        const bgCanvas = makeCanvas(pageW, pageH);
+        const bgCtx = bgCanvas.getContext('2d');
+        if (bgCtx) {
+          if (sliceScale !== 1) bgCtx.scale(sliceScale, sliceScale);
+          fillCanvasSections(bgCtx, 0, boundary.height, 0, boundary.height, boundary.panelCount);
+        }
+        const bgFile = (await addPng(`${dir}/background.png`, bgCanvas)) ? `${dir}/background.png` : null;
+
+        const manifestPanels: unknown[] = [];
+
+        for (const layout of layouts) {
+          if (layout.pageIndex !== boundary.index) continue;
+          const n = layout.panel.panelIndex + 1;
+
+          // Clean panel art (no bubbles baked in).
+          let panelFile: string | null = null;
+          let panelRect: { x: number; y: number; w: number; h: number } | null = null;
+          const pImg = imageCacheRef.current.get(layout.panel.imageRef);
+          if (pImg) {
+            const aw = Math.max(1, Math.round(layout.artWidth * sliceScale));
+            const ah = Math.max(1, Math.round(layout.artHeight * sliceScale));
+            const ac = makeCanvas(aw, ah);
+            ac.getContext('2d')?.drawImage(pImg, 0, 0, aw, ah);
+            panelRect = {
+              x: Math.round(layout.artX * sliceScale),
+              y: Math.round((layout.artY - boundary.startY) * sliceScale),
+              w: aw,
+              h: ah,
+            };
+            const path = `${dir}/panel_${n}.png`;
+            if (await addPng(path, ac)) panelFile = path;
+          }
+
+          const naturalW = layout.panel.naturalW ?? pImg?.naturalWidth ?? layout.artWidth;
+          const naturalH = layout.panel.naturalH ?? pImg?.naturalHeight ?? layout.artHeight;
+          const manifestBubbles: unknown[] = [];
+          let m = 0;
+          for (const bubble of layout.panel.bubbles) {
+            if (hidden.has(bubble.id)) continue;
+            const bImg = bubble.imageRef ? imageCacheRef.current.get(bubble.imageRef) : undefined;
+            if (!bImg) continue;
+            const r = getBubbleRect(
+              layout,
+              bubble,
+              naturalW,
+              naturalH,
+              bubbleOverrides[bubble.id],
+              webtoonWidth
+            );
+            // Skip bubbles fully outside this page's vertical band.
+            if (r.y + r.h <= boundary.startY || r.y >= boundary.startY + boundary.height) continue;
+            m += 1;
+            const bw = Math.max(1, Math.round(r.w * sliceScale));
+            const bh = Math.max(1, Math.round(r.h * sliceScale));
+            const bc = makeCanvas(bw, bh);
+            bc.getContext('2d')?.drawImage(bImg, 0, 0, bw, bh);
+            const path = `${dir}/bubbles/panel_${n}_${m}.png`;
+            const wrote = await addPng(path, bc);
+            const rect = {
+              x: Math.round(r.x * sliceScale),
+              y: Math.round((r.y - boundary.startY) * sliceScale),
+              w: bw,
+              h: bh,
+            };
+            manifestBubbles.push({
+              file: wrote ? path : null,
+              id: bubble.id,
+              text: bubble.text ?? '',
+              kind: bubble.kind ?? 'speech',
+              rect,
+              rectFrac: rectFrac(rect),
+            });
+          }
+
+          manifestPanels.push({
+            panelIndex: layout.panel.panelIndex,
+            file: panelFile,
+            rect: panelRect,
+            rectFrac: panelRect ? rectFrac(panelRect) : null,
+            bubbles: manifestBubbles,
+          });
+        }
+
+        // Combined SFX layer (transforms/warps baked in by drawSfxForSlice).
+        const sfxCanvas = makeCanvas(pageW, pageH);
+        const sfxCtx = sfxCanvas.getContext('2d');
+        if (sfxCtx) {
+          if (sliceScale !== 1) sfxCtx.scale(sliceScale, sliceScale);
+          drawSfxForSlice(sfxCtx, layouts, 0, boundary.height, boundary.index);
+        }
+        const sfxFile = (await addPng(`${dir}/sfx.png`, sfxCanvas)) ? `${dir}/sfx.png` : null;
+
+        // Fully-baked composite for reference / preview.
+        const composite = renderSliceCanvas(layouts, boundary, totalHeight, true);
+        const compFile = (await addPng(`${dir}/composite.png`, composite)) ? `${dir}/composite.png` : null;
+
+        manifestPages.push({
+          page: boundary.index + 1,
+          width: pageW,
+          height: pageH,
+          background: bgFile,
+          sfx: sfxFile,
+          composite: compFile,
+          panels: manifestPanels,
+        });
+      }
+
+      const manifest = {
+        version: 1,
+        description:
+          'Webtoon composer layers. Per page: clean panel-art PNGs + individual bubble-crop PNGs positioned by rect/rectFrac (top-left origin, page-local pixels). background/sfx/composite are full-page PNGs. Stack: background < panels < bubbles < sfx.',
+        pageCount: boundaries.length,
+        pages: manifestPages,
+      };
+      zip.file('manifest.json', JSON.stringify(manifest, null, 2));
+
+      dispatch({ type: 'SET_STATUS', statusMessage: 'Building ZIP…' });
+      const content = await zip.generateAsync({ type: 'blob' });
+      triggerBlobDownload(
+        content,
+        `webtoon-layers-${new Date().toISOString().slice(0, 10)}.zip`
+      );
+      dispatch({
+        type: 'SET_STATUS',
+        statusMessage: `Exported ${boundaries.length} page(s) of layers.`,
+      });
+    } catch (err) {
+      console.error('Layers export failed:', err);
+      dispatch({ type: 'SET_STATUS', statusMessage: 'Layers export failed. See console.' });
+    } finally {
+      dispatch({ type: 'SET_EXPORTING', isExporting: false });
+    }
+  }, [
+    ensureImages,
+    computeLayout,
+    computeSlices,
+    renderSliceCanvas,
+    fillCanvasSections,
+    drawSfxForSlice,
+  ]);
+
   // ── Re-download the most recent ZIP straight from S3 slice manifest ──────
   const downloadZip = useCallback(async () => {
     const slices = stateRef.current.slices;
@@ -3262,6 +3475,7 @@ export function useWebtoonComposer({ projectId }: UseWebtoonComposerOptions) {
     stitchPreview,
     reloadAndStitch,
     sliceAndExport,
+    exportLayers,
     downloadZip,
     reorderPanels,
     moveBubbleFromPreview,

@@ -6,7 +6,7 @@ import { recordTextCredit } from "@/lib/ai/recordCredit";
 interface DetectCharacterBboxRequest {
   image: string; // base64 jpeg of the panel crop
   character_name: string;
-  character_description: string;
+  character_description?: string;
   apiKey?: string;
 }
 
@@ -37,9 +37,10 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
     const body: DetectCharacterBboxRequest = await request.json();
     const { image, character_name, character_description, apiKey: customApiKey } = body;
 
-    if (!image || !character_name || !character_description) {
+    // description is optional — manually added (custom) characters may have none.
+    if (!image || !character_name) {
       return NextResponse.json(
-        { success: false, box_2d: null, error: "image, character_name, and character_description are required" },
+        { success: false, box_2d: null, error: "image and character_name are required" },
         { status: 400 }
       );
     }
@@ -52,12 +53,13 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
       );
     }
 
-    const prompt = `Find "${character_name}" (${character_description}) in this image. Return found=true and a tight box_2d [ymin,xmin,ymax,xmax] 0-1000 around the character figure. If not found, return found=false and box_2d=[0,0,1000,1000].`;
+    const descriptor = character_description?.trim() ? ` (${character_description.trim()})` : "";
+    const prompt = `Find "${character_name}"${descriptor} in this image. Return found=true and a tight box_2d [ymin,xmin,ymax,xmax] 0-1000 around the character figure. If not found, return found=false and box_2d=[0,0,1000,1000].`;
 
     const response = await callGeminiText({
       apiKey,
       params: {
-        model: "gemini-2.0-flash",
+        model: "gemini-2.5-flash",
         contents: {
           parts: [
             { inlineData: { data: image, mimeType: "image/jpeg" } },
@@ -74,7 +76,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
     });
 
     void recordTextCredit({
-      model: "gemini-2.0-flash",
+      model: "gemini-2.5-flash",
       usageMetadata: response.usageMetadata,
       jobType: "manga_detect_character_bbox",
     });

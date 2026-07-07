@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { createDefaultSfxItem } from './types';
 import type { OriginalPageBubble, SfxItem } from './types';
 import { useWebtoonComposer } from './useWebtoonComposer';
@@ -41,6 +42,7 @@ export default function WebtoonComposer() {
     panelOverlays,
     reloadAndStitch,
     sliceAndExport,
+    exportLayers,
     downloadZip,
     reorderPanels,
     moveBubbleFromPreview,
@@ -169,6 +171,37 @@ export default function WebtoonComposer() {
   const [showExportModal, setShowExportModal] = useState(false);
   // Zoom factor for the export popup: image width = webtoonWidth × exportZoom.
   const [exportZoom, setExportZoom] = useState(0.5);
+  // Layer-export page picker: which pages (0-based) go into the ZIP. The menu is
+  // portalled to <body> and positioned under the button (so no ancestor overflow
+  // or stacking context can clip it).
+  const [showPagePicker, setShowPagePicker] = useState(false);
+  const [selectedExportPages, setSelectedExportPages] = useState<Set<number>>(new Set());
+  const exportBtnRef = useRef<HTMLButtonElement>(null);
+  const [pickerPos, setPickerPos] = useState<{ top: number; right: number }>({ top: 0, right: 0 });
+
+  const openPagePicker = useCallback(() => {
+    const rect = exportBtnRef.current?.getBoundingClientRect();
+    if (rect) {
+      setPickerPos({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
+    }
+    setShowPagePicker((v) => !v);
+  }, []);
+
+  // Default the selection to "all pages" whenever the page count changes, and
+  // drop any indices that no longer exist.
+  useEffect(() => {
+    setSelectedExportPages(new Set(Array.from({ length: pageCount }, (_, i) => i)));
+  }, [pageCount]);
+
+  // Close the page picker on Escape.
+  useEffect(() => {
+    if (!showPagePicker) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowPagePicker(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showPagePicker]);
 
   // Close the export popup on Escape (and stop its render loop).
   useEffect(() => {
@@ -502,6 +535,112 @@ export default function WebtoonComposer() {
             )}
             Slice &amp; Export
           </button>
+          <button
+            ref={exportBtnRef}
+            onClick={openPagePicker}
+            disabled={busy || orderedPanels.length === 0}
+            title="Export separated PNG layers (clean panels + each speech bubble) + manifest.json per page, bundled in a ZIP, for an external editor"
+            className="px-3 py-1.5 text-xs font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-700 rounded-md hover:bg-indigo-100 dark:hover:bg-indigo-900/40 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+          >
+            {isExporting && (
+              <span className="w-3 h-3 border border-indigo-500 border-t-transparent rounded-full animate-spin inline-block" />
+            )}
+            Export Layers
+            <span className="text-[9px]">{showPagePicker ? '▲' : '▼'}</span>
+          </button>
+
+          {showPagePicker &&
+            createPortal(
+              <>
+                {/* Click-away backdrop */}
+                <div
+                  className="fixed inset-0 z-[999]"
+                  onClick={() => setShowPagePicker(false)}
+                />
+                <div
+                  className="fixed z-[1000] w-56 rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-xl p-2"
+                  style={{ top: pickerPos.top, right: pickerPos.right }}
+                >
+                  <div className="flex items-center justify-between px-1 pb-1.5 mb-1 border-b border-gray-100 dark:border-gray-700">
+                    <span className="text-[11px] font-semibold text-gray-600 dark:text-gray-300">
+                      Pages to export
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() =>
+                          setSelectedExportPages(
+                            new Set(Array.from({ length: pageCount }, (_, i) => i))
+                          )
+                        }
+                        className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline"
+                      >
+                        All
+                      </button>
+                      <button
+                        onClick={() => setSelectedExportPages(new Set())}
+                        className="text-[10px] text-gray-500 dark:text-gray-400 hover:underline"
+                      >
+                        None
+                      </button>
+                      <button
+                        onClick={() => setSelectedExportPages(new Set([currentPage]))}
+                        className="text-[10px] text-gray-500 dark:text-gray-400 hover:underline"
+                      >
+                        Current
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-52 overflow-y-auto pr-0.5">
+                    {pageCount === 0 ? (
+                      <p className="text-[11px] text-gray-400 px-1 py-2">
+                        Stitch first to list pages.
+                      </p>
+                    ) : (
+                      Array.from({ length: pageCount }, (_, i) => (
+                        <label
+                          key={i}
+                          className="flex items-center gap-2 px-1 py-1 rounded hover:bg-gray-50 dark:hover:bg-gray-700/50 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selectedExportPages.has(i)}
+                            onChange={(e) =>
+                              setSelectedExportPages((prev) => {
+                                const next = new Set(prev);
+                                if (e.target.checked) next.add(i);
+                                else next.delete(i);
+                                return next;
+                              })
+                            }
+                            className="accent-indigo-500"
+                          />
+                          <span className="text-[11px] text-gray-700 dark:text-gray-300">
+                            Page {i + 1}
+                            {i === currentPage && (
+                              <span className="ml-1 text-[9px] text-indigo-500">(current)</span>
+                            )}
+                          </span>
+                        </label>
+                      ))
+                    )}
+                  </div>
+                  <button
+                    onClick={() => {
+                      setShowPagePicker(false);
+                      const sel = Array.from(selectedExportPages).sort((a, b) => a - b);
+                      // All selected → pass undefined so the hook exports everything.
+                      exportLayers(sel.length === pageCount ? undefined : sel);
+                    }}
+                    disabled={busy || selectedExportPages.size === 0}
+                    className="w-full mt-1.5 px-2 py-1.5 text-[11px] font-medium text-white bg-indigo-500 hover:bg-indigo-600 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Export {selectedExportPages.size} page
+                    {selectedExportPages.size === 1 ? '' : 's'}
+                  </button>
+                </div>
+              </>,
+              document.body
+            )}
         </div>
       </div>
 

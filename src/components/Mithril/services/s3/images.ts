@@ -1490,6 +1490,59 @@ export async function uploadI2VCharacterRefImage(
 }
 
 /**
+ * Upload a generated character sheet image (turnaround) for the roster to S3
+ */
+export async function uploadI2VCharacterSheetImage(
+  projectId: string,
+  characterId: string,
+  base64: string,
+  mimeType = 'image/jpeg'
+): Promise<string> {
+  const request: UploadImageRequest = {
+    projectId,
+    imageType: 'i2v',
+    i2vSubtype: 'character-sheet',
+    panelColorizerId: characterId,
+    base64,
+    mimeType,
+  };
+
+  const response = await fetch(IMAGE_API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+
+  const result: UploadImageResponse = await response.json();
+  if (!result.success) throw new Error(result.error || 'Failed to upload character sheet image');
+  return result.url;
+}
+
+/**
+ * Delete a generated character sheet image from S3
+ */
+export async function deleteI2VCharacterSheetImage(
+  projectId: string,
+  characterId: string
+): Promise<void> {
+  const request: DeleteImageRequest = {
+    projectId,
+    imageType: 'i2v',
+    i2vSubtype: 'character-sheet',
+    panelColorizerId: characterId,
+  };
+
+  const response = await fetch(IMAGE_API_URL, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+
+  const result: DeleteImageResponse = await response.json();
+  if (!result.success) throw new Error(result.error || 'Failed to delete character sheet image');
+}
+
+/**
  * Delete a panel colorizer reference image from S3
  */
 export async function deleteI2VPanelColorizerRefImage(

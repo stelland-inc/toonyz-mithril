@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useState, useRef } from 'react';
-import { Trash2, Pencil, RefreshCw, Check, X } from 'lucide-react';
+import { Trash2, Pencil, RefreshCw, Check, X, Sparkles, Plus } from 'lucide-react';
 import type { CharacterRosterEntry } from '../../services/firestore/panelColorizer';
-import type { MangaPage } from './types';
+import type { MangaPage } from '../ImageSplitter/types';
 
 interface CharacterRosterPanelProps {
   roster: CharacterRosterEntry[];
@@ -12,6 +12,7 @@ interface CharacterRosterPanelProps {
   artDirection: string;
   onArtDirectionChange: (v: string) => void;
   isSuggestingPalette: boolean;
+  onAddCharacter: (name: string, description?: string) => Promise<void>;
   onSuggestCast: () => void;
   onRerollCharacter: (characterId: string) => void;
   onUpdateColor: (characterId: string, role: string, hex: string) => void;
@@ -19,6 +20,7 @@ interface CharacterRosterPanelProps {
   onDelete: (id: string) => Promise<void>;
   onMerge: (sourceId: string, targetId: string) => Promise<void>;
   onRePickReference: (characterId: string, panelId: string) => Promise<void>;
+  onGenerateSheet: (characterId: string) => Promise<void>;
 }
 
 // SpinnerIcon inline to avoid dependency on lucide-react (matches ImageSplitter style)
@@ -54,6 +56,7 @@ export default function CharacterRosterPanel({
   artDirection,
   onArtDirectionChange,
   isSuggestingPalette,
+  onAddCharacter,
   onSuggestCast,
   onRerollCharacter,
   onUpdateColor,
@@ -61,10 +64,34 @@ export default function CharacterRosterPanel({
   onDelete,
   onMerge,
   onRePickReference,
+  onGenerateSheet,
 }: CharacterRosterPanelProps) {
   const [editingName, setEditingName] = useState<EditingNameState | null>(null);
   const [rePickFor, setRePickFor] = useState<RePickState | null>(null);
+  const [enlargedSheetUrl, setEnlargedSheetUrl] = useState<string | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
+  const [addName, setAddName] = useState('');
+  const [addDesc, setAddDesc] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const addNameRef = useRef<HTMLInputElement>(null);
+
+  const resetAddForm = () => {
+    setIsAdding(false);
+    setAddName('');
+    setAddDesc('');
+  };
+
+  const handleAddCommit = async () => {
+    const trimmed = addName.trim();
+    if (!trimmed) return;
+    await onAddCharacter(trimmed, addDesc.trim() || undefined);
+    resetAddForm();
+  };
+
+  const handleAddKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') void handleAddCommit();
+    if (e.key === 'Escape') resetAddForm();
+  };
 
   const handleRenameStart = (entry: CharacterRosterEntry) => {
     setEditingName({ id: entry.id, value: entry.name });
@@ -111,14 +138,6 @@ export default function CharacterRosterPanel({
       : []
   );
 
-  if (roster.length === 0) {
-    return (
-      <div className="px-4 py-3 text-xs text-gray-500 italic">
-        No characters extracted yet. Run Extract Characters to populate the roster.
-      </div>
-    );
-  }
-
   return (
     <div className="relative">
       {/* Loading overlay */}
@@ -139,7 +158,7 @@ export default function CharacterRosterPanel({
         />
         <button
           onClick={onSuggestCast}
-          disabled={isSuggestingPalette || isMutating}
+          disabled={isSuggestingPalette || isMutating || roster.length === 0}
           className="inline-flex items-center gap-1 text-[10px] px-2 py-1 rounded bg-blue-700 hover:bg-blue-600 text-white disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0"
           title="Suggest palette colors for all characters"
         >
@@ -150,6 +169,63 @@ export default function CharacterRosterPanel({
         </button>
       </div>
 
+      {/* Add custom character row — escape hatch for characters the AI missed */}
+      <div className="px-2 pt-1">
+        {isAdding ? (
+          <div className="flex items-center gap-1">
+            <input
+              ref={addNameRef}
+              type="text"
+              autoFocus
+              value={addName}
+              onChange={(e) => setAddName(e.target.value)}
+              onKeyDown={handleAddKeyDown}
+              placeholder="Character name"
+              className="flex-1 min-w-0 text-[10px] bg-gray-800 border border-blue-500 rounded px-1.5 py-1 text-white placeholder-gray-500 outline-none"
+            />
+            <input
+              type="text"
+              value={addDesc}
+              onChange={(e) => setAddDesc(e.target.value)}
+              onKeyDown={handleAddKeyDown}
+              placeholder="Description (optional)"
+              className="flex-1 min-w-0 text-[10px] bg-gray-800 border border-gray-600 rounded px-1.5 py-1 text-gray-200 placeholder-gray-500 outline-none focus:border-blue-500"
+            />
+            <button
+              onClick={() => void handleAddCommit()}
+              disabled={!addName.trim() || isMutating}
+              className="inline-flex items-center gap-0.5 text-[10px] px-2 py-1 rounded bg-green-700 hover:bg-green-600 text-white disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0"
+              title="Add character"
+            >
+              <Check className="w-3 h-3" />
+              Add
+            </button>
+            <button
+              onClick={resetAddForm}
+              className="p-1 text-gray-500 hover:text-gray-300 flex-shrink-0"
+              title="Cancel"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => setIsAdding(true)}
+            disabled={isMutating}
+            className="inline-flex items-center gap-1 text-[10px] px-2 py-1 rounded bg-gray-700 hover:bg-gray-600 text-gray-200 disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Manually add a character the AI detection missed"
+          >
+            <Plus className="w-3 h-3" />
+            Add character
+          </button>
+        )}
+      </div>
+
+      {roster.length === 0 ? (
+        <div className="px-4 py-3 text-xs text-gray-500 italic">
+          No characters yet. Run Extract Characters, or add one manually above.
+        </div>
+      ) : (
       <div className="space-y-2 px-2 py-2">
         {roster.map((entry) => {
           const isRePickOpen = rePickFor?.characterId === entry.id;
@@ -162,18 +238,36 @@ export default function CharacterRosterPanel({
               className="bg-gray-900 border border-gray-700 rounded-lg overflow-hidden"
             >
               <div className="flex items-start gap-2 p-2">
-                {/* Thumbnail */}
-                <div className="w-12 h-14 bg-gray-800 rounded border border-gray-700 overflow-hidden flex-shrink-0">
-                  {entry.referenceS3Url ? (
-                    <img
-                      src={`/api/mithril/s3/proxy?url=${encodeURIComponent(entry.referenceS3Url)}`}
-                      alt={entry.name}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-gray-600 text-[10px] text-center leading-tight px-1">
-                      No image
-                    </div>
+                {/* Thumbnail column: reference + generated sheet */}
+                <div className="flex flex-col gap-1 flex-shrink-0">
+                  <div className="w-12 h-14 bg-gray-800 rounded border border-gray-700 overflow-hidden">
+                    {entry.referenceS3Url ? (
+                      <img
+                        src={`/api/mithril/s3/proxy?url=${encodeURIComponent(entry.referenceS3Url)}`}
+                        alt={entry.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-gray-600 text-[10px] text-center leading-tight px-1">
+                        No image
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 16:9 generated character sheet thumbnail (only when a sheet exists) */}
+                  {entry.sheetS3Url && (
+                    <button
+                      type="button"
+                      onClick={() => setEnlargedSheetUrl(entry.sheetS3Url ?? null)}
+                      className="w-12 aspect-video bg-gray-800 rounded border border-gray-700 overflow-hidden hover:border-blue-500 transition-colors"
+                      title="Click to enlarge character sheet"
+                    >
+                      <img
+                        src={`/api/mithril/s3/proxy?url=${encodeURIComponent(entry.sheetS3Url)}`}
+                        alt={`${entry.name} sheet`}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
                   )}
                 </div>
 
@@ -286,6 +380,21 @@ export default function CharacterRosterPanel({
                       Reroll
                     </button>
 
+                    {/* Generate / Regenerate character sheet button */}
+                    <button
+                      onClick={() => void onGenerateSheet(entry.id)}
+                      disabled={!entry.referenceS3Url || entry.sheetStatus === 'generating' || isMutating}
+                      className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-gray-700 hover:bg-purple-700 text-gray-300 hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                      title={entry.referenceS3Url ? 'Generate a character reference sheet' : 'Needs a reference image first'}
+                    >
+                      {entry.sheetStatus === 'generating' ? (
+                        <SpinnerIcon className="w-2.5 h-2.5" />
+                      ) : (
+                        <Sparkles className="w-2.5 h-2.5" />
+                      )}
+                      {entry.sheetStatus === 'ready' ? 'Regenerate' : 'Generate Sheet'}
+                    </button>
+
                     {/* Delete button */}
                     <button
                       onClick={() => handleDelete(entry)}
@@ -368,6 +477,30 @@ export default function CharacterRosterPanel({
           );
         })}
       </div>
+      )}
+
+      {/* Character sheet lightbox */}
+      {enlargedSheetUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setEnlargedSheetUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setEnlargedSheetUrl(null)}
+            className="absolute top-4 right-4 p-2 rounded-full bg-gray-800/80 text-gray-200 hover:bg-gray-700"
+            title="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={`/api/mithril/s3/proxy?url=${encodeURIComponent(enlargedSheetUrl)}`}
+            alt="Character sheet"
+            className="max-w-full max-h-full object-contain rounded shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 }

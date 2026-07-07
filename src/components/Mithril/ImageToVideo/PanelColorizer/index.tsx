@@ -4,6 +4,7 @@ import React, { useCallback, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import JSZip from 'jszip';
 import { usePanelColorizer } from './usePanelColorizer';
+import { useToast } from '@/hooks/use-toast';
 import { ColorReplaceModal } from './ColorReplaceModal';
 import { useMithril } from '../../MithrilContext';
 import { ProcessingStatus, PanelData, AspectRatio, CharacterPalette, CharacterColorEntry } from './types';
@@ -49,6 +50,7 @@ function filterPanels(panels: PanelData[], filter: ReviewFilter): PanelData[] {
 
 export default function PanelColorizer() {
   const { currentProjectId } = useMithril();
+  const { toast } = useToast();
   const referenceInputRef = useRef<HTMLInputElement>(null);
   const [viewMode, setViewMode] = useState<ViewMode>('upload');
 
@@ -97,7 +99,7 @@ export default function PanelColorizer() {
     provider,
     setProvider,
     successCount,
-  } = usePanelColorizer({ projectId: currentProjectId || '' });
+  } = usePanelColorizer({ projectId: currentProjectId || '', toast });
 
   const { fileLibrary, panels, referenceImages, characters, globalPrompt, config, isProcessing } = state;
 
