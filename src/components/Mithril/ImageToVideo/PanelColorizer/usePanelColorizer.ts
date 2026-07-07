@@ -34,6 +34,7 @@ import {
 
 interface UsePanelColorizerOptions {
   projectId: string;
+  toast?: (opts: { title: string; description?: string; variant?: 'default' | 'destructive' }) => void;
 }
 
 const fileToBase64 = (file: File): Promise<string> => {
@@ -48,10 +49,13 @@ const fileToBase64 = (file: File): Promise<string> => {
   });
 };
 
-export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
+export function usePanelColorizer({ projectId, toast }: UsePanelColorizerOptions) {
   const [state, dispatch] = useReducer(panelColorizerReducer, initialState);
   const stateRef = useRef(state);
   stateRef.current = state;
+  // Warn-once (per character id) that a tagged character has no palette colors and
+  // is therefore silently dropped from the colorize request (colors.length > 0 gate).
+  const warnedColorlessTagRef = useRef<Set<string>>(new Set());
 
   const cancelProcessingRef = useRef(false);
   const isMountedRef = useRef(true);
@@ -213,9 +217,11 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
             ? Promise.all(
                 meta.characterPalettes.map(async (cp): Promise<CharacterPalette> => {
                   let referenceBase64: string | undefined;
-                  if (cp.referenceS3Url) {
+                  // Prefer the clean generated sheet over the raw crop as the color reference.
+                  const refSourceUrl = cp.sheetS3Url ?? cp.referenceS3Url;
+                  if (refSourceUrl) {
                     try {
-                      const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(cp.referenceS3Url)}`;
+                      const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(refSourceUrl)}`;
                       const res = await fetch(proxyUrl);
                       if (res.ok) {
                         const blob = await res.blob();
@@ -231,6 +237,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
                     name: cp.name,
                     description: cp.description,
                     referenceS3Url: cp.referenceS3Url,
+                    sheetS3Url: cp.sheetS3Url,
                     referenceMimeType: cp.referenceMimeType,
                     referenceBase64,
                     colors: cp.colors.map((e) => ({ id: uuidv4(), role: e.role, hex: e.hex })),
@@ -330,7 +337,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
     (overrides?: {
       globalPrompt?: string;
       referenceImageRefs?: string[];
-      characterPalettes?: { id: string; name: string; description?: string; referenceS3Url?: string; referenceMimeType?: string; colors: { role: string; hex: string }[] }[];
+      characterPalettes?: { id: string; name: string; description?: string; referenceS3Url?: string; sheetS3Url?: string; referenceMimeType?: string; colors: { role: string; hex: string }[] }[];
     }) => {
       if (!projectId || !sessionIdRef.current) return;
       savePanelColorizerMeta(projectId, {
@@ -347,6 +354,7 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
             name: c.name,
             description: c.description,
             referenceS3Url: c.referenceS3Url,
+            sheetS3Url: c.sheetS3Url,
             referenceMimeType: c.referenceMimeType,
             colors: c.colors.map((e) => ({ role: e.role, hex: e.hex })),
           })),
@@ -789,17 +797,41 @@ export function usePanelColorizer({ projectId }: UsePanelColorizerOptions) {
         // Opt-in per-panel filter: an untagged panel sends the full cast (legacy
         // behavior); a tagged panel narrows the cast to only its tagged ids.
         const tagged = panel.characterIds ?? [];
+
+        // Guard: tagged characters with no palette colors are dropped by the
+        // colors.length gate below — the tag (and its sheet) then does nothing.
+        // Warn once per character so the user knows to suggest/set a palette.
+        if (tagged.length > 0 && toast) {
+          const colorlessTagged = stateRef.current.characters.filter(
+            (c) => tagged.includes(c.id) && c.colors.length === 0 && !warnedColorlessTagRef.current.has(c.id)
+          );
+          for (const c of colorlessTagged) warnedColorlessTagRef.current.add(c.id);
+          if (colorlessTagged.length > 0) {
+            toast({
+              variant: 'destructive',
+              title: 'Tagged character has no colors',
+              description: `${colorlessTagged
+                .map((c) => c.name)
+                .join(', ')} — run Suggest Palette (or set colors) in Character Designer, else the tag and sheet are ignored.`,
+            });
+          }
+        }
+
         const userCharacters = stateRef.current.characters
           .filter((c) => c.colors.length > 0)
           .filter((c) => tagged.length === 0 || tagged.includes(c.id))
-          .map((c) => ({
-            name: c.name,
-            description: c.description ?? '',
-            referenceUrl: c.referenceS3Url,
-            referenceBase64: c.referenceS3Url ? undefined : c.referenceBase64,
-            referenceMimeType: c.referenceMimeType ?? 'image/jpeg',
-            colors: c.colors.map((e) => ({ role: e.role, hex: e.hex })),
-          }));
+          .map((c) => {
+            // Prefer the clean generated sheet over the raw crop as the color reference.
+            const refUrl = c.sheetS3Url ?? c.referenceS3Url;
+            return {
+              name: c.name,
+              description: c.description ?? '',
+              referenceUrl: refUrl,
+              referenceBase64: refUrl ? undefined : c.referenceBase64,
+              referenceMimeType: c.referenceMimeType ?? 'image/jpeg',
+              colors: c.colors.map((e) => ({ role: e.role, hex: e.hex })),
+            };
+          });
 
         const response = await submitJob({
           projectId,

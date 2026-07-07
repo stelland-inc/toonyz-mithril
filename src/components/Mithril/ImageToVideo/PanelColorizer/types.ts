@@ -11,6 +11,7 @@ export interface CharacterPalette {
   description?: string;
   referenceBase64?: string;   // in-memory only, not persisted to Firestore
   referenceS3Url?: string;
+  sheetS3Url?: string;        // clean generated sheet; preferred color reference over raw crop
   referenceMimeType?: string;
   colors: CharacterColorEntry[];
 }

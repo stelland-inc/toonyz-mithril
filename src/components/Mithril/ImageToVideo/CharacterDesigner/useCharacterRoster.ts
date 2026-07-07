@@ -525,9 +525,12 @@ export function useCharacterRoster({
       const characters: Array<{ id: string; name: string; description: string; reference_crop: string }> = [];
 
       for (const entry of targets) {
-        if (!entry.referenceS3Url) continue;
+        // Prefer the clean generated sheet over the raw crop so the suggested hex
+        // palette matches the reference image PanelColorizer actually sends.
+        const paletteSourceUrl = entry.sheetS3Url ?? entry.referenceS3Url;
+        if (!paletteSourceUrl) continue;
         try {
-          const proxyRes = await fetch(`/api/mithril/s3/proxy?url=${encodeURIComponent(entry.referenceS3Url)}`);
+          const proxyRes = await fetch(`/api/mithril/s3/proxy?url=${encodeURIComponent(paletteSourceUrl)}`);
           const blob = await proxyRes.blob();
           const base64 = await new Promise<string>((resolve, reject) => {
             const reader = new FileReader();

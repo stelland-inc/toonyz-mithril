@@ -143,6 +143,7 @@ const IMAGE_TO_VIDEO_WEBTOON_STAGES: StageDefinition[] = [
 // Stage configurations for Manga-to-Webtoon pipeline (image-to-video pipeline)
 const MANGA_TO_WEBTOON_STAGES: StageDefinition[] = [
   { id: 1, key: 'image-splitter',   labelKey: 'mithril_i2v_stage1',                    component: 'ImageSplitter' },
+  { id: 9, key: 'character-designer', labelKey: 'mithril_i2v_stage_character_designer', component: 'CharacterDesigner' },
   { id: 2, key: 'panel-colorizer',  labelKey: 'mithril_i2v_stage2_colorizer',          component: 'PanelColorizer' },
   { id: 3, key: 'webtoon-reframe',  labelKey: 'mithril_i2v_stage_webtoon_reframe',     component: 'WebtoonReframe' },
   { id: 4, key: 'webtoon-composer', labelKey: 'mithril_i2v_stage_webtoon_composer',    component: 'WebtoonComposer' },
@@ -151,6 +152,7 @@ const MANGA_TO_WEBTOON_STAGES: StageDefinition[] = [
 // Stage configurations for Manga-to-Webtoon NSFW pipeline (mirrors non-NSFW; kept separate for future divergence)
 const MANGA_TO_WEBTOON_NSFW_STAGES: StageDefinition[] = [
   { id: 1, key: 'image-splitter',   labelKey: 'mithril_i2v_stage1',                    component: 'ImageSplitter' },
+  { id: 9, key: 'character-designer', labelKey: 'mithril_i2v_stage_character_designer', component: 'CharacterDesigner' },
   { id: 2, key: 'panel-colorizer',  labelKey: 'mithril_i2v_stage2_colorizer',          component: 'PanelColorizer' },
   { id: 3, key: 'webtoon-reframe',  labelKey: 'mithril_i2v_stage_webtoon_reframe',     component: 'WebtoonReframe' },
   { id: 4, key: 'webtoon-composer', labelKey: 'mithril_i2v_stage_webtoon_composer',    component: 'WebtoonComposer' },
