@@ -410,6 +410,28 @@ export default function PanelColorizer() {
           </p>
         </div>
 
+        {/* Character reference images (opt-in) */}
+        <div className="max-w-md">
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={!!config.includeCharacterReferenceImages}
+              onChange={(e) => updateConfig({ includeCharacterReferenceImages: e.target.checked })}
+              disabled={isProcessing}
+            />
+            <span className="text-xs font-medium text-gray-600 dark:text-gray-400">
+              Send character reference images (multi-character panels only)
+            </span>
+          </label>
+          <p className="mt-1.5 text-[11px] text-gray-400 dark:text-gray-500">
+            Off by default. Colors come from the hex palette + swatch, which stay
+            correct at any angle and can&apos;t be redrawn into the panel. Reference
+            sheets only help disambiguate crowded panels, but can leak into the output
+            — solo-character panels always skip them.
+          </p>
+        </div>
+
         {/* AI Provider */}
         <div className="max-w-xs">
           <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1.5">

@@ -7,6 +7,7 @@ import type { MangaPage } from '../ImageSplitter/types';
 
 interface CharacterRosterPanelProps {
   roster: CharacterRosterEntry[];
+  orphanedIds?: Set<string>;
   isMutating: boolean;
   pages: MangaPage[];
   artDirection: string;
@@ -51,6 +52,7 @@ interface RePickState {
 
 export default function CharacterRosterPanel({
   roster,
+  orphanedIds,
   isMutating,
   pages,
   artDirection,
@@ -308,6 +310,14 @@ export default function CharacterRosterPanel({
                       >
                         {entry.name}
                       </span>
+                      {orphanedIds?.has(entry.id) && (
+                        <span
+                          className="flex-shrink-0 text-[9px] font-medium px-1 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30"
+                          title="Not tagged on any panel — this character won't be applied during colorization unless tagged."
+                        >
+                          Unused
+                        </span>
+                      )}
                       <button
                         onClick={() => handleRenameStart(entry)}
                         className="p-0.5 text-gray-500 hover:text-gray-300 flex-shrink-0"

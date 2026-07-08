@@ -363,36 +363,15 @@ export function useCharacterRoster({
         ? panelCropDataUri.split(',')[1]
         : panelCropDataUri;
 
-      // 2. Find the character entry to get name and description (read from ref)
-      const entry = rosterRef.current.find((e) => e.id === characterId);
-      const characterName = entry?.name ?? characterId;
-      const characterDescription = entry?.description ?? '';
+      // Use the selected panel crop directly as the reference. The panel is a
+      // region the user deliberately picked, so it is already correctly bounded.
+      // AI tight-cropping (detect-character-bbox) misfired — it returned wrong
+      // boxes and produced thumbnails that didn't match the selected panel — and
+      // buys little now that reference images are opt-in and the hex palette is
+      // the primary color signal. Deterministic panel crop > unreliable detection.
+      const finalBase64 = panelCropBase64;
 
-      // 3. Call detect-character-bbox to get a tight bounding box
-      const detectResponse = await fetch('/api/manga/detect-character-bbox', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          image: panelCropBase64,
-          character_name: characterName,
-          character_description: characterDescription,
-          apiKey: customApiKey,
-        }),
-      });
-
-      const detectResult = await detectResponse.json() as { success: boolean; box_2d: number[] | null; error?: string };
-
-      let finalBase64: string;
-
-      if (detectResult.success && detectResult.box_2d) {
-        // 4. Crop tight within the panel crop
-        finalBase64 = await cropBase64ByBox2d(panelCropBase64, detectResult.box_2d);
-      } else {
-        // Fall back to the full panel crop
-        finalBase64 = panelCropBase64;
-      }
-
-      // 5. Upload to S3
+      // Upload to S3
       const s3Url = await uploadI2VCharacterRefImage(projectId, characterId, finalBase64, 'image/jpeg');
 
       // The S3 key is deterministic (keyed by characterId), so re-picking overwrites

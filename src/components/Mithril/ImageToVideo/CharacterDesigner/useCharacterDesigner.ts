@@ -112,20 +112,17 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
     () => roster.roster.filter((entry) => !entry.custom && !referencedIds.has(entry.id)),
     [roster.roster, referencedIds]
   );
-  // When no panel carries any characterId yet — panels still loading, loadPages
-  // failed, or assignments were lost — referencedIds is empty. In that case fall
-  // back to the full persisted roster instead of hiding every character (which
-  // made the roster look wiped on navigating back). Orphan pruning only kicks in
-  // once panels are loaded and actually carry assignments.
-  // Manually added (custom) characters are always kept — they have no panel
-  // assignment by construction, so orphan pruning would otherwise hide them.
-  const displayRoster = useMemo(
-    () =>
-      referencedIds.size === 0
-        ? roster.roster
-        : roster.roster.filter((entry) => entry.custom || referencedIds.has(entry.id)),
-    [roster.roster, referencedIds]
+  // Ids of characters that carry a palette but are not tagged on any panel. These
+  // are surfaced in the roster with a badge rather than hidden — silently pruning
+  // them made palettes "disappear" (roster showed fewer characters than exist).
+  const orphanedIds = useMemo(
+    () => new Set(orphanedRoster.map((entry) => entry.id)),
+    [orphanedRoster]
   );
+  // Show the FULL persisted roster; orphans are marked (see orphanedIds) instead
+  // of removed. Manually added (custom) characters have no panel assignment by
+  // construction, so pruning would have hidden them too.
+  const displayRoster = roster.roster;
   // Only flag orphans once at least one panel carries an assignment — otherwise a
   // freshly loaded (not-yet-extracted) project would falsely flag every entry.
   const hasOrphans = referencedIds.size > 0 && orphanedRoster.length > 0;
@@ -436,9 +433,10 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
 
     // Orphans
     orphanedRoster,
+    orphanedIds,
     hasOrphans,
 
-    // Roster ops (displayRoster is the pruned view for the panel)
+    // Roster ops (displayRoster is the full roster; orphans marked via orphanedIds)
     ...roster,
     displayRoster,
   };

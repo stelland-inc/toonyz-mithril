@@ -61,6 +61,12 @@ export interface ReferenceImage {
 // App configuration
 export interface PanelColorizerConfig {
   targetAspectRatio: AspectRatio;
+  // When false (default), per-character reference images (sheet/crop) are NOT sent
+  // to the colorizer — only the hex palette text + color swatch, which are
+  // view-invariant and cannot be redrawn into the output. Reference images are
+  // perspective-fragile and prone to being hallucinated into the result, so they
+  // are opt-in. Solo-character panels always skip the image regardless (no ambiguity).
+  includeCharacterReferenceImages?: boolean;
 }
 
 // Processing progress tracker

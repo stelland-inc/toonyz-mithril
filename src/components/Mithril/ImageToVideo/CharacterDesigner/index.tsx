@@ -27,6 +27,7 @@ export default function CharacterDesigner() {
     extractProgress,
     extractCharactersAll,
     hasOrphans,
+    orphanedIds,
     displayRoster,
     isMutating,
     isSuggestingPalette,
@@ -121,6 +122,7 @@ export default function CharacterDesigner() {
 
       <CharacterRosterPanel
         roster={displayRoster}
+        orphanedIds={orphanedIds}
         isMutating={isMutating}
         pages={pages}
         artDirection={artDirection}

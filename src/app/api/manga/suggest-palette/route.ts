@@ -16,14 +16,22 @@ interface SuggestPaletteRequest {
   apiKey?: string;
 }
 
-const MANDATORY_ROLES = ["Hair", "Skin", "Eyes", "Outfit"] as const;
+// Identity anchors — always present. Garments are named per-character (Robe, Cape,
+// Sash, …) so each color binds to a specific visible region; a generic "Outfit"
+// lets the model re-guess which pixels are which per panel, causing cross-panel drift.
+const MANDATORY_ROLES = ["Hair", "Skin", "Eyes"] as const;
 
 const ROLE_FALLBACKS: Record<string, string> = {
   Hair: "#4A3728",
   Skin: "#FDBCB4",
   Eyes: "#4A4A4A",
-  Outfit: "#2C3E50",
 };
+
+// Used when the model returns no garment role at all.
+const GARMENT_FALLBACK = { role: "Robe", hex: "#2C3E50" };
+
+// Generic roles we explicitly reject in favor of garment-specific names.
+const GENERIC_GARMENT_ROLES = new Set(["outfit", "accent", "clothing", "clothes"]);
 
 const HEX_RE = /^#[0-9A-Fa-f]{6}$/i;
 
@@ -46,7 +54,8 @@ const paletteSchema = {
               properties: {
                 role: {
                   type: Type.STRING,
-                  description: "Color role e.g. Hair, Skin, Eyes, Outfit, Accent",
+                  description:
+                    "Body part or SPECIFIC garment name the color applies to: Hair, Skin, Eyes, then one role per visible garment named after that garment (Robe, Cape, Sash, Collar, Hat, Armor, Gloves, Belt). Never use generic 'Outfit' or 'Accent'.",
                 },
                 hex: {
                   type: Type.STRING,
@@ -94,8 +103,12 @@ export async function POST(request: NextRequest) {
     }
 
     const prompt = `You are a colorist for a manga adaptation. Assign a distinct, coherent color palette to each character below.
-For each character you must output exactly these roles: Hair, Skin, Eyes, Outfit. Optionally add Accent if there's a memorable accessory/highlight color.
+For each character output these identity roles first: Hair, Skin, Eyes.
+Then add ONE role per distinct visible garment/part, and NAME THE ROLE AFTER THE GARMENT — e.g. Robe, Cape, Sash, Collar, Hat, Armor, Gloves, Belt.
 Rules:
+- Do NOT use generic role names like "Outfit" or "Accent". Each clothing role must name a specific garment, so its color binds to one region and stays consistent across panels/angles.
+- Split multi-part outfits: a blue robe with a red shoulder cape is TWO roles — Robe=blue, Cape=red — not one "Outfit".
+- Ground each garment role in what the reference crop and description actually show; if the description names a garment (e.g. "red cape/mantle"), use that garment as a role.
 - Infer plausible hues from the grayscale shading visible in each reference crop (darker values → darker hair/clothing)
 - No two characters should share the same Hair color
 - The overall cast palette should feel harmonious (genre-appropriate)
@@ -149,6 +162,7 @@ Respond with JSON only.`;
     };
 
     // Validate and fill fallbacks
+    const identityRoles = new Set<string>(MANDATORY_ROLES);
     const palettes = raw.palettes.map((entry) => {
       // Validate hex values, replace invalid ones with fallbacks
       const validatedColors = entry.colors.map((c) => ({
@@ -156,12 +170,23 @@ Respond with JSON only.`;
         hex: HEX_RE.test(c.hex) ? c.hex : (ROLE_FALLBACKS[c.role] ?? "#888888"),
       }));
 
-      // Ensure all 4 mandatory roles exist
+      // Ensure identity roles (Hair/Skin/Eyes) always exist
       const existingRoles = new Set(validatedColors.map((c) => c.role));
       for (const role of MANDATORY_ROLES) {
         if (!existingRoles.has(role)) {
           validatedColors.push({ role, hex: ROLE_FALLBACKS[role] });
         }
+      }
+
+      // Guarantee at least one garment role (any role that isn't an identity
+      // anchor and isn't a rejected generic label). If the model gave none,
+      // fall back to a single Robe so downstream color-region mapping has an
+      // explicit garment to bind to.
+      const hasGarment = validatedColors.some(
+        (c) => !identityRoles.has(c.role) && !GENERIC_GARMENT_ROLES.has(c.role.trim().toLowerCase())
+      );
+      if (!hasGarment) {
+        validatedColors.push({ ...GARMENT_FALLBACK });
       }
 
       return { character_id: entry.character_id, colors: validatedColors };
