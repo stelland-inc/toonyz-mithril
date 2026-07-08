@@ -34,6 +34,7 @@ export interface StyleConverterPanelDocument {
   error?: string;
   prompt?: string;
   category?: string;
+  characterIdOverrides?: string[] | null;
 }
 
 const getStyleConverterRef = (projectId: string) =>

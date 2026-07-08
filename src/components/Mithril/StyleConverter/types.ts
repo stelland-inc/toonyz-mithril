@@ -27,6 +27,7 @@ export interface PanelData {
   jobId?: string;
   progress?: number;
   originalImageRef?: string;
+  characterIdOverrides?: string[] | null; // null = auto-resolved; [] = no sheets; [...ids] = explicit cast
   _fromStorage?: boolean; // Internal flag: true if loaded from persisted storage (prevents re-persist on mount)
 }
 
