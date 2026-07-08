@@ -218,6 +218,7 @@ class JobDocument(BaseModel):
 
     # ModelsLab style converter-specific fields (for type=MODELSLAB_STYLE_CONVERTER)
     modelslab_prompts: str | None = None  # ModelsLab prompt text
+    modelslab_reference_images: list[str] = Field(default_factory=list)  # Character sheet URLs for init_image[1..n]
 
     # ID Converter-specific fields (for type=ID_CONVERTER_GLOSSARY or ID_CONVERTER_BATCH)
     original_text: str | None = None  # Full text for glossary analysis
@@ -741,6 +742,7 @@ class ModelsLabStyleConverterJobSubmitRequest(BaseModel):
     prompts: str          # ModelsLab prompt text
     target_aspect_ratio: Literal["1:1", "16:9", "9:16", "4:3", "3:4"] = "9:16"
     api_key: str | None = None  # Custom ModelsLab key (optional, falls back to server key)
+    reference_image_urls: list[str] = Field(default_factory=list)  # Character sheet S3 URLs to wire as init_image[1..n]
 
 
 class ModelsLabStyleConverterJobStatusResponse(BaseModel):

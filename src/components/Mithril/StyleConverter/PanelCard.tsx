@@ -12,6 +12,12 @@ import {
 } from './Icons';
 import { InteractiveCanvas, InteractiveCanvasHandle } from './InteractiveCanvas';
 
+export interface RosterEntry {
+  id: string;
+  name: string;
+  sheetS3Url?: string;
+}
+
 interface PanelCardProps {
   panel: PanelData;
   onRemove: (id: string) => void;
@@ -19,8 +25,11 @@ interface PanelCardProps {
   onRetry: (id: string) => void;
   onUpdatePrompt: (id: string, newPrompt: string) => void;
   onUpdateImageWeight: (id: string, imageWeight: number) => void;
+  onUpdateCharacterOverrides?: (id: string, overrides: string[] | null) => void;
   onRemix?: (id: string, remixPrompt: string) => Promise<void>;
   targetRatio: AspectRatio;
+  roster?: RosterEntry[];
+  resolvedCharacterIds?: string[]; // auto-resolved cast (before overrides)
 }
 
 export const PanelCard: React.FC<PanelCardProps> = ({
@@ -30,8 +39,11 @@ export const PanelCard: React.FC<PanelCardProps> = ({
   onRetry,
   onUpdatePrompt,
   onUpdateImageWeight,
+  onUpdateCharacterOverrides,
   onRemix,
   targetRatio,
+  roster = [],
+  resolvedCharacterIds = [],
 }) => {
   const isIdle = panel.status === ProcessingStatus.Idle;
   const isProcessing = panel.status === ProcessingStatus.Pending;
@@ -41,6 +53,28 @@ export const PanelCard: React.FC<PanelCardProps> = ({
   const [remixOpen, setRemixOpen] = useState(false);
   const [remixPrompt, setRemixPrompt] = useState('');
   const [remixLoading, setRemixLoading] = useState(false);
+  const [castOpen, setCastOpen] = useState(false);
+
+  const isOverridden = panel.characterIdOverrides !== undefined && panel.characterIdOverrides !== null;
+  const activeCharIds = isOverridden ? panel.characterIdOverrides! : resolvedCharacterIds;
+  const activeCharIdSet = new Set(activeCharIds);
+  const rosterWithSheets = roster.filter((r) => r.sheetS3Url);
+  const addableEntries = rosterWithSheets.filter((r) => !activeCharIdSet.has(r.id));
+
+  const handleRemoveChar = (charId: string) => {
+    const next = activeCharIds.filter((id) => id !== charId);
+    onUpdateCharacterOverrides?.(panel.id, next);
+  };
+
+  const handleAddChar = (charId: string) => {
+    const next = [...activeCharIds, charId];
+    onUpdateCharacterOverrides?.(panel.id, next);
+    setCastOpen(false);
+  };
+
+  const handleResetCast = () => {
+    onUpdateCharacterOverrides?.(panel.id, null);
+  };
 
   const canvasRef = useRef<InteractiveCanvasHandle>(null);
   const resultSrc = panel.resultUrl
@@ -148,6 +182,78 @@ export const PanelCard: React.FC<PanelCardProps> = ({
               className="w-full bg-gray-900 border border-gray-700 rounded-lg p-2 text-sm text-gray-200 placeholder-gray-600 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all resize-none h-20"
             />
           </div>
+          {onUpdateCharacterOverrides && rosterWithSheets.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-gray-400">
+                  Cast
+                  {isOverridden && (
+                    <span className="ml-1.5 text-[10px] text-amber-400 font-normal">(overridden)</span>
+                  )}
+                  {!isOverridden && activeCharIds.length > 0 && (
+                    <span className="ml-1.5 text-[10px] text-gray-500 font-normal">(auto)</span>
+                  )}
+                </label>
+                <div className="flex items-center gap-1.5">
+                  {isOverridden && (
+                    <button
+                      onClick={handleResetCast}
+                      className="text-[10px] text-gray-500 hover:text-gray-300 transition-colors"
+                    >
+                      Reset to auto
+                    </button>
+                  )}
+                  <div className="relative">
+                    <button
+                      onClick={() => setCastOpen((p) => !p)}
+                      disabled={addableEntries.length === 0}
+                      className="w-5 h-5 flex items-center justify-center text-gray-400 hover:text-white bg-gray-700 hover:bg-gray-600 disabled:opacity-30 disabled:cursor-not-allowed rounded transition-colors text-sm font-bold leading-none"
+                      title="Add character"
+                    >
+                      +
+                    </button>
+                    {castOpen && addableEntries.length > 0 && (
+                      <div className="absolute right-0 top-6 z-30 bg-gray-800 border border-gray-600 rounded-lg shadow-xl min-w-[160px] py-1 flex flex-col">
+                        {addableEntries.map((entry) => (
+                          <button
+                            key={entry.id}
+                            onClick={() => handleAddChar(entry.id)}
+                            className="px-3 py-1.5 text-xs text-left text-gray-200 hover:bg-gray-700 transition-colors"
+                          >
+                            {entry.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5 min-h-[24px]">
+                {activeCharIds.length === 0 ? (
+                  <span className="text-[11px] text-gray-600 italic">No character sheets linked</span>
+                ) : (
+                  activeCharIds.map((charId) => {
+                    const entry = roster.find((r) => r.id === charId);
+                    return (
+                      <span
+                        key={charId}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-purple-900/40 text-purple-300 border border-purple-500/30"
+                      >
+                        {entry?.name ?? charId.slice(0, 8)}
+                        <button
+                          onClick={() => handleRemoveChar(charId)}
+                          className="text-purple-400 hover:text-white transition-colors leading-none ml-0.5"
+                          title="Remove"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-3">
               <label className="text-xs font-medium text-gray-400">이미지 가중치</label>

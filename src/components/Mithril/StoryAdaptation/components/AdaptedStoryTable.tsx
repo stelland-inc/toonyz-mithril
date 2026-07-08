@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, ArrowUp, ArrowDown } from "lucide-react";
 import { HookTypeBadge } from "./HookTypeBadge";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
 import { DirectionGoalPatternControl } from "./DirectionGoalPatternControl";
@@ -16,6 +16,7 @@ interface AdaptedStoryTableProps {
   onSetAllScenes: (next: Set<number>) => void;
   onUpdateClip: (sceneIndex: number, clipIndex: number, patch: Partial<AdaptedClip>) => void;
   onUpdateScene?: (sceneIndex: number, patch: Partial<AdaptedScene>) => void;
+  onReorderScene?: (fromIndex: number, toIndex: number) => void;
   references?: RagReference[];
   directionValidation?: DirectionValidationMessage[];
 }
@@ -33,6 +34,7 @@ export function AdaptedStoryTable({
   onSetAllScenes,
   onUpdateClip,
   onUpdateScene,
+  onReorderScene,
   references,
   directionValidation,
 }: AdaptedStoryTableProps) {
@@ -80,11 +82,48 @@ export function AdaptedStoryTable({
           return (
             <div key={sceneIndex} className="border-b border-gray-200 dark:border-gray-800 last:border-b-0">
               {/* Scene header */}
-              <button
-                type="button"
-                className="w-full flex items-center gap-3 bg-gray-100 px-4 py-3 text-left hover:bg-gray-200 dark:bg-gray-900/60 dark:hover:bg-gray-900/80 transition-colors"
+              <div
+                role="button"
+                tabIndex={0}
+                className="w-full flex items-center gap-3 bg-gray-100 px-4 py-3 text-left hover:bg-gray-200 dark:bg-gray-900/60 dark:hover:bg-gray-900/80 transition-colors cursor-pointer"
                 onClick={() => onToggleScene(sceneIndex)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onToggleScene(sceneIndex);
+                  }
+                }}
               >
+                {/* Reorder controls */}
+                {onReorderScene && (
+                  <div className="flex shrink-0 flex-col -my-1">
+                    <button
+                      type="button"
+                      aria-label="Move scene up"
+                      className="text-gray-400 hover:text-[#619CD1] disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
+                      disabled={sceneIndex === 0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onReorderScene(sceneIndex, sceneIndex - 1);
+                      }}
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Move scene down"
+                      className="text-gray-400 hover:text-[#619CD1] disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
+                      disabled={sceneIndex === scenes.length - 1}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onReorderScene(sceneIndex, sceneIndex + 1);
+                      }}
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+
                 {/* Expand icon */}
                 <span className="shrink-0 text-gray-400 dark:text-gray-500">
                   {isExpanded ? (
@@ -145,7 +184,7 @@ export function AdaptedStoryTable({
                     </span>
                   ))}
                 </div>
-              </button>
+              </div>
 
               {/* Clip rows — visible when expanded */}
               {isExpanded && (
@@ -167,8 +206,9 @@ export function AdaptedStoryTable({
                   ) : (
                     clips.map((clip, clipIndex) => (
                       <ClipRow
-                        key={clip.clipIndex}
+                        key={clipIndex}
                         clip={clip}
+                        number={clipIndex + 1}
                         onChange={(patch) => onUpdateClip(sceneIndex, clipIndex, patch)}
                       />
                     ))

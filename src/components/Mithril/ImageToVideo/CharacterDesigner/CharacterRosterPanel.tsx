@@ -20,7 +20,7 @@ interface CharacterRosterPanelProps {
   onRename: (id: string, newName: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onMerge: (sourceId: string, targetId: string) => Promise<void>;
-  onRePickReference: (characterId: string, panelId: string) => Promise<void>;
+  onRePickReference: (characterId: string, panelId: string, pageId: string) => Promise<void>;
   onGenerateSheet: (characterId: string) => Promise<void>;
 }
 
@@ -454,10 +454,10 @@ export default function CharacterRosterPanel({
                   <div className="grid grid-cols-4 gap-1 max-h-36 overflow-y-auto" style={{ scrollbarWidth: 'thin', scrollbarColor: '#4B5563 #1F2937' }}>
                     {allPanelsWithPage.map(({ panel, page }) => (
                       <button
-                        key={panel.id}
+                        key={`${page.id}:${panel.id}`}
                         onClick={() => {
                           setRePickFor(null);
-                          void onRePickReference(entry.id, panel.id);
+                          void onRePickReference(entry.id, panel.id, page.id);
                         }}
                         disabled={isMutating}
                         className="w-full aspect-square bg-gray-800 border border-gray-700 rounded overflow-hidden hover:border-blue-500 transition-colors disabled:cursor-not-allowed"

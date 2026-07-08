@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Loader2,
   Sparkles,
@@ -19,6 +19,9 @@ import { useScriptWriter } from "./useScriptWriter";
 import { StoryboardTable } from "./StoryboardTable";
 import { GENRE_PRESETS } from "./constants";
 import type { GenrePreset } from "./types";
+import { getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
+import { useProject } from "@/contexts/ProjectContext";
+import { updateProject } from "../../services/firestore/projects";
 
 // Re-export types for external consumers
 export type { Continuity, VoicePrompt, Scene, GenerationResult } from "./types";
@@ -30,6 +33,21 @@ export default function ImageToScriptWriter() {
   const [sourceTextFilename, setSourceTextFilename] = useState<string | null>(null);
   const [showPresetEditor, setShowPresetEditor] = useState(false);
   const [presetOptions, setPresetOptions] = useState<GenrePreset[]>(GENRE_PRESETS);
+
+  // Directing style
+  const { currentProjectId, currentProject } = useProject();
+  const [selectedStyleId, setSelectedStyleId] = useState<string | undefined>(currentProject?.styleId ?? undefined);
+  useEffect(() => { setSelectedStyleId(currentProject?.styleId ?? undefined); }, [currentProject?.styleId]);
+
+  const handlePresetSelect = useCallback((styleId: string) => {
+    setSelectedStyleId(styleId);
+    if (currentProjectId) void updateProject(currentProjectId, { styleId });
+  }, [currentProjectId]);
+
+  const handleClearPreset = useCallback(() => {
+    setSelectedStyleId(undefined);
+    if (currentProjectId) void updateProject(currentProjectId, { styleId: null });
+  }, [currentProjectId]);
 
   const {
     state,
@@ -299,6 +317,44 @@ export default function ImageToScriptWriter() {
           >
             {showPresetEditor ? "Hide Preset Editor" : "Edit Custom Presets"}
           </button>
+        </div>
+      </div>
+
+      {/* Directing Style */}
+      <div className="border-t border-dashed border-gray-200 dark:border-gray-700 pt-3 space-y-2">
+        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+          Directing Style <span className="text-xs font-normal text-gray-400 dark:text-gray-500">(storyboard hint)</span>
+        </label>
+        <div className="flex flex-wrap gap-2">
+          {ALL_STYLE_IDS.map((id) => {
+            const entry = getStyleEntry(id);
+            if (!entry) return null;
+            const label = `${entry.preset.displayName} / ${entry.card.filmTitle}`;
+            const isActive = selectedStyleId === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => handlePresetSelect(id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                  isActive
+                    ? "bg-purple-100 dark:bg-purple-900/30 border-purple-400 text-purple-700 dark:text-purple-300"
+                    : "bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-gray-400"
+                }`}
+              >
+                {label}{isActive && " ✓"}
+              </button>
+            );
+          })}
+          {selectedStyleId && (
+            <button
+              type="button"
+              onClick={handleClearPreset}
+              className="px-3 py-1.5 rounded-lg text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 border border-dashed border-gray-300 dark:border-gray-600"
+            >
+              Clear
+            </button>
+          )}
         </div>
       </div>
 

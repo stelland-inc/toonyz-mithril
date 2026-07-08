@@ -206,7 +206,12 @@ async def process_modelslab_style_converter_generation(
             resolved_prompt = job.modelslab_prompts or "masterpiece, best quality, detailed illustration, anime style"
             logger.info(f"[{worker_id}] ModelsLab prompt: {resolved_prompt!r}")
 
-            image_url, fetch_url = await _submit_task(resolved_key, source_url, resolved_prompt)
+            reference_images = job.modelslab_reference_images or []
+            init_images: str | list[str] = [source_url] + reference_images if reference_images else source_url
+            if reference_images:
+                logger.info(f"[{worker_id}] Using {len(reference_images)} character sheet(s) as init_image[1..{len(reference_images)}]")
+
+            image_url, fetch_url = await _submit_task(resolved_key, init_images, resolved_prompt)
 
             await svc.update_job_status(job_id, JobStatus.GENERATING, progress=0.5)
 

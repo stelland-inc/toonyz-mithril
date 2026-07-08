@@ -364,12 +364,32 @@ export function useStoryboardSubscription({
 
         if (isInitial && !currentJobId) {
           // Initial snapshot fired before loadFromFirestore restored the jobId.
-          // Re-track any in-flight jobs and queue completed ones.
-          jobs.forEach((job) => {
-            const update = mapStoryboardJobToUpdate(job);
-            const isInFlight = update.status === "generating" || update.status === "pending";
+          // Re-track a genuinely in-flight job so a page refresh mid-generation
+          // keeps showing progress.
+          //
+          // The query returns EVERY storyboard job for the project (no terminal
+          // filter / ordering / limit), so we must not blindly re-track the first
+          // non-terminal doc we see: an orphaned job stuck in pending/generating
+          // (backend crash, never marked terminal) would pin isGenerating=true on
+          // every visit. Guard two ways:
+          //   1. Only consider the single NEWEST job by created_at.
+          //   2. Ignore it if it hasn't progressed in STALE_JOB_MS (treat as dead).
+          const STALE_JOB_MS = 15 * 60 * 1000;
+          const parseTs = (s: string | undefined): number => {
+            const t = s ? Date.parse(s) : NaN;
+            return Number.isNaN(t) ? 0 : t;
+          };
+          const newestJob = jobs
+            .slice()
+            .sort((a, b) => parseTs(b.created_at) - parseTs(a.created_at))[0];
 
-            if (isInFlight) {
+          if (newestJob) {
+            const update = mapStoryboardJobToUpdate(newestJob);
+            const isInFlight = update.status === "generating" || update.status === "pending";
+            const lastActivity = parseTs(newestJob.updated_at) || parseTs(newestJob.created_at);
+            const isStale = lastActivity === 0 || Date.now() - lastActivity > STALE_JOB_MS;
+
+            if (isInFlight && !isStale) {
               // Re-track the in-flight job
               storyboardJobIdRef.current = update.jobId;
               setStoryboardJobId(update.jobId);
@@ -378,10 +398,8 @@ export function useStoryboardSubscription({
                 isGenerating: true,
                 error: null,
               }));
-              // Queue terminal job for processing — loadFromFirestore will handle it
-              // via the status API, but process it here too as a fallback
             }
-          });
+          }
           return;
         }
 

@@ -26,7 +26,7 @@ interface UseCharacterRosterReturn {
   renameCharacter: (id: string, newName: string) => Promise<void>;
   deleteCharacter: (id: string) => Promise<void>;
   mergeCharacters: (sourceId: string, targetId: string) => Promise<void>;
-  rePickReference: (characterId: string, panelId: string) => Promise<void>;
+  rePickReference: (characterId: string, panelId: string, pageId: string) => Promise<void>;
   generateSheet: (characterId: string) => Promise<void>;
   suggestPalette: (opts?: { characterId?: string }) => Promise<void>;
   updateColor: (characterId: string, role: string, hex: string) => Promise<void>;
@@ -323,16 +323,20 @@ export function useCharacterRoster({
     }
   }, [projectId, pages, reloadRoster, toast]);
 
-  const rePickReference = useCallback(async (characterId: string, panelId: string) => {
+  const rePickReference = useCallback(async (characterId: string, panelId: string, pageId: string) => {
     if (!projectId) return;
     setIsMutating(true);
     try {
-      // Find the panel and its page
+      // Find the panel and its page. Match on BOTH pageId and panelId: panel ids
+      // (`panel_0`, `panel_1`, …) are page-scoped, not globally unique, so matching
+      // on panelId alone would resolve to the first page's like-numbered panel and
+      // crop the wrong region.
       let foundPage: MangaPage | undefined;
       let foundPanelBox2d: number[] | undefined;
 
       outer:
       for (const page of pages) {
+        if (page.id !== pageId) continue;
         for (const panel of page.panels) {
           if (panel.id === panelId) {
             foundPage = page;
@@ -384,13 +388,33 @@ export function useCharacterRoster({
       // 6. Update roster entry and persist. Compute from rosterRef (committed
       // roster), not the setRoster updater side-effect, which may not have run yet
       // and would persist a stale [] that wipes the roster.
+      const prevEntry = rosterRef.current.find((e) => e.id === characterId);
+      const hadSheet = !!prevEntry?.sheetS3Url;
+      // A re-picked reference means the previously generated sheet no longer
+      // represents this character. Invalidate it so downstream consumers (palette
+      // Reroll samples `sheetS3Url ?? referenceS3Url`, colorization, etc.) fall
+      // through to the new reference instead of the stale sheet.
       const nextRoster = rosterRef.current.map((entry) =>
-        entry.id === characterId ? { ...entry, referenceS3Url: bustedUrl } : entry
+        entry.id === characterId
+          ? { ...entry, referenceS3Url: bustedUrl, sheetS3Url: undefined, sheetStatus: 'idle' as const }
+          : entry
       );
       setRoster(nextRoster);
       await saveCharacterRoster(projectId, nextRoster);
 
-      toast({ title: 'Reference updated', description: 'New reference image saved.' });
+      // Best-effort: remove the now-stale sheet image from S3 (fire-and-forget).
+      if (hadSheet) {
+        void deleteI2VCharacterSheetImage(projectId, characterId).catch((e) =>
+          console.warn('[useCharacterRoster] Failed to delete stale sheet image:', e)
+        );
+      }
+
+      toast({
+        title: 'Reference updated',
+        description: hadSheet
+          ? 'New reference saved. Previous character sheet cleared — regenerate it to reflect the new pick.'
+          : 'New reference image saved.',
+      });
     } catch (err) {
       console.error('[useCharacterRoster] Failed to re-pick reference:', err);
       toast({ variant: 'destructive', title: 'Re-pick failed', description: String(err) });
