@@ -13,6 +13,7 @@ export const initialState: PanelColorizerState = {
   globalPrompt: '',
   config: {
     targetAspectRatio: AspectRatio.Original,
+    includeCharacterReferenceImages: false,
   },
   isProcessing: false,
   progress: { current: 0, total: 0 },

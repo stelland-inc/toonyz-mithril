@@ -37,6 +37,13 @@ interface UsePanelColorizerOptions {
   toast?: (opts: { title: string; description?: string; variant?: 'default' | 'destructive' }) => void;
 }
 
+// A panel's resultUrl may be an S3 URL or an in-memory data: URI (e.g. after a
+// client-side Color Replace, which keeps the data URI to dodge stale CDN cache).
+// The backend rejects data: URIs as URLs ("Disallowed URL scheme: 'data'"), so
+// route a data URI to the base64 field and an https URL to the url field.
+const toUrlOrBase64 = (u?: string): { url?: string; base64?: string } =>
+  u && u.startsWith('data:') ? { base64: u.split(',')[1] } : { url: u };
+
 const fileToBase64 = (file: File): Promise<string> => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -48,6 +55,30 @@ const fileToBase64 = (file: File): Promise<string> => {
     reader.readAsDataURL(file);
   });
 };
+
+// Run `worker` over `items` with at most `limit` in flight at once, preserving
+// input order in the returned array. Used for the ImageSplitter merge, where a
+// large project (400+ panels) would otherwise open hundreds of simultaneous S3
+// proxy fetches — swamping the browser's connection queue and spiking memory.
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const runners = Array(Math.min(limit, items.length))
+    .fill(null)
+    .map(async () => {
+      while (true) {
+        const i = next++;
+        if (i >= items.length) return;
+        results[i] = await worker(items[i], i);
+      }
+    });
+  await Promise.all(runners);
+  return results;
+}
 
 export function usePanelColorizer({ projectId, toast }: UsePanelColorizerOptions) {
   const [state, dispatch] = useReducer(panelColorizerReducer, initialState);
@@ -188,6 +219,12 @@ export function usePanelColorizer({ projectId, toast }: UsePanelColorizerOptions
 
         if (!cancelled) setSessionId(sid);
 
+        // The workspace grid is fully determined by the saved panels above — it
+        // does NOT depend on the reference/character blob downloads or the
+        // ImageSplitter merge that follow. Drop the grid's loading gate now so it
+        // renders immediately; the remaining work reports via isLoadingSplitterPanels.
+        if (!cancelled) setIsLoadingPanels(false);
+
         // ── Now hydrate reference images and character palettes in parallel. ──
         // These each fetch blobs through the S3 proxy; running them concurrently
         // (instead of the old sequential loops) means the total wait is one
@@ -264,35 +301,63 @@ export function usePanelColorizer({ projectId, toast }: UsePanelColorizerOptions
         try {
           const pages = await getMangaPages(projectId);
           if (pages.length > 0 && !cancelled) {
-            const files: File[] = [];
             const sortedPages = [...pages].sort((a, b) => a.pageIndex - b.pageIndex);
-            for (const page of sortedPages) {
-              if (cancelled) break;
-              const panels = await getMangaPanels(projectId, page.pageIndex);
-              const sortedPanels = [...panels].sort((a, b) => a.panelIndex - b.panelIndex);
-              for (const panel of sortedPanels) {
+
+            // Fetch every page's panels concurrently instead of one page at a
+            // time. Promise.all preserves array order, so the flattened list is
+            // still in page order below.
+            const panelsPerPage = await Promise.all(
+              sortedPages.map((page) =>
+                getMangaPanels(projectId, page.pageIndex).then((panels) => ({
+                  page,
+                  panels: [...panels].sort((a, b) => a.panelIndex - b.panelIndex),
+                }))
+              )
+            );
+            if (cancelled) return;
+
+            // Record character tags for every panel, then collect only the new
+            // panels (not already in the workspace) that need a blob download.
+            const toFetch: { pageIndex: number; panelIndex: number; imageRef: string }[] = [];
+            for (const { page, panels } of panelsPerPage) {
+              for (const panel of panels) {
                 if (!panel.imageRef) continue;
                 // Always record character tags so importFromLibrary and existing-panel hydration can use them
                 if (panel.characterIds && panel.characterIds.length > 0) {
                   splitterCharacterIdsRef.current.set(panel.imageRef, panel.characterIds);
                 }
                 if (knownS3Keys.has(panel.imageRef)) continue;
+                toFetch.push({ pageIndex: page.pageIndex, panelIndex: panel.panelIndex, imageRef: panel.imageRef });
+              }
+            }
+
+            // Download new panel blobs in bounded batches (order preserved).
+            // Failed fetches resolve to null and are dropped.
+            const fetched = await mapWithConcurrency(
+              toFetch,
+              8,
+              async ({ pageIndex, panelIndex, imageRef }): Promise<File | null> => {
+                if (cancelled) return null;
                 try {
-                  const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(panel.imageRef)}`;
+                  const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(imageRef)}`;
                   const res = await fetch(proxyUrl);
-                  if (!res.ok) continue;
+                  if (!res.ok) return null;
                   const blob = await res.blob();
                   const mimeType = blob.type || 'image/jpeg';
                   const ext = mimeType.split('/')[1] || 'jpg';
-                  const fileName = `page${page.pageIndex + 1}_panel${panel.panelIndex + 1}.${ext}`;
+                  const fileName = `page${pageIndex + 1}_panel${panelIndex + 1}.${ext}`;
                   const file = new File([blob], fileName, { type: mimeType });
-                  (file as File & { _s3Url?: string })._s3Url = panel.imageRef;
-                  files.push(file);
+                  (file as File & { _s3Url?: string })._s3Url = imageRef;
+                  return file;
                 } catch {
                   // Skip panels that fail to load
+                  return null;
                 }
               }
-            }
+            );
+            if (cancelled) return;
+            const files = fetched.filter((f): f is File => f !== null);
+
             if (files.length > 0 && !cancelled) {
               dispatch({ type: 'ADD_FILES_TO_LIBRARY', files });
             }
@@ -783,7 +848,8 @@ export function usePanelColorizer({ projectId, toast }: UsePanelColorizerOptions
         }));
 
         // Cascade: find the nearest preceding completed panel's result. Its
-        // resultUrl is already an S3 URL, so pass it straight through.
+        // resultUrl is usually an S3 URL, but a Color-Replaced panel keeps an
+        // in-memory data: URI — route that to base64 so the backend accepts it.
         const panels = stateRef.current.panels;
         const panelIndex = panels.findIndex((p) => p.id === id);
         const cascadePanel = panels
@@ -791,7 +857,7 @@ export function usePanelColorizer({ projectId, toast }: UsePanelColorizerOptions
           .reverse()
           .find((p) => p.status === ProcessingStatus.Success && p.resultUrl);
 
-        const cascadeImageUrl = cascadePanel?.resultUrl;
+        const { url: cascadeImageUrl, base64: cascadeImageBase64 } = toUrlOrBase64(cascadePanel?.resultUrl);
 
         // Assemble user characters (exclude characters with zero colors).
         // Opt-in per-panel filter: an untagged panel sends the full cast (legacy
@@ -817,17 +883,25 @@ export function usePanelColorizer({ projectId, toast }: UsePanelColorizerOptions
           }
         }
 
+        // Reference images (sheet/crop) are perspective-fragile and can be redrawn
+        // into the output. Send them ONLY when explicitly opted in AND the panel is
+        // multi-character (needs a visual to disambiguate). A solo-character panel
+        // (exactly one tag) has no ambiguity, so skip the image and rely on the
+        // view-invariant hex palette + swatch. Default: no reference image at all.
+        const includeRefImage =
+          !!stateRef.current.config.includeCharacterReferenceImages && tagged.length !== 1;
+
         const userCharacters = stateRef.current.characters
           .filter((c) => c.colors.length > 0)
           .filter((c) => tagged.length === 0 || tagged.includes(c.id))
           .map((c) => {
             // Prefer the clean generated sheet over the raw crop as the color reference.
-            const refUrl = c.sheetS3Url ?? c.referenceS3Url;
+            const refUrl = includeRefImage ? (c.sheetS3Url ?? c.referenceS3Url) : undefined;
             return {
               name: c.name,
               description: c.description ?? '',
               referenceUrl: refUrl,
-              referenceBase64: refUrl ? undefined : c.referenceBase64,
+              referenceBase64: refUrl ? undefined : (includeRefImage ? c.referenceBase64 : undefined),
               referenceMimeType: c.referenceMimeType ?? 'image/jpeg',
               colors: c.colors.map((e) => ({ role: e.role, hex: e.hex })),
             };
@@ -846,6 +920,7 @@ export function usePanelColorizer({ projectId, toast }: UsePanelColorizerOptions
           apiKey: customApiKey || undefined,
           provider,
           cascadeImageUrl,
+          cascadeImageBase64,
           userCharacters,
         });
 
@@ -953,12 +1028,14 @@ export function usePanelColorizer({ projectId, toast }: UsePanelColorizerOptions
       dispatch({ type: 'UPDATE_PANEL', id, updates: { status: ProcessingStatus.Pending, error: undefined } });
 
       try {
+        const src = toUrlOrBase64(panel.resultUrl);
         const response = await submitJob({
           projectId,
           sessionId: sessionIdRef.current,
           panelId: id,
           fileName: panel.fileName,
-          imageUrl: panel.resultUrl,
+          imageUrl: src.url,
+          imageBase64: src.base64,
           mimeType: 'image/jpeg',
           referenceImages: [],
           globalPrompt: remixPrompt,
@@ -1000,12 +1077,14 @@ export function usePanelColorizer({ projectId, toast }: UsePanelColorizerOptions
       dispatch({ type: 'UPDATE_PANEL', id, updates: { status: ProcessingStatus.Pending, error: undefined } });
 
       try {
+        const src = toUrlOrBase64(panel.resultUrl);
         const response = await submitJob({
           projectId,
           sessionId: sessionIdRef.current,
           panelId: id,
           fileName: panel.fileName,
-          imageUrl: panel.resultUrl,
+          imageUrl: src.url,
+          imageBase64: src.base64,
           mimeType: 'image/jpeg',
           referenceImages: [],
           globalPrompt: '',
