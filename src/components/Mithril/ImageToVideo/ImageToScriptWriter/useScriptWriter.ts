@@ -4,6 +4,8 @@ import { useReducer, useCallback, useEffect, useRef, useMemo, useState } from 'r
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { useMithril } from '../../MithrilContext';
+import { useProject } from '@/contexts/ProjectContext';
+import { resolveStyle } from '@/lib/ai/directing-style';
 import { scriptWriterReducer, initialState } from './reducer';
 import { blobToBase64, compressBase64Image, isUrl } from './utils/imageCompression';
 import { useI2VStoryboardOrchestrator, type StoryboardJobUpdate } from './useI2VStoryboardOrchestrator';
@@ -74,11 +76,16 @@ function toSaveI2VClipInput(clip: Continuity): SaveI2VClipInput {
 
 export function useScriptWriter() {
   const { getStageResult, setStageResult, currentProjectId, customApiKey } = useMithril();
+  const { currentProject } = useProject();
   const [state, dispatch] = useReducer(scriptWriterReducer, initialState);
   const [loadedStage1Pages, setLoadedStage1Pages] = useState<MangaPage[]>([]);
   const isLoadingRef = useRef(false);
   const isLoadingStage1Ref = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  // Keep a ref so the generate callback reads the latest project without extra deps
+  const currentProjectRef = useRef(currentProject);
+  useEffect(() => { currentProjectRef.current = currentProject; }, [currentProject]);
 
   // Keep a ref to current state for async operations
   const stateRef = useRef<ScriptWriterState>(state);
@@ -639,6 +646,12 @@ export function useScriptWriter() {
         panelCompositions.push(panel.cameraComposition ?? null);
       }
 
+      // Resolve directing style hint if a style is selected for this project
+      const styleId = currentProjectRef.current?.styleId;
+      const styleHint = styleId
+        ? resolveStyle(styleId, { projectFormat: "portrait" }).storyboardHint
+        : undefined;
+
       // Submit job to orchestrator
       const result = await orchestratorRef.current.submitJob({
         panelUrls,
@@ -651,7 +664,10 @@ export function useScriptWriter() {
         soundCondition: currentState.config.conditions.sound,
         imageGuide: currentState.config.guides.image || undefined,
         videoGuide: currentState.config.guides.video || undefined,
-        customInstruction: currentState.config.instructions.custom || undefined,
+        customInstruction: [
+          currentState.config.instructions.custom,
+          styleHint ? `Visual directing style: ${styleHint}` : "",
+        ].filter(Boolean).join("\n").trim() || undefined,
         backgroundInstruction: currentState.config.instructions.background || undefined,
         negativeInstruction: currentState.config.instructions.negative || undefined,
         videoInstruction: currentState.config.instructions.video || undefined,
