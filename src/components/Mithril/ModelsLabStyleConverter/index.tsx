@@ -22,6 +22,9 @@ import {
   saveStyleConverterPanel,
   updateStyleConverterPanel,
 } from '@/components/Mithril/services/firestore/styleConverter';
+import { getPanelColorizerMeta } from '@/components/Mithril/services/firestore/panelColorizer';
+import { getPanelEditorPanels } from '@/components/Mithril/services/firestore/panelEditor';
+import { getMangaPages, getMangaPanels } from '@/components/Mithril/services/firestore/imageSplitter';
 import {
   deleteI2VPanelEditorImage,
   uploadI2VPanelEditorImage,
@@ -119,6 +122,10 @@ export default function ModelsLabStyleConverter() {
   // Prevents the Firestore subscription from overwriting a remixed resultUrl
   // with the original job's imageUrl when the subscription re-fires on navigation back.
   const restoredWithResultRef = useRef<Set<string>>(new Set());
+  // Character sheet linkage maps (built once on load):
+  // resultRef → panelEditorOriginalRef → mangaImageRef → characterIds → sheetS3Url
+  const sheetByCharIdRef = useRef<Map<string, string>>(new Map()); // characterId → sheetS3Url
+  const castByResultRefRef = useRef<Map<string, string[]>>(new Map()); // panelEditorResultRef → characterIds
 
   const persistMeta = useCallback(async (
     nextSessionId: string = sessionIdRef.current,
@@ -281,6 +288,54 @@ export default function ModelsLabStyleConverter() {
         );
         setPanels(loadedPanels);
         setSessionId(restoredSessionId);
+
+        // Build character sheet linkage maps for webtoon-to-video pipelines.
+        // Safe for non-webtoon projects: returns empty maps when no data exists.
+        void (async () => {
+          try {
+            const [colorizerMeta, panelEditorPanels, mangaPages] = await Promise.all([
+              getPanelColorizerMeta(currentProjectId),
+              getPanelEditorPanels(currentProjectId),
+              getMangaPages(currentProjectId),
+            ]);
+
+            // Map characterId → sheetS3Url
+            const sheetByCharId = new Map<string, string>();
+            for (const palette of colorizerMeta?.characterPalettes ?? []) {
+              if (palette.id && palette.sheetS3Url) {
+                sheetByCharId.set(palette.id, palette.sheetS3Url);
+              }
+            }
+            sheetByCharIdRef.current = sheetByCharId;
+
+            // Map mangaImageRef → characterIds
+            const charsByImageRef = new Map<string, string[]>();
+            await Promise.all(
+              mangaPages.map(async (page) => {
+                const panels = await getMangaPanels(currentProjectId, page.pageIndex);
+                for (const panel of panels) {
+                  if (panel.imageRef && panel.characterIds?.length) {
+                    charsByImageRef.set(panel.imageRef, panel.characterIds);
+                  }
+                }
+              }),
+            );
+
+            // Map panelEditorResultRef → characterIds (via panelEditorOriginalRef → mangaImageRef)
+            const castByResultRef = new Map<string, string[]>();
+            for (const editorPanel of panelEditorPanels) {
+              if (!editorPanel.resultImageRef || !editorPanel.originalImageRef) continue;
+              const charIds = charsByImageRef.get(editorPanel.originalImageRef);
+              if (charIds?.length) {
+                castByResultRef.set(editorPanel.resultImageRef, charIds);
+              }
+            }
+            castByResultRefRef.current = castByResultRef;
+            log(`Character linkage: ${sheetByCharId.size} sheets, ${castByResultRef.size} panel→cast links`);
+          } catch (err) {
+            warn('Failed to build character sheet linkage:', err);
+          }
+        })();
       } finally {
         isLoadingRef.current = false;
       }
@@ -524,6 +579,16 @@ export default function ModelsLabStyleConverter() {
         const mimeType = 'image/jpeg';
         const prompts = panel.prompt?.trim() || 'masterpiece, best quality, detailed illustration, anime style';
 
+        // Resolve character sheet URLs for this panel (webtoon-to-video pipelines only).
+        // panel.originalImageRef == panelEditorResultRef → characterIds → sheetS3Url
+        const charIds = panel.originalImageRef
+          ? (castByResultRefRef.current.get(panel.originalImageRef) ?? [])
+          : [];
+        const referenceImageUrls = charIds.flatMap((cid) => {
+          const url = sheetByCharIdRef.current.get(cid);
+          return url ? [url] : [];
+        });
+
         const response = await fetch('/api/modelslab-style-converter/orchestrator/submit', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -536,6 +601,7 @@ export default function ModelsLabStyleConverter() {
             mimeType,
             prompts,
             targetAspectRatio: config.targetAspectRatio,
+            ...(referenceImageUrls.length > 0 ? { referenceImageUrls } : {}),
           }),
         });
 

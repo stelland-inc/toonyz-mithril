@@ -555,6 +555,7 @@ class JobQueueService:
             file_name=request.file_name,
             source_mime_type=request.mime_type,
             modelslab_prompts=request.prompts,
+            modelslab_reference_images=request.reference_image_urls,
             max_retries=2,
         )
 
