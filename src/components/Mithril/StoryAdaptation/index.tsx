@@ -383,6 +383,64 @@ export default function StoryAdaptation() {
     });
   }, [result, selectedPartIndex, saveStoryAdaptationResult]);
 
+  const handleReorderScene = useCallback(async (fromIndex: number, toIndex: number) => {
+    if (!result) return;
+    const scenes = result.adaptedScenes;
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= scenes.length ||
+      toIndex >= scenes.length
+    ) {
+      return;
+    }
+
+    // Reorder the scenes array.
+    const reordered = [...scenes];
+    const [moved] = reordered.splice(fromIndex, 1);
+    reordered.splice(toIndex, 0, moved);
+
+    // Apply the same move to an index array to get a deterministic
+    // old-index → new-index map for index-based side data.
+    const indexOrder = scenes.map((_, i) => i);
+    const [movedIdx] = indexOrder.splice(fromIndex, 1);
+    indexOrder.splice(toIndex, 0, movedIdx);
+    const oldToNew = new Array<number>(scenes.length);
+    indexOrder.forEach((oldIdx, newIdx) => {
+      oldToNew[oldIdx] = newIdx;
+    });
+
+    // directionValidation messages reference scenes by array index — remap them.
+    const remappedValidation = result.directionValidation?.map((msg) => ({
+      ...msg,
+      sceneIndex: oldToNew[msg.sceneIndex] ?? msg.sceneIndex,
+    }));
+
+    // Keep the same scenes visually expanded after the move.
+    setExpandedScenes((prev) => {
+      const next = new Set<number>();
+      prev.forEach((idx) => {
+        const mapped = oldToNew[idx];
+        if (mapped !== undefined) next.add(mapped);
+      });
+      return next;
+    });
+
+    await saveStoryAdaptationResult({
+      partIndex: result.partIndex ?? selectedPartIndex,
+      adaptedScenes: reordered,
+      genre: result.genre,
+      adaptationNotes: result.adaptationNotes,
+      estimatedTotalDuration: result.estimatedTotalDuration,
+      characterSummary: result.characterSummary,
+      ragReferences: result.ragReferences,
+      ragSkipped: result.ragSkipped,
+      directionValidation: remappedValidation,
+      jobId: result.jobId,
+    });
+  }, [result, selectedPartIndex, saveStoryAdaptationResult]);
+
   const totalClips = result?.adaptedScenes.reduce((sum, scene) => sum + (scene.clips?.length ?? 0), 0) ?? 0;
   const estimatedTotalDurationSeconds = result?.adaptedScenes.reduce(
     (sum, scene) => sum + (scene.clips?.reduce((s, clip) => s + (clip.estimatedDurationSeconds ?? 0), 0) ?? 0), 0
@@ -688,6 +746,7 @@ export default function StoryAdaptation() {
             onSetAllScenes={handleSetAllScenes}
             onUpdateClip={handleUpdateClip}
             onUpdateScene={handleUpdateScene}
+            onReorderScene={handleReorderScene}
             references={result.ragReferences}
             directionValidation={result.directionValidation}
           />

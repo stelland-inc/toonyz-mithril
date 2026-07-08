@@ -5,6 +5,10 @@ import type { AdaptedClip, ShotType, CameraMovement, TransitionType } from "../.
 
 interface ClipRowProps {
   clip: AdaptedClip;
+  /** 1-based position within the scene, used for display numbering.
+   *  Positional rather than clip.clipIndex, which the model emits 1-based
+   *  (and sometimes as a running counter across scenes). */
+  number: number;
   onChange: (patch: Partial<AdaptedClip>) => void;
 }
 
@@ -81,7 +85,7 @@ function CharacterEmotionEditor({ emotions, onChange }: CharacterEmotionEditorPr
   );
 }
 
-export function ClipRow({ clip, onChange }: ClipRowProps) {
+export function ClipRow({ clip, number, onChange }: ClipRowProps) {
   const [showMore, setShowMore] = useState(false);
 
   const inputCls =
@@ -97,7 +101,7 @@ export function ClipRow({ clip, onChange }: ClipRowProps) {
       {/* Header row */}
       <div className="flex items-center gap-2">
         <span className="shrink-0 rounded bg-gray-200 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-gray-600 dark:bg-gray-700 dark:text-gray-400">
-          #{clip.clipIndex + 1}
+          #{number}
         </span>
         <span className="text-[10px] text-gray-400 dark:text-gray-600">
           {clip.estimatedDurationSeconds}s · {formatEnumLabel(clip.shotType)} · {formatEnumLabel(clip.cameraMovement)} · → {formatEnumLabel(clip.transitionOut)}

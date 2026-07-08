@@ -64,6 +64,15 @@ export async function getStoryAdaptations(
   };
 }
 
+/** Firestore's setDoc rejects any field whose value is literally `undefined`.
+ *  Callers frequently pass optional fields (ragReferences, ragSkipped,
+ *  directionValidation) as undefined, so drop those keys before writing. */
+function stripUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(obj).filter(([, v]) => v !== undefined)
+  ) as Partial<T>;
+}
+
 export async function saveStoryAdaptation(
   projectId: string,
   data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>
@@ -73,7 +82,7 @@ export async function saveStoryAdaptation(
   const existing = await getDoc(docRef);
 
   await setDoc(docRef, {
-    ...data,
+    ...stripUndefined(data),
     partIndex,
     projectId,
     createdAt: existing.exists() ? existing.data().createdAt : Timestamp.now(),
