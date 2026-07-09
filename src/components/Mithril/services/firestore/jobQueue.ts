@@ -2619,6 +2619,10 @@ export interface CharacterLabelingExtractedCharacter {
   backgroundStory?: string;
 }
 
+export interface CharacterLabelingSimilarityBreakdown {
+  [feature: string]: { weight: number; score: number };
+}
+
 export interface CharacterLabelingCandidate {
   character_id: string;
   characterId?: string;
@@ -2627,6 +2631,7 @@ export interface CharacterLabelingCandidate {
   matchedOn?: string;
   score: number;
   reason: string;
+  breakdown?: CharacterLabelingSimilarityBreakdown;
 }
 
 export interface CharacterLabelingProposal {

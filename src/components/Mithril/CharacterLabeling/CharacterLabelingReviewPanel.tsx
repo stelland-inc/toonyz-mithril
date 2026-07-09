@@ -17,7 +17,33 @@ import type {
   CharacterLabelingCandidate,
   CharacterLabelingMatchStatus,
   CharacterLabelingProposal,
+  CharacterLabelingSimilarityBreakdown,
 } from '../services/firestore/jobQueue';
+
+type ConfidenceBand = 'high' | 'ambiguous' | 'low';
+
+const HIGH_CONFIDENCE_THRESHOLD = 0.9;
+const AMBIGUOUS_CONFIDENCE_THRESHOLD = 0.7;
+
+function getConfidenceBand(confidence: number, status: CharacterLabelingMatchStatus, needsConfirmation: boolean): ConfidenceBand {
+  if (status === 'ambiguous' || needsConfirmation) return 'ambiguous';
+  if (confidence >= HIGH_CONFIDENCE_THRESHOLD) return 'high';
+  if (confidence >= AMBIGUOUS_CONFIDENCE_THRESHOLD) return 'ambiguous';
+  return 'low';
+}
+
+function bandLabel(band: ConfidenceBand): string {
+  if (band === 'high') return 'High confidence';
+  if (band === 'ambiguous') return 'Needs review';
+  return 'Low confidence';
+}
+
+function bandClassName(band: ConfidenceBand): string {
+  const base = 'rounded px-2 py-0.5 text-xs font-medium';
+  if (band === 'high') return `${base} bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200`;
+  if (band === 'ambiguous') return `${base} bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200`;
+  return `${base} bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200`;
+}
 
 interface CharacterLabelingReviewPanelProps {
   seriesId: string;
@@ -64,11 +90,12 @@ export function CharacterLabelingReviewPanel({
 
   const updateDraft = (key: string, patch: Partial<DraftDecision>) => {
     setDrafts((current) => {
-      const base: DraftDecision = current[key] ?? {
+      const item = normalized.find((entry) => entry.key === key);
+      const base: DraftDecision = current[key] ?? (item ? getDefaultDraft(item) : {
         action: 'approve',
         resolvedCharacterId: '',
         conflictPolicy: 'episode_override',
-      };
+      });
       return {
         ...current,
         [key]: { ...base, ...patch },
@@ -80,11 +107,7 @@ export function CharacterLabelingReviewPanel({
     setIsApproving(true);
     try {
       const decisions: CharacterLabelingApprovalDecision[] = normalized.map((item) => {
-        const draft = drafts[item.key] ?? {
-          action: 'approve' as const,
-          resolvedCharacterId: '',
-          conflictPolicy: 'episode_override' as const,
-        };
+        const draft = drafts[item.key] ?? getDefaultDraft(item);
         return {
           proposal: item.raw,
           action: draft.action,
@@ -131,12 +154,11 @@ export function CharacterLabelingReviewPanel({
 
       <div className="mt-4 space-y-3">
         {normalized.map((item) => {
-          const draft = drafts[item.key] ?? {
-            action: 'approve' as const,
-            resolvedCharacterId: item.matchedCharacterId || '',
-            conflictPolicy: 'episode_override' as const,
-          };
-          const ambiguous = item.status === 'ambiguous' || item.needsConfirmation;
+          const band = getConfidenceBand(item.confidence, item.status, item.needsConfirmation);
+          const draft = drafts[item.key] ?? getDefaultDraft(item);
+          const ambiguous = band === 'ambiguous';
+          const topCandidate = item.candidates[0];
+          const decisionPending = ambiguous && draft.action === 'approve' && !draft.resolvedCharacterId;
 
           return (
             <article
@@ -149,12 +171,18 @@ export function CharacterLabelingReviewPanel({
                     {statusIcon(item.status)}
                     <h4 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{item.name}</h4>
                     <span className={statusClassName(item.status)}>{item.status}</span>
+                    <span className={bandClassName(band)}>{bandLabel(band)}</span>
                     <span className="text-xs text-gray-500 dark:text-gray-400">
                       {Math.round(item.confidence * 100)}%
                     </span>
                   </div>
                   {item.reason && (
                     <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{item.reason}</p>
+                  )}
+                  {decisionPending && (
+                    <p className="mt-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+                      Decision required — will be skipped until a match is chosen or this is registered as new.
+                    </p>
                   )}
                 </div>
 
@@ -197,6 +225,7 @@ export function CharacterLabelingReviewPanel({
                       </option>
                     ))}
                   </select>
+                  {topCandidate?.breakdown && <BreakdownPanel breakdown={topCandidate.breakdown} />}
                 </div>
               )}
 
@@ -228,6 +257,57 @@ export function CharacterLabelingReviewPanel({
         })}
       </div>
     </section>
+  );
+}
+
+function getDefaultDraft(item: {
+  status: CharacterLabelingMatchStatus;
+  confidence: number;
+  needsConfirmation: boolean;
+  matchedCharacterId: string;
+  candidates: { characterId: string }[];
+}): DraftDecision {
+  const band = getConfidenceBand(item.confidence, item.status, item.needsConfirmation);
+  if (band === 'high') {
+    return {
+      action: 'approve',
+      resolvedCharacterId: item.matchedCharacterId || item.candidates[0]?.characterId || '',
+      conflictPolicy: 'episode_override',
+    };
+  }
+  // ambiguous: no default match — forces a human decision.
+  // low: no default match — pre-selected as "register new" (empty resolvedCharacterId).
+  return {
+    action: 'approve',
+    resolvedCharacterId: '',
+    conflictPolicy: 'episode_override',
+  };
+}
+
+function BreakdownPanel({ breakdown }: { breakdown: CharacterLabelingSimilarityBreakdown }) {
+  const entries = Object.entries(breakdown);
+  if (entries.length === 0) return null;
+
+  return (
+    <div className="mt-2 rounded-md bg-gray-50 p-2 dark:bg-gray-950">
+      <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-300">Match breakdown</p>
+      <div className="space-y-1">
+        {entries.map(([feature, { weight, score }]) => (
+          <div key={feature} className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+            <span className="w-16 shrink-0 capitalize">{feature}</span>
+            <div className="h-1.5 flex-1 rounded-full bg-gray-200 dark:bg-gray-800">
+              <div
+                className="h-1.5 rounded-full bg-indigo-500"
+                style={{ width: `${Math.round(score * 100)}%` }}
+              />
+            </div>
+            <span className="w-16 shrink-0 text-right">
+              {Math.round(score * 100)}% · w{Math.round(weight)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -273,6 +353,7 @@ function normalizeCandidates(candidates: CharacterLabelingCandidate[]) {
     matchedOn: candidate.matched_on || candidate.matchedOn || '',
     score: candidate.score,
     reason: candidate.reason,
+    breakdown: candidate.breakdown,
   }));
 }
 
