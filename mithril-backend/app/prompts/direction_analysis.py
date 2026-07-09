@@ -129,8 +129,8 @@ KO banned words: 10대, 청소년, 어린, 미성년, 소년, 소녀, 아이, �
 
 아래 단어/표현은 EN·KO 출력 어디에도 사용 금지입니다.
 
-EN banned: ethereal, haunting, mesmerizing, surreal, breathtaking, stunning, majestic, epic, transcendent, luminous, enchanting, captivating, vibrant, dreamlike, cinematic (as filler), beautiful, gorgeous, incredible, amazing, magical, mystical, otherworldly, still shot, static shot, motionless, frozen frame (단, Layer 2 모션 진폭 micro 표기에 따른 의도적 정지는 예외)
-KO banned: 황홀한, 몽환적인, 신비로운, 눈부신, 장엄한, 환상적인, 매혹적인, 숨막히는, 경이로운, 황홀하다, 눈부시다, 아름답다 (감탄 형용사), 전율하는, 경외로운, 정지 화면, 가만히, 고정된 장면 (단독 사용 시)
+EN banned: ethereal, haunting, mesmerizing, surreal, breathtaking, stunning, majestic, epic, transcendent, luminous, enchanting, captivating, vibrant, dreamlike, cinematic (as filler), beautiful, gorgeous, incredible, amazing, magical, mystical, otherworldly, still shot, static shot, motionless, frozen frame (단, "camera holds fixed while [micro-action]" 형태의 의도적 정지 표현은 예외)
+KO banned: 황홀한, 몽환적인, 신비로운, 눈부신, 장엄한, 환상적인, 매혹적인, 숨막히는, 경이로운, 황홀하다, 눈부시다, 아름답다 (감탄 형용사), 전율하는, 경외로운, 정지 화면, 가만히, 고정된 장면 (단독 사용 시 — "카메라는 고정된 채 [미세 동작]"처럼 micro 동작과 함께 쓰이는 의도적 정지 표현은 예외)
 
 ## Style & Mood 필수
 `style_mood`는 절대 비워두거나 "dark and moody" 같은 generic 표현으로 처리 금지. 반드시 (1) 톤/감정 레지스터, (2) 광질, (3) 초점 특성을 포함한 구체적 묘사로 채우세요. 예: "텅스텐 온기가 서늘한 청백으로 녹아드는 전환, 손에 얕은 심도"
@@ -280,8 +280,8 @@ KO banned words: 10대, 청소년, 어린, 미성년, 소년, 소녀, 아이, �
 
 아래 단어/표현은 EN·KO 출력 어디에도 사용 금지입니다.
 
-EN banned: ethereal, haunting, mesmerizing, surreal, breathtaking, stunning, majestic, epic, transcendent, luminous, enchanting, captivating, vibrant, dreamlike, cinematic (as filler), beautiful, gorgeous, incredible, amazing, magical, mystical, otherworldly, still shot, static shot, motionless, frozen frame (단, Layer 2 모션 진폭 micro 표기에 따른 의도적 정지는 예외)
-KO banned: 황홀한, 몽환적인, 신비로운, 눈부신, 장엄한, 환상적인, 매혹적인, 숨막히는, 경이로운, 황홀하다, 눈부시다, 아름답다 (감탄 형용사), 전율하는, 경외로운, 정지 화면, 가만히, 고정된 장면 (단독 사용 시)
+EN banned: ethereal, haunting, mesmerizing, surreal, breathtaking, stunning, majestic, epic, transcendent, luminous, enchanting, captivating, vibrant, dreamlike, cinematic (as filler), beautiful, gorgeous, incredible, amazing, magical, mystical, otherworldly, still shot, static shot, motionless, frozen frame (단, "camera holds fixed while [micro-action]" 형태의 의도적 정지 표현은 예외)
+KO banned: 황홀한, 몽환적인, 신비로운, 눈부신, 장엄한, 환상적인, 매혹적인, 숨막히는, 경이로운, 황홀하다, 눈부시다, 아름답다 (감탄 형용사), 전율하는, 경외로운, 정지 화면, 가만히, 고정된 장면 (단독 사용 시 — "카메라는 고정된 채 [미세 동작]"처럼 micro 동작과 함께 쓰이는 의도적 정지 표현은 예외)
 
 ## 기본값 (Defaults)
 
