@@ -215,6 +215,16 @@ async def _load_episode_text(job: JobDocument) -> str:
     return str(body)
 
 
+# Face-embedding identity matching (CR-2) is deferred to the image-input pipeline
+# (follow-up: #532). In THIS text-extraction path the episode character is parsed
+# from prose and has no image, so the scorer's face term never gets a left-hand
+# operand — running the master-side backfill here would spend Gemini embedding calls
+# and Firestore writes to cache embeddings that are never compared against anything.
+# Keep it gated off until the image pipeline supplies extracted-side crops; the
+# scorer (character_similarity.py) and embedding service stay ready behind this flag.
+FACE_EMBEDDINGS_ENABLED = False
+
+
 async def _load_master_characters(series_id: str, api_key: str) -> list[dict[str, Any]]:
     """Load existing master characters for deterministic identity resolution."""
     if not series_id:
@@ -235,7 +245,8 @@ async def _load_master_characters(series_id: str, api_key: str) -> list[dict[str
         f"[CHARACTER-LABELING] Loaded {len(characters)} master characters for series {series_id}"
     )
 
-    await _backfill_face_embeddings(collection, characters, api_key)
+    if FACE_EMBEDDINGS_ENABLED:
+        await _backfill_face_embeddings(collection, characters, api_key)
     return characters
 
 
@@ -243,8 +254,10 @@ async def _backfill_face_embeddings(
     collection: Any, characters: list[dict[str, Any]], api_key: str
 ) -> None:
     """Compute + cache CR-1's face term for masters with a reference image but no
-    embedding yet (CR-2). Best-effort: a failure here never fails the labeling job —
-    character_similarity.py already degrades gracefully when the face term is absent.
+    embedding yet (CR-2). Gated off in the text path (FACE_EMBEDDINGS_ENABLED) — only
+    meaningful once an image pipeline also embeds the extracted-side crop (#532).
+    Best-effort: a failure here never fails the labeling job — character_similarity.py
+    already degrades gracefully when the face term is absent.
     """
     if not api_key:
         return

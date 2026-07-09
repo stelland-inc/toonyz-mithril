@@ -12,8 +12,12 @@ plan's original, which over-weighted volatile per-episode attributes):
     hair shape                             10
     costume / accessory                    10
 
-Face embeddings don't exist yet (CR-2). When unavailable on either side, its
-weight is redistributed proportionally across the remaining active features.
+The face term only activates when BOTH sides carry an embedding. That is an
+image-input scenario: the master has a reference image, but a character extracted
+from prose (the current text pipeline) has no image to embed, so the face term is
+inert there and its weight-35 redistributes across the text features. Face-based
+matching is wired on for the image pipeline as a follow-up (#532); this scorer is
+already ready for it — it needs both operands, nothing more.
 """
 
 from __future__ import annotations
