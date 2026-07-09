@@ -1,5 +1,6 @@
 """Character labeling generation task handler."""
 
+import asyncio
 import logging
 import re
 from difflib import SequenceMatcher
@@ -13,6 +14,7 @@ from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
 from app.services import s3 as s3_service
+from app.services.character_embeddings import embed_character_image_from_url
 from app.services.credits import get_credits_service, get_text_cost
 from app.services.gemini import call_gemini
 from app.services.firestore import get_db, get_job_queue_service
@@ -86,7 +88,7 @@ async def process_character_labeling(
         episode_text = await _load_episode_text(job)
         if not episode_text.strip():
             raise VideoJobError.invalid_request("Episode text is empty")
-        master_characters = await _load_master_characters(job.series_id or "")
+        master_characters = await _load_master_characters(job.series_id or "", api_key)
 
         await check_cancellation(job_id)
 
@@ -213,18 +215,14 @@ async def _load_episode_text(job: JobDocument) -> str:
     return str(body)
 
 
-async def _load_master_characters(series_id: str) -> list[dict[str, Any]]:
+async def _load_master_characters(series_id: str, api_key: str) -> list[dict[str, Any]]:
     """Load existing master characters for deterministic identity resolution."""
     if not series_id:
         return []
 
     db = get_db()
-    docs = await (
-        db.collection("characterMasters")
-        .document(series_id)
-        .collection("characters")
-        .get()
-    )
+    collection = db.collection("characterMasters").document(series_id).collection("characters")
+    docs = await collection.get()
 
     characters: list[dict[str, Any]] = []
     for doc in docs:
@@ -236,7 +234,45 @@ async def _load_master_characters(series_id: str) -> list[dict[str, Any]]:
     logger.info(
         f"[CHARACTER-LABELING] Loaded {len(characters)} master characters for series {series_id}"
     )
+
+    await _backfill_face_embeddings(collection, characters, api_key)
     return characters
+
+
+async def _backfill_face_embeddings(
+    collection: Any, characters: list[dict[str, Any]], api_key: str
+) -> None:
+    """Compute + cache CR-1's face term for masters with a reference image but no
+    embedding yet (CR-2). Best-effort: a failure here never fails the labeling job —
+    character_similarity.py already degrades gracefully when the face term is absent.
+    """
+    if not api_key:
+        return
+
+    pending = [
+        character
+        for character in characters
+        if character.get("referenceImagePath")
+        and not (character.get("faceEmbedding") or character.get("face_embedding"))
+    ]
+    if not pending:
+        return
+
+    async def _backfill_one(character: dict[str, Any]) -> None:
+        embedding = await embed_character_image_from_url(character["referenceImagePath"], api_key)
+        if not embedding:
+            return
+        character["faceEmbedding"] = embedding
+        try:
+            await collection.document(character["__doc_id"]).update({"faceEmbedding": embedding})
+        except Exception:
+            logger.warning(
+                "[CHARACTER-LABELING] Failed to persist face embedding for %s",
+                character.get("__doc_id"),
+                exc_info=True,
+            )
+
+    await asyncio.gather(*(_backfill_one(character) for character in pending))
 
 
 async def _extract_characters_with_gemini(
