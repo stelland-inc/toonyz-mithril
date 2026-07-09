@@ -97,7 +97,7 @@ export function usePanelColorizer({ projectId, toast }: UsePanelColorizerOptions
 
   const { customApiKey } = useMithril();
 
-  const [provider, setProviderInternal] = useState<'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev' | 'flux_klein'>('flux_klein');
+  const [provider, setProviderInternal] = useState<'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev' | 'flux_klein'>('gemini_flash');
 
   const setProvider = useCallback((p: 'gemini' | 'gemini_flash' | 'grok' | 'z_image_turbo' | 'flux2_dev' | 'flux_klein') => {
     setProviderInternal(p);
