@@ -6,6 +6,7 @@ import { useMithril } from '../MithrilContext';
 import { useProject } from '@/contexts/ProjectContext';
 import { getSeries, updateProject } from '../services/firestore';
 import { CharacterLabelingReviewPanel } from './CharacterLabelingReviewPanel';
+import { MasterPromotionReviewPanel } from './MasterPromotionReviewPanel';
 import {
   CharacterLabelingExtractedCharacter,
   CharacterLabelingJobUpdate,
@@ -314,6 +315,17 @@ export default function CharacterLabeling() {
           onError={setError}
         />
       ) : null}
+
+      {seriesId.trim() && (
+        <MasterPromotionReviewPanel
+          seriesId={seriesId.trim()}
+          disabled={!currentProjectId}
+          onCommitted={(proposal) =>
+            setApprovalMessage(`Promoted "${proposal.attributeName}" to master for ${proposal.characterName}.`)
+          }
+          onError={setError}
+        />
+      )}
     </div>
   );
 }
