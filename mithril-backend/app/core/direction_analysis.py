@@ -60,3 +60,23 @@ def build_direction_analysis_result(da: dict) -> dict:
         "video_prompt_c": _build_video_prompt(style_mood, dynamic_desc_c, static_description, lighting_notes, negative_constraints),
         "video_prompt_d": _build_video_prompt(style_mood, dynamic_desc_d, static_description, lighting_notes, negative_constraints),
     }
+
+
+_MOTION_TOKENS = ("moderate", "large")
+
+
+def check_attention_action_motion(story_analysis: dict, video_direction: dict) -> str | None:
+    """PS-2 (#544) QA: the variant whose Layer-1 attention role is `attention_action`
+    must carry a moderate+/large motion-amplitude tag in its Layer-2 dynamic_description.
+    Non-fatal — returns a warning string for the caller to log, or None if OK / not applicable."""
+    for letter in ("a", "b", "c", "d"):
+        role_text = story_analysis.get(f"attention_{letter}") or ""
+        if "attention_action" not in role_text:
+            continue
+        desc = (video_direction.get(f"dynamic_description_{letter}") or "").lower()
+        if not any(token in desc for token in _MOTION_TOKENS):
+            return (
+                f"attention_action variant (dynamic_description_{letter}) has no "
+                f"moderate+/large motion-amplitude token"
+            )
+    return None

@@ -129,8 +129,8 @@ KO banned words: 10대, 청소년, 어린, 미성년, 소년, 소녀, 아이, �
 
 아래 단어/표현은 EN·KO 출력 어디에도 사용 금지입니다.
 
-EN banned: ethereal, haunting, mesmerizing, surreal, breathtaking, stunning, majestic, epic, transcendent, luminous, enchanting, captivating, vibrant, dreamlike, cinematic (as filler), beautiful, gorgeous, incredible, amazing, magical, mystical, otherworldly
-KO banned: 황홀한, 몽환적인, 신비로운, 눈부신, 장엄한, 환상적인, 매혹적인, 숨막히는, 경이로운, 황홀하다, 눈부시다, 아름답다 (감탄 형용사), 전율하는, 경외로운
+EN banned: ethereal, haunting, mesmerizing, surreal, breathtaking, stunning, majestic, epic, transcendent, luminous, enchanting, captivating, vibrant, dreamlike, cinematic (as filler), beautiful, gorgeous, incredible, amazing, magical, mystical, otherworldly, still shot, static shot, motionless, frozen frame (단, Layer 2 모션 진폭 micro 표기에 따른 의도적 정지는 예외)
+KO banned: 황홀한, 몽환적인, 신비로운, 눈부신, 장엄한, 환상적인, 매혹적인, 숨막히는, 경이로운, 황홀하다, 눈부시다, 아름답다 (감탄 형용사), 전율하는, 경외로운, 정지 화면, 가만히, 고정된 장면 (단독 사용 시)
 
 ## Style & Mood 필수
 `style_mood`는 절대 비워두거나 "dark and moody" 같은 generic 표현으로 처리 금지. 반드시 (1) 톤/감정 레지스터, (2) 광질, (3) 초점 특성을 포함한 구체적 묘사로 채우세요. 예: "텅스텐 온기가 서늘한 청백으로 녹아드는 전환, 손에 얕은 심도"
@@ -200,9 +200,18 @@ Layer 1(Story Master)에서 각 클립의 `archetype_category`, `scene_archetype
 샷 타입 레이블(attention_device/action/expression/mood)을 카메라 결정의 유일한 근거로 사용하지 마세요.
 반드시 `attention_X`의 physical story-intent 내용에서 연출을 추론하세요.
 
-각 `dynamic_description_X`는 2–3개의 순차적 샷을 현재형으로 묘사하세요. 각 샷은 반드시:
+각 `dynamic_description_X`는 2–3개의 순차적 샷을 현재형으로 묘사하세요. 각 샷은 반드시 다음 3요소를 모두 포함해야 합니다:
 - **샷 크기**: ECU / CU / MS / LS / WS 중 하나
 - **카메라 모드**: handheld / slow push-in / tracking / fixed / slow pull-out / pan / orbit 중 하나
+- **모션 진폭**: micro(눈꺼풀·손가락 등 미세동작) / moderate(고개·상체 움직임) / large(전신 이동·격렬한 동작) 중 하나 — 반드시 명시
+
+**[하드 룰] 같은 클립 안에서 모든 샷이 micro인 것을 금지합니다.** 최소 1개 샷은 moderate 이상이어야 합니다.
+`attention_device`(오브젝트 ECU)/`attention_expression`(감정 클로즈업) 변형이 필연적으로 micro인 것은 허용하되,
+**`attention_action` 변형은 반드시 moderate 이상이어야 합니다 (하드 실패 조건).**
+
+**렌즈/광학 옵션** (선택 사용, 정적으로 느껴지는 샷에 우선 적용):
+- 렌즈: 12-24mm 초광각 / 35-50mm 표준 / 85-200mm 망원 / 100-135mm 매크로
+- 광학: 아나모픽 플레어 / 셸로우 랙포커스 / 렌즈 브리딩 / 갓레이·헤이즈
 
 **절대 금지 (HARD RULES):**
 - 스토리 줄거리를 요약하거나 재서술하는 문장 금지
@@ -210,11 +219,11 @@ Layer 1(Story Master)에서 각 클립의 `archetype_category`, `scene_archetype
 - 단일 카메라 동작 하나만으로 전체 묘사 금지
 - 비유적·문학적 표현 금지 ("as if", "like a", "symbolizing" 등)
 
-**예시 (같은 장면, 4개 variant):**
-- dynamic_description_a (attention_device — 소품 ECU): ECU fixed — 손가락이 전화기를 쥔다, 정지. CU slow push-in — 손목의 힘줄이 긴장.
-- dynamic_description_b (attention_action — 동작 MS): MS handheld — 여자가 전화기를 귀에 댄다, 미세한 흔들림. LS fixed — 전신 실루엣.
-- dynamic_description_c (attention_expression — 감정 CU): CU slow push-in — 눈이 부드럽게 응시, 동공 안정. ECU fixed — 입술 끝이 미세하게 올라간다.
-- dynamic_description_d (attention_mood — 분위기 WS): WS pan — 공간 전체를 훑으며 분위기 확립. MS fixed — 빛의 방향이 인물을 감싼다.
+**예시 (같은 장면, 4개 variant — 모션 진폭 포함):**
+- dynamic_description_a (attention_device — 소품 ECU, micro): ECU fixed, micro — 손가락이 전화기를 쥔다, 정지. CU slow push-in, micro — 손목의 힘줄이 긴장.
+- dynamic_description_b (attention_action — 동작 MS, **moderate 이상 필수**): MS handheld, moderate — 여자가 몸을 돌려 전화기를 귀에 댄다. LS tracking, large — 그녀가 방을 가로질러 창가로 걸어간다.
+- dynamic_description_c (attention_expression — 감정 CU, micro): CU slow push-in, micro — 눈이 부드럽게 응시, 동공 안정. ECU fixed, micro — 입술 끝이 미세하게 올라간다.
+- dynamic_description_d (attention_mood — 분위기 WS, moderate): WS pan, moderate — 공간 전체를 훑으며 분위기 확립. MS fixed, micro — 빛의 방향이 인물을 감싼다.
 
 ## 컷 규칙 (Cut Rules — Seedance 2.0)
 
@@ -271,8 +280,8 @@ KO banned words: 10대, 청소년, 어린, 미성년, 소년, 소녀, 아이, �
 
 아래 단어/표현은 EN·KO 출력 어디에도 사용 금지입니다.
 
-EN banned: ethereal, haunting, mesmerizing, surreal, breathtaking, stunning, majestic, epic, transcendent, luminous, enchanting, captivating, vibrant, dreamlike, cinematic (as filler), beautiful, gorgeous, incredible, amazing, magical, mystical, otherworldly
-KO banned: 황홀한, 몽환적인, 신비로운, 눈부신, 장엄한, 환상적인, 매혹적인, 숨막히는, 경이로운, 황홀하다, 눈부시다, 아름답다 (감탄 형용사), 전율하는, 경외로운
+EN banned: ethereal, haunting, mesmerizing, surreal, breathtaking, stunning, majestic, epic, transcendent, luminous, enchanting, captivating, vibrant, dreamlike, cinematic (as filler), beautiful, gorgeous, incredible, amazing, magical, mystical, otherworldly, still shot, static shot, motionless, frozen frame (단, Layer 2 모션 진폭 micro 표기에 따른 의도적 정지는 예외)
+KO banned: 황홀한, 몽환적인, 신비로운, 눈부신, 장엄한, 환상적인, 매혹적인, 숨막히는, 경이로운, 황홀하다, 눈부시다, 아름답다 (감탄 형용사), 전율하는, 경외로운, 정지 화면, 가만히, 고정된 장면 (단독 사용 시)
 
 ## 기본값 (Defaults)
 
@@ -290,7 +299,7 @@ KO banned: 황홀한, 몽환적인, 신비로운, 눈부신, 장엄한, 환상�
 - 반드시 ≤1,800자 (char, 공백 포함)
 - 1,800자 초과 시 아래 순서로 트리밍:
   1. Lighting 섹션 제거
-  2. Dynamic Description을 각 1개 샷으로 압축
+  2. Dynamic Description을 각 1개 샷으로 압축 — **micro 모션 진폭 샷부터 제거하고, moderate/large 샷을 우선 보존하세요.**
   3. Static Description을 핵심 요소 1문장으로 압축
 - Antislop banlist KO 단어 포함 금지
 - Age-blind KO 금지 단어 포함 금지
@@ -347,15 +356,20 @@ def _build_story_prompt(
 위 클립 각각에 대해 story_analysis를 JSON 배열로 출력하세요."""
 
 
+def index_story_results(story_results: list[dict]) -> dict[tuple[int, int], dict]:
+    """Key LAYER 1 (Story Master) results by (scene_index, clip_index)."""
+    return {
+        (item.get("scene_index", 0), item.get("clip_index", 0)): item.get("story_analysis", {})
+        for item in story_results
+    }
+
+
 def _build_video_prompt_input(
     story_results: list[dict],
     clips: list[dict],
     rag_context: str = "",
 ) -> str:
-    story_by_key = {
-        (item.get("scene_index", 0), item.get("clip_index", 0)): item.get("story_analysis", {})
-        for item in story_results
-    }
+    story_by_key = index_story_results(story_results)
 
     entries = []
     for c in clips:

@@ -15,7 +15,7 @@ from google import genai
 from google.genai import types
 
 from app.config import get_settings
-from app.core.direction_analysis import build_direction_analysis_result
+from app.core.direction_analysis import build_direction_analysis_result, check_attention_action_motion
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
@@ -25,6 +25,7 @@ from app.prompts.direction_analysis import (
     VIDEO_DIRECTION_SCHEMA,
     _build_story_prompt,
     _build_video_prompt_input,
+    index_story_results,
 )
 from app.services.credits import get_credits_service, get_text_cost
 from app.services.examples import query_direction_examples
@@ -205,6 +206,7 @@ async def process_direction_analysis(
             video_raw_text = video_response.text or ""
             logger.info(f"[DIRECTION-ANALYSIS] Raw Video Master response:\n{video_raw_text}")
             results: list[dict] = json.loads(video_raw_text)
+            story_by_key = index_story_results(story_results)
 
             # Write back to Firestore
             completed = 0
@@ -212,6 +214,14 @@ async def process_direction_analysis(
                 scene_index = item.get("scene_index", 0)
                 clip_index = item.get("clip_index", 0)
                 da = item.get("video_direction", {})
+
+                # PS-2 (#544) QA: attention_action variant must carry moderate+/large
+                # motion amplitude. Non-fatal — logs only, never blocks write-back.
+                motion_warning = check_attention_action_motion(
+                    story_by_key.get((scene_index, clip_index), {}), da
+                )
+                if motion_warning:
+                    logger.warning(f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} motion-amplitude QA: {motion_warning}")
                 logger.debug(
                     f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} parsed fields: "
                     f"archetype={da.get('archetype_category')}/{da.get('scene_archetype')} | "
