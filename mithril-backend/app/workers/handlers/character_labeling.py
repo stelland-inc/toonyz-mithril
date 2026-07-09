@@ -8,6 +8,7 @@ from typing import Any
 from google import genai
 
 from app.config import get_settings
+from app.core import character_similarity
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
@@ -478,32 +479,60 @@ def _resolve_identity(extracted_character: dict, master_characters: list[dict[st
 
 
 def _score_identity_candidates(extracted_character: dict, master_characters: list[dict[str, Any]]) -> list[dict]:
-    """Score deterministic name/alias candidates."""
+    """Score candidates by combining the deterministic name/alias match with the
+    appearance similarity scorer (character_similarity.score). Name stays a
+    strong prior: an exact/alias match short-circuits to its own score/reason,
+    otherwise the higher of name-similarity and appearance-similarity wins —
+    so a known character in a new outfit under a different name can still
+    reach the reuse band on appearance alone.
+    """
     extracted_name = str(extracted_character.get("name") or "")
     normalized_extracted = _normalize_identity_string(extracted_name)
-    if not normalized_extracted:
-        return []
 
     candidates: list[dict] = []
     for character in master_characters:
-        candidate = _score_master_character(normalized_extracted, extracted_name, character)
-        if candidate and candidate["score"] >= MATCH_SUGGESTION_THRESHOLD:
-            candidate["extracted_character"] = extracted_character
-            candidates.append(candidate)
+        name_candidate = (
+            _score_master_character(normalized_extracted, extracted_name, character)
+            if normalized_extracted
+            else None
+        )
+        appearance_result = character_similarity.score(extracted_character, character)
+        appearance_score = appearance_result["score"]
+        name_score = name_candidate["score"] if name_candidate else 0.0
+
+        if name_candidate and name_candidate["score"] >= MATCH_CONFIRMATION_THRESHOLD:
+            combined_score = name_candidate["score"]
+            matched_on = name_candidate["matched_on"]
+            reason = name_candidate["reason"]
+        elif appearance_score > name_score:
+            combined_score = appearance_score
+            matched_on = character.get("name") or ""
+            reason = "appearance_match"
+        elif name_candidate:
+            combined_score = name_candidate["score"]
+            matched_on = name_candidate["matched_on"]
+            reason = name_candidate["reason"]
+        else:
+            continue
+
+        if combined_score < MATCH_SUGGESTION_THRESHOLD:
+            continue
+
+        candidates.append(
+            {
+                "character_id": _get_master_id(character),
+                "name": character.get("name") or "",
+                "matched_on": matched_on,
+                "score": combined_score,
+                "reason": reason,
+                "character": character,
+                "extracted_character": extracted_character,
+                "breakdown": appearance_result["breakdown"],
+            }
+        )
 
     candidates.sort(key=lambda candidate: candidate["score"], reverse=True)
-    return [
-        {
-            "character_id": candidate["character_id"],
-            "name": candidate["name"],
-            "matched_on": candidate["matched_on"],
-            "score": candidate["score"],
-            "reason": candidate["reason"],
-            "character": candidate["character"],
-            "extracted_character": candidate["extracted_character"],
-        }
-        for candidate in candidates
-    ]
+    return candidates
 
 
 def _public_identity_candidates(candidates: list[dict]) -> list[dict]:
@@ -515,6 +544,7 @@ def _public_identity_candidates(candidates: list[dict]) -> list[dict]:
             "matched_on": candidate["matched_on"],
             "score": candidate["score"],
             "reason": candidate["reason"],
+            "breakdown": candidate["breakdown"],
         }
         for candidate in candidates
     ]
