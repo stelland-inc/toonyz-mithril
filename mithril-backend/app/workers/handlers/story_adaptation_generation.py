@@ -8,7 +8,7 @@ from google import genai
 from google.genai import types
 
 from app.config import get_settings
-from app.core.direction_grammar import DIRECTION_PATTERNS, GOAL_FAMILY_DESCRIPTIONS, build_classifier_context
+from app.core.direction_grammar import DIRECTION_PATTERNS, GOAL_FAMILY_DESCRIPTIONS, build_classifier_context, get_patterns_by_goal
 from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
@@ -294,6 +294,55 @@ async def _generate_scene_reasoning(job_id: str, job: JobDocument, api_key: str,
             _apply_scene_reasoning(scenes, reasoning_items)
     except Exception as exc:
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} reasoning pass failed, proceeding without reasoning: {exc}")
+
+
+# RS-3 (spec §4) — bias directionGoal/directionPatternId from the Pass-1 reasoning output
+# instead of trusting only the cold raw-text classification made during Pass 2.
+def _rising_arc(arc_from: str, arc_to: str) -> bool:
+    """Heuristic for 'rising' emotionalArc: any change in stated emotion. The free-text arc
+    values aren't an ordered scale, so exact escalation can't be detected — a changed arc is
+    treated as evidence of rising stakes, per spec §4's conflict_start rule."""
+    return bool(arc_from) and bool(arc_to) and arc_from.strip().lower() != arc_to.strip().lower()
+
+
+def _bias_goal_from_reasoning(reasoning: dict) -> str | None:
+    """First-match-wins per spec §4 pseudo-code. Returns None when reasoning gives no basis
+    to override — caller must then leave the existing directionGoal untouched (no regression)."""
+    arc = reasoning.get("emotionalArc") or {}
+    if (arc.get("to") or "").strip().lower() == "shock":
+        return "shock"
+    if reasoning.get("narrativeFunction") == "conflict_start" and _rising_arc(arc.get("from", ""), arc.get("to", "")):
+        return "tension"
+    if reasoning.get("narrativeFunction") == "emotional_transition":
+        return "emotion"
+    return None
+
+
+def _preferred_pattern_id(goal: str, reveal_timing: str | None) -> str:
+    """Prefer bookend/delayed-disclosure patterns within the goal family when revealTiming
+    is withheld/delayed (spec §4); otherwise fall back to the existing goal default."""
+    if reveal_timing in ("withheld", "delayed"):
+        for p in get_patterns_by_goal(goal):
+            name = p.get("patternName", "")
+            if "bookend" in name or "withheld" in name:
+                return p["id"]
+    return _GOAL_DEFAULT_PATTERN[goal]
+
+
+def _apply_reasoning_direction_prior(scenes: list[dict]) -> None:
+    """Override directionGoal/directionPatternId using reasoning as a stronger prior than the
+    cold classification. Only touches scenes where reasoning was attached (RS-2 fail-open) and
+    where a rule actually matches — leaves directionMatchedTriggers/directionPatternConfidence
+    untouched, since those remain diagnostics from the original classification pass."""
+    for scene in scenes:
+        reasoning = scene.get("reasoning")
+        if not reasoning:
+            continue
+        biased_goal = _bias_goal_from_reasoning(reasoning)
+        if biased_goal is None:
+            continue
+        scene["directionGoal"] = biased_goal
+        scene["directionPatternId"] = _preferred_pattern_id(biased_goal, reasoning.get("revealTiming"))
 
 
 def _format_rag_context(examples: list[dict]) -> str:
@@ -843,6 +892,11 @@ async def process_story_adaptation(
         # final scenes so reasoning stays index-aligned with what's persisted. Fail-open:
         # never blocks or fails the adaptation.
         await _generate_scene_reasoning(job_id, job, api_key, result["adaptedScenes"])
+
+        # RS-3 (spec §4) — feed the reasoning into directionGoal selection as a stronger prior
+        # than the cold classification. No-op on scenes without reasoning (fail open, no
+        # regression for old docs / failed reasoning passes).
+        _apply_reasoning_direction_prior(result["adaptedScenes"])
 
         # Run direction-grammar validation on the final coerced scenes.
         # DG_UNKNOWN_PATTERN and DG_GOAL_PATTERN_MISMATCH won't fire here because
