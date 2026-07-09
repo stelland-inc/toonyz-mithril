@@ -21,6 +21,13 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 MODEL_NAME = "gemini-2.5-pro"
+REASONING_MODEL_NAME = "gemini-2.5-flash"
+
+_NARRATIVE_FUNCTIONS = (
+    "foreshadowing", "conflict_start", "twist", "emotional_transition",
+    "information_delivery", "setup", "payoff", "resolution",
+)
+_REVEAL_TIMINGS = ("immediate", "delayed", "withheld", "gradual")
 
 # ── Layer 1 direction grammar classifier data ────────────────────────────────
 # Imported from app.core.direction_grammar (canonical source with useWhen triggers).
@@ -140,6 +147,153 @@ STORY_ADAPTATION_SCHEMA = {
     },
     "required": ["adapted_scenes", "genre", "adaptation_notes", "estimated_total_duration", "character_summary"],
 }
+
+
+# Pass 1 (Reasoning) — spec docs/story-reasoning-schema-spec.md §5. Emits SceneReasoning +
+# ImportanceRanking per scene, keyed to the scenes Pass 2 (adaptation) will produce. Runs
+# against each scene's own narrativeBeat/clip text (not the raw source), which keeps it cheap
+# and guarantees index alignment with the final adaptedScenes — the alternative of segmenting
+# the raw source text independently risks a scene count/order mismatch with Pass 2's output.
+SCENE_REASONING_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "scenes": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "scene_index": {"type": "INTEGER"},
+                    "scene_goal": {"type": "STRING"},
+                    "narrative_function": {"type": "STRING", "enum": list(_NARRATIVE_FUNCTIONS)},
+                    "emotional_arc_from": {"type": "STRING"},
+                    "emotional_arc_to": {"type": "STRING"},
+                    "audience_question": {"type": "STRING"},
+                    "audience_must_notice": {"type": "STRING"},
+                    "reveal_timing": {"type": "STRING", "enum": list(_REVEAL_TIMINGS)},
+                    "confidence": {"type": "NUMBER"},
+                    "primary_focus": {"type": "STRING"},
+                    "secondary_focus": {"type": "STRING"},
+                    "ignore": {"type": "ARRAY", "items": {"type": "STRING"}},
+                },
+                "required": ["scene_index", "scene_goal", "narrative_function", "emotional_arc_from", "emotional_arc_to", "audience_must_notice", "primary_focus"],
+            },
+        },
+    },
+    "required": ["scenes"],
+}
+
+
+def _build_reasoning_prompt(scenes: list[dict]) -> str:
+    """Build the Pass 1 reasoning prompt from already-adapted scenes (spec §5)."""
+    scene_lines = []
+    for i, s in enumerate(scenes):
+        clip_actions = "; ".join(c.get("action", "") for c in s.get("clips", []) if c.get("action"))
+        scene_lines.append(
+            f"[{i}] 제목: {s.get('sceneTitle', '')}\n비트: {s.get('narrativeBeat', '')}\n"
+            f"클립 액션 요약: {clip_actions}"
+        )
+    scenes_block = "\n\n".join(scene_lines)
+    return f"""당신은 스토리 각색 분석가입니다. 아래 각 씬에 대해, 클립을 만들기 전에 먼저 이 씬이
+왜 존재하고 시청자가 무엇을 느껴야 하는지 추론하세요.
+
+각 씬에 대해 다음을 JSON으로 출력하세요 (scene_index는 아래 [N] 번호와 정확히 일치해야 합니다):
+- scene_goal: 이 씬이 끝날 때 시청자가 느껴야 할 감정을 한 문장으로
+- narrative_function: 다음 중 하나 — {", ".join(_NARRATIVE_FUNCTIONS)}
+- emotional_arc_from / emotional_arc_to: 씬 시작 감정 → 종료 감정 (예: "calm" → "shock")
+- audience_question: 이 씬이 던지거나 답하는 단 하나의 질문 (선택)
+- audience_must_notice: 시청자가 절대 놓치면 안 되는 변화 (짧게)
+- reveal_timing: 정보 공개 타이밍 — {", ".join(_REVEAL_TIMINGS)} 중 하나 (선택)
+- confidence: 이 추론의 확신도, 0.0~1.0
+- primary_focus: 시청자가 반드시 봐야 할 핵심 대상 (가능하면 캐릭터 이름)
+- secondary_focus: 두 번째로 중요한 정보 (선택)
+- ignore: 이 씬에서 의도적으로 덜 강조할 요소 목록 (선택)
+
+씬 목록:
+{scenes_block}
+
+위 원칙에 따라 JSON으로 출력하세요."""
+
+
+def _validate_reveal_timing(value) -> str | None:
+    return value if value in _REVEAL_TIMINGS else None
+
+
+def _apply_scene_reasoning(scenes: list[dict], reasoning_items: list[dict]) -> None:
+    """Merge validated Pass 1 reasoning onto `scenes` in place, keyed by scene_index.
+    Invalid/out-of-range/malformed items are skipped — fail open, adaptation is unaffected."""
+    for item in reasoning_items:
+        try:
+            idx = int(item.get("scene_index"))
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= idx < len(scenes)):
+            continue
+        narrative_function = item.get("narrative_function")
+        if narrative_function not in _NARRATIVE_FUNCTIONS:
+            continue
+        scene_goal = item.get("scene_goal")
+        audience_must_notice = item.get("audience_must_notice")
+        arc_from = item.get("emotional_arc_from")
+        arc_to = item.get("emotional_arc_to")
+        primary_focus = item.get("primary_focus")
+        if not (scene_goal and audience_must_notice and arc_from and arc_to and primary_focus):
+            continue
+
+        reasoning = {
+            "sceneGoal": scene_goal,
+            "narrativeFunction": narrative_function,
+            "emotionalArc": {"from": arc_from, "to": arc_to},
+            "audienceMustNotice": audience_must_notice,
+        }
+        if item.get("audience_question"):
+            reasoning["audienceQuestion"] = item["audience_question"]
+        reveal_timing = _validate_reveal_timing(item.get("reveal_timing"))
+        if reveal_timing:
+            reasoning["revealTiming"] = reveal_timing
+        confidence = item.get("confidence")
+        if isinstance(confidence, (int, float)):
+            reasoning["confidence"] = max(0.0, min(1.0, float(confidence)))
+
+        importance = {"primaryFocus": primary_focus}
+        if item.get("secondary_focus"):
+            importance["secondaryFocus"] = item["secondary_focus"]
+        ignore = item.get("ignore")
+        if isinstance(ignore, list) and ignore:
+            importance["ignore"] = [x for x in ignore if isinstance(x, str)]
+
+        scenes[idx]["reasoning"] = reasoning
+        scenes[idx]["importance"] = importance
+
+
+async def _generate_scene_reasoning(job_id: str, job: JobDocument, api_key: str, scenes: list[dict]) -> None:
+    """Run Pass 1 (Reasoning) and merge onto `scenes` in place. Never raises — any failure
+    (bad JSON, API error, validation failure) leaves reasoning/importance absent so the
+    adaptation result is unaffected (fail open, per spec §5 acceptance)."""
+    if not scenes:
+        return
+    try:
+        client = genai.Client(api_key=api_key)
+        response = await client.aio.models.generate_content(
+            model=REASONING_MODEL_NAME,
+            contents=_build_reasoning_prompt(scenes),
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=SCENE_REASONING_SCHEMA,
+                temperature=0.4,
+            ),
+        )
+        _u = response.usage_metadata
+        await get_credits_service().record_credit(
+            user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+            job_type=job.type.value, provider_id="gemini_text",
+            cost_usd=get_text_cost(REASONING_MODEL_NAME, _u.prompt_token_count or 0, _u.candidates_token_count or 0),
+        )
+        raw_data = json.loads(response.text or "")
+        reasoning_items = raw_data.get("scenes", [])
+        if isinstance(reasoning_items, list):
+            _apply_scene_reasoning(scenes, reasoning_items)
+    except Exception as exc:
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} reasoning pass failed, proceeding without reasoning: {exc}")
 
 
 def _format_rag_context(examples: list[dict]) -> str:
@@ -684,6 +838,11 @@ async def process_story_adaptation(
 
         # Use the best result seen across gate passes (highest reorder/visualize share).
         result = best_result if best_result is not None else result
+
+        # Pass 1 (Reasoning) — spec docs/story-reasoning-schema-spec.md §5. Runs against the
+        # final scenes so reasoning stays index-aligned with what's persisted. Fail-open:
+        # never blocks or fails the adaptation.
+        await _generate_scene_reasoning(job_id, job, api_key, result["adaptedScenes"])
 
         # Run direction-grammar validation on the final coerced scenes.
         # DG_UNKNOWN_PATTERN and DG_GOAL_PATTERN_MISMATCH won't fire here because
