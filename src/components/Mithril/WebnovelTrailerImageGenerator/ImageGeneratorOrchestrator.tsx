@@ -26,8 +26,10 @@ import {
   assembleReferencedCharacterPrompts,
   collectReferencedCharacterImageUrls,
   collectSuccessfulCharacterFrameRefs,
+  findReferencedMasterCharacters,
   getEpisodeOverrides,
   getMasterCharacters,
+  recordSuccessfulCharacterReference,
   type EpisodeOverrideDocument,
   type MasterCharacterDocument,
 } from "../services/firestore";
@@ -321,8 +323,23 @@ export default function ImageGeneratorOrchestrator() {
       } catch (err) {
         console.error(`[ImageGenOrchestrator] Error saving frame ${frame.frameLabel}:`, err);
       }
+
+      // CR-6: best-effort reference accumulation — never blocks or fails the frame save.
+      const seriesId = currentProject?.seriesId;
+      if (seriesId) {
+        for (const master of findReferencedMasterCharacters(frame.prompt, masterCharacters)) {
+          recordSuccessfulCharacterReference(seriesId, master.id, {
+            episodeLabel: projectId,
+            batch: frame.frameLabel,
+            prompt: frame.prompt,
+            referenceImagePath: imageUrl,
+          }).catch((err) => {
+            console.warn(`[ImageGenOrchestrator] Failed to accumulate reference for ${master.id}:`, err);
+          });
+        }
+      }
     },
-    [settings, setStageResult]
+    [settings, setStageResult, currentProject?.seriesId, masterCharacters]
   );
 
   // Orchestrator hook with real-time Firestore updates

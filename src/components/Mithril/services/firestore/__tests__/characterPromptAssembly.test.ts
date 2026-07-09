@@ -191,6 +191,43 @@ describe('resolveForModel', () => {
     );
   });
 
+  it('caps accumulated references to top-K most recent, defaulting to 3 (CR-6)', () => {
+    const accumulatingMaster: MasterCharacterDocument = {
+      ...master,
+      promptAssemblies: [
+        { episodeLabel: 'Ep1', batch: 'b1', prompt: 'p1', referenceImagePath: 'https://cdn.example.com/gen-1.png' },
+        { episodeLabel: 'Ep2', batch: 'b2', prompt: 'p2', referenceImagePath: 'https://cdn.example.com/gen-2.png' },
+        { episodeLabel: 'Ep3', batch: 'b3', prompt: 'p3', referenceImagePath: 'https://cdn.example.com/gen-3.png' },
+        { episodeLabel: 'Ep4', batch: 'b4', prompt: 'p4', referenceImagePath: 'https://cdn.example.com/gen-4.png' },
+      ],
+    };
+
+    const defaultCap = resolveForModel(accumulatingMaster, null, [], 'image');
+    expect(defaultCap.referenceImageUrls).toHaveLength(3);
+    // Most recent first: master.referenceImagePath, then reversed promptAssemblies.
+    expect(defaultCap.referenceImageUrls).toEqual([
+      'https://cdn.example.com/master-sora.png',
+      'https://cdn.example.com/gen-4.png',
+      'https://cdn.example.com/gen-3.png',
+    ]);
+
+    const customCap = resolveForModel(accumulatingMaster, null, [], 'image', { maxReferenceImages: 2 });
+    expect(customCap.referenceImageUrls).toHaveLength(2);
+  });
+
+  it('degrades to prompt-only cleanly when a character has no accumulated references', () => {
+    const bareMaster: MasterCharacterDocument = {
+      ...master,
+      referenceImagePath: null,
+      promptAssemblies: [],
+    };
+
+    const resolved = resolveForModel(bareMaster, null, [], 'image');
+
+    expect(resolved.referenceImageUrls).toEqual([]);
+    expect(resolved.prompt).toBeTruthy();
+  });
+
   it('video target keeps the base prompt and appends a motion-safety guard', () => {
     const override = makeOverride('school uniform');
     const resolved = resolveForModel(master, override, [], 'video');

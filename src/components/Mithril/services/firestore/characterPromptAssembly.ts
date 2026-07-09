@@ -128,17 +128,31 @@ const COLOR_BIBLE_KEYWORDS = [
  * specific generation model needs. Pure and read-only, same as
  * assembleCharacterPrompt — never writes back to master data.
  */
+export interface ResolveForModelOptions {
+  /**
+   * Cap on accumulated reference images attached alongside the prompt
+   * (CR-6). Kept small on purpose — Gemini image gen is prone to 400s on
+   * verbose/heavy requests, so more refs is not free (project_gemini_image_config_400).
+   */
+  maxReferenceImages?: number;
+}
+
+const DEFAULT_MAX_REFERENCE_IMAGES = 3;
+
 export function resolveForModel(
   master: MasterCharacterDocument,
   override: EpisodeOverrideDocument | null | undefined,
   emotionLabels: CharacterPromptEmotionLabels = [],
-  target: CharacterPromptTarget
+  target: CharacterPromptTarget,
+  options: ResolveForModelOptions = {}
 ): ResolvedCharacterPrompt {
   const base = {
     characterId: master.id,
     characterName: master.name,
     target,
   };
+  const maxReferenceImages = options.maxReferenceImages ?? DEFAULT_MAX_REFERENCE_IMAGES;
+  const topReferenceImageUrls = () => getMasterReferenceImageUrls(master).slice(0, maxReferenceImages);
 
   switch (target) {
     case 'text':
@@ -153,7 +167,7 @@ export function resolveForModel(
       return {
         ...base,
         prompt: assembleCharacterPrompt(master, override, emotionLabels),
-        referenceImageUrls: getMasterReferenceImageUrls(master),
+        referenceImageUrls: topReferenceImageUrls(),
         colorBible: [],
       };
 
@@ -162,7 +176,7 @@ export function resolveForModel(
       return {
         ...base,
         prompt: colorBible.map((entry) => `${joinLabel(entry.category, entry.attributeName)}: ${entry.value}`).join('; '),
-        referenceImageUrls: getMasterReferenceImageUrls(master),
+        referenceImageUrls: topReferenceImageUrls(),
         colorBible,
       };
     }
@@ -171,7 +185,7 @@ export function resolveForModel(
       return {
         ...base,
         prompt: buildMotionSafePrompt(master, override, emotionLabels),
-        referenceImageUrls: getMasterReferenceImageUrls(master),
+        referenceImageUrls: topReferenceImageUrls(),
         colorBible: [],
       };
 

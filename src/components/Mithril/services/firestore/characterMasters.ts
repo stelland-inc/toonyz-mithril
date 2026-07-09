@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  runTransaction,
   setDoc,
   Timestamp,
   writeBatch,
@@ -434,6 +435,62 @@ export async function commitMasterPromotion(
     items: existing.items,
     relationships: existing.relationships,
     promptAssemblies: existing.promptAssemblies,
+  });
+}
+
+// ============================================================================
+// Reference-Image Feedback Loop (CR-6, extends #443 PR6 / #449)
+//
+// Best-effort consistency booster, not deterministic control (Gemini image
+// gen has no real reference-locking). Accumulates successful generated
+// images onto the master record so later generations for the same character
+// can pull recent, real output as extra grounding alongside the CR-5 `image`
+// adapter prompt. Never blocks or fails the caller's own save on error.
+// ============================================================================
+
+const MAX_ACCUMULATED_REFERENCES = 12;
+
+export interface RecordCharacterReferenceInput {
+  episodeLabel: string;
+  batch: string;
+  prompt: string;
+  referenceImagePath: string;
+}
+
+/**
+ * Append a successful generated image to a master character's reference
+ * history (oldest-first, capped to the most recent MAX_ACCUMULATED_REFERENCES
+ * — getMasterReferenceImageUrls in characterPromptAssembly.ts reverses this
+ * list to read newest-first). Runs as a transaction since multiple frames
+ * for the same character can complete concurrently during a batch run.
+ * No-ops silently if the character doesn't exist or has no image — this is
+ * an accumulation side-effect, not something callers should fail on.
+ */
+export async function recordSuccessfulCharacterReference(
+  seriesId: string,
+  characterId: string,
+  input: RecordCharacterReferenceInput
+): Promise<void> {
+  if (!input.referenceImagePath) return;
+
+  const docRef = getCharacterRef(seriesId, characterId);
+
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(docRef);
+    if (!snapshot.exists()) return;
+
+    const existing = snapshot.data() as MasterCharacterDocument;
+    const promptAssemblies = [
+      ...(existing.promptAssemblies ?? []),
+      {
+        episodeLabel: input.episodeLabel,
+        batch: input.batch,
+        prompt: input.prompt,
+        referenceImagePath: input.referenceImagePath,
+      },
+    ].slice(-MAX_ACCUMULATED_REFERENCES);
+
+    transaction.update(docRef, { promptAssemblies, updatedAt: Timestamp.now() });
   });
 }
 
