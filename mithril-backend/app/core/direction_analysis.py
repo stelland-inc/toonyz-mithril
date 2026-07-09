@@ -1,0 +1,62 @@
+"""Direction Analysis pure logic — Gemini output -> Firestore write-back shape.
+
+No I/O, no genai/credits coupling. Used by
+app.workers.handlers.direction_analysis_generation.
+"""
+
+
+def _build_video_prompt(
+    style_mood: str,
+    dynamic: str,
+    static_description: str,
+    lighting_notes: str,
+    negative_constraints: str,
+) -> str:
+    parts = [
+        f"Style & Mood: {style_mood}",
+        f"Dynamic Description: {dynamic}",
+        f"Static Description: {static_description}",
+    ]
+    if lighting_notes:
+        parts.append(f"Lighting: {lighting_notes}")
+    if negative_constraints:
+        parts.append(f"Avoid: {negative_constraints}")
+    return " ".join(parts).strip()
+
+
+def build_direction_analysis_result(da: dict) -> dict:
+    """Convert a single `video_direction` item (LAYER 2 Gemini output) into the
+    camelCase Firestore doc + the four per-variant video prompts."""
+    style_mood = da.get("style_mood", "")
+    dynamic_desc_a = da.get("dynamic_description_a", "")
+    dynamic_desc_b = da.get("dynamic_description_b", "")
+    dynamic_desc_c = da.get("dynamic_description_c", "")
+    dynamic_desc_d = da.get("dynamic_description_d", "")
+    static_description = da.get("static_description", "")
+    lighting_notes = da.get("lighting_notes", "")
+    negative_constraints = da.get("negative_constraints", "")
+
+    direction_analysis_doc = {
+        "archetypeCategory": da.get("archetype_category", ""),
+        "sceneArchetype": da.get("scene_archetype", ""),
+        "styleMood": style_mood,
+        "dynamicDescriptionA": dynamic_desc_a,
+        "dynamicDescriptionB": dynamic_desc_b,
+        "dynamicDescriptionC": dynamic_desc_c,
+        "dynamicDescriptionD": dynamic_desc_d,
+        "staticDescription": static_description,
+        "lightingNotes": lighting_notes,
+        "negativeConstraints": negative_constraints,
+    }
+    if da.get("audio_notes"):
+        direction_analysis_doc["audioNotes"] = da["audio_notes"]
+    if da.get("seedance_prompt_ko"):
+        direction_analysis_doc["seedancePromptKo"] = da["seedance_prompt_ko"]
+
+    return {
+        "doc": direction_analysis_doc,
+        "video_prompt_a": _build_video_prompt(style_mood, dynamic_desc_a, static_description, lighting_notes, negative_constraints),
+        "video_prompt_b": _build_video_prompt(style_mood, dynamic_desc_b, static_description, lighting_notes, negative_constraints),
+        "video_prompt_c": _build_video_prompt(style_mood, dynamic_desc_c, static_description, lighting_notes, negative_constraints),
+        "video_prompt_d": _build_video_prompt(style_mood, dynamic_desc_d, static_description, lighting_notes, negative_constraints),
+    }
