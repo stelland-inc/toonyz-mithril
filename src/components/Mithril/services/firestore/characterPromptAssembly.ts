@@ -69,12 +69,160 @@ export function assembleReferencedCharacterPrompts({
   const overridesByCharacterId = new Map(overrides.map((override) => [override.characterId, override]));
 
   return findReferencedMasterCharacters(prompt, masters)
-    .map((master) => ({
-      characterId: master.id,
-      characterName: master.name,
-      prompt: assembleCharacterPrompt(master, overridesByCharacterId.get(master.id), emotionLabels),
-      referenceImageUrls: getMasterReferenceImageUrls(master),
-    }));
+    .map((master) => {
+      const resolved = resolveForModel(master, overridesByCharacterId.get(master.id), emotionLabels, 'image');
+      return {
+        characterId: resolved.characterId,
+        characterName: resolved.characterName,
+        prompt: resolved.prompt,
+        referenceImageUrls: resolved.referenceImageUrls,
+      };
+    });
+}
+
+// ============================================================================
+// Multi-model Resolver (CR-5)
+//
+// One master/override DB record, one entry point per consumer shape. `text`
+// wraps assembleCharacterPrompt for back-compat; `image` is what
+// assembleReferencedCharacterPrompts already produced (StoryboardGenerator/
+// ImageGenerator output is unchanged by construction — same prompt formula,
+// same reference-URL source, just routed through one adapter). `coloring`
+// and `video` are additive shapes for not-yet-wired consumers (PanelColorizer,
+// VideoGenerator) — the top reference in `image` ties into CR-6's ranked
+// reference-image feedback loop once that lands.
+// ============================================================================
+
+export type CharacterPromptTarget = 'text' | 'image' | 'coloring' | 'video';
+
+export interface CharacterColorBibleEntry {
+  category: string;
+  attributeName: string;
+  value: string;
+}
+
+export interface ResolvedCharacterPrompt {
+  characterId: string;
+  characterName: string;
+  target: CharacterPromptTarget;
+  prompt: string;
+  referenceImageUrls: string[];
+  colorBible: CharacterColorBibleEntry[];
+}
+
+const COLOR_BIBLE_KEYWORDS = [
+  'color',
+  'colour',
+  'palette',
+  'hair',
+  'eye',
+  'skin',
+  'outfit',
+  'clothing',
+  'costume',
+  'accessory',
+];
+
+/**
+ * Resolve one master/override character record into the input shape a
+ * specific generation model needs. Pure and read-only, same as
+ * assembleCharacterPrompt — never writes back to master data.
+ */
+export function resolveForModel(
+  master: MasterCharacterDocument,
+  override: EpisodeOverrideDocument | null | undefined,
+  emotionLabels: CharacterPromptEmotionLabels = [],
+  target: CharacterPromptTarget
+): ResolvedCharacterPrompt {
+  const base = {
+    characterId: master.id,
+    characterName: master.name,
+    target,
+  };
+
+  switch (target) {
+    case 'text':
+      return {
+        ...base,
+        prompt: assembleCharacterPrompt(master, override, emotionLabels),
+        referenceImageUrls: [],
+        colorBible: [],
+      };
+
+    case 'image':
+      return {
+        ...base,
+        prompt: assembleCharacterPrompt(master, override, emotionLabels),
+        referenceImageUrls: getMasterReferenceImageUrls(master),
+        colorBible: [],
+      };
+
+    case 'coloring': {
+      const colorBible = buildColorBible(master, override);
+      return {
+        ...base,
+        prompt: colorBible.map((entry) => `${joinLabel(entry.category, entry.attributeName)}: ${entry.value}`).join('; '),
+        referenceImageUrls: getMasterReferenceImageUrls(master),
+        colorBible,
+      };
+    }
+
+    case 'video':
+      return {
+        ...base,
+        prompt: buildMotionSafePrompt(master, override, emotionLabels),
+        referenceImageUrls: getMasterReferenceImageUrls(master),
+        colorBible: [],
+      };
+
+    default: {
+      const exhaustiveCheck: never = target;
+      throw new Error(`Unknown character prompt target: ${exhaustiveCheck}`);
+    }
+  }
+}
+
+function buildColorBible(
+  master: MasterCharacterDocument,
+  override: EpisodeOverrideDocument | null | undefined
+): CharacterColorBibleEntry[] {
+  const byKey = new Map<string, CharacterColorBibleEntry>();
+
+  const isColorRelevant = (category: string, attributeName: string) => {
+    const haystack = `${category} ${attributeName}`.toLowerCase();
+    return COLOR_BIBLE_KEYWORDS.some((keyword) => haystack.includes(keyword));
+  };
+
+  for (const attribute of master.fixedAttributes ?? []) {
+    if (!attribute.value || !isColorRelevant(attribute.category, attribute.attributeName)) continue;
+    byKey.set(`${attribute.category}:${attribute.attributeName}`, {
+      category: attribute.category,
+      attributeName: attribute.attributeName,
+      value: attribute.value,
+    });
+  }
+
+  // Episode deltas (e.g. a temporary outfit) override the master's fixed color for this episode.
+  for (const attribute of override?.attributes ?? []) {
+    if (!attribute.value || !isColorRelevant(attribute.category, attribute.attributeName)) continue;
+    byKey.set(`${attribute.category}:${attribute.attributeName}`, {
+      category: attribute.category,
+      attributeName: attribute.attributeName,
+      value: attribute.value,
+    });
+  }
+
+  return Array.from(byKey.values());
+}
+
+function buildMotionSafePrompt(
+  master: MasterCharacterDocument,
+  override: EpisodeOverrideDocument | null | undefined,
+  emotionLabels: CharacterPromptEmotionLabels
+): string {
+  const base = assembleCharacterPrompt(master, override, emotionLabels);
+  const guard = 'Motion guard: keep this character\'s identity, proportions, and costume stable through the motion — do not redesign mid-shot.';
+  return [base, guard].filter(Boolean).join('\n');
 }
 
 export function appendCharacterPromptContext(

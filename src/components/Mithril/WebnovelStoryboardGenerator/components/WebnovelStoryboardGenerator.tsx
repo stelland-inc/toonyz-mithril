@@ -32,7 +32,13 @@ import StoryboardTable from "../../StoryboardGenerator/components/StoryboardTabl
 import DriveSettings from "../../StoryboardGenerator/components/DriveSettings";
 import { useEvalScores } from "../../shared/useEvalScores";
 import { EvalBadge } from "../../shared/EvalBadge";
-import { getChapter, getIdConverter } from "../../services/firestore";
+import {
+  getChapter,
+  getEpisodeOverrides,
+  getIdConverter,
+  getMasterCharacters,
+  resolveForModel,
+} from "../../services/firestore";
 import { getCharacters } from "../../services/firestore/characterSheet";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { useProject } from "@/contexts/ProjectContext";
@@ -544,6 +550,28 @@ export default function WebnovelStoryboardGenerator() {
         }
       } catch {
         // non-fatal: continue without character appearance data
+      }
+    }
+
+    if (currentProjectId && currentProject?.seriesId) {
+      try {
+        const [masters, overrides] = await Promise.all([
+          getMasterCharacters(currentProject.seriesId),
+          getEpisodeOverrides(currentProject.seriesId, currentProjectId),
+        ]);
+        const overridesByCharacterId = new Map(overrides.map((override) => [override.characterId, override]));
+        const masterAppearances = Object.fromEntries(
+          masters.map((master) => [
+            master.id,
+            resolveForModel(master, overridesByCharacterId.get(master.id), [], 'image').prompt,
+          ])
+        );
+        characterAppearances = {
+          ...characterAppearances,
+          ...masterAppearances,
+        };
+      } catch (error) {
+        console.warn("Failed to load character master prompts for storyboard generation:", error);
       }
     }
 
