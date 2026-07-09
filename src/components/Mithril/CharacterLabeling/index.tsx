@@ -311,6 +311,7 @@ export default function CharacterLabeling() {
             setApprovalMessage(
               `Approved ${result.approved}; rejected ${result.rejected}; unresolved ${result.skippedAmbiguous}.`
             );
+            setActiveJob((prev) => (prev ? { ...prev, proposals: [] } : prev));
           }}
           onError={setError}
         />
