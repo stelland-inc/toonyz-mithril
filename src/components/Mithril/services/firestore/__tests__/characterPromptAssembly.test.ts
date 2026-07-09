@@ -5,6 +5,7 @@ import {
   assembleReferencedCharacterPrompts,
   collectReferencedCharacterImageUrls,
   collectSuccessfulCharacterFrameRefs,
+  resolveForModel,
 } from '../characterPromptAssembly';
 import type { EpisodeOverrideDocument, MasterCharacterDocument } from '../types';
 
@@ -126,6 +127,116 @@ describe('assembleCharacterPrompt', () => {
     expect(refs).toEqual([
       'https://cdn.example.com/frame-2.png',
       'https://cdn.example.com/frame-1.png',
+    ]);
+  });
+});
+
+describe('resolveForModel', () => {
+  it('text target matches assembleCharacterPrompt verbatim', () => {
+    const override = makeOverride('school uniform');
+    const resolved = resolveForModel(master, override, ['anxious'], 'text');
+
+    expect(resolved.prompt).toBe(assembleCharacterPrompt(master, override, ['anxious']));
+    expect(resolved.referenceImageUrls).toEqual([]);
+    expect(resolved.colorBible).toEqual([]);
+  });
+
+  it('image target reproduces the exact prompt+references assembleReferencedCharacterPrompts already produced', () => {
+    const override = makeOverride('library cardigan');
+    const resolved = resolveForModel(master, override, { action: 'reaching' }, 'image');
+    const [assembly] = assembleReferencedCharacterPrompts({
+      prompt: 'KIM_SORA reaches for a book.',
+      masters: [master],
+      overrides: [override],
+      emotionLabels: { action: 'reaching' },
+    });
+
+    expect(resolved.prompt).toBe(assembly.prompt);
+    expect(resolved.referenceImageUrls).toEqual(assembly.referenceImageUrls);
+  });
+
+  it('coloring target extracts only color-relevant attributes, with episode overrides winning', () => {
+    const override: EpisodeOverrideDocument = {
+      id: 'project-1',
+      projectId: 'project-1',
+      characterId: 'KIM_SORA',
+      characterName: 'Kim Sora',
+      attributes: [
+        {
+          episodeLabel: 'Episode 5',
+          batch: 'batch-5',
+          category: 'appearance',
+          attributeName: 'hair',
+          value: 'dyed red hair',
+          evidenceStatus: 'confirmed',
+        },
+        {
+          episodeLabel: 'Episode 5',
+          batch: 'batch-5',
+          category: 'episode_state',
+          attributeName: 'outfit',
+          value: 'rain-soaked coat',
+          evidenceStatus: 'confirmed',
+        },
+      ],
+    };
+
+    const resolved = resolveForModel(master, override, [], 'coloring');
+
+    expect(resolved.colorBible).toContainEqual({ category: 'appearance', attributeName: 'hair', value: 'dyed red hair' });
+    expect(resolved.colorBible).toContainEqual({ category: 'appearance', attributeName: 'eyes', value: 'gray eyes' });
+    expect(resolved.colorBible.some((entry) => entry.attributeName === 'outfit')).toBe(true);
+    expect(resolved.colorBible).not.toContainEqual(
+      expect.objectContaining({ attributeName: 'hair', value: 'short black hair' })
+    );
+  });
+
+  it('caps accumulated references to top-K most recent, defaulting to 3 (CR-6)', () => {
+    const accumulatingMaster: MasterCharacterDocument = {
+      ...master,
+      promptAssemblies: [
+        { episodeLabel: 'Ep1', batch: 'b1', prompt: 'p1', referenceImagePath: 'https://cdn.example.com/gen-1.png' },
+        { episodeLabel: 'Ep2', batch: 'b2', prompt: 'p2', referenceImagePath: 'https://cdn.example.com/gen-2.png' },
+        { episodeLabel: 'Ep3', batch: 'b3', prompt: 'p3', referenceImagePath: 'https://cdn.example.com/gen-3.png' },
+        { episodeLabel: 'Ep4', batch: 'b4', prompt: 'p4', referenceImagePath: 'https://cdn.example.com/gen-4.png' },
+      ],
+    };
+
+    const defaultCap = resolveForModel(accumulatingMaster, null, [], 'image');
+    expect(defaultCap.referenceImageUrls).toHaveLength(3);
+    // Most recent first: master.referenceImagePath, then reversed promptAssemblies.
+    expect(defaultCap.referenceImageUrls).toEqual([
+      'https://cdn.example.com/master-sora.png',
+      'https://cdn.example.com/gen-4.png',
+      'https://cdn.example.com/gen-3.png',
+    ]);
+
+    const customCap = resolveForModel(accumulatingMaster, null, [], 'image', { maxReferenceImages: 2 });
+    expect(customCap.referenceImageUrls).toHaveLength(2);
+  });
+
+  it('degrades to prompt-only cleanly when a character has no accumulated references', () => {
+    const bareMaster: MasterCharacterDocument = {
+      ...master,
+      referenceImagePath: null,
+      promptAssemblies: [],
+    };
+
+    const resolved = resolveForModel(bareMaster, null, [], 'image');
+
+    expect(resolved.referenceImageUrls).toEqual([]);
+    expect(resolved.prompt).toBeTruthy();
+  });
+
+  it('video target keeps the base prompt and appends a motion-safety guard', () => {
+    const override = makeOverride('school uniform');
+    const resolved = resolveForModel(master, override, [], 'video');
+
+    expect(resolved.prompt).toContain(assembleCharacterPrompt(master, override, []));
+    expect(resolved.prompt.toLowerCase()).toContain('motion guard');
+    expect(resolved.referenceImageUrls).toEqual([
+      'https://cdn.example.com/master-sora.png',
+      'https://cdn.example.com/sora-library.png',
     ]);
   });
 });

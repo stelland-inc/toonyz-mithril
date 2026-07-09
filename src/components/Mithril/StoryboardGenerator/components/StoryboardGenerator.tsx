@@ -36,7 +36,7 @@ import GenrePresets, { type GenrePreset } from "./GenrePresets";
 import { useGenrePresets } from "../hooks/useGenrePresets";
 import { uploadFileToDrive } from "../services";
 import {
-  assembleCharacterPrompt,
+  resolveForModel,
   getChapter,
   getEpisodeOverrides,
   getIdConverter,
@@ -419,7 +419,7 @@ export default function StoryboardGenerator() {
         const masterAppearances = Object.fromEntries(
           masters.map((master) => [
             master.id,
-            assembleCharacterPrompt(master, overridesByCharacterId.get(master.id), []),
+            resolveForModel(master, overridesByCharacterId.get(master.id), [], 'image').prompt,
           ])
         );
         characterAppearances = {

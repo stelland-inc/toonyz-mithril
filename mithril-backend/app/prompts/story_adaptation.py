@@ -1,0 +1,438 @@
+"""Story Adaptation prompts and Gemini response schemas.
+
+Pure string/schema builders — no I/O, no job/credits coupling. Used by
+app.workers.handlers.story_adaptation_generation.
+"""
+
+from app.core.direction_grammar import build_classifier_context
+from app.core.story_reasoning import _NARRATIVE_FUNCTIONS, _REVEAL_TIMINGS
+
+MODEL_NAME = "gemini-2.5-pro"
+REASONING_MODEL_NAME = "gemini-2.5-flash"
+
+STORY_ADAPTATION_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "adapted_scenes": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "scene_title": {"type": "STRING"},
+                    "narrative_beat": {"type": "STRING"},
+                    "hook_type": {
+                        "type": "STRING",
+                        "enum": ["opening_hook", "escalation", "cliffhanger", "reveal", "climax", "resolution"],
+                    },
+                    "adaptation_action": {
+                        "type": "STRING",
+                        "enum": ["keep", "reorder", "visualize", "compress", "omit"],
+                    },
+                    "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "direction_archetype": {
+                        "type": "STRING",
+                        "enum": ["pursuit", "duel", "impact", "journey", "atmosphere", "reveal", "confrontation", "interrogation", "negotiation"],
+                    },
+                    "scene_purpose": {
+                        "type": "STRING",
+                        "enum": ["betrayal", "danger", "reveal", "regression", "confession", "awakening", "battle", "romance_tension", "grief", "revenge", "cliffhanger"],
+                    },
+                    "direction_style_mood": {"type": "STRING"},
+                    "cinematic_approach": {"type": "STRING"},
+                    "follows_reference_index": {"type": "INTEGER"},
+                    "direction_goal": {
+                        "type": "STRING",
+                        "enum": ["shock", "tension", "emotion"],
+                    },
+                    "direction_pattern_id": {"type": "STRING"},
+                    "direction_pattern_confidence": {"type": "NUMBER"},
+                    "direction_matched_triggers": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "clips": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "clip_index": {"type": "INTEGER"},
+                                "action": {"type": "STRING"},
+                                "dialogue": {"type": "STRING"},
+                                "internal_thought": {"type": "STRING"},
+                                "emotional_beat": {"type": "STRING"},
+                                "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
+                                "character_emotions": {
+                                    "type": "ARRAY",
+                                    "items": {
+                                        "type": "OBJECT",
+                                        "properties": {
+                                            "character": {"type": "STRING"},
+                                            "emotion": {"type": "STRING"},
+                                        },
+                                        "required": ["character", "emotion"],
+                                    },
+                                },
+                                "focus_character": {"type": "STRING"},
+                                "shot_type": {
+                                    "type": "STRING",
+                                    "enum": ["extreme_close_up", "close_up", "medium_close_up", "medium", "medium_wide", "wide", "extreme_wide", "over_shoulder", "pov"],
+                                },
+                                "camera_movement": {
+                                    "type": "STRING",
+                                    "enum": ["static", "pan", "tilt", "zoom_in", "zoom_out", "dolly", "tracking", "handheld"],
+                                },
+                                "transition_out": {
+                                    "type": "STRING",
+                                    "enum": ["cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve"],
+                                },
+                                "color_palette": {"type": "ARRAY", "items": {"type": "STRING"}},
+                                "lighting_mood": {"type": "STRING"},
+                                "atmosphere": {"type": "STRING"},
+                                "estimated_duration_seconds": {"type": "NUMBER"},
+                                "background_context": {"type": "STRING"},
+                                "prop_notes": {"type": "STRING"},
+                                "sound_design_hint": {"type": "STRING"},
+                            },
+                            "required": ["clip_index", "action", "emotional_beat", "characters_featured", "shot_type", "camera_movement", "transition_out", "color_palette", "lighting_mood", "atmosphere", "estimated_duration_seconds"],
+                        },
+                    },
+                },
+                "required": ["scene_title", "narrative_beat", "hook_type", "characters_featured", "clips"],
+            },
+        },
+        "genre": {"type": "STRING"},
+        "adaptation_notes": {"type": "STRING"},
+        "estimated_total_duration": {"type": "STRING"},
+        "character_summary": {"type": "ARRAY", "items": {"type": "STRING"}},
+    },
+    "required": ["adapted_scenes", "genre", "adaptation_notes", "estimated_total_duration", "character_summary"],
+}
+
+
+# Pass 1 (Reasoning) — spec docs/story-reasoning-schema-spec.md §5. Emits SceneReasoning +
+# ImportanceRanking per scene, keyed to the scenes Pass 2 (adaptation) will produce. Prompted
+# against each scene's own narrativeBeat/clip text (not the raw source), which keeps it cheap
+# and guarantees index alignment with the final adaptedScenes — the alternative of segmenting
+# the raw source text independently risks a scene count/order mismatch with Pass 2's output.
+SCENE_REASONING_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "scenes": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "scene_index": {"type": "INTEGER"},
+                    "scene_goal": {"type": "STRING"},
+                    "narrative_function": {"type": "STRING", "enum": list(_NARRATIVE_FUNCTIONS)},
+                    "emotional_arc_from": {"type": "STRING"},
+                    "emotional_arc_to": {"type": "STRING"},
+                    "audience_question": {"type": "STRING"},
+                    "audience_must_notice": {"type": "STRING"},
+                    "reveal_timing": {"type": "STRING", "enum": list(_REVEAL_TIMINGS)},
+                    "confidence": {"type": "NUMBER"},
+                    "primary_focus": {"type": "STRING"},
+                    "secondary_focus": {"type": "STRING"},
+                    "ignore": {"type": "ARRAY", "items": {"type": "STRING"}},
+                },
+                "required": ["scene_index", "scene_goal", "narrative_function", "emotional_arc_from", "emotional_arc_to", "audience_must_notice", "primary_focus"],
+            },
+        },
+    },
+    "required": ["scenes"],
+}
+
+
+CLIP_EMOTION_PROGRESSION_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "scenes": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "scene_index": {"type": "INTEGER"},
+                    "clips": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "clip_index": {"type": "INTEGER"},
+                                "emotional_beat": {"type": "STRING"},
+                            },
+                            "required": ["clip_index", "emotional_beat"],
+                        },
+                    },
+                },
+                "required": ["scene_index", "clips"],
+            },
+        },
+    },
+    "required": ["scenes"],
+}
+
+
+def _format_rag_context(examples: list[dict]) -> str:
+    if not examples:
+        return ""
+    lines = ["PD가 승인한 유사 각색 사례 (참고용):"]
+    for i, ex in enumerate(examples, 1):
+        entry = (
+            f"\n[사례 {i}] 슬롯: {ex['structure_slot']} | 각색: {ex['adaptation_action']} | 강도: {ex['hook_strength']}/5"
+            f"\n핵심 대사: {ex['key_line']}"
+            f"\n연출 메모: {ex['transition_note']}"
+        )
+        if ex.get("mg_scene_type"):
+            entry += f"\n장면 유형: {ex['mg_scene_type']}"
+        if ex.get("mg_direction"):
+            entry += f"\n카메라 연출: {ex['mg_direction']}"
+        if ex.get("hook_type_en") and ex.get("hook_definition"):
+            entry += f"\n훅 유형: {ex['hook_type_en']} — {ex['hook_definition']}"
+        lines.append(entry)
+    lines.append("\n위 사례의 각색 방식과 연출 톤을 참고하여 아래 소설을 각색하세요.")
+    return "\n".join(lines)
+
+
+def _example_to_ref(ex: dict) -> dict:
+    """Map a retrieved RAG example (snake_case) to a camelCase RagReference dict."""
+    return {
+        "structureSlot": ex.get("structure_slot"),
+        "adaptationAction": ex.get("adaptation_action"),
+        "hookStrength": ex.get("hook_strength"),
+        "keyLine": ex.get("key_line"),
+        "transitionNote": ex.get("transition_note"),
+        "mgSceneType": ex.get("mg_scene_type"),
+        "mgDirection": ex.get("mg_direction"),
+        "hookTypeEn": ex.get("hook_type_en"),
+        "hookDefinition": ex.get("hook_definition"),
+    }
+
+
+def _build_animation_prompt(
+    source_text: str,
+    genre_hint: str,
+    target_duration: str,
+    custom_instruction: str,
+    rag_context: str = "",
+) -> str:
+    genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
+    rag_section = f"\n{rag_context}\n" if rag_context else ""
+    custom_line = f"\n추가 지시사항: {custom_instruction}" if custom_instruction else ""
+    reference_attribution_line = (
+        "\n- followsReferenceIndex: 이 씬을 각색할 때 위 참고 사례 중 하나를 직접 참고했다면 해당 사례 번호(1부터 시작, [사례 N]의 N)를 정수로 기입하세요. 참고하지 않았다면 이 필드를 생략하세요."
+        if rag_context else ""
+    )
+    classifier_section = build_classifier_context()
+    return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
+
+소설/스토리를 숏폼 애니메이션에 최적화된 구조로 재구성하세요.
+{genre_line}{rag_section}
+목표 영상 길이: {target_duration}
+{custom_line}
+
+각색 원칙:
+- 오프닝 훅 전치: 원작에서 가장 강렬한 훅 비트(반전·배신·위기 등 reveal/climax급 사건)를 첫 장면으로 끌어오세요. 해당 비트가 원작 시간 순서상 뒤에 있더라도 가장 먼저 보여주는 것을 우선하세요. 단, 나머지 사건들은 서로의 상대적 순서를 유지하세요 (전치되는 것은 가장 강력한 훅 하나뿐입니다)
+- 타임라인 배분: 목표 영상 길이({target_duration})에 비례하여 씬·클립 배치를 조율하세요. openingHook은 전체 타임라인의 약 첫 10% 구간(예: 30초 영상이라면 0~3초)에 배치하고, cliffhanger는 마지막 약 15~20% 구간(예: 30초 영상이라면 25~30초)에 배치하세요. 위 30초 예시는 비율 감각을 보여주기 위한 예시일 뿐이며, 실제 목표 길이에 맞게 비례적으로 조정하세요
+- 필러 압축: 세계관 설명, 긴 독백, 부연 묘사는 자막 한 줄로 압축하거나 과감히 생략하세요. 이렇게 절약한 시간과 분량은 표정 묘사와 신체 동작 묘사에 재배분하세요
+- 핵심 콘텐츠 강조: 훅, 클리프행어, 배신·위험이 걸린 비트는 시청 이탈을 막는 핵심 콘텐츠입니다. 절대 압축하거나 생략하지 말고 시각적으로 최대한 부각시키세요
+- 스토리 흐름 유지: 전치된 오프닝 훅을 제외한 나머지 사건들은 서로의 상대적 순서를 존중하되, 숏폼에 맞게 불필요한 장면을 압축하세요
+- 감정 페이싱: 씬 내부에서 감정의 고조와 해소를 조율하여 각 씬이 독립적으로 몰입감을 가지도록 하세요
+- 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
+- 각 씬에는 2~8개의 클립을 포함하세요 (총 목표 길이 기준)
+- hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
+- adaptationAction: 이 씬이 원작 텍스트로부터 어떻게 도출되었는지를 나타내는 값으로, 다음 중 하나를 반드시 기입하세요
+  - keep: 원작의 순서와 내용을 거의 그대로 유지한 씬
+  - reorder: 원작과 다른 시간 순서로 배치된 씬 (사건 자체는 원작 기반이지만 순서가 바뀜)
+  - visualize: 원작의 짧은 묘사나 암시를 시각적으로 확장·구체화한 씬 (원작 텍스트 분량보다 훨씬 풍부하게 표현됨)
+  - compress: 원작의 여러 사건/장면을 하나의 씬으로 압축한 씬
+  - omit: 원작에 거의 근거가 없고 대부분 새로 창작된(필러) 씬
+  각 씬을 원작에서 실제로 어떻게 가져왔는지 가장 정확히 설명하는 값을 선택하세요
+
+액션 밀도 원칙 (각 클립에 적용):
+- Visual Hook: 클립의 첫 1초에 가장 큰 시각적 변화(폭발, 빠른 줌인, Fast Motion 등)를 배치하세요
+- Time-Slice Structure: 각 클립(약 5초)을 [0-1.5s / 1.5-3.5s / 3.5-5s] 3구간으로 나눠, 구간마다 카메라 앵글 또는 동작 강도가 달라지도록 구성하세요
+- Double Contrast: 모든 씬 전환 시 샷 사이즈(Close-up → Wide 등)와 카메라 모드(Static → Handheld 등)를 동시에 바꾸세요
+- Physics-Based Action: "싸운다"가 아니라 "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다"처럼 물리적 충돌 결과를 묘사하세요
+
+연출 계획 (direction plan) — 각 씬에 대해:
+- directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
+- directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Handheld urgency' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, handheld urgency, anamorphic lens flares")
+- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 반드시 3단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)와 샷 사이즈·카메라 모드 전환을 명시하세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
+- scenePurpose: 이 씬의 감정·서사적 목적을 다음 중 하나로 태깅하세요: betrayal(배신·반전 핵심), danger(위기·위험 핵심), reveal(정보 공개·충격 폭로), regression(회귀·시간역행), confession(고백·감정 집중), awakening(각성·결심), battle(물리적 전투·액션), romance_tension(미묘한 로맨스 긴장), grief(상실·슬픔), revenge(복수·반격 예고), cliffhanger(다음 장면 궁금증). 확신이 없으면 생략해도 됩니다.{reference_attribution_line}
+{classifier_section}
+
+클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
+- 각 씬은 반드시 2~8개의 클립을 가져야 합니다
+- action: 해당 클립에서 일어나는 물리적 동작을 구체적으로 묘사하세요 (예: "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다")
+- shotType: extreme_close_up / close_up / medium_close_up / medium / medium_wide / wide / extreme_wide / over_shoulder / pov 중 하나
+- cameraMovement: static / pan / tilt / zoom_in / zoom_out / dolly / tracking / handheld 중 하나
+- transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
+- emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
+- charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
+- characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])
+- colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
+- lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
+- atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
+- estimatedDurationSeconds: 이 클립의 예상 재생 시간 (초, 통상 2~8초)
+- dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
+- internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
+- backgroundContext (선택): 배경 장소 및 설정 설명
+- propNotes (선택): 중요한 소품이나 오브젝트 메모
+- soundDesignHint (선택): 음향 효과 또는 BGM 힌트
+- 원작 텍스트에 등장하지 않는 캐릭터를 임의로 생성하지 마세요
+
+소설 텍스트:
+{source_text}
+
+위 원칙에 따라 JSON으로 출력하세요."""
+
+
+def _build_trailer_prompt(
+    source_text: str,
+    genre_hint: str,
+    target_duration: str,
+    custom_instruction: str,
+    rag_context: str = "",
+) -> str:
+    genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
+    rag_section = f"\n{rag_context}\n" if rag_context else ""
+    custom_line = f"\n추가 지시사항: {custom_instruction}" if custom_instruction else ""
+    reference_attribution_line = (
+        "\n- followsReferenceIndex: 이 씬을 각색할 때 위 참고 사례 중 하나를 직접 참고했다면 해당 사례 번호(1부터 시작, [사례 N]의 N)를 정수로 기입하세요. 참고하지 않았다면 이 필드를 생략하세요."
+        if rag_context else ""
+    )
+    classifier_section = build_classifier_context()
+    return f"""당신은 숏폼 트레일러 각색 전문가입니다.
+
+소설/스토리에서 가장 자극적이고 매력적인 장면들을 선별해 트레일러 구조로 재구성하세요.
+{genre_line}{rag_section}
+목표 영상 길이: {target_duration}
+{custom_line}
+
+각색 원칙:
+- 오프닝 훅: 원작 전체에서 가장 폭발적인 장면으로 시작하세요 (시간 순서 무시, 임팩트 최우선)
+- 감정적 임팩트 순서: 시간 순서가 아닌 감정의 파고(波高) 순서로 씬을 배열하세요
+- 캐릭터 부각: 주인공과 핵심 캐릭터의 매력·갈등·감정을 최대한 부각시키세요
+- 하이라이트 선별: 스토리 전체에서 가장 긴장감 높은 순간들만 발췌하세요
+- 여운 남기기: 결말을 직접 보여주지 말고 호기심과 궁금증을 남기며 마무리하세요
+- 필러 압축: 세계관 설명, 긴 독백, 부연 묘사는 자막 한 줄로 압축하거나 과감히 생략하세요. 이렇게 절약한 시간과 분량은 표정 묘사와 신체 동작 묘사에 재배분하세요
+- 핵심 콘텐츠 강조: 훅, 클리프행어, 배신·위험이 걸린 비트는 시청 이탈을 막는 핵심 콘텐츠입니다. 절대 압축하거나 생략하지 말고 시각적으로 최대한 부각시키세요
+- 클리프행어: 각 씬 말미에 다음 씬으로 당기는 요소를 삽입해 시청 이탈을 막으세요
+- 각 씬에는 2~8개의 클립을 포함하세요 (총 목표 길이 기준)
+- hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
+- adaptationAction: 이 씬이 원작 텍스트로부터 어떻게 도출되었는지를 나타내는 값으로, 다음 중 하나를 반드시 기입하세요
+  - keep: 원작의 순서와 내용을 거의 그대로 유지한 씬
+  - reorder: 원작과 다른 시간/감정 순서로 재배치된 씬 (트레일러 특성상 흔히 발생, 사건 자체는 원작 기반)
+  - visualize: 원작의 짧은 묘사나 암시를 시각적으로 확장·구체화한 씬
+  - compress: 원작의 여러 사건/장면을 하나의 하이라이트 씬으로 압축한 씬
+  - omit: 원작에 거의 근거가 없고 대부분 새로 창작된(필러) 씬
+  각 씬을 원작에서 실제로 어떻게 가져왔는지 가장 정확히 설명하는 값을 선택하세요
+
+연출 계획 (direction plan) — 각 씬에 대해:
+- directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
+- directionStyleMood: 시각적 톤과 분위기를 영어로 (예: "dark suspense, kinetic close-up energy")
+- cinematicApproach: 씬 연출 방식 1-2문장 영어 (예: "Open with an insert cut, escalate through tight cross-cuts, resolve with a wide pull-back")
+- scenePurpose: 이 씬의 감정·서사적 목적을 다음 중 하나로 태깅하세요: betrayal(배신·반전 핵심), danger(위기·위험 핵심), reveal(정보 공개·충격 폭로), regression(회귀·시간역행), confession(고백·감정 집중), awakening(각성·결심), battle(물리적 전투·액션), romance_tension(미묘한 로맨스 긴장), grief(상실·슬픔), revenge(복수·반격 예고), cliffhanger(다음 장면 궁금증). 확신이 없으면 생략해도 됩니다.{reference_attribution_line}
+{classifier_section}
+
+클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
+- 각 씬은 반드시 2~8개의 클립을 가져야 합니다
+- action: 해당 클립에서 일어나는 물리적 동작을 구체적으로 묘사하세요 (예: "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다")
+- shotType: extreme_close_up / close_up / medium_close_up / medium / medium_wide / wide / extreme_wide / over_shoulder / pov 중 하나
+- cameraMovement: static / pan / tilt / zoom_in / zoom_out / dolly / tracking / handheld 중 하나
+- transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
+- emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
+- charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
+- characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])
+- colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
+- lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
+- atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
+- estimatedDurationSeconds: 이 클립의 예상 재생 시간 (초, 통상 2~8초)
+- dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
+- internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
+- backgroundContext (선택): 배경 장소 및 설정 설명
+- propNotes (선택): 중요한 소품이나 오브젝트 메모
+- soundDesignHint (선택): 음향 효과 또는 BGM 힌트
+- 원작 텍스트에 등장하지 않는 캐릭터를 임의로 생성하지 마세요
+
+소설 텍스트:
+{source_text}
+
+위 원칙에 따라 JSON으로 출력하세요."""
+
+
+def _build_prompt(
+    source_text: str,
+    genre_hint: str,
+    target_duration: str,
+    custom_instruction: str,
+    adaptation_mode: str = "animation",
+    rag_context: str = "",
+) -> str:
+    if adaptation_mode == "trailer":
+        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context)
+    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context)
+
+
+def _build_gate_feedback(current_share: float, target_share: float) -> str:
+    """Korean feedback block appended to the prompt when the regen gate fires, asking the
+    model to raise the reorder/visualize ratio. current_share/target_share are fractions 0.0-1.0."""
+    return (
+        f"\n\n[재각색 피드백]\n"
+        f"직전 결과의 reorder+visualize 비율이 {current_share * 100:.1f}%로 목표치 "
+        f"{target_share * 100:.1f}%에 미치지 못했습니다. 이번에는 원작에 충실한 범위 내에서 "
+        f"keep으로 분류된 씬들을 가능한 한 reorder(원작과 다른 시간/감정 순서로 재배치) 또는 "
+        f"visualize(원작의 짧은 묘사·암시를 시각적으로 확장·구체화)로 적극 전환하여 "
+        f"reorder+visualize 비율을 {target_share * 100:.1f}% 이상으로 높이세요. "
+        f"단, 원작에 없는 사건을 새로 만들어내지 말고 각 씬의 adaptationAction 값은 실제 각색 방식을 "
+        f"정확히 반영해야 합니다."
+    )
+
+
+def _build_reasoning_prompt(scenes: list[dict]) -> str:
+    """Build the Pass 1 reasoning prompt from already-adapted scenes (spec §5)."""
+    scene_lines = []
+    for i, s in enumerate(scenes):
+        clip_actions = "; ".join(c.get("action", "") for c in s.get("clips", []) if c.get("action"))
+        scene_lines.append(
+            f"[{i}] 제목: {s.get('sceneTitle', '')}\n비트: {s.get('narrativeBeat', '')}\n"
+            f"클립 액션 요약: {clip_actions}"
+        )
+    scenes_block = "\n\n".join(scene_lines)
+    return f"""당신은 스토리 각색 분석가입니다. 아래 각 씬에 대해, 클립을 만들기 전에 먼저 이 씬이
+왜 존재하고 시청자가 무엇을 느껴야 하는지 추론하세요.
+
+각 씬에 대해 다음을 JSON으로 출력하세요 (scene_index는 아래 [N] 번호와 정확히 일치해야 합니다):
+- scene_goal: 이 씬이 끝날 때 시청자가 느껴야 할 감정을 한 문장으로
+- narrative_function: 다음 중 하나 — {", ".join(_NARRATIVE_FUNCTIONS)}
+- emotional_arc_from / emotional_arc_to: 씬 시작 감정 → 종료 감정 (예: "calm" → "shock")
+- audience_question: 이 씬이 던지거나 답하는 단 하나의 질문 (선택)
+- audience_must_notice: 시청자가 절대 놓치면 안 되는 변화 (짧게)
+- reveal_timing: 정보 공개 타이밍 — {", ".join(_REVEAL_TIMINGS)} 중 하나 (선택)
+- confidence: 이 추론의 확신도, 0.0~1.0
+- primary_focus: 시청자가 반드시 봐야 할 핵심 대상 (가능하면 캐릭터 이름)
+- secondary_focus: 두 번째로 중요한 정보 (선택)
+- ignore: 이 씬에서 의도적으로 덜 강조할 요소 목록 (선택)
+
+씬 목록:
+{scenes_block}
+
+위 원칙에 따라 JSON으로 출력하세요."""
+
+
+def _build_emotion_progression_prompt(qualifying_scenes: list[tuple[int, dict]]) -> str:
+    blocks = []
+    for scene_index, scene in qualifying_scenes:
+        arc = scene["reasoning"]["emotionalArc"]
+        clip_lines = "\n".join(
+            f"  [clip {c.get('clipIndex', i)}] action: {c.get('action', '')} | 현재 emotional_beat: {c.get('emotionalBeat', '')}"
+            for i, c in enumerate(scene.get("clips", []))
+        )
+        blocks.append(
+            f"씬 {scene_index} (감정 아크: '{arc['from']}' → '{arc['to']}'):\n{clip_lines}"
+        )
+    scenes_block = "\n\n".join(blocks)
+    return f"""각 씬의 클립들은 물리적 액션(action)은 그대로 두고, emotional_beat(감정 변화 한 문장)만
+씬의 감정 아크(emotionalArc)를 따라 첫 클립은 시작 감정에 가깝게, 마지막 클립은 종료 감정에
+가깝게 자연스럽게 진행되도록 다시 작성하세요. 액션 자체를 바꾸지 마세요.
+
+{scenes_block}
+
+각 씬(scene_index)과 클립(clip_index)에 대해 다시 작성된 emotional_beat를 JSON으로 출력하세요."""

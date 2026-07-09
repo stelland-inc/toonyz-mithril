@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  runTransaction,
   setDoc,
   Timestamp,
   writeBatch,
@@ -32,6 +33,9 @@ const getCharactersCollection = (seriesId: string) =>
 
 const getCharacterRef = (seriesId: string, characterId: string) =>
   doc(db, 'characterMasters', seriesId, 'characters', characterId);
+
+const getCharacterEpisodeOverridesCollection = (seriesId: string, characterId: string) =>
+  collection(db, 'characterMasters', seriesId, 'characters', characterId, 'episodeOverrides');
 
 const getEpisodeOverrideRef = (
   seriesId: string,
@@ -228,6 +232,23 @@ export async function getEpisodeOverride(
 }
 
 /**
+ * Get every episode-override doc for one character across all projects/episodes
+ * in the series (not scoped to a single project). Used by master-promotion
+ * detection (CR-4) to see the character's full override history.
+ */
+export async function getCharacterEpisodeOverrides(
+  seriesId: string,
+  characterId: string
+): Promise<EpisodeOverrideDocument[]> {
+  const snapshot = await getDocs(getCharacterEpisodeOverridesCollection(seriesId, characterId));
+
+  return snapshot.docs.map((docSnap) => ({
+    id: docSnap.id,
+    ...docSnap.data(),
+  })) as EpisodeOverrideDocument[];
+}
+
+/**
  * Create or update the per-project episode-variable subset for one character.
  */
 export async function upsertEpisodeOverride(
@@ -273,6 +294,204 @@ export async function linkMasterCharacterCanonicalId(
     { canonicalIds: arrayUnion(trimmed), updatedAt: Timestamp.now() },
     { merge: true }
   );
+}
+
+// ============================================================================
+// Master-Promotion-on-Repeat (CR-4)
+//
+// "Progressive Learning" from the improvement plan, reconciled with #443's
+// invariant: canonical is never written back automatically. This only
+// *detects* a repeated override and surfaces a proposal — committing it is a
+// deliberate reviewer click (commitMasterPromotion). No background writer.
+// ============================================================================
+
+const DEFAULT_PROMOTION_MIN_EPISODES = 3;
+
+export interface MasterPromotionSupportingEpisode {
+  projectId: string;
+  episodeLabel: string;
+}
+
+export interface MasterPromotionProposal {
+  characterId: string;
+  characterName: string;
+  category: string;
+  attributeName: string;
+  value: string;
+  occurrenceCount: number;
+  supportingEpisodes: MasterPromotionSupportingEpisode[];
+}
+
+/**
+ * Scan every master character's episode-override history for a series and
+ * surface attribute values that repeat across >= minEpisodes distinct
+ * episodes — a "this stuck, it's probably canonical now" signal (e.g. an
+ * aged-up appearance that persists episode after episode). Attributes that
+ * already match the master's current fixed value are skipped (nothing to
+ * promote). Read-only: does not write anything.
+ */
+export async function detectMasterPromotionProposals(
+  seriesId: string,
+  minEpisodes: number = DEFAULT_PROMOTION_MIN_EPISODES
+): Promise<MasterPromotionProposal[]> {
+  const characters = await getMasterCharacters(seriesId);
+
+  const perCharacterOverrides = await Promise.all(
+    characters.map((character) => getCharacterEpisodeOverrides(seriesId, character.id))
+  );
+
+  const proposals: MasterPromotionProposal[] = [];
+
+  characters.forEach((character, index) => {
+    const overrides = perCharacterOverrides[index];
+    const existingFixed = new Map(
+      character.fixedAttributes.map((attribute) => [`${attribute.category}:${attribute.attributeName}`, attribute.value])
+    );
+
+    const groups = new Map<
+      string,
+      { category: string; attributeName: string; value: string; episodes: Map<string, MasterPromotionSupportingEpisode> }
+    >();
+
+    for (const override of overrides) {
+      for (const attribute of override.attributes ?? []) {
+        if (!attribute.value) continue;
+        const key = `${attribute.category}:${attribute.attributeName}:${attribute.value}`;
+        const episodeKey = attribute.episodeLabel || override.projectId;
+        if (!groups.has(key)) {
+          groups.set(key, {
+            category: attribute.category,
+            attributeName: attribute.attributeName,
+            value: attribute.value,
+            episodes: new Map(),
+          });
+        }
+        groups.get(key)!.episodes.set(episodeKey, {
+          projectId: override.projectId,
+          episodeLabel: attribute.episodeLabel || '',
+        });
+      }
+    }
+
+    for (const group of groups.values()) {
+      if (group.episodes.size < minEpisodes) continue;
+
+      const currentMasterValue = existingFixed.get(`${group.category}:${group.attributeName}`);
+      if (currentMasterValue === group.value) continue; // already canonical — nothing to promote
+
+      proposals.push({
+        characterId: character.id,
+        characterName: character.name,
+        category: group.category,
+        attributeName: group.attributeName,
+        value: group.value,
+        occurrenceCount: group.episodes.size,
+        supportingEpisodes: Array.from(group.episodes.values()),
+      });
+    }
+  });
+
+  return proposals.sort((a, b) => b.occurrenceCount - a.occurrenceCount);
+}
+
+/**
+ * Commit a master-promotion proposal: write the repeated attribute into the
+ * character's canonical fixedAttributes. Only ever called from an explicit
+ * reviewer action — declining a proposal leaves the master untouched.
+ */
+export async function commitMasterPromotion(
+  seriesId: string,
+  proposal: MasterPromotionProposal
+): Promise<void> {
+  const existing = await getMasterCharacter(seriesId, proposal.characterId);
+  if (!existing) {
+    throw new Error(`Cannot promote attribute: master character ${proposal.characterId} not found`);
+  }
+
+  const promotedAttribute: MasterCharacterAttribute = {
+    category: proposal.category,
+    attributeName: proposal.attributeName,
+    value: proposal.value,
+    evidenceStatus: 'promoted_from_episode_overrides',
+    quote: null,
+    location: null,
+    creativeSupplement: null,
+    creativeRationale: null,
+    registeredBatch: null,
+    status: null,
+  };
+
+  await upsertMasterCharacter(seriesId, {
+    id: existing.id,
+    name: existing.name,
+    aliases: existing.aliases,
+    canonicalIds: existing.canonicalIds,
+    role: existing.role,
+    firstAppearance: existing.firstAppearance,
+    summary: existing.summary,
+    latestBatch: existing.latestBatch,
+    referenceImagePath: existing.referenceImagePath,
+    fixedAttributes: mergeAttributes(existing.fixedAttributes, [promotedAttribute]),
+    items: existing.items,
+    relationships: existing.relationships,
+    promptAssemblies: existing.promptAssemblies,
+  });
+}
+
+// ============================================================================
+// Reference-Image Feedback Loop (CR-6, extends #443 PR6 / #449)
+//
+// Best-effort consistency booster, not deterministic control (Gemini image
+// gen has no real reference-locking). Accumulates successful generated
+// images onto the master record so later generations for the same character
+// can pull recent, real output as extra grounding alongside the CR-5 `image`
+// adapter prompt. Never blocks or fails the caller's own save on error.
+// ============================================================================
+
+const MAX_ACCUMULATED_REFERENCES = 12;
+
+export interface RecordCharacterReferenceInput {
+  episodeLabel: string;
+  batch: string;
+  prompt: string;
+  referenceImagePath: string;
+}
+
+/**
+ * Append a successful generated image to a master character's reference
+ * history (oldest-first, capped to the most recent MAX_ACCUMULATED_REFERENCES
+ * — getMasterReferenceImageUrls in characterPromptAssembly.ts reverses this
+ * list to read newest-first). Runs as a transaction since multiple frames
+ * for the same character can complete concurrently during a batch run.
+ * No-ops silently if the character doesn't exist or has no image — this is
+ * an accumulation side-effect, not something callers should fail on.
+ */
+export async function recordSuccessfulCharacterReference(
+  seriesId: string,
+  characterId: string,
+  input: RecordCharacterReferenceInput
+): Promise<void> {
+  if (!input.referenceImagePath) return;
+
+  const docRef = getCharacterRef(seriesId, characterId);
+
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(docRef);
+    if (!snapshot.exists()) return;
+
+    const existing = snapshot.data() as MasterCharacterDocument;
+    const promptAssemblies = [
+      ...(existing.promptAssemblies ?? []),
+      {
+        episodeLabel: input.episodeLabel,
+        batch: input.batch,
+        prompt: input.prompt,
+        referenceImagePath: input.referenceImagePath,
+      },
+    ].slice(-MAX_ACCUMULATED_REFERENCES);
+
+    transaction.update(docRef, { promptAssemblies, updatedAt: Timestamp.now() });
+  });
 }
 
 export interface ImportMasterDatasetSummary {

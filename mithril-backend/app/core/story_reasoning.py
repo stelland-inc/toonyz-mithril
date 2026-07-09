@@ -1,0 +1,181 @@
+"""Story Reasoning Schema — pure logic (spec docs/story-reasoning-schema-spec.md).
+
+No I/O, no job/credits coupling. Consumed by
+app.workers.handlers.story_adaptation_generation, which owns the actual Gemini calls.
+"""
+
+from app.core.direction_grammar import get_patterns_by_goal
+
+_NARRATIVE_FUNCTIONS = (
+    "foreshadowing", "conflict_start", "twist", "emotional_transition",
+    "information_delivery", "setup", "payoff", "resolution",
+)
+_REVEAL_TIMINGS = ("immediate", "delayed", "withheld", "gradual")
+
+# scene_purpose → default goal (used as fallback when model abstains on direction_goal)
+_SCENE_PURPOSE_TO_GOAL: dict[str, str] = {
+    "betrayal": "shock",
+    "reveal": "shock",
+    "regression": "shock",
+    "danger": "tension",
+    "cliffhanger": "tension",
+    "battle": "tension",
+    "confession": "emotion",
+    "romance_tension": "emotion",
+    "grief": "emotion",
+    "awakening": "emotion",
+    "revenge": "tension",
+}
+# default pattern id per goal when full fallback is needed
+_GOAL_DEFAULT_PATTERN: dict[str, str] = {
+    "shock": "S-01",
+    "tension": "T-01",
+    "emotion": "E-01",
+}
+
+
+# ── RS-2 (spec §5, Pass 1 Reasoning) — merge validated reasoning onto scenes ─────────────
+def _validate_reveal_timing(value) -> str | None:
+    return value if value in _REVEAL_TIMINGS else None
+
+
+def _apply_scene_reasoning(scenes: list[dict], reasoning_items: list[dict]) -> None:
+    """Merge validated Pass 1 reasoning onto `scenes` in place, keyed by scene_index.
+    Invalid/out-of-range/malformed items are skipped — fail open, adaptation is unaffected."""
+    for item in reasoning_items:
+        try:
+            idx = int(item.get("scene_index"))
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= idx < len(scenes)):
+            continue
+        narrative_function = item.get("narrative_function")
+        if narrative_function not in _NARRATIVE_FUNCTIONS:
+            continue
+        scene_goal = item.get("scene_goal")
+        audience_must_notice = item.get("audience_must_notice")
+        arc_from = item.get("emotional_arc_from")
+        arc_to = item.get("emotional_arc_to")
+        primary_focus = item.get("primary_focus")
+        if not (scene_goal and audience_must_notice and arc_from and arc_to and primary_focus):
+            continue
+
+        reasoning = {
+            "sceneGoal": scene_goal,
+            "narrativeFunction": narrative_function,
+            "emotionalArc": {"from": arc_from, "to": arc_to},
+            "audienceMustNotice": audience_must_notice,
+        }
+        if item.get("audience_question"):
+            reasoning["audienceQuestion"] = item["audience_question"]
+        reveal_timing = _validate_reveal_timing(item.get("reveal_timing"))
+        if reveal_timing:
+            reasoning["revealTiming"] = reveal_timing
+        confidence = item.get("confidence")
+        if isinstance(confidence, (int, float)):
+            reasoning["confidence"] = max(0.0, min(1.0, float(confidence)))
+
+        importance = {"primaryFocus": primary_focus}
+        if item.get("secondary_focus"):
+            importance["secondaryFocus"] = item["secondary_focus"]
+        ignore = item.get("ignore")
+        if isinstance(ignore, list) and ignore:
+            importance["ignore"] = [x for x in ignore if isinstance(x, str)]
+
+        scenes[idx]["reasoning"] = reasoning
+        scenes[idx]["importance"] = importance
+
+
+# ── RS-3 (spec §4) — bias directionGoal/directionPatternId from reasoning ────────────────
+def _rising_arc(arc_from: str, arc_to: str) -> bool:
+    """Heuristic for 'rising' emotionalArc: any change in stated emotion. The free-text arc
+    values aren't an ordered scale, so exact escalation can't be detected — a changed arc is
+    treated as evidence of rising stakes, per spec §4's conflict_start rule."""
+    return bool(arc_from) and bool(arc_to) and arc_from.strip().lower() != arc_to.strip().lower()
+
+
+def _bias_goal_from_reasoning(reasoning: dict) -> str | None:
+    """First-match-wins per spec §4 pseudo-code. Returns None when reasoning gives no basis
+    to override — caller must then leave the existing directionGoal untouched (no regression)."""
+    arc = reasoning.get("emotionalArc") or {}
+    if (arc.get("to") or "").strip().lower() == "shock":
+        return "shock"
+    if reasoning.get("narrativeFunction") == "conflict_start" and _rising_arc(arc.get("from", ""), arc.get("to", "")):
+        return "tension"
+    if reasoning.get("narrativeFunction") == "emotional_transition":
+        return "emotion"
+    return None
+
+
+def _preferred_pattern_id(goal: str, reveal_timing: str | None) -> str:
+    """Prefer bookend/delayed-disclosure patterns within the goal family when revealTiming
+    is withheld/delayed (spec §4); otherwise fall back to the existing goal default."""
+    if reveal_timing in ("withheld", "delayed"):
+        for p in get_patterns_by_goal(goal):
+            name = p.get("patternName", "")
+            if "bookend" in name or "withheld" in name:
+                return p["id"]
+    return _GOAL_DEFAULT_PATTERN[goal]
+
+
+def _apply_reasoning_direction_prior(scenes: list[dict]) -> None:
+    """Override directionGoal/directionPatternId using reasoning as a stronger prior than the
+    cold classification. Only touches scenes where reasoning was attached (RS-2 fail-open) and
+    where a rule actually matches — leaves directionMatchedTriggers/directionPatternConfidence
+    untouched, since those remain diagnostics from the original classification pass."""
+    for scene in scenes:
+        reasoning = scene.get("reasoning")
+        if not reasoning:
+            continue
+        biased_goal = _bias_goal_from_reasoning(reasoning)
+        if biased_goal is None:
+            continue
+        scene["directionGoal"] = biased_goal
+        scene["directionPatternId"] = _preferred_pattern_id(biased_goal, reasoning.get("revealTiming"))
+
+
+# ── RS-4 (spec §5 Pass 2) — clip authoring honors importance/emotionalArc ────────────────
+# `focusCharacter` seeding and `ignore` suppression are pure data operations (no ambiguity in
+# what "honoring" means). `emotionalArc` progression is a prose-quality concern handled by an
+# LLM revision pass — its prompt/schema live in app.prompts.story_adaptation, but the merge
+# back onto scenes (`_apply_emotion_progression`) is pure and lives here.
+def _seed_focus_character(scene: dict) -> None:
+    importance = scene.get("importance")
+    primary_focus = importance.get("primaryFocus") if importance else None
+    if not primary_focus:
+        return
+    for clip in scene.get("clips", []):
+        if not clip.get("focusCharacter"):
+            clip["focusCharacter"] = primary_focus
+
+
+def _suppress_ignored_hints(scene: dict) -> None:
+    importance = scene.get("importance")
+    ignore_terms = [t.lower() for t in (importance.get("ignore") or []) if isinstance(t, str)] if importance else []
+    if not ignore_terms:
+        return
+    for clip in scene.get("clips", []):
+        for field in ("propNotes", "backgroundContext"):
+            value = clip.get(field)
+            if value and any(term in value.lower() for term in ignore_terms):
+                clip[field] = None
+
+
+def _apply_emotion_progression(scenes: list[dict], revised_scenes: list[dict]) -> None:
+    for rs in revised_scenes:
+        try:
+            scene_index = int(rs.get("scene_index"))
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= scene_index < len(scenes)):
+            continue
+        clip_map = {c.get("clipIndex"): c for c in scenes[scene_index].get("clips", [])}
+        for rc in rs.get("clips", []):
+            try:
+                clip_index = int(rc.get("clip_index"))
+            except (TypeError, ValueError):
+                continue
+            emotional_beat = rc.get("emotional_beat")
+            clip = clip_map.get(clip_index)
+            if clip is not None and emotional_beat:
+                clip["emotionalBeat"] = emotional_beat
