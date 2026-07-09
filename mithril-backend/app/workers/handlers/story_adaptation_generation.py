@@ -345,6 +345,134 @@ def _apply_reasoning_direction_prior(scenes: list[dict]) -> None:
         scene["directionPatternId"] = _preferred_pattern_id(biased_goal, reasoning.get("revealTiming"))
 
 
+# RS-4 (spec §5 Pass 2) — make clip authoring honor RS-2's reasoning/importance output.
+# `focusCharacter` seeding and `ignore` suppression are pure data operations (no ambiguity in
+# what "honoring" means), so they're deterministic — no LLM call, no failure surface.
+# `emotionalArc` progression is a prose-quality concern (the clips' `emotionalBeat` text was
+# authored without knowledge of the arc), so it goes through one more cheap, text-only,
+# fail-open revision pass — same shape as RS-2's reasoning pass.
+def _seed_focus_character(scene: dict) -> None:
+    importance = scene.get("importance")
+    primary_focus = importance.get("primaryFocus") if importance else None
+    if not primary_focus:
+        return
+    for clip in scene.get("clips", []):
+        if not clip.get("focusCharacter"):
+            clip["focusCharacter"] = primary_focus
+
+
+def _suppress_ignored_hints(scene: dict) -> None:
+    importance = scene.get("importance")
+    ignore_terms = [t.lower() for t in (importance.get("ignore") or []) if isinstance(t, str)] if importance else []
+    if not ignore_terms:
+        return
+    for clip in scene.get("clips", []):
+        for field in ("propNotes", "backgroundContext"):
+            value = clip.get(field)
+            if value and any(term in value.lower() for term in ignore_terms):
+                clip[field] = None
+
+
+CLIP_EMOTION_PROGRESSION_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "scenes": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "scene_index": {"type": "INTEGER"},
+                    "clips": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "clip_index": {"type": "INTEGER"},
+                                "emotional_beat": {"type": "STRING"},
+                            },
+                            "required": ["clip_index", "emotional_beat"],
+                        },
+                    },
+                },
+                "required": ["scene_index", "clips"],
+            },
+        },
+    },
+    "required": ["scenes"],
+}
+
+
+def _build_emotion_progression_prompt(qualifying_scenes: list[tuple[int, dict]]) -> str:
+    blocks = []
+    for scene_index, scene in qualifying_scenes:
+        arc = scene["reasoning"]["emotionalArc"]
+        clip_lines = "\n".join(
+            f"  [clip {c.get('clipIndex', i)}] action: {c.get('action', '')} | 현재 emotional_beat: {c.get('emotionalBeat', '')}"
+            for i, c in enumerate(scene.get("clips", []))
+        )
+        blocks.append(
+            f"씬 {scene_index} (감정 아크: '{arc['from']}' → '{arc['to']}'):\n{clip_lines}"
+        )
+    scenes_block = "\n\n".join(blocks)
+    return f"""각 씬의 클립들은 물리적 액션(action)은 그대로 두고, emotional_beat(감정 변화 한 문장)만
+씬의 감정 아크(emotionalArc)를 따라 첫 클립은 시작 감정에 가깝게, 마지막 클립은 종료 감정에
+가깝게 자연스럽게 진행되도록 다시 작성하세요. 액션 자체를 바꾸지 마세요.
+
+{scenes_block}
+
+각 씬(scene_index)과 클립(clip_index)에 대해 다시 작성된 emotional_beat를 JSON으로 출력하세요."""
+
+
+def _apply_emotion_progression(scenes: list[dict], revised_scenes: list[dict]) -> None:
+    for rs in revised_scenes:
+        try:
+            scene_index = int(rs.get("scene_index"))
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= scene_index < len(scenes)):
+            continue
+        clip_map = {c.get("clipIndex"): c for c in scenes[scene_index].get("clips", [])}
+        for rc in rs.get("clips", []):
+            try:
+                clip_index = int(rc.get("clip_index"))
+            except (TypeError, ValueError):
+                continue
+            emotional_beat = rc.get("emotional_beat")
+            clip = clip_map.get(clip_index)
+            if clip is not None and emotional_beat:
+                clip["emotionalBeat"] = emotional_beat
+
+
+async def _generate_clip_emotion_progression(job_id: str, job: JobDocument, api_key: str, scenes: list[dict]) -> None:
+    """Fail-open: any failure leaves each clip's original emotionalBeat untouched."""
+    qualifying = [(i, s) for i, s in enumerate(scenes) if s.get("reasoning") and s.get("clips")]
+    if not qualifying:
+        return
+    try:
+        client = genai.Client(api_key=api_key)
+        response = await client.aio.models.generate_content(
+            model=REASONING_MODEL_NAME,
+            contents=_build_emotion_progression_prompt(qualifying),
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=CLIP_EMOTION_PROGRESSION_SCHEMA,
+                temperature=0.4,
+            ),
+        )
+        _u = response.usage_metadata
+        await get_credits_service().record_credit(
+            user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+            job_type=job.type.value, provider_id="gemini_text",
+            cost_usd=get_text_cost(REASONING_MODEL_NAME, _u.prompt_token_count or 0, _u.candidates_token_count or 0),
+        )
+        raw_data = json.loads(response.text or "")
+        revised_scenes = raw_data.get("scenes", [])
+        if isinstance(revised_scenes, list):
+            _apply_emotion_progression(scenes, revised_scenes)
+    except Exception as exc:
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} clip emotion-progression pass failed, keeping original emotionalBeat: {exc}")
+
+
 def _format_rag_context(examples: list[dict]) -> str:
     if not examples:
         return ""
@@ -897,6 +1025,13 @@ async def process_story_adaptation(
         # than the cold classification. No-op on scenes without reasoning (fail open, no
         # regression for old docs / failed reasoning passes).
         _apply_reasoning_direction_prior(result["adaptedScenes"])
+
+        # RS-4 (spec §5 Pass 2) — clip authoring honors importance/emotionalArc. Deterministic
+        # seeding/suppression first, then the fail-open emotional-progression revision pass.
+        for scene in result["adaptedScenes"]:
+            _seed_focus_character(scene)
+            _suppress_ignored_hints(scene)
+        await _generate_clip_emotion_progression(job_id, job, api_key, result["adaptedScenes"])
 
         # Run direction-grammar validation on the final coerced scenes.
         # DG_UNKNOWN_PATTERN and DG_GOAL_PATTERN_MISMATCH won't fire here because
