@@ -516,6 +516,88 @@ def _background_location_key(background_id: str) -> str:
     return bg_id.split("-", 1)[0]
 
 
+def _split_background_id(background_id: str) -> tuple[str, str] | None:
+    """
+    Split a backgroundId into (location_key, angle).
+
+    Handles both the numeric scheme ('1-3' -> ('1', '3')) and the semantic
+    scheme where the model reuses an ID-Converter location code as the location
+    ('L_HANGYEOUL_NEWLYWED_HOME-3' -> ('L_HANGYEOUL_NEWLYWED_HOME', '3')).
+    Everything before the trailing '-<digits>' is the location key. A value with
+    no trailing angle defaults to angle '1' (Front View). Returns None if empty.
+    """
+    bg_id = (background_id or "").strip()
+    if not bg_id:
+        return None
+    m = re.match(r"^(.+)-(\d+)$", bg_id)
+    if m:
+        return m.group(1), m.group(2)
+    return bg_id, "1"
+
+
+def _normalize_background_ids(result: dict, detected_locations: list[dict] | None) -> int:
+    """
+    Rewrite every backgroundId (and backgroundIdA/B/C/D) location key to a
+    sequential integer, preserving the '{location}-{angle}' shape.
+
+    The storyboard prompt lets the model reuse ID-Converter location codes
+    directly as the backgroundId location, producing ids like
+    'L_HANGYEOUL_NEWLYWED_HOME-3'. That slug is a good *consistency* key (the
+    same physical place always maps to the same code, so a background sheet is
+    reused rather than redrawn) but the frontend and the rest of the pipeline
+    expect a numeric location scheme ('1-3'). This maps each distinct location
+    key to a number, keeping that consistency intact.
+
+    The numbering is seeded from the detected_locations list order, which is the
+    full-novel location list passed identically to every part. That makes the
+    same location resolve to the same number across all parts of a multi-part
+    storyboard. Location keys not present in the list (already-numeric ids, or
+    slugs the model invented) are appended in first-appearance order.
+
+    Returns the number of id fields rewritten.
+    """
+    id_fields = ("backgroundId", "backgroundIdA", "backgroundIdB", "backgroundIdC", "backgroundIdD")
+
+    location_to_number: dict[str, int] = {}
+    used_numbers: set[int] = set()
+
+    def claim(location_key: str) -> int:
+        if location_key in location_to_number:
+            return location_to_number[location_key]
+        # A purely-numeric key keeps its own value when that number is free
+        # (covers projects generated without a detected-locations list).
+        if location_key.isdigit() and int(location_key) not in used_numbers:
+            num = int(location_key)
+        else:
+            num = 1
+            while num in used_numbers:
+                num += 1
+        location_to_number[location_key] = num
+        used_numbers.add(num)
+        return num
+
+    # Seed from the detected-locations order first, so numbering is stable
+    # across parts regardless of which locations a given part actually uses.
+    for loc in (detected_locations or []):
+        key = str(loc.get("id", "")).strip()
+        if key:
+            claim(key)
+
+    rewritten = 0
+    for scene in result.get("scenes", []):
+        for clip in scene.get("clips", []):
+            for field in id_fields:
+                parsed = _split_background_id(clip.get(field, ""))
+                if parsed is None:
+                    continue
+                location_key, angle = parsed
+                new_id = f"{claim(location_key)}-{angle}"
+                if clip.get(field) != new_id:
+                    clip[field] = new_id
+                    rewritten += 1
+    return rewritten
+
+
 def _apply_cross_part_background_consistency(result: dict, prev_part_context: dict | None) -> int:
     """
     Overwrite backgroundPrompt for any clip whose backgroundId exists in the previous
@@ -1183,6 +1265,13 @@ async def process_storyboard(
             logger.info(f"[STORYBOARD] {job_id} - Merged: {len(result.get('scenes', []))} scenes total")
             validate_storyboard_output(result)
 
+            # Normalize backgroundId location keys to numbers (see single-call
+            # path below for rationale). Run on the merged result so every batch
+            # shares one consistent location→number map.
+            normalized = _normalize_background_ids(result, job.detected_locations)
+            if normalized:
+                logger.info(f"[STORYBOARD] {job_id} - Normalized {normalized} background id field(s) to numeric location keys")
+
         else:
             # Single-call path. Camera direction (shot size / mode / motion amplitude) is
             # authored downstream by DirectionAnalysis (Seedance), so the storyboard stage
@@ -1202,6 +1291,15 @@ async def process_storyboard(
 
             validate_storyboard_output(result)
             logger.info(f"[STORYBOARD] {job_id} - Generated {len(result.get('scenes', []))} scenes")
+
+            # Normalize backgroundId location keys to numbers before any
+            # continuity/conflict logic runs. The model may emit semantic
+            # location codes (e.g. "L_HANGYEOUL_NEWLYWED_HOME-3") when reusing
+            # the ID-Converter location list; the rest of the pipeline and the
+            # frontend expect the numeric "{location}-{angle}" scheme ("1-3").
+            normalized = _normalize_background_ids(result, job.detected_locations)
+            if normalized:
+                logger.info(f"[STORYBOARD] {job_id} - Normalized {normalized} background id field(s) to numeric location keys")
 
             try:
                 from app.services.credits import get_credits_service, get_text_cost
