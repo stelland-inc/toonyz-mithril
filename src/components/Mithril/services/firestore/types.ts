@@ -336,6 +336,12 @@ export interface CharacterDocument {
   // Used by collectCharacterRefs to match storyboard imagePrompts that reference
   // the ID form instead of the human name.
   canonicalIds?: string[];
+
+  // Series linking (#551) — id into characterMasters/{seriesId}/characters/{id}
+  masterCharacterId?: string;
+  // Where the current masterSheetImageRef came from: the series master's
+  // identitySheetRef, or generated locally in this project.
+  identitySheetSource?: 'series' | 'local';
 }
 
 // ============================================
@@ -950,6 +956,10 @@ export interface SaveCharacterInput {
   // Legacy fields
   imageRef?: string;
   imagePrompt?: string;
+
+  // Series linking (#551)
+  masterCharacterId?: string;
+  identitySheetSource?: 'series' | 'local';
 }
 
 export interface UpdateCharacterInput {
@@ -982,6 +992,10 @@ export interface UpdateCharacterInput {
 
   // Guided-flow: canonical IDs from IDConverter glossary variants
   canonicalIds?: string[];
+
+  // Series linking (#551)
+  masterCharacterId?: string;
+  identitySheetSource?: 'series' | 'local';
 }
 
 export interface SaveModeInput {

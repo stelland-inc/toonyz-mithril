@@ -54,6 +54,12 @@ export interface Character {
 
   // Mode/Variations
   modes: Mode[];
+
+  // Series linking (#551) — id into characterMasters/{seriesId}/characters/{id}
+  masterCharacterId?: string;
+  // Where masterSheetImageUrl currently resolves from: series master's
+  // identitySheetRef, or generated locally in this project.
+  identitySheetSource?: "series" | "local";
 }
 
 // Metadata for Firestore persistence
@@ -83,6 +89,10 @@ export interface CharacterMetadata {
   // Legacy field for backward compatibility
   imageId: string;          // Maps to masterSheetImageId
   imagePrompt: string;      // Maps to masterSheetImagePrompt
+
+  // Series linking (#551)
+  masterCharacterId?: string;
+  identitySheetSource?: "series" | "local";
 }
 
 // Mode metadata for Firestore
@@ -147,6 +157,8 @@ export const createDefaultCharacter = (partial: Partial<Character> & { id: strin
   imageUrl: partial.imageUrl ?? partial.masterSheetImageUrl,
   isGenerating: partial.isGenerating ?? partial.masterSheetIsGenerating ?? false,
   modes: partial.modes ?? [],
+  masterCharacterId: partial.masterCharacterId,
+  identitySheetSource: partial.identitySheetSource,
 });
 
 // Helper to migrate old character data to new format

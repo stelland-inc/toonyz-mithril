@@ -18,7 +18,11 @@ import {
   updateModeImage,
   deleteMode as deleteFirestoreMode,
   saveStyleSlots as saveFirestoreStyleSlots,
+  getMasterCharacters,
+  getIdentitySheet,
+  promoteSheetToMaster,
 } from "../services/firestore";
+import type { MasterCharacterDocument } from "../services/firestore/types";
 import {
   uploadCharacterImage,
   uploadCharacterProfileImage,
@@ -187,7 +191,7 @@ export default function CharacterSheetGenerator() {
   const { setStageResult, characterSheetGenerator, startCharacterSheetAnalysis, clearCharacterSheetAnalysis, setCharacterSheetResult, customApiKey } = useMithril();
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
-  const { currentProjectId } = useProject();
+  const { currentProjectId, currentProject } = useProject();
   const { isAnalyzing, error: analysisError, result: contextResult } = characterSheetGenerator;
 
   // State from Stage 1
@@ -223,6 +227,28 @@ export default function CharacterSheetGenerator() {
 
   // Mode detection state
   const [isDetectingModes, setIsDetectingModes] = useState<Record<string, boolean>>({});
+
+  // Series-scoped character masters (#443/#551), for "Link to Character Master" + sheet resolution
+  const [masterCharacters, setMasterCharacters] = useState<MasterCharacterDocument[]>([]);
+  const [isPromoting, setIsPromoting] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    const seriesId = currentProject?.seriesId;
+    if (!seriesId) {
+      setMasterCharacters([]);
+      return;
+    }
+    let cancelled = false;
+    void getMasterCharacters(seriesId)
+      .then((masters) => {
+        if (!cancelled) setMasterCharacters(masters);
+      })
+      .catch(() => {
+        if (!cancelled) setMasterCharacters([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProject?.seriesId]);
 
   // AbortController for canceling in-flight requests on unmount
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -319,6 +345,8 @@ export default function CharacterSheetGenerator() {
         masterSheetPrompt: charMeta.masterSheetImagePrompt || "",
         masterSheetImageBase64: "",
         masterSheetIsGenerating: false,
+        masterCharacterId: charMeta.masterCharacterId,
+        identitySheetSource: charMeta.identitySheetSource,
       })
     );
 
@@ -439,6 +467,8 @@ export default function CharacterSheetGenerator() {
         masterSheetImagePrompt: char.masterSheetPrompt || char.imagePrompt || "",
         imageId: char.masterSheetImageUrl || char.imageUrl || "",
         imagePrompt: char.masterSheetPrompt || char.imagePrompt || "",
+        masterCharacterId: char.masterCharacterId,
+        identitySheetSource: char.identitySheetSource,
       })),
       styleKeyword,
       characterBasePrompt,
@@ -647,8 +677,67 @@ Style: ${styleKeyword}`;
     setIsSaved(false);
   };
 
-  // Generate master sheet (16:9 with 4 views)
-  const handleGenerateMasterSheet = async (characterId: string) => {
+  // Resolve series identity sheet and adopt it locally instead of generating.
+  // Returns true if the character now has a resolved (series) sheet and generation was skipped.
+  const tryResolveSeriesIdentitySheet = async (characterId: string): Promise<boolean> => {
+    const character = characters.find((c) => c.id === characterId);
+    if (!character?.masterCharacterId || !currentProject?.seriesId || !currentProjectId) {
+      return false;
+    }
+
+    try {
+      const identitySheet = await getIdentitySheet(currentProject.seriesId, character.masterCharacterId);
+      if (!identitySheet) return false;
+
+      const urlWithCacheBust = `${identitySheet.identitySheetRef}?t=${Date.now()}`;
+      await updateCharacterMasterSheetImage(
+        currentProjectId,
+        characterId,
+        identitySheet.identitySheetRef,
+        identitySheet.identitySheetPrompt || ""
+      );
+      await updateCharacter(currentProjectId, characterId, { identitySheetSource: "series" });
+
+      setCharacters((prev) => {
+        const updatedCharacters = prev.map((c) =>
+          c.id === characterId
+            ? {
+                ...c,
+                masterSheetImageUrl: urlWithCacheBust,
+                masterSheetImageBase64: "",
+                masterSheetPrompt: identitySheet.identitySheetPrompt || "",
+                imageUrl: urlWithCacheBust,
+                imageBase64: "",
+                imagePrompt: identitySheet.identitySheetPrompt || "",
+                identitySheetSource: "series" as const,
+              }
+            : c
+        );
+        syncContextResult(updatedCharacters);
+        return updatedCharacters;
+      });
+
+      toast({
+        variant: "success",
+        title: "Using Series Identity Sheet",
+        description: `${character.name}'s sheet was loaded from the series master — not regenerated.`,
+      });
+      return true;
+    } catch (error) {
+      console.error("Failed to resolve series identity sheet:", error);
+      return false;
+    }
+  };
+
+  // Generate master sheet (16:9 with 4 views).
+  // When linked to a series master with an existing identitySheetRef, resolves to
+  // that sheet instead of generating — unless `force` is set (explicit "regenerate anyway").
+  const handleGenerateMasterSheet = async (characterId: string, force = false) => {
+    if (!force) {
+      const resolved = await tryResolveSeriesIdentitySheet(characterId);
+      if (resolved) return;
+    }
+
     const character = characters.find((c) => c.id === characterId);
     if (!character) return;
 
@@ -733,6 +822,7 @@ Style: ${styleKeyword}`;
       if (currentProjectId) {
         const imageUrl = await uploadCharacterMasterSheetImage(currentProjectId, characterId, newImageBase64);
         await updateCharacterMasterSheetImage(currentProjectId, characterId, imageUrl, prompt);
+        await updateCharacter(currentProjectId, characterId, { identitySheetSource: "local" });
         const urlWithCacheBust = `${imageUrl}?t=${Date.now()}`;
 
         // Build updated characters for context sync - use functional update to get latest state
@@ -747,6 +837,7 @@ Style: ${styleKeyword}`;
                   imageUrl: urlWithCacheBust,
                   imageBase64: "",
                   imagePrompt: prompt,
+                  identitySheetSource: "local" as const,
                 }
               : c
           );
@@ -768,6 +859,81 @@ Style: ${styleKeyword}`;
       setCharacters((prev) =>
         prev.map((c) => (c.id === characterId ? { ...c, masterSheetIsGenerating: false } : c))
       );
+    }
+  };
+
+  // Link/unlink a character to a series Character Master (reuses PropDesigner's picker pattern)
+  const handleLinkMasterCharacter = async (characterId: string, masterCharacterId: string) => {
+    setCharacters((prev) =>
+      prev.map((c) =>
+        c.id === characterId ? { ...c, masterCharacterId: masterCharacterId || undefined } : c
+      )
+    );
+    setIsSaved(false);
+
+    if (currentProjectId) {
+      try {
+        await updateCharacter(currentProjectId, characterId, {
+          masterCharacterId: masterCharacterId || undefined,
+        });
+      } catch (error) {
+        console.error("Failed to link character to series master:", error);
+        toast({
+          variant: "destructive",
+          title: "Link Failed",
+          description: error instanceof Error ? error.message : "Failed to save the link",
+        });
+      }
+    }
+  };
+
+  // Promote the currently-generated local sheet to the series master, so every
+  // other project linked to this character resolves onto the same identity sheet.
+  const handlePromoteToSeriesMaster = async (characterId: string) => {
+    const character = characters.find((c) => c.id === characterId);
+    const seriesId = currentProject?.seriesId;
+    const masterSheetUrl = character?.masterSheetImageUrl;
+    if (!character?.masterCharacterId || !seriesId || !masterSheetUrl || !currentProjectId) {
+      return;
+    }
+
+    setIsPromoting((prev) => ({ ...prev, [characterId]: true }));
+    try {
+      await promoteSheetToMaster(seriesId, character.masterCharacterId, {
+        identitySheetRef: masterSheetUrl,
+        prompt: character.masterSheetPrompt,
+      });
+      await updateCharacter(currentProjectId, characterId, { identitySheetSource: "series" });
+
+      setCharacters((prev) => {
+        const updatedCharacters = prev.map((c) =>
+          c.id === characterId ? { ...c, identitySheetSource: "series" as const } : c
+        );
+        syncContextResult(updatedCharacters);
+        return updatedCharacters;
+      });
+      setMasterCharacters((prev) =>
+        prev.map((m) =>
+          m.id === character.masterCharacterId
+            ? { ...m, identitySheetRef: masterSheetUrl, identitySheetPrompt: character.masterSheetPrompt }
+            : m
+        )
+      );
+
+      toast({
+        variant: "success",
+        title: "Promoted to Series Master",
+        description: `${character.name}'s sheet is now the shared identity anchor for this series.`,
+      });
+    } catch (error) {
+      console.error("Failed to promote sheet to series master:", error);
+      toast({
+        variant: "destructive",
+        title: "Promote Failed",
+        description: error instanceof Error ? error.message : "Failed to promote sheet",
+      });
+    } finally {
+      setIsPromoting((prev) => ({ ...prev, [characterId]: false }));
     }
   };
 
@@ -1254,6 +1420,8 @@ Style: ${styleKeyword}`;
           clothing: char.clothing,
           personality: char.personality,
           backgroundStory: char.backgroundStory,
+          masterCharacterId: char.masterCharacterId,
+          identitySheetSource: char.identitySheetSource,
         });
       }
 
@@ -1277,6 +1445,8 @@ Style: ${styleKeyword}`;
           masterSheetImagePrompt: char.masterSheetPrompt || char.imagePrompt || "",
           imageId: char.imageUrl || "",
           imagePrompt: char.imagePrompt,
+          masterCharacterId: char.masterCharacterId,
+          identitySheetSource: char.identitySheetSource,
         })),
         styleKeyword,
         characterBasePrompt,
@@ -1646,7 +1816,7 @@ Style: ${styleKeyword}`;
               onBack={handleBackToGrid}
               onUpdateField={(field, value) => updateCharacterField(selectedCharacter.id, field, value)}
               onGenerateProfile={() => handleGenerateProfile(selectedCharacter.id)}
-              onGenerateMasterSheet={() => handleGenerateMasterSheet(selectedCharacter.id)}
+              onGenerateMasterSheet={(force) => handleGenerateMasterSheet(selectedCharacter.id, force)}
               onEditProfile={(editedImageBase64) => handleEditProfile(selectedCharacter.id, editedImageBase64)}
               onAddMode={(mode) => handleAddMode(selectedCharacter.id, mode)}
               onDeleteMode={(modeId) => handleDeleteMode(selectedCharacter.id, modeId)}
@@ -1656,6 +1826,11 @@ Style: ${styleKeyword}`;
               disabled={false}
               styleReferenceBase64={activeStyleImage || undefined}
               customApiKey={customApiKey}
+              seriesId={currentProject?.seriesId}
+              masterCharacters={masterCharacters}
+              onLinkMasterCharacter={(masterCharacterId) => handleLinkMasterCharacter(selectedCharacter.id, masterCharacterId)}
+              onPromoteToSeriesMaster={() => handlePromoteToSeriesMaster(selectedCharacter.id)}
+              isPromoting={isPromoting[selectedCharacter.id] || false}
             />
           )}
         </div>

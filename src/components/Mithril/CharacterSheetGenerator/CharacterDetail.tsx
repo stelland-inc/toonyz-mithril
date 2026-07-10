@@ -10,6 +10,7 @@ import {
   Pencil,
 } from "lucide-react";
 import { Character, Mode } from "./types";
+import type { MasterCharacterDocument } from "../services/firestore/types";
 import { ModeManager } from "./ModeManager";
 import { ProfileEditModal } from "./ProfileEditModal";
 
@@ -18,7 +19,7 @@ interface CharacterDetailProps {
   onBack: () => void;
   onUpdateField: (field: keyof Character, value: string | boolean) => void;
   onGenerateProfile: () => void;
-  onGenerateMasterSheet: () => void;
+  onGenerateMasterSheet: (force?: boolean) => void;
   onEditProfile: (editedImageBase64: string) => void;
   onAddMode: (mode: Omit<Mode, "id" | "imageBase64" | "imageUrl" | "isGenerating">) => void;
   onDeleteMode: (modeId: string) => void;
@@ -28,6 +29,12 @@ interface CharacterDetailProps {
   disabled?: boolean;
   styleReferenceBase64?: string;
   customApiKey?: string;
+  // Series linking (#551)
+  seriesId?: string;
+  masterCharacters?: MasterCharacterDocument[];
+  onLinkMasterCharacter?: (masterCharacterId: string) => void;
+  onPromoteToSeriesMaster?: () => void;
+  isPromoting?: boolean;
 }
 
 /**
@@ -78,6 +85,11 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
   disabled = false,
   styleReferenceBase64,
   customApiKey,
+  seriesId,
+  masterCharacters,
+  onLinkMasterCharacter,
+  onPromoteToSeriesMaster,
+  isPromoting = false,
 }) => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
@@ -297,6 +309,34 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
             <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
               Master Sheet (16:9)
             </h3>
+
+            {/* Link to Character Master (series linking, #551) */}
+            {seriesId && (
+              <div className="mb-3">
+                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">
+                  Link to Character Master
+                </label>
+                <select
+                  value={character.masterCharacterId || ""}
+                  onChange={(e) => onLinkMasterCharacter?.(e.target.value)}
+                  disabled={disabled || !onLinkMasterCharacter}
+                  className="w-full px-2 py-1 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded focus:ring-[#619CD1] focus:border-[#619CD1] disabled:opacity-50"
+                >
+                  <option value="">Not linked</option>
+                  {(masterCharacters || []).map((master) => (
+                    <option key={master.id} value={master.id}>
+                      {master.name} ({master.id})
+                    </option>
+                  ))}
+                </select>
+                {character.identitySheetSource === "series" && (
+                  <p className="text-xs text-green-600 dark:text-green-400 mt-1">
+                    Using series identity sheet — shared across every project linked to this character.
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="relative aspect-video bg-gray-200 dark:bg-gray-700 rounded-lg overflow-hidden">
               {character.masterSheetIsGenerating || character.isGenerating ? (
                 <div className="absolute inset-0 flex items-center justify-center">
@@ -332,24 +372,38 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
                 </div>
               )}
             </div>
-            <button
-              onClick={onGenerateMasterSheet}
-              disabled={
-                disabled ||
-                character.masterSheetIsGenerating ||
-                character.isGenerating ||
-                !profileSrc
-              }
-              className="mt-3 flex items-center gap-2 px-4 py-2 bg-[#619CD1] text-white rounded-lg hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed"
-              title={!profileSrc ? "Generate profile first" : ""}
-            >
-              <Image className="w-4 h-4" />
-              {character.masterSheetIsGenerating || character.isGenerating
-                ? "Generating..."
-                : masterSheetSrc
-                ? "Regenerate Master Sheet"
-                : "Generate Master Sheet"}
-            </button>
+            <div className="mt-3 flex gap-2 flex-wrap">
+              <button
+                onClick={() => onGenerateMasterSheet(character.identitySheetSource === "series")}
+                disabled={
+                  disabled ||
+                  character.masterSheetIsGenerating ||
+                  character.isGenerating ||
+                  !profileSrc
+                }
+                className="flex items-center gap-2 px-4 py-2 bg-[#619CD1] text-white rounded-lg hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed"
+                title={!profileSrc ? "Generate profile first" : ""}
+              >
+                <Image className="w-4 h-4" />
+                {character.masterSheetIsGenerating || character.isGenerating
+                  ? "Generating..."
+                  : character.identitySheetSource === "series"
+                  ? "Regenerate Anyway"
+                  : masterSheetSrc
+                  ? "Regenerate Master Sheet"
+                  : "Generate Master Sheet"}
+              </button>
+              {character.masterCharacterId && seriesId && masterSheetSrc && character.identitySheetSource !== "series" && (
+                <button
+                  onClick={onPromoteToSeriesMaster}
+                  disabled={disabled || isPromoting || character.masterSheetIsGenerating}
+                  className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                  title="Make this the shared identity sheet for the series"
+                >
+                  {isPromoting ? "Promoting..." : "Promote to Series Master"}
+                </button>
+              )}
+            </div>
             {!profileSrc && (
               <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-2">
                 Profile image required for master sheet generation.

@@ -74,6 +74,8 @@ export async function loadCharacterSheet(
       masterSheetImagePrompt: char.masterSheetImagePrompt || char.imagePrompt || "",
       imageId: char.imageRef,
       imagePrompt: char.imagePrompt,
+      masterCharacterId: char.masterCharacterId,
+      identitySheetSource: char.identitySheetSource,
     })),
   };
   return result;
