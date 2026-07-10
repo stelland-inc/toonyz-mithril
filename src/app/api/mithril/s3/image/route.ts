@@ -9,6 +9,7 @@ import {
   getCharacterImageKey,
   getCharacterProfileImageKey,
   getCharacterMasterSheetKey,
+  getCharacterAnimationSheetKey,
   getCharacterModeImageKey,
   getCharacterFolderPrefix,
   getBackgroundImageKey,
@@ -91,6 +92,9 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
             break;
           case "mastersheet":
             s3Key = getCharacterMasterSheetKey(projectId, characterId);
+            break;
+          case "animationsheet":
+            s3Key = getCharacterAnimationSheetKey(projectId, characterId);
             break;
           case "mode":
             if (!modeId) {
@@ -402,6 +406,9 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<DeleteI
             break;
           case "mastersheet":
             keysToDelete = [getCharacterMasterSheetKey(projectId, characterId)];
+            break;
+          case "animationsheet":
+            keysToDelete = [getCharacterAnimationSheetKey(projectId, characterId)];
             break;
           case "mode":
             if (!modeId) {

@@ -122,6 +122,9 @@ export async function saveCharacter(
     // Master sheet image
     masterSheetImageRef: input.masterSheetImageRef || '',
     masterSheetImagePrompt: input.masterSheetImagePrompt || '',
+    // Animation sheet image (#552)
+    ...(input.animationSheetImageRef !== undefined && { animationSheetImageRef: input.animationSheetImageRef }),
+    ...(input.animationSheetImagePrompt !== undefined && { animationSheetImagePrompt: input.animationSheetImagePrompt }),
     // Legacy fields (map to master sheet for backward compatibility)
     imageRef: input.imageRef || input.masterSheetImageRef || '',
     imagePrompt: input.imagePrompt || input.masterSheetImagePrompt || '',
@@ -230,6 +233,25 @@ export async function updateCharacterMasterSheetImage(
     // Also update legacy fields for backward compatibility
     imageRef: masterSheetImageRef,
     imagePrompt: masterSheetImagePrompt,
+  });
+}
+
+// ============================================
+// Animation Sheet Image Functions (#552)
+// ============================================
+
+/**
+ * Update character animation sheet image
+ */
+export async function updateCharacterAnimationSheetImage(
+  projectId: string,
+  characterId: string,
+  animationSheetImageRef: string,
+  animationSheetImagePrompt: string
+): Promise<void> {
+  await updateCharacter(projectId, characterId, {
+    animationSheetImageRef,
+    animationSheetImagePrompt,
   });
 }
 

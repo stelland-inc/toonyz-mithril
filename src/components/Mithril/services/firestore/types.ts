@@ -328,6 +328,11 @@ export interface CharacterDocument {
   masterSheetImageRef: string;
   masterSheetImagePrompt: string;
 
+  // Animation Sheet (16:9, mouth/motion/lighting) — per-project, anchored on the
+  // identity sheet (#552). Optional: only present once generated.
+  animationSheetImageRef?: string;
+  animationSheetImagePrompt?: string;
+
   // Legacy fields for backward compatibility
   imageRef: string; // S3 URL - maps to masterSheetImageRef
   imagePrompt: string; // maps to masterSheetImagePrompt
@@ -953,6 +958,10 @@ export interface SaveCharacterInput {
   masterSheetImageRef?: string;
   masterSheetImagePrompt?: string;
 
+  // Animation sheet image (#552)
+  animationSheetImageRef?: string;
+  animationSheetImagePrompt?: string;
+
   // Legacy fields
   imageRef?: string;
   imagePrompt?: string;
@@ -985,6 +994,10 @@ export interface UpdateCharacterInput {
   // Master sheet image
   masterSheetImageRef?: string;
   masterSheetImagePrompt?: string;
+
+  // Animation sheet image (#552)
+  animationSheetImageRef?: string;
+  animationSheetImagePrompt?: string;
 
   // Legacy fields
   imageRef?: string;

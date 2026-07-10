@@ -72,6 +72,8 @@ export async function loadCharacterSheet(
       profileImagePrompt: char.profileImagePrompt || "",
       masterSheetImageId: char.masterSheetImageRef || char.imageRef || "",
       masterSheetImagePrompt: char.masterSheetImagePrompt || char.imagePrompt || "",
+      animationSheetImageId: char.animationSheetImageRef || "",
+      animationSheetImagePrompt: char.animationSheetImagePrompt || "",
       imageId: char.imageRef,
       imagePrompt: char.imagePrompt,
       masterCharacterId: char.masterCharacterId,

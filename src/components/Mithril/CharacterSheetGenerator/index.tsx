@@ -14,6 +14,7 @@ import {
   updateCharacter,
   updateCharacterProfileImage,
   updateCharacterMasterSheetImage,
+  updateCharacterAnimationSheetImage,
   saveMode,
   updateModeImage,
   deleteMode as deleteFirestoreMode,
@@ -27,6 +28,7 @@ import {
   uploadCharacterImage,
   uploadCharacterProfileImage,
   uploadCharacterMasterSheetImage,
+  uploadCharacterAnimationSheetImage,
   uploadCharacterModeImage,
   uploadStyleSlotImage,
 } from "../services/s3";
@@ -345,6 +347,10 @@ export default function CharacterSheetGenerator() {
         masterSheetPrompt: charMeta.masterSheetImagePrompt || "",
         masterSheetImageBase64: "",
         masterSheetIsGenerating: false,
+        animationSheetImageUrl: addCacheBust(charMeta.animationSheetImageId) || undefined,
+        animationSheetPrompt: charMeta.animationSheetImagePrompt || "",
+        animationSheetImageBase64: "",
+        animationSheetIsGenerating: false,
         masterCharacterId: charMeta.masterCharacterId,
         identitySheetSource: charMeta.identitySheetSource,
       })
@@ -423,6 +429,8 @@ export default function CharacterSheetGenerator() {
             profileImagePrompt: char.profilePrompt || "",
             masterSheetImageId: char.masterSheetImageUrl || char.imageUrl || "",
             masterSheetImagePrompt: char.masterSheetPrompt || char.imagePrompt || "",
+            animationSheetImageId: char.animationSheetImageUrl || "",
+            animationSheetImagePrompt: char.animationSheetPrompt || "",
             imageId: char.id === characterId ? imageUrl : (char.imageUrl || ""),
             imagePrompt: char.id === characterId ? prompt : char.imagePrompt,
           })),
@@ -465,6 +473,8 @@ export default function CharacterSheetGenerator() {
         profileImagePrompt: char.profilePrompt || "",
         masterSheetImageId: char.masterSheetImageUrl || char.imageUrl || "",
         masterSheetImagePrompt: char.masterSheetPrompt || char.imagePrompt || "",
+        animationSheetImageId: char.animationSheetImageUrl || "",
+        animationSheetImagePrompt: char.animationSheetPrompt || "",
         imageId: char.masterSheetImageUrl || char.imageUrl || "",
         imagePrompt: char.masterSheetPrompt || char.imagePrompt || "",
         masterCharacterId: char.masterCharacterId,
@@ -934,6 +944,121 @@ Style: ${styleKeyword}`;
       });
     } finally {
       setIsPromoting((prev) => ({ ...prev, [characterId]: false }));
+    }
+  };
+
+  // Generate animation sheet (16:9, mouth shapes / motion / lighting).
+  // Per-project (#552) — always anchored on the resolved identity sheet (masterSheetImage*),
+  // whether that sheet came from the series master or was generated locally.
+  const handleGenerateAnimationSheet = async (characterId: string) => {
+    const character = characters.find((c) => c.id === characterId);
+    if (!character) return;
+
+    const identitySrc = character.masterSheetImageBase64 || character.masterSheetImageUrl;
+    if (!identitySrc) {
+      toast({
+        variant: "destructive",
+        title: "Identity Sheet Required",
+        description: "Please generate (or resolve) a master sheet first — the animation sheet anchors on it.",
+      });
+      return;
+    }
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setCharacters((prev) =>
+      prev.map((c) => (c.id === characterId ? { ...c, animationSheetIsGenerating: true } : c))
+    );
+
+    const prompt = `${characterBasePrompt}
+
+CHARACTER DETAILS:
+Name: ${character.name}
+${character.age ? `Age: ${character.age}` : ""}
+${character.gender ? `Gender: ${character.gender}` : ""}
+${character.traits ? `Features: ${character.traits}` : ""}
+Appearance: ${character.appearance}
+Clothing: ${character.clothing}
+Personality: ${character.personality}
+
+Genre: ${genre}
+Style: ${styleKeyword}`;
+
+    try {
+      const identitySheetBase64 = await getBase64FromImageSrc(identitySrc);
+      const styleRefBase64 = await getBase64FromImageSrc(activeStyleImage || undefined);
+
+      if (!identitySheetBase64) {
+        throw new Error("Failed to load identity sheet. Please try regenerating the master sheet.");
+      }
+
+      const response = await fetch("/api/generate_character_sheet/generate-animation-sheet", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          characterName: character.name,
+          prompt,
+          identitySheetBase64,
+          styleReferenceBase64: styleRefBase64,
+          customApiKey: customApiKey || undefined,
+        }),
+        signal: controller.signal,
+      });
+
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+
+      const newImageBase64 = data.imageBase64;
+
+      setCharacters((prev) =>
+        prev.map((c) =>
+          c.id === characterId
+            ? {
+                ...c,
+                animationSheetImageBase64: newImageBase64,
+                animationSheetIsGenerating: false,
+                animationSheetPrompt: prompt,
+              }
+            : c
+        )
+      );
+
+      // Auto-save animation sheet image
+      if (currentProjectId) {
+        const imageUrl = await uploadCharacterAnimationSheetImage(currentProjectId, characterId, newImageBase64);
+        await updateCharacterAnimationSheetImage(currentProjectId, characterId, imageUrl, prompt);
+        const urlWithCacheBust = `${imageUrl}?t=${Date.now()}`;
+
+        setCharacters((prev) => {
+          const updatedCharacters = prev.map((c) =>
+            c.id === characterId
+              ? {
+                  ...c,
+                  animationSheetImageUrl: urlWithCacheBust,
+                  animationSheetImageBase64: "",
+                  animationSheetPrompt: prompt,
+                }
+              : c
+          );
+          syncContextResult(updatedCharacters);
+          return updatedCharacters;
+        });
+      }
+
+      setIsSaved(false);
+    } catch (e: unknown) {
+      if (e instanceof Error && e.name === "AbortError") return;
+      console.error(`Failed to generate animation sheet for ${character.name}:`, e);
+      toast({
+        variant: "destructive",
+        title: phrase(dictionary, "charsheet_toast_image_failed", language),
+        description: `${character.name}: ${e instanceof Error ? e.message : "Unknown error"}`,
+      });
+      setCharacters((prev) =>
+        prev.map((c) => (c.id === characterId ? { ...c, animationSheetIsGenerating: false } : c))
+      );
     }
   };
 
@@ -1443,6 +1568,8 @@ Style: ${styleKeyword}`;
           profileImagePrompt: char.profilePrompt || "",
           masterSheetImageId: char.masterSheetImageUrl || char.imageUrl || "",
           masterSheetImagePrompt: char.masterSheetPrompt || char.imagePrompt || "",
+          animationSheetImageId: char.animationSheetImageUrl || "",
+          animationSheetImagePrompt: char.animationSheetPrompt || "",
           imageId: char.imageUrl || "",
           imagePrompt: char.imagePrompt,
           masterCharacterId: char.masterCharacterId,
@@ -1817,6 +1944,7 @@ Style: ${styleKeyword}`;
               onUpdateField={(field, value) => updateCharacterField(selectedCharacter.id, field, value)}
               onGenerateProfile={() => handleGenerateProfile(selectedCharacter.id)}
               onGenerateMasterSheet={(force) => handleGenerateMasterSheet(selectedCharacter.id, force)}
+              onGenerateAnimationSheet={() => handleGenerateAnimationSheet(selectedCharacter.id)}
               onEditProfile={(editedImageBase64) => handleEditProfile(selectedCharacter.id, editedImageBase64)}
               onAddMode={(mode) => handleAddMode(selectedCharacter.id, mode)}
               onDeleteMode={(modeId) => handleDeleteMode(selectedCharacter.id, modeId)}

@@ -20,6 +20,7 @@ interface CharacterDetailProps {
   onUpdateField: (field: keyof Character, value: string | boolean) => void;
   onGenerateProfile: () => void;
   onGenerateMasterSheet: (force?: boolean) => void;
+  onGenerateAnimationSheet: () => void;
   onEditProfile: (editedImageBase64: string) => void;
   onAddMode: (mode: Omit<Mode, "id" | "imageBase64" | "imageUrl" | "isGenerating">) => void;
   onDeleteMode: (modeId: string) => void;
@@ -76,6 +77,7 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
   onUpdateField,
   onGenerateProfile,
   onGenerateMasterSheet,
+  onGenerateAnimationSheet,
   onEditProfile,
   onAddMode,
   onDeleteMode,
@@ -113,6 +115,10 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
   const masterSheetSrc = getImageSrc(
     character.masterSheetImageBase64 || character.imageBase64,
     character.masterSheetImageUrl || character.imageUrl
+  );
+  const animationSheetSrc = getImageSrc(
+    character.animationSheetImageBase64,
+    character.animationSheetImageUrl
   );
 
   const handleDownload = (imageSrc: string, filename: string) => {
@@ -407,6 +413,69 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
             {!profileSrc && (
               <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-2">
                 Profile image required for master sheet generation.
+              </p>
+            )}
+          </div>
+
+          {/* Animation Sheet Section (#552) — anchored on the resolved identity sheet */}
+          <div className="bg-gray-100 dark:bg-gray-800 rounded-lg p-4">
+            <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
+              Animation Sheet (16:9)
+            </h3>
+            <div className="relative aspect-video bg-gray-200 dark:bg-gray-700 rounded-lg overflow-hidden">
+              {character.animationSheetIsGenerating ? (
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <Loader2 className="w-8 h-8 text-[#619CD1] animate-spin" />
+                </div>
+              ) : animationSheetSrc ? (
+                <>
+                  <img
+                    src={animationSheetSrc}
+                    alt={`${character.name} animation sheet`}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute bottom-2 right-2">
+                    <button
+                      onClick={() => handleDownload(animationSheetSrc, `${character.name}-animationsheet.png`)}
+                      className="p-1.5 bg-black/50 hover:bg-black/70 rounded text-white"
+                      title="Download"
+                    >
+                      <Download className="w-4 h-4" />
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-400">
+                  <Image className="w-8 h-8 mb-2" />
+                  <span className="text-sm">No animation sheet</span>
+                  {!masterSheetSrc && (
+                    <span className="text-xs mt-1 text-yellow-500">
+                      Generate master sheet first
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+            <button
+              onClick={onGenerateAnimationSheet}
+              disabled={
+                disabled ||
+                character.animationSheetIsGenerating ||
+                !masterSheetSrc
+              }
+              className="mt-3 flex items-center gap-2 px-4 py-2 bg-[#619CD1] text-white rounded-lg hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed"
+              title={!masterSheetSrc ? "Generate master sheet first" : ""}
+            >
+              <Image className="w-4 h-4" />
+              {character.animationSheetIsGenerating
+                ? "Generating..."
+                : animationSheetSrc
+                ? "Regenerate Animation Sheet"
+                : "Generate Animation Sheet"}
+            </button>
+            {!masterSheetSrc && (
+              <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-2">
+                Master/identity sheet required for animation sheet generation.
               </p>
             )}
           </div>
