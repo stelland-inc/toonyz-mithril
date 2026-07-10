@@ -673,12 +673,6 @@ Style: ${styleKeyword}`;
 
     const prompt = `${characterBasePrompt}
 
-COMPOSITION: Character reference sheet with four distinct full-body views side-by-side:
-1. Front View (standing straight)
-2. Back View (standing straight)
-3. Side View (profile)
-4. Close Up Face
-
 CHARACTER DETAILS:
 Name: ${character.name}
 ${character.age ? `Age: ${character.age}` : ""}
@@ -705,6 +699,7 @@ Style: ${styleKeyword}`;
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          characterName: character.name,
           prompt,
           profileImageBase64: profileRefBase64,
           styleReferenceBase64: styleRefBase64,

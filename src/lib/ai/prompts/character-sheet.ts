@@ -10,7 +10,13 @@ export interface CharacterDetectModesVars {
 }
 
 export interface CharacterMasterSheetVars {
-  prompt: string;
+  characterName: string;
+  characterDetails: string;
+}
+
+export interface CharacterAnimationSheetVars {
+  characterName: string;
+  characterDetails: string;
 }
 
 export interface CharacterEditProfileVars {
@@ -96,23 +102,85 @@ export const characterDetectModesV1: PromptTemplate<CharacterDetectModesVars> = 
 
 export const characterMasterSheetV1: PromptTemplate<CharacterMasterSheetVars> = {
   id: 'character-master-sheet-v1',
-  version: '1.0.0',
+  version: '2.0.0',
   model: 'gemini-3-pro-image-preview',
-  render: ({ prompt }) => `Create a white background character sheet for the character shown in the reference image.
+  render: ({ characterName, characterDetails }) => `Create a white background character IDENTITY SHEET for "${characterName}", using the reference image as the exact visual anchor.
 
-The character sheet MUST contain these 4 views arranged in a 16:9 layout:
-1. Full body front view (showing complete outfit and pose)
-2. Face closeup front view (detailed facial features)
-3. Face closeup side view (profile view of face)
-4. Face closeup 3/4 view (extreme low angle or back of head)
+This is a series-wide identity anchor — it must lock the character's design once, not compose a scene. Do not invent a pose or outfit beyond what the reference shows.
+
+Arrange a clean 16:9 grid with clearly separated panels, each panel labeled in both Korean and English (예: "정면 / Front", "측면 / Side"):
+
+TURNAROUND (7 panels, full body, same outfit and proportions in every panel):
+1. 정면 / Front
+2. 3/4 정면 / 3/4 Front
+3. 측면 / Side
+4. 3/4 후면 / 3/4 Back
+5. 후면 / Back
+6. 위에서 본 모습 / High Angle
+7. 아래에서 본 모습 / Low Angle
+
+EXPRESSIONS (6 panels, face closeup only):
+1. 무표정 / Neutral
+2. 미소 / Smile
+3. 놀람 / Surprised
+4. 분노 / Angry
+5. 슬픔 / Sad
+6. 걱정 / Worried
+
+Stamp a legible "[DO NOT CHANGE / 변경 금지]" text block into a corner of the sheet, listing:
+- Name / 이름: ${characterName}
+- Hair (length + color) / 헤어 (길이/색상)
+- Eye color / 눈동자 색
+- Core outfit / 기본 의상
+- Proportions / 체형 비율
+(fill these in from the reference image and the character details below — do not leave placeholders)
 
 CRITICAL REQUIREMENTS:
-- Maintain EXACT consistency with the reference image for: hair style, hair color, eye color, facial features
-- White or clean neutral background
-- Clear separation between views
-- High detail on facial features in closeup views
+- Maintain EXACT consistency with the reference image for: hair length/style/color, eye color, facial features, core outfit, body proportions, across every panel
+- Do NOT invent props, bags, accessories, or objects that are not in the reference image or character details
+- White or clean neutral background, no scene/environment
+- High detail on facial features in the expression panels
 
-Additional character details: ${prompt}`,
+Character details: ${characterDetails}`,
+};
+
+export const characterAnimationSheetV1: PromptTemplate<CharacterAnimationSheetVars> = {
+  id: 'character-animation-sheet-v1',
+  version: '1.0.0',
+  model: 'gemini-3-pro-image-preview',
+  render: ({ characterName, characterDetails }) => `Create a white background character ANIMATION SHEET for "${characterName}", using the reference identity sheet image as the exact visual anchor for face, hair, and outfit.
+
+This sheet documents motion/expression states for video generation — it must not alter the locked identity from the reference sheet.
+
+Arrange a clean 16:9 grid with clearly separated panels, each panel labeled in both Korean and English:
+
+MOUTH SHAPES (7 panels, face closeup only):
+1. 입모양 A / Mouth A
+2. 입모양 E / Mouth E
+3. 입모양 I / Mouth I
+4. 입모양 O / Mouth O
+5. 입모양 U / Mouth U
+6. 말하는 중 / Talking
+7. 다문 입 / Closed
+
+HAIR/OUTFIT MOTION (4 panels, full body):
+1. 정지 / Idle
+2. 걷기 / Walk
+3. 달리기 / Run
+4. 바람 / Wind
+
+LIGHTING (3 panels, full body, neutral pose):
+1. 주간광 / Daylight
+2. 역광 / Backlit
+3. 야간 또는 마법광 / Night or Magic Light
+
+CRITICAL REQUIREMENTS:
+- Maintain EXACT consistency with the reference identity sheet for: hair length/style/color, eye color, facial features, core outfit, body proportions, across every panel
+- Do NOT invent props, bags, accessories, or objects that are not in the reference image or character details
+- White or clean neutral background, no scene/environment
+- Hair and clothing motion should read clearly against the pose (flowing, bouncing, streaming)
+
+Character details: ${characterDetails}`,
 };
 
 export interface MangaCharacterSheetVars {
