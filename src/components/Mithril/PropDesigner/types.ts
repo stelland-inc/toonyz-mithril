@@ -45,6 +45,13 @@ export interface Prop {
   designSheetImageUrl?: string; // S3 URL for persisted images
   isGenerating: boolean;
 
+  // Animation sheet generation (#547, characters only). Per-project mouth/motion/
+  // lighting sheet anchored on the identity (design) sheet image.
+  animationSheetPrompt?: string;
+  animationSheetImageBase64?: string;
+  animationSheetImageUrl?: string;
+  animationSheetIsGenerating?: boolean;
+
   // Reference image support (user can upload) - supports multiple images
   referenceImageBase64?: string; // Legacy: single image
   referenceImageUrl?: string; // Legacy: single URL
@@ -118,6 +125,8 @@ export interface PropMetadata {
   contextPrompts?: PropContext[];
   designSheetPrompt: string;
   designSheetImageRef: string; // S3 URL
+  animationSheetPrompt?: string;
+  animationSheetImageRef?: string; // S3 URL (#547)
   referenceImageRef?: string; // S3 URL (legacy single)
   referenceImageRefs?: string[]; // S3 URLs (multiple references)
 

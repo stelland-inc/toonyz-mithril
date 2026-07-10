@@ -565,6 +565,9 @@ export interface PropDocument {
   contextPrompts: PropContextDocument[];
   designSheetPrompt: string;
   designSheetImageRef: string; // S3 URL
+  // Animation sheet (#547, characters only) — anchored on the identity/design sheet.
+  animationSheetPrompt?: string;
+  animationSheetImageRef?: string; // S3 URL
   referenceImageRef?: string; // S3 URL (legacy single reference)
   referenceImageRefs?: string[]; // S3 URLs (multiple references)
 
@@ -619,6 +622,8 @@ export interface SavePropInput {
   contextPrompts?: PropContextDocument[];
   designSheetPrompt?: string;
   designSheetImageRef?: string;
+  animationSheetPrompt?: string;
+  animationSheetImageRef?: string; // #547
   referenceImageRef?: string; // Legacy single reference
   referenceImageRefs?: string[]; // Multiple references
 
@@ -655,6 +660,8 @@ export interface UpdatePropInput {
   contextPrompts?: PropContextDocument[];
   designSheetPrompt?: string;
   designSheetImageRef?: string;
+  animationSheetPrompt?: string;
+  animationSheetImageRef?: string; // #547
   referenceImageRef?: string; // Legacy single reference
   referenceImageRefs?: string[]; // Multiple references
 

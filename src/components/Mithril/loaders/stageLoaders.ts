@@ -170,6 +170,8 @@ export async function loadPropDesigner(
     contextPrompts: prop.contextPrompts,
     designSheetPrompt: prop.designSheetPrompt,
     designSheetImageRef: prop.designSheetImageRef,
+    animationSheetPrompt: prop.animationSheetPrompt,
+    animationSheetImageRef: prop.animationSheetImageRef,
     referenceImageRef: prop.referenceImageRef,
     referenceImageRefs: prop.referenceImageRefs,
     age: prop.age,
