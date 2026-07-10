@@ -340,6 +340,11 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
                     Using series identity sheet — shared across every project linked to this character.
                   </p>
                 )}
+                {character.masterCharacterId && character.identitySheetSource === "local" && masterSheetSrc && (
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                    Local sheet — not yet shared with the series. Promote it below so other episodes pick it up.
+                  </p>
+                )}
               </div>
             )}
 
@@ -355,6 +360,20 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
                     alt={`${character.name} master sheet`}
                     className="w-full h-full object-cover"
                   />
+                  {/* Series vs. local source indicator */}
+                  {character.masterCharacterId && (
+                    <div className="absolute top-2 left-2">
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-medium rounded ${
+                          character.identitySheetSource === "series"
+                            ? "bg-green-600/90 text-white"
+                            : "bg-gray-600/90 text-white"
+                        }`}
+                      >
+                        {character.identitySheetSource === "series" ? "Series" : "Local"}
+                      </span>
+                    </div>
+                  )}
                   {/* Overlay button */}
                   <div className="absolute bottom-2 right-2">
                     <button
