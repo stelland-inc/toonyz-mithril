@@ -605,14 +605,22 @@ export default function PropListView({
 
 
       // Merge starting images (mannequin templates) with manual reference images.
-      // Character identity sheets must NOT anchor on a single-pose mannequin dummy —
-      // it collapses the 7-view turnaround into one pose (#547). Mannequins were only
-      // ever seeded for characters in Easy Mode, so dropping them there means the
-      // identity prompt drives the layout in both modes.
+      // The rofan mannequins are multi-view reference sheets (front/back/face/hands),
+      // used in Easy Mode to anchor the character's style, proportions, and outfit.
+      // NOTE: their 4-view layout can pull the output away from the #547 identity
+      // sheet's 7+6 turnaround — Easy Mode (mannequin) vs Advanced (prompt-only) is a
+      // clean A/B for whether the reference helps or fights the layout.
       const isCharacterProp = prop.category === "character";
-      const startingRefs = (isEasyMode && !isCharacterProp) ? (startingImages[propId] || []) : [];
+      const startingRefs = (isEasyMode && isCharacterProp) ? (startingImages[propId] || []) : [];
       const mergedRefs = [...startingRefs, ...(prop.referenceImages || [])];
       const resolvedRefs = mergedRefs.length > 0 ? await resolveReferenceImages(mergedRefs) : [];
+      console.log("[SHEETDBG] refs", {
+        propId,
+        isEasyMode,
+        mannequinRefs: startingRefs.length,
+        manualRefs: (prop.referenceImages || []).length,
+        totalResolved: resolvedRefs.length,
+      });
 
       // Use async orchestrator if projectId is available
       if (projectId && orchestrator) {
