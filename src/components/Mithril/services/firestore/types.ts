@@ -418,6 +418,10 @@ export interface MasterCharacterDocument {
   items: MasterCharacterItem[];  // 아이템
   relationships: MasterCharacterRelationship[]; // 인물관계
   promptAssemblies?: MasterCharacterPromptAssembly[]; // 프롬프트조립
+  identitySheetRef?: string | null;      // S3 URL — canonical identity sheet for the series
+  identitySheetPrompt?: string | null;
+  animationSheetRef?: string | null;     // S3 URL — mouth/motion/lighting sheet
+  animationSheetPrompt?: string | null;
   importedAt?: Timestamp;
   updatedAt?: Timestamp;
 }

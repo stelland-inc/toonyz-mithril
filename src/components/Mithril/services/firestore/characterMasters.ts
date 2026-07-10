@@ -296,6 +296,46 @@ export async function linkMasterCharacterCanonicalId(
   );
 }
 
+/**
+ * Promote a generated identity sheet to the series master, so every project
+ * linked to this character anchors on the same sheet instead of re-rolling
+ * its own look per episode (#548 spec). Never called automatically — only on
+ * an explicit user "Promote to series master" action.
+ */
+export async function promoteSheetToMaster(
+  seriesId: string,
+  characterId: string,
+  { identitySheetRef, prompt }: { identitySheetRef: string; prompt?: string }
+): Promise<void> {
+  await setDoc(
+    getCharacterRef(seriesId, characterId),
+    stripUndefinedDeep({
+      identitySheetRef,
+      identitySheetPrompt: prompt,
+      updatedAt: Timestamp.now(),
+    }),
+    { merge: true }
+  );
+}
+
+/**
+ * Read the series master's identity sheet, if one has been promoted.
+ */
+export async function getIdentitySheet(
+  seriesId: string,
+  characterId: string
+): Promise<{ identitySheetRef: string; identitySheetPrompt?: string } | null> {
+  const character = await getMasterCharacter(seriesId, characterId);
+  if (!character?.identitySheetRef) {
+    return null;
+  }
+
+  return {
+    identitySheetRef: character.identitySheetRef,
+    identitySheetPrompt: character.identitySheetPrompt ?? undefined,
+  };
+}
+
 // ============================================================================
 // Master-Promotion-on-Repeat (CR-4)
 //
