@@ -16,6 +16,8 @@ export {
   deleteCharacterProfileImage,
   uploadCharacterMasterSheetImage,
   deleteCharacterMasterSheetImage,
+  uploadCharacterAnimationSheetImage,
+  deleteCharacterAnimationSheetImage,
   uploadCharacterModeImage,
   deleteCharacterModeImage,
   // Style slot images

@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
-import { Prop, getEasyModeCharacterPrompt, getObjectDesignSheetPrompt } from "./types";
+import { Prop, getEasyModeCharacterPrompt, getObjectDesignSheetPrompt, getCharacterDesignSheetPrompt, getCharacterAnimationSheetPrompt, isIdentitySheetPrompt } from "./types";
 import { usePropImageOrchestrator, PropJobStatus, PropUpdate } from "./usePropImageOrchestrator";
 import PropStyleDebugPanel from "./PropStyleDebugPanel";
-import { updatePropDesignSheetImage } from "../services/firestore";
+import { updatePropDesignSheetImage, updatePropAnimationSheetImage } from "../services/firestore";
+import { uploadCharacterAnimationSheetImage } from "../services/s3/images";
 import MannequinTemplatesPanel from "./MannequinTemplatesPanel";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
 import { getSuggestedTemplates } from "./characterTemplates";
@@ -70,6 +71,26 @@ interface PropListViewProps {
   onDeleteProp?: (propId: string) => void;
   masterCharacters?: MasterCharacterDocument[]; // Series-scoped character masters (#443), for linking
   onLinkMasterCharacter?: (propId: string, masterCharacterId: string) => void;
+}
+
+// Compute the prompt to seed the editable box with. Character sheets must always be
+// the #547 identity sheet: when the stored prompt isn't one (empty, a raw master seed
+// on a linked character, or a legacy 3-view prompt), build it from the description
+// (which for a linked character IS the master appearance seed). Objects keep the
+// existing description-append behavior.
+function computeSeededPrompt(prop: Prop, genre: string, styleKeyword: string): string {
+  if (prop.category === "character") {
+    return isIdentitySheetPrompt(prop.designSheetPrompt)
+      ? prop.designSheetPrompt
+      : getCharacterDesignSheetPrompt(
+          { name: prop.name, description: prop.description, csvDescription: prop.csvDescription },
+          genre,
+          styleKeyword
+        );
+  }
+  return prop.designSheetPrompt.includes(prop.description)
+    ? prop.designSheetPrompt
+    : `${prop.designSheetPrompt}${prop.description ? ` ${prop.description}` : ""}`;
 }
 
 export default function PropListView({
@@ -216,6 +237,11 @@ export default function PropListView({
   const [isBatchGenerating, setIsBatchGenerating] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ completed: number; total: number } | null>(null);
 
+  // Exact prompt submitted per prop, so the completion handler persists the prompt
+  // that actually produced the image — not a possibly-stale value read from `props`
+  // (which caused the identity prompt to revert to a legacy one after refresh, #547).
+  const submittedPromptsRef = useRef<Record<string, string>>({});
+
   // Async orchestrator hook
   const orchestrator = usePropImageOrchestrator({
     projectId: projectId || "",
@@ -244,12 +270,21 @@ export default function PropListView({
           designSheetImageUrl: update.imageUrl,
           isGenerating: false
         });
-        // Persist image URL to Firestore so it survives page refresh
+        // Persist image URL + the prompt that produced it on EVERY completion so it
+        // survives page refresh. Use the exact submitted prompt (from the ref) rather
+        // than reading `props`, which can be stale at completion time and would write
+        // back a legacy prompt, making the identity sheet revert on reload (#547).
         if (projectId) {
           const existingProp = props.find(p => p.id === update.propId);
-          if (!existingProp?.designSheetImageUrl) {
-            updatePropDesignSheetImage(projectId, update.propId, update.imageUrl, existingProp?.designSheetPrompt || "").catch(console.error);
-          }
+          const promptToPersist = submittedPromptsRef.current[update.propId] ?? existingProp?.designSheetPrompt ?? "";
+          console.log("[SHEETDBG] persist", {
+            propId: update.propId,
+            fromRef: submittedPromptsRef.current[update.propId] ? "ref" : "props-fallback",
+            refHead: (submittedPromptsRef.current[update.propId] ?? "(none)").slice(0, 120),
+            propsHead: (existingProp?.designSheetPrompt ?? "(none)").slice(0, 120),
+            persistedIsIdentity: isIdentitySheetPrompt(promptToPersist),
+          });
+          updatePropDesignSheetImage(projectId, update.propId, update.imageUrl, promptToPersist).catch(console.error);
         }
       }
       
@@ -278,13 +313,7 @@ export default function PropListView({
   const [editablePrompts, setEditablePrompts] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
     sortedProps.forEach((prop) => {
-      // Append description if not already in prompt
-      const desc = prop.description ? ` ${prop.description}` : "";
-      if (prop.designSheetPrompt.includes(prop.description)) {
-        initial[prop.id] = prop.designSheetPrompt;
-      } else {
-        initial[prop.id] = `${prop.designSheetPrompt}${desc}`;
-      }
+      initial[prop.id] = computeSeededPrompt(prop, genre, styleKeyword);
     });
     return initial;
   });
@@ -301,9 +330,7 @@ export default function PropListView({
       const currentIds = new Set(sortedProps.map((prop) => prop.id));
 
       sortedProps.forEach((prop) => {
-        const seededPrompt = prop.designSheetPrompt.includes(prop.description)
-          ? prop.designSheetPrompt
-          : `${prop.designSheetPrompt}${prop.description ? ` ${prop.description}` : ""}`;
+        const seededPrompt = computeSeededPrompt(prop, genre, styleKeyword);
 
         // A changed master link means the master handler just replaced the
         // description and rebuilt designSheetPrompt — re-seed the editable box so
@@ -328,7 +355,24 @@ export default function PropListView({
 
       return changed ? next : prev;
     });
-  }, [sortedProps]);
+  }, [sortedProps, genre, styleKeyword]);
+
+  // DEBUG: trace what each character prop's stored prompt looks like after load/sync
+  useEffect(() => {
+    sortedProps
+      .filter((p) => p.category === "character")
+      .forEach((p) => {
+        console.log("[SHEETDBG] seed", {
+          propId: p.id,
+          name: p.name,
+          isVariant: p.isVariant,
+          masterCharacterId: p.masterCharacterId || "(none)",
+          storedPromptHead: (p.designSheetPrompt ?? "(none)").slice(0, 120),
+          storedIsIdentity: isIdentitySheetPrompt(p.designSheetPrompt),
+          boxPromptHead: (editablePrompts[p.id] ?? "(undefined)").slice(0, 120),
+        });
+      });
+  }, [sortedProps, editablePrompts]);
 
   // Track which prop is currently generating
   const [activeLoadingId, setActiveLoadingId] = useState<string | null>(null);
@@ -523,14 +567,61 @@ export default function PropListView({
       const prop = props.find((p) => p.id === propId);
       if (!prop) return;
 
-      const prompt = editablePrompts[propId] || prop.designSheetPrompt || "";
+      const promptFromBox = editablePrompts[propId];
+      const promptFromProp = prop.designSheetPrompt;
+      let prompt = promptFromBox || promptFromProp || "";
+      const wasIdentityBeforeUpgrade = isIdentitySheetPrompt(prompt);
+      // Safety net: any character prompt that isn't already an identity sheet — a
+      // legacy 3-view prompt, or a raw master-appearance seed on a linked character —
+      // is upgraded to the #547 identity sheet at generate time, so existing/linked
+      // characters don't need to be re-detected or re-linked.
+      if (prop.category === "character" && !isIdentitySheetPrompt(prompt)) {
+        prompt = getCharacterDesignSheetPrompt(
+          { name: prop.name, description: prop.description, csvDescription: prop.csvDescription },
+          genre,
+          styleKeyword
+        );
+        // Reflect the upgraded prompt in the editable box so it doesn't show the
+        // legacy text this session, and so a manual edit starts from the identity one.
+        setEditablePrompts((prev) => ({ ...prev, [propId]: prompt }));
+      }
+
+      console.log("[SHEETDBG] generate", {
+        propId,
+        name: prop.name,
+        category: prop.category,
+        isVariant: prop.isVariant,
+        masterCharacterId: prop.masterCharacterId || "(none)",
+        boxPrompt: (promptFromBox ?? "(undefined)").slice(0, 120),
+        propPrompt: (promptFromProp ?? "(undefined)").slice(0, 120),
+        wasIdentityBeforeUpgrade,
+        didUpgrade: prop.category === "character" && !wasIdentityBeforeUpgrade,
+        finalPromptHead: prompt.slice(0, 120),
+        finalIsIdentity: isIdentitySheetPrompt(prompt),
+      });
+
+      // Record the exact prompt we're about to submit so the completion handler
+      // persists it verbatim (survives refresh regardless of `props` timing).
+      submittedPromptsRef.current[propId] = prompt;
 
 
-      // Merge starting images (mannequin templates) with manual reference images
+      // Merge starting images (mannequin templates) with manual reference images.
+      // The rofan mannequins are multi-view reference sheets (front/back/face/hands),
+      // used in Easy Mode to anchor the character's style, proportions, and outfit.
+      // NOTE: their 4-view layout can pull the output away from the #547 identity
+      // sheet's 7+6 turnaround — Easy Mode (mannequin) vs Advanced (prompt-only) is a
+      // clean A/B for whether the reference helps or fights the layout.
       const isCharacterProp = prop.category === "character";
       const startingRefs = (isEasyMode && isCharacterProp) ? (startingImages[propId] || []) : [];
       const mergedRefs = [...startingRefs, ...(prop.referenceImages || [])];
       const resolvedRefs = mergedRefs.length > 0 ? await resolveReferenceImages(mergedRefs) : [];
+      console.log("[SHEETDBG] refs", {
+        propId,
+        isEasyMode,
+        mannequinRefs: startingRefs.length,
+        manualRefs: (prop.referenceImages || []).length,
+        totalResolved: resolvedRefs.length,
+      });
 
       // Use async orchestrator if projectId is available
       if (projectId && orchestrator) {
@@ -547,8 +638,11 @@ export default function PropListView({
             return updated;
           });
 
-          // Mark as generating
-          onUpdateProp(propId, { isGenerating: true });
+          // Mark as generating and persist the exact prompt we're submitting, so a
+          // reload/regenerate re-seeds the identity-sheet prompt instead of a stale
+          // pre-existing one (#547). Without this the good prompt only lived in the
+          // editable box and was lost on reload/mode-switch.
+          onUpdateProp(propId, { isGenerating: true, designSheetPrompt: prompt });
           setJobStatuses((prev) => ({ ...prev, [propId]: "pending" as PropJobStatus }));
 
           const result = await orchestrator.submitJob({
@@ -602,6 +696,76 @@ export default function PropListView({
       startingImages,
       resolveReferenceImages,
     ]
+  );
+
+  // Generate the per-project animation sheet (#547) — mouth/motion/lighting, anchored
+  // on the identity (design) sheet image via the direct animation-sheet route.
+  const handleGenerateAnimationSheet = useCallback(
+    async (propId: string) => {
+      const prop = props.find((p) => p.id === propId);
+      if (!prop || prop.category !== "character") return;
+      const identitySrc = prop.designSheetImageUrl || prop.designSheetImageBase64;
+      if (!identitySrc) {
+        console.warn("[SHEETDBG] animation: no identity sheet to anchor on", propId);
+        return;
+      }
+
+      onUpdateProp(propId, { animationSheetIsGenerating: true });
+      try {
+        // Fetch the identity sheet as raw base64. S3/CloudFront URLs must go through
+        // the server-side image proxy to avoid browser CORS errors.
+        let identitySheetBase64 = prop.designSheetImageBase64 || "";
+        if (!identitySheetBase64 && prop.designSheetImageUrl) {
+          const cleanUrl = prop.designSheetImageUrl.split("?")[0];
+          const proxyResp = await fetch(`/api/image-proxy?url=${encodeURIComponent(cleanUrl)}`);
+          if (!proxyResp.ok) throw new Error("Failed to load identity sheet image (proxy)");
+          const proxyData = await proxyResp.json();
+          identitySheetBase64 = proxyData.base64;
+        }
+        if (!identitySheetBase64) throw new Error("Failed to load identity sheet image");
+
+        const prompt = getCharacterAnimationSheetPrompt(
+          { name: prop.name, description: prop.description },
+          genre
+        );
+
+        const response = await fetch("/api/generate_character_sheet/generate-animation-sheet", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            characterName: prop.name,
+            prompt,
+            identitySheetBase64,
+            customApiKey: customApiKey || undefined,
+          }),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Animation sheet generation failed");
+
+        const imageBase64: string = data.imageBase64;
+        onUpdateProp(propId, {
+          animationSheetImageBase64: imageBase64,
+          animationSheetPrompt: prompt,
+        });
+
+        if (projectId) {
+          const url = await uploadCharacterAnimationSheetImage(projectId, propId, imageBase64, "image/png");
+          onUpdateProp(propId, {
+            animationSheetImageUrl: `${url}?t=${Date.now()}`,
+            animationSheetImageBase64: undefined,
+            animationSheetIsGenerating: false,
+          });
+          await updatePropAnimationSheetImage(projectId, propId, url, prompt);
+        } else {
+          onUpdateProp(propId, { animationSheetIsGenerating: false });
+        }
+        console.log("[SHEETDBG] animation done", { propId, name: prop.name });
+      } catch (err) {
+        console.error("[SHEETDBG] animation error", propId, err);
+        onUpdateProp(propId, { animationSheetIsGenerating: false });
+      }
+    },
+    [props, onUpdateProp, genre, customApiKey, projectId]
   );
 
   // Handle batch generation for all props without images
@@ -1385,7 +1549,7 @@ export default function PropListView({
                               d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Zm10.5-11.25h.008v.008h-.008V8.25Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z"
                             />
                           </svg>
-                          <span>Generate Design</span>
+                          <span>Generate</span>
                         </>
                       )}
                     </button>
@@ -1399,7 +1563,27 @@ export default function PropListView({
                       <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
                         <path strokeLinecap="round" strokeLinejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" />
                       </svg>
-                      <span>Save Template</span>
+                      <span>Save</span>
+                    </button>
+                  )}
+                  {isCharacter && prop.designSheetImageUrl && (
+                    <button
+                      onClick={(e) => { e.stopPropagation(); handleGenerateAnimationSheet(prop.id); }}
+                      disabled={prop.animationSheetIsGenerating}
+                      className="px-2 py-1.5 bg-purple-600/80 hover:bg-purple-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-[10px] font-bold rounded transition-colors flex items-center gap-1 shrink-0"
+                      title="Generate animation sheet (mouth/motion/lighting) anchored on this identity sheet"
+                    >
+                      {prop.animationSheetIsGenerating ? (
+                        <svg className="animate-spin h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                        </svg>
+                      ) : (
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25h-9A2.25 2.25 0 002.25 7.5v9a2.25 2.25 0 002.25 2.25z" />
+                        </svg>
+                      )}
+                      <span>{prop.animationSheetImageUrl ? "Redo Anim" : "Animation"}</span>
                     </button>
                   )}
                   <button
@@ -1436,7 +1620,14 @@ export default function PropListView({
                   />
                   {imageUrl && (
                     <button
-                      onClick={() => downloadImage(imageUrl, prop.name)}
+                      onClick={async () => {
+                        // Download the identity/design sheet, plus the animation sheet when present.
+                        await downloadImage(imageUrl, prop.name);
+                        if (prop.animationSheetImageUrl) {
+                          await downloadImage(prop.animationSheetImageUrl, `${prop.name}_animation`);
+                        }
+                      }}
+                      title={prop.animationSheetImageUrl ? "Download design + animation sheets" : "Download design sheet"}
                       className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-white text-[10px] font-bold rounded transition-colors flex items-center gap-1"
                     >
                       <svg
@@ -1558,6 +1749,31 @@ export default function PropListView({
                     </div>
                   )}
                 </div>
+
+                {/* Animation sheet inline preview (#547) */}
+                {isCharacter && (prop.animationSheetImageUrl || prop.animationSheetIsGenerating) && (
+                  <div className="w-full bg-black/30 p-2 rounded border border-purple-700/50">
+                    <span className="text-[8px] font-black text-purple-400 uppercase mb-2 block tracking-widest">
+                      Animation Sheet
+                    </span>
+                    {prop.animationSheetIsGenerating ? (
+                      <div className="w-full aspect-video flex items-center justify-center bg-black/30 rounded">
+                        <svg className="animate-spin h-6 w-6 text-purple-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                        </svg>
+                      </div>
+                    ) : (
+                      <img
+                        src={prop.animationSheetImageUrl}
+                        alt={`${prop.name} animation sheet`}
+                        className="w-full rounded object-contain cursor-zoom-in"
+                        onClick={(e) => { e.stopPropagation(); window.open(prop.animationSheetImageUrl!, "_blank"); }}
+                        title="Click to open full size"
+                      />
+                    )}
+                  </div>
+                )}
 
                 {/* Multiple Reference Thumbnails */}
                 {prop.referenceImages && prop.referenceImages.length > 0 && (

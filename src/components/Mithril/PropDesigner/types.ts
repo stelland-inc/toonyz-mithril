@@ -45,6 +45,13 @@ export interface Prop {
   designSheetImageUrl?: string; // S3 URL for persisted images
   isGenerating: boolean;
 
+  // Animation sheet generation (#547, characters only). Per-project mouth/motion/
+  // lighting sheet anchored on the identity (design) sheet image.
+  animationSheetPrompt?: string;
+  animationSheetImageBase64?: string;
+  animationSheetImageUrl?: string;
+  animationSheetIsGenerating?: boolean;
+
   // Reference image support (user can upload) - supports multiple images
   referenceImageBase64?: string; // Legacy: single image
   referenceImageUrl?: string; // Legacy: single URL
@@ -118,6 +125,8 @@ export interface PropMetadata {
   contextPrompts?: PropContext[];
   designSheetPrompt: string;
   designSheetImageRef: string; // S3 URL
+  animationSheetPrompt?: string;
+  animationSheetImageRef?: string; // S3 URL (#547)
   referenceImageRef?: string; // S3 URL (legacy single)
   referenceImageRefs?: string[]; // S3 URLs (multiple references)
 
@@ -231,6 +240,51 @@ export function getObjectDesignSheetPrompt(
   return `anime 2d style white background. 2d anime white product sheet of ${prop.name} in ${genre} setting, ${prop.description}, front view, side view, top view, high quality, character design sheet style, shading detail, no text. Style: ${styleKeyword}. No vfx or visual effects, no dust particles`;
 }
 
+/**
+ * Shared identity-sheet layout for character design sheets (#547).
+ *
+ * The series-wide visual anchor: a 7-view turnaround + 6 expressions + a
+ * [DO NOT CHANGE] stamp (name + locked attrs), bilingual (KO/EN) panel labels,
+ * and a no-invented-props rule. Written as flattened prose rather than a rigid
+ * multi-section block to avoid the gemini-3-pro-image-preview image-to-image 400
+ * that triggers on long/over-structured prompts.
+ */
+export function buildCharacterIdentitySheetPrompt(args: {
+  name: string;
+  description: string;
+  genre: string;
+  lockedAttrs?: string;
+}): string {
+  const { name, description, genre } = args;
+  const desc = description.trim();
+  const lockLine = args.lockedAttrs?.trim() ? ` Locked attributes: ${args.lockedAttrs.trim()}.` : "";
+  return `2d anime character identity sheet on a clean white background for "${name}", using the reference image as the exact visual anchor — do not invent a new pose, outfit, or design. Show a full turnaround of the same character in one consistent outfit and proportions: front, 3/4 front, side, 3/4 back, back, high angle, and low angle. Then a row of face close-ups with these expressions: neutral, smile, surprised, angry, sad, and worried. Label every panel in both Korean and English. Stamp a small "[DO NOT CHANGE / 변경 금지]" note into a corner listing the name (${name}), hair length and color, eye color, core outfit, and body proportions.${lockLine} Keep hair, eye color, facial features, outfit, and proportions identical across every panel. Do not add any props, bags, accessories, or objects that are not in the reference image or description.${desc ? ` ${desc}` : ""} ${genre}.`;
+}
+
+/**
+ * True when a character prompt is already the #547 identity sheet (it instructs a
+ * "full turnaround"). Anything else — a legacy 3-view prompt from the detect route,
+ * a raw master-appearance seed on a linked character, or an empty value — is NOT an
+ * identity sheet and should be upgraded at creation and generate time, so the sheet
+ * is consistent no matter which path (detection, master link, easy mode) seeded it.
+ */
+export function isIdentitySheetPrompt(prompt: string | undefined | null): boolean {
+  return Boolean(prompt && prompt.toLowerCase().includes("full turnaround"));
+}
+
+/**
+ * Animation sheet layout (#547, per-project). Anchored on the identity sheet image,
+ * so it inherits the locked look. Kept concise — this path is always image-to-image
+ * (anchored on the identity sheet) where verbose prompts risk the 400 gotcha.
+ */
+export function getCharacterAnimationSheetPrompt(
+  prop: { name: string; description?: string },
+  genre: string
+): string {
+  const desc = prop.description?.trim() ? ` ${prop.description.trim()}` : "";
+  return `2d anime character animation sheet on a clean white background, the same character as the reference identity sheet. Keep the face, hair, eye color, and outfit identical to the reference. Show mouth shapes A, E, I, O, U, talking, and closed as face close-ups; hair and outfit motion as idle, walk, run, and wind full-body poses; and lighting as daylight, backlit, and night or magic light. Label every panel in both Korean and English. Do not add props or accessories not shown in the reference.${desc} ${genre}.`;
+}
+
 export function getCharacterDesignSheetPrompt(
   prop: { name: string; description: string; csvDescription?: string },
   genre: string,
@@ -242,16 +296,10 @@ export function getCharacterDesignSheetPrompt(
     return trimmed.endsWith('.') ? trimmed : `${trimmed}.`;
   };
 
-  // If we have CSV description, use it with visual description
-  if (prop.csvDescription && prop.csvDescription.trim()) {
-    const csvDesc = ensurePeriod(prop.csvDescription);
-    const visualDesc = prop.description ? ensurePeriod(prop.description) : '';
-    return `Make 2d anime white background character sheet of who would be ${csvDesc} ${visualDesc} Maintain 1 full body front view, 1 face closeup view, 1 hands close up template. ${genre}.`;
-  }
-
-  // Otherwise use just the visual description
-  const visualDesc = ensurePeriod(prop.description);
-  return `Make 2d anime white background character sheet of who would be ${visualDesc} Maintain 1 full body front view, 1 face closeup view, 1 hands close up template. ${genre}.`;
+  const csvDesc = prop.csvDescription?.trim() ? ensurePeriod(prop.csvDescription) : "";
+  const visualDesc = prop.description ? ensurePeriod(prop.description) : "";
+  const description = [csvDesc, visualDesc].filter(Boolean).join(" ");
+  return buildCharacterIdentitySheetPrompt({ name: prop.name, description, genre });
 }
 
 // Easy Mode template for character design sheet
@@ -284,9 +332,11 @@ export function getEasyModeCharacterPrompt(
   if (prop.csvDescription && prop.csvDescription.trim()) {
     const csvDesc = ensurePeriod(prop.csvDescription);
     const visualDesc = prop.description ? ensurePeriod(prop.description) : '';
-    
-    // Format: CSV description + Visual description + Template + Genre
-    return `Make 2d anime white background character sheet of who would be ${csvDesc} ${visualDesc} Maintain 1 full body front view, 1 face closeup view, 1 hands close up template. ${genreText}.`;
+    return buildCharacterIdentitySheetPrompt({
+      name: prop.name,
+      description: `${csvDesc} ${visualDesc}`.trim(),
+      genre: genreText,
+    });
   }
 
   // Otherwise build from Easy Mode metadata
@@ -342,5 +392,11 @@ export function getEasyModeCharacterPrompt(
   const visualFeatures = `${hairColor} ${hairStyle} hair, ${eyeColor} eyes${outfitPart}`;
   const expressionPart = expression ? ` ${expression}.` : "";
 
-  return `Make 2d anime white background character sheet of who would be ${relationshipPhrase}, ${age}-year old ${gender}. ${visualFeatures}. ${personality}.${expressionPart} ${description} Maintain 1 full body front view, 1 face closeup view, 1 hands close up template. ${genreText}.`;
+  const structuredDesc = `${relationshipPhrase}, ${age}-year old ${gender}. ${visualFeatures}. ${personality}.${expressionPart} ${description}`.trim();
+  return buildCharacterIdentitySheetPrompt({
+    name: prop.name,
+    description: structuredDesc,
+    genre: genreText,
+    lockedAttrs: visualFeatures,
+  });
 }

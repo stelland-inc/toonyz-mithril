@@ -1986,6 +1986,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           profileImagePrompt: "",
           masterSheetImageId: "",
           masterSheetImagePrompt: "",
+          animationSheetImageId: "",
+          animationSheetImagePrompt: "",
           imageId: "",
           imagePrompt: "",
         })),

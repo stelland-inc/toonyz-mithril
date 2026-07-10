@@ -10,6 +10,7 @@ import {
   Pencil,
 } from "lucide-react";
 import { Character, Mode } from "./types";
+import type { MasterCharacterDocument } from "../services/firestore/types";
 import { ModeManager } from "./ModeManager";
 import { ProfileEditModal } from "./ProfileEditModal";
 
@@ -18,7 +19,8 @@ interface CharacterDetailProps {
   onBack: () => void;
   onUpdateField: (field: keyof Character, value: string | boolean) => void;
   onGenerateProfile: () => void;
-  onGenerateMasterSheet: () => void;
+  onGenerateMasterSheet: (force?: boolean) => void;
+  onGenerateAnimationSheet: () => void;
   onEditProfile: (editedImageBase64: string) => void;
   onAddMode: (mode: Omit<Mode, "id" | "imageBase64" | "imageUrl" | "isGenerating">) => void;
   onDeleteMode: (modeId: string) => void;
@@ -28,6 +30,12 @@ interface CharacterDetailProps {
   disabled?: boolean;
   styleReferenceBase64?: string;
   customApiKey?: string;
+  // Series linking (#551)
+  seriesId?: string;
+  masterCharacters?: MasterCharacterDocument[];
+  onLinkMasterCharacter?: (masterCharacterId: string) => void;
+  onPromoteToSeriesMaster?: () => void;
+  isPromoting?: boolean;
 }
 
 /**
@@ -69,6 +77,7 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
   onUpdateField,
   onGenerateProfile,
   onGenerateMasterSheet,
+  onGenerateAnimationSheet,
   onEditProfile,
   onAddMode,
   onDeleteMode,
@@ -78,6 +87,11 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
   disabled = false,
   styleReferenceBase64,
   customApiKey,
+  seriesId,
+  masterCharacters,
+  onLinkMasterCharacter,
+  onPromoteToSeriesMaster,
+  isPromoting = false,
 }) => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
@@ -101,6 +115,10 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
   const masterSheetSrc = getImageSrc(
     character.masterSheetImageBase64 || character.imageBase64,
     character.masterSheetImageUrl || character.imageUrl
+  );
+  const animationSheetSrc = getImageSrc(
+    character.animationSheetImageBase64,
+    character.animationSheetImageUrl
   );
 
   const handleDownload = (imageSrc: string, filename: string) => {
@@ -297,6 +315,39 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
             <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
               Master Sheet (16:9)
             </h3>
+
+            {/* Link to Character Master (series linking, #551) */}
+            {seriesId && (
+              <div className="mb-3">
+                <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">
+                  Link to Character Master
+                </label>
+                <select
+                  value={character.masterCharacterId || ""}
+                  onChange={(e) => onLinkMasterCharacter?.(e.target.value)}
+                  disabled={disabled || !onLinkMasterCharacter}
+                  className="w-full px-2 py-1 text-sm bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded focus:ring-[#619CD1] focus:border-[#619CD1] disabled:opacity-50"
+                >
+                  <option value="">Not linked</option>
+                  {(masterCharacters || []).map((master) => (
+                    <option key={master.id} value={master.id}>
+                      {master.name} ({master.id})
+                    </option>
+                  ))}
+                </select>
+                {character.identitySheetSource === "series" && (
+                  <p className="text-xs text-green-600 dark:text-green-400 mt-1">
+                    Using series identity sheet — shared across every project linked to this character.
+                  </p>
+                )}
+                {character.masterCharacterId && character.identitySheetSource === "local" && masterSheetSrc && (
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                    Local sheet — not yet shared with the series. Promote it below so other episodes pick it up.
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="relative aspect-video bg-gray-200 dark:bg-gray-700 rounded-lg overflow-hidden">
               {character.masterSheetIsGenerating || character.isGenerating ? (
                 <div className="absolute inset-0 flex items-center justify-center">
@@ -309,6 +360,20 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
                     alt={`${character.name} master sheet`}
                     className="w-full h-full object-cover"
                   />
+                  {/* Series vs. local source indicator */}
+                  {character.masterCharacterId && (
+                    <div className="absolute top-2 left-2">
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-medium rounded ${
+                          character.identitySheetSource === "series"
+                            ? "bg-green-600/90 text-white"
+                            : "bg-gray-600/90 text-white"
+                        }`}
+                      >
+                        {character.identitySheetSource === "series" ? "Series" : "Local"}
+                      </span>
+                    </div>
+                  )}
                   {/* Overlay button */}
                   <div className="absolute bottom-2 right-2">
                     <button
@@ -332,27 +397,104 @@ export const CharacterDetail: React.FC<CharacterDetailProps> = ({
                 </div>
               )}
             </div>
-            <button
-              onClick={onGenerateMasterSheet}
-              disabled={
-                disabled ||
-                character.masterSheetIsGenerating ||
-                character.isGenerating ||
-                !profileSrc
-              }
-              className="mt-3 flex items-center gap-2 px-4 py-2 bg-[#619CD1] text-white rounded-lg hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed"
-              title={!profileSrc ? "Generate profile first" : ""}
-            >
-              <Image className="w-4 h-4" />
-              {character.masterSheetIsGenerating || character.isGenerating
-                ? "Generating..."
-                : masterSheetSrc
-                ? "Regenerate Master Sheet"
-                : "Generate Master Sheet"}
-            </button>
+            <div className="mt-3 flex gap-2 flex-wrap">
+              <button
+                onClick={() => onGenerateMasterSheet(character.identitySheetSource === "series")}
+                disabled={
+                  disabled ||
+                  character.masterSheetIsGenerating ||
+                  character.isGenerating ||
+                  !profileSrc
+                }
+                className="flex items-center gap-2 px-4 py-2 bg-[#619CD1] text-white rounded-lg hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed"
+                title={!profileSrc ? "Generate profile first" : ""}
+              >
+                <Image className="w-4 h-4" />
+                {character.masterSheetIsGenerating || character.isGenerating
+                  ? "Generating..."
+                  : character.identitySheetSource === "series"
+                  ? "Regenerate Anyway"
+                  : masterSheetSrc
+                  ? "Regenerate Master Sheet"
+                  : "Generate Master Sheet"}
+              </button>
+              {character.masterCharacterId && seriesId && masterSheetSrc && character.identitySheetSource !== "series" && (
+                <button
+                  onClick={onPromoteToSeriesMaster}
+                  disabled={disabled || isPromoting || character.masterSheetIsGenerating}
+                  className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                  title="Make this the shared identity sheet for the series"
+                >
+                  {isPromoting ? "Promoting..." : "Promote to Series Master"}
+                </button>
+              )}
+            </div>
             {!profileSrc && (
               <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-2">
                 Profile image required for master sheet generation.
+              </p>
+            )}
+          </div>
+
+          {/* Animation Sheet Section (#552) — anchored on the resolved identity sheet */}
+          <div className="bg-gray-100 dark:bg-gray-800 rounded-lg p-4">
+            <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
+              Animation Sheet (16:9)
+            </h3>
+            <div className="relative aspect-video bg-gray-200 dark:bg-gray-700 rounded-lg overflow-hidden">
+              {character.animationSheetIsGenerating ? (
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <Loader2 className="w-8 h-8 text-[#619CD1] animate-spin" />
+                </div>
+              ) : animationSheetSrc ? (
+                <>
+                  <img
+                    src={animationSheetSrc}
+                    alt={`${character.name} animation sheet`}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute bottom-2 right-2">
+                    <button
+                      onClick={() => handleDownload(animationSheetSrc, `${character.name}-animationsheet.png`)}
+                      className="p-1.5 bg-black/50 hover:bg-black/70 rounded text-white"
+                      title="Download"
+                    >
+                      <Download className="w-4 h-4" />
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-400">
+                  <Image className="w-8 h-8 mb-2" />
+                  <span className="text-sm">No animation sheet</span>
+                  {!masterSheetSrc && (
+                    <span className="text-xs mt-1 text-yellow-500">
+                      Generate master sheet first
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+            <button
+              onClick={onGenerateAnimationSheet}
+              disabled={
+                disabled ||
+                character.animationSheetIsGenerating ||
+                !masterSheetSrc
+              }
+              className="mt-3 flex items-center gap-2 px-4 py-2 bg-[#619CD1] text-white rounded-lg hover:bg-[#4A84BA] disabled:opacity-50 disabled:cursor-not-allowed"
+              title={!masterSheetSrc ? "Generate master sheet first" : ""}
+            >
+              <Image className="w-4 h-4" />
+              {character.animationSheetIsGenerating
+                ? "Generating..."
+                : animationSheetSrc
+                ? "Regenerate Animation Sheet"
+                : "Generate Animation Sheet"}
+            </button>
+            {!masterSheetSrc && (
+              <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-2">
+                Master/identity sheet required for animation sheet generation.
               </p>
             )}
           </div>

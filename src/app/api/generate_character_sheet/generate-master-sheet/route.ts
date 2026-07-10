@@ -5,6 +5,7 @@ import { AIOutputError } from '@/lib/ai/errors';
 import { characterMasterSheetV1 } from "@/lib/ai/prompts/character-sheet";
 
 interface GenerateMasterSheetRequest {
+  characterName: string;
   prompt: string;
   profileImageBase64: string;
   styleReferenceBase64?: string;
@@ -41,11 +42,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { prompt, profileImageBase64, styleReferenceBase64, customApiKey } = body;
+    const { characterName, prompt, profileImageBase64, styleReferenceBase64, customApiKey } = body;
 
     if (!prompt || typeof prompt !== "string") {
       return NextResponse.json(
         { error: "Prompt is required and must be a string" },
+        { status: 400 }
+      );
+    }
+
+    if (!characterName || typeof characterName !== "string") {
+      return NextResponse.json(
+        { error: "characterName is required and must be a string" },
         { status: 400 }
       );
     }
@@ -92,7 +100,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Build the master sheet prompt
-    parts.push({ text: characterMasterSheetV1.render({ prompt }) });
+    parts.push({ text: characterMasterSheetV1.render({ characterName, characterDetails: prompt }) });
 
 
     const response = await callGeminiImage({

@@ -5,8 +5,9 @@ import { HookTypeBadge } from "./HookTypeBadge";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
 import { DirectionGoalPatternControl } from "./DirectionGoalPatternControl";
 import { ClipRow } from "./ClipRow";
+import { SceneReasoningPanel } from "./SceneReasoningPanel";
 import { useLanguage } from "../../../../contexts/LanguageContext";
-import type { AdaptedScene, AdaptedClip, RagReference, DirectionValidationMessage } from "../../services/firestore/types";
+import type { AdaptedScene, AdaptedClip, ImportanceRanking, RagReference, DirectionValidationMessage } from "../../services/firestore/types";
 import type { DirectionGoal } from "../../config/directionGrammar";
 
 interface AdaptedStoryTableProps {
@@ -200,6 +201,18 @@ export function AdaptedStoryTable({
                       )}
                     </div>
                   )}
+
+                  <SceneReasoningPanel
+                    scene={scene}
+                    onUpdateImportance={
+                      onUpdateScene
+                        ? (patch: Partial<ImportanceRanking>) =>
+                            onUpdateScene(sceneIndex, {
+                              importance: { ...(scene.importance ?? { primaryFocus: "" }), ...patch },
+                            })
+                        : undefined
+                    }
+                  />
 
                   {clips.length === 0 ? (
                     <p className="text-xs text-gray-400 dark:text-gray-600">No clips in this scene.</p>

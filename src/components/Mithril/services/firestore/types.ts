@@ -123,6 +123,23 @@ export type ScenePurpose =
   | 'revenge'
   | 'cliffhanger';
 
+/**
+ * CANONICAL DEFINITION — shared across the StoryAdaptation-stage specs.
+ * The structural role of a narrative unit. Consumed per-scene here
+ * (SceneReasoning.narrativeFunction) and per-event by the Story Graph
+ * (StoryEvent.function, docs/story-graph-spec.md). Define ONCE here;
+ * both features import it. Do not fork this enum.
+ */
+export type NarrativeFunction =
+  | 'foreshadowing'
+  | 'conflict_start'
+  | 'twist'
+  | 'emotional_transition'
+  | 'information_delivery'
+  | 'setup'
+  | 'payoff'
+  | 'resolution';
+
 export interface RagReference {
   structureSlot?: string;
   adaptationAction?: string;
@@ -170,6 +187,57 @@ export interface DirectionValidationMessage {
   sceneIndex: number;
 }
 
+/**
+ * Why this scene exists in the story and what the audience must take from it.
+ * Produced in the reasoning pass BEFORE clips are authored, and BEFORE the
+ * L1 direction-grammar goal is chosen. Drives importance -> directionGoal.
+ */
+export interface SceneReasoning {
+  /** What should the audience FEEL by the end of this scene. One sentence. */
+  sceneGoal: string;
+
+  /** This scene's structural job in the narrative. Distinct axis from `hookType`
+   *  (which is beat-position) and `scenePurpose` (which is thematic content). */
+  narrativeFunction: NarrativeFunction;
+
+  /** Emotional arc across the scene: where it starts -> where it lands.
+   *  Scene-level; per-clip `AdaptedClip.emotionalBeat` remains the granular track. */
+  emotionalArc: {
+    from: string;
+    to: string;
+  };
+
+  /** The single audience-question this scene raises or answers. Drives pacing/reveal. */
+  audienceQuestion?: string;
+
+  /** What the audience must NOT miss — the change that carries the scene.
+   *  Free text; short. e.g. "the moment their eyes change on seeing the photo". */
+  audienceMustNotice: string;
+
+  /** When information should land for maximum effect, relative to the scene. */
+  revealTiming?: 'immediate' | 'delayed' | 'withheld' | 'gradual';
+
+  /** Confidence of the reasoning pass, 0-1. Low values flag for human review. */
+  confidence?: number;
+}
+
+/**
+ * What the camera/generation should prioritize vs. ignore in this scene.
+ * This is the "what to emphasize" ranking that feeds L1 goal selection and,
+ * downstream, the storyboard's shot/focus choices.
+ */
+export interface ImportanceRanking {
+  /** The primary subject the audience must see. Prefer a character name that
+   *  matches a `charactersFeatured` entry so clips can bind `focusCharacter`. */
+  primaryFocus: string;
+
+  /** Supporting information delivered second. Object/prop/detail or character. */
+  secondaryFocus?: string;
+
+  /** Elements intentionally de-emphasized this scene (background, props, extras). */
+  ignore?: string[];
+}
+
 export interface AdaptedScene {
   sceneTitle: string;
   narrativeBeat: string;
@@ -186,6 +254,8 @@ export interface AdaptedScene {
   directionPatternId?: string;
   directionPatternConfidence?: number;
   directionMatchedTriggers?: string[];
+  reasoning?: SceneReasoning;
+  importance?: ImportanceRanking;
 }
 
 export interface StoryAdaptationDocument {
@@ -258,6 +328,11 @@ export interface CharacterDocument {
   masterSheetImageRef: string;
   masterSheetImagePrompt: string;
 
+  // Animation Sheet (16:9, mouth/motion/lighting) — per-project, anchored on the
+  // identity sheet (#552). Optional: only present once generated.
+  animationSheetImageRef?: string;
+  animationSheetImagePrompt?: string;
+
   // Legacy fields for backward compatibility
   imageRef: string; // S3 URL - maps to masterSheetImageRef
   imagePrompt: string; // maps to masterSheetImagePrompt
@@ -266,6 +341,12 @@ export interface CharacterDocument {
   // Used by collectCharacterRefs to match storyboard imagePrompts that reference
   // the ID form instead of the human name.
   canonicalIds?: string[];
+
+  // Series linking (#551) — id into characterMasters/{seriesId}/characters/{id}
+  masterCharacterId?: string;
+  // Where the current masterSheetImageRef came from: the series master's
+  // identitySheetRef, or generated locally in this project.
+  identitySheetSource?: 'series' | 'local';
 }
 
 // ============================================
@@ -348,6 +429,10 @@ export interface MasterCharacterDocument {
   items: MasterCharacterItem[];  // 아이템
   relationships: MasterCharacterRelationship[]; // 인물관계
   promptAssemblies?: MasterCharacterPromptAssembly[]; // 프롬프트조립
+  identitySheetRef?: string | null;      // S3 URL — canonical identity sheet for the series
+  identitySheetPrompt?: string | null;
+  animationSheetRef?: string | null;     // S3 URL — mouth/motion/lighting sheet
+  animationSheetPrompt?: string | null;
   importedAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -480,6 +565,9 @@ export interface PropDocument {
   contextPrompts: PropContextDocument[];
   designSheetPrompt: string;
   designSheetImageRef: string; // S3 URL
+  // Animation sheet (#547, characters only) — anchored on the identity/design sheet.
+  animationSheetPrompt?: string;
+  animationSheetImageRef?: string; // S3 URL
   referenceImageRef?: string; // S3 URL (legacy single reference)
   referenceImageRefs?: string[]; // S3 URLs (multiple references)
 
@@ -534,6 +622,8 @@ export interface SavePropInput {
   contextPrompts?: PropContextDocument[];
   designSheetPrompt?: string;
   designSheetImageRef?: string;
+  animationSheetPrompt?: string;
+  animationSheetImageRef?: string; // #547
   referenceImageRef?: string; // Legacy single reference
   referenceImageRefs?: string[]; // Multiple references
 
@@ -570,6 +660,8 @@ export interface UpdatePropInput {
   contextPrompts?: PropContextDocument[];
   designSheetPrompt?: string;
   designSheetImageRef?: string;
+  animationSheetPrompt?: string;
+  animationSheetImageRef?: string; // #547
   referenceImageRef?: string; // Legacy single reference
   referenceImageRefs?: string[]; // Multiple references
 
@@ -873,9 +965,17 @@ export interface SaveCharacterInput {
   masterSheetImageRef?: string;
   masterSheetImagePrompt?: string;
 
+  // Animation sheet image (#552)
+  animationSheetImageRef?: string;
+  animationSheetImagePrompt?: string;
+
   // Legacy fields
   imageRef?: string;
   imagePrompt?: string;
+
+  // Series linking (#551)
+  masterCharacterId?: string;
+  identitySheetSource?: 'series' | 'local';
 }
 
 export interface UpdateCharacterInput {
@@ -902,12 +1002,20 @@ export interface UpdateCharacterInput {
   masterSheetImageRef?: string;
   masterSheetImagePrompt?: string;
 
+  // Animation sheet image (#552)
+  animationSheetImageRef?: string;
+  animationSheetImagePrompt?: string;
+
   // Legacy fields
   imageRef?: string;
   imagePrompt?: string;
 
   // Guided-flow: canonical IDs from IDConverter glossary variants
   canonicalIds?: string[];
+
+  // Series linking (#551)
+  masterCharacterId?: string;
+  identitySheetSource?: 'series' | 'local';
 }
 
 export interface SaveModeInput {

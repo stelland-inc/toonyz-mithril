@@ -16,8 +16,10 @@ import {
   assembleReferencedCharacterPrompts,
   collectReferencedCharacterImageUrls,
   collectSuccessfulCharacterFrameRefs,
+  findReferencedMasterCharacters,
   getEpisodeOverrides,
   getMasterCharacters,
+  recordSuccessfulCharacterReference,
   type EpisodeOverrideDocument,
   type MasterCharacterDocument,
 } from "../services/firestore";
@@ -1038,6 +1040,21 @@ const { language, dictionary } = useLanguage();
               editedImageRef: frame.editedImageUrl || null,
             });
             savedToFirestore = true;
+
+            // CR-6: best-effort reference accumulation — never blocks or fails the frame save.
+            const seriesId = currentProject?.seriesId;
+            if (seriesId) {
+              for (const master of findReferencedMasterCharacters(frame.prompt, masterCharacters)) {
+                recordSuccessfulCharacterReference(seriesId, master.id, {
+                  episodeLabel: currentProjectId,
+                  batch: frame.frameLabel,
+                  prompt: frame.prompt,
+                  referenceImagePath: imageUrl,
+                }).catch((err) => {
+                  console.warn(`[ImageGen] Failed to accumulate reference for ${master.id}:`, err);
+                });
+              }
+            }
           } catch (uploadErr) {
             console.error("[ImageGen] Error uploading to S3 or saving to Firestore:", uploadErr);
             // Keep the base64 URL as fallback but warn user

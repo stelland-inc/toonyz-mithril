@@ -72,8 +72,12 @@ export async function loadCharacterSheet(
       profileImagePrompt: char.profileImagePrompt || "",
       masterSheetImageId: char.masterSheetImageRef || char.imageRef || "",
       masterSheetImagePrompt: char.masterSheetImagePrompt || char.imagePrompt || "",
+      animationSheetImageId: char.animationSheetImageRef || "",
+      animationSheetImagePrompt: char.animationSheetImagePrompt || "",
       imageId: char.imageRef,
       imagePrompt: char.imagePrompt,
+      masterCharacterId: char.masterCharacterId,
+      identitySheetSource: char.identitySheetSource,
     })),
   };
   return result;
@@ -166,6 +170,8 @@ export async function loadPropDesigner(
     contextPrompts: prop.contextPrompts,
     designSheetPrompt: prop.designSheetPrompt,
     designSheetImageRef: prop.designSheetImageRef,
+    animationSheetPrompt: prop.animationSheetPrompt,
+    animationSheetImageRef: prop.animationSheetImageRef,
     referenceImageRef: prop.referenceImageRef,
     referenceImageRefs: prop.referenceImageRefs,
     age: prop.age,
