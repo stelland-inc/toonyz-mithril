@@ -14,9 +14,10 @@ def validate_storyboard_output(result: dict, stage: str = "storyboard") -> None:
     scenes = result.get("scenes")
     if not isinstance(scenes, list) or len(scenes) == 0:
         raise VideoJobError.validation_error(stage, "scenes is missing or empty")
+    # Video prompts are authored downstream by DirectionAnalysis (Seedance), not the
+    # storyboard stage — storyboard no longer emits videoPrompt/cameraTechnique/variants.
     required_clip_fields = [
-        "story", "imagePrompt", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
-        "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD",
+        "story", "imagePrompt",
         "length", "accumulatedTime", "backgroundPrompt",
     ]
     for si, scene in enumerate(scenes):

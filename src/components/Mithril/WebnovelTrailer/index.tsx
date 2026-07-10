@@ -24,7 +24,7 @@ import {
   getImageGenFrames,
 } from "../services/firestore";
 import { useVideoOrchestrator, type ClipUpdate } from "../VideoGenerator/useVideoOrchestrator";
-import { assembleSeedancePrompt } from "../VideoGenerator/utils/assembleSeedancePrompt";
+import { assembleSeedanceVariantPrompt } from "../VideoGenerator/utils/assembleSeedancePrompt";
 import { getClips } from "../services/firestore/storyboard";
 import { useProject } from "@/contexts/ProjectContext";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
@@ -109,14 +109,17 @@ function getVariantPromptField(variant: VariantKey): VariantPromptField {
 }
 
 function getEffectivePromptValue(frame: WebnovelTrailerFrame, provider: string, variant: VariantKey): string {
+  // DirectionAnalysis is the authoritative prompt source (per-variant) when present —
+  // it authors the final motion-rich Seedance prompt. Storyboard no longer emits
+  // videoPrompt(A-D), so these remain only as manual-edit / CSV-import fallbacks
+  // for frames that have no DirectionAnalysis.
+  if (frame.directionAnalysis) {
+    return assembleSeedanceVariantPrompt(frame.directionAnalysis, variant);
+  }
   const variantPrompt = frame[getVariantPromptField(variant)]?.trim();
   if (variantPrompt) return variantPrompt;
   const field = getEffectivePromptField(provider);
   if (field !== 'veoPrompt' && frame[field]?.trim()) return frame[field]!;
-  // Seedance assembled prompt from DirectionAnalysis (when available)
-  if (frame.directionAnalysis) {
-    return assembleSeedancePrompt(frame.directionAnalysis)[0].prompt;
-  }
   return frame.veoPrompt;
 }
 
@@ -1761,6 +1764,12 @@ export default function WebnovelTrailer() {
         }
 
         const basePrompt = getEffectivePromptValue(frame, effectiveProvider, variant);
+        // DirectionAnalysis is mandatory: a storyboard-origin frame has no prompt
+        // until DA runs (storyboard no longer authors videoPrompt). CSV-imported
+        // frames with their own prompt still pass through the fallback.
+        if (!basePrompt.trim()) {
+          throw new Error(`No prompt for variant ${variant}. Run Direction Analysis (or provide a prompt) before generating.`);
+        }
         const movementTokens = selectedStyleId
           ? resolveStyle(selectedStyleId, { projectFormat: aspectRatio === '9:16' ? 'portrait' : 'landscape' }).movementTokens
           : [];

@@ -15,11 +15,6 @@ import anyio
 from google import genai
 
 from app.config import get_settings
-from app.core.camera_choreography import (
-    build_camera_rebalance_feedback,
-    evaluate_camera_distribution,
-)
-from app.core.camera_purpose import build_camera_purpose_block
 from app.core.direction_grammar import get_pattern
 from app.core.errors import (
     ErrorCode,
@@ -94,14 +89,6 @@ STORYBOARD_RESPONSE_SCHEMA = {
                                 "imagePromptC": {"type": "STRING"},
                                 "imagePromptD": {"type": "STRING"},
                                 "imagePrompt": {"type": "STRING"},
-                                "videoPrompt": {"type": "STRING"},
-                                "soraVideoPrompt": {"type": "STRING"},
-                                "veoVideoPrompt": {"type": "STRING"},
-                                "videoPromptA": {"type": "STRING"},
-                                "videoPromptB": {"type": "STRING"},
-                                "videoPromptC": {"type": "STRING"},
-                                "videoPromptD": {"type": "STRING"},
-                                "cameraTechnique": {"type": "STRING"},
                                 "emotionIntensity": {"type": "INTEGER"},
                                 "dialogue": {"type": "STRING"},
                                 "dialogueEn": {"type": "STRING"},
@@ -127,9 +114,7 @@ STORYBOARD_RESPONSE_SCHEMA = {
                             "required": [
                                 "story", "attentionDevice", "attentionAction", "attentionExpression", "attentionMood",
                                 "imagePromptA", "imagePromptB", "imagePromptC", "imagePromptD",
-                                "imagePrompt", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
-                                "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD",
-                                "cameraTechnique", "emotionIntensity",
+                                "imagePrompt", "emotionIntensity",
                                 "dialogue", "dialogueEn", "narration", "narrationEn",
                                 "sfx", "sfxEn", "bgm", "bgmEn",
                                 "length", "accumulatedTime", "backgroundPrompt", "backgroundId",
@@ -200,14 +185,6 @@ SLOT_CLIP_SCHEMA = {
         "imagePromptC": {"type": "STRING"},
         "imagePromptD": {"type": "STRING"},
         "imagePrompt": {"type": "STRING"},
-        "videoPrompt": {"type": "STRING"},
-        "soraVideoPrompt": {"type": "STRING"},
-        "veoVideoPrompt": {"type": "STRING"},
-        "videoPromptA": {"type": "STRING"},
-        "videoPromptB": {"type": "STRING"},
-        "videoPromptC": {"type": "STRING"},
-        "videoPromptD": {"type": "STRING"},
-        "cameraTechnique": {"type": "STRING"},
         "emotionIntensity": {"type": "INTEGER"},
         "dialogue": {"type": "STRING"},
         "dialogueEn": {"type": "STRING"},
@@ -243,9 +220,7 @@ SLOT_CLIP_SCHEMA = {
         "sceneTitle", "story",
         "attentionDevice", "attentionAction", "attentionExpression", "attentionMood",
         "imagePromptA", "imagePromptB", "imagePromptC", "imagePromptD",
-        "imagePrompt", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
-        "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD",
-        "cameraTechnique", "emotionIntensity",
+        "imagePrompt", "emotionIntensity",
         "dialogue", "dialogueEn", "narration", "narrationEn",
         "sfx", "sfxEn", "bgm", "bgmEn",
         "length", "accumulatedTime", "backgroundPrompt", "backgroundId",
@@ -488,97 +463,6 @@ def _append_suffix(prompt: str) -> str:
     # Connect naturally based on punctuation
     connector = " " if (trimmed.endswith('.') or trimmed.endswith(',')) else ", "
     return f"{trimmed}{connector}{IMAGE_PROMPT_SUFFIX}"
-
-
-# Maps canonical cameraTechnique values to the Seedance camera phrase used in
-# videoPrompt. Must stay in sync with CAMERA_TECHNIQUES in camera_choreography.py.
-_TECHNIQUE_TO_CAMERA_PHRASE: dict[str, str] = {
-    "push_in": "camera slow push-in",
-    "pull_out": "camera slow pull-out",
-    "tracking": "camera tracking shot",
-    "fixed": "camera fixed, locked-off",
-    "dutch_angle": "camera dutch angle",
-    "handheld": "camera handheld",
-}
-
-# Each Seedance variant (A/B/C/D) has one mandatory camera phrase that must
-# appear verbatim.  Keys match the suffix used in videoPromptA/B/C/D.
-_VARIANT_CAMERA_PHRASE: dict[str, str] = {
-    "A": "camera slow push-in",
-    "B": "camera tracking shot",
-    "C": "camera fixed, locked-off",
-    "D": "camera slow pull-out",
-}
-
-# Regex fragments that detect the presence of each variant's camera phrase.
-_VARIANT_CAMERA_PATTERN: dict[str, re.Pattern[str]] = {
-    "A": re.compile(r"push.in", re.IGNORECASE),
-    "B": re.compile(r"tracking", re.IGNORECASE),
-    "C": re.compile(r"fixed|locked.off", re.IGNORECASE),
-    "D": re.compile(r"pull.out", re.IGNORECASE),
-}
-
-
-def _ensure_variant_camera(prompt: str, variant: str) -> str:
-    """Guarantee the mandatory camera phrase is present in a Seedance variant prompt.
-
-    If the expected camera phrase is missing (dropped after Style & Mood or
-    otherwise absent), it is injected before the constraint tail.
-    """
-    cleaned = (prompt or "").strip()
-    if not cleaned or _VARIANT_CAMERA_PATTERN[variant].search(cleaned):
-        return cleaned
-    phrase = _VARIANT_CAMERA_PHRASE[variant].capitalize() + "."
-    connector = " " if cleaned.endswith((".", "!", "?")) else ". "
-    return f"{cleaned}{connector}{phrase}"
-
-
-def _ensure_seedance_video_prompt(prompt: str, camera_technique: str | None = None) -> str:
-    """Make the generic/default videoPrompt usable as a Seedance baseline.
-
-    Args:
-        prompt: The raw videoPrompt string from the AI output.
-        camera_technique: The clip's cameraTechnique value (e.g. "push_in").
-            When the camera instruction is missing, the technique-specific phrase
-            is injected instead of the generic "Camera fixed, locked-off."
-    """
-    cleaned = (prompt or "").strip()
-    if not cleaned:
-        cleaned = "A character holds still in the scene."
-
-    additions: list[str] = []
-    lower = cleaned.lower()
-
-    if not re.search(r"\b(camera|static shot|fixed|locked-off|tracking shot|push-in|pull-out|pan|tilt|zoom|dolly|handheld)\b", lower):
-        camera_phrase = _TECHNIQUE_TO_CAMERA_PHRASE.get(camera_technique or "", "camera fixed, locked-off")
-        additions.append(camera_phrase.capitalize() + ".")
-
-    if not re.search(r"\b(light|lighting|lit|golden hour|rim light|window light|neon|backlit|overcast|shadow|glow)\b", lower):
-        additions.append("Soft natural window light.")
-
-    if not re.search(r"\b(style|anime|film tone|35mm|naturalistic|storybook|imax|documentary)\b", lower):
-        additions.append("Style high-quality anime film tone.")
-
-    constraints: list[str] = []
-    if "avoid jitter" not in lower:
-        constraints.append("avoid jitter")
-    if "avoid temporal flicker" not in lower:
-        constraints.append("avoid temporal flicker")
-    if "avoid bent limbs" not in lower:
-        constraints.append("avoid bent limbs")
-    if "avoid identity drift" not in lower:
-        constraints.append("avoid identity drift")
-    if "random japanese" not in lower:
-        constraints.append("random Japanese elements")
-
-    if constraints:
-        additions.append("Avoid " + ", ".join(c.replace("avoid ", "") for c in constraints) + ".")
-
-    if additions:
-        connector = " " if cleaned.endswith((".", "!", "?")) else ". "
-        cleaned = f"{cleaned}{connector}{' '.join(additions)}"
-
-    return cleaned.strip()
 
 
 def _sanitize_storyboard_error_message(exc: Exception) -> str:
@@ -1239,19 +1123,6 @@ async def process_storyboard(
                 f"{sum(len(s.get('clips', [])) for s in result.get('scenes', []))} clips"
             )
 
-            # Camera choreography gate: observability-only for the template/slot path
-            # (one clip per slot across many sequential calls — too costly to regenerate
-            # as a whole). Log a warning if the distribution is unbalanced; do not retry.
-            camera_dist = evaluate_camera_distribution(_flatten_clips(result))
-            if not camera_dist.is_ok:
-                logger.warning(
-                    "[STORYBOARD] %s - camera choreography gate: unbalanced distribution "
-                    "(template/slot path, observability-only) — max_technique=%s max_share=%.1f%% "
-                    "distinct_count=%d invalid_count=%d",
-                    job_id, camera_dist.max_technique, camera_dist.max_share * 100,
-                    camera_dist.distinct_count, camera_dist.invalid_count,
-                )
-
             try:
                 from app.services.credits import get_credits_service, get_text_cost
                 _cost = get_text_cost(MODEL_NAME, _usage.prompt_token_count or 0, _usage.candidates_token_count or 0)
@@ -1312,101 +1183,22 @@ async def process_storyboard(
             logger.info(f"[STORYBOARD] {job_id} - Merged: {len(result.get('scenes', []))} scenes total")
             validate_storyboard_output(result)
 
-            # Camera choreography gate: observability-only for the batched path (multiple
-            # sequential Gemini calls merged — too costly to regenerate as a whole). Log a
-            # warning if the distribution is unbalanced; do not retry or fail the job.
-            camera_dist = evaluate_camera_distribution(_flatten_clips(result))
-            if not camera_dist.is_ok:
-                logger.warning(
-                    "[STORYBOARD] %s - camera choreography gate: unbalanced distribution "
-                    "(batched path, observability-only) — max_technique=%s max_share=%.1f%% "
-                    "distinct_count=%d invalid_count=%d",
-                    job_id, camera_dist.max_technique, camera_dist.max_share * 100,
-                    camera_dist.distinct_count, camera_dist.invalid_count,
-                )
-
         else:
-            # Single-call path. Wrapped in a camera-choreography regen gate: generate,
-            # evaluate the cameraTechnique distribution across all clips, and regenerate
-            # with corrective feedback if the distribution is unbalanced. Disabled (single
-            # pass) when settings.camera_choreography_gate_enabled is False.
-            gate_enabled = settings.camera_choreography_gate_enabled
-            gate_max_attempts = max(1, settings.camera_choreography_gate_max_attempts) if gate_enabled else 1
+            # Single-call path. Camera direction (shot size / mode / motion amplitude) is
+            # authored downstream by DirectionAnalysis (Seedance), so the storyboard stage
+            # generates once with no camera-choreography gate.
+            await check_cancellation(job_id)
 
-            best_result: dict | None = None
-            best_max_share = 2.0  # lower is better; start above any possible share (max 1.0)
-            best_camera_dist = None
-            result = None
-            _usage = None
-            camera_feedback_block = ""
-
-            # Compute the scene_purpose camera codebook block once — it is stable across
-            # gate retry attempts (only camera_feedback_block changes per attempt).
-            adapted_scenes_list_for_purpose = getattr(job, "adapted_scenes", None) or []
-            camera_purpose_block = (
-                build_camera_purpose_block(adapted_scenes_list_for_purpose)
-                if adapted_scenes_list_for_purpose else ""
-            )
-
-            for gate_attempt in range(1, gate_max_attempts + 1):
-                await check_cancellation(job_id)
-
-                if job.is_trailer_mode and job.selected_trailer_script:
-                    logger.info(f"[STORYBOARD] {job_id} - Trailer mode: non-sequential storyboard generation...")
-                    result, _usage = await _generate_trailer_storyboard_with_gemini(
-                        job, api_key,
-                        camera_feedback_block=camera_feedback_block,
-                        camera_purpose_block=camera_purpose_block,
-                    )
-                else:
-                    logger.info(f"[STORYBOARD] {job_id} - Calling Gemini API for storyboard generation...")
-                    result, _usage = await _generate_storyboard_with_gemini(
-                        job, api_key,
-                        continuation_context=job.prev_part_context or None,
-                        prompt_variant=prompt_variant,
-                        camera_feedback_block=camera_feedback_block,
-                        camera_purpose_block=camera_purpose_block,
-                    )
-
-                camera_dist = evaluate_camera_distribution(_flatten_clips(result))
-
-                if camera_dist.max_share < best_max_share:
-                    best_max_share = camera_dist.max_share
-                    best_result = result
-                    best_camera_dist = camera_dist
-
-                if not gate_enabled:
-                    # Gate disabled — accept first result immediately.
-                    break
-                if camera_dist.is_ok:
-                    logger.info(
-                        "[STORYBOARD] %s - camera choreography gate: distribution OK "
-                        "(max_technique=%s max_share=%.1f%% distinct_count=%d) on attempt %d/%d",
-                        job_id, camera_dist.max_technique, camera_dist.max_share * 100,
-                        camera_dist.distinct_count, gate_attempt, gate_max_attempts,
-                    )
-                    break
-                if gate_attempt >= gate_max_attempts:
-                    logger.info(
-                        "[STORYBOARD] %s - camera choreography gate: exhausted %d attempt(s), "
-                        "accepting best-seen distribution (max_technique=%s max_share=%.1f%% "
-                        "distinct_count=%d invalid_count=%d)",
-                        job_id, gate_max_attempts, best_camera_dist.max_technique,
-                        best_camera_dist.max_share * 100, best_camera_dist.distinct_count,
-                        best_camera_dist.invalid_count,
-                    )
-                    break
-                logger.info(
-                    "[STORYBOARD] %s - camera choreography gate: unbalanced distribution "
-                    "(max_technique=%s max_share=%.1f%% distinct_count=%d invalid_count=%d) "
-                    "on attempt %d/%d, regenerating",
-                    job_id, camera_dist.max_technique, camera_dist.max_share * 100,
-                    camera_dist.distinct_count, camera_dist.invalid_count,
-                    gate_attempt, gate_max_attempts,
+            if job.is_trailer_mode and job.selected_trailer_script:
+                logger.info(f"[STORYBOARD] {job_id} - Trailer mode: non-sequential storyboard generation...")
+                result, _usage = await _generate_trailer_storyboard_with_gemini(job, api_key)
+            else:
+                logger.info(f"[STORYBOARD] {job_id} - Calling Gemini API for storyboard generation...")
+                result, _usage = await _generate_storyboard_with_gemini(
+                    job, api_key,
+                    continuation_context=job.prev_part_context or None,
+                    prompt_variant=prompt_variant,
                 )
-                camera_feedback_block = build_camera_rebalance_feedback(camera_dist)
-
-            result = best_result if best_result is not None else result
 
             validate_storyboard_output(result)
             logger.info(f"[STORYBOARD] {job_id} - Generated {len(result.get('scenes', []))} scenes")
@@ -1861,10 +1653,6 @@ def _postprocess_storyboard_result(result: dict) -> None:
 
             clip["imagePrompt"] = _append_suffix(clip.get("imagePrompt", ""))
 
-            clip["videoPrompt"] = _ensure_seedance_video_prompt(
-                clip.get("videoPrompt", ""), clip.get("cameraTechnique")
-            )
-
             raw = clip.get("pixAiPrompt", "").strip()
             clip["pixAiPrompt"] = f"{raw}, {PIXAI_PROMPT_SUFFIX}" if raw else PIXAI_PROMPT_SUFFIX
 
@@ -1873,12 +1661,6 @@ def _postprocess_storyboard_result(result: dict) -> None:
                 if val:
                     val = _append_suffix(val)
                     clip[f"imagePrompt{letter}"] = val
-
-            for letter in ("A", "B", "C", "D"):
-                key = f"videoPrompt{letter}"
-                val = clip.get(key, "")
-                if val:
-                    clip[key] = _ensure_variant_camera(val, letter)
 
             filled = sum(1 for f in ("attentionDevice", "attentionAction", "attentionExpression", "attentionMood") if clip.get(f))
             if filled == 4:
