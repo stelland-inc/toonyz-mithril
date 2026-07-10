@@ -3,7 +3,7 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { Prop, DetectedId, DetectionSession, getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt, getEasyModeCharacterPrompt } from "./types";
+import { Prop, DetectedId, DetectionSession, getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt, getEasyModeCharacterPrompt, isIdentitySheetPrompt } from "./types";
 import type { IdConverterEntity } from "../services/firestore/types";
 import { getSuggestedTemplates } from "./characterTemplates";
 import { getStageIdByKey } from "../config/projectTypes";
@@ -1112,9 +1112,12 @@ export default function PropDesigner() {
         const resolvedHairColor = baseChar?.hairColor || char.hairColor;
         const resolvedEyeColor = baseChar?.eyeColor || char.eyeColor;
 
-        // Build design sheet prompt using CSV description if available
+        // Build design sheet prompt. Rebuild whenever the seeded value is not already
+        // an identity sheet — empty, a legacy 3-view prompt (detect route's
+        // characterSheetPrompt / old stored prompt), or a raw master seed — so every
+        // character converges on the #547 identity sheet.
         let designPrompt = existing?.designSheetPrompt || char.characterSheetPrompt;
-        if (!designPrompt || designPrompt.trim() === "") {
+        if (!isIdentitySheetPrompt(designPrompt)) {
           if (isEasyMode) {
             // Easy Mode: use structured metadata template
             designPrompt = getEasyModeCharacterPrompt(
@@ -1133,19 +1136,16 @@ export default function PropDesigner() {
               genre
             );
           } else {
-            // Advanced Mode: use AI-generated description only
-            const ensurePeriod = (text: string): string => {
-              const trimmed = text.trim();
-              return trimmed.endsWith('.') ? trimmed : `${trimmed}.`;
-            };
-            if (csvDescription) {
-              const csvDesc = ensurePeriod(csvDescription);
-              const visualDesc = char.description ? ensurePeriod(char.description) : '';
-              designPrompt = `Make 2d anime white background character sheet of who would be ${csvDesc} ${visualDesc} Maintain 1 full body front view, 1 face closeup view, 1 hands close up template. ${genre}.`;
-            } else {
-              const visualDesc = ensurePeriod(char.description);
-              designPrompt = `Make 2d anime white background character sheet of who would be ${visualDesc} Maintain 1 full body front view, 1 face closeup view, 1 hands close up template. ${genre}.`;
-            }
+            // Advanced Mode: identity sheet from AI-generated description (#547)
+            designPrompt = getCharacterDesignSheetPrompt(
+              {
+                name: char.name,
+                description: char.description,
+                csvDescription: csvDescription || undefined,
+              },
+              genre,
+              styleKeyword
+            );
           }
         }
 

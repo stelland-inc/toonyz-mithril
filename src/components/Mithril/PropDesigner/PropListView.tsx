@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
-import { Prop, getEasyModeCharacterPrompt, getObjectDesignSheetPrompt } from "./types";
+import { Prop, getEasyModeCharacterPrompt, getObjectDesignSheetPrompt, getCharacterDesignSheetPrompt, isIdentitySheetPrompt } from "./types";
 import { usePropImageOrchestrator, PropJobStatus, PropUpdate } from "./usePropImageOrchestrator";
 import PropStyleDebugPanel from "./PropStyleDebugPanel";
 import { updatePropDesignSheetImage } from "../services/firestore";
@@ -70,6 +70,26 @@ interface PropListViewProps {
   onDeleteProp?: (propId: string) => void;
   masterCharacters?: MasterCharacterDocument[]; // Series-scoped character masters (#443), for linking
   onLinkMasterCharacter?: (propId: string, masterCharacterId: string) => void;
+}
+
+// Compute the prompt to seed the editable box with. Character sheets must always be
+// the #547 identity sheet: when the stored prompt isn't one (empty, a raw master seed
+// on a linked character, or a legacy 3-view prompt), build it from the description
+// (which for a linked character IS the master appearance seed). Objects keep the
+// existing description-append behavior.
+function computeSeededPrompt(prop: Prop, genre: string, styleKeyword: string): string {
+  if (prop.category === "character") {
+    return isIdentitySheetPrompt(prop.designSheetPrompt)
+      ? prop.designSheetPrompt
+      : getCharacterDesignSheetPrompt(
+          { name: prop.name, description: prop.description, csvDescription: prop.csvDescription },
+          genre,
+          styleKeyword
+        );
+  }
+  return prop.designSheetPrompt.includes(prop.description)
+    ? prop.designSheetPrompt
+    : `${prop.designSheetPrompt}${prop.description ? ` ${prop.description}` : ""}`;
 }
 
 export default function PropListView({
@@ -216,6 +236,11 @@ export default function PropListView({
   const [isBatchGenerating, setIsBatchGenerating] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ completed: number; total: number } | null>(null);
 
+  // Exact prompt submitted per prop, so the completion handler persists the prompt
+  // that actually produced the image — not a possibly-stale value read from `props`
+  // (which caused the identity prompt to revert to a legacy one after refresh, #547).
+  const submittedPromptsRef = useRef<Record<string, string>>({});
+
   // Async orchestrator hook
   const orchestrator = usePropImageOrchestrator({
     projectId: projectId || "",
@@ -244,12 +269,21 @@ export default function PropListView({
           designSheetImageUrl: update.imageUrl,
           isGenerating: false
         });
-        // Persist image URL to Firestore so it survives page refresh
+        // Persist image URL + the prompt that produced it on EVERY completion so it
+        // survives page refresh. Use the exact submitted prompt (from the ref) rather
+        // than reading `props`, which can be stale at completion time and would write
+        // back a legacy prompt, making the identity sheet revert on reload (#547).
         if (projectId) {
           const existingProp = props.find(p => p.id === update.propId);
-          if (!existingProp?.designSheetImageUrl) {
-            updatePropDesignSheetImage(projectId, update.propId, update.imageUrl, existingProp?.designSheetPrompt || "").catch(console.error);
-          }
+          const promptToPersist = submittedPromptsRef.current[update.propId] ?? existingProp?.designSheetPrompt ?? "";
+          console.log("[SHEETDBG] persist", {
+            propId: update.propId,
+            fromRef: submittedPromptsRef.current[update.propId] ? "ref" : "props-fallback",
+            refHead: (submittedPromptsRef.current[update.propId] ?? "(none)").slice(0, 120),
+            propsHead: (existingProp?.designSheetPrompt ?? "(none)").slice(0, 120),
+            persistedIsIdentity: isIdentitySheetPrompt(promptToPersist),
+          });
+          updatePropDesignSheetImage(projectId, update.propId, update.imageUrl, promptToPersist).catch(console.error);
         }
       }
       
@@ -278,13 +312,7 @@ export default function PropListView({
   const [editablePrompts, setEditablePrompts] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
     sortedProps.forEach((prop) => {
-      // Append description if not already in prompt
-      const desc = prop.description ? ` ${prop.description}` : "";
-      if (prop.designSheetPrompt.includes(prop.description)) {
-        initial[prop.id] = prop.designSheetPrompt;
-      } else {
-        initial[prop.id] = `${prop.designSheetPrompt}${desc}`;
-      }
+      initial[prop.id] = computeSeededPrompt(prop, genre, styleKeyword);
     });
     return initial;
   });
@@ -301,9 +329,7 @@ export default function PropListView({
       const currentIds = new Set(sortedProps.map((prop) => prop.id));
 
       sortedProps.forEach((prop) => {
-        const seededPrompt = prop.designSheetPrompt.includes(prop.description)
-          ? prop.designSheetPrompt
-          : `${prop.designSheetPrompt}${prop.description ? ` ${prop.description}` : ""}`;
+        const seededPrompt = computeSeededPrompt(prop, genre, styleKeyword);
 
         // A changed master link means the master handler just replaced the
         // description and rebuilt designSheetPrompt — re-seed the editable box so
@@ -328,7 +354,24 @@ export default function PropListView({
 
       return changed ? next : prev;
     });
-  }, [sortedProps]);
+  }, [sortedProps, genre, styleKeyword]);
+
+  // DEBUG: trace what each character prop's stored prompt looks like after load/sync
+  useEffect(() => {
+    sortedProps
+      .filter((p) => p.category === "character")
+      .forEach((p) => {
+        console.log("[SHEETDBG] seed", {
+          propId: p.id,
+          name: p.name,
+          isVariant: p.isVariant,
+          masterCharacterId: p.masterCharacterId || "(none)",
+          storedPromptHead: (p.designSheetPrompt ?? "(none)").slice(0, 120),
+          storedIsIdentity: isIdentitySheetPrompt(p.designSheetPrompt),
+          boxPromptHead: (editablePrompts[p.id] ?? "(undefined)").slice(0, 120),
+        });
+      });
+  }, [sortedProps, editablePrompts]);
 
   // Track which prop is currently generating
   const [activeLoadingId, setActiveLoadingId] = useState<string | null>(null);
@@ -523,12 +566,51 @@ export default function PropListView({
       const prop = props.find((p) => p.id === propId);
       if (!prop) return;
 
-      const prompt = editablePrompts[propId] || prop.designSheetPrompt || "";
+      const promptFromBox = editablePrompts[propId];
+      const promptFromProp = prop.designSheetPrompt;
+      let prompt = promptFromBox || promptFromProp || "";
+      const wasIdentityBeforeUpgrade = isIdentitySheetPrompt(prompt);
+      // Safety net: any character prompt that isn't already an identity sheet — a
+      // legacy 3-view prompt, or a raw master-appearance seed on a linked character —
+      // is upgraded to the #547 identity sheet at generate time, so existing/linked
+      // characters don't need to be re-detected or re-linked.
+      if (prop.category === "character" && !isIdentitySheetPrompt(prompt)) {
+        prompt = getCharacterDesignSheetPrompt(
+          { name: prop.name, description: prop.description, csvDescription: prop.csvDescription },
+          genre,
+          styleKeyword
+        );
+        // Reflect the upgraded prompt in the editable box so it doesn't show the
+        // legacy text this session, and so a manual edit starts from the identity one.
+        setEditablePrompts((prev) => ({ ...prev, [propId]: prompt }));
+      }
+
+      console.log("[SHEETDBG] generate", {
+        propId,
+        name: prop.name,
+        category: prop.category,
+        isVariant: prop.isVariant,
+        masterCharacterId: prop.masterCharacterId || "(none)",
+        boxPrompt: (promptFromBox ?? "(undefined)").slice(0, 120),
+        propPrompt: (promptFromProp ?? "(undefined)").slice(0, 120),
+        wasIdentityBeforeUpgrade,
+        didUpgrade: prop.category === "character" && !wasIdentityBeforeUpgrade,
+        finalPromptHead: prompt.slice(0, 120),
+        finalIsIdentity: isIdentitySheetPrompt(prompt),
+      });
+
+      // Record the exact prompt we're about to submit so the completion handler
+      // persists it verbatim (survives refresh regardless of `props` timing).
+      submittedPromptsRef.current[propId] = prompt;
 
 
-      // Merge starting images (mannequin templates) with manual reference images
+      // Merge starting images (mannequin templates) with manual reference images.
+      // Character identity sheets must NOT anchor on a single-pose mannequin dummy —
+      // it collapses the 7-view turnaround into one pose (#547). Mannequins were only
+      // ever seeded for characters in Easy Mode, so dropping them there means the
+      // identity prompt drives the layout in both modes.
       const isCharacterProp = prop.category === "character";
-      const startingRefs = (isEasyMode && isCharacterProp) ? (startingImages[propId] || []) : [];
+      const startingRefs = (isEasyMode && !isCharacterProp) ? (startingImages[propId] || []) : [];
       const mergedRefs = [...startingRefs, ...(prop.referenceImages || [])];
       const resolvedRefs = mergedRefs.length > 0 ? await resolveReferenceImages(mergedRefs) : [];
 
@@ -547,8 +629,11 @@ export default function PropListView({
             return updated;
           });
 
-          // Mark as generating
-          onUpdateProp(propId, { isGenerating: true });
+          // Mark as generating and persist the exact prompt we're submitting, so a
+          // reload/regenerate re-seeds the identity-sheet prompt instead of a stale
+          // pre-existing one (#547). Without this the good prompt only lived in the
+          // editable box and was lost on reload/mode-switch.
+          onUpdateProp(propId, { isGenerating: true, designSheetPrompt: prompt });
           setJobStatuses((prev) => ({ ...prev, [propId]: "pending" as PropJobStatus }));
 
           const result = await orchestrator.submitJob({
