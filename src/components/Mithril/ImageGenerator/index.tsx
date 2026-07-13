@@ -20,6 +20,7 @@ import {
   getEpisodeOverrides,
   getMasterCharacters,
   recordSuccessfulCharacterReference,
+  resolvePredecessorTerminalFrame,
   type EpisodeOverrideDocument,
   type MasterCharacterDocument,
 } from "../services/firestore";
@@ -933,6 +934,29 @@ const { language, dictionary } = useLanguage();
           }
         }
 
+        // Cross-episode continuity anchor (#559): opening frame of a 'continues' episode
+        // gets the predecessor's terminal frame injected as a reference image.
+        let continuityHint = "";
+        if (
+          currentProject?.continuity === "continues" &&
+          frame.sceneIndex === 0 &&
+          frame.clipIndex === 0
+        ) {
+          try {
+            const anchorUrl = await resolvePredecessorTerminalFrame(currentProject);
+            if (anchorUrl) {
+              const compressed = await compressImage(anchorUrl, "image/webp", 768, 768, 0.7);
+              references.characters.push({
+                base64: compressed.base64,
+                mimeType: compressed.mimeType,
+              });
+              continuityHint = "CONTINUITY: opening continues directly from the previous episode's final shot; match lighting, palette, and character appearance.\n";
+            }
+          } catch (err) {
+            console.warn("Failed to fetch/compress episode continuity anchor:", err);
+          }
+        }
+
         // 3. Add reference frame if specified
         if (frame.refFrame) {
           const refFrame = framesRef.current.find((f) => f.frameLabel === frame.refFrame.trim());
@@ -969,6 +993,9 @@ const { language, dictionary } = useLanguage();
           effectiveStylePrompt = resolved.stylePrompt;
         }
         let fullPrompt = "";
+        if (continuityHint) {
+          fullPrompt += continuityHint;
+        }
         if (effectiveStylePrompt) {
           fullPrompt += `STYLE: ${effectiveStylePrompt.trim()}\n`;
         }
