@@ -20,6 +20,7 @@ import {
   UpdateProjectInput,
   MithrilUserRole,
 } from './types';
+import { resolvePredecessor } from './episodeContinuity';
 
 // User context for access control
 export interface UserContext {
@@ -55,6 +56,18 @@ export async function createProject(
 ): Promise<string> {
   const now = Timestamp.now();
 
+  // Style continuity (#560): a linked episode with no explicit styleId
+  // inherits its predecessor's styleId as the default.
+  let styleId = input.styleId;
+  if (styleId === undefined && (input.predecessorId || (input.seriesId && input.episodeNumber !== undefined))) {
+    const predecessor = await resolvePredecessor({
+      predecessorId: input.predecessorId,
+      seriesId: input.seriesId,
+      episodeNumber: input.episodeNumber,
+    });
+    styleId = predecessor?.styleId;
+  }
+
   const projectData = {
     name: input.name,
     projectType: input.projectType,
@@ -63,6 +76,7 @@ export async function createProject(
     ...(input.episodeNumber !== undefined ? { episodeNumber: input.episodeNumber } : {}),
     ...(input.predecessorId !== undefined ? { predecessorId: input.predecessorId } : {}),
     ...(input.continuity !== undefined ? { continuity: input.continuity } : {}),
+    ...(styleId !== undefined ? { styleId } : {}),
     createdAt: now,
     updatedAt: now,
     currentStage: 1,

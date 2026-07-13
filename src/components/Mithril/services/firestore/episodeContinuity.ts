@@ -7,14 +7,23 @@ import type { ProjectMetadata } from './types';
 
 const PROJECTS_COLLECTION = 'projects';
 
+export type PredecessorLinkFields = Pick<
+  ProjectMetadata,
+  'predecessorId' | 'seriesId' | 'episodeNumber'
+>;
+
 /**
  * Resolve the predecessor project for cross-episode continuity (#557/#558).
  * `predecessorId` wins when set; otherwise falls back to the project in the
  * same series with `episodeNumber - 1`. A `predecessorId` pointing at a
  * project outside the current series is rejected (treated as no predecessor).
+ *
+ * Accepts just the link fields (not a full `ProjectMetadata`) so callers can
+ * resolve a predecessor before the current project document exists, e.g.
+ * `createProject` inheriting `styleId` (#560).
  */
 export async function resolvePredecessor(
-  meta: ProjectMetadata
+  meta: PredecessorLinkFields
 ): Promise<ProjectMetadata | null> {
   if (meta.predecessorId) {
     const predecessor = await getProject(meta.predecessorId);

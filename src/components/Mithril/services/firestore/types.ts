@@ -60,6 +60,10 @@ export interface CreateProjectInput {
   episodeNumber?: number;
   predecessorId?: string;
   continuity?: 'continues' | 'recap';
+  /** Explicit override. If unset and this episode links to a predecessor
+   *  (via predecessorId or seriesId+episodeNumber), the predecessor's
+   *  styleId is inherited as the default (#560). */
+  styleId?: string;
 }
 
 export interface UpdateProjectInput {
