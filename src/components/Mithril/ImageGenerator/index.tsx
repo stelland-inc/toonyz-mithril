@@ -21,6 +21,7 @@ import {
   getMasterCharacters,
   recordSuccessfulCharacterReference,
   resolvePredecessorTerminalFrame,
+  resolvePredecessorFinalClip,
   type EpisodeOverrideDocument,
   type MasterCharacterDocument,
 } from "../services/firestore";
@@ -934,23 +935,32 @@ const { language, dictionary } = useLanguage();
           }
         }
 
-        // Cross-episode continuity anchor (#559): opening frame of a 'continues' episode
-        // gets the predecessor's terminal frame injected as a reference image.
+        // Cross-episode continuity anchor (#559/#562): opening frame of a 'continues'
+        // episode gets the predecessor's terminal frame injected as a reference image.
+        // A 'recap' episode falls back to the same behavior when the predecessor has
+        // no final clip to insert verbatim (VideoGenerator, #562).
         let continuityHint = "";
         if (
-          currentProject?.continuity === "continues" &&
+          (currentProject?.continuity === "continues" || currentProject?.continuity === "recap") &&
           frame.sceneIndex === 0 &&
           frame.clipIndex === 0
         ) {
           try {
-            const anchorUrl = await resolvePredecessorTerminalFrame(currentProject);
-            if (anchorUrl) {
-              const compressed = await compressImage(anchorUrl, "image/webp", 768, 768, 0.7);
-              references.characters.push({
-                base64: compressed.base64,
-                mimeType: compressed.mimeType,
-              });
-              continuityHint = "CONTINUITY: opening continues directly from the previous episode's final shot; match lighting, palette, and character appearance.\n";
+            let shouldInjectAnchor = currentProject.continuity === "continues";
+            if (currentProject.continuity === "recap") {
+              const finalClip = await resolvePredecessorFinalClip(currentProject);
+              shouldInjectAnchor = !finalClip?.videoRef;
+            }
+            if (shouldInjectAnchor) {
+              const anchorUrl = await resolvePredecessorTerminalFrame(currentProject);
+              if (anchorUrl) {
+                const compressed = await compressImage(anchorUrl, "image/webp", 768, 768, 0.7);
+                references.characters.push({
+                  base64: compressed.base64,
+                  mimeType: compressed.mimeType,
+                });
+                continuityHint = "CONTINUITY: opening continues directly from the previous episode's final shot; match lighting, palette, and character appearance.\n";
+              }
             }
           } catch (err) {
             console.warn("Failed to fetch/compress episode continuity anchor:", err);

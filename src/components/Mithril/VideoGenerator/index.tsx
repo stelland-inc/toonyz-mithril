@@ -31,6 +31,7 @@ import {
   saveVideoMeta,
   updateVideoClipStatus,
   clearVideo,
+  resolvePredecessorFinalClip,
 } from "../services/firestore";
 import { getScenes, getClips } from "../services/firestore/storyboard";
 import { resolveStyle } from "@/lib/ai/directing-style";
@@ -352,6 +353,42 @@ export default function VideoGenerator() {
           if (a.sceneIndex !== b.sceneIndex) return a.sceneIndex - b.sceneIndex;
           return a.clipIndex - b.clipIndex;
         });
+
+        // Cross-episode continuity (#562): 'recap' inserts the predecessor's
+        // final clip verbatim as this episode's opening clip (no regeneration).
+        // Only applies once — skip if clip 0 already has a saved video (user
+        // may have since generated/replaced it).
+        if (currentProjectId && currentProject?.continuity === "recap") {
+          const openingClip = allClips.find((c) => c.sceneIndex === 0 && c.clipIndex === 0);
+          const openingAlreadyHasVideo = savedVideoClips.some(
+            (c) => c.sceneIndex === 0 && c.clipIndex === 0 && c.videoRef
+          );
+          if (openingClip && !openingAlreadyHasVideo) {
+            try {
+              const finalClip = await resolvePredecessorFinalClip(currentProject);
+              if (finalClip?.videoRef) {
+                openingClip.videoUrl = finalClip.videoRef;
+                openingClip.s3FileName = finalClip.s3FileName;
+                openingClip.status = "completed";
+                openingClip.providerId = finalClip.providerId;
+                await updateVideoClipStatus(currentProjectId, "0_0", {
+                  sceneIndex: 0,
+                  clipIndex: 0,
+                  videoRef: finalClip.videoRef,
+                  s3FileName: finalClip.s3FileName,
+                  status: "completed",
+                  providerId: finalClip.providerId,
+                  error: null,
+                });
+              }
+              // else: no predecessor final clip — fall through and let the
+              // opening frame's continues-style reference injection (#559)
+              // stand in, so the clip generates normally from a matched image.
+            } catch (err) {
+              console.warn("Failed to insert predecessor final clip for recap opening:", err);
+            }
+          }
+        }
 
         setClips(allClips);
         if (savedVideoClips.length > 0) {
