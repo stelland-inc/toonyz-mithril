@@ -255,19 +255,6 @@ export async function updatePropDesignSheetImage(
 }
 
 /**
- * Update prop animation sheet image (#547) — per-project mouth/motion/lighting sheet
- * anchored on the identity (design) sheet.
- */
-export async function updatePropAnimationSheetImage(
-  projectId: string,
-  propId: string,
-  animationSheetImageRef: string,
-  animationSheetPrompt: string
-): Promise<void> {
-  await updateProp(projectId, propId, { animationSheetImageRef, animationSheetPrompt });
-}
-
-/**
  * Update prop reference image
  */
 export async function updatePropReferenceImage(

@@ -14,11 +14,6 @@ export interface CharacterMasterSheetVars {
   characterDetails: string;
 }
 
-export interface CharacterAnimationSheetVars {
-  characterName: string;
-  characterDetails: string;
-}
-
 export interface CharacterEditProfileVars {
   editPrompt: string;
   hasStyleReference: boolean;
@@ -140,45 +135,6 @@ CRITICAL REQUIREMENTS:
 - Do NOT invent props, bags, accessories, or objects that are not in the reference image or character details
 - White or clean neutral background, no scene/environment
 - High detail on facial features in the expression panels
-
-Character details: ${characterDetails}`,
-};
-
-export const characterAnimationSheetV1: PromptTemplate<CharacterAnimationSheetVars> = {
-  id: 'character-animation-sheet-v1',
-  version: '1.0.0',
-  model: 'gemini-3-pro-image-preview',
-  render: ({ characterName, characterDetails }) => `Create a white background character ANIMATION SHEET for "${characterName}", using the reference identity sheet image as the exact visual anchor for face, hair, and outfit.
-
-This sheet documents motion/expression states for video generation — it must not alter the locked identity from the reference sheet.
-
-Arrange a clean 16:9 grid with clearly separated panels, each panel labeled in both Korean and English:
-
-MOUTH SHAPES (7 panels, face closeup only):
-1. 입모양 A / Mouth A
-2. 입모양 E / Mouth E
-3. 입모양 I / Mouth I
-4. 입모양 O / Mouth O
-5. 입모양 U / Mouth U
-6. 말하는 중 / Talking
-7. 다문 입 / Closed
-
-HAIR/OUTFIT MOTION (4 panels, full body):
-1. 정지 / Idle
-2. 걷기 / Walk
-3. 달리기 / Run
-4. 바람 / Wind
-
-LIGHTING (3 panels, full body, neutral pose):
-1. 주간광 / Daylight
-2. 역광 / Backlit
-3. 야간 또는 마법광 / Night or Magic Light
-
-CRITICAL REQUIREMENTS:
-- Maintain EXACT consistency with the reference identity sheet for: hair length/style/color, eye color, facial features, core outfit, body proportions, across every panel
-- Do NOT invent props, bags, accessories, or objects that are not in the reference image or character details
-- White or clean neutral background, no scene/environment
-- Hair and clothing motion should read clearly against the pose (flowing, bouncing, streaming)
 
 Character details: ${characterDetails}`,
 };

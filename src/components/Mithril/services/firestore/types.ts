@@ -328,11 +328,6 @@ export interface CharacterDocument {
   masterSheetImageRef: string;
   masterSheetImagePrompt: string;
 
-  // Animation Sheet (16:9, mouth/motion/lighting) — per-project, anchored on the
-  // identity sheet (#552). Optional: only present once generated.
-  animationSheetImageRef?: string;
-  animationSheetImagePrompt?: string;
-
   // Legacy fields for backward compatibility
   imageRef: string; // S3 URL - maps to masterSheetImageRef
   imagePrompt: string; // maps to masterSheetImagePrompt
@@ -431,8 +426,6 @@ export interface MasterCharacterDocument {
   promptAssemblies?: MasterCharacterPromptAssembly[]; // 프롬프트조립
   identitySheetRef?: string | null;      // S3 URL — canonical identity sheet for the series
   identitySheetPrompt?: string | null;
-  animationSheetRef?: string | null;     // S3 URL — mouth/motion/lighting sheet
-  animationSheetPrompt?: string | null;
   importedAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -565,9 +558,6 @@ export interface PropDocument {
   contextPrompts: PropContextDocument[];
   designSheetPrompt: string;
   designSheetImageRef: string; // S3 URL
-  // Animation sheet (#547, characters only) — anchored on the identity/design sheet.
-  animationSheetPrompt?: string;
-  animationSheetImageRef?: string; // S3 URL
   referenceImageRef?: string; // S3 URL (legacy single reference)
   referenceImageRefs?: string[]; // S3 URLs (multiple references)
 
@@ -622,8 +612,6 @@ export interface SavePropInput {
   contextPrompts?: PropContextDocument[];
   designSheetPrompt?: string;
   designSheetImageRef?: string;
-  animationSheetPrompt?: string;
-  animationSheetImageRef?: string; // #547
   referenceImageRef?: string; // Legacy single reference
   referenceImageRefs?: string[]; // Multiple references
 
@@ -660,8 +648,6 @@ export interface UpdatePropInput {
   contextPrompts?: PropContextDocument[];
   designSheetPrompt?: string;
   designSheetImageRef?: string;
-  animationSheetPrompt?: string;
-  animationSheetImageRef?: string; // #547
   referenceImageRef?: string; // Legacy single reference
   referenceImageRefs?: string[]; // Multiple references
 
@@ -965,10 +951,6 @@ export interface SaveCharacterInput {
   masterSheetImageRef?: string;
   masterSheetImagePrompt?: string;
 
-  // Animation sheet image (#552)
-  animationSheetImageRef?: string;
-  animationSheetImagePrompt?: string;
-
   // Legacy fields
   imageRef?: string;
   imagePrompt?: string;
@@ -1001,10 +983,6 @@ export interface UpdateCharacterInput {
   // Master sheet image
   masterSheetImageRef?: string;
   masterSheetImagePrompt?: string;
-
-  // Animation sheet image (#552)
-  animationSheetImageRef?: string;
-  animationSheetImagePrompt?: string;
 
   // Legacy fields
   imageRef?: string;

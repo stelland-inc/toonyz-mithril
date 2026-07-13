@@ -23,7 +23,7 @@
 
 // Request/Response types for S3 API routes
 
-export type CharacterImageSubtype = 'profile' | 'mastersheet' | 'animationsheet' | 'legacy' | 'mode';
+export type CharacterImageSubtype = 'profile' | 'mastersheet' | 'legacy' | 'mode';
 
 export type ImageGenImageSubtype = 'frame' | 'remix' | 'edited' | 'inpaint';
 
@@ -226,13 +226,6 @@ export function getCharacterProfileImageKey(projectId: string, characterId: stri
  */
 export function getCharacterMasterSheetKey(projectId: string, characterId: string): string {
   return `${S3_BASE_PATH}/${projectId}/characters/${characterId}/mastersheet.webp`;
-}
-
-/**
- * Get S3 key for character animation sheet image (16:9, mouth/motion/lighting)
- */
-export function getCharacterAnimationSheetKey(projectId: string, characterId: string): string {
-  return `${S3_BASE_PATH}/${projectId}/characters/${characterId}/animationsheet.webp`;
 }
 
 /**

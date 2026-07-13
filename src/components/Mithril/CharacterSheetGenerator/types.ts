@@ -52,13 +52,6 @@ export interface Character {
   imageUrl?: string;        // Maps to masterSheetImageUrl
   isGenerating: boolean;    // Maps to masterSheetIsGenerating
 
-  // Animation Sheet (16:9, mouth/motion/lighting) — per-project, anchored on the
-  // resolved identity sheet (#552)
-  animationSheetPrompt: string;
-  animationSheetImageBase64: string;
-  animationSheetImageUrl?: string;
-  animationSheetIsGenerating: boolean;
-
   // Mode/Variations
   modes: Mode[];
 
@@ -92,8 +85,6 @@ export interface CharacterMetadata {
   profileImagePrompt: string;
   masterSheetImageId: string;
   masterSheetImagePrompt: string;
-  animationSheetImageId: string;
-  animationSheetImagePrompt: string;
 
   // Legacy field for backward compatibility
   imageId: string;          // Maps to masterSheetImageId
@@ -165,10 +156,6 @@ export const createDefaultCharacter = (partial: Partial<Character> & { id: strin
   imageBase64: partial.imageBase64 ?? partial.masterSheetImageBase64 ?? "",
   imageUrl: partial.imageUrl ?? partial.masterSheetImageUrl,
   isGenerating: partial.isGenerating ?? partial.masterSheetIsGenerating ?? false,
-  animationSheetPrompt: partial.animationSheetPrompt ?? "",
-  animationSheetImageBase64: partial.animationSheetImageBase64 ?? "",
-  animationSheetImageUrl: partial.animationSheetImageUrl,
-  animationSheetIsGenerating: partial.animationSheetIsGenerating ?? false,
   modes: partial.modes ?? [],
   masterCharacterId: partial.masterCharacterId,
   identitySheetSource: partial.identitySheetSource,

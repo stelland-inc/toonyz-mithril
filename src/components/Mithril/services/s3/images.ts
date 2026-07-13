@@ -578,67 +578,6 @@ export async function deleteCharacterMasterSheetImage(
 }
 
 /**
- * Upload a character animation sheet image (16:9, mouth/motion/lighting) to S3
- * @returns S3 URL for the uploaded image
- */
-export async function uploadCharacterAnimationSheetImage(
-  projectId: string,
-  characterId: string,
-  base64: string,
-  mimeType = 'image/webp'
-): Promise<string> {
-  const request: UploadImageRequest = {
-    projectId,
-    imageType: 'character',
-    characterId,
-    characterSubtype: 'animationsheet',
-    base64,
-    mimeType,
-  };
-
-  const response = await fetch(IMAGE_API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  });
-
-  const result: UploadImageResponse = await response.json();
-
-  if (!result.success) {
-    throw new Error(result.error || 'Failed to upload character animation sheet image');
-  }
-
-  return result.url;
-}
-
-/**
- * Delete a character animation sheet image from S3
- */
-export async function deleteCharacterAnimationSheetImage(
-  projectId: string,
-  characterId: string
-): Promise<void> {
-  const request: DeleteImageRequest = {
-    projectId,
-    imageType: 'character',
-    characterId,
-    characterSubtype: 'animationsheet',
-  };
-
-  const response = await fetch(IMAGE_API_URL, {
-    method: 'DELETE',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  });
-
-  const result: DeleteImageResponse = await response.json();
-
-  if (!result.success) {
-    throw new Error(result.error || 'Failed to delete character animation sheet image');
-  }
-}
-
-/**
  * Upload a character mode image to S3
  * @returns S3 URL for the uploaded image
  */
