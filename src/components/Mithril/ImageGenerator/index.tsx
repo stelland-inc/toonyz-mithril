@@ -22,6 +22,7 @@ import {
   recordSuccessfulCharacterReference,
   resolvePredecessorTerminalFrame,
   resolvePredecessorFinalClip,
+  clearPredecessorTerminalFrameCache,
   type EpisodeOverrideDocument,
   type MasterCharacterDocument,
 } from "../services/firestore";
@@ -942,6 +943,7 @@ const { language, dictionary } = useLanguage();
         let continuityHint = "";
         if (
           (currentProject?.continuity === "continues" || currentProject?.continuity === "recap") &&
+          (frame.partIndex ?? 0) === 0 &&
           frame.sceneIndex === 0 &&
           frame.clipIndex === 0
         ) {
@@ -1186,6 +1188,9 @@ const { language, dictionary } = useLanguage();
       });
       return;
     }
+
+    // Fresh continuity anchor lookup per batch run (memoized across frames within it).
+    clearPredecessorTerminalFrameCache();
 
     isBatchRunningRef.current = true;
     setIsBatchRunning(true);

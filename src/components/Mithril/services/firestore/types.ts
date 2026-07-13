@@ -922,6 +922,7 @@ export interface VideoDocument {
 export interface VideoClipDocument {
   clipIndex: number;
   sceneIndex: number;
+  partIndex?: number; // Part segment within the episode; absent = part 0
   sceneTitle: string;
   videoPrompt: string;
   length: string;

@@ -23,6 +23,7 @@ import {
   clearCsvVideo,
   mapJobToClipUpdate,
   getActiveProjectJobs,
+  resolvePredecessorFinalClip,
 } from "../../services/firestore";
 import { useVideoOrchestrator, type ClipUpdate } from "../../VideoGenerator/useVideoOrchestrator";
 import type { CsvFrame, CsvColumnMapping } from "./types";
@@ -621,6 +622,41 @@ export default function CsvVideoGenerator() {
             }
           });
 
+          // Cross-episode continuity (#562): 'recap' inserts the predecessor's
+          // final clip verbatim as this episode's opening clip (row 0), no
+          // regeneration. Only applies once — skip if row 0 already has a video.
+          if (currentProject?.continuity === 'recap') {
+            const openingIdx = restoredFrames.findIndex((f) => f.rowIndex === 0);
+            const openingAlreadyHasVideo = savedClips.some(
+              (c) => c.clipIndex === 0 && c.videoRef
+            );
+            if (openingIdx !== -1 && !openingAlreadyHasVideo) {
+              try {
+                const finalClip = await resolvePredecessorFinalClip(currentProject);
+                if (finalClip?.videoRef) {
+                  restoredFrames[openingIdx] = {
+                    ...restoredFrames[openingIdx],
+                    videoUrl: finalClip.videoRef,
+                    s3FileName: finalClip.s3FileName,
+                    status: 'completed',
+                    providerId: finalClip.providerId,
+                  };
+                  await updateCsvVideoClipStatus(currentProjectId, '0_0', {
+                    sceneIndex: 0,
+                    clipIndex: 0,
+                    videoRef: finalClip.videoRef,
+                    s3FileName: finalClip.s3FileName,
+                    status: 'completed',
+                    providerId: finalClip.providerId,
+                    error: null,
+                  });
+                }
+              } catch (err) {
+                console.warn('Failed to insert predecessor final clip for recap opening:', err);
+              }
+            }
+          }
+
           setFrames(restoredFrames);
           setShowImageUploader(false);
         }
@@ -635,7 +671,7 @@ export default function CsvVideoGenerator() {
     })();
 
     return () => { cancelled = true; };
-  }, [currentProjectId, isContextLoading]);
+  }, [currentProjectId, isContextLoading, currentProject]);
 
   // ── CSV Import handlers ──────────────────────────────────
   const handleCsvFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {

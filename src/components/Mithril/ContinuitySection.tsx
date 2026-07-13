@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Loader2, Plus } from 'lucide-react';
 import {
   Select,
@@ -127,6 +127,16 @@ export default function ContinuitySection({
     }
   }
 
+  // Ensure the currently-selected series is always shown, even if it isn't in
+  // the registry (e.g. a seriesId set via CharacterLabeling free-text that never
+  // created a `series` doc). Without this the Select renders blank for it.
+  const seriesOptions = useMemo(() => {
+    if (value.seriesId && !series.some((s) => s.id === value.seriesId)) {
+      return [{ id: value.seriesId, name: value.seriesId }, ...series];
+    }
+    return series;
+  }, [series, value.seriesId]);
+
   function handleSeriesSelect(selected: string) {
     if (selected === NEW_SERIES_VALUE) {
       setIsCreatingSeries(true);
@@ -196,8 +206,8 @@ export default function ContinuitySection({
             <SelectTrigger>
               <SelectValue placeholder={seriesLoading ? 'Loading series…' : 'No series'} />
             </SelectTrigger>
-            <SelectContent>
-              {series.map((s) => (
+            <SelectContent className="z-[600]">
+              {seriesOptions.map((s) => (
                 <SelectItem key={s.id} value={s.id}>
                   {s.name}
                 </SelectItem>
@@ -251,7 +261,7 @@ export default function ContinuitySection({
                   }
                 />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="z-[600]">
                 <SelectItem value={NO_PREDECESSOR_VALUE}>None</SelectItem>
                 {siblingProjects.map((project) => (
                   <SelectItem key={project.id} value={project.id}>
