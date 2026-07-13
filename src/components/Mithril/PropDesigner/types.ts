@@ -45,13 +45,6 @@ export interface Prop {
   designSheetImageUrl?: string; // S3 URL for persisted images
   isGenerating: boolean;
 
-  // Animation sheet generation (#547, characters only). Per-project mouth/motion/
-  // lighting sheet anchored on the identity (design) sheet image.
-  animationSheetPrompt?: string;
-  animationSheetImageBase64?: string;
-  animationSheetImageUrl?: string;
-  animationSheetIsGenerating?: boolean;
-
   // Reference image support (user can upload) - supports multiple images
   referenceImageBase64?: string; // Legacy: single image
   referenceImageUrl?: string; // Legacy: single URL
@@ -125,8 +118,6 @@ export interface PropMetadata {
   contextPrompts?: PropContext[];
   designSheetPrompt: string;
   designSheetImageRef: string; // S3 URL
-  animationSheetPrompt?: string;
-  animationSheetImageRef?: string; // S3 URL (#547)
   referenceImageRef?: string; // S3 URL (legacy single)
   referenceImageRefs?: string[]; // S3 URLs (multiple references)
 
@@ -274,19 +265,6 @@ export function buildCharacterIdentitySheetPrompt(args: {
  */
 export function isIdentitySheetPrompt(prompt: string | undefined | null): boolean {
   return Boolean(prompt && prompt.toLowerCase().includes("full turnaround"));
-}
-
-/**
- * Animation sheet layout (#547, per-project). Anchored on the identity sheet image,
- * so it inherits the locked look. Kept concise — this path is always image-to-image
- * (anchored on the identity sheet) where verbose prompts risk the 400 gotcha.
- */
-export function getCharacterAnimationSheetPrompt(
-  prop: { name: string; description?: string },
-  genre: string
-): string {
-  const desc = prop.description?.trim() ? ` ${prop.description.trim()}` : "";
-  return `2d anime character animation sheet on a clean white background, the same character as the reference identity sheet. Keep the face, hair, eye color, and outfit identical to the reference. Arrange all panels on a strict, evenly-spaced grid of two rows with seven cells each. Each panel occupies its own separate cell — panels must never overlap, and never place an inset or close-up on top of another panel. Row one, seven face close-ups showing mouth shapes A, E, I, O, U, talking, and closed. Row two, seven full-body poses: idle, walk, run, and wind, then the same standing pose under three lighting conditions — daylight, backlit, and night or magic light. The three lighting panels are full body only, identical pose, differing only in light — do not add any face close-up in the lighting panels, and render all three as distinct cells. Label every panel in both Korean and English. Do not add props or accessories not shown in the reference.${desc} ${genre}.`;
 }
 
 export function getCharacterDesignSheetPrompt(
