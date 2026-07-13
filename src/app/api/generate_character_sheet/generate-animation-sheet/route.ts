@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
 import { validateCharacterSheetOutput } from '@/lib/ai/validators/characterSheet';
 import { AIOutputError } from '@/lib/ai/errors';
-import { characterAnimationSheetV1 } from "@/lib/ai/prompts/character-sheet";
 
 interface GenerateAnimationSheetRequest {
   characterName: string;
@@ -99,8 +98,12 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Build the animation sheet prompt
-    parts.push({ text: characterAnimationSheetV1.render({ characterName, characterDetails: prompt }) });
+    // Send the concise animation-sheet prompt built on the frontend directly, in
+    // the same flattened-prose style the identity/design-sheet path uses. Wrapping
+    // it in the rigid characterAnimationSheetV1 template caused the output to drift
+    // from the design sheet (double instruction set + over-structured prompt is the
+    // gemini-3-pro-image-preview drift shape the design path was rewritten to avoid).
+    parts.push({ text: prompt });
 
     const response = await callGeminiImage({
       apiKey,

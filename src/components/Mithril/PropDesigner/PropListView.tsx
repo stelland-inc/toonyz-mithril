@@ -41,6 +41,32 @@ function JobStatusBadge({ status }: { status: PropJobStatus | null }) {
   );
 }
 
+// Match a variant to its base character via the ID convention: characters share
+// a "C_" prefix and a variant ID embeds the base name (e.g. base "C_HANYEOREUM",
+// variant "C_HANYEOREUM_ORIGINAL_YOUNG"). Compare the base-core (name minus the
+// "C_" prefix) with a trailing "_" boundary so "C_HAN" never grabs "C_HANYEOREUM",
+// and pick the longest-matching base so a variant binds to the most specific one
+// when names nest (C_DARK vs C_DARK_KNIGHT).
+const stripCharPrefix = (name: string) => name.toUpperCase().replace(/^C_/, "");
+
+function matchBaseCharacter(variant: Prop, baseCharacters: Prop[]): Prop | undefined {
+  const vCore = stripCharPrefix(variant.name);
+  const variantDetails = variant.variantDetails?.toLowerCase() || "";
+  let best: Prop | undefined;
+  let bestLen = -1;
+  for (const base of baseCharacters) {
+    const bCore = stripCharPrefix(base.name);
+    const idMatch = vCore === bCore || vCore.startsWith(bCore + "_");
+    // Secondary fallback for variants that don't embed the base ID in their name.
+    const nameMatch = variantDetails.includes(base.name.toLowerCase());
+    if ((idMatch || nameMatch) && bCore.length > bestLen) {
+      best = base;
+      bestLen = bCore.length;
+    }
+  }
+  return best;
+}
+
 interface PropListViewProps {
   props: Prop[];
   genre: string;
@@ -136,17 +162,8 @@ export default function PropListView({
     const map = new Map<string, Prop>();
     props.forEach(variant => {
       if (!variant.isVariant || variant.category !== 'character') return;
-      const variantDetails = variant.variantDetails?.toLowerCase() || '';
-      const variantName = variant.name.toUpperCase();
-      for (const base of baseCharacters) {
-        const baseName = base.name.toLowerCase();
-        const baseId = base.name.toUpperCase();
-        const basePrefix = baseId.split('_')[0];
-        if (variantDetails.includes(baseName) || variantDetails.includes(baseId) || variantName.includes(basePrefix)) {
-          map.set(variant.id, base);
-          break;
-        }
-      }
+      const base = matchBaseCharacter(variant, baseCharacters);
+      if (base) map.set(variant.id, base);
     });
     return map;
   }, [props]);
@@ -204,28 +221,16 @@ export default function PropListView({
     props.forEach(variant => {
       if (!variant.isVariant || variant.category !== 'character') return;
 
-      const variantDetails = variant.variantDetails?.toLowerCase() || '';
-      const variantName = variant.name.toUpperCase();
+      // Bind to the single matched base — no per-render accumulation of every
+      // character's sheet into the stack.
+      const base = matchBaseCharacter(variant, baseCharacters);
+      if (!base) return;
 
-      for (const base of baseCharacters) {
-        const baseUrl = base.designSheetImageUrl!;
-        if (variant.referenceImages?.includes(baseUrl)) continue;
-        if (dismissedAutoReferences[variant.id]?.includes(baseUrl)) continue;
+      const baseUrl = base.designSheetImageUrl!;
+      if (variant.referenceImages?.includes(baseUrl)) return;
+      if (dismissedAutoReferences[variant.id]?.includes(baseUrl)) return;
 
-        const baseName = base.name.toLowerCase();
-        const baseId = base.name.toUpperCase();
-        const basePrefix = baseId.split('_')[0];
-
-        const isMatch =
-          variantDetails.includes(baseName) ||
-          variantDetails.includes(baseId) ||
-          variantName.includes(basePrefix);
-
-        if (isMatch) {
-          onSetReferenceImages(variant.id, [baseUrl, ...(variant.referenceImages || [])]);
-          break;
-        }
-      }
+      onSetReferenceImages(variant.id, [baseUrl, ...(variant.referenceImages || [])]);
     });
   }, [props, onSetReferenceImages, dismissedAutoReferences]);
 

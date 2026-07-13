@@ -1106,14 +1106,24 @@ export default function PropDesigner() {
         // Find base character for variants to inherit physical traits
         let baseChar: Prop | undefined;
         if (char.isVariant) {
+          // Match by ID convention: characters share a "C_" prefix and a variant
+          // ID embeds the base name (base "C_HANYEOREUM", variant
+          // "C_HANYEOREUM_ORIGINAL_YOUNG"). Compare base-core (name minus "C_")
+          // with a trailing "_" boundary; pick the longest match for specificity.
+          const stripC = (n: string) => n.toUpperCase().replace(/^C_/, "");
+          const vCore = stripC(char.name);
           const vd = (char.variantDetails || '').toLowerCase();
-          const vn = char.name.toLowerCase();
-          baseChar = allProps.find(p => {
-            if (p.isVariant || p.category !== 'character') return false;
-            const bn = p.name.toLowerCase();
-            const bid = p.id.toLowerCase();
-            return vd.includes(bn) || vd.includes(bid) || vn.includes(bid.split('_')[0]);
-          });
+          let bestLen = -1;
+          for (const p of allProps) {
+            if (p.isVariant || p.category !== 'character') continue;
+            const bCore = stripC(p.name);
+            const idMatch = vCore === bCore || vCore.startsWith(bCore + "_");
+            const nameMatch = vd.includes(p.name.toLowerCase());
+            if ((idMatch || nameMatch) && bCore.length > bestLen) {
+              baseChar = p;
+              bestLen = bCore.length;
+            }
+          }
         }
 
         // Base character's colors take priority over variant's API-returned values
