@@ -241,13 +241,15 @@ export function getObjectDesignSheetPrompt(
 }
 
 /**
- * Shared identity-sheet layout for character design sheets (#547).
+ * Shared complete-design-sheet layout for character sheets (#547).
  *
- * The series-wide visual anchor: a 7-view turnaround + 6 expressions + a
- * [DO NOT CHANGE] stamp (name + locked attrs), bilingual (KO/EN) panel labels,
- * and a no-invented-props rule. Written as flattened prose rather than a rigid
- * multi-section block to avoid the gemini-3-pro-image-preview image-to-image 400
- * that triggers on long/over-structured prompts.
+ * The series-wide visual anchor, now a single self-contained sheet (23 panels,
+ * verified one-shot on gemini-3-pro-image-preview): a 5-view turnaround, 5
+ * expressions, 5 mouth shapes, 4 motion poses, and 3 lighting variants, plus a
+ * [DO NOT CHANGE] stamp and bilingual (KO/EN) panel labels. This replaces the
+ * old separate identity + animation sheets. Written as flattened prose rather
+ * than a rigid multi-section block to avoid the gemini-3-pro-image-preview
+ * image-to-image 400 that triggers on long/over-structured prompts.
  */
 export function buildCharacterIdentitySheetPrompt(args: {
   name: string;
@@ -257,8 +259,10 @@ export function buildCharacterIdentitySheetPrompt(args: {
 }): string {
   const { name, description, genre } = args;
   const desc = description.trim();
-  const lockLine = args.lockedAttrs?.trim() ? ` Locked attributes: ${args.lockedAttrs.trim()}.` : "";
-  return `2d anime character identity sheet on a clean white background for "${name}", using the reference image as the exact visual anchor — do not invent a new pose, outfit, or design. Show a full turnaround of the same character in one consistent outfit and proportions: front, 3/4 front, side, 3/4 back, back, high angle, and low angle. Then a row of face close-ups with these expressions: neutral, smile, surprised, angry, sad, and worried. Label every panel in both Korean and English. Stamp a small "[DO NOT CHANGE / 변경 금지]" note into a corner listing the name (${name}), hair length and color, eye color, core outfit, and body proportions.${lockLine} Keep hair, eye color, facial features, outfit, and proportions identical across every panel. Do not add any props, bags, accessories, or objects that are not in the reference image or description.${desc ? ` ${desc}` : ""} ${genre}.`;
+  const lockList = args.lockedAttrs?.trim()
+    ? args.lockedAttrs.trim()
+    : "hair color, eye color, and core costume design (ornaments, patterns, signature colors)";
+  return `2d anime character complete design sheet on a clean white background for "${name}", using the reference image as the exact visual anchor — do not invent a new outfit or design. Arrange all panels on a strict, evenly-spaced grid; each panel in its own separate cell, no overlaps, no insets on top of other panels. Row one, a turnaround of the same character in one consistent outfit and proportions: front, left side, right side, back, and a solid black silhouette. Row two, five face close-ups with these expressions: smile, surprise, angry, sad, and worried. Row three, five face close-ups showing mouth shapes A, E, I, O, and U. Row four, four full-body motion poses — walking, running, sitting, jumping — followed by the same standing pose under three lighting conditions: daylight, backlit, and night. The three lighting panels are full body only, identical pose, differing only in light. Label every panel in both Korean and English. Stamp a small "[DO NOT CHANGE / 변경 금지]" note into a corner listing what is locked: ${lockList}. Keep hair, eye color, facial features, outfit, and proportions identical across every panel. Do not add any props, bags, accessories, or objects that are not in the reference image or description.${desc ? ` ${desc}` : ""} ${genre}.`;
 }
 
 /**
