@@ -169,6 +169,34 @@ export async function listProjects(user: UserContext): Promise<ProjectMetadata[]
 }
 
 /**
+ * List projects in a series, for populating a predecessor picker (#561).
+ * Excludes `excludeProjectId` (the project being created/edited) so it can't
+ * be picked as its own predecessor.
+ */
+export async function listProjectsBySeries(
+  seriesId: string,
+  excludeProjectId?: string
+): Promise<ProjectMetadata[]> {
+  const q = query(
+    collection(db, PROJECTS_COLLECTION),
+    where('seriesId', '==', seriesId)
+  );
+  const snapshot = await getDocs(q);
+
+  return snapshot.docs
+    .filter((docSnap) => docSnap.id !== excludeProjectId)
+    .map((docSnap) => {
+      const data = docSnap.data();
+      return {
+        id: docSnap.id,
+        ...data,
+        projectType: data.projectType || 'text-to-video',
+        ownerId: data.ownerId || '',
+      };
+    }) as ProjectMetadata[];
+}
+
+/**
  * Update a project's metadata
  * @param projectId - The project ID
  * @param updates - The fields to update

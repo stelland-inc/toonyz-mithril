@@ -113,6 +113,20 @@ export async function getSeries(seriesId: string): Promise<SeriesDocument | null
 }
 
 /**
+ * List all registered series/IPs, for populating a series picker (#561).
+ */
+export async function listSeries(): Promise<SeriesDocument[]> {
+  const snapshot = await getDocs(collection(db, 'series'));
+
+  return snapshot.docs
+    .map((docSnap) => ({
+      id: docSnap.id,
+      ...docSnap.data(),
+    }) as SeriesDocument)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
  * Create or update series/IP metadata. seriesId is user-assigned.
  */
 export async function upsertSeries(

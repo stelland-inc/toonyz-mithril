@@ -19,6 +19,7 @@ import {
   ProjectType,
   getDefaultProjectType,
 } from './config/projectTypes';
+import ContinuitySection, { type ContinuityValue } from './ContinuitySection';
 
 interface CreateProjectModalProps {
   open: boolean;
@@ -141,6 +142,7 @@ export default function CreateProjectModal({
   const { user } = useMithrilAuth();
   const [name, setName] = useState('');
   const [projectType, setProjectType] = useState<ProjectType>(getDefaultProjectType());
+  const [continuity, setContinuity] = useState<ContinuityValue>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -161,13 +163,22 @@ export default function CreateProjectModal({
       setLoading(true);
       setError(null);
 
-      const projectId = await createProject({ name: name.trim(), projectType, ownerId: user.id });
+      const projectId = await createProject({
+        name: name.trim(),
+        projectType,
+        ownerId: user.id,
+        seriesId: continuity.seriesId,
+        episodeNumber: continuity.episodeNumber,
+        predecessorId: continuity.predecessorId,
+        continuity: continuity.continuity,
+      });
       const newProject = await getProject(projectId);
 
       if (newProject) {
         onProjectCreated(newProject);
         setName('');
         setProjectType(getDefaultProjectType());
+        setContinuity({});
       }
     } catch (err) {
       console.error('Failed to create project:', err);
@@ -181,6 +192,7 @@ export default function CreateProjectModal({
     if (!loading) {
       setName('');
       setProjectType(getDefaultProjectType());
+      setContinuity({});
       setError(null);
       onOpenChange(false);
     }
@@ -265,6 +277,13 @@ export default function CreateProjectModal({
                 <p className="text-sm text-red-500">{error}</p>
               )}
             </div>
+
+            {/* Continuity Section */}
+            <ContinuitySection
+              value={continuity}
+              onChange={(patch) => setContinuity((prev) => ({ ...prev, ...patch }))}
+              disabled={loading}
+            />
           </div>
 
           <DialogFooter>
