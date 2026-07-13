@@ -42,6 +42,14 @@ export interface ProjectMetadata {
   /** Directing-style preset id (e.g. "wkw-itmfl") stored at project root so all
    *  stages (Storyboard, ImageGen, VideoGen) can read it regardless of order. */
   styleId?: string;
+  /** Order within the series. 1-based (#557). */
+  episodeNumber?: number;
+  /** Explicit predecessor project id. Survives episode reordering;
+   *  preferred over deriving from episodeNumber - 1 (#557). */
+  predecessorId?: string;
+  /** Continuity behavior for this episode's opening relative to its
+   *  predecessor. Absent = independent episode, no anchor (#557). */
+  continuity?: 'continues' | 'recap';
 }
 
 export interface CreateProjectInput {
@@ -49,6 +57,9 @@ export interface CreateProjectInput {
   projectType: ProjectType;
   ownerId: string; // User ID who is creating the project
   seriesId?: string;
+  episodeNumber?: number;
+  predecessorId?: string;
+  continuity?: 'continues' | 'recap';
 }
 
 export interface UpdateProjectInput {
@@ -60,6 +71,9 @@ export interface UpdateProjectInput {
   guidedSettings?: GuidedSettings; // Guided flow Type & Genre selections (PR4)
   styleId?: string | null;
   seriesId?: string | null;
+  episodeNumber?: number | null;
+  predecessorId?: string | null;
+  continuity?: 'continues' | 'recap' | null;
 }
 
 // ============================================
