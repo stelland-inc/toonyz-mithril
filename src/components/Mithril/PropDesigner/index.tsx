@@ -154,7 +154,6 @@ export default function PropDesigner() {
     propDesignerGenerator,
     setPropDesignerResult,
     clearPropDesignerData,
-    pushPropsToAssets,
     customApiKey,
     setCurrentStage,
     projectType,
@@ -187,7 +186,6 @@ export default function PropDesigner() {
   const [isEasyMode, setIsEasyMode] = useState(true);
   const [isAnalyzingCharacters, setIsAnalyzingCharacters] = useState(false);
   const [isAnalyzingObjects, setIsAnalyzingObjects] = useState(false);
-  const [isPushingToAssets, setIsPushingToAssets] = useState(false);
   const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
   // DetectionPanel is hidden from users but kept wired for debugging / re-enable.
   const showDetectionPanel = false;
@@ -905,7 +903,7 @@ export default function PropDesigner() {
           ...s,
           props: s.props.map(p =>
             p.id === update.propId
-              ? { ...p, isGenerating: false, designSheetImageUrl: update.imageUrl! }
+              ? { ...p, isGenerating: false, designSheetImageUrl: update.imageUrl!, pushedToAssets: true }
               : p
           ),
         }));
@@ -1817,7 +1815,6 @@ export default function PropDesigner() {
   // Check if storyboard is available (from context or imported CSV)
   const hasStoryboard = activeScenes && activeScenes.length > 0;
   const hasContextStoryboard = storyboardGenerator.scenes && storyboardGenerator.scenes.length > 0;
-  const pushableCount = (propDesignerGenerator.result?.props ?? []).filter(p => !!p.designSheetImageRef).length;
 
   // Calculate total clips from active scenes
   const totalClips = activeScenes.reduce((acc, scene) => acc + scene.clips.length, 0);
@@ -2182,26 +2179,8 @@ export default function PropDesigner() {
             />
           )}
 
-          {/* Push to Assets / Clear All */}
+          {/* Clear All */}
           <div className="flex justify-end gap-2">
-            <button
-              onClick={async () => {
-                setIsPushingToAssets(true);
-                try {
-                  await pushPropsToAssets();
-                } finally {
-                  setIsPushingToAssets(false);
-                }
-              }}
-              disabled={isPushingToAssets || pushableCount === 0}
-              className="px-3 py-1.5 bg-teal-700 hover:bg-teal-600 disabled:bg-gray-800 disabled:text-gray-600 text-white border border-teal-600 disabled:border-gray-700 rounded text-sm font-bold transition-colors flex items-center gap-2"
-              title="Push all generated design sheets to the asset sidebar"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 8.25H7.5a2.25 2.25 0 0 0-2.25 2.25v9a2.25 2.25 0 0 0 2.25 2.25h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25H15m0-3-3-3m0 0-3 3m3-3V15" />
-              </svg>
-              {isPushingToAssets ? "Pushing…" : `Push to Assets (${pushableCount})`}
-            </button>
             <button
               onClick={async () => {
                 if (!confirm("Clear all PropDesigner data? This deletes Firestore props and S3 images.")) return;

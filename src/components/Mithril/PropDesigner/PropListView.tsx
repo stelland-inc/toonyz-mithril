@@ -272,7 +272,8 @@ export default function PropListView({
       if (update.status === "completed" && update.imageUrl) {
         onUpdateProp(update.propId, {
           designSheetImageUrl: update.imageUrl,
-          isGenerating: false
+          isGenerating: false,
+          pushedToAssets: true
         });
         // Persist image URL + the prompt that produced it on EVERY completion so it
         // survives page refresh. Use the exact submitted prompt (from the ref) rather
