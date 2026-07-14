@@ -421,26 +421,6 @@ function MithrilContent() {
         {/* Left panel: Settings */}
         {!hideSidebar && <PanelCard title={settingsLabel} className="w-[280px] shrink-0">
           <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
-            {needsImageApiKey && (
-              <ApiKeyInput
-                label={phrase(dictionary, "mithril_gemini_api_key", language)}
-                value={customApiKey}
-                onChange={setCustomApiKey}
-                show={showApiKey}
-                onToggleShow={() => setShowApiKey(v => !v)}
-                placeholder={phrase(dictionary, "mithril_gemini_api_key_placeholder", language)}
-              />
-            )}
-            {needsVideoApiKey && (
-              <ApiKeyInput
-                label={phrase(dictionary, "mithril_gemini_video_api_key", language)}
-                value={videoApiKey}
-                onChange={setVideoApiKey}
-                show={showVideoApiKey}
-                onToggleShow={() => setShowVideoApiKey(v => !v)}
-                placeholder={phrase(dictionary, "mithril_gemini_api_key_placeholder", language)}
-              />
-            )}
             {showCostTracker && <CostTrackerDashboard />}
             <div ref={setSidebarNode} />
             {showAssetSection && <SidebarAssetSection />}
@@ -534,32 +514,6 @@ function MithrilContent() {
 
         {/* Mobile content */}
         <div className="flex-1 flex flex-col p-4 gap-4">
-          {/* Mobile API keys */}
-          {(needsImageApiKey || needsVideoApiKey) && (
-            <div className="space-y-3">
-              {needsImageApiKey && (
-                <ApiKeyInput
-                  label={phrase(dictionary, "mithril_gemini_api_key", language)}
-                  value={customApiKey}
-                  onChange={setCustomApiKey}
-                  show={showApiKey}
-                  onToggleShow={() => setShowApiKey(v => !v)}
-                  placeholder={phrase(dictionary, "mithril_gemini_api_key_placeholder", language)}
-                />
-              )}
-              {needsVideoApiKey && (
-                <ApiKeyInput
-                  label={phrase(dictionary, "mithril_gemini_video_api_key", language)}
-                  value={videoApiKey}
-                  onChange={setVideoApiKey}
-                  show={showVideoApiKey}
-                  onToggleShow={() => setShowVideoApiKey(v => !v)}
-                  placeholder={phrase(dictionary, "mithril_gemini_api_key_placeholder", language)}
-                />
-              )}
-            </div>
-          )}
-
           {/* Stage content — wrapped in its own StageSidebarProvider so any
               portal-based sidebar injection here targets a null node and is suppressed,
               preventing duplicate renders when a stage (e.g. AnimeBgStudio) portals
