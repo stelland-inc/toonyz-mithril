@@ -20,6 +20,7 @@ import {
   UpdateProjectInput,
   MithrilUserRole,
 } from './types';
+import { resolvePredecessor } from './episodeContinuity';
 
 // User context for access control
 export interface UserContext {
@@ -55,11 +56,27 @@ export async function createProject(
 ): Promise<string> {
   const now = Timestamp.now();
 
+  // Style continuity (#560): a linked episode with no explicit styleId
+  // inherits its predecessor's styleId as the default.
+  let styleId = input.styleId;
+  if (styleId === undefined && (input.predecessorId || (input.seriesId && input.episodeNumber !== undefined))) {
+    const predecessor = await resolvePredecessor({
+      predecessorId: input.predecessorId,
+      seriesId: input.seriesId,
+      episodeNumber: input.episodeNumber,
+    });
+    styleId = predecessor?.styleId;
+  }
+
   const projectData = {
     name: input.name,
     projectType: input.projectType,
     ownerId: input.ownerId,
     ...(input.seriesId !== undefined ? { seriesId: input.seriesId } : {}),
+    ...(input.episodeNumber !== undefined ? { episodeNumber: input.episodeNumber } : {}),
+    ...(input.predecessorId !== undefined ? { predecessorId: input.predecessorId } : {}),
+    ...(input.continuity !== undefined ? { continuity: input.continuity } : {}),
+    ...(styleId !== undefined ? { styleId } : {}),
     createdAt: now,
     updatedAt: now,
     currentStage: 1,
@@ -149,6 +166,34 @@ export async function listProjects(user: UserContext): Promise<ProjectMetadata[]
       ownerId: data.ownerId || '',
     };
   }) as ProjectMetadata[];
+}
+
+/**
+ * List projects in a series, for populating a predecessor picker (#561).
+ * Excludes `excludeProjectId` (the project being created/edited) so it can't
+ * be picked as its own predecessor.
+ */
+export async function listProjectsBySeries(
+  seriesId: string,
+  excludeProjectId?: string
+): Promise<ProjectMetadata[]> {
+  const q = query(
+    collection(db, PROJECTS_COLLECTION),
+    where('seriesId', '==', seriesId)
+  );
+  const snapshot = await getDocs(q);
+
+  return snapshot.docs
+    .filter((docSnap) => docSnap.id !== excludeProjectId)
+    .map((docSnap) => {
+      const data = docSnap.data();
+      return {
+        id: docSnap.id,
+        ...data,
+        projectType: data.projectType || 'text-to-video',
+        ownerId: data.ownerId || '',
+      };
+    }) as ProjectMetadata[];
 }
 
 /**

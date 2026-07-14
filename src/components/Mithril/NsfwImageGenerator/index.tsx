@@ -26,7 +26,13 @@ import {
   saveImageGenFrame,
   clearImageGen,
 } from "../services/firestore/imageGen";
+import {
+  resolvePredecessorTerminalFrame,
+  resolvePredecessorFinalClip,
+  clearPredecessorTerminalFrameCache,
+} from "../services/firestore/episodeContinuity";
 import { getScenes, getClips } from "../services/firestore/storyboard";
+import { useProject } from "@/contexts/ProjectContext";
 import {
   uploadImageGenFrameImage,
   uploadImageGenRemixImage,
@@ -70,6 +76,7 @@ export default function NsfwImageGenerator() {
     isLoading: isContextLoading,
     propDesignerGenerator,
   } = useMithril();
+  const { currentProject } = useProject();
   const { language, dictionary } = useLanguage();
   const { toast } = useToast();
   const { trackImageGeneration, isClockedIn } = useCostTracker();
@@ -791,8 +798,43 @@ export default function NsfwImageGenerator() {
           }
         }
 
+        // Cross-episode continuity anchor (#559/#562): opening frame of a
+        // 'continues' episode gets the predecessor's terminal frame injected as
+        // a reference image. A 'recap' episode falls back to the same behavior
+        // when the predecessor has no final clip to insert verbatim.
+        let continuityHint = "";
+        if (
+          (currentProject?.continuity === "continues" || currentProject?.continuity === "recap") &&
+          frame.sceneIndex === 0 &&
+          frame.clipIndex === 0
+        ) {
+          try {
+            let shouldInjectAnchor = currentProject.continuity === "continues";
+            if (currentProject.continuity === "recap") {
+              const finalClip = await resolvePredecessorFinalClip(currentProject);
+              shouldInjectAnchor = !finalClip?.videoRef;
+            }
+            if (shouldInjectAnchor) {
+              const anchorUrl = await resolvePredecessorTerminalFrame(currentProject);
+              if (anchorUrl) {
+                const compressed = await compressImage(anchorUrl, "image/webp", 768, 768, 0.7);
+                references.characters.push({
+                  base64: compressed.base64,
+                  mimeType: compressed.mimeType,
+                });
+                continuityHint = "CONTINUITY: opening continues directly from the previous episode's final shot; match lighting, palette, and character appearance.\n";
+              }
+            }
+          } catch (err) {
+            console.warn("Failed to fetch/compress episode continuity anchor:", err);
+          }
+        }
+
         // Build full prompt (matching reference app format)
         let fullPrompt = "";
+        if (continuityHint) {
+          fullPrompt += continuityHint;
+        }
         if (settings.stylePrompt) {
           fullPrompt += `STYLE: ${settings.stylePrompt.trim()}\n`;
         }
@@ -916,7 +958,7 @@ export default function NsfwImageGenerator() {
         });
       }
     },
-    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, toast, setStageResult, trackImageGeneration, isClockedIn]
+    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, currentProject, toast, setStageResult, trackImageGeneration, isClockedIn]
   );
 
   // Parse batch range string
@@ -957,6 +999,9 @@ export default function NsfwImageGenerator() {
       });
       return;
     }
+
+    // Fresh continuity anchor lookup per batch run (memoized across frames within it).
+    clearPredecessorTerminalFrameCache();
 
     isBatchRunningRef.current = true;
     setIsBatchRunning(true);

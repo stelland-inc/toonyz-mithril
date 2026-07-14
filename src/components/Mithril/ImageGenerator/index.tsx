@@ -20,6 +20,9 @@ import {
   getEpisodeOverrides,
   getMasterCharacters,
   recordSuccessfulCharacterReference,
+  resolvePredecessorTerminalFrame,
+  resolvePredecessorFinalClip,
+  clearPredecessorTerminalFrameCache,
   type EpisodeOverrideDocument,
   type MasterCharacterDocument,
 } from "../services/firestore";
@@ -933,6 +936,39 @@ const { language, dictionary } = useLanguage();
           }
         }
 
+        // Cross-episode continuity anchor (#559/#562): opening frame of a 'continues'
+        // episode gets the predecessor's terminal frame injected as a reference image.
+        // A 'recap' episode falls back to the same behavior when the predecessor has
+        // no final clip to insert verbatim (VideoGenerator, #562).
+        let continuityHint = "";
+        if (
+          (currentProject?.continuity === "continues" || currentProject?.continuity === "recap") &&
+          (frame.partIndex ?? 0) === 0 &&
+          frame.sceneIndex === 0 &&
+          frame.clipIndex === 0
+        ) {
+          try {
+            let shouldInjectAnchor = currentProject.continuity === "continues";
+            if (currentProject.continuity === "recap") {
+              const finalClip = await resolvePredecessorFinalClip(currentProject);
+              shouldInjectAnchor = !finalClip?.videoRef;
+            }
+            if (shouldInjectAnchor) {
+              const anchorUrl = await resolvePredecessorTerminalFrame(currentProject);
+              if (anchorUrl) {
+                const compressed = await compressImage(anchorUrl, "image/webp", 768, 768, 0.7);
+                references.characters.push({
+                  base64: compressed.base64,
+                  mimeType: compressed.mimeType,
+                });
+                continuityHint = "CONTINUITY: opening continues directly from the previous episode's final shot; match lighting, palette, and character appearance.\n";
+              }
+            }
+          } catch (err) {
+            console.warn("Failed to fetch/compress episode continuity anchor:", err);
+          }
+        }
+
         // 3. Add reference frame if specified
         if (frame.refFrame) {
           const refFrame = framesRef.current.find((f) => f.frameLabel === frame.refFrame.trim());
@@ -969,6 +1005,9 @@ const { language, dictionary } = useLanguage();
           effectiveStylePrompt = resolved.stylePrompt;
         }
         let fullPrompt = "";
+        if (continuityHint) {
+          fullPrompt += continuityHint;
+        }
         if (effectiveStylePrompt) {
           fullPrompt += `STYLE: ${effectiveStylePrompt.trim()}\n`;
         }
@@ -1149,6 +1188,9 @@ const { language, dictionary } = useLanguage();
       });
       return;
     }
+
+    // Fresh continuity anchor lookup per batch run (memoized across frames within it).
+    clearPredecessorTerminalFrameCache();
 
     isBatchRunningRef.current = true;
     setIsBatchRunning(true);

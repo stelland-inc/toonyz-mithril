@@ -55,6 +55,9 @@ export * from './imageGen';
 // Stage 7: Video
 export * from './video';
 
+// Cross-Episode Continuity (#556)
+export * from './episodeContinuity';
+
 // Job Queue (orchestrator real-time updates)
 export * from './jobQueue';
 

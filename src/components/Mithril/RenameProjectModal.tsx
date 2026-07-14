@@ -15,6 +15,7 @@ import { Label } from '@/components/shadcnUI/Label';
 import { updateProject, ProjectMetadata } from './services/firestore';
 import { useMithrilAuth } from './auth/MithrilAuthContext';
 import { Loader2 } from 'lucide-react';
+import ContinuitySection, { type ContinuityValue } from './ContinuitySection';
 
 interface RenameProjectModalProps {
   open: boolean;
@@ -31,12 +32,19 @@ export default function RenameProjectModal({
 }: RenameProjectModalProps) {
   const { user } = useMithrilAuth();
   const [name, setName] = useState('');
+  const [continuity, setContinuity] = useState<ContinuityValue>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (project) {
       setName(project.name);
+      setContinuity({
+        seriesId: project.seriesId,
+        episodeNumber: project.episodeNumber,
+        predecessorId: project.predecessorId,
+        continuity: project.continuity,
+      });
     }
   }, [project]);
 
@@ -52,7 +60,14 @@ export default function RenameProjectModal({
       return;
     }
 
-    if (name.trim() === project.name) {
+    const trimmedName = name.trim();
+    const hasContinuityChange =
+      continuity.seriesId !== project.seriesId ||
+      continuity.episodeNumber !== project.episodeNumber ||
+      continuity.predecessorId !== project.predecessorId ||
+      continuity.continuity !== project.continuity;
+
+    if (trimmedName === project.name && !hasContinuityChange) {
       handleClose();
       return;
     }
@@ -61,15 +76,29 @@ export default function RenameProjectModal({
       setLoading(true);
       setError(null);
 
-      await updateProject(project.id, { name: name.trim() }, { id: user.id, role: user.role });
+      await updateProject(
+        project.id,
+        {
+          name: trimmedName,
+          seriesId: continuity.seriesId ?? null,
+          episodeNumber: continuity.episodeNumber ?? null,
+          predecessorId: continuity.predecessorId ?? null,
+          continuity: continuity.continuity ?? null,
+        },
+        { id: user.id, role: user.role }
+      );
 
       onProjectRenamed({
         ...project,
-        name: name.trim(),
+        name: trimmedName,
+        seriesId: continuity.seriesId,
+        episodeNumber: continuity.episodeNumber,
+        predecessorId: continuity.predecessorId,
+        continuity: continuity.continuity,
       });
     } catch (err) {
-      console.error('Failed to rename project:', err);
-      setError('Failed to rename project. Please try again.');
+      console.error('Failed to update project:', err);
+      setError('Failed to update project. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -78,6 +107,12 @@ export default function RenameProjectModal({
   function handleClose() {
     if (!loading) {
       setName(project?.name || '');
+      setContinuity({
+        seriesId: project?.seriesId,
+        episodeNumber: project?.episodeNumber,
+        predecessorId: project?.predecessorId,
+        continuity: project?.continuity,
+      });
       setError(null);
       onOpenChange(false);
     }
@@ -85,11 +120,11 @@ export default function RenameProjectModal({
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Rename Project</DialogTitle>
+          <DialogTitle>Project Settings</DialogTitle>
           <DialogDescription>
-            Enter a new name for your project
+            Rename the project and manage its series/episode continuity
           </DialogDescription>
         </DialogHeader>
 
@@ -109,6 +144,13 @@ export default function RenameProjectModal({
                 <p className="text-sm text-red-500">{error}</p>
               )}
             </div>
+
+            <ContinuitySection
+              value={continuity}
+              onChange={(patch) => setContinuity((prev) => ({ ...prev, ...patch }))}
+              currentProjectId={project?.id}
+              disabled={loading}
+            />
           </div>
 
           <DialogFooter>
@@ -124,10 +166,10 @@ export default function RenameProjectModal({
               {loading ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                  Renaming...
+                  Saving...
                 </>
               ) : (
-                'Rename'
+                'Save'
               )}
             </Button>
           </DialogFooter>

@@ -35,7 +35,9 @@ import {
   mapJobToClipUpdate,
   getActiveProjectJobs,
   loadI2VStoryboardAll,
+  resolvePredecessorFinalClip,
 } from "../../services/firestore";
+import { useProject } from "@/contexts/ProjectContext";
 import { useVideoOrchestrator, type ClipUpdate } from "../../VideoGenerator/useVideoOrchestrator";
 
 interface LoaderProps {
@@ -68,6 +70,7 @@ export default function I2VVideoGenerator() {
     isLoading: isContextLoading,
   } = useMithril();
   const { toast } = useToast();
+  const { currentProject } = useProject();
   const { language, dictionary } = useLanguage();
 
   // Loading state
@@ -420,6 +423,38 @@ export default function I2VVideoGenerator() {
           }
         }
 
+        // Cross-episode continuity (#562): 'recap' inserts the predecessor's
+        // final clip verbatim as this episode's opening clip (no regeneration).
+        // Only applies once — skip if clip 0 already has a saved video.
+        if (currentProjectId && currentProject?.continuity === "recap") {
+          const openingClip = allClips.find((c) => c.sceneIndex === 0 && c.clipIndex === 0);
+          const openingAlreadyHasVideo = savedVideoClips.some(
+            (c) => c.sceneIndex === 0 && c.clipIndex === 0 && c.videoRef
+          );
+          if (openingClip && !openingAlreadyHasVideo) {
+            try {
+              const finalClip = await resolvePredecessorFinalClip(currentProject);
+              if (finalClip?.videoRef) {
+                openingClip.videoUrl = finalClip.videoRef;
+                openingClip.s3FileName = finalClip.s3FileName;
+                openingClip.status = "completed";
+                openingClip.providerId = finalClip.providerId;
+                await updateI2VVideoClipStatus(currentProjectId, "0_0", {
+                  sceneIndex: 0,
+                  clipIndex: 0,
+                  videoRef: finalClip.videoRef,
+                  s3FileName: finalClip.s3FileName,
+                  status: "completed",
+                  providerId: finalClip.providerId,
+                  error: null,
+                });
+              }
+            } catch (err) {
+              console.warn("Failed to insert predecessor final clip for recap opening:", err);
+            }
+          }
+        }
+
         setClips(allClips);
         if (savedVideoClips.length > 0) {
           setIsSaved(true);
@@ -441,6 +476,7 @@ export default function I2VVideoGenerator() {
   }, [
     currentStage,
     currentProjectId,
+    currentProject,
     getStageResult,
     isContextLoading,
     toast,

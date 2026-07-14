@@ -22,6 +22,7 @@ import {
   mapJobToClipUpdate,
   getActiveProjectJobs,
   getImageGenFrames,
+  resolvePredecessorFinalClip,
 } from "../services/firestore";
 import { useVideoOrchestrator, type ClipUpdate } from "../VideoGenerator/useVideoOrchestrator";
 import { assembleSeedancePrompt } from "../VideoGenerator/utils/assembleSeedancePrompt";
@@ -952,6 +953,42 @@ export default function WebnovelTrailer() {
           };
         });
 
+        // Cross-episode continuity (#562): 'recap' inserts the predecessor's
+        // final clip verbatim as this trailer's opening clip (part 0, row 0),
+        // no regeneration. Only applies once — skip if it already has a video.
+        if (selectedPartIndex === 0 && currentProject?.continuity === "recap") {
+          const openingIdx = restoredFrames.findIndex((f) => f.rowIndex === 0);
+          if (openingIdx !== -1 && !restoredFrames[openingIdx].videoUrl) {
+            try {
+              const finalClip = await resolvePredecessorFinalClip(currentProject);
+              if (finalClip?.videoRef) {
+                restoredFrames[openingIdx] = {
+                  ...restoredFrames[openingIdx],
+                  videoUrl: finalClip.videoRef,
+                  videoUrlA: finalClip.videoRef,
+                  s3FileName: finalClip.s3FileName,
+                  s3FileNameA: finalClip.s3FileName,
+                  status: "completed",
+                  statusA: "completed",
+                  providerId: finalClip.providerId,
+                };
+                await updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(restoredFrames[openingIdx]), {
+                  videoRef: finalClip.videoRef,
+                  videoRefA: finalClip.videoRef,
+                  s3FileName: finalClip.s3FileName,
+                  s3FileNameA: finalClip.s3FileName,
+                  status: "completed",
+                  statusA: "completed",
+                  providerId: finalClip.providerId,
+                  error: null,
+                });
+              }
+            } catch (err) {
+              console.warn("Failed to insert predecessor final clip for recap opening:", err);
+            }
+          }
+        }
+
         if (!cancelled) {
           setFrames(restoredFrames);
           setShowImageUploader(restoredFrames.length === 0);
@@ -966,7 +1003,7 @@ export default function WebnovelTrailer() {
     })();
 
     return () => { cancelled = true; };
-  }, [currentProjectId, isContextLoading, hasLoaded, selectedPartIndex]);
+  }, [currentProjectId, isContextLoading, hasLoaded, selectedPartIndex, currentProject]);
 
   // ── CSV Import handlers ──────────────────────────────────
 
