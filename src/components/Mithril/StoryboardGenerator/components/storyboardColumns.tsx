@@ -1,0 +1,164 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { phrase } from "@/utils/phrases";
+import { Dictionary, Language } from "@/components/Types";
+import type { Continuity } from "../types";
+import type { EditableClipField } from "../../MithrilContext";
+import EditablePromptCell from "./EditablePromptCell";
+
+export type OnUpdatePrompt = (sceneIndex: number, clipIndex: number, field: EditableClipField, value: string) => void;
+export type GetOriginalPrompt = (sceneIndex: number, clipIndex: number, field: EditableClipField) => string | null;
+
+export interface StoryboardColumnDef {
+  key: string;
+  category: "basic" | "detail";
+  header: string;
+  tdClassName: string;
+  render: (
+    row: Continuity,
+    sceneIndex: number,
+    clipIndex: number,
+    onUpdatePrompt: OnUpdatePrompt,
+    getOriginalPrompt: GetOriginalPrompt
+  ) => ReactNode;
+}
+
+interface BuildColumnsCtx {
+  dictionary: Dictionary;
+  language: Language;
+  showTrailerColumns: boolean;
+}
+
+// Simple field-backed column: value = row[field], edits go through onUpdatePrompt/getOriginalPrompt for `field`.
+function fieldColumn(
+  key: EditableClipField,
+  category: "basic" | "detail",
+  header: string,
+  tdClassName: string,
+  options?: { placeholderKey?: string; getValue?: (row: Continuity) => string }
+): StoryboardColumnDef {
+  return {
+    key,
+    category,
+    header,
+    tdClassName,
+    render: (row, sceneIndex, clipIndex, onUpdatePrompt, getOriginalPrompt) => (
+      <EditablePromptCell
+        value={options?.getValue ? options.getValue(row) : (row[key as keyof Continuity] as string) || ""}
+        originalValue={getOriginalPrompt(sceneIndex, clipIndex, key)}
+        onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, key, newValue)}
+        placeholderKey={options?.placeholderKey}
+      />
+    ),
+  };
+}
+
+export function buildStoryboardColumns({ dictionary, language, showTrailerColumns }: BuildColumnsCtx): StoryboardColumnDef[] {
+  const columns: StoryboardColumnDef[] = [
+    {
+      key: "clipNumber",
+      category: "basic",
+      header: phrase(dictionary, "table_clip", language),
+      tdClassName: "whitespace-nowrap px-4 py-4 text-sm font-medium text-gray-700 dark:text-gray-300 w-16 text-center",
+      render: (_row, sceneIndex, clipIndex) => `${sceneIndex + 1}.${clipIndex + 1}`,
+    },
+    {
+      key: "length",
+      category: "detail",
+      header: phrase(dictionary, "table_length", language),
+      tdClassName: "whitespace-nowrap px-4 py-4 text-sm text-gray-600 dark:text-gray-300 w-20 text-center",
+      render: (row) => row.length,
+    },
+    {
+      key: "accumulatedTime",
+      category: "detail",
+      header: phrase(dictionary, "table_accumulated_time", language),
+      tdClassName: "whitespace-nowrap px-4 py-4 text-sm text-gray-600 dark:text-gray-300 w-24 text-center",
+      render: (row) => row.accumulatedTime,
+    },
+    fieldColumn("backgroundId", "detail", phrase(dictionary, "table_background_id", language), "px-4 py-4 text-sm text-[#619CD1] min-w-[120px] text-center font-mono"),
+    fieldColumn("backgroundPrompt", "detail", phrase(dictionary, "table_background", language), "px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[200px]"),
+    fieldColumn("backgroundIdA", "detail", "Bg ID (A)", "px-4 py-4 text-sm text-[#619CD1]/70 min-w-[120px] text-center font-mono"),
+    fieldColumn("backgroundIdB", "detail", "Bg ID (B)", "px-4 py-4 text-sm text-[#619CD1]/70 min-w-[120px] text-center font-mono"),
+    fieldColumn("backgroundIdC", "detail", "Bg ID (C)", "px-4 py-4 text-sm text-[#619CD1]/70 min-w-[120px] text-center font-mono"),
+    fieldColumn("backgroundIdD", "detail", "Bg ID (D)", "px-4 py-4 text-sm text-[#619CD1]/70 min-w-[120px] text-center font-mono"),
+    fieldColumn("story", "basic", phrase(dictionary, "table_story", language), "px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[200px]"),
+    fieldColumn("attentionDevice", "detail", "Attention Device", "px-4 py-4 text-sm text-orange-600 dark:text-orange-300 min-w-[150px]"),
+    fieldColumn("attentionAction", "detail", "Attention Action", "px-4 py-4 text-sm text-orange-600 dark:text-orange-300 min-w-[150px]"),
+    fieldColumn("attentionExpression", "detail", "Attention Expression", "px-4 py-4 text-sm text-orange-600 dark:text-orange-300 min-w-[150px]"),
+    fieldColumn("attentionMood", "detail", "Attention Mood", "px-4 py-4 text-sm text-orange-600 dark:text-orange-300 min-w-[150px]"),
+    fieldColumn("imagePromptA", "detail", "Image Prompt A", "px-4 py-4 text-sm text-teal-600 dark:text-teal-300 min-w-[200px]"),
+    fieldColumn("imagePromptB", "detail", "Image Prompt B", "px-4 py-4 text-sm text-teal-600 dark:text-teal-300 min-w-[200px]"),
+    fieldColumn("imagePromptC", "detail", "Image Prompt C", "px-4 py-4 text-sm text-teal-600 dark:text-teal-300 min-w-[200px]"),
+    fieldColumn("imagePromptD", "detail", "Image Prompt D", "px-4 py-4 text-sm text-teal-600 dark:text-teal-300 min-w-[200px]"),
+    fieldColumn("videoPromptA", "detail", "Video Prompt A", "px-4 py-4 text-sm text-purple-600 dark:text-purple-300 min-w-[200px]"),
+    fieldColumn("videoPromptB", "detail", "Video Prompt B", "px-4 py-4 text-sm text-purple-600 dark:text-purple-300 min-w-[200px]"),
+    fieldColumn("videoPromptC", "detail", "Video Prompt C", "px-4 py-4 text-sm text-purple-600 dark:text-purple-300 min-w-[200px]"),
+    fieldColumn("videoPromptD", "detail", "Video Prompt D", "px-4 py-4 text-sm text-purple-600 dark:text-purple-300 min-w-[200px]"),
+    fieldColumn("videoPrompt", "detail", phrase(dictionary, "table_video_prompt", language), "px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[200px]", {
+      placeholderKey: "storyboard_edit_video_prompt_placeholder",
+    }),
+    {
+      key: "soraVideoPrompt",
+      category: "detail",
+      header: phrase(dictionary, "table_sora_video_prompt", language),
+      tdClassName: "px-4 py-4 text-sm text-blue-600 dark:text-blue-300 min-w-[200px]",
+      render: (row, sceneIndex, clipIndex, onUpdatePrompt, getOriginalPrompt) =>
+        row.directionAnalysis ? (
+          <EditablePromptCell
+            value={row.soraVideoPrompt}
+            originalValue={getOriginalPrompt(sceneIndex, clipIndex, "soraVideoPrompt")}
+            onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, "soraVideoPrompt", newValue)}
+          />
+        ) : (
+          <span className="badge badge-ghost badge-sm text-xs opacity-50">연출 분析 후 생성됨</span>
+        ),
+    },
+    {
+      key: "veoVideoPrompt",
+      category: "detail",
+      header: phrase(dictionary, "table_veo_video_prompt", language),
+      tdClassName: "px-4 py-4 text-sm text-purple-600 dark:text-purple-300 min-w-[200px]",
+      render: (row, sceneIndex, clipIndex, onUpdatePrompt, getOriginalPrompt) =>
+        row.directionAnalysis ? (
+          <EditablePromptCell
+            value={row.veoVideoPrompt}
+            originalValue={getOriginalPrompt(sceneIndex, clipIndex, "veoVideoPrompt")}
+            onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, "veoVideoPrompt", newValue)}
+          />
+        ) : (
+          <span className="badge badge-ghost badge-sm text-xs opacity-50">연출 분析 후 생성됨</span>
+        ),
+    },
+    fieldColumn("dialogue", "basic", phrase(dictionary, "table_dialogue_ko", language), "px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[150px]", {
+      placeholderKey: "storyboard_edit_dialogue_placeholder",
+    }),
+    fieldColumn("dialogueEn", "basic", phrase(dictionary, "table_dialogue_en", language), "px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[150px]", {
+      placeholderKey: "storyboard_edit_dialogue_en_placeholder",
+    }),
+    fieldColumn("narration", "detail", phrase(dictionary, "table_narration_ko", language), "px-4 py-4 text-sm text-yellow-600 dark:text-yellow-300 min-w-[150px]"),
+    fieldColumn("narrationEn", "detail", phrase(dictionary, "table_narration_en", language), "px-4 py-4 text-sm text-yellow-500 dark:text-yellow-100 min-w-[150px]"),
+    fieldColumn("sfx", "basic", phrase(dictionary, "table_sfx_ko", language), "px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[120px]", {
+      placeholderKey: "storyboard_edit_sfx_placeholder",
+    }),
+    fieldColumn("sfxEn", "basic", phrase(dictionary, "table_sfx_en", language), "px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[120px]", {
+      placeholderKey: "storyboard_edit_sfx_en_placeholder",
+    }),
+    fieldColumn("bgm", "detail", phrase(dictionary, "table_bgm_ko", language), "px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[120px]", {
+      placeholderKey: "storyboard_edit_bgm_placeholder",
+    }),
+    fieldColumn("bgmEn", "detail", phrase(dictionary, "table_bgm_en", language), "px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[120px]", {
+      placeholderKey: "storyboard_edit_bgm_en_placeholder",
+    }),
+  ];
+
+  if (showTrailerColumns) {
+    columns.push(
+      fieldColumn("trailerScriptKo", "detail", "Trailer Script (Ko)", "px-4 py-4 text-sm text-teal-600 dark:text-teal-300 min-w-[200px]"),
+      fieldColumn("trailerScriptEn", "detail", "Trailer Script (En)", "px-4 py-4 text-sm text-teal-500 dark:text-teal-100 min-w-[200px]")
+    );
+  }
+
+  return columns;
+}

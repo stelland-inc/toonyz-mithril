@@ -1,13 +1,14 @@
 "use client";
 
-import React from "react";
-import { Image as ImageIcon } from "lucide-react";
+import React, { useState } from "react";
+import { Image as ImageIcon, ChevronDown, ChevronUp } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { useMithril } from "../../MithrilContext";
 import type { Scene, VoicePrompt, CharacterIdSummary } from "../types";
 import { ALL_STYLE_IDS } from "@/lib/ai/directing-style/registry";
 import ClipTableRow from "./ClipTableRow";
+import { buildStoryboardColumns } from "./storyboardColumns";
 
 interface StoryboardTableProps {
   data: Scene[];
@@ -26,43 +27,11 @@ export default function StoryboardTable({
 }: StoryboardTableProps) {
   const { language, dictionary } = useLanguage();
   const { updateClipPrompt, getOriginalClipPrompt, updateSceneStyle } = useMithril();
+  const [showDetails, setShowDetails] = useState(false);
 
-  const clipHeaders = [
-    phrase(dictionary, "table_clip", language),
-    phrase(dictionary, "table_length", language),
-    phrase(dictionary, "table_accumulated_time", language),
-    phrase(dictionary, "table_background_id", language),
-    phrase(dictionary, "table_background", language),
-    "Bg ID (A)",
-    "Bg ID (B)",
-    "Bg ID (C)",
-    "Bg ID (D)",
-    phrase(dictionary, "table_story", language),
-    "Attention Device",
-    "Attention Action",
-    "Attention Expression",
-    "Attention Mood",
-    "Image Prompt A",
-    "Image Prompt B",
-    "Image Prompt C",
-    "Image Prompt D",
-    "Video Prompt A",
-    "Video Prompt B",
-    "Video Prompt C",
-    "Video Prompt D",
-    phrase(dictionary, "table_video_prompt", language),
-    phrase(dictionary, "table_sora_video_prompt", language),
-    phrase(dictionary, "table_veo_video_prompt", language),
-    phrase(dictionary, "table_dialogue_ko", language),
-    phrase(dictionary, "table_dialogue_en", language),
-    phrase(dictionary, "table_narration_ko", language),
-    phrase(dictionary, "table_narration_en", language),
-    phrase(dictionary, "table_sfx_ko", language),
-    phrase(dictionary, "table_sfx_en", language),
-    phrase(dictionary, "table_bgm_ko", language),
-    phrase(dictionary, "table_bgm_en", language),
-    ...(showTrailerColumns ? ["Trailer Script (Ko)", "Trailer Script (En)"] : []),
-  ];
+  const columns = buildStoryboardColumns({ dictionary, language, showTrailerColumns });
+  const visibleColumns = columns.filter((c) => c.category === "basic" || showDetails);
+  const clipHeaders = visibleColumns.map((c) => c.header);
 
   if (data.length === 0) {
     return (
@@ -82,6 +51,17 @@ export default function StoryboardTable({
 
   return (
     <div className="space-y-4">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => setShowDetails((v) => !v)}
+          className="flex items-center gap-1.5 text-sm text-[#619CD1] hover:text-[#4A84BA]"
+        >
+          {showDetails ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          {showDetails ? "Hide details" : "Show details"}
+        </button>
+      </div>
+
       {/* Table */}
       <div className="overflow-auto max-h-[100vh] rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700">
         {voicePrompts.length > 0 && (
@@ -166,7 +146,7 @@ export default function StoryboardTable({
                       <span className="text-lg font-bold text-gray-900 dark:text-gray-100">
                         {phrase(dictionary, "table_scene", language)} {sceneIndex + 1}: {scene.sceneTitle}
                       </span>
-                      <select
+                      {/* <select
                         value={scene.styleId ?? ""}
                         onChange={(e) => updateSceneStyle(sceneIndex, e.target.value || null)}
                         className="ml-4 text-xs font-normal bg-gray-100 dark:bg-gray-600 border border-gray-300 dark:border-gray-500 rounded px-2 py-1 text-gray-800 dark:text-gray-200"
@@ -176,7 +156,7 @@ export default function StoryboardTable({
                         {ALL_STYLE_IDS.map((id) => (
                           <option key={id} value={id}>{id}</option>
                         ))}
-                      </select>
+                      </select> */}
                     </div>
                   </td>
                 </tr>
@@ -186,7 +166,7 @@ export default function StoryboardTable({
                     row={row}
                     sceneIndex={sceneIndex}
                     clipIndex={clipIndex}
-                    showTrailerColumns={showTrailerColumns}
+                    columns={visibleColumns}
                     onUpdatePrompt={updateClipPrompt}
                     getOriginalPrompt={getOriginalClipPrompt}
                   />

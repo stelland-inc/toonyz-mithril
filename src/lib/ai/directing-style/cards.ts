@@ -1,6 +1,8 @@
 export interface Card {
   id: string;
   filmTitle: string;
+  /** translations.csv key for the localized display title (falls back to filmTitle) */
+  titleKey: string;
   aspect: string;
   palette: string[];
   lightingBias: string;
@@ -10,7 +12,8 @@ export interface Card {
 
 export const ITMFL_CARD: Card = {
   id: "itmfl",
-  filmTitle: "In the Mood for Love",
+  filmTitle: "매혹적, 낭만적 절제미",
+  titleKey: "directing_style_title_itmfl",
   aspect: "1.66:1",
   palette: ["amber", "deep crimson", "forest emerald", "burnished gold", "shadow umber"],
   lightingBias: "single tungsten practical, warm amber spill, deep shadow pools",
@@ -26,7 +29,8 @@ export const ITMFL_CARD: Card = {
 
 export const CHUNGKING_CARD: Card = {
   id: "chungking",
-  filmTitle: "Chungking Express",
+  filmTitle: "세기말 감성 도파민",
+  titleKey: "directing_style_title_chungking",
   aspect: "1.85:1",
   palette: ["neon pink", "acid yellow", "electric blue", "washed-out white", "deep cyan shadow"],
   lightingBias: "neon sign chaos, multiple competing colour casts, harsh overhead fluorescent",
@@ -49,7 +53,8 @@ export const CHUNGKING_CARD: Card = {
 
 export const KOUSHAKU_CARD: Card = {
   id: "koushaku",
-  filmTitle: "The Marquis' Strongest Youngest Son",
+  filmTitle: "에너지 방사",
+  titleKey: "directing_style_title_koushaku",
   aspect: "16:9",
   palette: ["midnight navy", "slate indigo", "lavender grey", "dusty purple", "rose mauve", "silver lilac"],
   lightingBias:
@@ -64,7 +69,8 @@ export const KOUSHAKU_CARD: Card = {
 
 export const AKUYAKU_CARD: Card = {
   id: "akuyaku",
-  filmTitle: "The Villainess Hides Her Wealth",
+  filmTitle: "디테일 매크로 줌인",
+  titleKey: "directing_style_title_akuyaku",
   aspect: "16:9",
   palette: ["dark brown", "warm grey", "taupe", "sand beige", "dusty rose", "blush"],
   lightingBias:
@@ -79,7 +85,8 @@ export const AKUYAKU_CARD: Card = {
 
 export const RYOKUIN_CARD: Card = {
   id: "ryokuin",
-  filmTitle: "Crown of the Green Shade",
+  filmTitle: "깊은 공간감",
+  titleKey: "directing_style_title_ryokuin",
   aspect: "16:9",
   palette: ["forest black", "moss grey", "olive shadow", "dark sage"],
   lightingBias:
@@ -94,7 +101,8 @@ export const RYOKUIN_CARD: Card = {
 
 export const DAREDARE_CARD: Card = {
   id: "daredare",
-  filmTitle: "Someone Has Possessed Me",
+  filmTitle: "스릴러 중첩 대칭 투샷",
+  titleKey: "directing_style_title_daredare",
   aspect: "16:9",
   palette: ["deep navy", "midnight blue", "cobalt", "steel blue", "dusty sky", "pale blue"],
   lightingBias:
@@ -112,7 +120,8 @@ export const DAREDARE_CARD: Card = {
 // Registered under PICCOMA_PV_PRESET for now; a dedicated episode preset is TODO.
 export const JAMAMONO_CARD: Card = {
   id: "jamamono",
-  filmTitle: "I Reincarnated as the Obstacle (Ep. 1)",
+  filmTitle: "비응시 숏-리버스숏",
+  titleKey: "directing_style_title_jamamono",
   aspect: "16:9",
   palette: ["wood brown", "amber wood", "slate blue", "pale cobalt", "light grey", "off-white"],
   lightingBias:
@@ -127,7 +136,8 @@ export const JAMAMONO_CARD: Card = {
 
 export const OSUSUME_CARD: Card = {
   id: "osusume",
-  filmTitle: "Recommended 6-Title Highlight Reel",
+  filmTitle: "컷 매치 고속 몽타주",
+  titleKey: "directing_style_title_osusume",
   aspect: "16:9",
   palette: ["dark slate", "warm grey", "taupe", "olive gold", "sand", "off-white"],
   lightingBias:

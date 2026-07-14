@@ -171,7 +171,7 @@ const WEBNOVEL_TRAILER_STAGES: StageDefinition[] = [
   { id: 3, key: 'character-sheet', labelKey: 'mithril_stage3',                  component: 'CharacterSheetGenerator', visibility: 'tool' },
   { id: 37, key: 'character-labeling', labelKey: 'mithril_stage_character_labeling', component: 'CharacterLabeling', visibility: 'tool' },
   { id: 35, key: 'story-adaptation', labelKey: 'mithril_stage_story_adaptation', component: 'StoryAdaptation' },
-  { id: 4, key: 'storyboard',      labelKey: 'mithril_stage4',                  component: 'WebnovelTrailerStoryboardGenerator' },
+  { id: 4, key: 'storyboard',      labelKey: 'mithril_stage4',                  component: 'WebnovelStoryboardGenerator' },
   { id: 36, key: 'direction-analysis', labelKey: 'mithril_stage_direction_analysis', component: 'DirectionAnalysis', visibility: 'tool' },
   { id: 5, key: 'prop-designer',   labelKey: 'mithril_stage5_prop',        component: 'PropDesigner' },
   { id: 6, key: 'bg-sheet',        labelKey: 'mithril_stage5',             component: 'WebnovelTrailerBgSheetGenerator' },

@@ -2593,7 +2593,7 @@ const { language, dictionary } = useLanguage();
               {ALL_STYLE_IDS.map((id) => {
                 const entry = getStyleEntry(id);
                 if (!entry) return null;
-                const label = `${entry.preset.displayName} / ${entry.card.filmTitle}`;
+                const label = `${entry.preset.displayName} / ${phrase(dictionary, entry.card.titleKey, language) || entry.card.filmTitle}`;
                 const isActive = settings.styleId === id;
                 return (
                   <button

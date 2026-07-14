@@ -28,6 +28,12 @@ import {
   Search,
   Link2,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/shadcnUI/DropdownMenu";
 import StoryboardTable from "../../StoryboardGenerator/components/StoryboardTable";
 import DriveSettings from "../../StoryboardGenerator/components/DriveSettings";
 import { useEvalScores } from "../../shared/useEvalScores";
@@ -66,6 +72,15 @@ function parseDurationToMMSS(duration: string): string | undefined {
   const mm = String(Math.floor(totalSeconds / 60)).padStart(2, "0");
   const ss = String(totalSeconds % 60).padStart(2, "0");
   return `${mm}:${ss}`;
+}
+
+// Clip count dropdown: 20-80 range, step 10. Default/max narrow per project type.
+const CLIP_COUNT_MIN = 20;
+const CLIP_COUNT_STEP = 10;
+
+function getClipCountLimits(projectType: string): { default: number; max: number } {
+  const isWebnovelTrailer = projectType === "webnovel-trailer" || projectType === "webnovel-trailer-nsfw";
+  return isWebnovelTrailer ? { default: 20, max: 40 } : { default: 70, max: 80 };
 }
 
 // Default file instruction contents (from 02_작업에 필요한 파일)
@@ -309,6 +324,7 @@ export default function WebnovelStoryboardGenerator() {
     approveDataset,
     rejectDataset,
     lastStoryboardJobId,
+    projectType,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre, activePartIndex } = storyboardGenerator;
   const { schemaScore } = useEvalScores(lastStoryboardJobId);
@@ -425,7 +441,16 @@ export default function WebnovelStoryboardGenerator() {
   const [videoGuide, setVideoGuide] = useState("");
 
   // NSFW-specific configuration state
-  const [clipCount, setClipCount] = useState("95");
+  const clipCountLimits = useMemo(() => getClipCountLimits(projectType), [projectType]);
+  const clipCountOptions = useMemo(() => {
+    const opts: number[] = [];
+    for (let v = CLIP_COUNT_MIN; v <= clipCountLimits.max; v += CLIP_COUNT_STEP) opts.push(v);
+    return opts;
+  }, [clipCountLimits.max]);
+  const [clipCount, setClipCount] = useState(String(clipCountLimits.default));
+  useEffect(() => {
+    setClipCount(String(clipCountLimits.default));
+  }, [clipCountLimits.default]);
   const [customInstruction, setCustomInstruction] = useState("");
   const [backgroundInstruction, setBackgroundInstruction] = useState(DEFAULT_BACKGROUND_INSTRUCTION);
   const [negativeInstruction, setNegativeInstruction] = useState(DEFAULT_NEGATIVE_INSTRUCTION);
@@ -435,6 +460,7 @@ export default function WebnovelStoryboardGenerator() {
 
   // UI state
   const [showDriveSettings, setShowDriveSettings] = useState(false);
+  const [advancedSettingsOpen, setAdvancedSettingsOpen] = useState(false);
   const [showConditions, setShowConditions] = useState(false);
 
   // Load split parts from context on mount
@@ -1376,33 +1402,19 @@ export default function WebnovelStoryboardGenerator() {
               <Hash className="w-4 h-4 text-[#619CD1]" />
               총 컷 갯수
             </label>
-            <input
-              type="number"
-              min="1"
+            <select
               value={clipCount}
               onChange={(e) => setClipCount(e.target.value)}
-              placeholder="95"
               className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
-            />
+            >
+              {clipCountOptions.map((v) => (
+                <option key={v} value={v}>{v}</option>
+              ))}
+            </select>
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
               누적 시간에 관계없이 정확히 이 수만큼 클립을 생성합니다
             </p>
           </div>
-        </div>
-
-        {/* Story Guide */}
-        <div>
-          <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-            <BookOpen className="w-4 h-4 text-[#619CD1]" />
-            {phrase(dictionary, "storyboard_story_guide", language) || "Story Guide"}
-          </label>
-          <textarea
-            rows={3}
-            value={customInstruction}
-            onChange={(e) => setCustomInstruction(e.target.value)}
-            placeholder={phrase(dictionary, "storyboard_story_guide_placeholder", language) || "What to emphasize, what to omit, what narrative to extend..."}
-            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
-          />
         </div>
 
         {/* Directing Style */}
@@ -1410,56 +1422,73 @@ export default function WebnovelStoryboardGenerator() {
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
             Directing Style <span className="text-xs font-normal text-gray-400 dark:text-gray-500">(storyboard hint)</span>
           </label>
-          <div className="flex flex-wrap gap-2">
+          <select
+            value={selectedStyleId ?? ""}
+            onChange={(e) => (e.target.value ? handlePresetSelect(e.target.value) : handleClearPreset())}
+            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
+          >
+            <option value="">No style</option>
             {ALL_STYLE_IDS.map((id) => {
               const entry = getStyleEntry(id);
               if (!entry) return null;
-              const label = `${entry.preset.displayName} / ${entry.card.filmTitle}`;
-              const isActive = selectedStyleId === id;
+              const label = `${entry.preset.displayName} / ${phrase(dictionary, entry.card.titleKey, language) || entry.card.filmTitle}`;
               return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => handlePresetSelect(id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
-                    isActive
-                      ? "bg-purple-100 dark:bg-purple-900/30 border-purple-400 text-purple-700 dark:text-purple-300"
-                      : "bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-gray-400"
-                  }`}
-                >
-                  {label}{isActive && " ✓"}
-                </button>
+                <option key={id} value={id}>
+                  {label}
+                </option>
               );
             })}
-            {selectedStyleId && (
-              <button
-                type="button"
-                onClick={handleClearPreset}
-                className="px-3 py-1.5 rounded-lg text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 border border-dashed border-gray-300 dark:border-gray-600"
-              >
-                Clear
-              </button>
-            )}
-          </div>
+          </select>
         </div>
 
-        {/* Evaluation */}
+        {/* Advanced Settings */}
         <div className="border-t border-dashed border-gray-200 dark:border-gray-700 pt-3">
-          <label className="flex items-center gap-2.5 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={skipRag}
-              onChange={(e) => setSkipRag(e.target.checked)}
-              className="h-4 w-4 rounded border-gray-300 text-[#619CD1] focus:ring-[#619CD1]"
-            />
-            <span className="text-sm text-gray-600 dark:text-gray-400">
-              No dataset context <span className="text-xs text-gray-400 dark:text-gray-500">(A/B evaluation — disables example injection)</span>
-            </span>
-          </label>
+          <button
+            type="button"
+            onClick={() => setAdvancedSettingsOpen((v) => !v)}
+            className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300"
+          >
+            {advancedSettingsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            Advanced Settings
+          </button>
+
+          {advancedSettingsOpen && (
+            <div className="mt-3 space-y-4">
+              {/* Story Guide */}
+              <div>
+                <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+                  <BookOpen className="w-4 h-4 text-[#619CD1]" />
+                  {phrase(dictionary, "storyboard_story_guide", language) || "Story Guide"}
+                </label>
+                <textarea
+                  rows={3}
+                  value={customInstruction}
+                  onChange={(e) => setCustomInstruction(e.target.value)}
+                  placeholder={phrase(dictionary, "storyboard_story_guide_placeholder", language) || "What to emphasize, what to omit, what narrative to extend..."}
+                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
+                />
+              </div>
+
+              {/* Evaluation */}
+              <div>
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={skipRag}
+                    onChange={(e) => setSkipRag(e.target.checked)}
+                    className="h-4 w-4 rounded border-gray-300 text-[#619CD1] focus:ring-[#619CD1]"
+                  />
+                  <span className="text-sm text-gray-600 dark:text-gray-400">
+                    No dataset context <span className="text-xs text-gray-400 dark:text-gray-500">(A/B evaluation — disables example injection)</span>
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* File Uploads — 5 slots */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+        {/* File Uploads — 5 slots (hidden) */}
+        <div className="hidden grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
           {/* Background ID Instruction */}
           <div>
             <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -1632,7 +1661,8 @@ export default function WebnovelStoryboardGenerator() {
         </div>
       </div>
 
-      {/* Story Adaptation status */}
+      {/* Story Adaptation status (hidden) */}
+      <div className="hidden">
       {selectedStoryAdaptation?.adaptedScenes ? (
         (() => {
           const adaptedScenesArr = selectedStoryAdaptation.adaptedScenes;
@@ -1711,6 +1741,7 @@ export default function WebnovelStoryboardGenerator() {
           />
         </div>
       )}
+      </div>
 
       {/* Action Buttons */}
       <div className="flex flex-wrap items-center gap-3">
@@ -1755,7 +1786,7 @@ export default function WebnovelStoryboardGenerator() {
         <button
           onClick={() => fileInputRef.current?.click()}
           disabled={isGenerating}
-          className="flex items-center gap-2 px-4 py-3 bg-green-600 hover:bg-green-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="hidden items-center gap-2 px-4 py-3 bg-green-600 hover:bg-green-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <FileJson className="w-5 h-5" />
           {phrase(dictionary, "storyboard_json_import", language)}
@@ -1771,7 +1802,7 @@ export default function WebnovelStoryboardGenerator() {
         <button
           onClick={() => csvFileInputRef.current?.click()}
           disabled={isGenerating}
-          className="flex items-center gap-2 px-4 py-3 bg-orange-600 hover:bg-orange-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="hidden items-center gap-2 px-4 py-3 bg-orange-600 hover:bg-orange-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <FileSpreadsheet className="w-5 h-5" />
           {phrase(dictionary, "storyboard_csv_import", language)}
@@ -1811,30 +1842,31 @@ export default function WebnovelStoryboardGenerator() {
               </div>
             </div>
             <div className="flex gap-2">
-              <button
-                onClick={handleDownloadCSV}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg transition-colors"
-              >
-                <Download className="w-4 h-4" />
-                {phrase(dictionary, "storyboard_csv_download", language)}
-              </button>
-              <button
-                onClick={handleDownloadXLSX}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-green-600 hover:bg-green-700 text-white rounded-lg transition-colors"
-              >
-                <FileSpreadsheet className="w-4 h-4" />
-                XLSX Download
-              </button>
-              <button
-                onClick={handleDownloadJSON}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors"
-              >
-                <FileJson className="w-4 h-4" />
-                {phrase(dictionary, "storyboard_json_download", language)}
-              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button className="flex items-center gap-2 px-3 py-2 text-sm bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg transition-colors">
+                    <Download className="w-4 h-4" />
+                    Export
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuItem onClick={handleDownloadCSV}>
+                    <Download className="w-4 h-4 mr-2" />
+                    {phrase(dictionary, "storyboard_csv_download", language) || "CSV"}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={handleDownloadXLSX}>
+                    <FileSpreadsheet className="w-4 h-4 mr-2" />
+                    {phrase(dictionary, "storyboard_xlsx_download", language) || "XLSX"}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={handleDownloadJSON}>
+                    <FileJson className="w-4 h-4 mr-2" />
+                    {phrase(dictionary, "storyboard_json_download", language) || "JSON"}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <button
                 onClick={() => clearStoryboardGeneration(activePartIndex)}
-                className="flex items-center gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors"
+                className="hidden items-center gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors"
               >
                 <Trash2 className="w-4 h-4" />
                 Clear This Part
@@ -1852,8 +1884,8 @@ export default function WebnovelStoryboardGenerator() {
             </div>
           </div>
 
-          {/* Find & Replace Bar */}
-          <div className="flex items-center gap-2 p-3 bg-[#211F21] border border-[#272727] rounded-lg">
+          {/* Find & Replace Bar (hidden) */}
+          <div className="hidden items-center gap-2 p-3 bg-[#211F21] border border-[#272727] rounded-lg">
             <Search className="w-4 h-4 text-gray-400 shrink-0" />
             <input
               type="text"
