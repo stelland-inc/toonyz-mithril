@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { ALL_TEMPLATES } from "./characterTemplates";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
 
@@ -19,6 +19,8 @@ export default function MannequinTemplatesPanel({
   customTemplates = [],
   onDeleteCustomTemplate,
 }: MannequinTemplatesPanelProps) {
+  const [isCollapsed, setIsCollapsed] = useState(true);
+
   const handleCardClick = (path: string) => {
     const isSelected = selectedPaths.includes(path);
     if (isSelected) {
@@ -31,6 +33,25 @@ export default function MannequinTemplatesPanel({
     }
   };
 
+  if (isCollapsed) {
+    return (
+      <div className="flex flex-col items-center bg-gray-800 border border-gray-700 rounded-xl shadow-2xl overflow-hidden h-full w-8 shrink-0 py-2">
+        <button
+          onClick={() => setIsCollapsed(false)}
+          className="w-6 h-6 flex items-center justify-center rounded hover:bg-gray-700 text-[#619CD1] shrink-0"
+          title="Expand templates"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
+            <path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
+          </svg>
+        </button>
+        <span className="mt-2 text-[8px] font-black text-[#619CD1] uppercase tracking-widest [writing-mode:vertical-rl]">
+          Templates
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col bg-gray-800 border border-gray-700 rounded-xl shadow-2xl overflow-hidden h-full w-48 shrink-0">
       {/* Header */}
@@ -38,11 +59,22 @@ export default function MannequinTemplatesPanel({
         <span className="text-[9px] font-black text-[#619CD1] uppercase tracking-widest leading-none">
           Templates
         </span>
-        {customTemplates.length > 0 && (
-          <span className="text-[8px] font-bold text-[#619CD1] bg-[#619CD1]/10 px-1.5 py-0.5 rounded border border-[#619CD1]/30">
-            +{customTemplates.length}
-          </span>
-        )}
+        <div className="flex items-center gap-1.5">
+          {customTemplates.length > 0 && (
+            <span className="text-[8px] font-bold text-[#619CD1] bg-[#619CD1]/10 px-1.5 py-0.5 rounded border border-[#619CD1]/30">
+              +{customTemplates.length}
+            </span>
+          )}
+          <button
+            onClick={() => setIsCollapsed(true)}
+            className="w-4 h-4 flex items-center justify-center rounded hover:bg-gray-700 text-gray-400"
+            title="Collapse"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
+              <path strokeLinecap="round" strokeLinejoin="round" d="m15.75 19.5-7.5-7.5 7.5-7.5" />
+            </svg>
+          </button>
+        </div>
       </div>
 
       {/* Active prop indicator */}

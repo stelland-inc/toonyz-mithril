@@ -1832,8 +1832,8 @@ export default function PropDesigner() {
           </p>
         </div>
 
-        {/* CSV import and session tools */}
-        <div className="flex items-center gap-4">
+        {/* CSV import and session tools (hidden) */}
+        <div className="hidden items-center gap-4">
           {/* CSV Import Button */}
           <div>
             <input
@@ -2138,7 +2138,7 @@ export default function PropDesigner() {
       {hasStoryboard && (
         <>
           {/* Detect All */}
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-2">
             <button
               onClick={handleDetectAll}
               disabled={isAnalyzingCharacters || isAnalyzingObjects || detectedIds.length === 0}
@@ -2162,6 +2162,17 @@ export default function PropDesigner() {
                 </>
               )}
             </button>
+            <button
+              onClick={async () => {
+                if (!confirm("Clear all PropDesigner data? This deletes Firestore props and S3 images.")) return;
+                await handleClearAll();
+              }}
+              disabled={sessions.length === 0}
+              className="hidden px-3 py-1.5 bg-red-900/30 hover:bg-red-900/50 disabled:bg-gray-800 disabled:text-gray-600 text-red-300 border border-red-900/50 disabled:border-gray-700 rounded text-sm font-bold transition-colors"
+              title="Clear all PropDesigner data (Firestore + S3)"
+            >
+              Clear All
+            </button>
           </div>
 
           {/* Detection Panel */}
@@ -2179,28 +2190,15 @@ export default function PropDesigner() {
             />
           )}
 
-          {/* Clear All */}
-          <div className="flex justify-end gap-2">
-            <button
-              onClick={async () => {
-                if (!confirm("Clear all PropDesigner data? This deletes Firestore props and S3 images.")) return;
-                await handleClearAll();
-              }}
-              disabled={sessions.length === 0}
-              className="px-3 py-1.5 bg-red-900/30 hover:bg-red-900/50 disabled:bg-gray-800 disabled:text-gray-600 text-red-300 border border-red-900/50 disabled:border-gray-700 rounded text-sm font-bold transition-colors"
-              title="Clear all PropDesigner data (Firestore + S3)"
-            >
-              Clear All
-            </button>
-          </div>
-
-          {/* Storyboard Table */}
-          <StoryboardTable
-            scenes={activeScenes}
-            totalClips={totalClips}
-            onRequestImageSample={handleRequestImageSample}
-            generatedImages={generatedClipImages}
-          />
+          {/* Storyboard Table (hidden) */}
+          {false && (
+            <StoryboardTable
+              scenes={activeScenes}
+              totalClips={totalClips}
+              onRequestImageSample={handleRequestImageSample}
+              generatedImages={generatedClipImages}
+            />
+          )}
 
           {/* Session Modals */}
           {sessions.map((session, idx) => (

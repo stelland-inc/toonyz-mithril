@@ -185,6 +185,17 @@ export default function PropListView({
   const [activePropId, setActivePropId] = useState<string | null>(null);
   const [dismissedAutoReferences, setDismissedAutoReferences] = useState<Record<string, string[]>>({});
 
+  // Per-prop toggle for the Advanced Settings section (Character Master, Starting Ref, Save Template)
+  const [advancedOpenIds, setAdvancedOpenIds] = useState<Set<string>>(new Set());
+  const toggleAdvancedOpen = (propId: string) => {
+    setAdvancedOpenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(propId)) next.delete(propId);
+      else next.add(propId);
+      return next;
+    });
+  };
+
   // Per-prop selected template paths (for mannequin panel)
   // Pre-populate with top 2 suggestions; user can adjust via MannequinTemplatesPanel
   const [startingImages, setStartingImages] = useState<Record<string, string[]>>(() => {
@@ -1135,17 +1146,17 @@ export default function PropListView({
                         }`}
                       />
                       <span className="truncate">{prop.name}</span>
-                      {prop.isVariant && (
+                      {/* {prop.isVariant && (
                         <span className="text-[8px] bg-[#619CD1]/10 text-[#619CD1]/80 px-1 rounded border border-[#619CD1]/40">
                           VARIANT
                         </span>
-                      )}
+                      )} */}
                       {isCharacter && !prop.isVariant && prop.role?.toLowerCase().includes("protagonist") && (
                         <span className="text-[8px] px-1.5 py-0.5 rounded border font-bold uppercase bg-amber-900/40 text-amber-400 border-amber-700/60">
-                          ★ Protagonist
+                          ★
                         </span>
                       )}
-                      <span
+                      {/* <span
                         className={`text-[8px] px-1 rounded border uppercase ${
                           isCharacter
                             ? "bg-[#619CD1]/10 text-[#619CD1] border-[#619CD1]/50"
@@ -1153,8 +1164,8 @@ export default function PropListView({
                         }`}
                       >
                         {prop.category}
-                      </span>
-                      <JobStatusBadge status={jobStatus} />
+                      </span> */}
+                      {/* <JobStatusBadge status={jobStatus} /> */}
                       <button
                         onClick={e => { e.stopPropagation(); startEditProp(prop); }}
                         className="p-0.5 text-gray-600 hover:text-cyan-400 transition-colors shrink-0"
@@ -1166,16 +1177,16 @@ export default function PropListView({
                       </button>
                     </h3>
                   )}
-                  {prop.appearingClips && prop.appearingClips.length > 0 && editingPropId !== prop.id && (
+                  {/* {prop.appearingClips && prop.appearingClips.length > 0 && editingPropId !== prop.id && (
                     <div className="text-[8px] font-bold text-cyan-500 bg-cyan-950/50 px-1.5 py-0.5 rounded border border-cyan-800 uppercase shrink-0">
                       {prop.appearingClips.slice(0, 5).join(", ")}
                       {prop.appearingClips.length > 5 && "..."}
                     </div>
-                  )}
+                  )} */}
                 </div>
 
-                {/* Descriptions */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 bg-black/10 p-2 rounded border border-gray-700/50">
+                {/* Descriptions (hidden) */}
+                <div className="hidden grid-cols-1 md:grid-cols-2 gap-3 bg-black/10 p-2 rounded border border-gray-700/50">
                   <div className="space-y-1">
                     <span className="text-[8px] font-black text-gray-500 uppercase tracking-widest block">
                       Visual Description (EN)
@@ -1200,8 +1211,8 @@ export default function PropListView({
                   </div>
                 </div>
 
-                {/* Easy Mode Metadata Display (for characters with metadata) */}
-                {isCharacter && prop.role && (
+                {/* Easy Mode Metadata Display (for characters with metadata) (hidden) */}
+                {false && isCharacter && prop.role && (
                   <div className="flex flex-wrap gap-x-2 gap-y-1 text-[9px] text-gray-500 font-mono border-b border-gray-700/30 pb-1 mb-1">
                     <span>
                       Role: <b className="text-gray-300">{prop.role}</b>
@@ -1221,70 +1232,111 @@ export default function PropListView({
                   </div>
                 )}
 
-                {/* Link to Character Master (#443) — human-confirmed, never inferred */}
-                {isCharacter && masterCharacters && masterCharacters.length > 0 && onLinkMasterCharacter && (() => {
-                  // A controlled <select> renders as a blank box when its value
-                  // matches no <option> (selectedIndex === -1). That happens when
-                  // a previously-linked master is no longer in the loaded list
-                  // (series changed, master deleted, or list not yet loaded when
-                  // the id was saved). Render a fallback option for such a value
-                  // so the box shows the stale link instead of going blank.
-                  const linkedId = prop.masterCharacterId || "";
-                  const isKnown = !linkedId || masterCharacters.some((m) => m.id === linkedId);
-                  return (
-                  <div className="flex items-center gap-2">
-                    <span className="text-[8px] font-black text-indigo-400 uppercase tracking-widest shrink-0">
-                      Character Master:
-                    </span>
-                    <select
-                      value={linkedId}
-                      onChange={(e) => onLinkMasterCharacter(prop.id, e.target.value)}
-                      className="flex-1 h-8 bg-slate-900 border border-indigo-800/50 rounded text-[10px] text-gray-200 px-2 [color-scheme:dark] [appearance:auto] ![background-image:none]"
-                      title="Link this character to a series character master, seeding its appearance and recording this ID for prompt matching"
+                {/* Advanced Settings — Character Master, Starting Ref, Save Template */}
+                {isCharacter && (
+                  <div className="border border-gray-700/50 rounded">
+                    <button
+                      onClick={(e) => { e.stopPropagation(); toggleAdvancedOpen(prop.id); }}
+                      className="w-full flex items-center justify-between px-2 py-1 text-left hover:bg-gray-800/40 transition-colors rounded"
                     >
-                      <option value="">Not linked</option>
-                      {!isKnown && (
-                        <option value={linkedId}>⚠ {linkedId} (not in this series)</option>
-                      )}
-                      {masterCharacters.map((master) => (
-                        <option key={master.id} value={master.id}>
-                          {master.name} ({master.id})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  );
-                })()}
+                      <span className="text-[8px] font-black text-gray-500 uppercase tracking-widest">
+                        Advanced Settings
+                      </span>
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        strokeWidth={2}
+                        stroke="currentColor"
+                        className={`w-3 h-3 text-gray-500 transition-transform ${advancedOpenIds.has(prop.id) ? "rotate-180" : ""}`}
+                      >
+                        <path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
+                      </svg>
+                    </button>
+                    {advancedOpenIds.has(prop.id) && (
+                      <div className="px-2 pb-2 pt-1 space-y-2">
+                        {/* Link to Character Master (#443) — human-confirmed, never inferred */}
+                        {masterCharacters && masterCharacters.length > 0 && onLinkMasterCharacter && (() => {
+                          // A controlled <select> renders as a blank box when its value
+                          // matches no <option> (selectedIndex === -1). That happens when
+                          // a previously-linked master is no longer in the loaded list
+                          // (series changed, master deleted, or list not yet loaded when
+                          // the id was saved). Render a fallback option for such a value
+                          // so the box shows the stale link instead of going blank.
+                          const linkedId = prop.masterCharacterId || "";
+                          const isKnown = !linkedId || masterCharacters.some((m) => m.id === linkedId);
+                          return (
+                          <div className="flex items-center gap-2">
+                            <span className="text-[8px] font-black text-indigo-400 uppercase tracking-widest shrink-0">
+                              Character Master:
+                            </span>
+                            <select
+                              value={linkedId}
+                              onChange={(e) => onLinkMasterCharacter(prop.id, e.target.value)}
+                              className="flex-1 h-8 bg-slate-900 border border-indigo-800/50 rounded text-[10px] text-gray-200 px-2 [color-scheme:dark] [appearance:auto] ![background-image:none]"
+                              title="Link this character to a series character master, seeding its appearance and recording this ID for prompt matching"
+                            >
+                              <option value="">Not linked</option>
+                              {!isKnown && (
+                                <option value={linkedId}>⚠ {linkedId} (not in this series)</option>
+                              )}
+                              {masterCharacters.map((master) => (
+                                <option key={master.id} value={master.id}>
+                                  {master.name} ({master.id})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          );
+                        })()}
 
-                {/* Starting References — selected mannequin templates (Easy Mode only) */}
-                {isEasyMode && isCharacter && (startingImages[prop.id]?.length ?? 0) > 0 && (
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[8px] font-black text-green-700 uppercase tracking-widest shrink-0">
-                      Starting Ref:
-                    </span>
-                    {startingImages[prop.id].map((path, idx) => (
-                      <div key={idx} className="relative group">
-                        <img
-                          src={path}
-                          alt={`Template ${idx + 1}`}
-                          className="h-8 w-8 object-contain rounded border border-green-800 bg-black/40"
-                        />
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setStartingImages((prev) => ({
-                              ...prev,
-                              [prop.id]: (prev[prop.id] || []).filter((_, i) => i !== idx),
-                            }));
-                          }}
-                          className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-red-900 rounded-full text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                        >
-                          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-2.5 h-2.5">
-                            <path fillRule="evenodd" d="M5.47 5.47a.75.75 0 0 1 1.06 0L12 10.94l5.47-5.47a.75.75 0 1 1 1.06 1.06L13.06 12l5.47 5.47a.75.75 0 1 1-1.06 1.06L12 13.06l-5.47 5.47a.75.75 0 0 1-1.06-1.06L10.94 12 5.47 6.53a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
-                          </svg>
-                        </button>
+                        {/* Starting References — selected mannequin templates (Easy Mode only) */}
+                        {isEasyMode && (startingImages[prop.id]?.length ?? 0) > 0 && (
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[8px] font-black text-green-700 uppercase tracking-widest shrink-0">
+                              Starting Ref:
+                            </span>
+                            {startingImages[prop.id].map((path, idx) => (
+                              <div key={idx} className="relative group">
+                                <img
+                                  src={path}
+                                  alt={`Template ${idx + 1}`}
+                                  className="h-8 w-8 object-contain rounded border border-green-800 bg-black/40"
+                                />
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setStartingImages((prev) => ({
+                                      ...prev,
+                                      [prop.id]: (prev[prop.id] || []).filter((_, i) => i !== idx),
+                                    }));
+                                  }}
+                                  className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-red-900 rounded-full text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
+                                >
+                                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-2.5 h-2.5">
+                                    <path fillRule="evenodd" d="M5.47 5.47a.75.75 0 0 1 1.06 0L12 10.94l5.47-5.47a.75.75 0 1 1 1.06 1.06L13.06 12l5.47 5.47a.75.75 0 1 1-1.06 1.06L12 13.06l-5.47 5.47a.75.75 0 0 1-1.06-1.06L10.94 12 5.47 6.53a.75.75 0 0 1 0-1.06Z" clipRule="evenodd" />
+                                  </svg>
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Save Template */}
+                        {prop.designSheetImageUrl && onAddToTemplates && (
+                          <button
+                            onClick={(e) => { e.stopPropagation(); onAddToTemplates(prop); }}
+                            className="px-2 py-1.5 bg-[#619CD1]/20 hover:bg-[#619CD1]/40 text-[#619CD1] text-[10px] font-bold rounded transition-colors flex items-center gap-1"
+                            title="Add to Templates"
+                          >
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" />
+                            </svg>
+                            <span>Save Template</span>
+                          </button>
+                        )}
                       </div>
-                    ))}
+                    )}
                   </div>
                 )}
 
@@ -1321,8 +1373,8 @@ export default function PropListView({
                   </div>
                 )}
 
-                {/* Context Prompts */}
-                {prop.contextPrompts && prop.contextPrompts.length > 0 && (
+                {/* Context Prompts (hidden) */}
+                {false && prop.contextPrompts && prop.contextPrompts.length > 0 && (
                   <div className="space-y-1">
                     <span className="text-[8px] font-black text-gray-500 uppercase tracking-widest">
                       Appearing Scenes Context
@@ -1375,14 +1427,14 @@ export default function PropListView({
                     }`}
                     rows={3}
                   />
-                  <div className="flex items-center gap-2 text-[9px] text-gray-600">
+                  <div className="hidden items-center gap-2 text-[9px] text-gray-600">
                     <span>Genre: {genre}</span>
                     <span>|</span>
                     <span>Style: {styleKeyword}</span>
                   </div>
                 </div>
 
-                <PropStyleDebugPanel prop={prop} />
+                {false && <PropStyleDebugPanel prop={prop} />}
 
                 {/* Action Buttons */}
                 <div className="flex gap-2 mt-auto pt-2 border-t border-gray-700/50">
@@ -1487,18 +1539,6 @@ export default function PropListView({
                           <span>Generate</span>
                         </>
                       )}
-                    </button>
-                  )}
-                  {isCharacter && prop.designSheetImageUrl && onAddToTemplates && (
-                    <button
-                      onClick={(e) => { e.stopPropagation(); onAddToTemplates(prop); }}
-                      className="px-2 py-1.5 bg-[#619CD1]/20 hover:bg-[#619CD1]/40 text-[#619CD1] text-[10px] font-bold rounded transition-colors flex items-center gap-1 shrink-0"
-                      title="Add to Templates"
-                    >
-                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" />
-                      </svg>
-                      <span>Save</span>
                     </button>
                   )}
                   <button
@@ -1718,20 +1758,6 @@ export default function PropListView({
         <div className="p-3 bg-gray-900 border-t border-gray-700 flex justify-between items-center">
           <div className="text-[10px] text-gray-500">
             {props.length} items | Genre: {genre}
-          </div>
-          <div className="flex gap-2">
-            <button
-              onClick={() => toggleMinimize()}
-              className="px-5 py-1.5 bg-gray-700 hover:bg-gray-600 text-white rounded text-xs font-bold transition-colors"
-            >
-              Fold Window
-            </button>
-              <button
-                onClick={onClose}
-                className="px-5 py-1.5 bg-gray-700 hover:bg-gray-600 text-white rounded text-xs font-bold transition-colors"
-              >
-                Close
-            </button>
           </div>
         </div>
       </div>
