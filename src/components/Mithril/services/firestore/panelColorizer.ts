@@ -153,12 +153,19 @@ export async function getPanelColorizerPanels(
   const snap = await getDocs(getPanelsCollection(projectId));
   return snap.docs
     .map((d) => ({ ...d.data(), id: d.id }) as PanelColorizerPanelDocument)
-    .sort((a, b) =>
-      (a.fileName ?? '').localeCompare(b.fileName ?? '', undefined, {
+    // Order by the persisted panelIndex — the user's intended arrangement
+    // (appended panels get the highest index). fileName is only a tiebreak for
+    // legacy docs missing panelIndex; sorting by it alone puts newly-added
+    // panels out of order (they natural-sort by their custom names).
+    .sort((a, b) => {
+      const ai = Number.isFinite(a.panelIndex) ? a.panelIndex : Number.MAX_SAFE_INTEGER;
+      const bi = Number.isFinite(b.panelIndex) ? b.panelIndex : Number.MAX_SAFE_INTEGER;
+      if (ai !== bi) return ai - bi;
+      return (a.fileName ?? '').localeCompare(b.fileName ?? '', undefined, {
         numeric: true,
         sensitivity: 'base',
-      })
-    );
+      });
+    });
 }
 
 export async function savePanelColorizerPanel(
