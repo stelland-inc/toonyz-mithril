@@ -7,7 +7,7 @@ import { Prop, DetectedId, DetectionSession, getCharacterDesignSheetPrompt, getO
 import type { IdConverterEntity } from "../services/firestore/types";
 import { getSuggestedTemplates } from "./characterTemplates";
 import { getStageIdByKey } from "../config/projectTypes";
-import { Tag } from "lucide-react";
+import { Tag, ChevronDown, Settings2 } from "lucide-react";
 import DetectionPanel from "./DetectionPanel";
 import PropListView from "./PropListView";
 import StoryboardTable from "./StoryboardTable";
@@ -188,6 +188,12 @@ export default function PropDesigner() {
   const [isAnalyzingCharacters, setIsAnalyzingCharacters] = useState(false);
   const [isAnalyzingObjects, setIsAnalyzingObjects] = useState(false);
   const [isPushingToAssets, setIsPushingToAssets] = useState(false);
+  const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
+  // DetectionPanel is hidden from users but kept wired for debugging / re-enable.
+  const showDetectionPanel = false;
+  // Manual ID input (Advanced Settings) — mirrors DetectionPanel's add-ID control
+  const [newIdInput, setNewIdInput] = useState("");
+  const [newIdCategory, setNewIdCategory] = useState<"character" | "object">("character");
   const [error, setError] = useState<string | null>(null);
   // Session counters for auto-naming
   const [characterSessionCount, setCharacterSessionCount] = useState(0);
@@ -1829,19 +1835,8 @@ export default function PropDesigner() {
           </p>
         </div>
 
-        {/* Genre selector and CSV import */}
+        {/* CSV import and session tools */}
         <div className="flex items-center gap-4">
-          {characterLabelingStageId !== undefined && (
-            <button
-              onClick={() => setCurrentStage(characterLabelingStageId)}
-              className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600 rounded text-sm font-bold transition-colors flex items-center gap-2"
-              title="Jump to the Character Labeling tool to sync this series' master characters against an episode"
-            >
-              <Tag className="w-4 h-4" />
-              Character Labeling
-            </button>
-          )}
-
           {/* CSV Import Button */}
           <div>
             <input
@@ -1926,19 +1921,106 @@ export default function PropDesigner() {
               Import
             </button>
           </div>
-
-          {/* Genre selector */}
-          <div className="flex items-center gap-2">
-            <label className="text-xs font-bold text-gray-500 uppercase">Genre:</label>
-            <input
-              type="text"
-              value={genre}
-              onChange={(e) => setGenre(e.target.value)}
-              className="bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm text-gray-300 focus:ring-1 focus:ring-teal-500 outline-none w-40"
-              placeholder="e.g., High Fantasy"
-            />
-          </div>
         </div>
+      </div>
+
+      {/* Advanced Settings — Character Labeling, Genre, Style Profile */}
+      <div className="bg-gray-800/50 border border-gray-700 rounded-lg">
+        <button
+          onClick={() => setShowAdvancedSettings((v) => !v)}
+          className="w-full flex items-center justify-between px-4 py-3 text-left"
+          aria-expanded={showAdvancedSettings}
+        >
+          <span className="text-sm font-bold text-gray-200 flex items-center gap-2">
+            <Settings2 className="w-4 h-4" />
+            Advanced Settings
+          </span>
+          <ChevronDown
+            className={`w-4 h-4 text-gray-400 transition-transform ${showAdvancedSettings ? "rotate-180" : ""}`}
+          />
+        </button>
+        {showAdvancedSettings && (
+          <div className="px-4 pb-4 pt-4 border-t border-gray-700 space-y-4">
+            {/* Character Labeling + Genre selector */}
+            <div className="flex items-center gap-4 flex-wrap">
+              {characterLabelingStageId !== undefined && (
+                <button
+                  onClick={() => setCurrentStage(characterLabelingStageId)}
+                  className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600 rounded text-sm font-bold transition-colors flex items-center gap-2"
+                  title="Jump to the Character Labeling tool to sync this series' master characters against an episode"
+                >
+                  <Tag className="w-4 h-4" />
+                  Character Labeling
+                </button>
+              )}
+
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-bold text-gray-500 uppercase">Genre:</label>
+                <input
+                  type="text"
+                  value={genre}
+                  onChange={(e) => setGenre(e.target.value)}
+                  className="bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm text-gray-300 focus:ring-1 focus:ring-teal-500 outline-none w-40"
+                  placeholder="e.g., High Fantasy"
+                />
+              </div>
+            </div>
+
+            {/* Add manual ID */}
+            <div>
+              <label className="text-xs font-bold text-gray-500 uppercase block mb-1.5">Add Manual ID</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newIdInput}
+                  onChange={(e) => setNewIdInput(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    const trimmed = newIdInput.trim().toUpperCase().replace(/\s+/g, "_");
+                    if (!trimmed) return;
+                    handleAddManualId(trimmed, newIdCategory);
+                    setNewIdInput("");
+                  }}
+                  placeholder="ADD_NEW_ID"
+                  className="flex-1 max-w-xs bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-xs font-mono text-gray-300 placeholder-gray-600 focus:ring-1 focus:ring-teal-500 outline-none"
+                />
+                <button
+                  onClick={() => setNewIdCategory((c) => (c === "character" ? "object" : "character"))}
+                  className={`px-2 py-1.5 rounded text-[10px] font-bold border transition-colors ${
+                    newIdCategory === "character"
+                      ? "bg-blue-900/40 border-blue-600 text-blue-300"
+                      : "bg-teal-900/40 border-teal-700 text-teal-300"
+                  }`}
+                  title="Toggle category"
+                >
+                  {newIdCategory === "character" ? "Character" : "Object"}
+                </button>
+                <button
+                  onClick={() => {
+                    const trimmed = newIdInput.trim().toUpperCase().replace(/\s+/g, "_");
+                    if (!trimmed) return;
+                    handleAddManualId(trimmed, newIdCategory);
+                    setNewIdInput("");
+                  }}
+                  disabled={!newIdInput.trim()}
+                  className="px-2 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-300 rounded text-xs font-bold transition-colors"
+                >
+                  + Add
+                </button>
+              </div>
+              <p className="text-[9px] text-gray-600 mt-1">Manually add IDs missing from the IDConverter glossary.</p>
+            </div>
+
+            {/* Style Profile Panel */}
+            {currentProjectId && (
+              <StyleProfilePanel
+                projectId={currentProjectId}
+                profile={styleProfile}
+                onSave={handleSaveStyleProfile}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {/* Error display */}
@@ -2058,28 +2140,47 @@ export default function PropDesigner() {
 
       {hasStoryboard && (
         <>
-          {/* Style Profile Panel */}
-          {currentProjectId && (
-            <StyleProfilePanel
-              projectId={currentProjectId}
-              profile={styleProfile}
-              onSave={handleSaveStyleProfile}
-            />
-          )}
+          {/* Detect All */}
+          <div className="flex justify-end">
+            <button
+              onClick={handleDetectAll}
+              disabled={isAnalyzingCharacters || isAnalyzingObjects || detectedIds.length === 0}
+              className="px-3 py-1.5 bg-purple-700 hover:bg-purple-600 disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center gap-1.5"
+              title="Run detection for all characters and objects"
+            >
+              {isAnalyzingCharacters || isAnalyzingObjects ? (
+                <>
+                  <svg className="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                  </svg>
+                  Analyzing...
+                </>
+              ) : (
+                <>
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456Z" />
+                  </svg>
+                  Generate Sheets ({detectedIds.length})
+                </>
+              )}
+            </button>
+          </div>
 
           {/* Detection Panel */}
-          <DetectionPanel
-            detectedIds={detectedIds}
-            onToggleCategory={handleToggleCategory}
-            onRemoveId={handleRemoveId}
-            onDetectCharacters={handleDetectCharacters}
-            onDetectObjects={handleDetectObjects}
-            onDetectAll={handleDetectAll}
-            onAddId={handleAddManualId}
-            isAnalyzingCharacters={isAnalyzingCharacters}
-            isAnalyzingObjects={isAnalyzingObjects}
-            totalClips={totalClips}
-          />
+          {showDetectionPanel && (
+            <DetectionPanel
+              detectedIds={detectedIds}
+              onToggleCategory={handleToggleCategory}
+              onRemoveId={handleRemoveId}
+              onDetectCharacters={handleDetectCharacters}
+              onDetectObjects={handleDetectObjects}
+              onAddId={handleAddManualId}
+              isAnalyzingCharacters={isAnalyzingCharacters}
+              isAnalyzingObjects={isAnalyzingObjects}
+              totalClips={totalClips}
+            />
+          )}
 
           {/* Push to Assets / Clear All */}
           <div className="flex justify-end gap-2">
