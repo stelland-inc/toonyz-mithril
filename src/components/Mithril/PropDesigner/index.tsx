@@ -174,6 +174,13 @@ export default function PropDesigner() {
 
   // Local state
   const [sessions, setSessions] = useState<DetectionSession[]>([]);
+  // Mirror of `sessions` for reads inside async detection chains. Sequential
+  // detect calls (e.g. "Detect All") run in one tick before a re-render, so the
+  // `sessions` closure is stale for the second call — read/write this ref instead.
+  const sessionsRef = useRef<DetectionSession[]>([]);
+  useEffect(() => {
+    sessionsRef.current = sessions;
+  }, [sessions]);
   const [detectedIds, setDetectedIds] = useState<DetectedId[]>([]);
   const [genre, setGenre] = useState<string>("Modern");
   const [styleKeyword, setStyleKeyword] = useState<string>("anime 2d style");
@@ -921,8 +928,12 @@ export default function PropDesigner() {
   // Helper to create a new session from detection results and save to Firestore
   const createSessionFromDetection = useCallback(
     async (newProps: Prop[], category: "character" | "object") => {
+      // Read from the ref, not the `sessions` closure, so sequential detect
+      // calls in one tick (Detect All) build on each other's results.
+      const baseSessions = sessionsRef.current;
+
       // If a session of this category already exists, update the most recent one in-place
-      const existingSessionIndex = sessions.reduce<number>(
+      const existingSessionIndex = baseSessions.reduce<number>(
         (found, s, i) => (s.type === category ? i : found),
         -1
       );
@@ -932,12 +943,12 @@ export default function PropDesigner() {
 
       if (existingSessionIndex !== -1) {
         targetSession = {
-          ...sessions[existingSessionIndex],
+          ...baseSessions[existingSessionIndex],
           props: newProps,
           timestamp: Date.now(),
           isMinimized: false,
         };
-        updatedSessions = sessions.map((s, i) => (i === existingSessionIndex ? targetSession : s));
+        updatedSessions = baseSessions.map((s, i) => (i === existingSessionIndex ? targetSession : s));
       } else {
         const sessionNumber = category === "character"
           ? characterSessionCount + 1
@@ -961,9 +972,12 @@ export default function PropDesigner() {
           setObjectSessionCount(prev => prev + 1);
         }
 
-        updatedSessions = [...sessions, targetSession];
+        updatedSessions = [...baseSessions, targetSession];
       }
 
+      // Keep the ref in sync synchronously so a following detect call in the
+      // same tick sees this session before React re-renders.
+      sessionsRef.current = updatedSessions;
       setSessions(updatedSessions);
 
       if (process.env.NODE_ENV !== "production") {
@@ -988,7 +1002,7 @@ export default function PropDesigner() {
 
       return targetSession.id;
     },
-    [sessions, characterSessionCount, objectSessionCount, syncToContext, persistPropDesignerSnapshot]
+    [characterSessionCount, objectSessionCount, syncToContext, persistPropDesignerSnapshot]
   );
 
   // Detect characters using AI
@@ -1361,6 +1375,16 @@ export default function PropDesigner() {
     createSessionFromDetection,
     styleKeyword,
   ]);
+
+  // Detect all characters and objects in one pass. Runs sequentially so the two
+  // detection sessions build on each other (createSessionFromDetection reads
+  // sessionsRef, which is updated synchronously between the calls).
+  const handleDetectAll = useCallback(async () => {
+    const hasCharacters = detectedIds.some((d) => d.category === "character");
+    const hasObjects = detectedIds.some((d) => d.category === "object");
+    if (hasCharacters) await handleDetectCharacters();
+    if (hasObjects) await handleDetectObjects();
+  }, [detectedIds, handleDetectCharacters, handleDetectObjects]);
 
   // Generate design sheet image for a prop via WaveSpeed backend orchestrator
   const handleGenerateImage = useCallback(
@@ -2050,6 +2074,7 @@ export default function PropDesigner() {
             onRemoveId={handleRemoveId}
             onDetectCharacters={handleDetectCharacters}
             onDetectObjects={handleDetectObjects}
+            onDetectAll={handleDetectAll}
             onAddId={handleAddManualId}
             isAnalyzingCharacters={isAnalyzingCharacters}
             isAnalyzingObjects={isAnalyzingObjects}
