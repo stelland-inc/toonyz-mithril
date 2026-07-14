@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { AdaptedClip, ShotType, CameraMovement, TransitionType } from "../../services/firestore/types";
+import type { AdaptedClip } from "../../services/firestore/types";
 
 interface ClipRowProps {
   clip: AdaptedClip;
@@ -10,23 +10,6 @@ interface ClipRowProps {
    *  (and sometimes as a running counter across scenes). */
   number: number;
   onChange: (patch: Partial<AdaptedClip>) => void;
-}
-
-const SHOT_TYPE_OPTIONS: ShotType[] = [
-  "extreme_close_up", "close_up", "medium_close_up", "medium",
-  "medium_wide", "wide", "extreme_wide", "over_shoulder", "pov",
-];
-
-const CAMERA_MOVEMENT_OPTIONS: CameraMovement[] = [
-  "static", "pan", "tilt", "zoom_in", "zoom_out", "dolly", "tracking", "handheld",
-];
-
-const TRANSITION_TYPE_OPTIONS: TransitionType[] = [
-  "cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve",
-];
-
-function formatEnumLabel(value: string): string {
-  return value.replace(/_/g, " ");
 }
 
 interface CharacterEmotionEditorProps {
@@ -91,9 +74,6 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
   const inputCls =
     "w-full rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800 outline-none transition focus:border-[#619CD1] focus:ring-1 focus:ring-[#619CD1]/30 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200";
 
-  const selectCls =
-    "w-full rounded border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800 outline-none transition focus:border-[#619CD1] focus:ring-1 focus:ring-[#619CD1]/30 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 capitalize";
-
   const labelCls = "block text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-500 mb-0.5";
 
   return (
@@ -102,9 +82,6 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
       <div className="flex items-center gap-2">
         <span className="shrink-0 rounded bg-gray-200 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-gray-600 dark:bg-gray-700 dark:text-gray-400">
           #{number}
-        </span>
-        <span className="text-[10px] text-gray-400 dark:text-gray-600">
-          {clip.estimatedDurationSeconds}s · {formatEnumLabel(clip.shotType)} · {formatEnumLabel(clip.cameraMovement)} · → {formatEnumLabel(clip.transitionOut)}
         </span>
       </div>
 
@@ -144,31 +121,6 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
           />
         </div>
 
-        <div>
-          <label className={labelCls}>Shot Type</label>
-          <select
-            className={selectCls}
-            value={clip.shotType}
-            onChange={(e) => onChange({ shotType: e.target.value as ShotType })}
-          >
-            {SHOT_TYPE_OPTIONS.map((v) => (
-              <option key={v} value={v}>{formatEnumLabel(v)}</option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className={labelCls}>Camera Movement</label>
-          <select
-            className={selectCls}
-            value={clip.cameraMovement}
-            onChange={(e) => onChange({ cameraMovement: e.target.value as CameraMovement })}
-          >
-            {CAMERA_MOVEMENT_OPTIONS.map((v) => (
-              <option key={v} value={v}>{formatEnumLabel(v)}</option>
-            ))}
-          </select>
-        </div>
       </div>
 
       {/* More toggle */}
@@ -205,43 +157,6 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
           </div>
 
           <div>
-            <label className={labelCls}>Transition Out</label>
-            <select
-              className={selectCls}
-              value={clip.transitionOut}
-              onChange={(e) => onChange({ transitionOut: e.target.value as TransitionType })}
-            >
-              {TRANSITION_TYPE_OPTIONS.map((v) => (
-                <option key={v} value={v}>{formatEnumLabel(v)}</option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className={labelCls}>Est. Duration (s)</label>
-            <input
-              type="number"
-              className={inputCls}
-              min={2}
-              max={8}
-              value={clip.estimatedDurationSeconds}
-              onChange={(e) => onChange({ estimatedDurationSeconds: Number(e.target.value) })}
-              onBlur={(e) => onChange({ estimatedDurationSeconds: Number(e.target.value) })}
-            />
-          </div>
-
-          <div>
-            <label className={labelCls}>Lighting Mood</label>
-            <input
-              type="text"
-              className={inputCls}
-              value={clip.lightingMood}
-              onChange={(e) => onChange({ lightingMood: e.target.value })}
-              onBlur={(e) => onChange({ lightingMood: e.target.value })}
-            />
-          </div>
-
-          <div>
             <label className={labelCls}>Atmosphere</label>
             <input
               type="text"
@@ -249,18 +164,6 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
               value={clip.atmosphere}
               onChange={(e) => onChange({ atmosphere: e.target.value })}
               onBlur={(e) => onChange({ atmosphere: e.target.value })}
-            />
-          </div>
-
-          <div>
-            <label className={labelCls}>Color Palette</label>
-            <input
-              type="text"
-              className={inputCls}
-              value={clip.colorPalette.join(", ")}
-              placeholder="e.g. deep blue, gold, shadow"
-              onChange={(e) => onChange({ colorPalette: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })}
-              onBlur={(e) => onChange({ colorPalette: e.target.value.split(",").map((s) => s.trim()).filter(Boolean) })}
             />
           </div>
 
@@ -273,18 +176,6 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
               placeholder="Optional..."
               onChange={(e) => onChange({ backgroundContext: e.target.value || undefined })}
               onBlur={(e) => onChange({ backgroundContext: e.target.value || undefined })}
-            />
-          </div>
-
-          <div>
-            <label className={labelCls}>Sound Design Hint</label>
-            <input
-              type="text"
-              className={inputCls}
-              value={clip.soundDesignHint ?? ""}
-              placeholder="Optional..."
-              onChange={(e) => onChange({ soundDesignHint: e.target.value || undefined })}
-              onBlur={(e) => onChange({ soundDesignHint: e.target.value || undefined })}
             />
           </div>
 

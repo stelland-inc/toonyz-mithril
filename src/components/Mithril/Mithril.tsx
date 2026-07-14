@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState, ComponentType } from "react";
+import { useMemo, ComponentType } from "react";
 import { useRouter } from "next/navigation";
-import { Key, Eye, EyeOff, Clock, Download, RotateCcw } from "lucide-react";
+import { Clock, Download, RotateCcw } from "lucide-react";
 import { useMithrilAuth } from "@/components/Mithril/auth";
 import MithrilHeader from "./MithrilHeader";
 import GuidedFlow from "./GuidedFlow";
@@ -49,7 +49,7 @@ import { CostProvider, useCostTracker } from "./CostContext";
 import { StageSidebarProvider, useStageSidebar } from "./StageSidebarContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
-import { getProjectTypeConfig, getPipelineStages, getStageConfig, isTextToVideoType, isImageToVideoType } from "./config/projectTypes";
+import { getProjectTypeConfig, getPipelineStages, getStageConfig, isTextToVideoType } from "./config/projectTypes";
 import SidebarAssetSection from "./SidebarAssetSection";
 
 // Component mapping for dynamic rendering
@@ -160,42 +160,6 @@ function CostTrackerDashboard() {
   );
 }
 
-interface ApiKeyInputProps {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  show: boolean;
-  onToggleShow: () => void;
-  placeholder: string;
-}
-
-function ApiKeyInput({ label, value, onChange, show, onToggleShow, placeholder }: ApiKeyInputProps) {
-  return (
-    <div className="w-full">
-      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1 flex items-center gap-2">
-        <Key className="w-4 h-4 shrink-0" />
-        <span className="truncate">{label}</span>
-      </label>
-      <div className="relative">
-        <input
-          type={show ? "text" : "password"}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 pr-10 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm"
-        />
-        <button
-          type="button"
-          onClick={onToggleShow}
-          className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-        >
-          {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 interface PrevNextButtonsProps {
   currentStage: number;
   lastStageId: number;
@@ -256,19 +220,11 @@ function MithrilContent() {
     setCurrentStage,
     goToNextStage,
     goToPreviousStage,
-    customApiKey,
-    setCustomApiKey,
-    videoApiKey,
-    setVideoApiKey,
     projectType,
     isStageSkipped,
   } = useMithril();
   const { setSidebarNode } = useStageSidebar();
   const { language, dictionary } = useLanguage();
-
-  // API key visibility toggles
-  const [showApiKey, setShowApiKey] = useState(false);
-  const [showVideoApiKey, setShowVideoApiKey] = useState(false);
 
   // Stage colors
   const stageColors = [
@@ -321,25 +277,11 @@ function MithrilContent() {
   const StageComponent = currentStageConfig ? STAGE_COMPONENTS[currentStageConfig.component] : null;
 
   const isTextToVideo = isTextToVideoType(projectType);
-  const isImageToVideo = isImageToVideoType(projectType);
-
   const ASSET_SECTION_TYPES = ['text-to-video', 'text-to-video-nsfw', 'webnovel-trailer', 'webnovel-trailer-nsfw'] as const;
   const showAssetSection = (ASSET_SECTION_TYPES as readonly string[]).includes(projectType);
 
   const hideSidebar = projectType === 'manga-to-webtoon' || projectType === 'manga-to-webtoon-nsfw';
 
-  const isVideoStageComponent = currentStageConfig?.component === 'I2VVideoGenerator'
-    || currentStageConfig?.component === 'CsvVideoGenerator'
-    || currentStageConfig?.component === 'NsfwVideoGenerator'
-    || currentStageConfig?.component === 'RestyleReview';
-  const isAnimeBgStudio = currentStageConfig?.component === 'AnimeBgStudio';
-  const needsImageApiKey = (
-    (isTextToVideo && (currentStage === 1 || (currentStage >= 3 && currentStage <= 7)) && !isAnimeBgStudio) ||
-    (isImageToVideo && !isVideoStageComponent)
-  );
-  const needsVideoApiKey =
-    (isTextToVideo && currentStage === 8) ||
-    isVideoStageComponent;
   const showCostTracker = isTextToVideo && currentStage === 7;
 
   const prevLabel = phrase(dictionary, "mithril_previous", language);
