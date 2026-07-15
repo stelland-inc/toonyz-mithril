@@ -14,8 +14,9 @@
  */
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { v4 as uuidv4 } from "uuid";
-import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles } from "lucide-react";
+import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles, X } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
@@ -68,8 +69,6 @@ import { saveAs } from "file-saver";
 import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { useImageOrchestrator, FrameUpdate } from "./useImageOrchestrator";
-import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
-import { StyleWarningBadge } from "../shared/StyleWarningBadge";
 import {
   getActiveProjectImageJobs,
   mapImageJobToFrameUpdate,
@@ -158,7 +157,6 @@ export default function ImageGeneratorOrchestrator() {
     getGeneratedPartIndices,
     getStoryPartIndices,
     renameProp,
-    storyboardGenerator,
   } = useMithril();
 const { language, dictionary } = useLanguage();
   const { currentProject } = useProject();
@@ -170,7 +168,6 @@ const { language, dictionary } = useLanguage();
   const [settings, setSettings] = useState<ImageGenSettings>({
     stylePrompt: "2D Anime, High Quality, Cinematic Lighting",
     aspectRatio: "16:9",
-    styleId: undefined,
   });
   const [characterAssets, setCharacterAssets] = useState<CharacterAssetRef[]>([]);
   const [backgroundAssets, setBackgroundAssets] = useState<BackgroundAssetRef[]>([]);
@@ -185,6 +182,16 @@ const { language, dictionary } = useLanguage();
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedPartIndex, setSelectedPartIndex] = useState<number>(0);
+
+  // Advanced Settings collapse (style prompt, aspect ratio, CSV import)
+  const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
+
+  // Thumbnail Creator dialog
+  const [isThumbnailDialogOpen, setIsThumbnailDialogOpen] = useState(false);
+
+  // Character/Prop and Background asset panel collapse
+  const [isCharacterAssetsOpen, setIsCharacterAssetsOpen] = useState(false);
+  const [isBackgroundAssetsOpen, setIsBackgroundAssetsOpen] = useState(false);
 
   // CSV Import state
   const [isCsvPanelOpen, setIsCsvPanelOpen] = useState(false);
@@ -269,6 +276,20 @@ const { language, dictionary } = useLanguage();
     isBatchRunningRef.current = isBatchRunning;
   }, [isBatchRunning]);
 
+  // ESC to close thumbnail dialog + lock body scroll while open
+  useEffect(() => {
+    if (!isThumbnailDialogOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsThumbnailDialogOpen(false);
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = "";
+    };
+  }, [isThumbnailDialogOpen]);
+
   // Cleanup on unmount
   useEffect(() => {
     isMountedRef.current = true;
@@ -295,22 +316,6 @@ const { language, dictionary } = useLanguage();
       setSelectedPartIndex(indices[indices.length - 1] ?? 0);
     }
   }, [storyPartIndices, generatedPartIndices, selectedPartIndex]);
-
-  const projectFormat = settings.aspectRatio === "9:16" ? "portrait" : settings.aspectRatio === "1:1" ? "square" : "landscape";
-
-  const styleWarnings = useMemo(() => {
-    if (!settings.styleId) return [];
-    return resolveStyle(settings.styleId, { projectFormat }).warnings;
-  }, [settings.styleId, settings.aspectRatio]);
-
-  const handlePresetSelect = useCallback((styleId: string) => {
-    const { stylePrompt } = resolveStyle(styleId, { projectFormat });
-    setSettings((prev) => ({ ...prev, styleId, stylePrompt }));
-  }, [projectFormat]);
-
-  const handleClearPreset = useCallback(() => {
-    setSettings((prev) => ({ ...prev, styleId: undefined }));
-  }, []);
 
   const getFrameMetadataKey = useCallback((frame: Pick<ImageGenFrameMetadata, "id" | "sceneIndex" | "clipIndex" | "partIndex" | "frameLabel">) => {
     return frame.id || `${frame.partIndex ?? 0}:${frame.sceneIndex}:${frame.clipIndex}:${frame.frameLabel}`;
@@ -738,7 +743,6 @@ const { language, dictionary } = useLanguage();
           setSettings({
             stylePrompt: savedMeta.stylePrompt || "",
             aspectRatio: savedMeta.aspectRatio || "16:9",
-            styleId: savedMeta.styleId,
           });
           if (savedMeta.localAssets && savedMeta.localAssets.length > 0) {
             // Deduplicate by id (keep last entry) to prevent stale duplicates
@@ -1328,12 +1332,6 @@ const { language, dictionary } = useLanguage();
           ? `${backgroundDescription}\n\n${characterMergedPrompt}`
           : characterMergedPrompt;
 
-        // Resolve per-scene styleId override (falls back to project-level settings.stylePrompt)
-        const sceneStyleId = storyboardGenerator.scenes[frame.sceneIndex]?.styleId;
-        const effectiveStylePrompt = sceneStyleId
-          ? resolveStyle(sceneStyleId, { projectFormat }).stylePrompt
-          : settings.stylePrompt;
-
         // Submit to orchestrator
         const response = await submitJob({
           projectId: currentProjectId,
@@ -1342,7 +1340,7 @@ const { language, dictionary } = useLanguage();
           clipIndex: frame.clipIndex,
           frameLabel: frame.frameLabel,
           prompt: finalPrompt,
-          stylePrompt: effectiveStylePrompt,
+          stylePrompt: settings.stylePrompt,
           referenceUrls,
           aspectRatio: settings.aspectRatio,
           apiKey: customApiKey || undefined,
@@ -1545,7 +1543,7 @@ const { language, dictionary } = useLanguage();
         );
       }
 
-      await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, successfulAssets, undefined, undefined, settings.styleId);
+      await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, successfulAssets, undefined, undefined);
 
       const frameInputs = frames.map((f) => ({
         id: f.id,
@@ -1661,7 +1659,7 @@ const { language, dictionary } = useLanguage();
           },
         }));
         await saveImageGenFrames(currentProjectId, frameInputs);
-        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'storyboard', undefined, settings.styleId);
+        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'storyboard', undefined);
 
         setStageResult(7, buildStageResult(nextFrames));
       } catch (err) {
@@ -2209,7 +2207,7 @@ const { language, dictionary } = useLanguage();
         await saveImageGenFrames(currentProjectId, frameInputs);
 
         // Also save settings with csv flag so the meta document exists
-        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'csv', undefined, settings.styleId);
+        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, undefined, 'csv', undefined);
 
         setStageResult(7, buildStageResult(nextFrames));
 
@@ -2280,7 +2278,7 @@ const { language, dictionary } = useLanguage();
                 isRemoved: !!a.isRemoved,
               }))
               .filter((a) => a.isRemoved || !!a.imageUrl);
-            await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore, undefined, undefined, settings.styleId);
+            await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore, undefined, undefined);
           } catch (err) {
             console.warn("[ImageGen] Failed to persist asset metadata:", err);
           }
@@ -2324,7 +2322,7 @@ const { language, dictionary } = useLanguage();
           }))
           .filter((a) => a.isRemoved || !!a.imageUrl);
 
-        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, remainingAssets, undefined, undefined, settings.styleId);
+        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, remainingAssets, undefined, undefined);
       } catch (err) {
         console.warn(`Failed to update Firestore after removing asset:`, err);
       }
@@ -2377,7 +2375,7 @@ const { language, dictionary } = useLanguage();
                 isRemoved: !!a.isRemoved,
               }))
               .filter((a) => a.isRemoved || !!a.imageUrl);
-            saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore, undefined, undefined, settings.styleId)
+            saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore, undefined, undefined)
               .catch((err) => console.warn("[ImageGen] Failed to persist asset metadata:", err));
           }
 
@@ -2429,7 +2427,7 @@ const { language, dictionary } = useLanguage();
             isRemoved: !!a.isRemoved,
           }))
           .filter((a) => a.isRemoved || !!a.imageUrl);
-        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore, undefined, undefined, settings.styleId);
+        await saveImageGenMeta(currentProjectId, settings.stylePrompt, settings.aspectRatio, assetsForFirestore, undefined, undefined);
       } catch (err) {
         console.warn(`Failed to persist removed original asset ${assetId}:`, err);
       }
@@ -2457,11 +2455,10 @@ const { language, dictionary } = useLanguage();
           .filter((a) => a.isRemoved || !!a.imageUrl)
           .map(({ id, name, imageUrl, category, isRemoved }) => ({ id, name, imageUrl: imageUrl ?? "", category, isRemoved })),
         undefined,
-        undefined,
-        settings.styleId
+        undefined
       );
     },
-    [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio, settings.styleId]
+    [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio]
   );
 
   // Rename a prop-designer character/object asset — writes to canonical prop document
@@ -2575,183 +2572,157 @@ const { language, dictionary } = useLanguage();
       {/* Left Sidebar - Settings Panel */}
       <div className="w-full lg:w-80 flex-shrink-0 space-y-4 h-[calc(100vh-6rem)] overflow-y-auto no-scrollbar">
         {/* Orchestrator Mode Indicator */}
-        <div className="bg-green-900/30 rounded-xl p-3 border border-green-500/30">
+        <div hidden className="bg-green-900/30 rounded-xl p-3 border border-green-500/30">
           <p className="text-xs text-green-400 font-bold uppercase tracking-wide text-center">
             Orchestrator Mode (Real-time Updates)
           </p>
         </div>
 
-        {/* Style Section */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50 space-y-3">
-          {/* Directing style preset picker */}
-          <div>
-            <label className="text-[10px] font-bold text-purple-400 uppercase flex items-center gap-2 mb-2">
-              Directing Style
-              <StyleWarningBadge warnings={styleWarnings} />
-            </label>
-            <div className="grid grid-cols-1 gap-1.5">
-              {ALL_STYLE_IDS.map((id) => {
-                const entry = getStyleEntry(id);
-                if (!entry) return null;
-                const label = `${entry.preset.displayName} / ${phrase(dictionary, entry.card.titleKey, language) || entry.card.filmTitle}`;
-                const isActive = settings.styleId === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => handlePresetSelect(id)}
-                    className={`w-full text-left px-3 py-2 rounded-lg text-[10px] font-semibold border transition-all ${
-                      isActive
-                        ? "bg-purple-600/20 border-purple-500 text-purple-300"
-                        : "bg-slate-900/60 border-slate-700 text-slate-400 hover:border-slate-600"
-                    }`}
-                  >
-                    {label}
-                    {isActive && <span className="ml-1 text-purple-400">✓</span>}
-                  </button>
-                );
-              })}
-              {settings.styleId && (
-                <button
-                  type="button"
-                  onClick={handleClearPreset}
-                  className="text-[9px] text-slate-500 hover:text-slate-400 text-right"
-                >
-                  Clear preset
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Style prompt textarea */}
-          <div>
-            <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-1">
-              Style Prompt{settings.styleId ? " (override)" : ""}
-            </label>
-            <textarea
-              value={settings.stylePrompt}
-              onChange={(e) => setSettings((prev) => ({ ...prev, stylePrompt: e.target.value, styleId: undefined }))}
-              placeholder="2D Anime, High Quality, Cinematic Lighting..."
-              className="w-full h-20 bg-slate-900/80 border border-slate-700 rounded-lg p-3 text-sm text-slate-200 focus:border-cyan-500 outline-none resize-none"
-            />
-          </div>
-        </div>
-
-        {/* Aspect Ratio */}
+        {/* Advanced Settings */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50">
-          <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-2">
-            Aspect Ratio
-          </label>
-          <div className="grid grid-cols-3 gap-2">
-            {aspectRatios.map((r) => (
-              <button
-                key={r.value}
-                onClick={() => setSettings((prev) => ({ ...prev, aspectRatio: r.value as ImageGenAspectRatio }))}
-                className={`py-2 text-[10px] font-bold rounded-lg border transition-all ${
-                  settings.aspectRatio === r.value
-                    ? "bg-yellow-500 text-slate-900 border-yellow-500"
-                    : "bg-slate-900 text-slate-400 border-slate-700 hover:border-slate-600"
-                }`}
-              >
-                {r.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* CSV Import Panel */}
-        <div className="bg-slate-800/60 rounded-xl p-4 border border-emerald-500/30">
           <button
-            onClick={() => setIsCsvPanelOpen(!isCsvPanelOpen)}
-            className="w-full flex justify-between items-center text-[10px] font-bold text-emerald-400 uppercase"
+            onClick={() => setIsAdvancedOpen(!isAdvancedOpen)}
+            className="w-full flex justify-between items-center text-[10px] font-bold text-yellow-500 uppercase"
           >
-            <span>CSV Storyboard Import</span>
+            <span>Advanced Settings</span>
             <ChevronDown
-              className={`w-4 h-4 transition-transform ${isCsvPanelOpen ? "rotate-180" : ""}`}
+              className={`w-4 h-4 transition-transform ${isAdvancedOpen ? "rotate-180" : ""}`}
             />
           </button>
 
-          {isCsvPanelOpen && (
-            <div className="mt-4 space-y-3">
+          {isAdvancedOpen && (
+            <div className="mt-4 space-y-4">
+              {/* Style prompt textarea */}
               <div>
-                <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                  Upload CSV File
+                <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-1">
+                  Style Prompt
                 </label>
-                <input
-                  type="file"
-                  accept=".csv"
-                  onChange={handleCsvFileUpload}
-                  className="w-full text-[10px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-bold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500"
+                <textarea
+                  value={settings.stylePrompt}
+                  onChange={(e) => setSettings((prev) => ({ ...prev, stylePrompt: e.target.value }))}
+                  placeholder="2D Anime, High Quality, Cinematic Lighting..."
+                  className="w-full h-20 bg-slate-900/80 border border-slate-700 rounded-lg p-3 text-sm text-slate-200 focus:border-cyan-500 outline-none resize-none"
                 />
-                {parsedCsvData && (
-                  <p className="text-[9px] text-emerald-400 mt-1">
-                    Loaded: {parsedCsvData.length} rows, {csvHeaders.length} columns
-                  </p>
+              </div>
+
+              {/* Aspect Ratio */}
+              <div>
+                <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-2">
+                  Aspect Ratio
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {aspectRatios.map((r) => (
+                    <button
+                      key={r.value}
+                      onClick={() => setSettings((prev) => ({ ...prev, aspectRatio: r.value as ImageGenAspectRatio }))}
+                      className={`py-2 text-[10px] font-bold rounded-lg border transition-all ${
+                        settings.aspectRatio === r.value
+                          ? "bg-yellow-500 text-slate-900 border-yellow-500"
+                          : "bg-slate-900 text-slate-400 border-slate-700 hover:border-slate-600"
+                      }`}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* CSV Import Panel */}
+              <div className="bg-slate-900/40 rounded-xl p-3 border border-emerald-500/30">
+                <button
+                  onClick={() => setIsCsvPanelOpen(!isCsvPanelOpen)}
+                  className="w-full flex justify-between items-center text-[10px] font-bold text-emerald-400 uppercase"
+                >
+                  <span>CSV Storyboard Import</span>
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform ${isCsvPanelOpen ? "rotate-180" : ""}`}
+                  />
+                </button>
+
+                {isCsvPanelOpen && (
+                  <div className="mt-4 space-y-3">
+                    <div>
+                      <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
+                        Upload CSV File
+                      </label>
+                      <input
+                        type="file"
+                        accept=".csv"
+                        onChange={handleCsvFileUpload}
+                        className="w-full text-[10px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-bold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500"
+                      />
+                      {parsedCsvData && (
+                        <p className="text-[9px] text-emerald-400 mt-1">
+                          Loaded: {parsedCsvData.length} rows, {csvHeaders.length} columns
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
+                          Start Cell (e.g., H2)
+                        </label>
+                        <input
+                          type="text"
+                          value={csvPromptStart}
+                          onChange={(e) => setCsvPromptStart(e.target.value)}
+                          placeholder="H2"
+                          className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
+                          End Cell (e.g., H50)
+                        </label>
+                        <input
+                          type="text"
+                          value={csvPromptEnd}
+                          onChange={(e) => setCsvPromptEnd(e.target.value)}
+                          placeholder="H50"
+                          className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
+                          End Frame Col (e.g., I)
+                        </label>
+                        <input
+                          type="text"
+                          value={csvEndFrameCol}
+                          onChange={(e) => setCsvEndFrameCol(e.target.value)}
+                          placeholder="I"
+                          className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
+                          BG ID Col (e.g., E)
+                        </label>
+                        <input
+                          type="text"
+                          value={csvBgIdCol}
+                          onChange={(e) => setCsvBgIdCol(e.target.value)}
+                          placeholder="E"
+                          className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={handleLoadCsvStoryboard}
+                      disabled={!parsedCsvData}
+                      className="w-full py-2 bg-emerald-600 text-white text-[10px] font-bold rounded-lg hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    >
+                      Load Storyboard from CSV
+                    </button>
+
+                    <p className="text-[9px] text-slate-500 italic">
+                      CSV should have headers in row 1. Specify prompt column start/end cells (e.g., H2:H50).
+                    </p>
+                  </div>
                 )}
               </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    Start Cell (e.g., H2)
-                  </label>
-                  <input
-                    type="text"
-                    value={csvPromptStart}
-                    onChange={(e) => setCsvPromptStart(e.target.value)}
-                    placeholder="H2"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    End Cell (e.g., H50)
-                  </label>
-                  <input
-                    type="text"
-                    value={csvPromptEnd}
-                    onChange={(e) => setCsvPromptEnd(e.target.value)}
-                    placeholder="H50"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    End Frame Col (e.g., I)
-                  </label>
-                  <input
-                    type="text"
-                    value={csvEndFrameCol}
-                    onChange={(e) => setCsvEndFrameCol(e.target.value)}
-                    placeholder="I"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    BG ID Col (e.g., E)
-                  </label>
-                  <input
-                    type="text"
-                    value={csvBgIdCol}
-                    onChange={(e) => setCsvBgIdCol(e.target.value)}
-                    placeholder="E"
-                    className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded text-[10px] text-slate-300 outline-none focus:border-emerald-500"
-                  />
-                </div>
-              </div>
-
-              <button
-                onClick={handleLoadCsvStoryboard}
-                disabled={!parsedCsvData}
-                className="w-full py-2 bg-emerald-600 text-white text-[10px] font-bold rounded-lg hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                Load Storyboard from CSV
-              </button>
-
-              <p className="text-[9px] text-slate-500 italic">
-                CSV should have headers in row 1. Specify prompt column start/end cells (e.g., H2:H50).
-              </p>
             </div>
           )}
         </div>
@@ -2759,9 +2730,18 @@ const { language, dictionary } = useLanguage();
         {/* Character & Prop Assets */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-yellow-500/30">
           <div className="flex justify-between items-center mb-3">
-            <h3 className="text-[10px] font-black text-yellow-500 uppercase">
-              Characters & Props ({visibleCharacterAssets.length + localCharacterAssets.length})
-            </h3>
+            <button
+              type="button"
+              onClick={() => setIsCharacterAssetsOpen((prev) => !prev)}
+              className="flex items-center gap-1.5"
+            >
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-yellow-500 transition-transform ${isCharacterAssetsOpen ? "rotate-180" : ""}`}
+              />
+              <h3 className="text-[10px] font-black text-yellow-500 uppercase">
+                Characters & Props ({visibleCharacterAssets.length + localCharacterAssets.length})
+              </h3>
+            </button>
             <label className="cursor-pointer bg-yellow-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-yellow-400 transition-colors">
               UPLOAD
               <input
@@ -2773,7 +2753,7 @@ const { language, dictionary } = useLanguage();
               />
             </label>
           </div>
-          {visibleCharacterAssets.length === 0 && localCharacterAssets.length === 0 ? (
+          {isCharacterAssetsOpen && (visibleCharacterAssets.length === 0 && localCharacterAssets.length === 0 ? (
             <p className="text-[10px] text-slate-500 italic text-center py-2">
               No assets - upload or use Prop Designer
             </p>
@@ -2925,15 +2905,24 @@ const { language, dictionary } = useLanguage();
                 );
               })}
             </div>
-          )}
+          ))}
         </div>
 
         {/* Background Assets */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30">
           <div className="flex justify-between items-center mb-3">
-            <h3 className="text-[10px] font-black text-cyan-400 uppercase">
-              Backgrounds ({filteredBackgroundAssets.reduce((acc, bg) => acc + (bg.angles || []).filter((a) => !isAssetRemoved(a.angle)).length, 0) + localBackgroundAssets.length})
-            </h3>
+            <button
+              type="button"
+              onClick={() => setIsBackgroundAssetsOpen((prev) => !prev)}
+              className="flex items-center gap-1.5"
+            >
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-cyan-400 transition-transform ${isBackgroundAssetsOpen ? "rotate-180" : ""}`}
+              />
+              <h3 className="text-[10px] font-black text-cyan-400 uppercase">
+                Backgrounds ({filteredBackgroundAssets.reduce((acc, bg) => acc + (bg.angles || []).filter((a) => !isAssetRemoved(a.angle)).length, 0) + localBackgroundAssets.length})
+              </h3>
+            </button>
             <label className="cursor-pointer bg-cyan-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-cyan-400 transition-colors">
               UPLOAD
               <input
@@ -2945,7 +2934,7 @@ const { language, dictionary } = useLanguage();
               />
             </label>
           </div>
-          {filteredBackgroundAssets.length === 0 && localBackgroundAssets.length === 0 ? (
+          {isBackgroundAssetsOpen && (filteredBackgroundAssets.length === 0 && localBackgroundAssets.length === 0 ? (
             <p className="text-[10px] text-slate-500 italic text-center py-2">
               No backgrounds - upload or complete Stage 4
             </p>
@@ -3073,7 +3062,7 @@ const { language, dictionary } = useLanguage();
                 );
               })}
             </div>
-          )}
+          ))}
         </div>
 
         {/* Detected Characters / IDs */}
@@ -3307,6 +3296,33 @@ const { language, dictionary } = useLanguage();
 
         {currentProjectId && thumbnailClips.length > 0 && (
           <div className="flex-shrink-0">
+            <button
+              onClick={() => setIsThumbnailDialogOpen(true)}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-500 hover:bg-blue-600 text-white text-sm font-medium transition-colors"
+            >
+              <ImageIcon className="w-4 h-4" />
+              Thumbnail Creator
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Thumbnail Creator Dialog */}
+      {isThumbnailDialogOpen && currentProjectId && typeof document !== "undefined" && createPortal(
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setIsThumbnailDialogOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              onClick={() => setIsThumbnailDialogOpen(false)}
+              className="absolute -top-2 -right-2 z-10 p-2 bg-white/10 hover:bg-white/20 rounded-full text-white transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
             <ThumbnailCreator
               projectId={currentProjectId}
               apiKey={customApiKey || undefined}
@@ -3314,8 +3330,9 @@ const { language, dictionary } = useLanguage();
               clips={thumbnailClips}
             />
           </div>
-        )}
-      </div>
+        </div>,
+        document.body
+      )}
 
       {/* Image Modal */}
       {selectedImageUrl && (
