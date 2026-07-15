@@ -24,8 +24,15 @@ import {
   Package,
   FileJson,
   Shuffle,
+  ChevronDown,
 } from "lucide-react";
 import JSZip from "jszip";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "@/components/shadcnUI/DropdownMenu";
 import { saveAs } from "file-saver";
 import BgSheetImageEditor from "./BgSheetImageEditor";
 import { useBgOrchestrator, type AngleUpdate } from "./useBgOrchestrator";
@@ -146,23 +153,54 @@ const EditableField = ({
   label,
   value,
   onChange,
+  collapsible,
+  defaultCollapsed,
 }: {
   label: string;
   value: string;
   onChange: (newValue: string) => void;
-}) => (
-  <div>
-    <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-      {label}
-    </label>
-    <textarea
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none transition duration-150 text-sm resize-none"
-      rows={value.split("\n").length > 1 ? 3 : 2}
-    />
-  </div>
-);
+  collapsible?: boolean;
+  defaultCollapsed?: boolean;
+}) => {
+  const [collapsed, setCollapsed] = useState(!!defaultCollapsed);
+
+  if (!collapsible) {
+    return (
+      <div>
+        <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
+          {label}
+        </label>
+        <textarea
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none transition duration-150 text-sm resize-none"
+          rows={value.split("\n").length > 1 ? 3 : 2}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setCollapsed((c) => !c)}
+        className="flex items-center gap-1 text-sm font-medium text-gray-500 dark:text-gray-400 mb-1 hover:text-gray-700 dark:hover:text-gray-300"
+      >
+        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${collapsed ? "-rotate-90" : ""}`} />
+        {label}
+      </button>
+      {!collapsed && (
+        <textarea
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none transition duration-150 text-sm resize-none"
+          rows={value.split("\n").length > 1 ? 3 : 2}
+        />
+      )}
+    </div>
+  );
+};
 
 // CSV Export utility
 const escapeCsvField = (field: string | null | undefined): string => {
@@ -2996,7 +3034,7 @@ export default function BgSheetGenerator() {
       )}
 
       {/* Global Configuration */}
-      {!isLoadingData && (
+      {false && !isLoadingData && (
       <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg space-y-4">
         <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 flex items-center gap-2">
           <span className="w-1 h-4 bg-[#619CD1] rounded-full"></span>
@@ -3211,7 +3249,7 @@ export default function BgSheetGenerator() {
                 <Sparkles className="w-4 h-4" />
                 <span>{phrase(dictionary, "bgsheet_generate_all", language)}</span>
               </button>
-              {isAutoPiloting ? (
+              {false && (isAutoPiloting ? (
                 <button
                   onClick={handleCancelAutoPilot}
                   className="flex items-center gap-2 px-3 py-1.5 bg-[#211F21] border border-[#272727] text-[#E8E8E8] font-medium rounded-lg transition-colors text-sm hover:bg-[#272727]"
@@ -3228,22 +3266,27 @@ export default function BgSheetGenerator() {
                   <span>▶</span>
                   <span>Auto Pilot</span>
                 </button>
-              )}
-              <button
-                onClick={() => exportToCSV(backgrounds)}
-                className="flex items-center gap-2 bg-gray-600 hover:bg-gray-700 text-white font-medium px-3 py-1.5 rounded-lg transition-colors text-sm"
-              >
-                <FileDown className="w-4 h-4" />
-                <span>{phrase(dictionary, "bgsheet_export_csv", language)}</span>
-              </button>
-              {/* JSON Export */}
-              <button
-                onClick={handleJsonExport}
-                className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium px-3 py-1.5 rounded-lg transition-colors text-sm"
-              >
-                <FileJson className="w-4 h-4" />
-                <span>{phrase(dictionary, "bgsheet_export_json", language) || "Export JSON"}</span>
-              </button>
+              ))}
+              {/* Export dropdown (CSV / JSON) */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button className="flex items-center gap-2 bg-gray-600 hover:bg-gray-700 text-white font-medium px-3 py-1.5 rounded-lg transition-colors text-sm">
+                    <FileDown className="w-4 h-4" />
+                    <span>{phrase(dictionary, "bgsheet_export", language) || "Export"}</span>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuItem onClick={() => exportToCSV(backgrounds)}>
+                    <FileDown className="w-4 h-4" />
+                    <span>{phrase(dictionary, "bgsheet_export_csv", language)}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={handleJsonExport}>
+                    <FileJson className="w-4 h-4" />
+                    <span>{phrase(dictionary, "bgsheet_export_json", language) || "Export JSON"}</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               {/* ZIP Download */}
               <button
                 onClick={handleZipDownload}
@@ -3256,6 +3299,7 @@ export default function BgSheetGenerator() {
                   {totalDownloadableFrames}/{totalActiveFrames}
                 </span>
               </button>
+              {false && (
               <button
                 onClick={async () => {
                   // Debug: show how many images are detected per background in this part
@@ -3284,6 +3328,7 @@ export default function BgSheetGenerator() {
                 </svg>
                 {isPushingBgsToAssets ? "Pushing…" : `Push to Assets (${displayedBackgrounds.reduce((count, bg) => count + bg.images.filter(i => i.imageUrl || i.imageBase64).length, 0)})`}
               </button>
+              )}
               <button
                 onClick={() => {
                   setBackgrounds(prev => prev.filter(bg => (bg.partIndex ?? 0) !== selectedPartIndex));
@@ -3314,6 +3359,8 @@ export default function BgSheetGenerator() {
                     label={phrase(dictionary, "bgsheet_visual_description", language)}
                     value={bg.description}
                     onChange={(v) => updateBackground(bg.id, "description", v)}
+                    collapsible
+                    defaultCollapsed
                   />
                 </div>
 

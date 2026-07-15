@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload, Download, GitCompare } from "lucide-react";
+import { Sparkles, X, ChevronRight, ChevronDown, Trash2, Loader2, Upload, Download, GitCompare } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useEvalScores } from "../shared/useEvalScores";
 import { EvalBadge } from "../shared/EvalBadge";
@@ -46,10 +46,24 @@ export default function StoryAdaptation() {
   const [selectedPartIndex, setSelectedPartIndex] = useState(storyAdaptation.activePartIndex);
   const [expandedScenes, setExpandedScenes] = useState<Set<number>>(new Set());
 
-  const [targetDuration, setTargetDuration] = useState("5 min");
+  const durationOptions = ["30s", "90s", "180s"];
+  const genreOptions = [
+    "Fantasy",
+    "Romance",
+    "Action",
+    "Thriller",
+    "Horror",
+    "Comedy",
+    "Drama",
+    "Sci-Fi",
+    "Mystery",
+    "Slice of Life",
+  ];
+  const [targetDuration, setTargetDuration] = useState(durationOptions[1]);
   const [genreHint, setGenreHint] = useState("");
   const [customInstruction, setCustomInstruction] = useState("");
   const [skipRag, setSkipRag] = useState(false);
+  const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
 
   const activeJobIdRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -560,55 +574,94 @@ export default function StoryAdaptation() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Target Duration</label>
-            <input
-              type="text"
-              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
-              placeholder="e.g. 3 min, 5 min, 90 sec"
-              value={targetDuration}
-              onChange={(e) => setTargetDuration(e.target.value)}
-              disabled={isGenerating}
-            />
+            <div className="flex flex-wrap gap-2">
+              {durationOptions.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  className={`px-4 py-2 rounded-full text-sm font-medium transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
+                    targetDuration === option
+                      ? "bg-[#619CD1] text-white"
+                      : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
+                  }`}
+                  onClick={() => setTargetDuration(option)}
+                  disabled={isGenerating}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div>
             <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Genre Hint (optional)</label>
-            <input
-              type="text"
+            <select
               className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
-              placeholder="e.g. fantasy, romance, action"
               value={genreHint}
               onChange={(e) => setGenreHint(e.target.value)}
               disabled={isGenerating}
-            />
+            >
+              <option value="">Auto-detect</option>
+              {genreOptions.map((option) => (
+                <option key={option} value={option}>{option}</option>
+              ))}
+            </select>
           </div>
         </div>
 
-        <div>
-          <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Custom Instructions (optional)</label>
-          <textarea
-            rows={3}
-            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
-            placeholder="Add extra guidance for the adaptation model..."
-            value={customInstruction}
-            onChange={(e) => setCustomInstruction(e.target.value)}
-            disabled={isGenerating}
-          />
-        </div>
-
-        {/* Evaluation */}
         <div className="border-t border-dashed border-gray-200 dark:border-gray-700 pt-3">
-          <label className="flex items-center gap-2.5 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={skipRag}
-              onChange={(e) => setSkipRag(e.target.checked)}
-              disabled={isGenerating}
-              className="h-4 w-4 rounded border-gray-300 text-[#619CD1] focus:ring-[#619CD1]"
-            />
-            <span className="text-sm text-gray-600 dark:text-gray-400">
-              No dataset context <span className="text-xs text-gray-400 dark:text-gray-500">(A/B evaluation — disables example injection)</span>
+          <button
+            type="button"
+            className="flex w-full items-center justify-between text-left"
+            onClick={() => setShowAdvancedSettings((prev) => !prev)}
+          >
+            <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+              Advanced Settings
+              {(customInstruction.trim() || skipRag) && (
+                <span className="ml-2 text-xs font-normal text-sky-600 dark:text-sky-400">active</span>
+              )}
             </span>
-          </label>
+            {showAdvancedSettings ? (
+              <ChevronDown className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400" />
+            ) : (
+              <ChevronRight className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400" />
+            )}
+          </button>
+          {showAdvancedSettings && (
+            <div className="mt-3 space-y-4">
+              <div>
+                <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+                  Custom Instructions (optional)
+                </label>
+                <textarea
+                  rows={3}
+                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
+                  placeholder="Add extra guidance for the adaptation model..."
+                  value={customInstruction}
+                  onChange={(e) => setCustomInstruction(e.target.value)}
+                  disabled={isGenerating}
+                />
+              </div>
+
+              <div>
+                <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+                  Evaluation
+                </label>
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={skipRag}
+                    onChange={(e) => setSkipRag(e.target.checked)}
+                    disabled={isGenerating}
+                    className="h-4 w-4 rounded border-gray-300 text-[#619CD1] focus:ring-[#619CD1]"
+                  />
+                  <span className="text-sm text-gray-600 dark:text-gray-400">
+                    No dataset context <span className="text-xs text-gray-400 dark:text-gray-500">(A/B evaluation — disables example injection)</span>
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -627,19 +680,21 @@ export default function StoryAdaptation() {
           Generate Story Adaptation
         </button>
 
-        <button
-          className="inline-flex items-center gap-2 rounded-md border border-[#619CD1] bg-white px-4 py-2 text-sm font-medium text-[#619CD1] transition-colors hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-900 dark:hover:bg-gray-800"
-          onClick={handleCompare}
-          disabled={isGenerating || comparisonInFlight || !hasSourceText}
-          title="Run the adaptation twice — with and without dataset context — to compare the difference."
-        >
-          {comparisonInFlight ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <GitCompare className="h-4 w-4" />
-          )}
-          Compare with/without context
-        </button>
+        {false && (
+          <button
+            className="inline-flex items-center gap-2 rounded-md border border-[#619CD1] bg-white px-4 py-2 text-sm font-medium text-[#619CD1] transition-colors hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-900 dark:hover:bg-gray-800"
+            onClick={handleCompare}
+            disabled={isGenerating || comparisonInFlight || !hasSourceText}
+            title="Run the adaptation twice — with and without dataset context — to compare the difference."
+          >
+            {comparisonInFlight ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <GitCompare className="h-4 w-4" />
+            )}
+            Compare with/without context
+          </button>
+        )}
 
         {isGenerating && (
           <button

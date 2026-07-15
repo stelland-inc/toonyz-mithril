@@ -7,7 +7,7 @@ import { Prop, DetectedId, DetectionSession, getCharacterDesignSheetPrompt, getO
 import type { IdConverterEntity } from "../services/firestore/types";
 import { getSuggestedTemplates } from "./characterTemplates";
 import { getStageIdByKey } from "../config/projectTypes";
-import { Tag } from "lucide-react";
+import { Tag, ChevronDown, Settings2 } from "lucide-react";
 import DetectionPanel from "./DetectionPanel";
 import PropListView from "./PropListView";
 import StoryboardTable from "./StoryboardTable";
@@ -154,7 +154,6 @@ export default function PropDesigner() {
     propDesignerGenerator,
     setPropDesignerResult,
     clearPropDesignerData,
-    pushPropsToAssets,
     customApiKey,
     setCurrentStage,
     projectType,
@@ -174,13 +173,25 @@ export default function PropDesigner() {
 
   // Local state
   const [sessions, setSessions] = useState<DetectionSession[]>([]);
+  // Mirror of `sessions` for reads inside async detection chains. Sequential
+  // detect calls (e.g. "Detect All") run in one tick before a re-render, so the
+  // `sessions` closure is stale for the second call — read/write this ref instead.
+  const sessionsRef = useRef<DetectionSession[]>([]);
+  useEffect(() => {
+    sessionsRef.current = sessions;
+  }, [sessions]);
   const [detectedIds, setDetectedIds] = useState<DetectedId[]>([]);
   const [genre, setGenre] = useState<string>("Modern");
   const [styleKeyword, setStyleKeyword] = useState<string>("anime 2d style");
   const [isEasyMode, setIsEasyMode] = useState(true);
   const [isAnalyzingCharacters, setIsAnalyzingCharacters] = useState(false);
   const [isAnalyzingObjects, setIsAnalyzingObjects] = useState(false);
-  const [isPushingToAssets, setIsPushingToAssets] = useState(false);
+  const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
+  // DetectionPanel is hidden from users but kept wired for debugging / re-enable.
+  const showDetectionPanel = false;
+  // Manual ID input (Advanced Settings) — mirrors DetectionPanel's add-ID control
+  const [newIdInput, setNewIdInput] = useState("");
+  const [newIdCategory, setNewIdCategory] = useState<"character" | "object">("character");
   const [error, setError] = useState<string | null>(null);
   // Session counters for auto-naming
   const [characterSessionCount, setCharacterSessionCount] = useState(0);
@@ -892,7 +903,7 @@ export default function PropDesigner() {
           ...s,
           props: s.props.map(p =>
             p.id === update.propId
-              ? { ...p, isGenerating: false, designSheetImageUrl: update.imageUrl! }
+              ? { ...p, isGenerating: false, designSheetImageUrl: update.imageUrl!, pushedToAssets: true }
               : p
           ),
         }));
@@ -921,8 +932,12 @@ export default function PropDesigner() {
   // Helper to create a new session from detection results and save to Firestore
   const createSessionFromDetection = useCallback(
     async (newProps: Prop[], category: "character" | "object") => {
+      // Read from the ref, not the `sessions` closure, so sequential detect
+      // calls in one tick (Detect All) build on each other's results.
+      const baseSessions = sessionsRef.current;
+
       // If a session of this category already exists, update the most recent one in-place
-      const existingSessionIndex = sessions.reduce<number>(
+      const existingSessionIndex = baseSessions.reduce<number>(
         (found, s, i) => (s.type === category ? i : found),
         -1
       );
@@ -932,12 +947,12 @@ export default function PropDesigner() {
 
       if (existingSessionIndex !== -1) {
         targetSession = {
-          ...sessions[existingSessionIndex],
+          ...baseSessions[existingSessionIndex],
           props: newProps,
           timestamp: Date.now(),
           isMinimized: false,
         };
-        updatedSessions = sessions.map((s, i) => (i === existingSessionIndex ? targetSession : s));
+        updatedSessions = baseSessions.map((s, i) => (i === existingSessionIndex ? targetSession : s));
       } else {
         const sessionNumber = category === "character"
           ? characterSessionCount + 1
@@ -961,9 +976,12 @@ export default function PropDesigner() {
           setObjectSessionCount(prev => prev + 1);
         }
 
-        updatedSessions = [...sessions, targetSession];
+        updatedSessions = [...baseSessions, targetSession];
       }
 
+      // Keep the ref in sync synchronously so a following detect call in the
+      // same tick sees this session before React re-renders.
+      sessionsRef.current = updatedSessions;
       setSessions(updatedSessions);
 
       if (process.env.NODE_ENV !== "production") {
@@ -988,7 +1006,7 @@ export default function PropDesigner() {
 
       return targetSession.id;
     },
-    [sessions, characterSessionCount, objectSessionCount, syncToContext, persistPropDesignerSnapshot]
+    [characterSessionCount, objectSessionCount, syncToContext, persistPropDesignerSnapshot]
   );
 
   // Detect characters using AI
@@ -1361,6 +1379,16 @@ export default function PropDesigner() {
     createSessionFromDetection,
     styleKeyword,
   ]);
+
+  // Detect all characters and objects in one pass. Runs sequentially so the two
+  // detection sessions build on each other (createSessionFromDetection reads
+  // sessionsRef, which is updated synchronously between the calls).
+  const handleDetectAll = useCallback(async () => {
+    const hasCharacters = detectedIds.some((d) => d.category === "character");
+    const hasObjects = detectedIds.some((d) => d.category === "object");
+    if (hasCharacters) await handleDetectCharacters();
+    if (hasObjects) await handleDetectObjects();
+  }, [detectedIds, handleDetectCharacters, handleDetectObjects]);
 
   // Generate design sheet image for a prop via WaveSpeed backend orchestrator
   const handleGenerateImage = useCallback(
@@ -1787,7 +1815,6 @@ export default function PropDesigner() {
   // Check if storyboard is available (from context or imported CSV)
   const hasStoryboard = activeScenes && activeScenes.length > 0;
   const hasContextStoryboard = storyboardGenerator.scenes && storyboardGenerator.scenes.length > 0;
-  const pushableCount = (propDesignerGenerator.result?.props ?? []).filter(p => !!p.designSheetImageRef).length;
 
   // Calculate total clips from active scenes
   const totalClips = activeScenes.reduce((acc, scene) => acc + scene.clips.length, 0);
@@ -1805,19 +1832,8 @@ export default function PropDesigner() {
           </p>
         </div>
 
-        {/* Genre selector and CSV import */}
-        <div className="flex items-center gap-4">
-          {characterLabelingStageId !== undefined && (
-            <button
-              onClick={() => setCurrentStage(characterLabelingStageId)}
-              className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600 rounded text-sm font-bold transition-colors flex items-center gap-2"
-              title="Jump to the Character Labeling tool to sync this series' master characters against an episode"
-            >
-              <Tag className="w-4 h-4" />
-              Character Labeling
-            </button>
-          )}
-
+        {/* CSV import and session tools (hidden) */}
+        <div className="hidden items-center gap-4">
           {/* CSV Import Button */}
           <div>
             <input
@@ -1902,19 +1918,106 @@ export default function PropDesigner() {
               Import
             </button>
           </div>
-
-          {/* Genre selector */}
-          <div className="flex items-center gap-2">
-            <label className="text-xs font-bold text-gray-500 uppercase">Genre:</label>
-            <input
-              type="text"
-              value={genre}
-              onChange={(e) => setGenre(e.target.value)}
-              className="bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm text-gray-300 focus:ring-1 focus:ring-teal-500 outline-none w-40"
-              placeholder="e.g., High Fantasy"
-            />
-          </div>
         </div>
+      </div>
+
+      {/* Advanced Settings — Character Labeling, Genre, Style Profile */}
+      <div className="bg-gray-800/50 border border-gray-700 rounded-lg">
+        <button
+          onClick={() => setShowAdvancedSettings((v) => !v)}
+          className="w-full flex items-center justify-between px-4 py-3 text-left"
+          aria-expanded={showAdvancedSettings}
+        >
+          <span className="text-sm font-bold text-gray-200 flex items-center gap-2">
+            <Settings2 className="w-4 h-4" />
+            Advanced Settings
+          </span>
+          <ChevronDown
+            className={`w-4 h-4 text-gray-400 transition-transform ${showAdvancedSettings ? "rotate-180" : ""}`}
+          />
+        </button>
+        {showAdvancedSettings && (
+          <div className="px-4 pb-4 pt-4 border-t border-gray-700 space-y-4">
+            {/* Character Labeling + Genre selector */}
+            <div className="flex items-center gap-4 flex-wrap">
+              {characterLabelingStageId !== undefined && (
+                <button
+                  onClick={() => setCurrentStage(characterLabelingStageId)}
+                  className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600 rounded text-sm font-bold transition-colors flex items-center gap-2"
+                  title="Jump to the Character Labeling tool to sync this series' master characters against an episode"
+                >
+                  <Tag className="w-4 h-4" />
+                  Character Labeling
+                </button>
+              )}
+
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-bold text-gray-500 uppercase">Genre:</label>
+                <input
+                  type="text"
+                  value={genre}
+                  onChange={(e) => setGenre(e.target.value)}
+                  className="bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm text-gray-300 focus:ring-1 focus:ring-teal-500 outline-none w-40"
+                  placeholder="e.g., High Fantasy"
+                />
+              </div>
+            </div>
+
+            {/* Add manual ID */}
+            <div>
+              <label className="text-xs font-bold text-gray-500 uppercase block mb-1.5">Add Manual ID</label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newIdInput}
+                  onChange={(e) => setNewIdInput(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    const trimmed = newIdInput.trim().toUpperCase().replace(/\s+/g, "_");
+                    if (!trimmed) return;
+                    handleAddManualId(trimmed, newIdCategory);
+                    setNewIdInput("");
+                  }}
+                  placeholder="ADD_NEW_ID"
+                  className="flex-1 max-w-xs bg-gray-900 border border-gray-700 rounded px-2 py-1.5 text-xs font-mono text-gray-300 placeholder-gray-600 focus:ring-1 focus:ring-teal-500 outline-none"
+                />
+                <button
+                  onClick={() => setNewIdCategory((c) => (c === "character" ? "object" : "character"))}
+                  className={`px-2 py-1.5 rounded text-[10px] font-bold border transition-colors ${
+                    newIdCategory === "character"
+                      ? "bg-blue-900/40 border-blue-600 text-blue-300"
+                      : "bg-teal-900/40 border-teal-700 text-teal-300"
+                  }`}
+                  title="Toggle category"
+                >
+                  {newIdCategory === "character" ? "Character" : "Object"}
+                </button>
+                <button
+                  onClick={() => {
+                    const trimmed = newIdInput.trim().toUpperCase().replace(/\s+/g, "_");
+                    if (!trimmed) return;
+                    handleAddManualId(trimmed, newIdCategory);
+                    setNewIdInput("");
+                  }}
+                  disabled={!newIdInput.trim()}
+                  className="px-2 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-300 rounded text-xs font-bold transition-colors"
+                >
+                  + Add
+                </button>
+              </div>
+              <p className="text-[9px] text-gray-600 mt-1">Manually add IDs missing from the IDConverter glossary.</p>
+            </div>
+
+            {/* Style Profile Panel */}
+            {currentProjectId && (
+              <StyleProfilePanel
+                projectId={currentProjectId}
+                profile={styleProfile}
+                onSave={handleSaveStyleProfile}
+              />
+            )}
+          </div>
+        )}
       </div>
 
       {/* Error display */}
@@ -2034,47 +2137,30 @@ export default function PropDesigner() {
 
       {hasStoryboard && (
         <>
-          {/* Style Profile Panel */}
-          {currentProjectId && (
-            <StyleProfilePanel
-              projectId={currentProjectId}
-              profile={styleProfile}
-              onSave={handleSaveStyleProfile}
-            />
-          )}
-
-          {/* Detection Panel */}
-          <DetectionPanel
-            detectedIds={detectedIds}
-            onToggleCategory={handleToggleCategory}
-            onRemoveId={handleRemoveId}
-            onDetectCharacters={handleDetectCharacters}
-            onDetectObjects={handleDetectObjects}
-            onAddId={handleAddManualId}
-            isAnalyzingCharacters={isAnalyzingCharacters}
-            isAnalyzingObjects={isAnalyzingObjects}
-            totalClips={totalClips}
-          />
-
-          {/* Push to Assets / Clear All */}
+          {/* Detect All */}
           <div className="flex justify-end gap-2">
             <button
-              onClick={async () => {
-                setIsPushingToAssets(true);
-                try {
-                  await pushPropsToAssets();
-                } finally {
-                  setIsPushingToAssets(false);
-                }
-              }}
-              disabled={isPushingToAssets || pushableCount === 0}
-              className="px-3 py-1.5 bg-teal-700 hover:bg-teal-600 disabled:bg-gray-800 disabled:text-gray-600 text-white border border-teal-600 disabled:border-gray-700 rounded text-sm font-bold transition-colors flex items-center gap-2"
-              title="Push all generated design sheets to the asset sidebar"
+              onClick={handleDetectAll}
+              disabled={isAnalyzingCharacters || isAnalyzingObjects || detectedIds.length === 0}
+              className="px-3 py-1.5 bg-purple-700 hover:bg-purple-600 disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center gap-1.5"
+              title="Run detection for all characters and objects"
             >
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 8.25H7.5a2.25 2.25 0 0 0-2.25 2.25v9a2.25 2.25 0 0 0 2.25 2.25h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25H15m0-3-3-3m0 0-3 3m3-3V15" />
-              </svg>
-              {isPushingToAssets ? "Pushing…" : `Push to Assets (${pushableCount})`}
+              {isAnalyzingCharacters || isAnalyzingObjects ? (
+                <>
+                  <svg className="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                  </svg>
+                  Analyzing...
+                </>
+              ) : (
+                <>
+                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456Z" />
+                  </svg>
+                  Generate Sheets ({detectedIds.length})
+                </>
+              )}
             </button>
             <button
               onClick={async () => {
@@ -2082,20 +2168,37 @@ export default function PropDesigner() {
                 await handleClearAll();
               }}
               disabled={sessions.length === 0}
-              className="px-3 py-1.5 bg-red-900/30 hover:bg-red-900/50 disabled:bg-gray-800 disabled:text-gray-600 text-red-300 border border-red-900/50 disabled:border-gray-700 rounded text-sm font-bold transition-colors"
+              className="hidden px-3 py-1.5 bg-red-900/30 hover:bg-red-900/50 disabled:bg-gray-800 disabled:text-gray-600 text-red-300 border border-red-900/50 disabled:border-gray-700 rounded text-sm font-bold transition-colors"
               title="Clear all PropDesigner data (Firestore + S3)"
             >
               Clear All
             </button>
           </div>
 
-          {/* Storyboard Table */}
-          <StoryboardTable
-            scenes={activeScenes}
-            totalClips={totalClips}
-            onRequestImageSample={handleRequestImageSample}
-            generatedImages={generatedClipImages}
-          />
+          {/* Detection Panel */}
+          {showDetectionPanel && (
+            <DetectionPanel
+              detectedIds={detectedIds}
+              onToggleCategory={handleToggleCategory}
+              onRemoveId={handleRemoveId}
+              onDetectCharacters={handleDetectCharacters}
+              onDetectObjects={handleDetectObjects}
+              onAddId={handleAddManualId}
+              isAnalyzingCharacters={isAnalyzingCharacters}
+              isAnalyzingObjects={isAnalyzingObjects}
+              totalClips={totalClips}
+            />
+          )}
+
+          {/* Storyboard Table (hidden) */}
+          {false && (
+            <StoryboardTable
+              scenes={activeScenes}
+              totalClips={totalClips}
+              onRequestImageSample={handleRequestImageSample}
+              generatedImages={generatedClipImages}
+            />
+          )}
 
           {/* Session Modals */}
           {sessions.map((session, idx) => (

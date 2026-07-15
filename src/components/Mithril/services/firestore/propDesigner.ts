@@ -243,7 +243,9 @@ export async function pushPropsToAssets(projectId: string): Promise<void> {
 }
 
 /**
- * Update prop design sheet image
+ * Update prop design sheet image.
+ * Auto-pushes to the asset sidebar (pushedToAssets) since a generated sheet
+ * is always an asset — no separate manual push step required.
  */
 export async function updatePropDesignSheetImage(
   projectId: string,
@@ -251,7 +253,7 @@ export async function updatePropDesignSheetImage(
   designSheetImageRef: string,
   designSheetPrompt: string
 ): Promise<void> {
-  await updateProp(projectId, propId, { designSheetImageRef, designSheetPrompt });
+  await updateProp(projectId, propId, { designSheetImageRef, designSheetPrompt, pushedToAssets: true });
 }
 
 /**

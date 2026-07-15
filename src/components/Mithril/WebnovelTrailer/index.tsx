@@ -5,7 +5,13 @@ import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
-import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus } from "lucide-react";
+import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, ChevronDown, Settings } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "@/components/shadcnUI/DropdownMenu";
 import { getProviderConstraints, getDefaultProviderId, getProviderOptions } from "../VideoGenerator/providers";
 import { compressBase64Image } from "../ImageToVideo/ImageToScriptWriter/utils/imageCompression";
 import { ASPECT_RATIOS } from "../VideoGenerator/types";
@@ -23,6 +29,7 @@ import {
   getActiveProjectJobs,
   getImageGenFrames,
   resolvePredecessorFinalClip,
+  loadStoryboardPart,
 } from "../services/firestore";
 import { useVideoOrchestrator, type ClipUpdate } from "../VideoGenerator/useVideoOrchestrator";
 import { assembleSeedancePrompt } from "../VideoGenerator/utils/assembleSeedancePrompt";
@@ -33,6 +40,7 @@ import { updateProject } from "../services/firestore/projects";
 import type { WebnovelTrailerFrame, WebnovelTrailerColumnMapping } from "./types";
 import { DEFAULT_WEBNOVEL_MAPPING } from "./types";
 import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
+import { buildFramesFromStoryboardClips } from "./utils/storyboardImport";
 import { detectSeedanceAlert, requiresBgmStripping, stripBgmFromPrompt } from "./utils/apiSelector";
 import VideoInpaintEditor from "@/components/Mithril/VideoInpaint/VideoInpaintEditor";
 
@@ -81,7 +89,6 @@ interface TrailerClipCardProps {
   onUpdateVariantImage: (id: string, variant: 'A' | 'B' | 'C' | 'D', data: string | null) => void;
   onUpdateDuration: (id: string, duration: string) => void;
   onUpdateVideoApi: (id: string, videoApi: string) => void;
-  onRefinePrompt: (id: string) => Promise<void>;
   onSelectVariant: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
   onEdit: (frameId: string, variant: 'A' | 'B' | 'C' | 'D', videoUrl: string) => void;
 }
@@ -147,6 +154,11 @@ function getVariantStatus(frame: WebnovelTrailerFrame, v: VariantKey): string | 
   if (usesPerVariantVideoState(frame)) return variantStatus;
   return variantStatus ?? frame.status;
 }
+function getVariantS3FileName(frame: WebnovelTrailerFrame, v: VariantKey): string | null | undefined {
+  const variantS3FileName = { A: frame.s3FileNameA, B: frame.s3FileNameB, C: frame.s3FileNameC, D: frame.s3FileNameD }[v];
+  if (usesPerVariantVideoState(frame)) return variantS3FileName;
+  return variantS3FileName ?? frame.s3FileName;
+}
 
 function normalizeSequenceNumber(value: string | number | null | undefined): string | null {
   const raw = String(value ?? '').trim();
@@ -180,12 +192,10 @@ function TrailerClipCard({
   onUpdateVariantImage,
   onUpdateDuration,
   onUpdateVideoApi,
-  onRefinePrompt,
   onSelectVariant,
   onEdit,
 }: TrailerClipCardProps) {
   const { language, dictionary } = useLanguage();
-  const [isRefiningClip, setIsRefiningClip] = useState(false);
   const [showContext, setShowContext] = useState(false);
   const [uploadingVariant, setUploadingVariant] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
 
@@ -392,16 +402,6 @@ function TrailerClipCard({
           <div className="flex items-center justify-between mb-1">
             <label className="text-[10px] text-gray-500 uppercase font-bold">{promptFieldLabel}</label>
             <div className="flex items-center gap-2">
-              {(frame.imageData || selectedImageUrl) && frame.veoPrompt.trim() && (
-                <button
-                  onClick={async () => { setIsRefiningClip(true); await onRefinePrompt(frame.id); setIsRefiningClip(false); }}
-                  disabled={isRefiningClip}
-                  className="flex items-center gap-1 text-[10px] text-gray-500 hover:text-[#619CD1] transition-colors disabled:opacity-50"
-                >
-                  <Sparkles className="h-3 w-3" />
-                  {isRefiningClip ? 'Refining...' : 'Refine'}
-                </button>
-              )}
               {(frame.dialogue || frame.sfx || frame.story) && (
                 <button
                   onClick={() => setShowContext((v) => !v)}
@@ -583,9 +583,6 @@ export default function WebnovelTrailer() {
   const [selectedProvider, setSelectedProvider] = useState(getDefaultProviderId());
   const [isGeneratingAll, setIsGeneratingAll] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [isRefining, setIsRefining] = useState(false);
-  const [isLoadingFromStage7, setIsLoadingFromStage7] = useState(false);
-  const [refineProgress, setRefineProgress] = useState({ done: 0, total: 0 });
 
   const shouldStopRef             = useRef(false);
   const isMountedRef              = useRef(true);
@@ -813,7 +810,7 @@ export default function WebnovelTrailer() {
         const savedClips = await getWebnovelTrailerClipsByPart(currentProjectId, selectedPartIndex);
         if (cancelled) return;
 
-        const restoredFrames: WebnovelTrailerFrame[] = savedClips.map((clip, idx) => ({
+        let restoredFrames: WebnovelTrailerFrame[] = savedClips.map((clip, idx) => ({
           id: `frame-${selectedPartIndex}-${clip.clipIndex}-restored`,
           rowIndex: clip.clipIndex,
           partIndex: selectedPartIndex,
@@ -875,6 +872,59 @@ export default function WebnovelTrailer() {
           veoPromptOverride: clip.veoPromptOverride ?? undefined,
           pixaiPrompt: clip.pixaiPrompt ?? undefined,
         }));
+
+        // No saved clips for this part — auto-build directly from Storyboard (no CSV needed)
+        if (restoredFrames.length === 0) {
+          try {
+            const { scenes, clips } = await loadStoryboardPart(currentProjectId, selectedPartIndex);
+            const clipsByScene = new Map<number, typeof clips[number]>();
+            scenes.forEach((scene, i) => clipsByScene.set(scene.sceneIndex, clips[i] ?? []));
+            const builtFrames = buildFramesFromStoryboardClips(scenes, clipsByScene, selectedPartIndex);
+
+            if (builtFrames.length > 0) {
+              restoredFrames = builtFrames;
+              await saveWebnovelTrailerMeta(currentProjectId, aspectRatio, selectedProvider);
+              await saveWebnovelTrailerClipsBatch(
+                currentProjectId,
+                builtFrames.map((frame) => ({
+                  clipId: buildClipId(frame),
+                  input: {
+                    clipIndex:           frame.rowIndex,
+                    sceneIndex:          0,
+                    sceneTitle:          `Clip ${frame.frameNumber}`,
+                    videoPrompt:         frame.veoPrompt,
+                    soraPrompt:          frame.soraPrompt ?? null,
+                    veoPromptOverride:   frame.veoPromptOverride ?? null,
+                    pixaiPrompt:         frame.pixaiPrompt ?? null,
+                    length:              `${frame.clipLength || '5'}초`,
+                    videoApi:            frame.videoApi ?? null,
+                    partIndex:           frame.partIndex ?? 0,
+                    shotGroup:           frame.shotGroup,
+                    imagePromptA:        frame.imagePromptA,
+                    imagePromptB:        frame.imagePromptB,
+                    imagePromptC:        frame.imagePromptC,
+                    imagePromptD:        frame.imagePromptD,
+                    videoPromptA:        frame.videoPromptA,
+                    videoPromptB:        frame.videoPromptB,
+                    videoPromptC:        frame.videoPromptC,
+                    videoPromptD:        frame.videoPromptD,
+                    backgroundIdA:       frame.backgroundIdA,
+                    backgroundIdB:       frame.backgroundIdB,
+                    backgroundIdC:       frame.backgroundIdC,
+                    backgroundIdD:       frame.backgroundIdD,
+                    attentionDevice:     frame.attentionDevice,
+                    attentionAction:     frame.attentionAction,
+                    attentionExpression: frame.attentionExpression,
+                    attentionMood:       frame.attentionMood,
+                    imageUrl:            frame.imageUrl,
+                  },
+                }))
+              );
+            }
+          } catch (err) {
+            console.error('WebnovelTrailer: failed to auto-load from storyboard', err);
+          }
+        }
 
         // Attach directionAnalysis from storyboard clips (for on-demand Seedance prompt assembly)
         try {
@@ -987,6 +1037,58 @@ export default function WebnovelTrailer() {
               console.warn("Failed to insert predecessor final clip for recap opening:", err);
             }
           }
+        }
+
+        // Auto-pull matching images from Stage 7 (ImageGenerator) — no manual click needed
+        try {
+          const imageGenFrames = await getImageGenFrames(currentProjectId);
+          const withImage = imageGenFrames.filter((f) => f.imageRef && (f.partIndex ?? 0) === selectedPartIndex);
+
+          if (withImage.length > 0) {
+            const variantMap = new Map<string, { A?: string; B?: string; C?: string; D?: string }>();
+            for (const igFrame of withImage) {
+              const key = `${igFrame.sceneIndex}_${igFrame.clipIndex}`;
+              const variant = igFrame.frameLabel?.slice(-1).toUpperCase() as 'A' | 'B' | 'C' | 'D' | undefined;
+              if (!variant || !['A', 'B', 'C', 'D'].includes(variant)) continue;
+              const url = igFrame.editedImageRef || igFrame.imageRef;
+              if (!url) continue;
+              const existing = variantMap.get(key) ?? {};
+              existing[variant] = url;
+              variantMap.set(key, existing);
+            }
+
+            const stage7Updates: Array<{ rowIndex: number; variants: { A?: string; B?: string; C?: string; D?: string } }> = [];
+            restoredFrames = restoredFrames.map((f) => {
+              const variants = variantMap.get(`${f.sceneIndex}_${f.clipIndex}`);
+              if (!variants || !(variants.A || variants.B || variants.C || variants.D)) return f;
+              stage7Updates.push({ rowIndex: f.rowIndex, variants });
+              const { A, B, C, D } = variants;
+              const selectedUrl = { A, B, C, D }[f.selectedVariant ?? 'A'] ?? A ?? f.imageUrl;
+              return {
+                ...f,
+                imageUrlA: A ?? f.imageUrlA,
+                imageUrlB: B ?? f.imageUrlB,
+                imageUrlC: C ?? f.imageUrlC,
+                imageUrlD: D ?? f.imageUrlD,
+                imageUrl: selectedUrl,
+              };
+            });
+
+            if (stage7Updates.length > 0) {
+              await Promise.all(
+                stage7Updates.map(({ rowIndex, variants }) =>
+                  updateWebnovelTrailerClipStatus(currentProjectId, `${selectedPartIndex}_${rowIndex}`, {
+                    imageUrlA: variants.A ?? undefined,
+                    imageUrlB: variants.B ?? undefined,
+                    imageUrlC: variants.C ?? undefined,
+                    imageUrlD: variants.D ?? undefined,
+                  })
+                )
+              );
+            }
+          }
+        } catch (err) {
+          console.error('WebnovelTrailer: failed to auto-load Stage 7 images', err);
         }
 
         if (!cancelled) {
@@ -1516,102 +1618,6 @@ export default function WebnovelTrailer() {
     return Object.entries(groups).sort((a, b) => Number(a[0]) - Number(b[0]));
   }, [filteredFrames]);
 
-  // ── Refine prompts (vision-based) ──────────────────────
-  const handleRefinePrompts = useCallback(async () => {
-    const eligible = filteredFrames.filter((f) => (f.imageData || getSelectedImageUrl(f)) && f.veoPrompt.trim());
-    if (eligible.length === 0) {
-      toast({ title: "No clips with both image and prompt to refine", variant: "destructive" });
-      return;
-    }
-
-    setIsRefining(true);
-    setRefineProgress({ done: 0, total: eligible.length });
-
-    let refinedCount = 0;
-    const BATCH_SIZE = 10;
-
-    try {
-      for (let i = 0; i < eligible.length; i += BATCH_SIZE) {
-        const batch = eligible.slice(i, i + BATCH_SIZE);
-        const payload = batch.map((f) => ({
-          clipId: f.id,
-          imageUrl: (getSelectedImageUrl(f) || f.imageUrl)!,
-          currentPrompt: f.veoPrompt,
-        }));
-
-        const res = await fetch("/api/webnovel-trailer/refine-prompts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ clips: payload }),
-        });
-
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({ error: "Unknown error" }));
-          throw new Error(err.error || `HTTP ${res.status}`);
-        }
-
-        const { results } = await res.json();
-
-        for (const result of results) {
-          if (result.action === "refined") {
-            updatePrompt(result.clipId, 'veoPrompt', result.refinedPrompt);
-            refinedCount++;
-          }
-        }
-
-        setRefineProgress({ done: Math.min(i + BATCH_SIZE, eligible.length), total: eligible.length });
-      }
-
-      toast({ title: `Refined ${refinedCount} of ${eligible.length} prompts` });
-    } catch (err: any) {
-      console.error("[refine-prompts]", err);
-      toast({ title: `Refinement error: ${err.message}`, variant: "destructive" });
-    } finally {
-      setIsRefining(false);
-    }
-  }, [filteredFrames, updatePrompt, toast]);
-
-  const handleRefineClip = useCallback(async (id: string) => {
-    const frame = frames.find((f) => f.id === id);
-    if (!frame || (!getSelectedImageUrl(frame) && !frame.imageData) || !frame.veoPrompt.trim()) return;
-
-    try {
-      const clipPayload: Record<string, string> = {
-        clipId: id,
-        currentPrompt: frame.veoPrompt,
-      };
-      const effectiveImageUrl = getSelectedImageUrl(frame) || frame.imageUrl;
-      if (effectiveImageUrl) {
-        clipPayload.imageUrl = effectiveImageUrl;
-      } else {
-        clipPayload.imageBase64 = frame.imageData!;
-      }
-
-      const res = await fetch("/api/webnovel-trailer/refine-prompts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clips: [clipPayload] }),
-      });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: "Unknown error" }));
-        throw new Error(err.error || `HTTP ${res.status}`);
-      }
-
-      const { results } = await res.json();
-      const result = results?.[0];
-      if (result?.action === "refined") {
-        updatePrompt(id, 'veoPrompt', result.refinedPrompt);
-        toast({ title: "Prompt refined" });
-      } else {
-        toast({ title: "Prompt already matches image — no change needed" });
-      }
-    } catch (err: any) {
-      console.error("[refine-clip]", err);
-      toast({ title: `Refinement error: ${err.message}`, variant: "destructive" });
-    }
-  }, [frames, updatePrompt, toast]);
-
   const updateStartImage = useCallback(async (id: string, data: string | null) => {
     const frame = frames.find((f) => f.id === id);
     if (!frame) return;
@@ -2049,7 +2055,9 @@ export default function WebnovelTrailer() {
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
 
   const handleDownloadAll = useCallback(async () => {
-    const completedFrames = filteredFrames.filter((f) => f.status === 'completed' && f.s3FileName);
+    const completedFrames = filteredFrames
+      .map((f) => ({ frame: f, variant: f.selectedVariant ?? 'A' as VariantKey, s3FileName: getVariantS3FileName(f, f.selectedVariant ?? 'A') }))
+      .filter(({ frame, variant, s3FileName }) => getVariantStatus(frame, variant) === 'completed' && !!s3FileName);
 
     if (completedFrames.length === 0) {
       toast({
@@ -2067,11 +2075,11 @@ export default function WebnovelTrailer() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          clips: completedFrames.map((f) => ({
-            s3FileName:       f.s3FileName,
+          clips: completedFrames.map(({ frame, variant, s3FileName }) => ({
+            s3FileName,
             sceneIndex:       0,
-            clipIndex:        f.rowIndex,
-            downloadFileName: `clip_${f.frameNumber}.mp4`,
+            clipIndex:        frame.rowIndex,
+            downloadFileName: `clip_${frame.frameNumber}_${variant}.mp4`,
           })),
           zipFileName: `webnovel_trailer_${Date.now()}.zip`,
         }),
@@ -2222,92 +2230,9 @@ export default function WebnovelTrailer() {
     e.target.value = '';
   }, [toast, dictionary, language, selectedPartIndex]);
 
-  // ── Load images from Stage 7 (ImageGenerator) ───────────
-  const handleLoadFromStage7 = useCallback(async () => {
-    if (!currentProjectId || frames.length === 0) return;
-    setIsLoadingFromStage7(true);
-    try {
-      const imageGenFrames = await getImageGenFrames(currentProjectId);
-
-      // Keep only frames that have an image
-      const withImage = imageGenFrames.filter((f) => f.imageRef && (f.partIndex ?? 0) === selectedPartIndex);
-
-      if (withImage.length === 0) {
-        toast({ title: 'No images found', description: 'Stage 7 has no generated images yet.', variant: 'destructive' });
-        return;
-      }
-
-      // Build map: sceneIndex_clipIndex → { A?: url, B?: url, C?: url, D?: url }
-      const variantMap = new Map<string, { A?: string; B?: string; C?: string; D?: string }>();
-      for (const igFrame of withImage) {
-        const key = `${igFrame.sceneIndex}_${igFrame.clipIndex}`;
-        const variant = igFrame.frameLabel?.slice(-1).toUpperCase() as 'A' | 'B' | 'C' | 'D' | undefined;
-        if (!variant || !['A', 'B', 'C', 'D'].includes(variant)) continue;
-        const url = igFrame.editedImageRef || igFrame.imageRef;
-        if (!url) continue;
-        const existing = variantMap.get(key) ?? {};
-        existing[variant] = url;
-        variantMap.set(key, existing);
-      }
-
-      const updates: Array<{ id: string; rowIndex: number; variants: { A?: string; B?: string; C?: string; D?: string } }> = [];
-      for (const frame of filteredFrames) {
-        const key = `${frame.sceneIndex}_${frame.clipIndex}`;
-        const variants = variantMap.get(key);
-        if (variants && (variants.A || variants.B || variants.C || variants.D)) {
-          updates.push({ id: frame.id, rowIndex: frame.rowIndex, variants });
-        }
-      }
-
-      if (updates.length === 0) {
-        toast({ title: 'No matching images', description: 'Stage 7 images did not match any clip by scene/clip index.', variant: 'destructive' });
-        return;
-      }
-
-      setFrames((prev) =>
-        prev.map((f) => {
-          const update = updates.find((u) => u.id === f.id);
-          if (!update) return f;
-          const { A, B, C, D } = update.variants;
-          const selectedUrl = { A, B, C, D }[f.selectedVariant ?? 'A'] ?? A ?? null;
-          return {
-            ...f,
-            imageUrlA: A ?? f.imageUrlA,
-            imageUrlB: B ?? f.imageUrlB,
-            imageUrlC: C ?? f.imageUrlC,
-            imageUrlD: D ?? f.imageUrlD,
-            imageUrl: selectedUrl,
-            imageData: null,
-          };
-        })
-      );
-
-      await Promise.all(
-        updates.map(({ rowIndex, variants }) =>
-          updateWebnovelTrailerClipStatus(currentProjectId, `${selectedPartIndex}_${rowIndex}`, {
-            imageUrlA: variants.A ?? undefined,
-            imageUrlB: variants.B ?? undefined,
-            imageUrlC: variants.C ?? undefined,
-            imageUrlD: variants.D ?? undefined,
-          })
-        )
-      );
-
-      toast({
-        title: 'Images loaded',
-        description: `Loaded ${updates.length} clip${updates.length !== 1 ? 's' : ''} with image variants from Stage 7.`,
-      });
-    } catch (err) {
-      console.error('Failed to load from Stage 7:', err);
-      toast({ title: 'Failed to load images', description: 'Check console for details.', variant: 'destructive' });
-    } finally {
-      setIsLoadingFromStage7(false);
-    }
-  }, [currentProjectId, frames, toast, filteredFrames, selectedPartIndex]);
-
   // ── Derived values ───────────────────────────────────────
   const imagesAssignedCount = filteredFrames.filter((f) => f.imageData || getSelectedImageUrl(f)).length;
-  const completedCount      = filteredFrames.filter((f) => f.status === 'completed').length;
+  const completedCount      = filteredFrames.filter((f) => getVariantStatus(f, f.selectedVariant ?? 'A') === 'completed').length;
 
   // ── Loading state ────────────────────────────────────────
   if (isLoadingData) {
@@ -2343,28 +2268,14 @@ export default function WebnovelTrailer() {
         <div className="bg-gray-900 p-6 rounded-xl border border-gray-700 shadow-lg">
           <h2 className="text-xl font-bold mb-4 text-white flex items-center gap-2">
             <span className="bg-[#619CD1] text-xs px-2 py-1 rounded-full">Step 1</span>
-            Import Script (CSV)
+            Load Clips
           </h2>
 
           {csvStep === 1 && (
             <div className="space-y-4">
-              <div className="border-2 border-dashed border-gray-600 rounded-lg p-12 text-center hover:border-[#619CD1] transition-colors bg-gray-950/50">
-                <input
-                  type="file"
-                  accept=".csv"
-                  multiple
-                  onChange={handleCsvFileUpload}
-                  className="hidden"
-                  id="wt-csv-upload"
-                />
-                <label htmlFor="wt-csv-upload" className="cursor-pointer flex flex-col items-center">
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-12 w-12 text-gray-400 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                  </svg>
-                  <span className="text-gray-300 font-medium">Click to upload CSV Script(s)</span>
-                  <span className="text-gray-500 text-sm mt-1">Multiple files supported — rows are concatenated. Supports Video Prompt and Video Prompt A/B/C/D.</span>
-                </label>
-              </div>
+              <p className="text-gray-400 text-sm">
+                No Storyboard clips found for Part {selectedPartIndex + 1} yet. Complete Storyboard generation, or import a Project JSON below.
+              </p>
 
               <div className="flex items-center gap-4">
                 <div className="flex-1 h-px bg-gray-700" />
@@ -2655,7 +2566,7 @@ export default function WebnovelTrailer() {
                   if (!entry) return null;
                   return (
                     <option key={id} value={id}>
-                      {entry.preset.displayName} / {entry.card.filmTitle}
+                      {entry.preset.displayName} / {phrase(dictionary, entry.card.titleKey, language) || entry.card.filmTitle}
                     </option>
                   );
                 })}
@@ -2679,38 +2590,27 @@ export default function WebnovelTrailer() {
               </div>
 
               {/* Action buttons */}
-              <button
-                onClick={handleLoadFromStage7}
-                disabled={isLoadingFromStage7}
-                className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium border border-[#619CD1]/40 bg-[#619CD1]/10 hover:bg-[#619CD1]/20 text-[#619CD1] transition-colors disabled:opacity-50"
-                title="Load generated images from Stage 7 (ImageGenerator)"
-              >
-                <Download className="h-4 w-4" />
-                {isLoadingFromStage7 ? 'Loading...' : 'Import from Image Generator'}
-              </button>
-
-              <button
-                onClick={handleRefinePrompts}
-                disabled={isRefining || filteredFrames.filter((f) => (getSelectedImageUrl(f) || f.imageData) && f.veoPrompt.trim()).length === 0}
-                className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors disabled:opacity-50"
-                title="Refine prompts to match reference images"
-              >
-                <Sparkles className="h-4 w-4" />
-                {isRefining
-                  ? `Refining ${refineProgress.done}/${refineProgress.total}...`
-                  : 'Refine Prompts'}
-              </button>
-
-              <button
-                onClick={handleSave}
-                disabled={isSaving}
-                className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors"
-              >
-                <Save className="h-4 w-4" />
-                {isSaving
-                  ? (phrase(dictionary, 'sora_saving', language) || 'Saving...')
-                  : (phrase(dictionary, 'sora_save', language) || 'Save')}
-              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors">
+                    <Settings className="h-4 w-4" />
+                    Advanced Settings
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuItem onClick={handleSave} disabled={isSaving}>
+                    <Save className="h-4 w-4" />
+                    {isSaving
+                      ? (phrase(dictionary, 'sora_saving', language) || 'Saving...')
+                      : (phrase(dictionary, 'sora_save', language) || 'Save')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={handleExportProject} disabled={frames.length === 0}>
+                    <FileDown className="h-4 w-4" />
+                    Export
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
 
               {completedCount > 0 && (
                 <button
@@ -2727,16 +2627,6 @@ export default function WebnovelTrailer() {
                   {isDownloadingZip ? 'Downloading...' : 'ZIP'}
                 </button>
               )}
-
-              <button
-                onClick={handleExportProject}
-                disabled={frames.length === 0}
-                className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors disabled:opacity-50"
-                title="Export project as JSON"
-              >
-                <FileDown className="h-4 w-4" />
-                Export
-              </button>
 
               <button
                 onClick={handleClear}
@@ -2868,7 +2758,6 @@ export default function WebnovelTrailer() {
                       onUpdateVariantImage={updateVariantImage}
                       onUpdateDuration={updateDuration}
                       onUpdateVideoApi={updateVideoApi}
-                      onRefinePrompt={handleRefineClip}
                       onSelectVariant={selectVariant}
                       onEdit={(frameId, variant, videoUrl) => setInpaintModal({ frameId, variant, videoUrl })}
                     />

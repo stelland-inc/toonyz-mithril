@@ -21,6 +21,8 @@ import { GENRE_PRESETS } from "./constants";
 import type { GenrePreset } from "./types";
 import { getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { useProject } from "@/contexts/ProjectContext";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { phrase } from "@/utils/phrases";
 import { updateProject } from "../../services/firestore/projects";
 
 // Re-export types for external consumers
@@ -35,6 +37,7 @@ export default function ImageToScriptWriter() {
   const [presetOptions, setPresetOptions] = useState<GenrePreset[]>(GENRE_PRESETS);
 
   // Directing style
+  const { language, dictionary } = useLanguage();
   const { currentProjectId, currentProject } = useProject();
   const [selectedStyleId, setSelectedStyleId] = useState<string | undefined>(currentProject?.styleId ?? undefined);
   useEffect(() => { setSelectedStyleId(currentProject?.styleId ?? undefined); }, [currentProject?.styleId]);
@@ -329,7 +332,7 @@ export default function ImageToScriptWriter() {
           {ALL_STYLE_IDS.map((id) => {
             const entry = getStyleEntry(id);
             if (!entry) return null;
-            const label = `${entry.preset.displayName} / ${entry.card.filmTitle}`;
+            const label = `${entry.preset.displayName} / ${phrase(dictionary, entry.card.titleKey, language) || entry.card.filmTitle}`;
             const isActive = selectedStyleId === id;
             return (
               <button

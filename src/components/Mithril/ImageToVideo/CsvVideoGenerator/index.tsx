@@ -1648,7 +1648,7 @@ export default function CsvVideoGenerator() {
                   if (!entry) return null;
                   return (
                     <option key={id} value={id}>
-                      {entry.preset.displayName} / {entry.card.filmTitle}
+                      {entry.preset.displayName} / {phrase(dictionary, entry.card.titleKey, language) || entry.card.filmTitle}
                     </option>
                   );
                 })}
