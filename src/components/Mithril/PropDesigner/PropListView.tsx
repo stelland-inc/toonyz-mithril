@@ -629,7 +629,11 @@ export default function PropListView({
       // clean A/B for whether the reference helps or fights the layout.
       const isCharacterProp = prop.category === "character";
       const startingRefs = (isEasyMode && isCharacterProp) ? (startingImages[propId] || []) : [];
-      const mergedRefs = [...startingRefs, ...(prop.referenceImages || [])];
+      // Own references (a variant's base-character sheet, or user uploads) lead so
+      // they land at init[0] — the composition anchor. The mannequin template is a
+      // generic pose scaffold and goes last, so it can't dominate appearance and
+      // turn distinct characters into look-alikes (paired with poseReferenceOnly).
+      const mergedRefs = [...(prop.referenceImages || []), ...startingRefs];
       const resolvedRefs = mergedRefs.length > 0 ? await resolveReferenceImages(mergedRefs) : [];
       console.log("[SHEETDBG] refs", {
         propId,
@@ -744,7 +748,8 @@ export default function PropListView({
         propsToGenerate.map(async (prop) => {
           const isCharacterProp = prop.category === "character";
           const startingRefs = (isEasyMode && isCharacterProp) ? (startingImages[prop.id] || []) : [];
-          const mergedRefs = [...startingRefs, ...(prop.referenceImages || [])];
+          // Own refs first (init[0] composition anchor), mannequin pose scaffold last.
+          const mergedRefs = [...(prop.referenceImages || []), ...startingRefs];
           const resolvedRefs = mergedRefs.length > 0 ? await resolveReferenceImages(mergedRefs) : [];
           return {
             propId: prop.id,
