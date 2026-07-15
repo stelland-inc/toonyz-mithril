@@ -247,24 +247,36 @@ export function buildCharacterIdentitySheetPrompt(args: {
   description: string;
   genre: string;
   lockedAttrs?: string;
+  // When true, any provided reference image is a generic pose/proportion template
+  // (e.g. an Easy Mode mannequin), NOT the character. The sheet's appearance/outfit
+  // must come from the description, and the reference is used only for pose and
+  // framing — otherwise every character sharing one dummy comes out looking the
+  // same ("quintuplets"). Default false = reference IS the character (exact anchor),
+  // as used by variants that reference a real base character sheet.
+  poseReferenceOnly?: boolean;
 }): string {
   const { name, description, genre } = args;
   const desc = description.trim();
   const lockList = args.lockedAttrs?.trim()
     ? args.lockedAttrs.trim()
     : "hair color, eye color, and core costume design (ornaments, patterns, signature colors)";
-  return `2d anime character complete design sheet on a clean white background for "${name}", using the reference image as the exact visual anchor — do not invent a new outfit or design. Arrange all panels on a strict, evenly-spaced grid; each panel in its own separate cell, no overlaps, no insets on top of other panels. Row one, a turnaround of the same character in one consistent outfit and proportions: front, left side, right side, back, and a solid black silhouette. The left-side and right-side profile views must face opposite directions — the left-side view faces left and the right-side view faces right — not both facing the same way. Row two, five face close-ups with these expressions: smile, surprise, angry, sad, and worried. Row three, five face close-ups showing mouth shapes A, E, I, O, and U. Row four, four full-body motion poses — walking, running, sitting, jumping — followed by the same standing pose under three lighting conditions: daylight, backlit, and night. The three lighting panels are full body only, identical pose, on the same clean white background as every other panel — no colored, dark, or scenic backdrop behind them; only the light falling on the character changes between daylight, backlit, and night. Label every panel in both Korean and English. Stamp a small "[DO NOT CHANGE / 변경 금지]" note into a corner listing what is locked: ${lockList}. Keep hair, eye color, facial features, outfit, and proportions identical across every panel. Do not add any props, bags, accessories, or objects that are not in the reference image or description.${desc ? ` ${desc}` : ""} ${genre}.`;
+  const anchorClause = args.poseReferenceOnly
+    ? `Build this character's appearance, outfit, hair, and colors entirely from the description below. If a reference image is provided, it is only a generic pose and proportion guide — use it for posing and framing only, and do not copy its face, clothing, or colors.`
+    : `using the reference image as the exact visual anchor — do not invent a new outfit or design.`;
+  return `2d anime character complete design sheet on a clean white background for "${name}", ${anchorClause} Arrange all panels in evenly-spaced, aligned rows and columns with clear whitespace gaps between them; do not draw any grid lines, boxes, borders, or frames around the panels — separate them by spacing only. No overlaps, no insets on top of other panels. Row one, a turnaround of the same character in one consistent outfit and proportions: front, left side, right side, back, and a solid black silhouette. The left-side and right-side profile views must face opposite directions — the left-side view faces left and the right-side view faces right — not both facing the same way. Row two, five face close-ups with these expressions: smile, surprise, angry, sad, and worried. Row three, five face close-ups showing mouth shapes A, E, I, O, and U. Row four, four full-body motion poses — walking, running, sitting, jumping — followed by the same standing pose under three lighting conditions: daylight, backlit, and night. The three lighting panels are full body only, identical pose, on the same clean white background as every other panel — no colored, dark, or scenic backdrop behind them; only the light falling on the character changes between daylight, backlit, and night. Label every panel in English only. Stamp a small "[DO NOT CHANGE]" note in the top-right corner listing what is locked: ${lockList}. Keep hair, eye color, facial features, outfit, and proportions identical across every panel. Do not add any props, bags, accessories, or objects that are not in the reference image or description.${desc ? ` ${desc}` : ""} ${genre}.`;
 }
 
 /**
- * True when a character prompt is already the #547 identity sheet (it instructs a
- * "full turnaround"). Anything else — a legacy 3-view prompt from the detect route,
- * a raw master-appearance seed on a linked character, or an empty value — is NOT an
+ * True when a character prompt is already the #547 identity sheet. Matches the
+ * "complete design sheet" phrase that buildCharacterIdentitySheetPrompt always
+ * emits (object sheets say "character design sheet style"; legacy 3-view prompts
+ * say neither). Anything else — a legacy 3-view prompt from the detect route, a
+ * raw master-appearance seed on a linked character, or an empty value — is NOT an
  * identity sheet and should be upgraded at creation and generate time, so the sheet
  * is consistent no matter which path (detection, master link, easy mode) seeded it.
  */
 export function isIdentitySheetPrompt(prompt: string | undefined | null): boolean {
-  return Boolean(prompt && prompt.toLowerCase().includes("full turnaround"));
+  return Boolean(prompt && prompt.toLowerCase().includes("complete design sheet"));
 }
 
 export function getCharacterDesignSheetPrompt(
@@ -318,6 +330,7 @@ export function getEasyModeCharacterPrompt(
       name: prop.name,
       description: `${csvDesc} ${visualDesc}`.trim(),
       genre: genreText,
+      poseReferenceOnly: true,
     });
   }
 
@@ -380,5 +393,6 @@ export function getEasyModeCharacterPrompt(
     description: structuredDesc,
     genre: genreText,
     lockedAttrs: visualFeatures,
+    poseReferenceOnly: true,
   });
 }
