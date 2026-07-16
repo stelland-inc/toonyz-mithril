@@ -14,7 +14,7 @@ MODEL_NAME = "gemini-2.5-pro"
 
 
 def format_character_appearances_block(character_appearances: dict[str, str] | None) -> str:
-    """Build the character-appearance anchor block injected into imagePromptC / videoPrompt rules."""
+    """Build the character-appearance anchor block injected into imagePromptC rules."""
     if not character_appearances:
         return ""
     lines = "\n".join(
@@ -27,18 +27,14 @@ def format_character_appearances_block(character_appearances: dict[str, str] | N
 
 {lines}
 
-이 외형 정보를 **imagePromptC** 및 **videoPrompt**에 다음 3-파트 구조로 반드시 반영하십시오:
+이 외형 정보를 **imagePromptC**에 다음 3-파트 구조로 반드시 반영하십시오:
   1. **[Character sheet: <locked appearance>]** — 위 목록의 해당 캐릭터 외형을 그대로 사용
   2. **[Concrete expression: <attentionExpression>]** — 해당 클립의 attentionExpression에서 도출된 구체적인 표정/신체 반응
-  3. **[Background: <background description>]** — imagePromptC의 단색 배경 또는 videoPrompt의 배경 환경
+  3. **[Background: <background description>]** — imagePromptC의 단색 배경
 
 **imagePromptC 적용 규칙:**
 - 클립에 특정 캐릭터 ID가 등장할 경우, 반드시 해당 ID의 locked appearance를 프롬프트 앞에 삽입하십시오.
 - 예: `[Character sheet: tall man in his 20s with black hair and sharp eyes] + [Concrete expression: furrowed brows and lips being bitten] + [Background: solid black]`
-
-**videoPrompt 적용 규칙:**
-- 캐릭터가 포함된 클립의 videoPrompt에는 BG[...] 블록 직후, 씬 동작 묘사 직전에 해당 캐릭터의 locked appearance를 반드시 포함하십시오.
-- 예: `BG[tense, modern-era underground, blue-gray palette, harsh LED, claustrophobic] + [Character sheet: tall man in his 20s with black hair] [Concrete expression: jaw clenched, pupils dilated] [Background: dark gray underground room] + CHARACTER stands rigid...`
 
 **일관성 규칙 (anti-"face flashing"):**
 - 동일한 캐릭터 ID가 여러 클립에 걸쳐 반복 등장할 경우, 외형 묘사(hair color, eye shape, build)를 모든 클립에서 동일하게 유지하십시오. 클립마다 외모가 달라지는 "face flashing" 현상은 절대 금지입니다.
@@ -202,16 +198,7 @@ def _render_free_form(
     - **캐릭터 자세 및 위치 명시**: 기본적으로 캐릭터들은 서 있는(standing) 상태로 간주합니다. 단, 스토리 정황상 캐릭터가 앉아있거나(sitting), 누워있는(lying down) 등 자세에 변수가 생기는 경우, 정확히 어디에 앉아있는지, 어디에 누워있는지 매번 구체적으로 명시하십시오. (예: "[ELISA_PRESENT] is sitting on a velvet sofa", "[LEON_BABY] is lying down in a wooden crib").
 
 
-    5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
-    **Seedance/default baseline rule**: videoPrompt is the default editable prompt for Seedance 2.0. It MUST follow the 6-step Seedance structure in natural English: specific subject/role, one concrete action, environment with one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints. Keep it 40-80 words. Do not output a short fragment. Do not use "cinematic" alone, "epic", "amazing", or "lots of movement". Include avoid jitter, avoid temporal flicker; include avoid bent limbs for character clips and avoid identity drift for recurring characters. If the scene has no better camera direction, use "Camera fixed, locked-off."
-    **[CRITICAL: Mandatory Background Descriptor Block]** Every videoPrompt MUST open with a bracketed background block that covers all five required dimensions — mood, era/time setting, color palette, lighting, emotional tone — in this exact format: `BG[{{mood}}, {{era/time setting}}, {{color palette}}, {{lighting}}, {{emotional tone}}]` followed by ` + ` and then the scene/action description. All five comma-separated fields are required; omitting any field is a hard failure. Example: `BG[cold, modern-era underground, blue-gray desaturated palette, harsh LED overhead, tense-claustrophobic] + AGENT crouches behind a steel desk scanning shadows, camera slow push-in, high-quality anime, avoid jitter, avoid temporal flicker, avoid bent limbs.`
-    스토리나 대사에서 캐릭터가 떨고있거나(shivering), 기침하거나(coughing), 눈물을 흘리거나(tears flowing) 등 신체적/감정적 상태가 암시되는 경우, 해당 키워드를 반드시 videoPrompt에 명시하십시오.
-    감정 표현 시 위 감정-시각 사전을 참고하여 추상적 감정어 대신 구체적 묘사를 사용하십시오.
-
-    5-A. **cameraTechnique**: 이 클립의 주요 카메라 기법을 다음 6가지 중 정확히 하나로 지정하십시오: `push_in`, `pull_out`, `tracking`, `fixed`, `dutch_angle`, `handheld`.
-    **[CRITICAL: 시퀀스 전체 카메라 분배 규칙]** 전체 클립 시퀀스를 한 번에 고려하여 기법을 배분하십시오. 단일 기법이 전체 클립의 30%를 초과하면 목표 위반이며 재분배해야 합니다. 50%를 초과하면 절대 금지(하드 실패)입니다. 최소 3종 이상(가능하면 6종 모두)의 기법을 사용하십시오. **모든 컷을 기본값으로 `fixed`로 처리하지 마십시오.** `videoPrompt`의 카메라 지시문은 여기서 선택한 `cameraTechnique`과 일치해야 합니다.
-    {camera_feedback_block}
-    {camera_purpose_block}
+    (참고: 최종 Seedance 영상 프롬프트(카메라·모션·샷 크기)는 이후 DirectionAnalysis 단계에서 imagePrompt를 근거로 작성합니다. 이 단계에서는 video/camera 프롬프트를 작성하지 마십시오.)
 
     5-B. **emotionIntensity**: 이 클립의 감정 강도를 1(매우 차분/평온)부터 10(극도로 격렬/고조)까지의 정수로 평가하십시오.
     **[CRITICAL: 감정 곡선 연속성 규칙]** 시퀀스 전체의 감정 흐름을 하나의 곡선으로 설계하십시오. 인접한 클립 간 emotionIntensity 값이 급격히 점프(예: 2 → 9)하는 것은 금지합니다. 감정이 상승하거나 하강할 때는 중간 클립들을 거쳐 단계적으로 변화시켜, 부드러운 감정 곡선을 형성하십시오. 단, 명확한 반전(plot twist)이나 충격적 사건이 발생하는 지점은 의도적인 급변화로 허용됩니다.
@@ -232,24 +219,6 @@ def _render_free_form(
     10. **bgm**: 한국어 배경음악
 
     11. **bgmEn**: bgm의 영어 번역
-
-    12. **soraVideoPrompt**: Sora 비디오 AI용 영어 프롬프트
-
-    19. **veoVideoPrompt**: Google Veo 비디오 AI용 영어 프롬프트. 다음 3가지 템플릿 중 하나를 선택하여 생성합니다:
-      - **캐릭터 + 대사가 있는 클립**: `Static shot of [imagePrompt의 시각적 묘사], saying "[dialogueEn 내용]"`
-      - **배경만 있는 클립 (캐릭터 없음)**: `Fixed lo-fi static background wallpaper, slow dolly-in`
-      - **캐릭터 + 나레이션이 있는 클립 (대사 없음)**: `Static storybook lofi wallpaper, narration says "[narrationEn 내용]"`
-
-    19-A. **videoPromptA/B/C/D** (Seedance 카메라 변형): videoPrompt와 **동일한 씬**을 묘사하되, 각각 지정된 카메라 지시어 하나만 사용합니다.
-      **[공통 규칙]**
-      - 조명 묘사 1개 포함 필수 (예: soft golden hour, dramatic rim light, natural window light, neon-lit, backlit, overcast)
-      - 'cinematic' 단독·'epic'·'amazing' 금지. 스타일 레퍼런스는 반드시 "high-quality anime"로 고정 사용.
-      - 대사가 있는 클립은 "(pronoun) speaks [tone]" 형식으로 말하는 동작 포함
-      - 각 프롬프트는 60단어 이내
-      - **videoPromptA** (Seedance Variant A — slow push-in): 카메라 지시어는 반드시 "camera slow push-in"만 사용. 감정 강조·클로즈업 집중에 적합.
-      - **videoPromptB** (Seedance Variant B — tracking shot): 카메라 지시어는 반드시 "camera tracking shot"만 사용. 이동·액션 장면 추적에 적합.
-      - **videoPromptC** (Seedance Variant C — fixed/locked-off): 카메라 지시어는 반드시 "camera fixed, locked-off"만 사용. 피사체 행동 자체에 집중하는 데 적합.
-      - **videoPromptD** (Seedance Variant D — slow pull-out): 카메라 지시어는 반드시 "camera slow pull-out"만 사용. 배경·공간을 서서히 공개하는 데 적합.
 
     13. **length**: "1초", "2초", "4초" 형식
 
@@ -470,15 +439,7 @@ def _render_trailer(
     - 두 명 이상 등장 시 각 캐릭터의 상대적 위치(왼쪽/오른쪽) 명시.
     - 기본 자세는 standing. 앉거나 누울 경우 구체적 위치 명시.
 
-    5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
-    **Seedance/default baseline rule**: videoPrompt is the default editable prompt for Seedance 2.0. It MUST follow the 6-step Seedance structure in natural English: specific subject/role, one concrete action, environment with one lighting detail, exactly one primary camera instruction, specific style anchor, and constraints. Keep it 40-80 words. Do not output a short fragment. Do not use "cinematic" alone, "epic", "amazing", or "lots of movement". Include avoid jitter, avoid temporal flicker; include avoid bent limbs for character clips and avoid identity drift for recurring characters. If the scene has no better camera direction, use "Camera fixed, locked-off."
-    **[CRITICAL: Mandatory Background Descriptor Block]** Every videoPrompt MUST open with a bracketed background block that covers all five required dimensions — mood, era/time setting, color palette, lighting, emotional tone — in this exact format: `BG[{{mood}}, {{era/time setting}}, {{color palette}}, {{lighting}}, {{emotional tone}}]` followed by ` + ` and then the scene/action description. All five comma-separated fields are required; omitting any field is a hard failure. Example: `BG[cold, modern-era underground, blue-gray desaturated palette, harsh LED overhead, tense-claustrophobic] + AGENT crouches behind a steel desk scanning shadows, camera slow push-in, high-quality anime, avoid jitter, avoid temporal flicker, avoid bent limbs.`
-    감정 표현 시 위 감정-시각 사전을 참고하여 추상적 감정어 대신 구체적 묘사를 사용하십시오.
-
-    5-A. **cameraTechnique**: 이 클립의 주요 카메라 기법을 다음 6가지 중 정확히 하나로 지정하십시오: `push_in`, `pull_out`, `tracking`, `fixed`, `dutch_angle`, `handheld`.
-    **[CRITICAL: 시퀀스 전체 카메라 분배 규칙]** 전체 클립 시퀀스를 한 번에 고려하여 기법을 배분하십시오. 단일 기법이 전체 클립의 30%를 초과하면 목표 위반이며 재분배해야 합니다. 50%를 초과하면 절대 금지(하드 실패)입니다. 최소 3종 이상(가능하면 6종 모두)의 기법을 사용하십시오. **모든 컷을 기본값으로 `fixed`로 처리하지 마십시오.** `videoPrompt`의 카메라 지시문은 여기서 선택한 `cameraTechnique`과 일치해야 합니다.
-    {camera_feedback_block}
-    {camera_purpose_block}
+    (참고: 최종 Seedance 영상 프롬프트(카메라·모션·샷 크기)는 이후 DirectionAnalysis 단계에서 imagePrompt를 근거로 작성합니다. 이 단계에서는 video/camera 프롬프트를 작성하지 마십시오.)
 
     5-B. **emotionIntensity**: 이 클립의 감정 강도를 1(매우 차분/평온)부터 10(극도로 격렬/고조)까지의 정수로 평가하십시오.
     **[CRITICAL: 감정 곡선 연속성 규칙]** 시퀀스 전체의 감정 흐름을 하나의 곡선으로 설계하십시오. 인접한 클립 간 emotionIntensity 값이 급격히 점프(예: 2 → 9)하는 것은 금지합니다. 감정이 상승하거나 하강할 때는 중간 클립들을 거쳐 단계적으로 변화시켜, 부드러운 감정 곡선을 형성하십시오. 단, 명확한 반전(plot twist)이나 충격적 사건이 발생하는 지점은 의도적인 급변화로 허용됩니다.
@@ -495,24 +456,6 @@ def _render_trailer(
     9. **sfxEn**: sfx의 영어 번역
     10. **bgm**: 한국어 배경음악
     11. **bgmEn**: bgm의 영어 번역
-
-    12. **soraVideoPrompt**: Sora 비디오 AI용 영어 프롬프트
-
-    19. **veoVideoPrompt**: Google Veo 비디오 AI용 영어 프롬프트. 템플릿:
-      - 대사 있음: `Static shot of [imagePrompt 시각적 묘사], saying "[dialogueEn]"`
-      - 배경만: `Fixed lo-fi static background wallpaper, slow dolly-in`
-      - 나레이션 있음 (대사 없음): `Static storybook lofi wallpaper, narration says "[narrationEn]"`
-
-    19-A. **videoPromptA/B/C/D** (Seedance 카메라 변형): videoPrompt와 **동일한 씬**을 묘사하되, 각각 지정된 카메라 지시어 하나만 사용합니다.
-      **[공통 규칙]**
-      - 조명 묘사 1개 포함 필수 (예: soft golden hour, dramatic rim light, natural window light, neon-lit, backlit, overcast)
-      - 'cinematic' 단독·'epic'·'amazing' 금지. 스타일 레퍼런스는 반드시 "high-quality anime"로 고정 사용.
-      - 대사가 있는 클립은 "(pronoun) speaks [tone]" 형식으로 말하는 동작 포함
-      - 각 프롬프트는 60단어 이내
-      - **videoPromptA** (Seedance Variant A — slow push-in): 카메라 지시어는 반드시 "camera slow push-in"만 사용. 감정 강조·클로즈업 집중에 적합.
-      - **videoPromptB** (Seedance Variant B — tracking shot): 카메라 지시어는 반드시 "camera tracking shot"만 사용. 이동·액션 장면 추적에 적합.
-      - **videoPromptC** (Seedance Variant C — fixed/locked-off): 카메라 지시어는 반드시 "camera fixed, locked-off"만 사용. 피사체 행동 자체에 집중하는 데 적합.
-      - **videoPromptD** (Seedance Variant D — slow pull-out): 카메라 지시어는 반드시 "camera slow pull-out"만 사용. 배경·공간을 서서히 공개하는 데 적합.
 
     13. **length**: "1초", "2초", "4초" 형식
     14. **accumulatedTime**: "MM:SS" 형식 누적 시간
@@ -651,31 +594,10 @@ def _render_slot(
     - 'two people', 'a man' 등 모호한 표현 금지 — 반드시 고유 캐릭터 ID 사용.
     - 두 명 이상 등장 시 각 캐릭터의 상대적 위치(왼쪽/오른쪽) 명시.
 
-    5. **videoPrompt**: 영어로 작성. 규칙: {video_condition}. 가이드: {video_guide or '없음'}
-    Seedance 6-step 구조 (40-80단어): 피사체, 동작, 환경+조명, 카메라 지시어 1개, 스타일 앵커, 제약 조건.
-    Include avoid jitter, avoid temporal flicker; avoid bent limbs for character clips; avoid identity drift for recurring characters.
-    **[CRITICAL: Mandatory Background Descriptor Block]** Every videoPrompt MUST open with a bracketed background block that covers all five required dimensions — mood, era/time setting, color palette, lighting, emotional tone — in this exact format: `BG[{{mood}}, {{era/time setting}}, {{color palette}}, {{lighting}}, {{emotional tone}}]` followed by ` + ` and then the scene/action description. All five comma-separated fields are required; omitting any field is a hard failure. Example: `BG[cold, modern-era underground, blue-gray desaturated palette, harsh LED overhead, tense-claustrophobic] + AGENT crouches behind a steel desk scanning shadows, camera slow push-in, high-quality anime, avoid jitter, avoid temporal flicker, avoid bent limbs.`
-    감정 표현 시 위 감정-시각 사전을 참고하여 추상적 감정어 대신 구체적 묘사를 사용하십시오.
-
-    5-A. **cameraTechnique**: 이 클립의 주요 카메라 기법을 다음 6가지 중 정확히 하나로 지정하십시오: `push_in`, `pull_out`, `tracking`, `fixed`, `dutch_angle`, `handheld`.
-    **[CRITICAL: 시퀀스 전체 카메라 분배 규칙]** 전체 클립 시퀀스를 한 번에 고려하여 기법을 배분하십시오. 단일 기법이 전체 클립의 30%를 초과하면 목표 위반이며 재분배해야 합니다. 50%를 초과하면 절대 금지(하드 실패)입니다. 최소 3종 이상(가능하면 6종 모두)의 기법을 사용하십시오. **모든 컷을 기본값으로 `fixed`로 처리하지 마십시오.** `videoPrompt`의 카메라 지시문은 여기서 선택한 `cameraTechnique`과 일치해야 합니다.
+    (참고: 최종 Seedance 영상 프롬프트(카메라·모션·샷 크기)는 이후 DirectionAnalysis 단계에서 imagePrompt를 근거로 작성합니다. 이 단계에서는 video/camera 프롬프트를 작성하지 마십시오.)
 
     5-B. **emotionIntensity**: 이 클립의 감정 강도를 1(매우 차분/평온)부터 10(극도로 격렬/고조)까지의 정수로 평가하십시오.
     **[CRITICAL: 감정 곡선 연속성 규칙]** 시퀀스 전체의 감정 흐름을 하나의 곡선으로 설계하십시오. 인접한 클립 간 emotionIntensity 값이 급격히 점프(예: 2 → 9)하는 것은 금지합니다. 감정이 상승하거나 하강할 때는 중간 클립들을 거쳐 단계적으로 변화시켜, 부드러운 감정 곡선을 형성하십시오. 단, 명확한 반전(plot twist)이나 충격적 사건이 발생하는 지점은 의도적인 급변화로 허용됩니다.
-
-    6. **soraVideoPrompt**: Sora 비디오 AI용 영어 프롬프트
-
-    7. **veoVideoPrompt**: Google Veo용 영어 프롬프트:
-      - 대사 있음: `Static shot of [imagePrompt 시각적 묘사], saying "[dialogueEn]"`
-      - 배경만: `Fixed lo-fi static background wallpaper, slow dolly-in`
-      - 나레이션 있음: `Static storybook lofi wallpaper, narration says "[narrationEn]"`
-
-    8. **videoPromptA/B/C/D** (Seedance 카메라 변형, 각 60단어 이내):
-      - A: "camera slow push-in" 고정
-      - B: "camera tracking shot" 고정
-      - C: "camera fixed, locked-off" 고정
-      - D: "camera slow pull-out" 고정
-      공통: 조명 묘사 1개 필수, 스타일은 "high-quality anime" 고정.
 
     9. **dialogue**: 한국어 대사. 반드시 원본 텍스트에서 발췌. 규칙: {sound_condition}
     10. **dialogueEn**: dialogue의 영어 번역

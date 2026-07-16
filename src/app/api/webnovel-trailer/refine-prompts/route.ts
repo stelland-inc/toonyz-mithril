@@ -29,23 +29,24 @@ Your task:
 - Compare with the text prompt's described subject and action.
 - Decide: does the prompt's main subject match what is actually shown in the image?
 
-MATCH criteria (keep prompt unchanged):
-- The image shows the same type of subject described in the prompt (e.g., both reference a character, both reference a landscape)
-- The composition roughly aligns
-- Minor differences in background details are acceptable
+IMPORTANT: The reference image is a single frame — the clip's "starting moment." The prompt describes multiple shots/actions that continue on from that starting moment. It is normal and expected for the prompt to describe action or additional shots that happen after the image — that is NOT a mismatch.
 
-MISMATCH criteria (rewrite prompt):
-- The image is a B-roll/insert shot (landscape, object close-up, abstract) but the prompt describes a specific character performing an action
-- The image shows Character A but the prompt describes Character B
-- The image shows a wide establishing shot but the prompt describes an intimate close-up of a character
-- A random subject/object would appear in the video because it's described in the prompt but not visible in the image
+MATCH criteria (keep prompt unchanged):
+- The character described in the prompt is the same character shown in the image (same person = match)
+- The prompt's starting state (its first shot) does not physically contradict the image
+- The prompt describes action/additional shots that happen after the moment shown in the image (this is the whole point of this system, so it always counts as MATCH)
+
+MISMATCH criteria (rewrite prompt) — ONLY these:
+- The image is a B-roll/insert shot (landscape, object close-up, abstract) but the prompt describes a specific character performing an action that could not follow from this starting frame
+- The image shows Character A but the prompt describes Character B as the main subject
+- A random subject/object not visible anywhere in the image appears as the prompt's STARTING subject (elements that appear later in the prompt's progression are exempt — they don't need to be visible in the image)
 
 If MISMATCH, rewrite the prompt following these rules:
-1. Describe what is ACTUALLY visible in the image as the subject
-2. Preserve the mood, tone, and emotional atmosphere from the original prompt
+1. Describe what is ACTUALLY visible in the image as the STARTING subject
+2. Preserve the mood, tone, emotional atmosphere, camera mode, shot size, AND motion amplitude labels from the original prompt — do not strip or simplify them
 3. Keep any camera movement instructions (pan, zoom, dolly, tracking shot, etc.) from the original prompt — they MUST appear at the start
-4. Do NOT introduce characters, objects, or elements not visible in the image
-5. Keep it concise: 1-3 sentences suitable for video generation
+4. Do NOT introduce a STARTING subject not visible in the image (elements that appear later in the prompt's progression are exempt)
+5. Do not limit sentence count — preserve the full shot sequence DirectionAnalysis designed
 
 Respond with EXACTLY this JSON format (no markdown, no code fences):
 {"action": "kept" | "refined", "refinedPrompt": "...", "reason": "..."}

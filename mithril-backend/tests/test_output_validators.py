@@ -13,9 +13,7 @@ from app.core.validators import (
 
 def _valid_clip():
     return {
-        "story": "s", "imagePrompt": "i", "videoPrompt": "v",
-        "soraVideoPrompt": "sv", "veoVideoPrompt": "vv",
-        "videoPromptA": "a", "videoPromptB": "b", "videoPromptC": "c", "videoPromptD": "d",
+        "story": "s", "imagePrompt": "i",
         "length": "5", "accumulatedTime": "5", "backgroundPrompt": "bg",
     }
 
