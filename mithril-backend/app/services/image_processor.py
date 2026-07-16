@@ -16,6 +16,29 @@ SIZES: dict[str, tuple[int, int]] = {
     "9:16": (720, 1280),
 }
 
+# Blank layout page dimensions, matching the sizes the layout probe measured.
+LAYOUT_PAGE_SIZES: dict[str, tuple[int, int]] = {
+    "16:9": (4096, 2304),
+    "9:16": (2304, 4096),
+    "1:1": (4096, 4096),
+}
+
+
+def make_blank_page(aspect_ratio: str) -> bytes:
+    """Render an empty white page for the requested aspect ratio, as PNG bytes.
+
+    Sent to the model as a composition surface. It is intentionally featureless: the probe found
+    that anything drawn on it (slot labels, tinted panel regions) either failed to improve layout
+    or actively regressed it, while an empty page alone halved the rate of drawn panel grids.
+    """
+    size = LAYOUT_PAGE_SIZES.get(aspect_ratio)
+    if size is None:
+        raise ValueError(f"No layout page size for aspect ratio: {aspect_ratio}")
+
+    buffer = io.BytesIO()
+    Image.new("RGB", size, "#FFFFFF").save(buffer, format="PNG")
+    return buffer.getvalue()
+
 
 async def fetch_image_from_url(url: str) -> bytes:
     """

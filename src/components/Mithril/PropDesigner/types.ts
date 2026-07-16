@@ -234,13 +234,29 @@ export function getObjectDesignSheetPrompt(
 /**
  * Shared complete-design-sheet layout for character sheets (#547).
  *
- * The series-wide visual anchor, now a single self-contained sheet (23 panels,
- * verified one-shot on gemini-3-pro-image-preview): a 5-view turnaround, 5
- * expressions, 5 mouth shapes, 4 motion poses, and 3 lighting variants, plus a
- * [DO NOT CHANGE] stamp and bilingual (KO/EN) panel labels. This replaces the
- * old separate identity + animation sheets. Written as flattened prose rather
- * than a rigid multi-section block to avoid the gemini-3-pro-image-preview
- * image-to-image 400 that triggers on long/over-structured prompts.
+ * The series-wide visual anchor: a 5-view turnaround, 5 expressions, 5 mouth
+ * shapes, 4 motion poses, and 3 lighting variants, plus a [DO NOT CHANGE] stamp
+ * and English panel labels. Written as flattened prose rather than a rigid
+ * multi-section block to avoid the gemini-3-pro-image-preview image-to-image 400
+ * that triggers on long/over-structured prompts.
+ *
+ * The wording is not free-form — it is the arm that won an 80-run A/B (`.probe/`,
+ * `mithril-backend/scripts/probe_character_sheet_layout.py`). Sheets intermittently
+ * came back with drawn panel grids; the old prompt forbade them in words and was
+ * ignored on 65% of runs. Two findings shaped what is here:
+ *
+ * 1. Naming a thing while forbidding it still conditions on it. Every token of
+ *    "grid", "border", "box", "frame" is gone, along with the phrase "character
+ *    design sheet" (the strongest gridded-sheet trigger). Panels are described
+ *    positively, as floating on a shared white page.
+ * 2. Prose alone could not fix this — reworded prompts scored within noise of the
+ *    original. What worked was pairing this with a blank page reference image,
+ *    added backend-side in prop_design_sheet_generation.py. The two ship together;
+ *    this text alone recovers little.
+ *
+ * Grids still appear on ~30% of runs. A retry gate is the intended follow-up.
+ * Not fixed: the NIGHT panel draws itself a dark backdrop ~75% of the time,
+ * unmoved by three separate prompt rewrites.
  */
 export function buildCharacterIdentitySheetPrompt(args: {
   name: string;
@@ -260,23 +276,31 @@ export function buildCharacterIdentitySheetPrompt(args: {
   const lockList = args.lockedAttrs?.trim()
     ? args.lockedAttrs.trim()
     : "hair color, eye color, and core costume design (ornaments, patterns, signature colors)";
+  // Only the poseReferenceOnly wording was measured (the probe sent no reference images).
+  // The visual-anchor variant is carried over unchanged from the pre-probe prompt.
   const anchorClause = args.poseReferenceOnly
     ? `Build this character's appearance, outfit, hair, and colors entirely from the description below. If a reference image is provided, it is only a generic pose and proportion guide — use it for posing and framing only, and do not copy its face, clothing, or colors.`
-    : `using the reference image as the exact visual anchor — do not invent a new outfit or design.`;
-  return `2d anime character complete design sheet on a clean white background for "${name}", ${anchorClause} Arrange all panels in evenly-spaced, aligned rows and columns with clear whitespace gaps between them; do not draw any grid lines, boxes, borders, or frames around the panels — separate them by spacing only. No overlaps, no insets on top of other panels. Row one, a turnaround of the same character in one consistent outfit and proportions: front, left side, right side, back, and a solid black silhouette. The left-side and right-side profile views must face opposite directions — the left-side view faces left and the right-side view faces right — not both facing the same way. Row two, five face close-ups with these expressions: smile, surprise, angry, sad, and worried. Row three, five face close-ups showing mouth shapes A, E, I, O, and U. Row four, four full-body motion poses — walking, running, sitting, jumping — followed by the same standing pose under three lighting conditions: daylight, backlit, and night. The three lighting panels are full body only, identical pose, on the same clean white background as every other panel — no colored, dark, or scenic backdrop behind them; only the light falling on the character changes between daylight, backlit, and night. Label every panel in English only. Stamp a small "[DO NOT CHANGE]" note in the top-right corner listing what is locked: ${lockList}. Keep hair, eye color, facial features, outfit, and proportions identical across every panel. Do not add any props, bags, accessories, or objects that are not in the reference image or description.${desc ? ` ${desc}` : ""} ${genre}.`;
+    : `Use the reference image as the exact visual anchor for the character's appearance, outfit, and colors.`;
+  return `The first image is the page to draw on: one clean, unbroken white page. Everything you draw sits directly on it, and it stays unbroken white behind every panel. 2d anime character reference panels for "${name}", drawn on one continuous unbroken white page. Every panel floats directly on that shared white page, separated from its neighbours by empty white space alone. ${anchorClause} Row one, a turnaround of the same character in one consistent outfit and proportions: front, left side, right side, back, and a solid black silhouette. The left-side view faces left and the right-side view faces right, facing opposite directions. Row two, five face close-ups: smile, surprise, angry, sad, worried. Row three, five face close-ups showing mouth shapes A, E, I, O, U. Row four, four full-body motion poses — walking, running, sitting, jumping — followed by the same standing pose full body under three lighting conditions: daylight, backlit, night, identical pose, on the same white page as every other panel, with only the light on the character changing. Label every panel in English only. In the top-right corner, print the words DO NOT CHANGE followed by: ${lockList}. Keep hair, eye color, facial features, outfit, and proportions identical across every panel.${desc ? ` ${desc}` : ""} ${genre}.`;
 }
 
 /**
- * True when a character prompt is already the #547 identity sheet. Matches the
- * "complete design sheet" phrase that buildCharacterIdentitySheetPrompt always
- * emits (object sheets say "character design sheet style"; legacy 3-view prompts
- * say neither). Anything else — a legacy 3-view prompt from the detect route, a
- * raw master-appearance seed on a linked character, or an empty value — is NOT an
+ * True when a character prompt is already the current identity sheet. Matches the
+ * "character reference panels" phrase that buildCharacterIdentitySheetPrompt always
+ * emits (object sheets say "character design sheet style"; legacy prompts say
+ * neither). Anything else — a legacy 3-view prompt from the detect route, a raw
+ * master-appearance seed on a linked character, or an empty value — is NOT an
  * identity sheet and should be upgraded at creation and generate time, so the sheet
  * is consistent no matter which path (detection, master link, easy mode) seeded it.
+ *
+ * The marker deliberately moved off "complete design sheet": that phrase named the
+ * prompt's own layout AND is the phrase that most reliably summoned a drawn grid, so
+ * it no longer appears. Sheets stored before the layout probe still carry it and are
+ * upgraded on next generate, which is intended — they hold the prompt that produced
+ * grids on 65% of runs.
  */
 export function isIdentitySheetPrompt(prompt: string | undefined | null): boolean {
-  return Boolean(prompt && prompt.toLowerCase().includes("complete design sheet"));
+  return Boolean(prompt && prompt.toLowerCase().includes("character reference panels"));
 }
 
 export function getCharacterDesignSheetPrompt(

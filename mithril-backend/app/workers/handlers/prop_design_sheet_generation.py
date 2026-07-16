@@ -17,6 +17,7 @@ from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
 from app.services.firestore import get_job_queue_service, get_prop_design_sheet_service
+from app.services.image_processor import make_blank_page
 from app.services.s3 import download_image, generate_prop_design_sheet_filename, upload_image
 
 logger = logging.getLogger(__name__)
@@ -331,12 +332,23 @@ async def _generate_with_gemini(
     api_key: str,
 ) -> bytes:
     """Generate image using Gemini."""
+    # Character sheets are the only job type the layout page was measured on, and the only one
+    # that lays out many panels on a page — object sheets are a single subject and have no grid
+    # to suppress. See app/providers/image/gemini.py for the measurement.
+    layout_page = None
+    if job.prop_category == "character":
+        try:
+            layout_page = make_blank_page(job.aspect_ratio)
+        except ValueError as e:
+            logger.warning(f"[PROP-GEN] {job.id} - No layout page, generating without one: {e}")
+
     request = ImageGenerateRequest(
         prompt=job.prompt,
         style_prompt=None,
         anchor_images=anchor_images,
         reference_images=reference_images,
         negative_reference_images=negative_reference_images,
+        layout_page_image=layout_page,
         aspect_ratio=job.aspect_ratio,
     )
     validation_error = gemini_image_provider.validate_request(request)

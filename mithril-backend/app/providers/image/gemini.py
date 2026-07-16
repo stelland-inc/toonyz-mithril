@@ -117,6 +117,23 @@ class GeminiImageProvider(ImageProvider):
         parts.append(types.Part.from_text(text=full_prompt))
         logger.debug(f"[GEMINI-IMAGE] Added text prompt part")
 
+        # Layout page — a blank white page the model composes onto. Measured on character design
+        # sheets (80 runs, .probe/): panels separated by whitespace alone rose from 35% to 70% of
+        # runs, while every prompt-level rewording was statistically noise. The page carries no
+        # slots or labels on purpose — a labelled variant suppressed grids no better and made the
+        # model print every panel's label twice (1/20 -> 15/20).
+        #
+        # The label below is worded for a slotted template rather than a blank page. It reads odd,
+        # but it is verbatim what the winning arm sent; rewording it is an untested change.
+        if request.layout_page_image:
+            logger.info(f"[GEMINI-IMAGE] Adding layout page ({len(request.layout_page_image)} bytes)")
+            parts.append(types.Part.from_text(
+                text="LAYOUT TEMPLATE — this image defines panel placement ONLY. Reproduce this exact "
+                     "arrangement on one continuous white page. It contains no character; do not copy its "
+                     "text verbatim."
+            ))
+            parts.append(types.Part.from_bytes(data=request.layout_page_image, mime_type="image/png"))
+
         # Add style anchor images — define the target visual style
         if request.anchor_images:
             logger.info(f"[GEMINI-IMAGE] Adding {len(request.anchor_images)} style anchor(s)")
