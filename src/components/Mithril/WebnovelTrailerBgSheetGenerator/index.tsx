@@ -24,6 +24,7 @@ import {
   Package,
   FileJson,
   Shuffle,
+  Loader2,
 } from "lucide-react";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
@@ -396,6 +397,7 @@ export default function BgSheetGenerator() {
   const [error, setError] = useState<string>("");
   const [isSaved, setIsSaved] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [isZipping, setIsZipping] = useState<boolean>(false);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
 
   // Use ref to track hydration to avoid triggering re-renders
@@ -2764,6 +2766,8 @@ export default function BgSheetGenerator() {
 
   // ZIP Download handler - downloads all images as ZIP
   const handleZipDownload = useCallback(async () => {
+    setIsZipping(true);
+    try {
     const zip = new JSZip();
     let imageCount = 0;
 
@@ -2820,6 +2824,9 @@ export default function BgSheetGenerator() {
       title: phrase(dictionary, "bgsheet_download_success", language) || "Download Started",
       description: `${imageCount} ${phrase(dictionary, "bgsheet_images_in_zip", language) || "images in ZIP"}`,
     });
+    } finally {
+      setIsZipping(false);
+    }
   }, [backgrounds, toast, dictionary, language]);
 
   return (
@@ -3094,10 +3101,10 @@ export default function BgSheetGenerator() {
               {/* ZIP Download */}
               <button
                 onClick={handleZipDownload}
-                disabled={totalDownloadableFrames === 0}
+                disabled={totalDownloadableFrames === 0 || isZipping}
                 className="flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white font-medium px-3 py-1.5 rounded-lg transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <Package className="w-4 h-4" />
+                {isZipping ? <Loader2 className="w-4 h-4 animate-spin" /> : <Package className="w-4 h-4" />}
                 <span>{phrase(dictionary, "bgsheet_download_zip", language) || "ZIP"}</span>
                 <span className="bg-white/20 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[20px] text-center">
                   {totalDownloadableFrames}/{totalActiveFrames}

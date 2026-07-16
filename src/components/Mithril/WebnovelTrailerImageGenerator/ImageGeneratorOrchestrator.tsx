@@ -172,6 +172,7 @@ export default function ImageGeneratorOrchestrator() {
   const [batchProgress, setBatchProgress] = useState<{ current: number; total: number } | null>(null);
   const [batchRange, setBatchRange] = useState("");
   const [bulkBackgroundId, setBulkBackgroundId] = useState("");
+  const [isDownloadingAll, setIsDownloadingAll] = useState(false);
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selectedPartIndex, setSelectedPartIndex] = useState(0);
@@ -1386,6 +1387,8 @@ export default function ImageGeneratorOrchestrator() {
       return;
     }
 
+    setIsDownloadingAll(true);
+    try {
     const zip = new JSZip();
     let imageCount = 0;
 
@@ -1415,6 +1418,9 @@ export default function ImageGeneratorOrchestrator() {
 
     const content = await zip.generateAsync({ type: "blob" });
     saveAs(content, `frames_${new Date().toISOString().slice(0, 10)}.zip`);
+    } finally {
+      setIsDownloadingAll(false);
+    }
   }, [frames, toast]);
 
   // Apply bulk background to all frames
@@ -2646,9 +2652,11 @@ export default function ImageGeneratorOrchestrator() {
               </div>
               <button
                 onClick={handleDownloadAll}
-                className="px-3 py-1.5 text-[10px] bg-blue-600 text-white rounded-lg font-black hover:bg-blue-500 transition-all"
+                disabled={isDownloadingAll}
+                className="px-3 py-1.5 text-[10px] bg-blue-600 text-white rounded-lg font-black hover:bg-blue-500 transition-all disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-1.5"
               >
-                DOWNLOAD ALL
+                {isDownloadingAll && <Loader2 className="w-3 h-3 animate-spin" />}
+                {isDownloadingAll ? "DOWNLOADING..." : "DOWNLOAD ALL"}
               </button>
               <button
                 onClick={() => {
