@@ -8,6 +8,7 @@ from typing import Any
 from google import genai
 from google.genai import types
 
+from app.core.rate_limiter import distributed_rate_limit
 from app.prompts.image import ACTIVE_IMAGE_PROMPT
 from app.providers.image.base import (
     ImageGenerateRequest,
@@ -182,7 +183,10 @@ class GeminiImageProvider(ImageProvider):
 
             logger.debug(f"[GEMINI-IMAGE] Executing API call...")
             _t_start = time.monotonic()
-            async with _GEMINI_SEMAPHORE:
+            # Global cross-worker/cross-project throttle (Redis-backed). The local
+            # _GEMINI_SEMAPHORE only bounds one process; distributed_rate_limit
+            # bounds aggregate in-flight calls to the shared Gemini quota.
+            async with distributed_rate_limit("gemini"), _GEMINI_SEMAPHORE:
                 response = await asyncio.to_thread(_generate)
             _latency_ms = (time.monotonic() - _t_start) * 1000
             logger.info(f"[GEMINI-IMAGE] ✓ API call completed")
@@ -262,7 +266,8 @@ class GeminiImageProvider(ImageProvider):
                             ),
                         )
 
-                    fallback_response = await asyncio.to_thread(_generate_fallback)
+                    async with distributed_rate_limit("gemini"), _GEMINI_SEMAPHORE:
+                        fallback_response = await asyncio.to_thread(_generate_fallback)
                     logger.info(f"[GEMINI-IMAGE] ✓ Fallback API call completed")
 
                     if (

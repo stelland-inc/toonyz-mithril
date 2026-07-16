@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from google import genai
 from google.genai import types
 
+from app.core.rate_limiter import distributed_rate_limit
+
 logger = logging.getLogger(__name__)
 
 STYLE_PASS_THRESHOLD = 0.75
@@ -105,14 +107,17 @@ async def _score(
         '"drift_description": "<one short phrase naming only the style mismatch, e.g. \'flat shading vs painted style\'; empty string if score >= 0.75>"}'
     )))
 
-    response = await asyncio.to_thread(
-        client.models.generate_content,
-        model=_SCORING_MODEL,
-        contents=parts,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-        ),
-    )
+    # Shares the global Gemini rate slot with image generation — both hit the
+    # same project quota and fire together during batch generation.
+    async with distributed_rate_limit("gemini"):
+        response = await asyncio.to_thread(
+            client.models.generate_content,
+            model=_SCORING_MODEL,
+            contents=parts,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+            ),
+        )
 
     data = json.loads(response.text)
     score = float(data.get("score", 1.0))
