@@ -1054,9 +1054,12 @@ class StoryboardClip(BaseModel):
     imagePromptD: str = ""
     imagePrompt: str
     imagePromptEnd: str | None = None
-    videoPrompt: str
+    # DEPRECATED: video/camera prompts are authored downstream by DirectionAnalysis
+    # (Seedance), not the storyboard stage. Kept optional for backward compatibility
+    # with older stored clips and manual/CSV-imported prompts.
+    videoPrompt: str = ""
     videoApi: str = "Grok"
-    soraVideoPrompt: str
+    soraVideoPrompt: str = ""
     veoVideoPrompt: str = ""
     videoPromptA: str = ""
     videoPromptB: str = ""
