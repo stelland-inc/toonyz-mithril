@@ -1,0 +1,76 @@
+"""Abstract base class and shared types for text LLM providers.
+
+Mirrors the video provider pattern in ``app/providers/base.py`` but for
+structured-JSON text generation used by Story Adaptation, Storyboard,
+StorySplitter, DirectionAnalysis and IdConverter.
+"""
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass
+class Usage:
+    """Provider-agnostic token usage, fed to credits / cost calculation."""
+
+    input_tokens: int
+    output_tokens: int
+    total_tokens: int
+
+    @classmethod
+    def from_gemini(cls, usage_metadata: Any) -> "Usage":
+        """Map a Gemini ``usage_metadata`` object into a Usage."""
+        if usage_metadata is None:
+            return cls(0, 0, 0)
+        prompt = getattr(usage_metadata, "prompt_token_count", 0) or 0
+        output = getattr(usage_metadata, "candidates_token_count", 0) or 0
+        total = getattr(usage_metadata, "total_token_count", 0) or (prompt + output)
+        return cls(input_tokens=prompt, output_tokens=output, total_tokens=total)
+
+
+class LLMProvider(ABC):
+    """Abstract base for structured-output text LLM providers.
+
+    All providers (Gemini today; Anthropic/OpenAI later) must implement this
+    interface. ``model`` is a required argument so callers pick the exact model
+    per stage (e.g. IdConverter runs on a cheaper flash tier).
+    """
+
+    @property
+    @abstractmethod
+    def id(self) -> str:
+        """Provider ID (e.g. 'gemini', 'anthropic', 'openai')."""
+        ...
+
+    @abstractmethod
+    async def generate_structured(
+        self,
+        model: str,
+        prompt: str,
+        response_schema: dict,
+        *,
+        api_key: str,
+        system_instruction: str | None = None,
+        max_output_tokens: int | None = None,
+        max_retries: int = 3,
+        initial_delay_ms: int = 2000,
+        meta: dict | None = None,
+    ) -> tuple[dict, Usage]:
+        """Generate a structured JSON response.
+
+        Args:
+            model: Model name/version for this call.
+            prompt: User prompt string.
+            response_schema: JSON schema dict for structured output.
+            api_key: Provider API key.
+            system_instruction: Optional system instruction string.
+            max_output_tokens: Optional max output token limit.
+            max_retries: Number of attempts before raising.
+            initial_delay_ms: Initial backoff delay in milliseconds.
+            meta: Optional dict with 'stage'/'prompt_version' for logging.
+
+        Returns:
+            ``(parsed_dict, Usage)`` tuple.
+        """
+        ...

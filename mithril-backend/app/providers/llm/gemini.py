@@ -1,0 +1,289 @@
+"""Gemini text LLM provider.
+
+Canonical home for the structured-output Gemini caller (retry/backoff, JSON
+repair, structured logging). ``app/services/gemini.py`` re-exports from here for
+backward compatibility.
+"""
+
+import asyncio
+import json
+import logging
+import re
+import time
+from typing import Any
+
+from app.providers.llm.base import LLMProvider, Usage
+
+logger = logging.getLogger(__name__)
+
+# Default model kept for the legacy ``call_gemini`` shim.
+MODEL_NAME = "gemini-2.5-pro"
+
+
+def log_ai_call(
+    *,
+    stage: str,
+    prompt_version: str,
+    model: str,
+    latency_ms: float,
+    status: str,
+    error: str | None = None,
+) -> None:
+    """Print one JSON line for structured AI call logging."""
+    record: dict[str, Any] = {
+        "type": "ai_call",
+        "stage": stage,
+        "prompt_version": prompt_version,
+        "model": model,
+        "latency_ms": round(latency_ms, 1),
+        "status": status,
+    }
+    if error is not None:
+        record["error"] = error
+    print(json.dumps(record, ensure_ascii=False), flush=True)
+
+
+def _is_transient_gemini_error(message: str) -> bool:
+    """Return True when the provider error looks temporary and worth retrying."""
+    normalized = message.lower()
+    transient_indicators = (
+        "429",
+        "502",
+        "503",
+        "bad gateway",
+        "overloaded",
+        "unavailable",
+        "resource_exhausted",
+        "temporary error",
+        "server error",
+    )
+    return any(indicator in normalized for indicator in transient_indicators)
+
+
+def _repair_json(text: str) -> str:
+    """Attempt to repair common JSON issues from LLM output."""
+    # Remove trailing commas before } or ]
+    text = re.sub(r',\s*([}\]])', r'\1', text)
+    # Fix escaped line continuations inside string values
+    text = text.replace('\\\n', '\\n')
+    # If extra text trails after a valid object, trim it
+    last_brace = text.rfind('}')
+    if last_brace != -1 and last_brace < len(text) - 1:
+        trailing = text[last_brace + 1:].strip()
+        if trailing and not trailing.startswith(']') and not trailing.startswith(','):
+            text = text[:last_brace + 1]
+    # Balance unterminated strings/brackets that commonly happen on truncation.
+    in_string = False
+    escape = False
+    stack: list[str] = []
+    for ch in text:
+        if in_string:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch in "{[":
+            stack.append(ch)
+        elif ch == "}" and stack and stack[-1] == "{":
+            stack.pop()
+        elif ch == "]" and stack and stack[-1] == "[":
+            stack.pop()
+
+    if in_string and escape:
+        text += "\\"
+    if in_string:
+        text += '"'
+    while stack:
+        opener = stack.pop()
+        text += "}" if opener == "{" else "]"
+    return text
+
+
+async def generate_structured_with_client(
+    client: Any,
+    model: str,
+    prompt: str,
+    response_schema: dict,
+    *,
+    system_instruction: str | None = None,
+    max_output_tokens: int | None = None,
+    max_retries: int = 3,
+    initial_delay_ms: int = 2000,
+    meta: dict | None = None,
+) -> tuple[Any, Any]:
+    """Core structured Gemini caller with retry, JSON repair, and logging.
+
+    Takes an explicit ``client`` and ``model``. Returns ``(parsed_dict,
+    usage_metadata)`` — the raw Gemini usage object — so the legacy shim keeps
+    its exact contract. The provider wrapper converts usage into ``Usage``.
+    """
+    from google.genai import types
+
+    stage = (meta or {}).get("stage", "unknown")
+    prompt_version = (meta or {}).get("prompt_version", "unknown")
+
+    delay_ms = initial_delay_ms
+    response = None
+    last_error: Exception | None = None
+    t_start = time.monotonic()
+
+    for attempt in range(max_retries):
+        try:
+            config_kwargs: dict[str, Any] = {
+                "response_mime_type": "application/json",
+                "response_schema": response_schema,
+            }
+            if system_instruction is not None:
+                config_kwargs["system_instruction"] = system_instruction
+            if max_output_tokens is not None:
+                config_kwargs["max_output_tokens"] = max_output_tokens
+
+            response = await client.aio.models.generate_content(
+                model=model,
+                contents=prompt,
+                config=types.GenerateContentConfig(**config_kwargs),
+            )
+            break
+        except Exception as e:
+            last_error = e
+            error_msg = str(e)
+            if _is_transient_gemini_error(error_msg) and attempt < max_retries - 1:
+                logger.warning(
+                    f"[call_gemini] Attempt {attempt + 1} transient error "
+                    f"(stage={stage}), retrying in {delay_ms}ms: {error_msg}"
+                )
+                await asyncio.sleep(delay_ms / 1000)
+                delay_ms *= 2
+            else:
+                latency_ms = (time.monotonic() - t_start) * 1000
+                log_ai_call(
+                    stage=stage,
+                    prompt_version=prompt_version,
+                    model=model,
+                    latency_ms=latency_ms,
+                    status="error",
+                    error=error_msg,
+                )
+                raise
+
+    if response is None:
+        latency_ms = (time.monotonic() - t_start) * 1000
+        err_msg = str(last_error) if last_error else "No response received"
+        log_ai_call(
+            stage=stage,
+            prompt_version=prompt_version,
+            model=model,
+            latency_ms=latency_ms,
+            status="error",
+            error=err_msg,
+        )
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("Gemini call failed before receiving a response.")
+
+    response_text = response.text.strip() if response.text else ""
+    if not response_text:
+        latency_ms = (time.monotonic() - t_start) * 1000
+        log_ai_call(
+            stage=stage,
+            prompt_version=prompt_version,
+            model=model,
+            latency_ms=latency_ms,
+            status="error",
+            error="Empty response from Gemini API",
+        )
+        raise ValueError("Empty response from Gemini API")
+
+    # JSON parsing with repair logic (verbatim from storyboard handler)
+    parsed_payload = getattr(response, "parsed", None)
+    if isinstance(parsed_payload, dict):
+        result = parsed_payload
+    else:
+        json_text = response_text.replace("```json", "").replace("```", "").strip()
+        try:
+            result = json.loads(json_text)
+        except json.JSONDecodeError as parse_err:
+            logger.warning(f"[call_gemini] JSON parse failed: {parse_err}. Attempting repair...")
+            repaired = _repair_json(json_text)
+            try:
+                result = json.loads(repaired)
+                logger.info("[call_gemini] JSON repair succeeded")
+            except json.JSONDecodeError:
+                logger.warning("[call_gemini] JSON repair failed, retrying Gemini call once...")
+                retry_config_kwargs: dict[str, Any] = {
+                    "response_mime_type": "application/json",
+                    "response_schema": response_schema,
+                }
+                if system_instruction is not None:
+                    retry_config_kwargs["system_instruction"] = system_instruction
+                if max_output_tokens is not None:
+                    retry_config_kwargs["max_output_tokens"] = max_output_tokens
+
+                retry_response = await client.aio.models.generate_content(
+                    model=model,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(**retry_config_kwargs),
+                )
+                retry_parsed = getattr(retry_response, "parsed", None)
+                if isinstance(retry_parsed, dict):
+                    result = retry_parsed
+                    logger.info("[call_gemini] Retry succeeded (structured payload)")
+                else:
+                    retry_text = retry_response.text.strip() if retry_response.text else ""
+                    retry_json = retry_text.replace("```json", "").replace("```", "").strip()
+                    retry_repaired = _repair_json(retry_json)
+                    result = json.loads(retry_repaired)
+                    logger.info("[call_gemini] Retry succeeded")
+
+    latency_ms = (time.monotonic() - t_start) * 1000
+    log_ai_call(
+        stage=stage,
+        prompt_version=prompt_version,
+        model=model,
+        latency_ms=latency_ms,
+        status="success",
+    )
+
+    return result, response.usage_metadata
+
+
+class GeminiLLMProvider(LLMProvider):
+    """Structured-output text provider backed by Google Gemini."""
+
+    @property
+    def id(self) -> str:
+        return "gemini"
+
+    async def generate_structured(
+        self,
+        model: str,
+        prompt: str,
+        response_schema: dict,
+        *,
+        api_key: str,
+        system_instruction: str | None = None,
+        max_output_tokens: int | None = None,
+        max_retries: int = 3,
+        initial_delay_ms: int = 2000,
+        meta: dict | None = None,
+    ) -> tuple[dict, Usage]:
+        from google import genai
+
+        client = genai.Client(api_key=api_key)
+        result, usage_metadata = await generate_structured_with_client(
+            client,
+            model,
+            prompt,
+            response_schema,
+            system_instruction=system_instruction,
+            max_output_tokens=max_output_tokens,
+            max_retries=max_retries,
+            initial_delay_ms=initial_delay_ms,
+            meta=meta,
+        )
+        return result, Usage.from_gemini(usage_metadata)
