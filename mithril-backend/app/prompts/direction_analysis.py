@@ -225,6 +225,14 @@ Layer 1(Story Master)에서 각 클립의 `archetype_category`, `scene_archetype
 - dynamic_description_c (attention_expression — 감정 CU, micro): CU slow push-in, micro — 눈이 부드럽게 응시, 동공 안정. ECU fixed, micro — 입술 끝이 미세하게 올라간다.
 - dynamic_description_d (attention_mood — 분위기 WS, moderate): WS pan, moderate — 공간 전체를 훑으며 분위기 확립. MS fixed, micro — 빛의 방향이 인물을 감싼다.
 
+## 연속성 참고 (Continuity — 라이트 힌트)
+
+입력에 `씬별 액션 스크립트`(scene_index → action_script)가 있으면, 각 클립이 속한 씬의 action_script를
+**배경 맥락**으로만 사용해 그 클립이 씬 흐름의 어느 위치에 있는지 파악하세요.
+- 같은 씬의 연속된 클립들은 모션/프레이밍이 리셋되지 않고 하나의 흐름으로 이어지도록 작성하는 것을 우선하세요 — 단, 억지로 강제하지 마세요.
+- **[재확인 — 필수]** action_script는 맥락 참고용일 뿐입니다. 그 안의 대사를 복사하지 말고, 줄거리를 `dynamic_description`/`static_description`에 요약하지 마세요.
+  위의 HARD RULES(대사·SFX·BGM 내용 금지, 줄거리 요약·재서술 금지)가 이 힌트보다 항상 우선합니다.
+
 ## 컷 규칙 (Cut Rules — Seedance 2.0)
 
 **Double Contrast**: 모든 컷은 샷 크기(ECU/CU/MS/LS/WS)와 카메라 모드(handheld/push-in/tracking/fixed 등) 둘 다 변경해야 합니다. 샷 크기만 바꾸거나 카메라 모드만 바꾸는 컷은 금지입니다.
@@ -367,6 +375,7 @@ def index_story_results(story_results: list[dict]) -> dict[tuple[int, int], dict
 def _build_video_prompt_input(
     story_results: list[dict],
     clips: list[dict],
+    adapted_scenes_by_index: dict[int, dict] | None = None,
     rag_context: str = "",
 ) -> str:
     story_by_key = index_story_results(story_results)
@@ -387,8 +396,23 @@ def _build_video_prompt_input(
 
     entries_json = json.dumps(entries, ensure_ascii=False, indent=2)
     rag_section = f"\n{rag_context}\n" if rag_context else ""
-    return f"""{VIDEO_MASTER_SYSTEM_PROMPT}{rag_section}
 
+    scenes_section = ""
+    if adapted_scenes_by_index:
+        scene_scripts = {
+            str(idx): adapted["actionScript"]
+            for idx, adapted in sorted(adapted_scenes_by_index.items())
+            if isinstance(adapted.get("actionScript"), str) and adapted["actionScript"].strip()
+        }
+        if scene_scripts:
+            scripts_json = json.dumps(scene_scripts, ensure_ascii=False, indent=2)
+            scenes_section = (
+                "\n씬별 액션 스크립트 (연속성 참고용 — 클립들이 하나의 흐름으로 이어지도록):\n"
+                f"{scripts_json}\n"
+            )
+
+    return f"""{VIDEO_MASTER_SYSTEM_PROMPT}{rag_section}
+{scenes_section}
 분석할 클립 목록 (JSON, story_analysis는 Layer 1 결과):
 {entries_json}
 
