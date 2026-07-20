@@ -69,7 +69,7 @@ async def run_eval_for_job(
         logger.warning("[EVAL] eval package not available, skipping: %s", exc)
         return
 
-    openai_api_key = settings.live_eval_openai_api_key or ""
+    openai_api_key = settings.openai_api_key or ""
     # Internal eval judge — not user-billable; cost intentionally not recorded to credit ledger.
     judge_model = "gpt-4o"
 

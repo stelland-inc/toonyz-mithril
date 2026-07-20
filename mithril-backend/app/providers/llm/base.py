@@ -28,6 +28,16 @@ class Usage:
         total = getattr(usage_metadata, "total_token_count", 0) or (prompt + output)
         return cls(input_tokens=prompt, output_tokens=output, total_tokens=total)
 
+    @classmethod
+    def from_openai(cls, usage: Any) -> "Usage":
+        """Map an OpenAI ``usage`` object into a Usage."""
+        if usage is None:
+            return cls(0, 0, 0)
+        prompt = getattr(usage, "prompt_tokens", 0) or 0
+        output = getattr(usage, "completion_tokens", 0) or 0
+        total = getattr(usage, "total_tokens", 0) or (prompt + output)
+        return cls(input_tokens=prompt, output_tokens=output, total_tokens=total)
+
 
 class LLMProvider(ABC):
     """Abstract base for structured-output text LLM providers.
