@@ -54,6 +54,8 @@ class LLMProvider(ABC):
         system_instruction: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
+        file_uri: str | None = None,
+        file_mime_type: str = "text/plain",
         max_retries: int = 3,
         initial_delay_ms: int = 2000,
         meta: dict | None = None,
@@ -69,6 +71,10 @@ class LLMProvider(ABC):
             system_instruction: Optional system instruction string.
             temperature: Optional sampling temperature.
             max_output_tokens: Optional max output token limit.
+            file_uri: Optional uploaded-file URI to attach alongside the prompt
+                (e.g. a large source document). ``prompt`` must be a string when
+                this is set.
+            file_mime_type: MIME type for ``file_uri``.
             max_retries: Number of attempts before raising.
             initial_delay_ms: Initial backoff delay in milliseconds.
             meta: Optional dict with 'stage'/'prompt_version' for logging.
@@ -76,5 +82,26 @@ class LLMProvider(ABC):
         Returns:
             ``(parsed_json, Usage)`` tuple — usually a dict, but a list when the
             schema's top level is an array.
+        """
+        ...
+
+    @abstractmethod
+    async def generate_text(
+        self,
+        model: str,
+        prompt: str,
+        *,
+        api_key: str,
+        system_instruction: str | None = None,
+        temperature: float | None = None,
+        max_output_tokens: int | None = None,
+        max_retries: int = 1,
+        initial_delay_ms: int = 2000,
+        meta: dict | None = None,
+    ) -> tuple[str, Usage]:
+        """Generate a plain-text (non-JSON) response.
+
+        Returns:
+            ``(text, Usage)`` tuple.
         """
         ...

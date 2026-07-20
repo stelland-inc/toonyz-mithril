@@ -104,6 +104,24 @@ def _repair_json(text: str) -> str:
     return text
 
 
+def _build_contents(prompt: Any, file_uri: str | None, file_mime_type: str) -> Any:
+    """Return Gemini ``contents``: raw prompt, or a text+file Content when a
+    ``file_uri`` is attached."""
+    if not file_uri:
+        return prompt
+    from google.genai import types
+
+    return [
+        types.Content(
+            role="user",
+            parts=[
+                types.Part.from_text(text=prompt),
+                types.Part.from_uri(file_uri=file_uri, mime_type=file_mime_type),
+            ],
+        )
+    ]
+
+
 async def generate_structured_with_client(
     client: Any,
     model: str,
@@ -113,6 +131,8 @@ async def generate_structured_with_client(
     system_instruction: str | None = None,
     temperature: float | None = None,
     max_output_tokens: int | None = None,
+    file_uri: str | None = None,
+    file_mime_type: str = "text/plain",
     max_retries: int = 3,
     initial_delay_ms: int = 2000,
     meta: dict | None = None,
@@ -148,7 +168,7 @@ async def generate_structured_with_client(
 
             response = await client.aio.models.generate_content(
                 model=model,
-                contents=prompt,
+                contents=_build_contents(prompt, file_uri, file_mime_type),
                 config=types.GenerateContentConfig(**config_kwargs),
             )
             break
@@ -231,7 +251,7 @@ async def generate_structured_with_client(
 
                 retry_response = await client.aio.models.generate_content(
                     model=model,
-                    contents=prompt,
+                    contents=_build_contents(prompt, file_uri, file_mime_type),
                     config=types.GenerateContentConfig(**retry_config_kwargs),
                 )
                 retry_parsed = getattr(retry_response, "parsed", None)
@@ -257,6 +277,85 @@ async def generate_structured_with_client(
     return result, response.usage_metadata
 
 
+async def generate_text_with_client(
+    client: Any,
+    model: str,
+    prompt: str,
+    *,
+    system_instruction: str | None = None,
+    temperature: float | None = None,
+    max_output_tokens: int | None = None,
+    max_retries: int = 1,
+    initial_delay_ms: int = 2000,
+    meta: dict | None = None,
+) -> tuple[str, Any]:
+    """Plain-text Gemini caller with transient retry and structured logging.
+
+    No ``response_schema``/JSON parsing. A ``GenerateContentConfig`` is only
+    attached when one of the optional generation params is set, matching the
+    historical no-config call shape. Returns ``(text, usage_metadata)``.
+    """
+    from google.genai import types
+
+    stage = (meta or {}).get("stage", "unknown")
+    prompt_version = (meta or {}).get("prompt_version", "unknown")
+
+    config = None
+    if system_instruction is not None or temperature is not None or max_output_tokens is not None:
+        config_kwargs: dict[str, Any] = {}
+        if system_instruction is not None:
+            config_kwargs["system_instruction"] = system_instruction
+        if temperature is not None:
+            config_kwargs["temperature"] = temperature
+        if max_output_tokens is not None:
+            config_kwargs["max_output_tokens"] = max_output_tokens
+        config = types.GenerateContentConfig(**config_kwargs)
+
+    delay_ms = initial_delay_ms
+    last_error: Exception | None = None
+    t_start = time.monotonic()
+
+    for attempt in range(max_retries):
+        try:
+            response = await client.aio.models.generate_content(
+                model=model,
+                contents=prompt,
+                config=config,
+            )
+            latency_ms = (time.monotonic() - t_start) * 1000
+            log_ai_call(
+                stage=stage,
+                prompt_version=prompt_version,
+                model=model,
+                latency_ms=latency_ms,
+                status="success",
+            )
+            return response.text or "", response.usage_metadata
+        except Exception as e:
+            last_error = e
+            error_msg = str(e)
+            if _is_transient_gemini_error(error_msg) and attempt < max_retries - 1:
+                logger.warning(
+                    f"[generate_text] Attempt {attempt + 1} transient error "
+                    f"(stage={stage}), retrying in {delay_ms}ms: {error_msg}"
+                )
+                await asyncio.sleep(delay_ms / 1000)
+                delay_ms *= 2
+            else:
+                latency_ms = (time.monotonic() - t_start) * 1000
+                log_ai_call(
+                    stage=stage,
+                    prompt_version=prompt_version,
+                    model=model,
+                    latency_ms=latency_ms,
+                    status="error",
+                    error=error_msg,
+                )
+                raise
+
+    raise last_error if last_error else RuntimeError("Gemini text call failed.")
+
+
 class GeminiLLMProvider(LLMProvider):
     """Structured-output text provider backed by Google Gemini."""
 
@@ -274,6 +373,8 @@ class GeminiLLMProvider(LLMProvider):
         system_instruction: str | None = None,
         temperature: float | None = None,
         max_output_tokens: int | None = None,
+        file_uri: str | None = None,
+        file_mime_type: str = "text/plain",
         max_retries: int = 3,
         initial_delay_ms: int = 2000,
         meta: dict | None = None,
@@ -289,8 +390,39 @@ class GeminiLLMProvider(LLMProvider):
             system_instruction=system_instruction,
             temperature=temperature,
             max_output_tokens=max_output_tokens,
+            file_uri=file_uri,
+            file_mime_type=file_mime_type,
             max_retries=max_retries,
             initial_delay_ms=initial_delay_ms,
             meta=meta,
         )
         return result, Usage.from_gemini(usage_metadata)
+
+    async def generate_text(
+        self,
+        model: str,
+        prompt: str,
+        *,
+        api_key: str,
+        system_instruction: str | None = None,
+        temperature: float | None = None,
+        max_output_tokens: int | None = None,
+        max_retries: int = 1,
+        initial_delay_ms: int = 2000,
+        meta: dict | None = None,
+    ) -> tuple[str, Usage]:
+        from google import genai
+
+        client = genai.Client(api_key=api_key)
+        text, usage_metadata = await generate_text_with_client(
+            client,
+            model,
+            prompt,
+            system_instruction=system_instruction,
+            temperature=temperature,
+            max_output_tokens=max_output_tokens,
+            max_retries=max_retries,
+            initial_delay_ms=initial_delay_ms,
+            meta=meta,
+        )
+        return text, Usage.from_gemini(usage_metadata)

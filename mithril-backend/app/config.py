@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     story_adaptation_reasoning_llm_model: str = "gemini-2.5-flash"
     direction_analysis_llm_provider: str = "gemini"
     direction_analysis_llm_model: str = "gemini-2.5-pro"
+    id_converter_llm_provider: str = "gemini"
+    id_converter_llm_model: str = "gemini-2.5-flash"
 
     # Chroma vector DB
     chroma_persist_path: str = "./chroma_data"
