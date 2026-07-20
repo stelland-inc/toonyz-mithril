@@ -43,6 +43,13 @@ class Settings(BaseSettings):
     wavespeed_api_key: str = ""  # WaveSpeed API key (GPT-Image-2-Edit)
     ark_api_key: str = ""        # ByteDance Ark API key (Seedance video generation)
 
+    # Per-stage text LLM provider selection (backend-only, see #585).
+    # Provider IDs resolve via app.providers.llm.get_llm_provider.
+    storyboard_llm_provider: str = "gemini"
+    storyboard_llm_model: str = "gemini-2.5-pro"
+    story_splitter_llm_provider: str = "gemini"
+    story_splitter_llm_model: str = "gemini-2.5-pro"
+
     # Chroma vector DB
     chroma_persist_path: str = "./chroma_data"
 
