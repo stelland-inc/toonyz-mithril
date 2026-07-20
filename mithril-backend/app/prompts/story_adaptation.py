@@ -169,6 +169,25 @@ CLIP_EMOTION_PROGRESSION_SCHEMA = {
 }
 
 
+ACTION_SCRIPT_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "scenes": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "scene_index": {"type": "INTEGER"},
+                    "action_script": {"type": "STRING"},
+                },
+                "required": ["scene_index", "action_script"],
+            },
+        },
+    },
+    "required": ["scenes"],
+}
+
+
 def _format_rag_context(examples: list[dict]) -> str:
     if not examples:
         return ""
@@ -436,3 +455,51 @@ def _build_emotion_progression_prompt(qualifying_scenes: list[tuple[int, dict]])
 {scenes_block}
 
 각 씬(scene_index)과 클립(clip_index)에 대해 다시 작성된 emotional_beat를 JSON으로 출력하세요."""
+
+
+def _build_action_script_prompt(scenes: list[dict]) -> str:
+    blocks = []
+    for scene_index, scene in enumerate(scenes):
+        clips = scene.get("clips", [])
+        if not clips:
+            continue
+        clip_lines = []
+        for i, c in enumerate(clips):
+            featured = c.get("charactersFeatured") or []
+            subject = c.get("focusCharacter") or (featured[0] if featured else "")
+            emotions = c.get("characterEmotions")
+            if isinstance(emotions, dict):
+                emotion_str = ", ".join(f"{k}: {v}" for k, v in emotions.items() if v)
+            elif isinstance(emotions, list):
+                emotion_str = ", ".join(
+                    f"{e.get('character', '')}: {e.get('emotion', '')}"
+                    for e in emotions if isinstance(e, dict)
+                )
+            else:
+                emotion_str = ""
+            clip_lines.append(
+                f"  [clip {c.get('clipIndex', i)}] subject: {subject}"
+                f" | action: {c.get('action', '')}"
+                f" | emotional_beat: {c.get('emotionalBeat', '')}"
+                f" | character_emotions: {emotion_str}"
+                f" | dialogue: {c.get('dialogue') or ''}"
+                f" | transition_out: {c.get('transitionOut', 'cut')}"
+            )
+        blocks.append(f"씬 {scene_index}:\n" + "\n".join(clip_lines))
+    scenes_block = "\n\n".join(blocks)
+    return f"""각 씬의 순서대로 정렬된 클립들을 엮어, 그 씬을 관통하는 연속적인 액션 라인 산문 대본
+(action_script)을 작성하세요. 다음 규칙을 반드시 지키세요:
+
+- 현재 시제(present tense)와 짧은 문장을 사용하세요.
+- 캐릭터의 이름(NAME)을 문장의 주어로 사용하세요.
+- 클립 순서를 존중하고, "Suddenly / Then / As" 같은 연결어로 클립들을 매끄럽게 이으세요.
+- transition_out이 smash_cut 또는 whip_pan인 경우, 급격하고 갑작스러운 연결어를 사용하세요.
+- 대사(dialogue)는 그 감정 톤과 함께 자연스럽게 산문에 녹여 넣으세요.
+- 카메라 용어(ECU, push-in, pan 등)는 절대 사용하지 마세요 — 오직 액션 / 표정 / 대사만 서술하세요.
+- 클립에 없는 사건을 새로 지어내지 마세요.
+- action_script는 클립의 action/dialogue 텍스트와 반드시 같은 언어로 작성하세요 — 번역하지 마세요.
+
+씬 목록:
+{scenes_block}
+
+각 씬(scene_index)마다 하나의 {{scene_index, action_script}}를 JSON으로 출력하세요."""

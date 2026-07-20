@@ -179,3 +179,17 @@ def _apply_emotion_progression(scenes: list[dict], revised_scenes: list[dict]) -
             clip = clip_map.get(clip_index)
             if clip is not None and emotional_beat:
                 clip["emotionalBeat"] = emotional_beat
+
+
+def _apply_action_script(scenes: list[dict], items: list[dict]) -> None:
+    for item in items:
+        try:
+            scene_index = int(item.get("scene_index"))
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= scene_index < len(scenes)):
+            continue
+        action_script = item.get("action_script")
+        if not isinstance(action_script, str) or not action_script.strip():
+            continue
+        scenes[scene_index]["actionScript"] = action_script

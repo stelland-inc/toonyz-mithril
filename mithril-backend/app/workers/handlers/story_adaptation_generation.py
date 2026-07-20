@@ -14,6 +14,7 @@ from app.core.state_machine import JobStateMachine
 from app.core.story_reasoning import (
     _GOAL_DEFAULT_PATTERN,
     _SCENE_PURPOSE_TO_GOAL,
+    _apply_action_script,
     _apply_emotion_progression,
     _apply_reasoning_direction_prior,
     _apply_scene_reasoning,
@@ -22,11 +23,13 @@ from app.core.story_reasoning import (
 )
 from app.models.job import JobDocument, JobStatus
 from app.prompts.story_adaptation import (
+    ACTION_SCRIPT_SCHEMA,
     CLIP_EMOTION_PROGRESSION_SCHEMA,
     MODEL_NAME,
     REASONING_MODEL_NAME,
     SCENE_REASONING_SCHEMA,
     STORY_ADAPTATION_SCHEMA,
+    _build_action_script_prompt,
     _build_emotion_progression_prompt,
     _build_gate_feedback,
     _build_prompt,
@@ -101,6 +104,37 @@ async def _generate_clip_emotion_progression(job_id: str, job: JobDocument, api_
             _apply_emotion_progression(scenes, revised_scenes)
     except Exception as exc:
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} clip emotion-progression pass failed, keeping original emotionalBeat: {exc}")
+
+
+async def _generate_action_script(job_id: str, job: JobDocument, api_key: str, scenes: list[dict]) -> None:
+    """Pass A — fail-open post-hoc pass that weaves each scene's ordered clips into a
+    continuous action-line prose script written onto the scene as `actionScript`. Any
+    failure leaves scenes untouched (no actionScript)."""
+    if not any(s.get("clips") for s in scenes):
+        return
+    try:
+        client = genai.Client(api_key=api_key)
+        response = await client.aio.models.generate_content(
+            model=REASONING_MODEL_NAME,
+            contents=_build_action_script_prompt(scenes),
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=ACTION_SCRIPT_SCHEMA,
+                temperature=0.4,
+            ),
+        )
+        _u = response.usage_metadata
+        await get_credits_service().record_credit(
+            user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+            job_type=job.type.value, provider_id="gemini_text",
+            cost_usd=get_text_cost(REASONING_MODEL_NAME, _u.prompt_token_count or 0, _u.candidates_token_count or 0),
+        )
+        raw_data = json.loads(response.text or "")
+        items = raw_data.get("scenes", [])
+        if isinstance(items, list):
+            _apply_action_script(scenes, items)
+    except Exception as exc:
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} action-script pass failed, proceeding without actionScript: {exc}")
 
 
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
@@ -445,6 +479,10 @@ async def process_story_adaptation(
             _seed_focus_character(scene)
             _suppress_ignored_hints(scene)
         await _generate_clip_emotion_progression(job_id, job, api_key, result["adaptedScenes"])
+
+        # Pass A (issue #584) — weave each scene's ordered clips into a continuous action-line
+        # prose script written onto the scene as `actionScript`. Fail-open; derived post-hoc.
+        await _generate_action_script(job_id, job, api_key, result["adaptedScenes"])
 
         # Run direction-grammar validation on the final coerced scenes.
         # DG_UNKNOWN_PATTERN and DG_GOAL_PATTERN_MISMATCH won't fire here because

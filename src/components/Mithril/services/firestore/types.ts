@@ -274,6 +274,12 @@ export interface AdaptedScene {
   directionMatchedTriggers?: string[];
   reasoning?: SceneReasoning;
   importance?: ImportanceRanking;
+  /**
+   * Continuous action-line prose for this scene (character names as subjects,
+   * physical beats, dialogue), in the clip's own language. Written by the
+   * backend Pass A. Absent on legacy documents — treat as optional.
+   */
+  actionScript?: string;
 }
 
 export interface StoryAdaptationDocument {
