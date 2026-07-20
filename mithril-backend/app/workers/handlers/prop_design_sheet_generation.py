@@ -10,6 +10,7 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
+from app.core.lighting_panels import fix_lighting_panels
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.style_scorer import StyleScore, score_style_consistency
@@ -115,6 +116,9 @@ async def process_prop_design_sheet_generation(
 
         # === Stage 2: Generate image ===
         image_bytes = await _stage_generate(job, anchor_images, reference_images, negative_reference_images, api_key, state_machine)
+
+        # === Stage 2.5: Repair lighting panels (character sheets only) ===
+        image_bytes = await _stage_fix_lighting(job, image_bytes, api_key)
 
         # === CHECKPOINT 3: Before upload ===
         await check_cancellation(job_id)
@@ -363,6 +367,38 @@ async def _generate_with_gemini(
     except Exception as e:
         logger.error(f"[PROP-GEN] {job.id} - ✗ Gemini error: {type(e).__name__}: {str(e)}")
         raise classify_exception(e)
+
+
+async def _stage_fix_lighting(job: JobDocument, image_bytes: bytes, api_key: str) -> bytes:
+    """Stage 2.5: Repair the DAYLIGHT/BACKLIT/NIGHT panels of a character sheet.
+
+    Character sheets only — object sheets have no lighting panels. Fully fail-open: the fix returns the
+    original sheet on any failure, so this never breaks a job. Returns the (possibly repaired) bytes.
+    """
+    if not settings.lighting_panel_fix_enabled or job.prop_category != "character":
+        return image_bytes
+
+    logger.info(f"[PROP-GEN] {job.id} - Stage 2.5: repairing lighting panels")
+    result = await fix_lighting_panels(image_bytes, api_key)
+    logger.info(
+        f"[PROP-GEN] {job.id} - Lighting fix: applied={result.applied} "
+        f"regens={result.regen_count} reason={result.reason}"
+    )
+
+    # Bill the regenerations that actually ran (best-effort, mirrors _stage_generate).
+    if result.regen_count:
+        try:
+            from app.services.credits import get_credit_cost, get_credits_service
+            _cost = get_credit_cost(job.type.value, "gemini") * result.regen_count
+            await get_credits_service().record_credit(
+                user_id=job.user_id, project_id=job.project_id,
+                job_id=job.id, job_type=job.type.value,
+                provider_id="gemini", cost_usd=_cost,
+            )
+        except Exception:
+            logger.warning(f"Failed to record lighting-fix credit for job {job.id}", exc_info=True)
+
+    return result.image_bytes
 
 
 async def _stage_upload(
