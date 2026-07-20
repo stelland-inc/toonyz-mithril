@@ -2168,6 +2168,7 @@ class IdConverterService:
         self,
         project_id: str,
         current_step: str,
+        batch_job_id: str | None = None,
     ) -> None:
         """
         Update current step in project's idConverter document.
@@ -2175,8 +2176,12 @@ class IdConverterService:
         Args:
             project_id: The project ID
             current_step: The step to set ("upload", "analysis", "processing", "completed")
+            batch_job_id: Optional batch job ID to record on the doc (for frontend resume)
         """
-        await self._doc_ref(project_id).set({"currentStep": current_step}, merge=True)
+        updates: dict[str, Any] = {"currentStep": current_step}
+        if batch_job_id is not None:
+            updates["batchJobId"] = batch_job_id
+        await self._doc_ref(project_id).set(updates, merge=True)
         logger.debug(f"Updated idConverter step in project {project_id} to {current_step}")
 
     async def get_data(self, project_id: str) -> dict | None:

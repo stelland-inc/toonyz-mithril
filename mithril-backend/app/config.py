@@ -69,6 +69,11 @@ class Settings(BaseSettings):
     slot_validation_enabled: bool = True       # Gate generated shots against their slot contract
     slot_validation_max_retries: int = 2       # Extra slot regenerations after the first attempt
 
+    # Character-sheet lighting-panel fix. The DAYLIGHT/BACKLIT/NIGHT panels render the character on a
+    # dark/colored backdrop instead of white; this regenerates each figure standalone on white and
+    # composites it back into its slot. Fail-open — a failure returns the unmodified sheet.
+    lighting_panel_fix_enabled: bool = True
+
     # Story adaptation regen gate (soft, OFF by default).
     # Enforces a minimum reorder/visualize share by regenerating weak-but-valid results.
     story_adaptation_min_reorder_visualize_ratio: float = 0.0  # Threshold 0.0-1.0; 0.0 = gate disabled

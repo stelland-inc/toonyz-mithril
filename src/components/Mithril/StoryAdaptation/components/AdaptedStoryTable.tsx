@@ -202,6 +202,19 @@ export function AdaptedStoryTable({
                     </div>
                   )}
 
+                  {/* Action Script — read-only continuous action-line prose (Pass A).
+                      Hidden on legacy scenes where the field is absent/empty. */}
+                  {scene.actionScript && scene.actionScript.trim() && (
+                    <div className="rounded border border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-800 dark:bg-gray-800/60">
+                      <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-500">
+                        Action Script
+                      </div>
+                      <p className="whitespace-pre-wrap text-xs leading-relaxed text-gray-700 dark:text-gray-300">
+                        {scene.actionScript}
+                      </p>
+                    </div>
+                  )}
+
                   <SceneReasoningPanel
                     scene={scene}
                     onUpdateImportance={

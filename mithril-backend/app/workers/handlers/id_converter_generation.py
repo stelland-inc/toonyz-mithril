@@ -16,13 +16,60 @@ from app.core.errors import (
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_id_converter_glossary_output, validate_id_converter_batch_chunk_output
-from app.models.job import JobDocument, JobStatus
+from app.models.job import IdConverterBatchJobSubmitRequest, JobDocument, JobStatus
 from app.services.firestore import get_job_queue_service, get_id_converter_service
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
 MODEL_NAME = "gemini-2.5-flash"
+
+# Must stay byte-for-byte identical to the frontend
+# (src/components/Mithril/IdConverter/idConverterChunks.ts).
+CHUNK_SIZE = 5000
+
+
+def create_chunks(text: str) -> list[dict]:
+    """Split raw text into ~CHUNK_SIZE chunks, breaking on the nearest preceding
+    newline when possible.
+
+    Byte-for-byte port of the frontend `createChunks` in
+    `src/components/Mithril/IdConverter/idConverterChunks.ts`.
+
+    Returns a list of dicts ``{"originalIndex": i, "originalText": ...}``.
+    ``translatedText``/``status`` are intentionally omitted — they are filled in
+    by ``JobQueueService.create_id_converter_batch_job``.
+
+    Parity note (JS ``lastIndexOf`` vs Python ``rfind``):
+    JS ``text.lastIndexOf("\\n", end)`` searches backward and *allows the match
+    to start at index ``end``* (fromIndex is inclusive). Python
+    ``str.rfind(sub, start, stop)`` treats ``stop`` as exclusive, so to allow a
+    match AT ``end`` we search with ``stop = end + 1`` (clamped to ``len(text)``).
+    We also bound the search on the left by ``currentIndex`` so the subsequent
+    ``lastNewLine > currentIndex`` check has identical semantics to the JS code.
+    """
+    chunks: list[dict] = []
+    current_index = 0
+    length = len(text)
+
+    while current_index < length:
+        end = min(current_index + CHUNK_SIZE, length)
+
+        # Try to find the nearest newline to break cleanly
+        if end < length:
+            # JS: text.lastIndexOf("\n", end) — match may start at `end`,
+            # so the Python stop bound is `end + 1` (exclusive), clamped.
+            last_new_line = text.rfind("\n", current_index, min(end + 1, length))
+            if last_new_line > current_index:
+                end = last_new_line + 1
+
+        chunks.append({
+            "originalIndex": len(chunks),
+            "originalText": text[current_index:end],
+        })
+        current_index = end
+
+    return chunks
 
 
 class CancellationRequested(Exception):
@@ -149,6 +196,12 @@ async def process_glossary_analysis(
         )
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ idConverter document updated")
 
+        # Chain: automatically chunk the source text, create a batch conversion
+        # job, and enqueue it so the frontend no longer needs to trigger batch
+        # conversion. Failures here must NOT fail the glossary job itself — the
+        # frontend manual path can still recover.
+        await _chain_batch_conversion(job, entities, custom_api_key)
+
         # Update job with results
         state_machine.transition_to(JobStatus.COMPLETED)
         await job_queue_service.update_job_status(
@@ -178,6 +231,79 @@ async def process_glossary_analysis(
         logger.exception(f"[ID-CONV-GLOSSARY] {job_id} - Unexpected error: {type(e).__name__}: {str(e)}")
         video_error = classify_exception(e)
         return await _handle_glossary_error(job, video_error, state_machine, custom_api_key)
+
+
+async def _chain_batch_conversion(
+    job: JobDocument,
+    entities: list[dict],
+    custom_api_key: str | None,
+) -> None:
+    """Automatically create + enqueue the batch conversion job after glossary
+    analysis succeeds.
+
+    Any failure is caught and logged so the glossary job can still complete
+    successfully; the frontend manual fallback can then recover.
+    """
+    job_queue_service = get_job_queue_service()
+    id_converter_service = get_id_converter_service()
+
+    # Guard: without source text we cannot chunk (e.g. file_uri-only edge case).
+    # Leave the step at "analysis" to preserve the old manual fallback.
+    if not job.original_text:
+        logger.warning(
+            f"[ID-CONV-GLOSSARY] {job.id} - No original_text available; "
+            f"skipping automatic batch chaining (manual fallback preserved)"
+        )
+        return
+
+    try:
+        # Import here to avoid circular import (same pattern as _handle_glossary_error).
+        from app.workers.tasks import process_id_converter_batch_job
+
+        # Idempotency guard: if a batch job was already chained on a prior attempt
+        # (e.g. the worker died after chaining but before the glossary COMPLETED
+        # write, triggering a glossary retry), do not create a duplicate.
+        existing = await id_converter_service.get_data(job.project_id)
+        if existing and existing.get("batchJobId"):
+            logger.info(
+                f"[ID-CONV-GLOSSARY] {job.id} - Batch job already chained "
+                f"({existing['batchJobId']}); skipping duplicate chaining"
+            )
+            return
+
+        chunks = create_chunks(job.original_text)
+        logger.info(
+            f"[ID-CONV-GLOSSARY] {job.id} - Chaining batch conversion: "
+            f"{len(chunks)} chunk(s) from {len(job.original_text)} chars"
+        )
+
+        req = IdConverterBatchJobSubmitRequest(
+            project_id=job.project_id,
+            glossary=entities,
+            chunks=chunks,
+            api_key=None,  # real key is forwarded via the task queue, never stored
+        )
+        batch_job = await job_queue_service.create_id_converter_batch_job(req, job.user_id)
+
+        # Write step + batchJobId to the idConverter doc so the frontend resume
+        # path picks it up immediately (avoids the race where the frontend
+        # reloads before the batch handler's first chunk write).
+        await id_converter_service.update_step(
+            project_id=job.project_id,
+            current_step="processing",
+            batch_job_id=batch_job.id,
+        )
+
+        # Enqueue with the SAME custom_api_key the glossary handler received.
+        await process_id_converter_batch_job.kiq(batch_job.id, custom_api_key)
+        logger.info(
+            f"[ID-CONV-GLOSSARY] {job.id} - ✓ Enqueued batch conversion job {batch_job.id}"
+        )
+    except Exception:
+        logger.exception(
+            f"[ID-CONV-GLOSSARY] {job.id} - Failed to chain batch conversion; "
+            f"glossary job will still complete (manual fallback remains available)"
+        )
 
 
 async def _analyze_glossary_with_gemini(

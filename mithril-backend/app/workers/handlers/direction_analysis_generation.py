@@ -187,7 +187,9 @@ async def process_direction_analysis(
                 return {"job_id": job_id, "status": "cancelled"}
 
             # --- LAYER 2: Video Master ---
-            video_prompt = _build_video_prompt_input(story_results, clips, rag_context=rag_context)
+            video_prompt = _build_video_prompt_input(
+                story_results, clips, adapted_scenes_by_index or None, rag_context=rag_context
+            )
             video_response = await client.aio.models.generate_content(
                 model=MODEL_NAME,
                 contents=video_prompt,

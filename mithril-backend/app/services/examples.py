@@ -17,6 +17,16 @@ logger = logging.getLogger(__name__)
 COLLECTION = "mithril_examples"
 
 
+def normalize_genre(genre: str) -> str:
+    """Canonicalize a genre label for storage/lookup.
+
+    Ingested docs are stored lowercase (see scripts/ingest_train_jsonl.py GENRE_MAP),
+    but genre_hint arrives free-form (e.g. "Fantasy"). Lowercasing both sides keeps the
+    Chroma $eq genre filter from silently missing on case alone.
+    """
+    return genre.strip().lower()
+
+
 def classify_shot(
     *,
     scene_summary: str,
@@ -118,6 +128,7 @@ def add_example(
     color_hex: str = "",
 ) -> None:
     col = get_collection(COLLECTION, api_key)
+    genre = normalize_genre(genre)
     doc = f"{genre} {structure_slot} {scene_summary}"
     metadata: dict = {
         "genre": genre,
@@ -158,6 +169,7 @@ def _base_query(
     heldout_project_ids: frozenset[str] | None = None,
 ) -> list[dict]:
     col = get_collection(COLLECTION, api_key)
+    genre = normalize_genre(genre) if genre else genre
     query_text = f"{genre} {source_text[:600]}" if genre else source_text[:600]
 
     # Build where filter dynamically

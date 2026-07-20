@@ -373,19 +373,20 @@ export function ProcessingView({
 
   // Retry failed chunks by resubmitting the batch job
   const retryFailed = useCallback(() => {
-    // Reset failed chunks to pending and start a new job
-    setChunks((prev) => {
-      const next = [...prev];
-      next.forEach((chunk, idx) => {
-        if (chunk.status === "error") {
-          next[idx] = { ...next[idx], status: "pending" };
-        }
-      });
-      return next;
-    });
-    // After reset, user can click Start to resubmit
+    // Reset any error/in-flight chunks back to pending for a clean redisplay.
+    setChunks((prev) =>
+      prev.map((chunk) =>
+        chunk.status === "error" || chunk.status === "processing"
+          ? { ...chunk, status: "pending" }
+          : chunk
+      )
+    );
     setJobError(null);
-  }, []);
+    // Resubmit directly. The Start button is hidden once a batchJobId exists
+    // (hands-off flow), so a failed worker-created job must be recovered here
+    // rather than by a manual Start click — otherwise it is a dead end.
+    startProcessing();
+  }, [startProcessing]);
 
   const downloadTxt = () => {
     const fullText = chunks.map((c) => c.translatedText).join("\n\n");
@@ -495,7 +496,10 @@ export function ProcessingView({
                 </>
               )}
             </button>
-          ) : (
+          ) : !batchJobId ? (
+            // Manual Start is only a fallback: in the normal hands-off flow the
+            // worker already created and tracked a batch job (batchJobId truthy),
+            // so this button never shows and we avoid submitting a duplicate job.
             <button
               onClick={startProcessing}
               className="flex items-center gap-2 px-4 py-2 rounded-lg font-bold transition-all bg-[#619CD1] text-white hover:bg-[#619CD1]/80"
@@ -503,7 +507,7 @@ export function ProcessingView({
             >
               <Play size={18} /> {completedCount > 0 ? "Resume" : "Start"}
             </button>
-          )}
+          ) : null}
 
           {jobError && (
             <button

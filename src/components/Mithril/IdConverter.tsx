@@ -18,7 +18,6 @@ import type {
   IdConverterChunk,
   IdConverterStep,
 } from "./services/firestore/types";
-import { AnalysisView } from "./IdConverter/AnalysisView";
 import { ProcessingView } from "./IdConverter/ProcessingView";
 import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./IdConverter/hooks/useIdConverterOrchestrator";
 import { joinConvertedText } from "./IdConverter/idConverterChunks";
@@ -124,7 +123,7 @@ export default function IdConverter() {
       if (doc) {
 
         // If we expect glossary data but it's not there yet, retry
-        if (expectGlossary && retryCount < 5 && (!doc.glossary || doc.glossary.length === 0 || doc.currentStep !== "analysis")) {
+        if (expectGlossary && retryCount < 5 && (!doc.glossary || doc.glossary.length === 0 || doc.currentStep === "upload")) {
           const delay = Math.min(500 * Math.pow(2, retryCount), 3000);
           await new Promise(resolve => setTimeout(resolve, delay));
           await reloadData(retryCount + 1, clearLoadingOnComplete, expectGlossary);
@@ -592,27 +591,6 @@ export default function IdConverter() {
     [processFile]
   );
 
-  // Glossary confirmation handler
-  const handleGlossaryConfirm = useCallback(
-    async (updatedGlossary: IdConverterEntity[]) => {
-      if (!currentProjectId) return;
-
-      const newState = {
-        ...state,
-        glossary: updatedGlossary,
-        currentStep: "processing" as IdConverterStep,
-      };
-
-      setState(newState);
-
-      await updateIdConverter(currentProjectId, {
-        glossary: updatedGlossary,
-        currentStep: "processing",
-      });
-    },
-    [currentProjectId, state]
-  );
-
   // Update chunks during processing
   const handleUpdateChunks = useCallback(
     async (chunks: IdConverterChunk[]) => {
@@ -931,24 +909,15 @@ export default function IdConverter() {
             </div>
             <div className="relative flex justify-center">
               <span className="px-4 bg-white dark:bg-gray-800 text-[#619CD1] font-medium">
-                {state.currentStep === "analysis" ? "Entity Analysis" : "Processing"}
+                Processing
               </span>
             </div>
           </div>
 
-          {/* Analysis View */}
-          {state.currentStep === "analysis" && (
-            <AnalysisView
-              glossary={state.glossary}
-              context={{ text: state.originalFullText, fileUri: state.fileUri }}
-              onConfirm={handleGlossaryConfirm}
-              onRetake={handleReset}
-              apiKey={customApiKey}
-            />
-          )}
-
-          {/* Processing View */}
-          {(state.currentStep === "processing" || state.currentStep === "completed") && currentProjectId && (
+          {/* Processing View — also covers the "analysis" fallback (backend left
+              the step there because auto-chaining was skipped/failed): rendering
+              ProcessingView with no batchJobId surfaces the manual Start recovery. */}
+          {(state.currentStep === "analysis" || state.currentStep === "processing" || state.currentStep === "completed") && currentProjectId && (
             <div className="relative">
               <ProcessingView
                 key={`${currentProjectId}-${state.fileName}`}

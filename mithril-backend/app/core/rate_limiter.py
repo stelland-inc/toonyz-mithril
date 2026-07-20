@@ -48,6 +48,14 @@ PROVIDER_RATE_CONFIGS: dict[str, dict] = {
         "max_concurrent": 2,
         "cooldown_seconds": 0.5,
     },
+    # Global cap across all workers/projects. Replaces the per-worker
+    # asyncio.Semaphore(5) that multiplied by process count (uvicorn --workers 4
+    # + taskiq worker). Covers image generation AND style scoring, which share
+    # the same Gemini project quota and fire together during batch generation.
+    "gemini": {
+        "max_concurrent": 6,
+        "cooldown_seconds": 0,
+    },
 }
 
 # Key prefixes in Redis
