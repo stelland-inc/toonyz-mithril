@@ -17,6 +17,9 @@ boto3>=1.35.0
 # Google AI
 google-genai>=1.0.0
 
+# OpenAI (non-Gemini text LLM provider + eval judge)
+openai>=1.40.0
+
 # Google Cloud Monitoring
 google-cloud-monitoring>=2.21.0
 

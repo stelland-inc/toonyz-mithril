@@ -1,7 +1,7 @@
 """OpenAI text LLM provider.
 
 Structured JSON via ``response_format`` (json_schema), plain text via chat
-completions. The OpenAI SDK is already a backend dependency.
+completions. Requires the ``openai`` package (declared in requirements.txt).
 
 Key resolution: OpenAI ignores the per-call ``api_key`` (which callers populate
 with the Gemini/project key) and uses ``settings.openai_api_key`` or the
