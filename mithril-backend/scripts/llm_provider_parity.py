@@ -58,6 +58,8 @@ def _key_for(provider_id: str) -> str | None:
         return s.gemini_api_key or os.environ.get("GEMINI_API_KEY")
     if provider_id == "openai":
         return s.openai_api_key or os.environ.get("OPENAI_API_KEY")
+    if provider_id == "anthropic":
+        return s.anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY")
     return None
 
 
@@ -101,9 +103,14 @@ async def _main() -> None:
     parser.add_argument("--providers", nargs="+", default=["gemini", "openai"])
     parser.add_argument("--gemini-model", default="gemini-2.5-flash")
     parser.add_argument("--openai-model", default="gpt-4o")
+    parser.add_argument("--anthropic-model", default="claude-opus-4-8")
     args = parser.parse_args()
 
-    models = {"gemini": args.gemini_model, "openai": args.openai_model}
+    models = {
+        "gemini": args.gemini_model,
+        "openai": args.openai_model,
+        "anthropic": args.anthropic_model,
+    }
     for pid in args.providers:
         await _run(pid, models.get(pid, ""))
 

@@ -65,6 +65,9 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("OPENAI_API_KEY", "LIVE_EVAL_OPENAI_API_KEY"),
     )
 
+    # Anthropic (Claude) key: used by non-Gemini text stages (when *_LLM_PROVIDER=anthropic).
+    anthropic_api_key: str = ""
+
     # Chroma vector DB
     chroma_persist_path: str = "./chroma_data"
 

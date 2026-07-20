@@ -4,6 +4,7 @@ Mirrors ``app/providers/registry.py``. Gemini is registered at import time;
 non-Gemini providers register here as they are added.
 """
 
+from app.providers.llm.anthropic import AnthropicLLMProvider
 from app.providers.llm.base import LLMProvider
 from app.providers.llm.gemini import GeminiLLMProvider
 from app.providers.llm.openai import OpenAILLMProvider
@@ -35,3 +36,4 @@ def list_llm_provider_ids() -> list[str]:
 # Register built-in providers at import time.
 register_llm_provider(GeminiLLMProvider())
 register_llm_provider(OpenAILLMProvider())
+register_llm_provider(AnthropicLLMProvider())

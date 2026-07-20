@@ -29,6 +29,15 @@ class Usage:
         return cls(input_tokens=prompt, output_tokens=output, total_tokens=total)
 
     @classmethod
+    def from_anthropic(cls, usage: Any) -> "Usage":
+        """Map an Anthropic ``usage`` object into a Usage."""
+        if usage is None:
+            return cls(0, 0, 0)
+        prompt = getattr(usage, "input_tokens", 0) or 0
+        output = getattr(usage, "output_tokens", 0) or 0
+        return cls(input_tokens=prompt, output_tokens=output, total_tokens=prompt + output)
+
+    @classmethod
     def from_openai(cls, usage: Any) -> "Usage":
         """Map an OpenAI ``usage`` object into a Usage."""
         if usage is None:
