@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     storyboard_llm_model: str = "gemini-2.5-pro"
     story_splitter_llm_provider: str = "gemini"
     story_splitter_llm_model: str = "gemini-2.5-pro"
+    story_adaptation_llm_provider: str = "gemini"
+    story_adaptation_llm_model: str = "gemini-2.5-pro"
+    story_adaptation_reasoning_llm_model: str = "gemini-2.5-flash"
+    direction_analysis_llm_provider: str = "gemini"
+    direction_analysis_llm_model: str = "gemini-2.5-pro"
 
     # Chroma vector DB
     chroma_persist_path: str = "./chroma_data"

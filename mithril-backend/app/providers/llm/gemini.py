@@ -107,10 +107,11 @@ def _repair_json(text: str) -> str:
 async def generate_structured_with_client(
     client: Any,
     model: str,
-    prompt: str,
+    prompt: Any,
     response_schema: dict,
     *,
     system_instruction: str | None = None,
+    temperature: float | None = None,
     max_output_tokens: int | None = None,
     max_retries: int = 3,
     initial_delay_ms: int = 2000,
@@ -140,6 +141,8 @@ async def generate_structured_with_client(
             }
             if system_instruction is not None:
                 config_kwargs["system_instruction"] = system_instruction
+            if temperature is not None:
+                config_kwargs["temperature"] = temperature
             if max_output_tokens is not None:
                 config_kwargs["max_output_tokens"] = max_output_tokens
 
@@ -221,6 +224,8 @@ async def generate_structured_with_client(
                 }
                 if system_instruction is not None:
                     retry_config_kwargs["system_instruction"] = system_instruction
+                if temperature is not None:
+                    retry_config_kwargs["temperature"] = temperature
                 if max_output_tokens is not None:
                     retry_config_kwargs["max_output_tokens"] = max_output_tokens
 
@@ -262,16 +267,17 @@ class GeminiLLMProvider(LLMProvider):
     async def generate_structured(
         self,
         model: str,
-        prompt: str,
+        prompt: Any,
         response_schema: dict,
         *,
         api_key: str,
         system_instruction: str | None = None,
+        temperature: float | None = None,
         max_output_tokens: int | None = None,
         max_retries: int = 3,
         initial_delay_ms: int = 2000,
         meta: dict | None = None,
-    ) -> tuple[dict, Usage]:
+    ) -> tuple[Any, Usage]:
         from google import genai
 
         client = genai.Client(api_key=api_key)
@@ -281,6 +287,7 @@ class GeminiLLMProvider(LLMProvider):
             prompt,
             response_schema,
             system_instruction=system_instruction,
+            temperature=temperature,
             max_output_tokens=max_output_tokens,
             max_retries=max_retries,
             initial_delay_ms=initial_delay_ms,

@@ -47,30 +47,34 @@ class LLMProvider(ABC):
     async def generate_structured(
         self,
         model: str,
-        prompt: str,
+        prompt: Any,
         response_schema: dict,
         *,
         api_key: str,
         system_instruction: str | None = None,
+        temperature: float | None = None,
         max_output_tokens: int | None = None,
         max_retries: int = 3,
         initial_delay_ms: int = 2000,
         meta: dict | None = None,
-    ) -> tuple[dict, Usage]:
+    ) -> tuple[Any, Usage]:
         """Generate a structured JSON response.
 
         Args:
             model: Model name/version for this call.
-            prompt: User prompt string.
+            prompt: Prompt contents — a string, or a provider-native contents
+                list (e.g. Gemini ``Content``/``Part`` objects for multimodal).
             response_schema: JSON schema dict for structured output.
             api_key: Provider API key.
             system_instruction: Optional system instruction string.
+            temperature: Optional sampling temperature.
             max_output_tokens: Optional max output token limit.
             max_retries: Number of attempts before raising.
             initial_delay_ms: Initial backoff delay in milliseconds.
             meta: Optional dict with 'stage'/'prompt_version' for logging.
 
         Returns:
-            ``(parsed_dict, Usage)`` tuple.
+            ``(parsed_json, Usage)`` tuple — usually a dict, but a list when the
+            schema's top level is an array.
         """
         ...
