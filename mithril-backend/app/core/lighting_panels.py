@@ -22,7 +22,7 @@ from dataclasses import dataclass
 
 from google import genai
 from google.genai import types
-from PIL import Image
+from PIL import Image, ImageChops
 
 from app.core.rate_limiter import distributed_rate_limit
 from app.prompts.lighting_panels import (
@@ -42,21 +42,36 @@ logger = logging.getLogger(__name__)
 REF_CROP = (0.03, 0.10, 0.16, 0.58)
 
 FIGURE_ASPECT = "9:16"          # portrait, one standing figure
-# The whited-out region is the padded UNION of the three slots, so inter-panel gaps never leave a
-# sliver. Padding is generous LEFT/RIGHT/BOTTOM — all safe white margin (the strip is the rightmost,
-# bottom-most block in row 4) — where detection undershoots and the dark backdrop bleeds past the box.
-#
-# The TOP gets ZERO pad on purpose. The "STANDING (DAYLIGHT/…)" sublabels sit right above the
-# backdrops, and the box top lands either at the backdrop top (labels above it, kept) or above the
-# labels (removed) — but any upward pad that lands INSIDE the label band half-cuts the text, which is
-# uglier than either keeping or removing it. Zero top pad never lands mid-label; whether the sublabels
-# survive then just tracks how tightly the detector boxed that run, and both outcomes look clean.
-WHITEOUT_PAD_OUTER_FRAC = 0.14   # left of first + right of last slot
-WHITEOUT_PAD_TOP_FRAC = 0.0      # never pad up — an edge inside the label band half-cuts it
-WHITEOUT_PAD_BOTTOM_FRAC = 0.06  # down past any backdrop hanging below the box
+# The whited-out region is the UNION of the three panel boxes. The two axes are handled differently
+# because the failure modes differ:
+#  - LEFT/RIGHT: pad generously outward. It is all safe white margin (the strip is the rightmost block
+#    in row 4) and it closes inter-panel gaps + any backdrop bleeding past an under-detected outer edge.
+#  - TOP: small upward pad. The detector is told to start at the thin gradient/header strip, but it
+#    under-reports it in practice (NIGHT's blue header bar survived), so a modest pad reclaims it. It
+#    stays small because the row above (vowels / any sublabel) must not be clipped — the lighting panels
+#    are the last row with clear whitespace above, so a few percent is safe.
+#  - BOTTOM: this is where the two earlier bugs collided. A fixed downward pad either left the ground/
+#    boots strip behind (residual backdrop) or ate the "DAYLIGHT/BACKLIT/NIGHT" label. The fix is to
+#    stop the whiteout a few px ABOVE the detected label box: the whole colored panel — boots strip
+#    included — is erased, and the label word is provably never crossed. When no label was detected we
+#    fall back to the panel-box bottom (the detector is told to end at the boots strip).
+WHITEOUT_PAD_OUTER_FRAC = 0.14   # left of first slot + inter-panel gaps
+WHITEOUT_PAD_RIGHT_FRAC = 0.55   # right of last slot — bigger, to catch NIGHT's trailing cape sliver
+WHITEOUT_PAD_TOP_FRAC = 0.08     # small upward pad to reclaim the header strip the detector under-reports
+WHITEOUT_LABEL_GAP_PX = 4        # keep the whiteout this many px above the topmost label box
+FIGURE_BASELINE_GAP_PX = 2       # sit each figure's feet this many px above the label floor
 _DETECT_MODEL = "gemini-2.5-flash"
 _DETECT_TIMEOUT = 45.0
 _REGEN_TIMEOUT = 120.0
+
+
+Box = tuple[int, int, int, int]  # (x0, y0, x1, y1) in pixels
+
+
+@dataclass
+class Slot:
+    panel: Box          # full colored panel rectangle (backdrop to erase)
+    label: Box | None   # the DAYLIGHT/BACKLIT/NIGHT word below it — the whiteout stops above this
 
 
 @dataclass
@@ -93,7 +108,7 @@ async def _fix(sheet_bytes: bytes, api_key: str, identity: str) -> LightingFixRe
         return_exceptions=True,
     )
     slots_task = _detect_slots(sheet_bytes, w, h, api_key)
-    regen_results, boxes = await asyncio.gather(regen_task, slots_task)
+    regen_results, slots = await asyncio.gather(regen_task, slots_task)
 
     figures: dict[str, Image.Image] = {}
     for light, result in zip(LIGHTS, regen_results):
@@ -103,11 +118,11 @@ async def _fix(sheet_bytes: bytes, api_key: str, identity: str) -> LightingFixRe
             return LightingFixResult(sheet_bytes, applied=False, regen_count=regen_ok, reason="regen_failed")
         figures[light] = result
 
-    if len(boxes) != len(LIGHTS):
-        logger.warning("[LIGHTING-FIX] Expected %d slots, detected %d — aborting fix", len(LIGHTS), len(boxes))
-        return LightingFixResult(sheet_bytes, applied=False, regen_count=len(figures), reason=f"slots_{len(boxes)}")
+    if len(slots) != len(LIGHTS):
+        logger.warning("[LIGHTING-FIX] Expected %d slots, detected %d — aborting fix", len(LIGHTS), len(slots))
+        return LightingFixResult(sheet_bytes, applied=False, regen_count=len(figures), reason=f"slots_{len(slots)}")
 
-    repaired = _composite(sheet, boxes, figures)
+    repaired = _composite(sheet, slots, figures)
     buf = io.BytesIO()
     repaired.save(buf, format="PNG")
     logger.info("[LIGHTING-FIX] Repaired %d lighting panels", len(LIGHTS))
@@ -134,7 +149,7 @@ async def _regen_one(ref_bytes: bytes, light: str, identity: str, api_key: str) 
     return Image.open(io.BytesIO(data)).convert("RGB")
 
 
-async def _detect_slots(sheet_bytes: bytes, w: int, h: int, api_key: str) -> list[tuple[int, int, int, int]]:
+async def _detect_slots(sheet_bytes: bytes, w: int, h: int, api_key: str) -> list[Slot]:
     client = genai.Client(api_key=api_key)
 
     def _call():
@@ -153,10 +168,19 @@ async def _detect_slots(sheet_bytes: bytes, w: int, h: int, api_key: str) -> lis
     async with distributed_rate_limit("gemini"):
         response = await asyncio.wait_for(asyncio.to_thread(_call), timeout=_DETECT_TIMEOUT)
 
-    slots = json.loads(response.text)
-    boxes = [_box_to_px(s["box_2d"], w, h) for s in slots if "box_2d" in s]
-    boxes.sort(key=lambda b: b[0])  # left-to-right -> daylight, backlit, night
-    return boxes
+    slots: list[Slot] = []
+    for s in json.loads(response.text):
+        # Accept the new panel_box/label_box shape and the legacy box_2d shape.
+        panel_raw = s.get("panel_box") or s.get("box_2d")
+        if not panel_raw:
+            continue
+        label_raw = s.get("label_box")
+        slots.append(Slot(
+            panel=_box_to_px(panel_raw, w, h),
+            label=_box_to_px(label_raw, w, h) if label_raw else None,
+        ))
+    slots.sort(key=lambda s: s.panel[0])  # left-to-right -> daylight, backlit, night
+    return slots
 
 
 def _box_to_px(box_2d: list[int], w: int, h: int) -> tuple[int, int, int, int]:
@@ -172,36 +196,66 @@ def _box_to_px(box_2d: list[int], w: int, h: int) -> tuple[int, int, int, int]:
 
 def _composite(
     sheet: Image.Image,
-    boxes: list[tuple[int, int, int, int]],
+    slots: list[Slot],
     figures: dict[str, Image.Image],
 ) -> Image.Image:
     w, h = sheet.size
     out = sheet.copy()
+    panels = [s.panel for s in slots]
 
-    # Pass 1: white out the padded union of all slots in one rectangle — covers inter-panel gaps and
-    # any backdrop that bleeds past an under-detected outer edge.
-    avg_bw = sum(x1 - x0 for x0, _, x1, _ in boxes) / len(boxes)
-    avg_bh = sum(y1 - y0 for _, y0, _, y1 in boxes) / len(boxes)
+    # Pass 1: white out the union of the panel boxes, closing inter-panel gaps.
+    avg_bw = sum(x1 - x0 for x0, _, x1, _ in panels) / len(panels)
+    avg_bh = sum(y1 - y0 for _, y0, _, y1 in panels) / len(panels)
     pad_outer = round(WHITEOUT_PAD_OUTER_FRAC * avg_bw)
+    pad_right = round(WHITEOUT_PAD_RIGHT_FRAC * avg_bw)
     pad_top = round(WHITEOUT_PAD_TOP_FRAC * avg_bh)
-    pad_bottom = round(WHITEOUT_PAD_BOTTOM_FRAC * avg_bh)
-    ux0 = max(0, min(b[0] for b in boxes) - pad_outer)
-    uy0 = max(0, min(b[1] for b in boxes) - pad_top)
-    ux1 = min(w, max(b[2] for b in boxes) + pad_outer)
-    uy1 = min(h, max(b[3] for b in boxes) + pad_bottom)
+    ux0 = max(0, min(p[0] for p in panels) - pad_outer)
+    uy0 = max(0, min(p[1] for p in panels) - pad_top)
+    # Extra right reach: the rightmost (NIGHT) panel is the last block on the row — only white margin to
+    # its right — and a flowing cape routinely extends past its detected box, leaving a vertical sliver.
+    ux1 = min(w, max(p[2] for p in panels) + pad_right)
+
+    # Bottom edge: stop just above the topmost detected label so the boots strip is erased but the
+    # label word survives. Fall back to the panel-box bottom when no label was detected.
+    label_tops = [s.label[1] for s in slots if s.label]
+    if label_tops:
+        uy1 = min(label_tops) - WHITEOUT_LABEL_GAP_PX
+    else:
+        uy1 = max(p[3] for p in panels)
+    uy1 = min(h, max(uy1, uy0 + 1))
     out.paste((255, 255, 255), (ux0, uy0, ux1, uy1))
 
-    # Pass 2: paste each fitted figure centered in its original (unpadded) slot.
-    for light, (x0, y0, x1, y1) in zip(LIGHTS, boxes):
-        bw, bh = x1 - x0, y1 - y0
-        fig = _fit_into(figures[light], bw, bh)
+    # Pass 2: paste each figure at a UNIFORM height, BOTTOM-ALIGNED on a common baseline just above the
+    # label. Each figure is first autocropped to its actual pixels (gemini frames every regen with a
+    # different amount of white margin — without the crop, contain-fit makes one figure tall and the next
+    # tiny). Target height = the cleared slot height, capped so a figure never exceeds its panel width.
+    slot_h = max(1, uy1 - uy0)
+    cropped = {light: _autocrop_white(figures[light]) for light in LIGHTS}
+    target_h = slot_h
+    for (x0, _, x1, _), light in zip(panels, LIGHTS):
+        bw = x1 - x0
+        fig = cropped[light]
+        target_h = min(target_h, round(bw * fig.height / fig.width))  # cap by narrowest panel's width fit
+    baseline = uy1 - FIGURE_BASELINE_GAP_PX
+    for light, (x0, _, x1, _) in zip(LIGHTS, panels):
+        bw = x1 - x0
+        fig = _scale_to_height(cropped[light], target_h)
         ox = x0 + (bw - fig.width) // 2
-        oy = y0 + (bh - fig.height) // 2
-        out.paste(fig, (ox, oy))
+        oy = baseline - fig.height
+        out.paste(fig, (ox, max(uy0, oy)))
     return out
 
 
-def _fit_into(fig: Image.Image, bw: int, bh: int) -> Image.Image:
-    """Resize fig to fit inside (bw, bh) preserving aspect (contain)."""
-    scale = min(bw / fig.width, bh / fig.height)
-    return fig.resize((max(1, round(fig.width * scale)), max(1, round(fig.height * scale))), Image.LANCZOS)
+def _autocrop_white(fig: Image.Image) -> Image.Image:
+    """Trim near-white margins so every regen is measured by its actual figure pixels, not its framing."""
+    bg = Image.new("RGB", fig.size, (255, 255, 255))
+    diff = ImageChops.difference(fig, bg)
+    # Threshold so faint off-white/JPEG noise doesn't defeat the crop.
+    bbox = diff.point(lambda p: 255 if p > 12 else 0).getbbox()
+    return fig.crop(bbox) if bbox else fig
+
+
+def _scale_to_height(fig: Image.Image, target_h: int) -> Image.Image:
+    """Resize fig to exactly target_h, preserving aspect."""
+    scale = target_h / fig.height
+    return fig.resize((max(1, round(fig.width * scale)), max(1, target_h)), Image.LANCZOS)
