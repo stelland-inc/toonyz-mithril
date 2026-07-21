@@ -193,6 +193,9 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 "backgroundContext": c.get("background_context"),
                 "propNotes": c.get("prop_notes"),
                 "soundDesignHint": c.get("sound_design_hint"),
+                # Populated later by the action-script pass (_apply_action_script);
+                # defaults to None here so the key is always present on the persisted clip.
+                "clipNarrative": None,
             })
         follows_ref_index = None
         raw_ref_idx = s.get("follows_reference_index")

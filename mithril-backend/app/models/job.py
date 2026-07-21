@@ -1282,6 +1282,8 @@ class AdaptedClip(CamelCompatModel):
     background_context: str | None = None
     prop_notes: str | None = None
     sound_design_hint: str | None = None
+    # Per-clip causal narrative emitted by the stage-05 action-script pass.
+    clip_narrative: str | None = None
 
 
 class AdaptedScene(CamelCompatModel):

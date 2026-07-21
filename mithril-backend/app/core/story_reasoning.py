@@ -190,6 +190,20 @@ def _apply_action_script(scenes: list[dict], items: list[dict]) -> None:
         if not (0 <= scene_index < len(scenes)):
             continue
         action_script = item.get("action_script")
-        if not isinstance(action_script, str) or not action_script.strip():
-            continue
-        scenes[scene_index]["actionScript"] = action_script
+        if isinstance(action_script, str) and action_script.strip():
+            scenes[scene_index]["actionScript"] = action_script
+
+        # Per-clip causal narrative (clipNarrative). Defensive index match by
+        # clip_index — on miss, skip that clip's narrative rather than raising.
+        clip_map = {c.get("clipIndex"): c for c in scenes[scene_index].get("clips", [])}
+        for rc in item.get("clips", []) or []:
+            if not isinstance(rc, dict):
+                continue
+            try:
+                clip_index = int(rc.get("clip_index"))
+            except (TypeError, ValueError):
+                continue
+            clip_narrative = rc.get("clip_narrative")
+            clip = clip_map.get(clip_index)
+            if clip is not None and isinstance(clip_narrative, str) and clip_narrative.strip():
+                clip["clipNarrative"] = clip_narrative

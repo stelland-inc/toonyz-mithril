@@ -184,8 +184,19 @@ ACTION_SCRIPT_SCHEMA = {
                 "properties": {
                     "scene_index": {"type": "INTEGER"},
                     "action_script": {"type": "STRING"},
+                    "clips": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "clip_index": {"type": "INTEGER"},
+                                "clip_narrative": {"type": "STRING"},
+                            },
+                            "required": ["clip_index", "clip_narrative"],
+                        },
+                    },
                 },
-                "required": ["scene_index", "action_script"],
+                "required": ["scene_index", "action_script", "clips"],
             },
         },
     },
@@ -576,7 +587,17 @@ def _build_action_script_prompt(scenes: list[dict]) -> str:
 - 클립에 없는 사건을 새로 지어내지 마세요.
 - action_script는 클립의 action/dialogue 텍스트와 반드시 같은 언어로 작성하세요 — 번역하지 마세요.
 
+추가로, 각 씬의 clips 배열에 있는 클립마다 clip_narrative(클립별 인과적 서술)를 작성하세요:
+- clip_narrative는 "직전 클립에서 방금 무슨 일이 일어났는지 → 이 클립에서 무엇을 하는지"로 이어지는
+  인과적 연결과, 그 과정에서 발생하는 감정적 변화(emotional shift)를 함께 담은 1~2문장이어야 합니다.
+- action_script와 동일한 규칙을 따르세요: 현재 시제, 캐릭터 이름(NAME)을 주어로 사용, 카메라 용어
+  절대 금지(액션 / 표정 / 대사만 서술), 클립에 없는 사건을 새로 지어내지 마세요.
+- 씬의 첫 클립은 직전 클립이 없으므로, 씬 진입 시점의 상황 → 이 클립이 하는 일로 서술하세요.
+- clip_narrative는 클립의 action/dialogue 텍스트와 반드시 같은 언어로 작성하세요 — 번역하지 마세요.
+- 씬의 모든 클립(clip_index)에 대해 빠짐없이 clip_narrative를 작성하세요.
+
 씬 목록:
 {scenes_block}
 
-각 씬(scene_index)마다 하나의 {{scene_index, action_script}}를 JSON으로 출력하세요."""
+각 씬(scene_index)마다 하나의 {{scene_index, action_script, clips: [{{clip_index, clip_narrative}}, ...]}}를
+JSON으로 출력하세요."""

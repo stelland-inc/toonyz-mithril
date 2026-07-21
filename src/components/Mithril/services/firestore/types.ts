@@ -177,6 +177,8 @@ export interface AdaptedClip {
   dialogue?: string;
   internalThought?: string;
   emotionalBeat: string;
+  /** Per-clip causal narrative emitted by the stage-05 action-script pass (Epic #610). */
+  clipNarrative?: string;
   // Characters
   charactersFeatured: string[];
   characterEmotions: Record<string, string>;
