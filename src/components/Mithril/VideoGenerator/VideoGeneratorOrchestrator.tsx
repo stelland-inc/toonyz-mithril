@@ -324,7 +324,7 @@ export default function VideoGeneratorOrchestrator() {
                   videoPrompt: storyboardClip.videoPrompt || "",
                   soraVideoPrompt: storyboardClip.soraVideoPrompt || "",
                   veoVideoPrompt: storyboardClip.veoVideoPrompt || "",
-                  length: storyboardClip.length || "4초",
+                  length: storyboardClip.length || "8초",
                   imageBase64: imageUrl,
                   videoUrl: savedClip?.videoRef || null,
                   jobId: savedClip?.jobId || null,
@@ -373,7 +373,7 @@ export default function VideoGeneratorOrchestrator() {
                   videoPrompt: clip.videoPrompt || "",
                   soraVideoPrompt: clip.soraVideoPrompt || "",
                   veoVideoPrompt: clip.veoVideoPrompt || "",
-                  length: clip.length || "4초",
+                  length: clip.length || "8초",
                   imageBase64: imageUrl,
                   videoUrl: savedClip?.videoRef || null,
                   jobId: savedClip?.jobId || null,
@@ -397,7 +397,7 @@ export default function VideoGeneratorOrchestrator() {
                 videoPrompt: savedClip.videoPrompt || "",
                 soraVideoPrompt: "",
                 veoVideoPrompt: "",
-                length: savedClip.length || "4초",
+                length: savedClip.length || "8초",
                 imageBase64: imageUrl,
                 videoUrl: savedClip.videoRef || null,
                 jobId: savedClip.jobId || null,
@@ -537,7 +537,7 @@ export default function VideoGeneratorOrchestrator() {
         const validDurations = constraints?.durations || [4, 8, 12];
         const parsedDuration = clip.customDuration ?? (() => {
           const durationMatch = clip.length.match(/(\d+)/);
-          return durationMatch ? parseInt(durationMatch[1], 10) : 4;
+          return durationMatch ? parseInt(durationMatch[1], 10) : 8;
         })();
         const mappedDuration = validDurations.reduce((prev, curr) =>
           Math.abs(curr - parsedDuration) < Math.abs(prev - parsedDuration)

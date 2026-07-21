@@ -321,7 +321,7 @@ def _build_animation_prompt(
 - colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
-- estimatedDurationSeconds: 이 클립의 예상 재생 시간 (초, 통상 2~8초)
+- estimatedDurationSeconds: 이 클립이 화면에서 필요로 하는 호흡의 길이를 초 단위로 추정하세요 (2~10초). 짧은 컷·전환은 낮게, 액션/충격 비트나 감정을 머금는 롱테이크는 높게(9~10) 추정하십시오. 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다.
 - dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
 - internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
 - backgroundContext (선택): 배경 장소 및 설정 설명
@@ -422,7 +422,7 @@ def _build_trailer_prompt(
 - colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
-- estimatedDurationSeconds: 이 클립의 예상 재생 시간 (초, 통상 2~8초)
+- estimatedDurationSeconds: 이 클립이 화면에서 필요로 하는 호흡의 길이를 초 단위로 추정하세요 (2~10초). 짧은 컷·전환은 낮게, 액션/충격 비트나 감정을 머금는 롱테이크는 높게(9~10) 추정하십시오. 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다.
 - dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
 - internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
 - backgroundContext (선택): 배경 장소 및 설정 설명

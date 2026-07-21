@@ -3,6 +3,7 @@
 import logging
 
 from app.config import get_settings
+from app.core.clip_duration import apply_clip_durations
 from app.core.direction_grammar import DIRECTION_PATTERNS
 from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.errors import VideoJobError, classify_exception
@@ -523,6 +524,11 @@ async def process_story_adaptation(
             _seed_focus_character(scene)
             _suppress_ignored_hints(scene)
         await _generate_clip_emotion_progression(job_id, job, api_key, result["adaptedScenes"])
+
+        # Deterministic clip-duration assignment (Seedance 5/8/10 grid) + budget
+        # rebalancing. Runs after sceneTier is final and before persistence so
+        # estimatedDurationSeconds is authoritative downstream. Pure, fail-soft.
+        apply_clip_durations(result["adaptedScenes"], job.target_duration)
 
         # Pass A (issue #584) — weave each scene's ordered clips into a continuous action-line
         # prose script written onto the scene as `actionScript`. Fail-open; derived post-hoc.

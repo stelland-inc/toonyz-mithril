@@ -14,6 +14,7 @@ import anyio
 
 
 from app.config import get_settings
+from app.core.clip_duration import snap_to_grid
 from app.core.direction_grammar import get_pattern
 from app.core.errors import (
     ErrorCode,
@@ -437,7 +438,7 @@ For every clip in the CLIP SPECIFICATIONS block above, produce the following out
 - `backgroundPrompt`: Seed from `backgroundContext`; the AI may expand with style, but the physical space described in `backgroundContext` must be preserved verbatim as the starting point.
 - `dialogue`: Copy verbatim from clip spec `dialogue` (use empty string if spec says "none").
 - `sfx` / `bgm`: Derive from `soundDesignHint`.
-- `length`: Use `estimatedDurationSeconds` (format as Korean e.g. "4초").
+- `length`: Use `estimatedDurationSeconds` verbatim (already snapped to the Seedance 5/8/10s grid; format as Korean e.g. "8초"). Do not substitute any other value.
 
 Rules:
 - Do NOT invent actions, characters, or emotions not present in the clip spec.
@@ -850,6 +851,30 @@ def _flatten_clips(result: dict) -> list[dict]:
         for scene in result.get("scenes", [])
         for clip in scene.get("clips", [])
     ]
+
+
+def _snap_clip_lengths_to_grid(result: dict) -> int:
+    """Force every clip's `length` (and `estimatedDurationSeconds`, if present)
+    onto the Seedance 5/8/10s grid. Returns the number of clips whose length
+    string changed. Idempotent for already-on-grid values.
+
+    `length` is stored as a Korean string like "8초"; the leading digits are
+    parsed, snapped, and rewritten in the same format. Clips with no parseable
+    length are set to the grid default.
+    """
+    changed = 0
+    for clip in _flatten_clips(result):
+        raw_length = clip.get("length")
+        digits = re.search(r"\d+", str(raw_length)) if raw_length is not None else None
+        current = int(digits.group()) if digits else None
+        snapped = snap_to_grid(current if current is not None else clip.get("estimatedDurationSeconds"))
+        new_length = f"{snapped}초"
+        if new_length != raw_length:
+            clip["length"] = new_length
+            changed += 1
+        if "estimatedDurationSeconds" in clip:
+            clip["estimatedDurationSeconds"] = snapped
+    return changed
 
 
 def _merge_batch_results(batch_results: list[dict]) -> dict:
@@ -1314,6 +1339,16 @@ async def process_storyboard(
 
         # Check for cancellation after AI call
         await check_cancellation(job_id)
+
+        # Deterministic safety net: force every clip's `length` onto the Seedance
+        # 5/8/10s grid regardless of path. The free-form path already receives
+        # grid-snapped estimatedDurationSeconds from story-adaptation, but the
+        # trailer path authors durations itself (non-sequential restructure, no
+        # upstream assignment), so this guarantees no off-grid length reaches the
+        # video stage and gets clamped/discarded at generation time.
+        snapped_lengths = _snap_clip_lengths_to_grid(result)
+        if snapped_lengths:
+            logger.info(f"[STORYBOARD] {job_id} - Snapped {snapped_lengths} clip length(s) to Seedance grid")
 
         # Overwrite backgroundPrompt for any clip reusing a previous-part background ID
         patched = _apply_cross_part_background_consistency(result, job.prev_part_context)

@@ -111,13 +111,8 @@ def _render_free_form(
     - 한 번 할당된 backgroundId는 해당 장소가 다시 등장할 때 절대 바꾸지 않습니다.
     - 클립 작성 시 사전 할당한 ID 목록만 참조하십시오. 새 ID를 즉흥적으로 생성하지 마십시오.
 
-    **[CRITICAL: 클립 길이 계산 규칙 (엄격 준수)]**
-    모든 클립의 길이는 **절대로 4초를 넘을 수 없습니다.** 대사가 있는 경우, **'dialogueEn'의 단어 수를 직접 세어서** 아래 표에 따라 시간을 할당하십시오.
-
-    | dialogueEn 단어 수 | 할당 시간 | 비고 |
-    | :--- | :--- | :--- |
-    | **0 ~ 5 단어** | **2초** | 짧은 감탄사, 단답 |
-    | **6 단어 이상** | **4초** | **최대 길이**. 만약 4초 안에 대사를 다 칠 수 없을 정도로 길다면, **반드시 대사를 쪼개어 B-roll 클립과 함께 여러 클립으로 나누세요.** |
+    **[CRITICAL: 클립 길이(length) 규칙]**
+    {"각 클립의 length는 위 각색 결과 클립 스펙의 `estimatedDurationSeconds` 값을 그대로 사용하십시오. 이 값은 이미 Seedance 생성 격자(5/8/10초)로 확정되어 있으므로 임의로 바꾸지 마십시오." if adapted_mode else "각 클립의 length는 5초, 8초, 10초 중 하나여야 합니다. 컷의 호흡에 맞춰 선택하되, 대사가 길거나 감정을 머금는 롱테이크는 8~10초, 짧은 전환·인서트컷은 5초로 배정하십시오. 다른 값(1/2/4초 등)은 사용하지 마십시오."}
 
     **[CRITICAL: 동적 변환 씬 — 강제 2-클립 분할 규칙 (#298)]**
     씬이 AI가 단일 연속 샷으로 렌더링할 수 없는 **동적 공간·상태 변환** (예: 변신, 텔레포트, 순간이동, 환경 전환, 규모 변화, 형태 변형)을 묘사하는 경우, 반드시 **정확히 2개의 클립**으로 분할하십시오:
@@ -220,7 +215,7 @@ def _render_free_form(
 
     11. **bgmEn**: bgm의 영어 번역
 
-    13. **length**: "1초", "2초", "4초" 형식
+    13. **length**: "5초", "8초", "10초" 중 하나 (Seedance 생성 격자). 각색 결과의 estimatedDurationSeconds가 있으면 그 값을 그대로 사용.
 
     14. **accumulatedTime**: "MM:SS" 형식 누적 시간
 
@@ -396,7 +391,7 @@ def _render_trailer(
     - backgroundIdA/B/C/D도 동일 형식, 각 이미지 프롬프트 구도에 맞는 앵글 선택
 
     **[CRITICAL: 클립 길이 계산 규칙]**
-    모든 클립의 길이는 **절대로 4초를 넘을 수 없습니다.** dialogueEn 단어 수 기준: 0~5단어=2초, 6단어 이상=4초(최대).
+    각 클립의 length는 5/8/10초 중 하나여야 합니다(Seedance 생성 격자). 각색 결과 클립 스펙의 estimatedDurationSeconds가 있으면 그 값을 그대로 사용하고, 없으면 컷 호흡에 맞춰 5(짧은 전환)·8(기본)·10(액션/롱테이크)을 선택하십시오. 1/2/4초 등 다른 값은 금지합니다.
 
     **[가장 중요한 규칙]**
     하나의 클립은 반드시 하나의 단일 동작이나 정지된 장면만을 묘사해야 합니다.
@@ -457,7 +452,7 @@ def _render_trailer(
     10. **bgm**: 한국어 배경음악
     11. **bgmEn**: bgm의 영어 번역
 
-    13. **length**: "1초", "2초", "4초" 형식
+    13. **length**: "5초", "8초", "10초" 중 하나 (Seedance 생성 격자). 각색 결과의 estimatedDurationSeconds가 있으면 그 값을 그대로 사용.
     14. **accumulatedTime**: "MM:SS" 형식 누적 시간
     15. **backgroundPrompt**: 영어로 AI 이미지 생성용 배경 환경 묘사 프롬프트를 작성합니다.
     - **반드시 다음 형식으로 시작**: `"2d anime background no characters. Wide shot. [장르 + setting — 예: Modern Contemporary setting, Western Fantasy setting, Sci-Fi Thriller setting]"`
@@ -604,7 +599,7 @@ def _render_slot(
     11. **narration/narrationEn**: 대사 없는 클립의 나레이션 (원본 발췌)
     12. **sfx/sfxEn**: 효과음
     13. **bgm/bgmEn**: 배경음악
-    14. **length**: "2초" 또는 "4초" (dialogueEn 단어 수 기준: 0~5=2초, 6+=4초)
+    14. **length**: "5초", "8초", "10초" 중 하나 (Seedance 생성 격자). estimatedDurationSeconds가 있으면 그 값을 사용.
     15. **accumulatedTime**: "MM:SS" 형식 (이전 슬롯 누적에서 이어짐)
 
     16. **backgroundPrompt**: "2d anime background no characters. Wide shot. [setting]"로 시작.
