@@ -53,13 +53,23 @@ class StoryboardQAReport:
 # ============================================================================
 
 
-def evaluate_camera_qa(clips: list[dict]) -> QARubricItem:
-    """Reuse `evaluate_camera_distribution` from camera_choreography.py."""
-    dist = evaluate_camera_distribution(clips)
+def evaluate_camera_qa(
+    clips: list[dict],
+    clip_tiers: list[str] | None = None,
+) -> QARubricItem:
+    """Reuse `evaluate_camera_distribution` from camera_choreography.py.
+
+    ``clip_tiers`` is a per-clip sceneTier list positionally aligned with
+    ``clips`` (see `_clip_tiers_from_scenes`). When provided, clips in `core`
+    scenes are excluded from the distribution balance so sustained-tension
+    passages that deliberately repeat a technique don't false-fail the gate.
+    """
+    dist = evaluate_camera_distribution(clips, clip_tiers=clip_tiers)
     status: QAStatus = "pass" if dist.is_ok else "fail"
     detail = (
         f"max_technique={dist.max_technique!r} max_share={dist.max_share * 100:.1f}% "
-        f"distinct_count={dist.distinct_count} invalid_count={dist.invalid_count}"
+        f"distinct_count={dist.distinct_count} invalid_count={dist.invalid_count} "
+        f"excluded_core_count={dist.excluded_core_count}"
     )
     return QARubricItem(
         item="camera_technique_balance",
@@ -72,6 +82,7 @@ def evaluate_camera_qa(clips: list[dict]) -> QARubricItem:
             "max_share": dist.max_share,
             "distinct_count": dist.distinct_count,
             "invalid_count": dist.invalid_count,
+            "excluded_core_count": dist.excluded_core_count,
             "exceeds_target": dist.exceeds_target,
             "exceeds_hard_limit": dist.exceeds_hard_limit,
         },
@@ -693,6 +704,35 @@ def _flatten(result: dict) -> list[dict]:
     ]
 
 
+_VALID_TIERS = ("core", "standard", "filler")
+
+
+def _clip_tiers_from_scenes(
+    result_scenes: list[dict],
+    adapted_scenes: list[dict] | None,
+) -> list[str]:
+    """Build a per-clip sceneTier list aligned with `_flatten(result)` order.
+
+    sceneTier lives on the upstream adapted scene, not the storyboard output.
+    Uses the same positional adapted[i] <-> output[i] correlation as
+    `build_split_reconciliation`. Iterates output scenes/clips in the exact
+    order `_flatten` does, so the returned list lines up index-for-index with
+    the flattened clip list. Scenes without a resolvable tier default to
+    "standard" (i.e. counted toward the distribution, never excluded).
+    """
+    adapted = adapted_scenes or []
+    tiers: list[str] = []
+    for i, scene in enumerate(result_scenes):
+        tier = "standard"
+        if i < len(adapted):
+            raw = adapted[i].get("sceneTier") or adapted[i].get("scene_tier")
+            if raw in _VALID_TIERS:
+                tier = raw
+        for _ in scene.get("clips", []) or []:
+            tiers.append(tier)
+    return tiers
+
+
 def build_storyboard_qa_report(
     job_id: str,
     result: dict,
@@ -706,9 +746,10 @@ def build_storyboard_qa_report(
     """
     scenes = result.get("scenes", []) or []
     clips = _flatten(result)
+    clip_tiers = _clip_tiers_from_scenes(scenes, adapted_scenes)
 
     items = [
-        evaluate_camera_qa(clips),
+        evaluate_camera_qa(clips, clip_tiers=clip_tiers),
         evaluate_background_continuity_qa(clips),
         evaluate_clip_count_qa(clips, exact_clip_count, scenes, adapted_scenes=adapted_scenes),
         evaluate_bare_emotion_qa(clips),

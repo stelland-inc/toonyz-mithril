@@ -27,6 +27,13 @@ TARGET_MAX_SHARE = 0.30   # Soft target: no technique should exceed this share.
 HARD_MAX_SHARE = 0.50     # Hard fail: exceeding this share must regenerate.
 MIN_DISTINCT_TECHNIQUES = 3  # Minimum number of distinct techniques used.
 
+# Scene tier (from the upstream story-adaptation stage; see
+# story_adaptation_generation._derive_scene_tier). Clips belonging to `core`
+# scenes — key reveals / crises / cliffhangers — are deliberately allowed to
+# repeat the same technique to sustain tension, so they are excluded from the
+# distribution math below. Only `standard` / `filler` clips are balanced.
+CORE_TIER = "core"
+
 
 def compute_camera_histogram(clips: list[dict]) -> dict[str, int]:
     """Count `cameraTechnique` values across all clips.
@@ -60,6 +67,7 @@ class CameraDistributionResult:
     histogram: dict[str, int] = field(default_factory=dict)
     total: int = 0
     invalid_count: int = 0
+    excluded_core_count: int = 0
     distinct_count: int = 0
     max_technique: str = ""
     max_share: float = 0.0
@@ -69,17 +77,40 @@ class CameraDistributionResult:
     is_ok: bool = True
 
 
-def evaluate_camera_distribution(clips: list[dict]) -> CameraDistributionResult:
+def evaluate_camera_distribution(
+    clips: list[dict],
+    clip_tiers: list[str] | None = None,
+) -> CameraDistributionResult:
     """Pure function computing the camera technique distribution health of a clip sequence.
 
-    If there are no clips, returns a trivially-ok result.
+    ``clip_tiers``, when provided, is a per-clip sceneTier list positionally
+    aligned with ``clips`` (missing entries default to non-core). Clips whose
+    tier is ``core`` are excluded from the distribution math: sustained-tension
+    passages may legitimately repeat one technique, so counting them would
+    false-fail the gate. The number of excluded clips is reported via
+    ``excluded_core_count``. When ``clip_tiers`` is None, every clip is counted
+    (backward-compatible behavior).
+
+    If there are no eligible clips, returns a trivially-ok result.
     """
-    total = len(clips)
+    if clip_tiers is None:
+        eligible = clips
+        excluded_core_count = 0
+    else:
+        eligible = [
+            clip
+            for idx, clip in enumerate(clips)
+            if (clip_tiers[idx] if idx < len(clip_tiers) else "") != CORE_TIER
+        ]
+        excluded_core_count = len(clips) - len(eligible)
+
+    total = len(eligible)
     if total == 0:
         return CameraDistributionResult(
             histogram={technique: 0 for technique in CAMERA_TECHNIQUES},
             total=0,
             invalid_count=0,
+            excluded_core_count=excluded_core_count,
             distinct_count=0,
             max_technique="",
             max_share=0.0,
@@ -89,8 +120,8 @@ def evaluate_camera_distribution(clips: list[dict]) -> CameraDistributionResult:
             is_ok=True,
         )
 
-    histogram = compute_camera_histogram(clips)
-    invalid_count = count_invalid_camera_techniques(clips)
+    histogram = compute_camera_histogram(eligible)
+    invalid_count = count_invalid_camera_techniques(eligible)
     distinct_count = sum(1 for count in histogram.values() if count > 0)
 
     max_technique = ""
@@ -112,6 +143,7 @@ def evaluate_camera_distribution(clips: list[dict]) -> CameraDistributionResult:
         histogram=histogram,
         total=total,
         invalid_count=invalid_count,
+        excluded_core_count=excluded_core_count,
         distinct_count=distinct_count,
         max_technique=max_technique,
         max_share=max_share,
@@ -147,8 +179,11 @@ def build_camera_rebalance_feedback(result: CameraDistributionResult) -> str:
         f"{overused_line}"
         f"{invalid_line}"
         f"카메라 기법(cameraTechnique)은 다음 6가지 표준 값 중 정확히 하나여야 합니다: {vocab_str}.\n"
-        f"전체 시퀀스 기준으로 단일 기법이 30%를 초과하면 목표 위반이며, 50%를 초과하면 절대 금지(하드 실패)입니다.\n"
-        f"또한 전체 시퀀스에서 최소 3종 이상(가능하면 6종 모두)의 기법을 사용해야 합니다.\n"
+        f"분배 규칙은 sceneTier가 standard 또는 filler인 클립만을 대상으로 계산합니다. "
+        f"이 대상 집합에서 단일 기법이 30%를 초과하면 목표 위반이며, 50%를 초과하면 절대 금지(하드 실패)입니다.\n"
+        f"sceneTier가 core인 씬(핵심 반전·위기·클리프행어)은 분배 계산에서 제외되며, "
+        f"긴장을 지속시키기 위해 동일한 기법을 의도적으로 반복해도 됩니다.\n"
+        f"또한 대상 집합에서 최소 3종 이상(가능하면 6종 모두)의 기법을 사용해야 합니다.\n"
         f"이번에는 각 클립의 cameraTechnique을 신중히 재배정하여 위 분배 규칙을 만족시키십시오. "
         f"모든 컷을 기본값으로 `fixed`로 처리하지 마십시오. "
         f"또한 각 클립의 videoPrompt에 사용된 카메라 지시문(camera language)도 새로 배정한 "
