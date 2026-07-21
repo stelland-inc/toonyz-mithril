@@ -295,14 +295,14 @@ def _build_animation_prompt(
 
 액션 밀도 원칙 (각 클립에 적용):
 - Visual Hook: 클립의 첫 1초에 가장 큰 시각적 변화(폭발, 빠른 줌인, Fast Motion 등)를 배치하세요
-- Time-Slice Structure: 각 클립(약 5초)을 [0-1.5s / 1.5-3.5s / 3.5-5s] 3구간으로 나눠, 구간마다 카메라 앵글 또는 동작 강도가 달라지도록 구성하세요
+- Time-Slice Structure: 클립을 길이에 따라 시간 구간으로 나눠 구간마다 카메라 앵글 또는 동작 강도가 달라지도록 구성하세요. 단, 구간 수는 아래 '클립 길이별 전개 구조'를 따릅니다 (5초=단일 구간, 8초=2단계, 10초=최대 2비트+전환). 5초 클립을 억지로 여러 단계로 쪼개지 마세요
 - Double Contrast: 모든 씬 전환 시 샷 사이즈(Close-up → Wide 등)와 카메라 모드(Static → Handheld 등)를 동시에 바꾸세요
 - Physics-Based Action: "싸운다"가 아니라 "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다"처럼 물리적 충돌 결과를 묘사하세요
 
 연출 계획 (direction plan) — 각 씬에 대해:
 - directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
 - directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Handheld urgency' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, handheld urgency, anamorphic lens flares")
-- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 반드시 3단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)와 샷 사이즈·카메라 모드 전환을 명시하세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
+- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 샷 사이즈·카메라 모드 전환을 명시하세요. 다단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)는 8초 이상 클립이 포함된 씬에 적용하고, 짧은 5초 단일 비트 클립에는 강요하지 마세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
 - scenePurpose: 이 씬의 감정·서사적 목적을 다음 중 하나로 태깅하세요: betrayal(배신·반전 핵심), danger(위기·위험 핵심), reveal(정보 공개·충격 폭로), regression(회귀·시간역행), confession(고백·감정 집중), awakening(각성·결심), battle(물리적 전투·액션), romance_tension(미묘한 로맨스 긴장), grief(상실·슬픔), revenge(복수·반격 예고), cliffhanger(다음 장면 궁금증). 확신이 없으면 생략해도 됩니다.{reference_attribution_line}
 - sceneTier: 이 씬의 정보 밀도를 standard 또는 filler 중 하나로 태깅하세요 (핵심 반전·위기·클리프행어급 씬은 별도로 자동 분류되므로 여기서는 태깅하지 마세요)
   - standard: 고조·갈등·대화 등 일반적인 스토리 진행 씬
@@ -321,7 +321,12 @@ def _build_animation_prompt(
 - colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
-- estimatedDurationSeconds: 이 클립이 화면에서 필요로 하는 호흡의 길이를 초 단위로 추정하세요 (2~10초). 짧은 컷·전환은 낮게, 액션/충격 비트나 감정을 머금는 롱테이크는 높게(9~10) 추정하십시오. 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다.
+- 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
+  · 5초 = 정확히 1개의 액션 비트. 단일 동작 또는 표정 하나. 전개(development) 없음.
+  · 8초 = 1개 액션 비트 + 짧은 전환 1개. 시작-전개 2단계 구조.
+  · 10초 = 최대 2개 액션 비트 + 전환 1개. 코어 씬의 멀티컷 시퀀스에 적합.
+  5초 분량에 10초짜리 전개를 욱여넣거나, 10초 클립을 5초 분량 내용으로 늘어뜨리는 것은 모두 하드 실패입니다.
+- estimatedDurationSeconds: 위 '클립 길이별 전개 구조'에 따라, 이 클립이 담은 액션 비트 수를 기준으로 5·8·10초 중 하나를 추정하세요 (비트 없음/단일 동작=5, 1비트+전환=8, 2비트+전환=10). 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다.
 - dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
 - internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
 - backgroundContext (선택): 배경 장소 및 설정 설명
@@ -422,7 +427,12 @@ def _build_trailer_prompt(
 - colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
-- estimatedDurationSeconds: 이 클립이 화면에서 필요로 하는 호흡의 길이를 초 단위로 추정하세요 (2~10초). 짧은 컷·전환은 낮게, 액션/충격 비트나 감정을 머금는 롱테이크는 높게(9~10) 추정하십시오. 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다.
+- 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
+  · 5초 = 정확히 1개의 액션 비트. 단일 동작 또는 표정 하나. 전개(development) 없음.
+  · 8초 = 1개 액션 비트 + 짧은 전환 1개. 시작-전개 2단계 구조.
+  · 10초 = 최대 2개 액션 비트 + 전환 1개. 코어 씬의 멀티컷 시퀀스에 적합.
+  5초 분량에 10초짜리 전개를 욱여넣거나, 10초 클립을 5초 분량 내용으로 늘어뜨리는 것은 모두 하드 실패입니다.
+- estimatedDurationSeconds: 위 '클립 길이별 전개 구조'에 따라, 이 클립이 담은 액션 비트 수를 기준으로 5·8·10초 중 하나를 추정하세요 (비트 없음/단일 동작=5, 1비트+전환=8, 2비트+전환=10). 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다.
 - dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
 - internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
 - backgroundContext (선택): 배경 장소 및 설정 설명
