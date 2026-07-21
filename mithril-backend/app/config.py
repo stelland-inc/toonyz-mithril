@@ -94,10 +94,11 @@ class Settings(BaseSettings):
     slot_validation_enabled: bool = True       # Gate generated shots against their slot contract
     slot_validation_max_retries: int = 2       # Extra slot regenerations after the first attempt
 
-    # Character-sheet lighting-panel fix. The DAYLIGHT/BACKLIT/NIGHT panels render the character on a
-    # dark/colored backdrop instead of white; this regenerates each figure standalone on white and
-    # composites it back into its slot. Fail-open — a failure returns the unmodified sheet.
-    lighting_panel_fix_enabled: bool = True
+    # Character-sheet lighting-panel fix (UNWIRED — kept as config record only). Regenerated each
+    # DAYLIGHT/BACKLIT/NIGHT figure standalone on white and composited it back, but the composite
+    # position/scale never landed cleanly (inconsistent figure heights, residual framing). Pulled from
+    # the handler; see app/core/lighting_panels.py + memory project_night_panel_fix. Default OFF.
+    lighting_panel_fix_enabled: bool = False
 
     # Story adaptation regen gate (soft, OFF by default).
     # Enforces a minimum reorder/visualize share by regenerating weak-but-valid results.
