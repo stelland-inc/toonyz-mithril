@@ -230,6 +230,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "narrativeBeat": s.get("narrative_beat", ""),
             "hookType": s.get("hook_type", ""),
             "adaptationAction": s.get("adaptation_action") or "keep",
+            "conversionReason": s.get("conversion_reason") or None,
             "charactersFeatured": s.get("characters_featured", []),
             "directionArchetype": s.get("direction_archetype"),
             "directionStyleMood": s.get("direction_style_mood"),
@@ -276,6 +277,24 @@ def _reorder_visualize_share(scenes: list[dict]) -> float:
     if not total:
         return 0.0
     return (counts["reorder"] + counts["visualize"]) / total
+
+
+def _gate_attempt_is_maxed_out(scenes: list[dict]) -> bool:
+    """True when at least one 'keep' scene remains and every remaining one carries a
+    conversionReason — i.e. the model held some scenes back and explicitly attested it reviewed
+    each one and conversion would break narrative validity. Only meaningful on regen-feedback
+    attempts (the gate feedback prompt is what asks for the reason); a first-pass result with no
+    reasons requested is never considered maxed out.
+
+    A zero-keep result (full conversion) is deliberately NOT treated as maxed out: an empty set
+    vacuously satisfies "every remaining keep has a reason," which would let a fully-compliant
+    (quota-chasing) attempt short-circuit acceptance without any real validity check — the exact
+    failure mode this gate exists to prevent. Full-conversion attempts fall through to the
+    existing best-by-share/exhaustion path instead, same as before this safeguard existed."""
+    keeps = [s for s in scenes if (s.get("adaptationAction") or "keep") == "keep"]
+    if not keeps:
+        return False
+    return all(bool(s.get("conversionReason")) for s in keeps)
 
 
 def _log_adaptation_action_distribution(job_id: str, scenes: list[dict]) -> None:
@@ -452,6 +471,20 @@ async def process_story_adaptation(
                 logger.info(
                     f"[STORY-ADAPTATION] Job {job_id} gate: share {share * 100:.1f}% "
                     f">= threshold {threshold * 100:.1f}%"
+                )
+                break
+            if _gate_attempt_is_maxed_out(result["adaptedScenes"]):
+                # Every remaining keep scene has a stated conversionReason — the model has
+                # already reviewed narrative validity and won't force further conversions.
+                # Accept this attempt as final even though it's below threshold, rather than
+                # regenerating again and letting a later, less-justified (higher-share) attempt
+                # win purely on the argmax-by-share fallback below.
+                best_share = share
+                best_result = result
+                logger.info(
+                    f"[STORY-ADAPTATION] Job {job_id} gate: share {share * 100:.1f}% "
+                    f"< threshold {threshold * 100:.1f}%, but all remaining keep scenes are "
+                    f"self-certified non-convertible — accepting without further regen"
                 )
                 break
             if gate_attempt >= gate_max_attempts:

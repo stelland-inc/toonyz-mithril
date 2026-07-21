@@ -28,6 +28,7 @@ STORY_ADAPTATION_SCHEMA = {
                         "type": "STRING",
                         "enum": ["keep", "reorder", "visualize", "compress", "omit"],
                     },
+                    "conversion_reason": {"type": "STRING"},
                     "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
                     "direction_archetype": {
                         "type": "STRING",
@@ -439,16 +440,24 @@ def _build_prompt(
 
 
 def _build_gate_feedback(current_share: float, target_share: float) -> str:
-    """Korean feedback block appended to the prompt when the regen gate fires, asking the
-    model to raise the reorder/visualize ratio. current_share/target_share are fractions 0.0-1.0."""
+    """Korean feedback block appended to the prompt when the regen gate fires. Asks the model
+    to judge narrative validity BEFORE converting a keep scene, and to state a conversion_reason
+    when it can't be converted, rather than force-converting keep scenes to hit the ratio.
+    current_share/target_share are fractions 0.0-1.0."""
     return (
         f"\n\n[재각색 피드백]\n"
         f"직전 결과의 reorder+visualize 비율이 {current_share * 100:.1f}%로 목표치 "
-        f"{target_share * 100:.1f}%에 미치지 못했습니다. 이번에는 원작에 충실한 범위 내에서 "
-        f"keep으로 분류된 씬들을 가능한 한 reorder(원작과 다른 시간/감정 순서로 재배치) 또는 "
-        f"visualize(원작의 짧은 묘사·암시를 시각적으로 확장·구체화)로 적극 전환하여 "
-        f"reorder+visualize 비율을 {target_share * 100:.1f}% 이상으로 높이세요. "
-        f"단, 원작에 없는 사건을 새로 만들어내지 말고 각 씬의 adaptationAction 값은 실제 각색 방식을 "
+        f"{target_share * 100:.1f}%에 미치지 못했습니다.\n\n"
+        f"이번에는 keep으로 분류된 모든 씬을 다음 순서로 다시 검토하세요:\n"
+        f"1. 이 씬을 reorder 또는 visualize로 전환할 경우 인과관계, 인물관계, 독자의 이해도가 "
+        f"깨지지 않는지 먼저 판단하세요.\n"
+        f"2. 전환 후에도 스토리가 자연스럽게 성립한다면 reorder 또는 visualize로 전환하세요.\n"
+        f"3. 전환 시 스토리가 깨지거나 인과관계 모순이 생긴다면 adaptationAction을 keep으로 "
+        f"유지하고, conversionReason 필드에 전환하지 않은 구체적인 이유를 기입하세요.\n"
+        f"4. 목표 비율({target_share * 100:.1f}%)은 반드시 달성해야 하는 할당량이 아니라 지향점입니다 - "
+        f"전환 가능한 모든 씬을 전환해도 목표치에 못 미치더라도, 숫자를 맞추기 위해 스토리를 "
+        f"억지로 깨뜨리지 마세요.\n\n"
+        f"원작에 없는 사건을 새로 만들어내지 말고, 각 씬의 adaptationAction 값은 실제 각색 방식을 "
         f"정확히 반영해야 합니다."
     )
 
