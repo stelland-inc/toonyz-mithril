@@ -236,6 +236,8 @@ class JobDocument(BaseModel):
     num_parts: int | None = None  # Number of parts to split into
     split_result: list[dict] | None = None  # Array of {text, cliffhangers} parts
     split_result_s3_key: str | None = None  # S3 key for the JSON split result
+    part_event_counts: list[int] | None = None  # QA: events per part (Stage 2)
+    guardrail_violation: bool | None = None  # QA: char-length guardrail fell back
 
     # Character Labeling-specific fields (for type=CHARACTER_LABELING)
     series_id: str | None = None  # User-assigned series ID for character master matching
@@ -841,6 +843,7 @@ class StorySplitterPart(BaseModel):
 
     text: str
     cliffhangers: list[StorySplitterCliffhanger] = []
+    eventCount: int | None = None  # QA: narrative events assigned to this part
 
 
 class StorySplitterJobStatusResponse(BaseModel):
@@ -852,6 +855,9 @@ class StorySplitterJobStatusResponse(BaseModel):
     # Result
     parts: list[StorySplitterPart] | None = None
     parts_count: int | None = None
+    # QA: Stage 2 event-balance diagnostics
+    part_event_counts: list[int] | None = None
+    guardrail_violation: bool | None = None
     # Error handling
     error: JobError | None = None
     created_at: datetime
