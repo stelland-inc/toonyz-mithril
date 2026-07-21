@@ -1,11 +1,7 @@
 """ID Converter generation task handlers."""
 
-import json
 import logging
 from datetime import datetime, timezone
-
-from google import genai
-from google.genai import types
 
 from app.config import get_settings
 from app.core.errors import (
@@ -17,12 +13,11 @@ from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_id_converter_glossary_output, validate_id_converter_batch_chunk_output
 from app.models.job import IdConverterBatchJobSubmitRequest, JobDocument, JobStatus
+from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_id_converter_service
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
-
-MODEL_NAME = "gemini-2.5-flash"
 
 # Must stay byte-for-byte identical to the frontend
 # (src/components/Mithril/IdConverter/idConverterChunks.ts).
@@ -176,8 +171,8 @@ async def process_glossary_analysis(
         validate_id_converter_glossary_output(entities)
 
         try:
-            from app.services.credits import get_credits_service, get_text_cost
-            _cost = get_text_cost(MODEL_NAME, _usage.prompt_token_count or 0, _usage.candidates_token_count or 0)
+            from app.services.credits import get_credits_service, get_text_cost_from_usage
+            _cost = get_text_cost_from_usage(settings.id_converter_llm_model, _usage)
             await get_credits_service().record_credit(
                 user_id=job.user_id, project_id=job.project_id,
                 job_id=job.id, job_type=job.type.value,
@@ -311,9 +306,7 @@ async def _analyze_glossary_with_gemini(
     file_uri: str | None,
     api_key: str
 ) -> list[dict]:
-    """Call Gemini to analyze text and extract entities."""
-    client = genai.Client(api_key=api_key)
-
+    """Call the LLM to analyze text and extract entities."""
     system_prompt = """
 You are a professional storyboard script analyzer for Webnovels.
 Read the provided webnovel text/file.
@@ -409,78 +402,76 @@ Example:
 Return a JSON object containing a list of entities.
 """
 
-    # Build content parts
-    parts = [types.Part.from_text(text=system_prompt)]
-
+    # Prompt: system + inline text when no file; when a file is attached the
+    # provider adds it alongside the system prompt.
     if file_uri:
-        parts.append(types.Part.from_uri(file_uri=file_uri, mime_type="text/plain"))
+        prompt = system_prompt
     else:
         # Limit to ~800k characters to be safe
         truncated_text = text[:800000] if len(text) > 800000 else text
-        parts.append(types.Part.from_text(text=f"TEXT CONTENT:\n{truncated_text}"))
+        prompt = f"{system_prompt}\nTEXT CONTENT:\n{truncated_text}"
 
-    response = await client.aio.models.generate_content(
-        model=MODEL_NAME,
-        contents=[types.Content(role="user", parts=parts)],
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema={
-                "type": "object",
-                "properties": {
-                    "entities": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "name": {"type": "string"},
-                                "type": {"type": "string", "enum": ["CHARACTER", "ITEM", "LOCATION"]},
-                                "role": {"type": "string", "enum": ["main", "supporting", "extra"]},
-                                "variants": {
-                                    "type": "array",
-                                    "items": {
-                                        "type": "object",
-                                        "properties": {
-                                            "id": {"type": "string"},
-                                            "description": {"type": "string"},
-                                            "tags": {"type": "array", "items": {"type": "string"}},
-                                            "ageCategory": {
-                                                "type": "string",
-                                                "enum": [
-                                                    "young_child",
-                                                    "pre_teen",
-                                                    "teenager",
-                                                    "young_adult",
-                                                    "middle_aged",
-                                                    "elderly",
-                                                ],
-                                                "description": "Life stage of the character at this variant. Omit for ITEM/LOCATION or genuinely unknown character age.",
-                                            },
-                                        },
-                                        "required": ["id", "description"]
-                                    }
-                                }
-                            },
-                            "required": ["name", "type", "role", "variants"]
+    response_schema = {
+        "type": "object",
+        "properties": {
+            "entities": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "type": {"type": "string", "enum": ["CHARACTER", "ITEM", "LOCATION"]},
+                        "role": {"type": "string", "enum": ["main", "supporting", "extra"]},
+                        "variants": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "id": {"type": "string"},
+                                    "description": {"type": "string"},
+                                    "tags": {"type": "array", "items": {"type": "string"}},
+                                    "ageCategory": {
+                                        "type": "string",
+                                        "enum": [
+                                            "young_child",
+                                            "pre_teen",
+                                            "teenager",
+                                            "young_adult",
+                                            "middle_aged",
+                                            "elderly",
+                                        ],
+                                        "description": "Life stage of the character at this variant. Omit for ITEM/LOCATION or genuinely unknown character age.",
+                                    },
+                                },
+                                "required": ["id", "description"]
+                            }
                         }
-                    }
-                },
-                "required": ["entities"]
+                    },
+                    "required": ["name", "type", "role", "variants"]
+                }
             }
-        )
+        },
+        "required": ["entities"]
+    }
+
+    provider = get_llm_provider(settings.id_converter_llm_provider)
+    result, usage = await provider.generate_structured(
+        settings.id_converter_llm_model,
+        prompt,
+        response_schema,
+        api_key=api_key,
+        file_uri=file_uri,
+        file_mime_type="text/plain",
+        max_retries=1,
+        meta={"stage": "id_converter_glossary", "prompt_version": "v1"},
     )
-
-    response_text = response.text.strip() if response.text else ""
-    if not response_text:
-        raise VideoJobError.provider_error("Empty response from Gemini API")
-
-    result = json.loads(response_text)
     entities = result.get("entities", [])
     for entity in entities:
         if entity.get("type") != "CHARACTER":
             entity.pop("role", None)
             for variant in entity.get("variants", []):
                 variant.pop("ageCategory", None)
-    return entities, response.usage_metadata
+    return entities, usage
 
 
 async def _handle_glossary_cancellation(
@@ -695,8 +686,8 @@ async def process_batch_conversion(
                 raise
 
             try:
-                from app.services.credits import get_credits_service, get_text_cost
-                _cost = get_text_cost(MODEL_NAME, _usage.prompt_token_count or 0, _usage.candidates_token_count or 0)
+                from app.services.credits import get_credits_service, get_text_cost_from_usage
+                _cost = get_text_cost_from_usage(settings.id_converter_llm_model, _usage)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
@@ -774,9 +765,7 @@ async def _convert_chunk_with_gemini(
     previous_context: str,
     api_key: str
 ) -> str:
-    """Call Gemini to convert a single chunk."""
-    client = genai.Client(api_key=api_key)
-
+    """Call the LLM to convert a single chunk."""
     # Build glossary string
     glossary_parts = []
     for entity in glossary:
@@ -807,17 +796,16 @@ PREVIOUS CONTEXT (for continuity):
 {previous_context}
 """
 
-    response = await client.aio.models.generate_content(
-        model=MODEL_NAME,
-        contents=[
-            types.Content(role="user", parts=[
-                types.Part.from_text(text=system_prompt),
-                types.Part.from_text(text=f"TEXT TO TRANSLATE:\n{chunk_text}")
-            ])
-        ]
-    )
+    prompt = f"{system_prompt}\nTEXT TO TRANSLATE:\n{chunk_text}"
 
-    return response.text or "", response.usage_metadata
+    provider = get_llm_provider(settings.id_converter_llm_provider)
+    return await provider.generate_text(
+        settings.id_converter_llm_model,
+        prompt,
+        api_key=api_key,
+        max_retries=1,
+        meta={"stage": "id_converter_chunk", "prompt_version": "v1"},
+    )
 
 
 async def _handle_batch_cancellation(

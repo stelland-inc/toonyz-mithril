@@ -12,7 +12,6 @@ if TYPE_CHECKING:
 
 import anyio
 
-from google import genai
 
 from app.config import get_settings
 from app.core.direction_grammar import get_pattern
@@ -34,12 +33,12 @@ from app.prompts.storyboard import (
 )
 from app.services.examples import query_storyboard_examples
 from app.services.firestore import get_job_queue_service
-from app.services.gemini import call_gemini, _is_transient_gemini_error
+from app.providers.llm import Usage, get_llm_provider
+from app.services.gemini import _is_transient_gemini_error
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-MODEL_NAME = "gemini-2.5-pro"
 TEMPORARY_STORYBOARD_PROVIDER_ERROR = (
     "Storyboard generation is temporarily unavailable from the AI provider. "
     "Please try again in a moment."
@@ -895,7 +894,7 @@ async def _generate_template_storyboard_with_gemini(
     from app.services.examples import format_template_context, query_slot_examples
     from app.services.slot_validation import evaluate_slot
 
-    client = genai.Client(api_key=api_key)
+    provider = get_llm_provider(settings.storyboard_llm_provider)
     source_text = job.source_text or ""
     genre = job.genre_hint or None
     total_slots = len(template.slots)
@@ -995,18 +994,19 @@ async def _generate_template_storyboard_with_gemini(
                 character_appearances_block=character_appearances_block,
             )
 
-            clip_response, usage = await call_gemini(
-                client,
+            clip_response, usage = await provider.generate_structured(
+                settings.storyboard_llm_model,
                 prompt,
                 SLOT_CLIP_SCHEMA,
+                api_key=api_key,
                 max_output_tokens=65536,
                 meta={
                     "stage": "storyboard_slot",
                     "prompt_version": ACTIVE_STORYBOARD_SLOT_PROMPT.version,
                 },
             )
-            total_usage_input += usage.prompt_token_count or 0
-            total_usage_output += usage.candidates_token_count or 0
+            total_usage_input += usage.input_tokens
+            total_usage_output += usage.output_tokens
             candidate_clip = dict(clip_response)
 
             if not settings.slot_validation_enabled:
@@ -1106,11 +1106,11 @@ async def _generate_template_storyboard_with_gemini(
 
     _postprocess_storyboard_result(result)
 
-    class _AggUsage:
-        prompt_token_count = total_usage_input
-        candidates_token_count = total_usage_output
-
-    return result, _AggUsage()
+    return result, Usage(
+        input_tokens=total_usage_input,
+        output_tokens=total_usage_output,
+        total_tokens=total_usage_input + total_usage_output,
+    )
 
 
 async def process_storyboard(
@@ -1206,8 +1206,8 @@ async def process_storyboard(
             )
 
             try:
-                from app.services.credits import get_credits_service, get_text_cost
-                _cost = get_text_cost(MODEL_NAME, _usage.prompt_token_count or 0, _usage.candidates_token_count or 0)
+                from app.services.credits import get_credits_service, get_text_cost_from_usage
+                _cost = get_text_cost_from_usage(settings.storyboard_llm_model, _usage)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
@@ -1241,8 +1241,8 @@ async def process_storyboard(
                     continuation_context=continuation_context,
                     prompt_variant=prompt_variant,
                 )
-                total_usage_input += batch_usage.prompt_token_count or 0
-                total_usage_output += batch_usage.candidates_token_count or 0
+                total_usage_input += batch_usage.input_tokens
+                total_usage_output += batch_usage.output_tokens
                 batch_results.append(batch_result)
                 continuation_context = _extract_continuation_context(batch_result, continuation_context)
                 logger.info(
@@ -1252,7 +1252,7 @@ async def process_storyboard(
 
             try:
                 from app.services.credits import get_credits_service, get_text_cost
-                _cost = get_text_cost(MODEL_NAME, total_usage_input, total_usage_output)
+                _cost = get_text_cost(settings.storyboard_llm_model, total_usage_input, total_usage_output)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
@@ -1302,8 +1302,8 @@ async def process_storyboard(
                 logger.info(f"[STORYBOARD] {job_id} - Normalized {normalized} background id field(s) to numeric location keys")
 
             try:
-                from app.services.credits import get_credits_service, get_text_cost
-                _cost = get_text_cost(MODEL_NAME, _usage.prompt_token_count or 0, _usage.candidates_token_count or 0)
+                from app.services.credits import get_credits_service, get_text_cost_from_usage
+                _cost = get_text_cost_from_usage(settings.storyboard_llm_model, _usage)
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id,
                     job_id=job.id, job_type=job.type.value,
@@ -1524,7 +1524,7 @@ async def _generate_storyboard_with_gemini(
     Returns:
         dict with scenes and voicePrompts
     """
-    client = genai.Client(api_key=api_key)
+    provider = get_llm_provider(settings.storyboard_llm_provider)
 
     # Determine exact clip count — adapted_scenes takes priority, then clip_count, then target_time
     adapted_scenes_list = getattr(job, "adapted_scenes", None) or []
@@ -1705,10 +1705,11 @@ async def _generate_storyboard_with_gemini(
         character_appearances_block=character_appearances_block,
         direction_pattern_block=direction_pattern_block,
     )
-    result, usage_metadata = await call_gemini(
-        client,
+    result, usage_metadata = await provider.generate_structured(
+        settings.storyboard_llm_model,
         prompt,
         STORYBOARD_RESPONSE_SCHEMA,
+        api_key=api_key,
         max_output_tokens=65536,
         meta={
             "stage": "storyboard_free_form",
@@ -1791,7 +1792,7 @@ async def _generate_trailer_storyboard_with_gemini(
         camera_purpose_block: If provided, injects scene_purpose codebook rules
             into the prompt (applies to both single-call and batch paths).
     """
-    client = genai.Client(api_key=api_key)
+    provider = get_llm_provider(settings.storyboard_llm_provider)
 
     exact_clip_count = job.clip_count if (job.clip_count and job.clip_count > 0) else 95
 
@@ -1855,10 +1856,11 @@ async def _generate_trailer_storyboard_with_gemini(
             character_appearances_block=character_appearances_block,
         )
 
-        result, usage_metadata = await call_gemini(
-            client,
+        result, usage_metadata = await provider.generate_structured(
+            settings.storyboard_llm_model,
             prompt,
             STORYBOARD_RESPONSE_SCHEMA,
+            api_key=api_key,
             max_output_tokens=65536,
             meta={
                 "stage": "storyboard_trailer",
@@ -1876,8 +1878,6 @@ async def _generate_trailer_storyboard_with_gemini(
 
     # Batch path: large source + >=2 trailer lines. Partition the trailer lines
     # into contiguous groups and give each group its chronological source slice.
-    import types
-
     source_batches = _split_source_into_batches(source_text, BATCH_SIZE)
     num_batches = len(source_batches)
 
@@ -1923,18 +1923,19 @@ async def _generate_trailer_storyboard_with_gemini(
             character_appearances_block=character_appearances_block,
         )
 
-        group_result, usage = await call_gemini(
-            client,
+        group_result, usage = await provider.generate_structured(
+            settings.storyboard_llm_model,
             prompt,
             STORYBOARD_RESPONSE_SCHEMA,
+            api_key=api_key,
             max_output_tokens=65536,
             meta={
                 "stage": "storyboard_trailer",
                 "prompt_version": ACTIVE_STORYBOARD_TRAILER_PROMPT.version,
             },
         )
-        total_usage_input += usage.prompt_token_count or 0
-        total_usage_output += usage.candidates_token_count or 0
+        total_usage_input += usage.input_tokens
+        total_usage_output += usage.output_tokens
         group_results.append(group_result)
 
     result = _merge_batch_results(group_results)
@@ -1946,9 +1947,10 @@ async def _generate_trailer_storyboard_with_gemini(
         num_batches,
         num_trailer_lines,
     )
-    usage_metadata = types.SimpleNamespace(
-        prompt_token_count=total_usage_input,
-        candidates_token_count=total_usage_output,
+    usage_metadata = Usage(
+        input_tokens=total_usage_input,
+        output_tokens=total_usage_output,
+        total_tokens=total_usage_input + total_usage_output,
     )
     return result, usage_metadata
 
