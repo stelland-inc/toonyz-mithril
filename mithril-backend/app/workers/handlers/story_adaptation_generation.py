@@ -256,8 +256,13 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
 
 
 def _action_counts(scenes: list[dict]) -> dict[str, int]:
-    """Count adaptationAction values across scenes (normalizing unknowns to 'keep')."""
-    actions = ["keep", "reorder", "visualize", "compress", "omit"]
+    """Count adaptationAction values across scenes (normalizing unknowns to 'keep').
+
+    'merge' is a content-reduction operation like 'compress' (combines multiple source
+    scenes/beats into one, vs. compress shortening a single scene) — not an expansion/reorder
+    operation, so it's tracked here but deliberately excluded from the reorder+visualize share
+    the regen gate optimizes for (see _reorder_visualize_share)."""
+    actions = ["keep", "reorder", "visualize", "compress", "omit", "merge"]
     counts = {action: 0 for action in actions}
     for s in scenes:
         action = s.get("adaptationAction") or "keep"

@@ -260,7 +260,7 @@ export interface AdaptedScene {
   sceneTitle: string;
   narrativeBeat: string;
   hookType: 'opening_hook' | 'escalation' | 'cliffhanger' | 'reveal' | 'climax' | 'resolution';
-  adaptationAction?: 'keep' | 'reorder' | 'visualize' | 'compress' | 'omit';
+  adaptationAction?: 'keep' | 'reorder' | 'visualize' | 'compress' | 'omit' | 'merge';
   /** Set only when the regen gate reconsidered this scene and kept it as 'keep' — states why
    *  converting to reorder/visualize would break causal chain, character relationships, or
    *  reader comprehension. Absent on scenes never reconsidered or successfully converted. */
