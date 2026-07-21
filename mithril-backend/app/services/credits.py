@@ -5,11 +5,14 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from google.cloud import firestore
 
 from app.services.firestore import get_db
+
+if TYPE_CHECKING:
+    from app.providers.llm.base import Usage
 
 logger = logging.getLogger(__name__)
 
@@ -99,12 +102,17 @@ def get_credit_cost(job_type: str, provider_id: str) -> float:
 
 
 def get_text_cost(model: str, input_tokens: int, output_tokens: int) -> float:
-    """Calculate cost for a Gemini generate_content call based on token usage."""
+    """Calculate cost for a text generate_content call based on token usage."""
     pricing = TOKEN_PRICING.get(model)
     if not pricing:
         return DEFAULT_COST_USD
     input_price, output_price = pricing
     return (input_tokens * input_price + output_tokens * output_price) / 1_000_000
+
+
+def get_text_cost_from_usage(model: str, usage: "Usage") -> float:
+    """Provider-agnostic text cost from a ``Usage`` object."""
+    return get_text_cost(model, usage.input_tokens, usage.output_tokens)
 
 
 def get_video_cost(provider_id: str, duration_seconds: int) -> float:

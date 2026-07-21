@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -42,6 +42,31 @@ class Settings(BaseSettings):
     krea_api_key: str = ""       # Krea AI API key (krea style converter)
     wavespeed_api_key: str = ""  # WaveSpeed API key (GPT-Image-2-Edit)
     ark_api_key: str = ""        # ByteDance Ark API key (Seedance video generation)
+
+    # Per-stage text LLM provider selection (backend-only, see #585).
+    # Provider IDs resolve via app.providers.llm.get_llm_provider.
+    storyboard_llm_provider: str = "gemini"
+    storyboard_llm_model: str = "gemini-2.5-pro"
+    story_splitter_llm_provider: str = "gemini"
+    story_splitter_llm_model: str = "gemini-2.5-pro"
+    story_adaptation_llm_provider: str = "gemini"
+    story_adaptation_llm_model: str = "gemini-2.5-pro"
+    story_adaptation_reasoning_llm_model: str = "gemini-2.5-flash"
+    direction_analysis_llm_provider: str = "gemini"
+    direction_analysis_llm_model: str = "gemini-2.5-pro"
+    id_converter_llm_provider: str = "gemini"
+    id_converter_llm_model: str = "gemini-2.5-flash"
+
+    # Single OpenAI key: used by non-Gemini text stages (when *_LLM_PROVIDER=openai)
+    # and the eval judge. Accepts either env name; LIVE_EVAL_OPENAI_API_KEY kept for
+    # backward compatibility with existing .env files.
+    openai_api_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("OPENAI_API_KEY", "LIVE_EVAL_OPENAI_API_KEY"),
+    )
+
+    # Anthropic (Claude) key: used by non-Gemini text stages (when *_LLM_PROVIDER=anthropic).
+    anthropic_api_key: str = ""
 
     # Chroma vector DB
     chroma_persist_path: str = "./chroma_data"
@@ -87,7 +112,6 @@ class Settings(BaseSettings):
 
     # Live eval
     live_eval_enabled: bool = False
-    live_eval_openai_api_key: str = ""  # falls back to OPENAI_API_KEY if blank
 
     # Gate 1 eval — held-out project IDs (comma-separated).
     # When set, these IDs are excluded from all RAG retrieval so held-out titles

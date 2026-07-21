@@ -7,12 +7,9 @@ camera/shot direction. No new job type / route / Firestore-schema changes.
 """
 
 import functools
-import json
 import logging
 
 import anyio
-from google import genai
-from google.genai import types
 
 from app.config import get_settings
 from app.core.direction_analysis import build_direction_analysis_result, check_attention_action_motion
@@ -20,14 +17,14 @@ from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
 from app.prompts.direction_analysis import (
-    MODEL_NAME,
     STORY_ANALYSIS_SCHEMA,
     VIDEO_DIRECTION_SCHEMA,
     _build_story_prompt,
     _build_video_prompt_input,
     index_story_results,
 )
-from app.services.credits import get_credits_service, get_text_cost
+from app.providers.llm import get_llm_provider
+from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.examples import query_direction_examples
 from app.services.firestore import get_db, get_job_queue_service, get_storyboard_service
 
@@ -159,27 +156,26 @@ async def process_direction_analysis(
                 await job_queue_service.cancel_job(job_id)
                 return {"job_id": job_id, "status": "cancelled"}
 
-            client = genai.Client(api_key=api_key)
+            provider = get_llm_provider(settings.direction_analysis_llm_provider)
+            da_model = settings.direction_analysis_llm_model
 
             # --- LAYER 1: Story Master ---
-            story_response = await client.aio.models.generate_content(
-                model=MODEL_NAME,
-                contents=story_prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=STORY_ANALYSIS_SCHEMA,
-                    temperature=1.0,
-                ),
+            # max_retries=1: this handler owns the surrounding attempt loop.
+            story_results, _u_story = await provider.generate_structured(
+                da_model,
+                story_prompt,
+                STORY_ANALYSIS_SCHEMA,
+                api_key=api_key,
+                temperature=1.0,
+                max_retries=1,
+                meta={"stage": "direction_analysis_story", "prompt_version": "v1"},
             )
-            _u_story = story_response.usage_metadata
             await get_credits_service().record_credit(
                 user_id=job.user_id, project_id=job.project_id, job_id=job_id,
                 job_type=job.type.value, provider_id="gemini_text",
-                cost_usd=get_text_cost(MODEL_NAME, _u_story.prompt_token_count or 0, _u_story.candidates_token_count or 0),
+                cost_usd=get_text_cost_from_usage(da_model, _u_story),
             )
-            story_raw_text = story_response.text or ""
-            logger.info(f"[DIRECTION-ANALYSIS] Raw Story Master response:\n{story_raw_text}")
-            story_results: list[dict] = json.loads(story_raw_text)
+            logger.info(f"[DIRECTION-ANALYSIS] Story Master parsed: {len(story_results)} items")
 
             refreshed = await job_queue_service.get_job(job_id)
             if refreshed and refreshed.cancellation_requested:
@@ -190,24 +186,21 @@ async def process_direction_analysis(
             video_prompt = _build_video_prompt_input(
                 story_results, clips, adapted_scenes_by_index or None, rag_context=rag_context
             )
-            video_response = await client.aio.models.generate_content(
-                model=MODEL_NAME,
-                contents=video_prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=VIDEO_DIRECTION_SCHEMA,
-                    temperature=1.0,
-                ),
+            results, _u_video = await provider.generate_structured(
+                da_model,
+                video_prompt,
+                VIDEO_DIRECTION_SCHEMA,
+                api_key=api_key,
+                temperature=1.0,
+                max_retries=1,
+                meta={"stage": "direction_analysis_video", "prompt_version": "v1"},
             )
-            _u_video = video_response.usage_metadata
             await get_credits_service().record_credit(
                 user_id=job.user_id, project_id=job.project_id, job_id=job_id,
                 job_type=job.type.value, provider_id="gemini_text",
-                cost_usd=get_text_cost(MODEL_NAME, _u_video.prompt_token_count or 0, _u_video.candidates_token_count or 0),
+                cost_usd=get_text_cost_from_usage(da_model, _u_video),
             )
-            video_raw_text = video_response.text or ""
-            logger.info(f"[DIRECTION-ANALYSIS] Raw Video Master response:\n{video_raw_text}")
-            results: list[dict] = json.loads(video_raw_text)
+            logger.info(f"[DIRECTION-ANALYSIS] Video Master parsed: {len(results)} items")
             story_by_key = index_story_results(story_results)
 
             # Write back to Firestore

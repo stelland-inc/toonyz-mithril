@@ -4,34 +4,9 @@ version = "0.1.0"
 description = "Async job orchestrator for Mithril video generation pipeline"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = [
-    # Web framework
-    "fastapi>=0.115.0",
-    "uvicorn[standard]>=0.32.0",
-
-    # Task queue
-    "taskiq>=0.11.0",
-    "taskiq-redis>=1.0.0",
-    "redis>=5.0.0,<8.0.0",  # redis-py 8.x breaks taskiq-redis ListQueueBroker idle BRPOP (worker crash-loops on idle read timeout)
-
-    # Firebase
-    "firebase-admin>=6.5.0",
-
-    # AWS
-    "boto3>=1.35.0",
-
-    # Google AI
-    "google-genai>=1.0.0",
-
-    # Image processing
-    "pillow>=10.4.0",
-
-    # HTTP client
-    "httpx>=0.27.0",
-
-    # Settings management
-    "pydantic-settings>=2.5.0",
-]
+# Runtime deps live in requirements.txt (single source of truth — the Dockerfile
+# installs from there). Read dynamically so the two can never drift.
+dynamic = ["dependencies"]
 
 [project.optional-dependencies]
 dev = [
@@ -43,8 +18,11 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-requirements-txt"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata.hooks.requirements_txt]
+files = ["requirements.txt"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["app"]

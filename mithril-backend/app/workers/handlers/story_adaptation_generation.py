@@ -1,10 +1,6 @@
 """Story Adaptation generation task handler."""
 
-import json
 import logging
-
-from google import genai
-from google.genai import types
 
 from app.config import get_settings
 from app.core.direction_grammar import DIRECTION_PATTERNS
@@ -25,8 +21,6 @@ from app.models.job import JobDocument, JobStatus
 from app.prompts.story_adaptation import (
     ACTION_SCRIPT_SCHEMA,
     CLIP_EMOTION_PROGRESSION_SCHEMA,
-    MODEL_NAME,
-    REASONING_MODEL_NAME,
     SCENE_REASONING_SCHEMA,
     STORY_ADAPTATION_SCHEMA,
     _build_action_script_prompt,
@@ -37,7 +31,8 @@ from app.prompts.story_adaptation import (
     _example_to_ref,
     _format_rag_context,
 )
-from app.services.credits import get_credits_service, get_text_cost
+from app.providers.llm import get_llm_provider
+from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.examples import query_examples
 from app.services.firestore import get_job_queue_service
 
@@ -52,23 +47,22 @@ async def _generate_scene_reasoning(job_id: str, job: JobDocument, api_key: str,
     if not scenes:
         return
     try:
-        client = genai.Client(api_key=api_key)
-        response = await client.aio.models.generate_content(
-            model=REASONING_MODEL_NAME,
-            contents=_build_reasoning_prompt(scenes),
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=SCENE_REASONING_SCHEMA,
-                temperature=0.4,
-            ),
+        provider = get_llm_provider(settings.story_adaptation_llm_provider)
+        model = settings.story_adaptation_reasoning_llm_model
+        raw_data, _u = await provider.generate_structured(
+            model,
+            _build_reasoning_prompt(scenes),
+            SCENE_REASONING_SCHEMA,
+            api_key=api_key,
+            temperature=0.4,
+            max_retries=1,
+            meta={"stage": "story_adaptation_reasoning", "prompt_version": "v1"},
         )
-        _u = response.usage_metadata
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
             job_type=job.type.value, provider_id="gemini_text",
-            cost_usd=get_text_cost(REASONING_MODEL_NAME, _u.prompt_token_count or 0, _u.candidates_token_count or 0),
+            cost_usd=get_text_cost_from_usage(model, _u),
         )
-        raw_data = json.loads(response.text or "")
         reasoning_items = raw_data.get("scenes", [])
         if isinstance(reasoning_items, list):
             _apply_scene_reasoning(scenes, reasoning_items)
@@ -82,23 +76,22 @@ async def _generate_clip_emotion_progression(job_id: str, job: JobDocument, api_
     if not qualifying:
         return
     try:
-        client = genai.Client(api_key=api_key)
-        response = await client.aio.models.generate_content(
-            model=REASONING_MODEL_NAME,
-            contents=_build_emotion_progression_prompt(qualifying),
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=CLIP_EMOTION_PROGRESSION_SCHEMA,
-                temperature=0.4,
-            ),
+        provider = get_llm_provider(settings.story_adaptation_llm_provider)
+        model = settings.story_adaptation_reasoning_llm_model
+        raw_data, _u = await provider.generate_structured(
+            model,
+            _build_emotion_progression_prompt(qualifying),
+            CLIP_EMOTION_PROGRESSION_SCHEMA,
+            api_key=api_key,
+            temperature=0.4,
+            max_retries=1,
+            meta={"stage": "story_adaptation_emotion_progression", "prompt_version": "v1"},
         )
-        _u = response.usage_metadata
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
             job_type=job.type.value, provider_id="gemini_text",
-            cost_usd=get_text_cost(REASONING_MODEL_NAME, _u.prompt_token_count or 0, _u.candidates_token_count or 0),
+            cost_usd=get_text_cost_from_usage(model, _u),
         )
-        raw_data = json.loads(response.text or "")
         revised_scenes = raw_data.get("scenes", [])
         if isinstance(revised_scenes, list):
             _apply_emotion_progression(scenes, revised_scenes)
@@ -113,23 +106,22 @@ async def _generate_action_script(job_id: str, job: JobDocument, api_key: str, s
     if not any(s.get("clips") for s in scenes):
         return
     try:
-        client = genai.Client(api_key=api_key)
-        response = await client.aio.models.generate_content(
-            model=REASONING_MODEL_NAME,
-            contents=_build_action_script_prompt(scenes),
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                response_schema=ACTION_SCRIPT_SCHEMA,
-                temperature=0.4,
-            ),
+        provider = get_llm_provider(settings.story_adaptation_llm_provider)
+        model = settings.story_adaptation_reasoning_llm_model
+        raw_data, _u = await provider.generate_structured(
+            model,
+            _build_action_script_prompt(scenes),
+            ACTION_SCRIPT_SCHEMA,
+            api_key=api_key,
+            temperature=0.4,
+            max_retries=1,
+            meta={"stage": "story_adaptation_action_script", "prompt_version": "v1"},
         )
-        _u = response.usage_metadata
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
             job_type=job.type.value, provider_id="gemini_text",
-            cost_usd=get_text_cost(REASONING_MODEL_NAME, _u.prompt_token_count or 0, _u.candidates_token_count or 0),
+            cost_usd=get_text_cost_from_usage(model, _u),
         )
-        raw_data = json.loads(response.text or "")
         items = raw_data.get("scenes", [])
         if isinstance(items, list):
             _apply_action_script(scenes, items)
@@ -375,25 +367,23 @@ async def process_story_adaptation(
         last_exc: Exception | None = None
         for attempt in range(max_retries):
             try:
-                client = genai.Client(api_key=api_key)
-                response = await client.aio.models.generate_content(
-                    model=MODEL_NAME,
-                    contents=prompt,
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        response_schema=STORY_ADAPTATION_SCHEMA,
-                        temperature=1.0,
-                    ),
+                provider = get_llm_provider(settings.story_adaptation_llm_provider)
+                model = settings.story_adaptation_llm_model
+                # max_retries=1: this handler owns the surrounding retry loop.
+                raw_data, _u = await provider.generate_structured(
+                    model,
+                    prompt,
+                    STORY_ADAPTATION_SCHEMA,
+                    api_key=api_key,
+                    temperature=1.0,
+                    max_retries=1,
+                    meta={"stage": "story_adaptation", "prompt_version": "v1"},
                 )
-
-                _u = response.usage_metadata
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id, job_id=job_id,
                     job_type=job.type.value, provider_id="gemini_text",
-                    cost_usd=get_text_cost(MODEL_NAME, _u.prompt_token_count or 0, _u.candidates_token_count or 0),
+                    cost_usd=get_text_cost_from_usage(model, _u),
                 )
-                raw_text = response.text or ""
-                raw_data = json.loads(raw_text)
                 result = _to_camel_case_result(raw_data, num_references=len(examples))
                 result["ragReferences"] = [_example_to_ref(ex) for ex in examples]
                 result["ragSkipped"] = rag_skipped

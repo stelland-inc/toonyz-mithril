@@ -3,8 +3,6 @@
 import logging
 from datetime import datetime, timezone
 
-from google import genai
-
 from app.config import get_settings
 from app.core.errors import (
     ErrorCode,
@@ -21,14 +19,12 @@ from app.prompts.story_splitter import (
     _BALANCE_MIN_RATIO,
     _BALANCE_MAX_RATIO,
 )
+from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service
-from app.services.gemini import call_gemini
 from app.services import s3 as s3_service
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
-
-MODEL_NAME = "gemini-2.5-pro"
 
 # Concurrency cap for Pass-2 parallel analysis calls (one per part).
 # Keeps us safely under QPM rate limits on paid-tier Gemini keys.
@@ -161,8 +157,8 @@ async def process_story_splitter(
         validate_story_splitter_output(parts)
 
         try:
-            from app.services.credits import get_credits_service, get_text_cost
-            _cost = get_text_cost(MODEL_NAME, _usage.prompt_token_count or 0, _usage.candidates_token_count or 0)
+            from app.services.credits import get_credits_service, get_text_cost_from_usage
+            _cost = get_text_cost_from_usage(settings.story_splitter_llm_model, _usage)
             await get_credits_service().record_credit(
                 user_id=job.user_id, project_id=job.project_id,
                 job_id=job.id, job_type=job.type.value,
@@ -289,16 +285,14 @@ async def _split_story_with_gemini(
     """
     import asyncio
 
-    client = genai.Client(api_key=api_key)
-
-    text_parts, split_usage = await _get_split_sentences(client, text, guidelines, num_parts)
+    text_parts, split_usage = await _get_split_sentences(api_key, text, guidelines, num_parts)
     logger.info(f"[STORY-SPLITTER] Pass 1 complete: {len(text_parts)} parts")
 
     sem = _get_analysis_semaphore()
 
     async def _analyze_limited(part_text: str, idx: int) -> list[dict]:
         async with sem:
-            return await _analyze_part(client, part_text, guidelines, idx, num_parts)
+            return await _analyze_part(api_key, part_text, guidelines, idx, num_parts)
 
     analysis_results = await asyncio.gather(
         *[_analyze_limited(part, i) for i, part in enumerate(text_parts)],
@@ -319,7 +313,7 @@ async def _split_story_with_gemini(
 
 
 async def _get_split_sentences(
-    client: genai.Client,
+    api_key: str,
     text: str,
     guidelines: str,
     num_parts: int,
@@ -367,10 +361,12 @@ async def _get_split_sentences(
 
     max_sentence_retries = 2
     for sentence_attempt in range(max_sentence_retries + 1):
-        result, response_usage = await call_gemini(
-            client,
+        provider = get_llm_provider(settings.story_splitter_llm_provider)
+        result, response_usage = await provider.generate_structured(
+            settings.story_splitter_llm_model,
             prompt,
             response_schema,
+            api_key=api_key,
             system_instruction=system_instruction,
             meta={
                 "stage": "story_splitter_pass1",
@@ -484,7 +480,7 @@ async def _get_split_sentences(
                     f"{[p for p, _ in imbalanced]} — retrying with corrective feedback"
                 )
                 return await _get_split_sentences(
-                    client, text, guidelines, num_parts,
+                    api_key, text, guidelines, num_parts,
                     balance_feedback=feedback,
                     _balance_attempt=_balance_attempt + 1,
                 )
@@ -495,7 +491,7 @@ async def _get_split_sentences(
 
 
 async def _analyze_part(
-    client: genai.Client,
+    api_key: str,
     part_text: str,
     guidelines: str,
     part_index: int,
@@ -534,10 +530,12 @@ async def _analyze_part(
     }
 
     prompt = f"다음 파트({part_index + 1}/{total_parts})의 클리프행어를 분석해주세요:\n\n---\n{part_text}\n---"
-    result, _usage = await call_gemini(
-        client,
+    provider = get_llm_provider(settings.story_splitter_llm_provider)
+    result, _usage = await provider.generate_structured(
+        settings.story_splitter_llm_model,
         prompt,
         response_schema,
+        api_key=api_key,
         system_instruction=system_instruction,
         meta={
             "stage": "story_splitter_pass2",
