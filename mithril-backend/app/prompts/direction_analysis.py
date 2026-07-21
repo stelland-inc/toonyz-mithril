@@ -362,6 +362,7 @@ def _build_style_seed(adapted: dict) -> dict:
 
 def build_clip_narrative_lookup(
     adapted_scenes_by_index: dict[int, dict] | None,
+    storyboard_clip_counts: dict[int, int] | None = None,
 ) -> dict[tuple[int, int], dict]:
     """Build (scene_index, clip_index) -> {"clip_narrative": str, "narrative_beat": str}
     from the adapted scenes loaded for style seeding (#611/#612, epic #610).
@@ -369,6 +370,13 @@ def build_clip_narrative_lookup(
     A clip with no `clipNarrative` (None/missing/blank) is simply absent from the
     returned lookup — callers must degrade to imagePrompt-only inference rather than
     referencing a nonexistent narrative.
+
+    `storyboard_clip_counts` (scene_index -> number of storyboard clips) guards the
+    clipIndex join: transformation scenes are forced to exactly 2 storyboard clips
+    (before/after) while stage 05 keeps the original N-clip adapted scene, so the
+    clipIndex axes diverge. When a scene's storyboard clip count differs from its
+    adapted clip count, its narratives are omitted entirely — degrading that scene to
+    imagePrompt-only rather than attaching an arc-mismatched narrative to the wrong clip.
     """
     lookup: dict[tuple[int, int], dict] = {}
     if not adapted_scenes_by_index:
@@ -376,9 +384,16 @@ def build_clip_narrative_lookup(
     for scene_idx, scene in adapted_scenes_by_index.items():
         if not isinstance(scene, dict):
             continue
+        adapted_clips = scene.get("clips") or []
+        if storyboard_clip_counts is not None:
+            sb_count = storyboard_clip_counts.get(scene_idx)
+            if sb_count is not None and sb_count != len(adapted_clips):
+                # clipIndex axes diverge (e.g. transformation-scene 2-clip forcing) —
+                # skip the whole scene rather than risk a wrong-clip narrative join.
+                continue
         narrative_beat = scene.get("narrativeBeat")
         narrative_beat = narrative_beat.strip() if isinstance(narrative_beat, str) else None
-        for clip in scene.get("clips", []) or []:
+        for clip in adapted_clips:
             if not isinstance(clip, dict):
                 continue
             clip_idx = clip.get("clipIndex")

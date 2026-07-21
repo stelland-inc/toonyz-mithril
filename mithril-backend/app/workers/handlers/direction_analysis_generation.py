@@ -125,7 +125,15 @@ async def process_direction_analysis(
     # Per-clip causal narrative lookup (#612, epic #610). Clips with no clipNarrative
     # are simply absent from the lookup -> Layer 1/2 entry builders degrade to the
     # existing imagePrompt-only inference for those clips.
-    clip_narrative_lookup = build_clip_narrative_lookup(adapted_scenes_by_index or None)
+    # Per-scene storyboard clip counts guard the clipIndex join: transformation scenes
+    # are forced to 2 storyboard clips while stage 05 keeps N adapted clips, so a scene
+    # with mismatched counts must degrade to imagePrompt-only (see build_clip_narrative_lookup).
+    storyboard_clip_counts: dict[int, int] = {}
+    for c in clips:
+        storyboard_clip_counts[c["__scene_index"]] = storyboard_clip_counts.get(c["__scene_index"], 0) + 1
+    clip_narrative_lookup = build_clip_narrative_lookup(
+        adapted_scenes_by_index or None, storyboard_clip_counts
+    )
     logger.info(
         f"[DIRECTION-ANALYSIS] Resolved clip_narrative for {len(clip_narrative_lookup)}/{len(clips)} clips"
     )
