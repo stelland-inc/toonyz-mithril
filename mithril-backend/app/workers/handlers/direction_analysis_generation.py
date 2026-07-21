@@ -21,6 +21,7 @@ from app.prompts.direction_analysis import (
     VIDEO_DIRECTION_SCHEMA,
     _build_story_prompt,
     _build_video_prompt_input,
+    build_clip_narrative_lookup,
     index_story_results,
 )
 from app.providers.llm import get_llm_provider
@@ -121,6 +122,14 @@ async def process_direction_analysis(
     except Exception as sa_exc:
         logger.warning(f"[DIRECTION-ANALYSIS] Could not load StoryAdaptation data: {sa_exc}")
 
+    # Per-clip causal narrative lookup (#612, epic #610). Clips with no clipNarrative
+    # are simply absent from the lookup -> Layer 1/2 entry builders degrade to the
+    # existing imagePrompt-only inference for those clips.
+    clip_narrative_lookup = build_clip_narrative_lookup(adapted_scenes_by_index or None)
+    logger.info(
+        f"[DIRECTION-ANALYSIS] Resolved clip_narrative for {len(clip_narrative_lookup)}/{len(clips)} clips"
+    )
+
     state_machine = JobStateMachine(job_id, job.status)
     state_machine.transition_to(JobStatus.GENERATING)
     await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
@@ -146,7 +155,7 @@ async def process_direction_analysis(
             )
         )
 
-    story_prompt = _build_story_prompt(clips, adapted_scenes_by_index or None)
+    story_prompt = _build_story_prompt(clips, adapted_scenes_by_index or None, clip_narrative_lookup)
 
     max_retries = 3
     for attempt in range(max_retries):
@@ -184,7 +193,11 @@ async def process_direction_analysis(
 
             # --- LAYER 2: Video Master ---
             video_prompt = _build_video_prompt_input(
-                story_results, clips, adapted_scenes_by_index or None, rag_context=rag_context
+                story_results,
+                clips,
+                adapted_scenes_by_index or None,
+                rag_context=rag_context,
+                clip_narrative_lookup=clip_narrative_lookup,
             )
             results, _u_video = await provider.generate_structured(
                 da_model,
