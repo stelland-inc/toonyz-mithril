@@ -268,6 +268,13 @@ export interface AdaptedScene {
   cinematicApproach?: string;
   followsReferenceIndex?: number;
   scenePurpose?: ScenePurpose;
+  /**
+   * Content-density tier used by camera-distribution / Scene Redirection intensity (stage 06).
+   * 'core' is derived server-side from hookType/scenePurpose (opening_hook/cliffhanger/reveal/
+   * climax or betrayal/danger/reveal) — never model-authored. 'standard'/'filler' come from the
+   * model's own judgment when a scene doesn't qualify as core.
+   */
+  sceneTier?: 'core' | 'standard' | 'filler';
   directionGoal?: DirectionGoal;
   directionPatternId?: string;
   directionPatternConfidence?: number;

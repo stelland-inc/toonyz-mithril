@@ -153,6 +153,21 @@ def _emotions_to_dict(raw) -> dict:
     return {}
 
 
+_CORE_HOOK_TYPES = {"opening_hook", "cliffhanger", "reveal", "climax"}
+_CORE_SCENE_PURPOSES = {"betrayal", "danger", "reveal"}
+
+
+def _derive_scene_tier(hook_type: str | None, scene_purpose: str | None, model_tier: str | None) -> str:
+    """core is a deterministic function of hookType/scenePurpose — never trust the model
+    for it, so a scene can't end up tagged hookType=reveal but sceneTier=standard. The model
+    only judges standard vs filler, which isn't derivable from existing enums."""
+    if hook_type in _CORE_HOOK_TYPES or scene_purpose in _CORE_SCENE_PURPOSES:
+        return "core"
+    if model_tier in ("standard", "filler"):
+        return model_tier
+    return "standard"
+
+
 def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
     scenes = []
     for s in raw.get("adapted_scenes", []):
@@ -221,6 +236,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "cinematicApproach": s.get("cinematic_approach"),
             "followsReferenceIndex": follows_ref_index,
             "scenePurpose": s.get("scene_purpose"),
+            "sceneTier": _derive_scene_tier(s.get("hook_type"), s.get("scene_purpose"), s.get("scene_tier")),
             "directionGoal": direction_goal,
             "directionPatternId": direction_pattern_id,
             "directionPatternConfidence": s.get("direction_pattern_confidence"),
