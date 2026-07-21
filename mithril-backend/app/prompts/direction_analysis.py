@@ -41,6 +41,7 @@ STORY_ANALYSIS_SCHEMA = {
                     "attention_c": {"type": "STRING"},
                     "attention_d": {"type": "STRING"},
                     "constraint_notes": {"type": "STRING"},
+                    "seed_override_reason": {"type": "STRING"},
                 },
                 "required": ["archetype_category", "scene_archetype", "style_mood", "attention_a", "attention_b", "attention_c", "attention_d"],
             },
@@ -97,11 +98,17 @@ KO banned words: 10대, 청소년, 어린, 미성년, 소년, 소녀, 아이, �
 
 대신 역할·복장·행동으로 묘사하세요: "the figure in the school uniform", "the person gripping the desk", "교복 차림의 인물", "책상을 쥔 손"
 
-## 각색 스타일 시드 (adaptation_style_seed)
-클립 데이터에 `adaptation_style_seed`가 포함된 경우, 해당 씬의 StoryAdaptation 연출 계획이 제공된 것입니다:
-- `style_mood`: 시드의 `directionStyleMood`를 기준점으로 삼되, imagePrompt의 실제 시각 내용에 맞게 구체화·세분화하세요. 시드의 질감·조명·기법 용어를 유지하세요 (예: "anamorphic lens flares", "handheld urgency").
-- `attention_X`: 시드의 `cinematicApproach`에 명시된 스토리 비트 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 스토리적 사건으로 반영하세요. 카메라 용어는 사용하지 마세요 (Layer 2에서 처리).
-시드가 없는 클립은 imagePrompt만으로 독립적으로 추론하세요.
+## 각색 스타일 시드 (adaptation_style_seed) — [강제 상속, 재해석 금지]
+클립 데이터에 `adaptation_style_seed`가 포함된 경우, 해당 씬의 StoryAdaptation(stage 05) 연출 계획이 확정되어 제공된 것입니다.
+이는 참고점이 아니라 **상속해야 할 결정**입니다. stage 05의 결정이 우선하며, imagePrompt 기반으로 임의 변경하지 마세요.
+
+- `scene_archetype`: 시드의 `directionArchetype`를 **그대로 사용**하세요. imagePrompt를 근거로 다른 아키타입으로 재분류하지 마세요 (stage 05 결정 우선).
+- `style_mood`: 시드의 `directionStyleMood`를 **톤 그대로 상속**하세요. imagePrompt의 실제 시각 내용에 맞는 디테일(조명·색감 뉘앙스)만 덧붙이고, **톤 자체는 바꾸지 마세요.** 시드의 질감·조명·기법 용어를 유지하세요 (예: "anamorphic lens flares", "handheld urgency").
+- `attention_X`: 시드의 `cinematicApproach`에 명시된 샷 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 **순서 그대로** 스토리적 사건으로 반영하세요. 카메라 용어는 사용하지 마세요 (Layer 2에서 처리).
+
+**재해석은 예외적으로만** 허용됩니다: imagePrompt가 시드의 방향과 **명백히 모순**될 때만, 그리고 그 경우 `seed_override_reason` 필드에 사유를 명시하세요. 사유 없는 임의 재해석은 금지입니다.
+
+시드가 없는 클립은 imagePrompt만으로 독립적으로 추론하세요 (기존 동작 유지).
 
 ## patternBeat 기반 스토리 제약 (Layer 1)
 
@@ -171,6 +178,7 @@ VIDEO_DIRECTION_SCHEMA = {
                     "negative_constraints": {"type": "STRING"},
                     "audio_notes": {"type": "STRING"},
                     "seedance_prompt_ko": {"type": "STRING"},
+                    "seed_override_reason": {"type": "STRING"},
                 },
                 "required": ["archetype_category", "scene_archetype", "style_mood", "dynamic_description_a", "dynamic_description_b", "dynamic_description_c", "dynamic_description_d", "static_description", "lighting_notes", "negative_constraints"],
             },
@@ -184,6 +192,13 @@ VIDEO_MASTER_SYSTEM_PROMPT = """당신은 시네마틱 연출 전문가입니다
 Layer 1(Story Master)에서 각 클립의 `archetype_category`, `scene_archetype`, `style_mood`,
 `attention_a`–`attention_d`(스토리 의도)를 이미 확정했습니다.
 `archetype_category` / `scene_archetype` / `style_mood`는 입력값 그대로 캐리하세요 (재생성 금지).
+
+## 각색 스타일 시드 (adaptation_style_seed) — [강제 상속, 재해석 금지]
+클립에 `adaptation_style_seed`가 포함된 경우, StoryAdaptation(stage 05) 연출 계획이 확정된 것입니다. 참고점이 아니라 상속 대상입니다.
+- `dynamic_description_X`: 시드의 `cinematicApproach`에 명시된 샷 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 **순서 그대로** 따르되, 각 비트를 해당 variant의 imagePrompt 내용에 맞는 구체적인 샷 크기(ECU/CU/MS/LS/WS)·카메라 모드(handheld/push-in/tracking/fixed 등)로 변환하세요.
+- `style_mood`: 시드의 `directionStyleMood` 톤을 유지하세요. 톤을 바꾸지 마세요.
+- **재해석은 예외적으로만** 허용됩니다: imagePrompt가 시드의 방향과 **명백히 모순**될 때만, 그리고 그 경우 `seed_override_reason` 필드에 사유를 명시하세요. 사유 없는 임의 재해석은 금지입니다.
+시드가 없는 클립은 `attention_X`와 imagePrompt만으로 추론하세요 (기존 동작 유지).
 
 ## Dynamic Description 작성 규칙
 
@@ -315,6 +330,19 @@ KO banned: 황홀한, 몽환적인, 신비로운, 눈부신, 장엄한, 환상�
 각 클립에 대해 video_direction을 작성하세요. archetype_category/scene_archetype/style_mood는 입력값을 그대로 반환하세요."""
 
 
+def _build_style_seed(adapted: dict) -> dict:
+    """Extract the StoryAdaptation (stage 05) direction plan into a seed the
+    direction-analysis layers must inherit rather than re-derive."""
+    seed: dict = {}
+    if adapted.get("directionArchetype"):
+        seed["directionArchetype"] = adapted["directionArchetype"]
+    if adapted.get("directionStyleMood"):
+        seed["directionStyleMood"] = adapted["directionStyleMood"]
+    if adapted.get("cinematicApproach"):
+        seed["cinematicApproach"] = adapted["cinematicApproach"]
+    return seed
+
+
 def _build_entries(
     clips: list[dict],
     adapted_scenes_by_index: dict[int, dict] | None = None,
@@ -335,11 +363,7 @@ def _build_entries(
         if adapted_scenes_by_index:
             adapted = adapted_scenes_by_index.get(scene_idx)
             if adapted:
-                seed = {}
-                if adapted.get("directionStyleMood"):
-                    seed["directionStyleMood"] = adapted["directionStyleMood"]
-                if adapted.get("cinematicApproach"):
-                    seed["cinematicApproach"] = adapted["cinematicApproach"]
+                seed = _build_style_seed(adapted)
                 if seed:
                     entry["adaptation_style_seed"] = seed
         if c.get("patternBeat"):
@@ -384,7 +408,7 @@ def _build_video_prompt_input(
     for c in clips:
         scene_idx = c["__scene_index"]
         clip_idx = c["__clip_index"]
-        entries.append({
+        entry = {
             "scene_index": scene_idx,
             "clip_index": clip_idx,
             "imagePromptA": c.get("imagePromptA", "") or c.get("imagePrompt", ""),
@@ -392,7 +416,14 @@ def _build_video_prompt_input(
             "imagePromptC": c.get("imagePromptC", "") or c.get("imagePrompt", ""),
             "imagePromptD": c.get("imagePromptD", "") or c.get("imagePrompt", ""),
             "story_analysis": story_by_key.get((scene_idx, clip_idx), {}),
-        })
+        }
+        if adapted_scenes_by_index:
+            adapted = adapted_scenes_by_index.get(scene_idx)
+            if adapted:
+                seed = _build_style_seed(adapted)
+                if seed:
+                    entry["adaptation_style_seed"] = seed
+        entries.append(entry)
 
     entries_json = json.dumps(entries, ensure_ascii=False, indent=2)
     rag_section = f"\n{rag_context}\n" if rag_context else ""

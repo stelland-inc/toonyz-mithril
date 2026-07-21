@@ -732,6 +732,8 @@ export interface DirectionAnalysis {
   negativeConstraints: string;
   audioNotes?: string;
   seedancePromptKo?: string;
+  /** Reason set by direction-analysis when it deviates from the stage-05 adaptation_style_seed (archetype/style/shot-sequence). Empty when the seed was inherited as-is. */
+  seedOverrideReason?: string;
   /** @deprecated use dynamicDescriptionA */
   dynamicDescription?: string;
 }
