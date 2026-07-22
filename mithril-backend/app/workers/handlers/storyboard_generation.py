@@ -750,6 +750,76 @@ def _fix_background_id_conflicts(result: dict) -> int:
     return conflicts_fixed
 
 
+def _merge_duplicate_background_locations(result: dict) -> int:
+    """Collapse clips that share one physical location onto a single location number.
+
+    The storyboard LLM sometimes assigns the *same* physical space (byte-identical
+    ``backgroundPrompt`` text) two or more different location numbers across clips —
+    typically bumping the main ``backgroundId`` on a narrative/tonal shift (e.g. a
+    memory beat) while the ``backgroundPrompt`` text and the A/B/C/D angle variants
+    stay pinned to the original location. Observed live: one dragon-lair prompt got
+    main ids 6/7/8/10 across 11 clips while every variant stayed on 6.
+
+    Neither existing pass reconciles this: ``_normalize_background_ids`` renumbers
+    keys 1:1, and ``_fix_background_id_conflicts`` only *splits* (same id, different
+    prompt). This is the inverse — *merge* different ids that describe the same
+    prompt.
+
+    Identity key is the exact backgroundPrompt (whitespace-normalized), NOT the
+    first sentence: these prompts share a boilerplate prefix ("2d anime background
+    no characters. Western Fantasy setting.") so ``_first_sentence`` collides across
+    genuinely different locations. Exact match merges only true duplicates and never
+    over-merges distinct spaces.
+
+    Canonical location per group is chosen by majority vote across *all* id fields
+    (main + A/B/C/D) in the group, so a drifted main loses to the consistent
+    variants regardless of clip order; ties break to the smallest numeric location.
+    Each field keeps its own angle digit. Returns the number of id fields rewritten.
+    """
+    from collections import Counter
+
+    id_fields = ("backgroundId", "backgroundIdA", "backgroundIdB", "backgroundIdC", "backgroundIdD")
+
+    groups: dict[str, list[dict]] = {}
+    for scene in result.get("scenes", []):
+        for clip in scene.get("clips", []):
+            prompt_key = " ".join((clip.get("backgroundPrompt") or "").split())
+            if not prompt_key:
+                continue
+            groups.setdefault(prompt_key, []).append(clip)
+
+    def _loc_rank(location_key: str) -> int:
+        # Smaller numeric locations sort first; non-numeric slugs sort last.
+        return int(location_key) if location_key.isdigit() else 10**9
+
+    rewritten = 0
+    for group in groups.values():
+        counts: Counter[str] = Counter()
+        for clip in group:
+            for field in id_fields:
+                parsed = _split_background_id(clip.get(field, ""))
+                if parsed is not None:
+                    counts[parsed[0]] += 1
+
+        # Nothing to merge when every id field already agrees on one location.
+        if len(counts) <= 1:
+            continue
+
+        # Majority location wins; tie-break to the smallest numeric location.
+        canonical = max(counts.items(), key=lambda kv: (kv[1], -_loc_rank(kv[0])))[0]
+
+        for clip in group:
+            for field in id_fields:
+                parsed = _split_background_id(clip.get(field, ""))
+                if parsed is None:
+                    continue
+                location_key, angle = parsed
+                if location_key != canonical:
+                    clip[field] = f"{canonical}-{angle}"
+                    rewritten += 1
+    return rewritten
+
+
 def _split_source_into_batches(source_text: str, batch_size: int) -> list[str]:
     """Split source text into batches of at most batch_size [PANEL XXX] blocks."""
     parts = re.split(r'(?=\[PANEL \d+\])', source_text)
@@ -1347,6 +1417,10 @@ async def process_storyboard(
             if normalized:
                 logger.info(f"[STORYBOARD] {job_id} - Normalized {normalized} background id field(s) to numeric location keys")
 
+            merged = _merge_duplicate_background_locations(result)
+            if merged:
+                logger.info(f"[STORYBOARD] {job_id} - Merged {merged} background id field(s) onto canonical locations for duplicate prompts")
+
         else:
             # Single-call path. Camera direction (shot size / mode / motion amplitude) is
             # authored downstream by DirectionAnalysis (Seedance), so the storyboard stage
@@ -1375,6 +1449,10 @@ async def process_storyboard(
             normalized = _normalize_background_ids(result, job.detected_locations)
             if normalized:
                 logger.info(f"[STORYBOARD] {job_id} - Normalized {normalized} background id field(s) to numeric location keys")
+
+            merged = _merge_duplicate_background_locations(result)
+            if merged:
+                logger.info(f"[STORYBOARD] {job_id} - Merged {merged} background id field(s) onto canonical locations for duplicate prompts")
 
             try:
                 from app.services.credits import get_credits_service, get_text_cost_from_usage
