@@ -254,6 +254,22 @@ SLOT_CLIP_SCHEMA = {
 }
 
 
+def _strip_derived_fields_flat(schema: dict) -> dict:
+    """Deep-copy a flat (single-clip) response schema with imagePromptA-D /
+    backgroundIdA-D removed from properties + required (two-stage split, #613)."""
+    stripped = copy.deepcopy(schema)
+    for field in _DERIVED_CLIP_FIELDS:
+        stripped["properties"].pop(field, None)
+    stripped["required"] = [f for f in stripped["required"] if f not in _DERIVED_CLIP_FIELDS]
+    return stripped
+
+
+# Stage-1 (creative) schema for the template/slot two-stage split: same as
+# SLOT_CLIP_SCHEMA minus the four derived cut-type fields. Legacy path keeps
+# using SLOT_CLIP_SCHEMA unchanged.
+SLOT_CLIP_CREATIVE_SCHEMA = _strip_derived_fields_flat(SLOT_CLIP_SCHEMA)
+
+
 class CancellationRequested(Exception):
     """Raised when job cancellation is detected."""
     pass
@@ -947,6 +963,7 @@ async def _generate_template_storyboard_with_gemini(
     source_text = job.source_text or ""
     genre = job.genre_hint or None
     total_slots = len(template.slots)
+    two_stage_derive = settings.storyboard_two_stage_enabled
 
     panel_count = len(re.findall(r'\[PANEL \d+\]', source_text))
     use_windowing = panel_count > BATCH_SIZE and total_slots > 1
@@ -1041,12 +1058,13 @@ async def _generate_template_storyboard_with_gemini(
                 source_text=slot_source_text,
                 feedback_block=feedback_block,
                 character_appearances_block=character_appearances_block,
+                two_stage_derive=two_stage_derive,
             )
 
             clip_response, usage = await provider.generate_structured(
                 settings.storyboard_llm_model,
                 prompt,
-                SLOT_CLIP_SCHEMA,
+                SLOT_CLIP_CREATIVE_SCHEMA if two_stage_derive else SLOT_CLIP_SCHEMA,
                 api_key=api_key,
                 max_output_tokens=65536,
                 meta={
@@ -1153,13 +1171,21 @@ async def _generate_template_storyboard_with_gemini(
             passed_count, len(adherence_records), job.id,
         )
 
-    _postprocess_storyboard_result(result)
-
-    return result, Usage(
+    usage = Usage(
         input_tokens=total_usage_input,
         output_tokens=total_usage_output,
         total_tokens=total_usage_input + total_usage_output,
     )
+
+    if two_stage_derive:
+        # One batched derive call across all slots' clips (accumulated, not per-slot) —
+        # slot-validation already ran against the creative fields above, unaffected.
+        derive_usage = await _derive_clip_variants(result, job, api_key)
+        usage = _merge_usage(usage, derive_usage)
+
+    _postprocess_storyboard_result(result)
+
+    return result, usage
 
 
 async def process_storyboard(

@@ -541,6 +541,7 @@ def _render_slot(
     source_text: str,
     feedback_block: str = "",
     character_appearances_block: str = "",
+    two_stage_derive: bool = False,
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -551,6 +552,30 @@ def _render_slot(
     image_prompt_qa = job.image_prompt_qa or ""
 
     expression_dictionary_block = format_expression_dictionary_block()
+
+    # Two-stage split (#613): Stage 1 (creative) skips backgroundIdA-D angle rule
+    # (3-a/b/c/d) and A-D cut-typing rules (4-2..4-5) — Stage 2 derive prompt fills
+    # those in from Stage-1 output. Gate OFF: unchanged.
+    if two_stage_derive:
+        slot_background_angle_variant_rule = ""
+        slot_derived_cut_rules = ""
+    else:
+        slot_background_angle_variant_rule = "\n    3-a/b/c/d. backgroundIdA/B/C/D도 동일 형식, 각 이미지 프롬프트 구도에 맞는 앵글 선택.\n"
+        slot_derived_cut_rules = f"""
+    4-2. **imagePromptA**: 오브젝트/인서트컷(attentionDevice) 타입 — 극단적 클로즈업, 인물 얼굴/표정 제외.
+    4-3. **imagePromptB**: 행동(attentionAction) 타입 — 첫 단어는 카메라 거리+각도.
+    4-4. **imagePromptC**: 감정(attentionExpression) 타입 — 얼굴/눈/동공 극단적 클로즈업, 배경 단색 처리.
+
+    {EXPRESSION_ENFORCEMENT_RULE}
+
+    {character_appearances_block}
+
+    {expression_dictionary_block}
+
+    4-5. **imagePromptD**: 감정 증폭 타입 — 장면의 감정 강도를 시각적으로 극대화, 방법론 자유.
+
+    {f'이미지 가이드 패키지 패턴을 따르십시오. {image_prompt_qa}' if image_prompt_qa else ''}
+"""
 
     return f"""
     원본 텍스트에서 템플릿 슬롯 {slot_index + 1}/{total_slots}에 해당하는 **단 1개의 클립(shot)**을 생성하세요.
@@ -577,7 +602,7 @@ def _render_slot(
     2. **story**: 규칙: {story_condition}
 
     3. **backgroundId**: "{{장소번호}}-{{앵글번호}}" 형식. 앵글번호 1~9 (1=Front, 2=Worm/Low, 3=Char A, 4=Char B, 5=Rear, 6=Bird's Eye, 7=OTS-A, 8=OTS-B, 9=Floor).
-    3-a/b/c/d. backgroundIdA/B/C/D도 동일 형식, 각 이미지 프롬프트 구도에 맞는 앵글 선택.
+    {slot_background_angle_variant_rule}
 
     4. **imagePrompt**: 영어로 작성. 규칙: {image_condition}. 가이드: {image_guide or '없음'}
 
@@ -586,20 +611,7 @@ def _render_slot(
     - **attentionAction**: 행동 유형 — 인물이 취하는 구체적인 동작
     - **attentionExpression**: 감정 유형 — 인물의 감정 상태·신체 반응
     - **attentionMood**: 분위기 유형 — 장면 전체의 감정적 톤·분위기를 한 단어나 짧은 구로
-
-    4-2. **imagePromptA**: 오브젝트/인서트컷(attentionDevice) 타입 — 극단적 클로즈업, 인물 얼굴/표정 제외.
-    4-3. **imagePromptB**: 행동(attentionAction) 타입 — 첫 단어는 카메라 거리+각도.
-    4-4. **imagePromptC**: 감정(attentionExpression) 타입 — 얼굴/눈/동공 극단적 클로즈업, 배경 단색 처리.
-
-    {EXPRESSION_ENFORCEMENT_RULE}
-
-    {character_appearances_block}
-
-    {expression_dictionary_block}
-
-    4-5. **imagePromptD**: 감정 증폭 타입 — 장면의 감정 강도를 시각적으로 극대화, 방법론 자유.
-
-    {f'이미지 가이드 패키지 패턴을 따르십시오. {image_prompt_qa}' if image_prompt_qa else ''}
+    {slot_derived_cut_rules}
 
     **[CRITICAL: 캐릭터 묘사 규칙]**
     - 'two people', 'a man' 등 모호한 표현 금지 — 반드시 고유 캐릭터 ID 사용.
