@@ -1,5 +1,6 @@
 """Storyboard generation task handler."""
 
+import copy
 import functools
 import json
 import logging
@@ -32,6 +33,7 @@ from app.prompts.storyboard import (
     ACTIVE_STORYBOARD_SLOT_PROMPT,
     format_character_appearances_block,
 )
+from app.prompts.storyboard_derive import CLIP_DERIVE_SCHEMA, build_derive_prompt
 from app.services.examples import query_storyboard_examples
 from app.services.firestore import get_job_queue_service
 from app.providers.llm import Usage, get_llm_provider
@@ -169,6 +171,28 @@ STORYBOARD_RESPONSE_SCHEMA = {
     "required": ["scenes", "voicePrompts", "characterIdSummary", "genre", "adaptation_log"],
     "propertyOrdering": ["scenes", "voicePrompts", "characterIdSummary", "genre", "adaptation_log"],
 }
+
+_DERIVED_CLIP_FIELDS = (
+    "imagePromptA", "imagePromptB", "imagePromptC", "imagePromptD",
+    "backgroundIdA", "backgroundIdB", "backgroundIdC", "backgroundIdD",
+)
+
+
+def _strip_derived_fields(schema: dict) -> dict:
+    """Deep-copy a storyboard response schema with imagePromptA-D / backgroundIdA-D
+    removed from the clip item properties + required list (two-stage split, #613)."""
+    stripped = copy.deepcopy(schema)
+    clip_items = stripped["properties"]["scenes"]["items"]["properties"]["clips"]["items"]
+    for field in _DERIVED_CLIP_FIELDS:
+        clip_items["properties"].pop(field, None)
+    clip_items["required"] = [f for f in clip_items["required"] if f not in _DERIVED_CLIP_FIELDS]
+    return stripped
+
+
+# Stage-1 (creative) schema for the two-stage split: same as STORYBOARD_RESPONSE_SCHEMA
+# minus the four derived cut-type fields, which Stage 2 (storyboard_derive.py) fills in.
+# Legacy single-call path keeps using STORYBOARD_RESPONSE_SCHEMA unchanged.
+STORYBOARD_CREATIVE_SCHEMA = _strip_derived_fields(STORYBOARD_RESPONSE_SCHEMA)
 
 # Schema for a single slot/clip in template-driven generation
 SLOT_CLIP_SCHEMA = {
@@ -1536,6 +1560,95 @@ Each clip corresponds to one beat. Tag each clip's `patternBeat` with the beat n
 """
 
 
+def _merge_usage(a: Usage, b: Usage) -> Usage:
+    """Field-wise add two Usage instances (creative call + derive call)."""
+    return Usage(
+        input_tokens=a.input_tokens + b.input_tokens,
+        output_tokens=a.output_tokens + b.output_tokens,
+        total_tokens=a.total_tokens + b.total_tokens,
+    )
+
+
+async def _derive_clip_variants(result: dict, job: JobDocument, api_key: str) -> Usage:
+    """Stage 2 of the two-stage split (#613): fill imagePromptA-D + backgroundIdA-D on
+    every clip in ``result`` in-place via a single derive-model call. Degrades to copying
+    imagePrompt/backgroundId onto the A-D fields on failure — image generation needs 4
+    frames per clip, so this must never leave a clip without them."""
+    clips_by_index: dict[tuple[int, int], dict] = {}
+    clips_digest = []
+    for scene_index, scene in enumerate(result.get("scenes", [])):
+        for clip_index, clip in enumerate(scene.get("clips", [])):
+            clips_by_index[(scene_index, clip_index)] = clip
+            clips_digest.append({
+                "sceneIndex": scene_index,
+                "clipIndex": clip_index,
+                "imagePrompt": clip.get("imagePrompt", ""),
+                "attentionDevice": clip.get("attentionDevice", ""),
+                "attentionAction": clip.get("attentionAction", ""),
+                "attentionExpression": clip.get("attentionExpression", ""),
+                "attentionMood": clip.get("attentionMood", ""),
+                "backgroundId": clip.get("backgroundId", ""),
+                "backgroundPrompt": clip.get("backgroundPrompt", ""),
+            })
+
+    if not clips_digest:
+        return Usage(0, 0, 0)
+
+    character_appearances_block = format_character_appearances_block(job.character_appearances)
+    prompt = build_derive_prompt(
+        clips_digest,
+        character_appearances_block=character_appearances_block,
+    )
+    provider = get_llm_provider(settings.storyboard_derive_llm_provider)
+
+    derived_list = None
+    usage = Usage(0, 0, 0)
+    for attempt in range(2):  # one retry on failure
+        try:
+            derived_list, derive_usage = await provider.generate_structured(
+                settings.storyboard_derive_llm_model,
+                prompt,
+                CLIP_DERIVE_SCHEMA,
+                api_key=api_key,
+                max_output_tokens=65536,
+                meta={"stage": "storyboard_derive", "prompt_version": "v1"},
+            )
+            usage = derive_usage
+            break
+        except Exception:
+            logger.warning(
+                "[STORYBOARD] %s - derive call failed (attempt %d/2)",
+                job.id, attempt + 1, exc_info=True,
+            )
+
+    degraded_count = 0
+    derived_by_index: dict[tuple[int, int], dict] = {}
+    if derived_list:
+        for entry in derived_list:
+            key = (entry.get("sceneIndex"), entry.get("clipIndex"))
+            derived_by_index[key] = entry
+
+    for key, clip in clips_by_index.items():
+        derived = derived_by_index.get(key)
+        if derived:
+            for letter in ("A", "B", "C", "D"):
+                clip[f"imagePrompt{letter}"] = derived.get(f"imagePrompt{letter}", "") or clip.get("imagePrompt", "")
+                clip[f"backgroundId{letter}"] = derived.get(f"backgroundId{letter}", "") or clip.get("backgroundId", "")
+        else:
+            degraded_count += 1
+            for letter in ("A", "B", "C", "D"):
+                clip[f"imagePrompt{letter}"] = clip.get("imagePrompt", "")
+                clip[f"backgroundId{letter}"] = clip.get("backgroundId", "")
+
+    if degraded_count:
+        logger.warning(
+            "[STORYBOARD] %s - derive stage degraded %d/%d clip(s) to imagePrompt/backgroundId fallback",
+            job.id, degraded_count, len(clips_by_index),
+        )
+
+    return usage
+
+
 async def _generate_storyboard_with_gemini(
     job: JobDocument,
     api_key: str,
@@ -1722,6 +1835,8 @@ async def _generate_storyboard_with_gemini(
     character_appearances_block = format_character_appearances_block(job.character_appearances)
     direction_pattern_block = build_direction_pattern_block(job.direction_pattern_id)
 
+    two_stage_derive = settings.storyboard_two_stage_enabled
+
     prompt = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.render(
         job=job,
         source_text=source_text,
@@ -1739,11 +1854,12 @@ async def _generate_storyboard_with_gemini(
         cinematic_palette_block=cinematic_palette_block,
         character_appearances_block=character_appearances_block,
         direction_pattern_block=direction_pattern_block,
+        two_stage_derive=two_stage_derive,
     )
     result, usage_metadata = await provider.generate_structured(
         settings.storyboard_llm_model,
         prompt,
-        STORYBOARD_RESPONSE_SCHEMA,
+        STORYBOARD_CREATIVE_SCHEMA if two_stage_derive else STORYBOARD_RESPONSE_SCHEMA,
         api_key=api_key,
         max_output_tokens=65536,
         meta={
@@ -1751,6 +1867,9 @@ async def _generate_storyboard_with_gemini(
             "prompt_version": ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version,
         },
     )
+    if two_stage_derive:
+        derive_usage = await _derive_clip_variants(result, job, api_key)
+        usage_metadata = _merge_usage(usage_metadata, derive_usage)
     _postprocess_storyboard_result(result)
     result["_exactClipCount"] = exact_clip_count
     return result, usage_metadata
