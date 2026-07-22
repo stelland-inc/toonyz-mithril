@@ -33,6 +33,7 @@ interface PropDesignSubmitRequest {
   styleKeyword?: string;
   referenceImages?: string[]; // Base64 images to be uploaded to S3
   referenceUrls?: string[]; // Already uploaded S3 URLs
+  identityAnchorImages?: string[]; // Canonical sheet(s) of this character (base64 or URL)
   aspectRatio?: "16:9" | "9:16" | "1:1";
   apiKey?: string;
 }
@@ -122,6 +123,31 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Identity anchors travel in their own bucket so the worker can label them as the
+    // character's canonical appearance rather than as generic prop references.
+    let identityAnchorUrls: string[] = [];
+    if (body.identityAnchorImages && body.identityAnchorImages.length > 0) {
+      const alreadyUrls = body.identityAnchorImages.filter((img) => img.startsWith("http"));
+      const toUpload = body.identityAnchorImages.filter((img) => !img.startsWith("http"));
+      identityAnchorUrls = [...alreadyUrls];
+      if (toUpload.length > 0) {
+        if (!s3Client) {
+          console.warn("[PropDesignOrchestrator] AWS credentials not configured, skipping identity anchor upload");
+        } else {
+          try {
+            const uploaded = await Promise.all(
+              toUpload.map((img, index) =>
+                uploadBase64ToS3(img, body.projectId, body.propId, 1000 + index)
+              )
+            );
+            identityAnchorUrls = [...identityAnchorUrls, ...uploaded];
+          } catch (uploadError) {
+            console.error("[PropDesignOrchestrator] Failed to upload identity anchors:", uploadError);
+          }
+        }
+      }
+    }
+
     // Build the full prompt with genre and style if provided
     let fullPrompt = body.prompt;
     if (body.genre || body.styleKeyword) {
@@ -148,9 +174,10 @@ export async function POST(request: NextRequest) {
         prop_name: body.propName,
         category: body.category,
         prompt: fullPrompt,
-        reference_urls: [...anchorUrls, ...uploadedReferenceUrls],
+        reference_urls: [...anchorUrls, ...identityAnchorUrls, ...uploadedReferenceUrls],
         run_id: crypto.randomUUID(),
         style_anchor_urls: anchorUrls,
+        identity_anchor_urls: identityAnchorUrls,
         style_rules: styleRules,
         max_style_retries: 2,
         aspect_ratio: body.aspectRatio || "1:1",

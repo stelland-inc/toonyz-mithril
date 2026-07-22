@@ -173,6 +173,11 @@ class JobDocument(BaseModel):
     style_anchors_used: list[str] = []
     style_attempts: list[dict] = []
 
+    # Canonical sheet(s) of THIS character (a variant's base character sheet). Subset of
+    # reference_urls, split back out by the handler and labelled as the character's
+    # canonical appearance instead of as a generic prop reference.
+    identity_anchors_used: list[str] = []
+
     # Panel editor-specific fields (for type=PANEL)
     session_id: str | None = None  # Session ID for standalone panel editor
     panel_id: str | None = None  # Panel ID within session
@@ -510,6 +515,7 @@ class PropDesignSheetJobSubmitRequest(BaseModel):
     provider: Literal["gemini", "wavespeed_gpt_image_2"] = "wavespeed_gpt_image_2"
     run_id: str | None = None
     style_anchor_urls: list[str] = []
+    identity_anchor_urls: list[str] = []
     style_rules: str = ""
     max_style_retries: int = 2
 

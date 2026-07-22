@@ -20,10 +20,14 @@ class ImageGenerateRequest(BaseModel):
     prompt: str
     style_prompt: str | None = None
     anchor_images: list[bytes] = []       # Style anchors — define target visual style (Gemini: labeled separately)
+    identity_anchor_images: list[bytes] = []  # Canonical appearance of THIS character (Gemini only)
     reference_images: list[bytes] = []    # Prop-specific references — define the subject
     negative_reference_images: list[bytes] = []  # Previous failed outputs (Gemini only)
     layout_page_image: bytes | None = None  # Blank page to compose on — suppresses drawn grids (Gemini only)
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
+    # True when the subject is a character. Characters take identity from the prompt text,
+    # so their reference images are pose/proportion scaffolds, not subjects to reproduce.
+    subject_is_character: bool = False
     stage: str = "image_generation"  # Used for structured AI call logging
 
 

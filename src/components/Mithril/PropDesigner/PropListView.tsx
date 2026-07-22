@@ -66,6 +66,23 @@ function matchBaseCharacter(variant: Prop, baseCharacters: Prop[]): Prop | undef
   return best;
 }
 
+/**
+ * The canonical sheet to send as a labelled IDENTITY ANCHOR for this character —
+ * a variant's matched base character sheet. Sent in its own bucket so the model is
+ * told it is the canonical appearance, instead of it riding in the prop reference
+ * stack where the backend labels every image "reproduce the subject faithfully".
+ *
+ * A character's OWN previous sheet is deliberately not used: regeneration is most
+ * often how a bad sheet gets fixed, and anchoring to it would lock the defect in.
+ */
+function getIdentityAnchorUrl(prop: Prop, allProps: Prop[]): string | undefined {
+  if (prop.category !== "character" || !prop.isVariant) return undefined;
+  const baseCharacters = allProps.filter(
+    (p) => !p.isVariant && p.category === "character" && p.designSheetImageUrl
+  );
+  return matchBaseCharacter(prop, baseCharacters)?.designSheetImageUrl;
+}
+
 interface PropListViewProps {
   props: Prop[];
   genre: string;
@@ -587,6 +604,7 @@ export default function PropListView({
       const promptFromProp = prop.designSheetPrompt;
       let prompt = promptFromBox || promptFromProp || "";
       const wasIdentityBeforeUpgrade = isIdentitySheetPrompt(prompt);
+      const identityAnchorUrl = getIdentityAnchorUrl(prop, props);
       // Safety net: any character prompt that isn't already an identity sheet — a
       // legacy 3-view prompt, or a raw master-appearance seed on a linked character —
       // is upgraded to the #547 identity sheet at generate time, so existing/linked
@@ -595,7 +613,8 @@ export default function PropListView({
         prompt = getCharacterDesignSheetPrompt(
           { name: prop.name, description: prop.description, csvDescription: prop.csvDescription },
           genre,
-          styleKeyword
+          styleKeyword,
+          Boolean(identityAnchorUrl)
         );
         // Reflect the upgraded prompt in the editable box so it doesn't show the
         // legacy text this session, and so a manual edit starts from the identity one.
@@ -629,17 +648,25 @@ export default function PropListView({
       // clean A/B for whether the reference helps or fights the layout.
       const isCharacterProp = prop.category === "character";
       const startingRefs = (isEasyMode && isCharacterProp) ? (startingImages[propId] || []) : [];
-      // Own references (a variant's base-character sheet, or user uploads) lead so
-      // they land at init[0] — the composition anchor. The mannequin template is a
-      // generic pose scaffold and goes last, so it can't dominate appearance and
-      // turn distinct characters into look-alikes (paired with poseReferenceOnly).
-      const mergedRefs = [...(prop.referenceImages || []), ...startingRefs];
+      // The identity anchor is pulled OUT of the generic reference stack and sent in
+      // its own bucket — in the stack the backend labels it "reproduce the subject
+      // faithfully", which says nothing about it being the canonical identity.
+      // User uploads lead the remaining stack so they land at init[0] — the
+      // composition anchor. The mannequin template is a generic pose scaffold and
+      // goes last, so it can't dominate appearance and turn distinct characters into
+      // look-alikes.
+      const ownRefs = (prop.referenceImages || []).filter((r) => r !== identityAnchorUrl);
+      const mergedRefs = [...ownRefs, ...startingRefs];
       const resolvedRefs = mergedRefs.length > 0 ? await resolveReferenceImages(mergedRefs) : [];
+      const resolvedIdentity = identityAnchorUrl
+        ? await resolveReferenceImages([identityAnchorUrl])
+        : [];
       console.log("[SHEETDBG] refs", {
         propId,
         isEasyMode,
         mannequinRefs: startingRefs.length,
-        manualRefs: (prop.referenceImages || []).length,
+        manualRefs: ownRefs.length,
+        identityAnchors: resolvedIdentity.length,
         totalResolved: resolvedRefs.length,
       });
 
@@ -673,6 +700,7 @@ export default function PropListView({
             genre,
             styleKeyword,
             referenceImages: resolvedRefs.length > 0 ? resolvedRefs : undefined,
+            identityAnchorImages: resolvedIdentity.length > 0 ? resolvedIdentity : undefined,
             aspectRatio: "16:9",
           });
 
@@ -748,9 +776,15 @@ export default function PropListView({
         propsToGenerate.map(async (prop) => {
           const isCharacterProp = prop.category === "character";
           const startingRefs = (isEasyMode && isCharacterProp) ? (startingImages[prop.id] || []) : [];
-          // Own refs first (init[0] composition anchor), mannequin pose scaffold last.
-          const mergedRefs = [...(prop.referenceImages || []), ...startingRefs];
+          // Identity anchor goes in its own bucket; own refs first (init[0]
+          // composition anchor), mannequin pose scaffold last.
+          const identityAnchorUrl = getIdentityAnchorUrl(prop, props);
+          const ownRefs = (prop.referenceImages || []).filter((r) => r !== identityAnchorUrl);
+          const mergedRefs = [...ownRefs, ...startingRefs];
           const resolvedRefs = mergedRefs.length > 0 ? await resolveReferenceImages(mergedRefs) : [];
+          const resolvedIdentity = identityAnchorUrl
+            ? await resolveReferenceImages([identityAnchorUrl])
+            : [];
           return {
             propId: prop.id,
             propName: prop.name,
@@ -759,6 +793,7 @@ export default function PropListView({
             genre,
             styleKeyword,
             referenceImages: resolvedRefs.length > 0 ? resolvedRefs : undefined,
+            identityAnchorImages: resolvedIdentity.length > 0 ? resolvedIdentity : undefined,
             aspectRatio: "16:9" as const,
           };
         })
