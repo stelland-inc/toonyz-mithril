@@ -14,6 +14,7 @@ from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
 from app.providers.image import gemini_image_provider
 from app.providers.image.base import ImageGenerateRequest
+from app.core.person_exclusion import find_person_assoc, person_assoc_message
 from app.services.firestore import get_job_queue_service, get_bg_angle_service
 from app.services.s3 import generate_bg_filename, upload_image, download_image
 
@@ -207,6 +208,15 @@ async def _stage_generate(
     state_machine.transition_to(JobStatus.GENERATING)
     await job_queue_service.update_job_status(job.id, JobStatus.GENERATING, progress=0.3)
     logger.debug(f"[BG-GEN] {job.id} - Status updated to GENERATING in Firestore")
+
+    # Person-exclusion guard (PD): the Gemini generate-from-reference path has
+    # no negative-prompt channel, so the positive prompt is the only guard. A
+    # person-associated word here means the planner leaked one past its own
+    # instruction -- fail loud so it is regenerated, not silently rendered.
+    person_hit = find_person_assoc(job.prompt)
+    if person_hit:
+        logger.error(f"[BG-GEN] {job.id} - person-exclusion violation: keyword={person_hit!r}")
+        raise VideoJobError.invalid_request(person_assoc_message(person_hit))
 
     # Build request with reference images for style consistency
     request = ImageGenerateRequest(

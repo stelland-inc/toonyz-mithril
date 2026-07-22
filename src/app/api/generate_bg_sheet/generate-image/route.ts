@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { assertNoPersonAssoc } from "@/lib/ai/personExclusion";
 
 const MODELSLAB_T2I_URL = "https://modelslab.com/api/v6/images/text2img";
 const MODEL_ID = "z-image-turbo";
@@ -87,6 +88,17 @@ export async function POST(request: NextRequest) {
         { error: "Prompt is required and must be a string" },
         { status: 400 }
       );
+    }
+
+    // Person-exclusion guard (PD): positive prompt must not evoke a person.
+    // z-image's negative prompt does NOT reliably override an affirmative
+    // person word in the positive prompt, so reject before dispatch.
+    try {
+      assertNoPersonAssoc(prompt);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "person-exclusion violation";
+      console.warn(`[bg generate-image] person-exclusion rejected prompt: ${msg}`);
+      return NextResponse.json({ error: msg }, { status: 400 });
     }
 
     const apiKey = process.env.MODELSLAB_API_KEY;
