@@ -31,9 +31,11 @@ import {
   saveCharacter,
   clearCharacterSheet,
   getBackgrounds,
+  getBackgroundsByLocationId,
   saveBgSheetSettings,
   saveBackground,
   clearBgSheet,
+  getIdConverter,
   getStoryboardMeta,
   getScenes,
   getClips,
@@ -60,6 +62,7 @@ import {
   clearPropDesigner,
   pushPropsToAssets as pushPropsToAssetsFirestore,
   pushBgsToAssets as pushBgsToAssetsFirestore,
+  type BackgroundDocument,
 } from "./services/firestore";
 import type { UploadType, StoryAdaptationDocument } from "./services/firestore/types";
 import { deleteAllBackgroundImages, uploadDataset } from "./services/s3";
@@ -157,6 +160,8 @@ interface BgSheetBackground {
   name: string;
   description: string;
   partIndex?: number;
+  matchedLocationId?: string;
+  isReusable?: boolean;
   images: {
     angle: string;
     prompt: string;
@@ -1764,55 +1769,111 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     }));
 
     try {
+      // Ground-truth location glossary from Stage 01 (IdConverter) — lets the
+      // analyze route match against known locations instead of re-extracting blind.
+      let locationGlossary: { id: string; name: string; description: string }[] = [];
+      if (currentProjectId) {
+        const idConverter = await getIdConverter(currentProjectId);
+        locationGlossary = (idConverter?.glossary || [])
+          .filter((entity) => entity.type === 'LOCATION')
+          .flatMap((entity) =>
+            entity.variants.map((variant) => ({
+              id: variant.id,
+              name: entity.name,
+              description: variant.description,
+            }))
+          );
+      }
+
       const response = await fetch("/api/generate_bg_sheet/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, locationGlossary }),
         signal: abortController.signal,
       });
 
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "API request failed");
 
-      // Create backgrounds without IDs first
-      const backgroundsFromApi = data.backgrounds.map((b: { name: string; description: string }) => ({
-        ...b,
-        images: BACKGROUND_ANGLES.map((angle) => ({
-          angle,
-          prompt: "",
-          imageBase64: "",
-          isGenerating: false,
-        })),
-      }));
+      const analyzedBackgrounds: {
+        name: string;
+        description: string;
+        isNewLocation: boolean;
+        matchedLocationId: string;
+      }[] = data.backgrounds;
 
-      // Save to Firestore and get back the Firestore document IDs
-      // Clear old backgrounds first to avoid stale data persisting
-      let backgroundsWithImages: BgSheetBackground[] = [];
+      // Reuse candidates already saved against an L_ id — no unconditional
+      // clearBgSheet here, existing sheets must survive a re-run.
+      let existingByLocation = new Map<string, BackgroundDocument>();
       if (currentProjectId) {
-        await clearBgSheet(currentProjectId);
+        existingByLocation = await getBackgroundsByLocationId(currentProjectId);
         await saveBgSheetSettings(currentProjectId, {
           styleKeyword,
           backgroundBasePrompt,
         });
-
-        // Save each background and capture the Firestore ID
-        backgroundsWithImages = await Promise.all(
-          backgroundsFromApi.map(async (bg: Omit<BgSheetBackground, 'id'>) => {
-            const firestoreId = await saveBackground(currentProjectId, {
-              name: bg.name,
-              description: bg.description,
-              angles: [],
-            });
-            return { ...bg, id: firestoreId };
-          })
-        );
-      } else {
-        // Fallback to client-side UUIDs if no project (shouldn't happen)
-        backgroundsWithImages = backgroundsFromApi.map((bg: Omit<BgSheetBackground, 'id'>) => ({
-          ...bg,
-          id: crypto.randomUUID(),
-        }));
       }
+
+      const backgroundsWithImages: BgSheetBackground[] = await Promise.all(
+        analyzedBackgrounds.map(async (b) => {
+          const existing =
+            !b.isNewLocation && b.matchedLocationId
+              ? existingByLocation.get(b.matchedLocationId)
+              : undefined;
+
+          if (existing) {
+            return {
+              id: existing.id,
+              name: existing.name,
+              description: existing.description,
+              partIndex: existing.partIndex,
+              matchedLocationId: existing.matchedLocationId,
+              isReusable: true,
+              images: BACKGROUND_ANGLES.map((angle) => {
+                const savedAngle = existing.angles.find((a) => a.angle === angle);
+                return {
+                  angle,
+                  prompt: savedAngle?.prompt || "",
+                  imageBase64: "",
+                  imageUrl: savedAngle?.imageRef,
+                  isGenerating: false,
+                };
+              }),
+            };
+          }
+
+          const images = BACKGROUND_ANGLES.map((angle) => ({
+            angle,
+            prompt: "",
+            imageBase64: "",
+            isGenerating: false,
+          }));
+
+          if (currentProjectId) {
+            const firestoreId = await saveBackground(currentProjectId, {
+              name: b.name,
+              description: b.description,
+              angles: [],
+              matchedLocationId: b.matchedLocationId || undefined,
+            });
+            return {
+              id: firestoreId,
+              name: b.name,
+              description: b.description,
+              matchedLocationId: b.matchedLocationId || undefined,
+              images,
+            };
+          }
+
+          // Fallback to client-side UUID if no project (shouldn't happen)
+          return {
+            id: crypto.randomUUID(),
+            name: b.name,
+            description: b.description,
+            matchedLocationId: b.matchedLocationId || undefined,
+            images,
+          };
+        })
+      );
 
       const metadata: BgSheetResultMetadata = {
         backgrounds: backgroundsWithImages.map((bg) => ({
