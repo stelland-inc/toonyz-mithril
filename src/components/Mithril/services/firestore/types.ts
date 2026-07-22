@@ -556,6 +556,7 @@ export interface BackgroundDocument {
   partIndex?: number; // Which storyboard part this background belongs to (0-based)
   pushedToAssets?: boolean;
   pushedAngles?: string[]; // Individual angles pushed to assets
+  matchedLocationId?: string; // L_ id from IdConverter glossary, if matched
 }
 
 // ============================================
@@ -1065,6 +1066,7 @@ export interface SaveBackgroundInput {
   referenceAnalysis?: BackgroundReferenceAnalysis;
   plannedPrompts?: string[];
   partIndex?: number;
+  matchedLocationId?: string;
 }
 
 export interface UpdateBackgroundInput {
