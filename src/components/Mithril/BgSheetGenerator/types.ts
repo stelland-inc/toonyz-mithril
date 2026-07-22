@@ -36,6 +36,7 @@ export interface Background {
   generationRange?: string;            // Range for generation (e.g., "1-5", "All")
   partIndex?: number;                  // Which storyboard part this background belongs to (0-based)
   matchedLocationId?: string;          // L_ id from IdConverter glossary, if matched
+  isReusable?: boolean;                // Loaded from an existing sheet for this L_ id — skip regeneration
 }
 
 // Legacy type - kept for backward compatibility

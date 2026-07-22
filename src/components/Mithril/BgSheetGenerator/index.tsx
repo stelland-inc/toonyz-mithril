@@ -3365,6 +3365,15 @@ export default function BgSheetGenerator() {
                 key={bg.id}
                 className="bg-gray-100 dark:bg-gray-700 rounded-lg p-4 space-y-4"
               >
+                {bg.isReusable && bg.matchedLocationId && (
+                  <div className="flex items-center gap-2 px-3 py-1.5 bg-green-500/10 text-green-600 dark:text-green-400 rounded-lg border border-green-500/20 text-xs font-medium">
+                    <span>✓</span>
+                    <span>
+                      Existing background detected ({bg.matchedLocationId}) — reusable, generation skipped
+                    </span>
+                  </div>
+                )}
+
                 {/* Editable Fields */}
                 <div className="grid grid-cols-1 gap-3">
                   <EditableField
@@ -3639,21 +3648,23 @@ export default function BgSheetGenerator() {
                         Clear Images
                       </button>
                     )}
-                    {/* Sequential Render / Stop Button */}
-                    {bg.isSequentiallyGenerating ? (
-                      <button
-                        onClick={() => handleStopGeneration(bg.id)}
-                        className="text-xs bg-red-600 text-white px-3 py-1 rounded-full font-bold animate-pulse"
-                      >
-                        {phrase(dictionary, "bgsheet_stop", language) || "Stop"}
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => handleGenerateBackgroundsSequential(bg.id)}
-                        className="text-xs bg-teal-600 hover:bg-teal-500 text-white px-3 py-1 rounded-full transition-colors"
-                      >
-                        {phrase(dictionary, "bgsheet_render_images", language) || "Render Images"}
-                      </button>
+                    {/* Sequential Render / Stop Button — hidden for reusable sheets, badge covers this */}
+                    {!bg.isReusable && (
+                      bg.isSequentiallyGenerating ? (
+                        <button
+                          onClick={() => handleStopGeneration(bg.id)}
+                          className="text-xs bg-red-600 text-white px-3 py-1 rounded-full font-bold animate-pulse"
+                        >
+                          {phrase(dictionary, "bgsheet_stop", language) || "Stop"}
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => handleGenerateBackgroundsSequential(bg.id)}
+                          className="text-xs bg-teal-600 hover:bg-teal-500 text-white px-3 py-1 rounded-full transition-colors"
+                        >
+                          {phrase(dictionary, "bgsheet_render_images", language) || "Render Images"}
+                        </button>
+                      )
                     )}
                     {/* Legacy generate all views button */}
                     {/* <button
