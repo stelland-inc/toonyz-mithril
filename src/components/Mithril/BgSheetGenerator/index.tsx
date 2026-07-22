@@ -110,25 +110,33 @@ const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: numb
 // objects, lighting, material, and color — never a person/character/body part.
 // "No characters, no people." is baked into all 9 so no wrapper suffix is
 // required and the personExclusion guard passes on every path.
+//
+// Novel-view mandate (#628): every slot must force a redraw from a new camera
+// position instead of copying the master frame's composition — reference image
+// stays style-only. Distance band + anchor-object frame-height % (from PD)
+// encode relative scale per slot so depth reads consistently across the sheet.
+const NOVEL_VIEW_CLAUSE =
+  "Same location seen from a NEW camera position — redraw the scene fully at this angle/distance. Do NOT reproduce the reference/master frame composition.";
+
 const angleToDetailedPrompt: Record<string, string> = {
   "Front View":
-    "A slight closeup of the background. No characters, no people. 2d anime background style.",
+    `A slight closeup of the background. Distance: mid shot, anchor object at ~35% of frame height. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Worm View":
-    "A worm's eye view low angle version of the background. No characters, no people. 2d anime background style.",
+    `A worm's eye view low angle version of the background. Distance: near shot, foreground element at ~50% of frame height. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Character A View":
-    "Detect a large noticeable object at eye level and make a closeup. No characters, no people. 2d anime background style.",
+    `Detect a large noticeable object at eye level and make a closeup. Distance: mid shot, object at ~40% of frame height. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Character B View":
-    "Detect a different large noticeable object at eye level and make a closeup. No characters, no people. 2d anime background style.",
+    `Detect a different large noticeable object at eye level and make a closeup. Distance: mid shot, object at ~40% of frame height. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Rear View":
-    "Detect a corner of the background and make a closeup. Part of the ceiling/sky should be visible. No characters, no people. 2d anime background style.",
+    `Detect a corner of the background and make a closeup. Part of the ceiling/sky should be visible. Distance: mid shot, elements at ~30% of frame height. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Bird's Eye View":
-    "A high angle almost bird's eye view of the background. No characters, no people. 2d anime background style.",
+    `A high angle almost bird's eye view of the background. Distance: far shot, wide coverage with no dominant object. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Over-Shoulder A":
-    "Detect a large object at eye level and make a closeup. Part of the ceiling/sky should be visible. No characters, no people. 2d anime background style.",
+    `Detect a large object at eye level and make a closeup. Part of the ceiling/sky should be visible. Distance: mid shot, object at ~40% of frame height. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Over-Shoulder B":
-    "Detect a different large object at eye level and make a closeup. Part of the ceiling/sky should be visible. No characters, no people. 2d anime background style.",
+    `Detect a different large object at eye level and make a closeup. Part of the ceiling/sky should be visible. Distance: mid shot, object at ~40% of frame height. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Floor Close-up":
-    "Detect the floor/ground surface and do a macroshot of it. No characters, no people. 2d anime background style.",
+    `Detect the floor/ground surface and do a macroshot of it. Distance: near shot, macro framing with no depth cue. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
 };
 
 interface LoaderProps {
