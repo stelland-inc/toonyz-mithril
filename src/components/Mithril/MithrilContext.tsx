@@ -34,6 +34,7 @@ import {
   saveBgSheetSettings,
   saveBackground,
   clearBgSheet,
+  deleteBackground,
   getIdConverter,
   getStoryboardMeta,
   getScenes,
@@ -1890,6 +1891,21 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           };
         })
       );
+
+      // Prune orphaned stubs: existing docs no longer produced by this analysis
+      // AND with no generated images. Image-bearing sheets are user work and are
+      // kept even when they drop out of the current text.
+      if (currentProjectId) {
+        const resultIds = new Set(backgroundsWithImages.map((bg) => bg.id));
+        const orphans = existingBackgrounds.filter(
+          (e) => !resultIds.has(e.id) && !hasFilledAngle(e)
+        );
+        if (orphans.length > 0) {
+          await Promise.allSettled(
+            orphans.map((o) => deleteBackground(currentProjectId, o.id))
+          );
+        }
+      }
 
       const metadata: BgSheetResultMetadata = {
         backgrounds: backgroundsWithImages.map((bg) => ({
