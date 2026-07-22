@@ -12,12 +12,15 @@ from app.core.errors import (
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_story_splitter_output
+from app.core.story_splitter import (
+    Candidate,
+    SplitSelectionError,
+    select_split_points,
+)
 from app.models.job import JobDocument, JobStatus
 from app.prompts.story_splitter import (
-    ACTIVE_STORY_SPLITTER_PASS1_PROMPT,
+    ACTIVE_STORY_SPLITTER_CANDIDATES_PROMPT,
     ACTIVE_STORY_SPLITTER_PASS2_PROMPT,
-    _BALANCE_MIN_RATIO,
-    _BALANCE_MAX_RATIO,
 )
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service
@@ -39,11 +42,6 @@ def _get_analysis_semaphore() -> "asyncio.Semaphore":
     if _analysis_semaphore is None:
         _analysis_semaphore = asyncio.Semaphore(_ANALYSIS_CONCURRENCY)
     return _analysis_semaphore
-
-
-# Balance thresholds — imported from app.prompts.story_splitter above.
-# Parts outside [avg * MIN, avg * MAX] trigger a corrective retry.
-_BALANCE_MAX_RETRIES = 2
 
 
 class CancellationRequested(Exception):
@@ -147,7 +145,7 @@ async def process_story_splitter(
 
         # Call Gemini for story splitting
         logger.info(f"[STORY-SPLITTER] {job_id} - Calling Gemini API for story splitting...")
-        parts, _usage = await _split_story_with_gemini(
+        parts, selection, _usage = await _split_story_with_gemini(
             story_text,
             job.guidelines or "",
             job.num_parts or 8,
@@ -192,6 +190,9 @@ async def process_story_splitter(
             JobStatus.COMPLETED,
             progress=1.0,
             split_result_s3_key=result_key,
+            # QA: Stage 2 event-balance diagnostics for downstream visibility.
+            part_event_counts=selection.part_event_counts,
+            guardrail_violation=selection.guardrail_violation,
         )
 
         if story_text_s3_key:
@@ -265,6 +266,12 @@ async def process_story_splitter(
         }
 
 
+# Stage 1 candidate-density bounds (see docs/story-splitter-event-balance-spec.md).
+_CANDIDATE_MIN_MULTIPLIER = 3   # aim for >= num_parts * 3 candidates
+_CANDIDATE_MAX_CAP = 60         # hard ceiling to bound output size / truncation
+_CANDIDATE_MAX_RETRIES = 2
+
+
 async def _split_story_with_gemini(
     text: str,
     guidelines: str,
@@ -272,21 +279,54 @@ async def _split_story_with_gemini(
     api_key: str,
 ) -> tuple[list[dict], object]:
     """
-    Two-pass Gemini approach for reliable large-scale splitting.
+    Three-stage splitting (see docs/story-splitter-event-balance-spec.md).
 
-    Pass 1 (_get_split_sentences): sends full text, asks only for N-1 boundary
-    sentences (small output schema). Applies numeric size targets (Suggestion 1),
-    narrative transition rules (Suggestion 3), and retries with corrective
-    balance feedback when a part is too large or too small (Suggestion 2).
+    Stage 1 (_extract_candidates): one Gemini call over the full text extracts
+    every cliffhanger candidate, segments narrative events, and scores intensity.
 
-    Pass 2 (_analyze_part x N, concurrent): each part gets its own Gemini call
-    with only that part's text. Capped at _ANALYSIS_CONCURRENCY simultaneous
-    calls to avoid rate-limit 429s.
+    Stage 2 (select_split_points, pure code): deterministically choose the N-1
+    boundaries that balance event count per part, tiebroken by intensity, with a
+    character-length guardrail as a final filter.
+
+    Stage 3 (_analyze_part x N, concurrent): each resulting part gets its own
+    Gemini call for BEGINNING/MIDDLE/ENDING cliffhanger analysis. Capped at
+    _ANALYSIS_CONCURRENCY simultaneous calls to avoid rate-limit 429s.
     """
     import asyncio
 
-    text_parts, split_usage = await _get_split_sentences(api_key, text, guidelines, num_parts)
-    logger.info(f"[STORY-SPLITTER] Pass 1 complete: {len(text_parts)} parts")
+    candidates, total_event_count, split_usage = await _extract_candidates(
+        api_key, text, guidelines, num_parts
+    )
+    logger.info(
+        f"[STORY-SPLITTER] Stage 1 complete: {len(candidates)} candidates, "
+        f"{total_event_count} events"
+    )
+
+    selection = select_split_points(
+        candidates=candidates,
+        total_event_count=total_event_count,
+        num_parts=num_parts,
+        total_chars=len(text),
+    )
+    if selection.guardrail_violation:
+        logger.warning(
+            "[STORY-SPLITTER] Stage 2: no guardrail-clean split; using "
+            "fewest-violations fallback. part_event_counts="
+            f"{selection.part_event_counts}"
+        )
+    logger.info(
+        f"[STORY-SPLITTER] Stage 2 complete: split points at char offsets "
+        f"{[b.char_end for b in selection.boundaries]}, "
+        f"part_event_counts={selection.part_event_counts}"
+    )
+
+    # Slice the source at each boundary's char_end into num_parts contiguous parts.
+    text_parts: list[str] = []
+    prev = 0
+    for boundary in selection.boundaries:
+        text_parts.append(text[prev:boundary.char_end].strip())
+        prev = boundary.char_end
+    text_parts.append(text[prev:].strip())
 
     sem = _get_analysis_semaphore()
 
@@ -302,192 +342,160 @@ async def _split_story_with_gemini(
     parts_with_analysis = []
     for i, (part_text, result) in enumerate(zip(text_parts, analysis_results)):
         if isinstance(result, Exception):
-            logger.warning(f"[STORY-SPLITTER] Pass 2 part {i + 1} analysis failed: {result}. Using empty cliffhangers.")
+            logger.warning(f"[STORY-SPLITTER] Stage 3 part {i + 1} analysis failed: {result}. Using empty cliffhangers.")
             cliffhangers = []
         else:
             cliffhangers = result
-        parts_with_analysis.append({"text": part_text, "cliffhangers": cliffhangers})
+        parts_with_analysis.append({
+            "text": part_text,
+            "cliffhangers": cliffhangers,
+            # QA: narrative events assigned to this part by Stage 2 selection.
+            "eventCount": selection.part_event_counts[i],
+        })
 
-    logger.info(f"[STORY-SPLITTER] Pass 2 complete: {len(parts_with_analysis)} parts analyzed")
-    return parts_with_analysis, split_usage
+    logger.info(f"[STORY-SPLITTER] Stage 3 complete: {len(parts_with_analysis)} parts analyzed")
+    return parts_with_analysis, selection, split_usage
 
 
-async def _get_split_sentences(
+def _derive_char_ends(
+    raw_candidates: list[dict],
+    text: str,
+) -> list[Candidate]:
+    """Re-derive each candidate's source offset in code (never trust the model).
+
+    Candidates are consumed in event order with a forward cursor so that
+    repeated sentence text resolves to successive occurrences and offsets stay
+    monotonically increasing. Unlocatable candidates are dropped.
+    """
+    ordered = sorted(
+        raw_candidates,
+        key=lambda c: (c.get("event_id", 0),),
+    )
+    result: list[Candidate] = []
+    cursor = 0
+    for rc in ordered:
+        sentence = str(rc.get("sentence", "")).strip()
+        if not sentence:
+            continue
+        rel_end = find_split_point(sentence, text[cursor:])
+        if rel_end == -1:
+            logger.warning(
+                f"[STORY-SPLITTER] Stage 1: dropping unlocatable candidate "
+                f"'{sentence[:50]}...'"
+            )
+            continue
+        abs_end = cursor + rel_end
+        cursor = abs_end
+        try:
+            intensity = int(rc.get("intensity_score", 0))
+        except (TypeError, ValueError):
+            intensity = 0
+        result.append(
+            Candidate(
+                sentence=sentence,
+                intensity_score=max(1, min(10, intensity)),
+                event_id=int(rc.get("event_id", 0)),
+                char_end=abs_end,
+            )
+        )
+    return result
+
+
+async def _extract_candidates(
     api_key: str,
     text: str,
     guidelines: str,
     num_parts: int,
-    balance_feedback: str = "",
-    _balance_attempt: int = 0,
-) -> tuple[list[str], object]:
-    """
-    Pass 1: ask Gemini only for the N-1 boundary sentences.
+) -> tuple[list[Candidate], int, object]:
+    """Stage 1: one Gemini call → cliffhanger candidates + event segmentation.
 
-    Injects numeric character-count targets and narrative transition rules.
-    After splitting, validates part sizes against [avg * MIN, avg * MAX].
-    If imbalanced, retries up to _BALANCE_MAX_RETRIES times with corrective
-    feedback; balance is re-checked after every retry (not just the first).
+    Returns (candidates_with_offsets, total_event_count, usage). Retries up to
+    _CANDIDATE_MAX_RETRIES when the response yields too few usable candidates or
+    too few distinct events to place the required boundaries.
     """
-    target_chars = len(text) // num_parts
-    min_chars = int(target_chars * _BALANCE_MIN_RATIO)
-    max_chars = int(target_chars * _BALANCE_MAX_RATIO)
+    need = num_parts - 1
+    min_candidates = num_parts * _CANDIDATE_MIN_MULTIPLIER
+    max_candidates = min(num_parts * 8, _CANDIDATE_MAX_CAP)
 
-    system_instruction = ACTIVE_STORY_SPLITTER_PASS1_PROMPT.render(
+    system_instruction = ACTIVE_STORY_SPLITTER_CANDIDATES_PROMPT.render(
         text=text,
         guidelines=guidelines,
         num_parts=num_parts,
-        target_chars=target_chars,
-        min_chars=min_chars,
-        max_chars=max_chars,
-        balance_feedback=balance_feedback,
+        min_candidates=min_candidates,
+        max_candidates=max_candidates,
     )
 
     response_schema = {
         "type": "OBJECT",
         "properties": {
-            "cliffhangerSentences": {
+            "candidates": {
                 "type": "ARRAY",
-                "description": f"Exactly {num_parts - 1} sentences. Each is the last sentence of a part and must be an exact quote from the source text.",
-                "items": {"type": "STRING"},
+                "items": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "sentence": {
+                            "type": "STRING",
+                            "description": "Exact verbatim quote from the source text.",
+                        },
+                        "intensity_score": {"type": "INTEGER"},
+                        "event_id": {"type": "INTEGER"},
+                    },
+                    "required": ["sentence", "intensity_score", "event_id"],
+                },
             },
+            "total_event_count": {"type": "INTEGER"},
         },
-        "required": ["cliffhangerSentences"],
+        "required": ["candidates", "total_event_count"],
     }
 
     prompt = (
-        f"다음 전체 스크립트를 {num_parts}개의 파트로 나눌 "
-        f"분할 지점({num_parts - 1}개의 문장)을 찾아주세요:\n\n---\n{text}\n---"
+        f"다음 전체 스크립트를 분석하여 클리프행어 후보와 이벤트를 추출하세요:\n\n"
+        f"---\n{text}\n---"
     )
 
-    max_sentence_retries = 2
-    for sentence_attempt in range(max_sentence_retries + 1):
+    last_error = "unknown"
+    for attempt in range(_CANDIDATE_MAX_RETRIES + 1):
         provider = get_llm_provider(settings.story_splitter_llm_provider)
-        result, response_usage = await provider.generate_structured(
+        result, usage = await provider.generate_structured(
             settings.story_splitter_llm_model,
             prompt,
             response_schema,
             api_key=api_key,
             system_instruction=system_instruction,
             meta={
-                "stage": "story_splitter_pass1",
-                "prompt_version": ACTIVE_STORY_SPLITTER_PASS1_PROMPT.version,
+                "stage": "story_splitter_candidates",
+                "prompt_version": ACTIVE_STORY_SPLITTER_CANDIDATES_PROMPT.version,
             },
         )
 
-        cliffhanger_sentences = result.get("cliffhangerSentences", [])
+        raw_candidates = result.get("candidates", [])
+        total_event_count = result.get("total_event_count", 0)
 
-        if not isinstance(cliffhanger_sentences, list) or len(cliffhanger_sentences) != num_parts - 1:
-            raise ValueError(
-                f"AI returned wrong number of split sentences. "
-                f"Expected: {num_parts - 1}, Got: {len(cliffhanger_sentences)}"
+        if not isinstance(raw_candidates, list) or not isinstance(total_event_count, int):
+            last_error = "malformed candidates/total_event_count"
+        elif total_event_count < num_parts:
+            last_error = (
+                f"total_event_count {total_event_count} < num_parts {num_parts}"
+            )
+        else:
+            candidates = _derive_char_ends(raw_candidates, text)
+            eligible_events = {
+                c.event_id for c in candidates if 0 <= c.event_id <= total_event_count - 2
+            }
+            if len(eligible_events) >= need:
+                return candidates, total_event_count, usage
+            last_error = (
+                f"only {len(eligible_events)} usable cut events for {need} boundaries"
             )
 
-        # Locate each sentence in the text and build parts
-        text_parts: list[str] = []
-        remaining_text = text
-        unlocatable: str | None = None
-
-        for sentence in cliffhanger_sentences:
-            s = sentence.strip()
-            split_point = find_split_point(s, remaining_text)
-            if split_point == -1:
-                unlocatable = s
-                break
-            text_parts.append(remaining_text[:split_point].strip())
-            remaining_text = remaining_text[split_point:]
-
-        if unlocatable is not None:
-            if sentence_attempt < max_sentence_retries:
-                logger.warning(
-                    f"[STORY-SPLITTER] Pass 1 attempt {sentence_attempt + 1}: "
-                    f"could not locate '{unlocatable[:60]}...' — retrying"
-                )
-                continue
-            raise ValueError(
-                "AI returned a split sentence that could not be found in the original script. "
-                "The AI may have altered the sentence."
+        if attempt < _CANDIDATE_MAX_RETRIES:
+            logger.warning(
+                f"[STORY-SPLITTER] Stage 1 attempt {attempt + 1} insufficient "
+                f"({last_error}) — retrying"
             )
 
-        text_parts.append(remaining_text.strip())
+    raise ValueError(f"Story splitter Stage 1 failed to produce a usable split: {last_error}")
 
-        if len(text_parts) != num_parts:
-            raise ValueError(f"Part count mismatch: expected {num_parts}, got {len(text_parts)}")
-
-        # Balance validation — always runs; retries up to _BALANCE_MAX_RETRIES times.
-        if _balance_attempt < _BALANCE_MAX_RETRIES:
-            avg_len = sum(len(p) for p in text_parts) / num_parts
-            total_chars = len(text)
-            imbalanced = [
-                (i + 1, len(p))
-                for i, p in enumerate(text_parts)
-                if len(p) > avg_len * _BALANCE_MAX_RATIO or len(p) < avg_len * _BALANCE_MIN_RATIO
-            ]
-            if imbalanced:
-                # Compute cumulative positions of each split boundary so feedback
-                # can tell Gemini exactly where each split currently sits and where
-                # it should move — without imposing hard position targets upfront.
-                cumulative = 0
-                split_positions = []
-                for part in text_parts[:-1]:
-                    cumulative += len(part)
-                    split_positions.append(cumulative)
-
-                feedback_lines = []
-                for part_num, part_len in imbalanced:
-                    is_last = part_num == num_parts
-                    target_cumulative = int(avg_len * part_num)
-                    if part_len > avg_len * _BALANCE_MAX_RATIO:
-                        if is_last:
-                            current_pos = split_positions[part_num - 2]
-                            current_pct = current_pos * 100 // total_chars
-                            target_pos = int(avg_len * (num_parts - 1))
-                            target_pct = target_pos * 100 // total_chars
-                            feedback_lines.append(
-                                f"- 파트 {part_num} (마지막 파트): {part_len:,}자 -> 너무 큽니다 (목표: ~{int(avg_len):,}자). "
-                                f"{num_parts - 1}번째 분할 문장이 현재 약 {current_pos:,}자 지점 (전체의 {current_pct}%)에 있습니다. "
-                                f"약 {target_pos:,}자 지점 (전체의 {target_pct}%) 근처에서 새로운 분할 문장을 찾아주세요."
-                            )
-                        else:
-                            current_pos = split_positions[part_num - 1]
-                            current_pct = current_pos * 100 // total_chars
-                            target_pct = target_cumulative * 100 // total_chars
-                            feedback_lines.append(
-                                f"- 파트 {part_num}: {part_len:,}자 -> 너무 큽니다 (목표: ~{int(avg_len):,}자). "
-                                f"{part_num}번째 분할 문장이 현재 약 {current_pos:,}자 지점 (전체의 {current_pct}%)에 있습니다. "
-                                f"약 {target_cumulative:,}자 지점 (전체의 {target_pct}%) 근처로 이동해주세요."
-                            )
-                    else:
-                        if not is_last:
-                            current_pos = split_positions[part_num - 1]
-                            current_pct = current_pos * 100 // total_chars
-                            target_pct = target_cumulative * 100 // total_chars
-                            feedback_lines.append(
-                                f"- 파트 {part_num}: {part_len:,}자 -> 너무 작습니다 (목표: ~{int(avg_len):,}자). "
-                                f"{part_num}번째 분할 문장이 현재 약 {current_pos:,}자 지점 (전체의 {current_pct}%)에 있습니다. "
-                                f"약 {target_cumulative:,}자 지점 (전체의 {target_pct}%) 근처로 이동해주세요."
-                            )
-                        else:
-                            feedback_lines.append(
-                                f"- 파트 {part_num} (마지막 파트): {part_len:,}자 -> 너무 작습니다 (목표: ~{int(avg_len):,}자). "
-                                f"앞 파트와의 경계를 앞쪽으로 당겨주세요."
-                            )
-                feedback = (
-                    "\n".join(feedback_lines)
-                    + f"\n목표 파트당 글자 수: 약 {int(avg_len):,}자"
-                )
-                logger.warning(
-                    f"[STORY-SPLITTER] Balance check failed (attempt {_balance_attempt + 1}) for parts "
-                    f"{[p for p, _ in imbalanced]} — retrying with corrective feedback"
-                )
-                return await _get_split_sentences(
-                    api_key, text, guidelines, num_parts,
-                    balance_feedback=feedback,
-                    _balance_attempt=_balance_attempt + 1,
-                )
-
-        return text_parts, response_usage
-
-    raise ValueError("Pass 1 failed to produce locatable split sentences after all retries.")
 
 
 async def _analyze_part(

@@ -108,13 +108,16 @@ async def process_prop_design_sheet_generation(
         api_key = _get_api_key(job, custom_api_key)
 
         # === Stage 1: Prepare - fetch reference images ===
-        anchor_images, reference_images, negative_reference_images = await _stage_prepare(job, state_machine)
+        anchor_images, identity_anchor_images, reference_images, negative_reference_images = await _stage_prepare(job, state_machine)
 
         # === CHECKPOINT 2: Before generating ===
         await check_cancellation(job_id)
 
         # === Stage 2: Generate image ===
-        image_bytes = await _stage_generate(job, anchor_images, reference_images, negative_reference_images, api_key, state_machine)
+        image_bytes = await _stage_generate(
+            job, anchor_images, identity_anchor_images, reference_images,
+            negative_reference_images, api_key, state_machine,
+        )
 
         # === CHECKPOINT 3: Before upload ===
         await check_cancellation(job_id)
@@ -200,12 +203,13 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
 async def _stage_prepare(
     job: JobDocument,
     state_machine: JobStateMachine,
-) -> tuple[list[bytes], list[bytes], list[bytes]]:
+) -> tuple[list[bytes], list[bytes], list[bytes], list[bytes]]:
     """Stage 1: Fetch reference images from S3.
 
     Returns:
-        (anchor_images, prop_reference_images, negative_reference_images)
+        (anchor_images, identity_anchor_images, prop_reference_images, negative_reference_images)
         - anchor_images: style exemplars from the project StyleProfile
+        - identity_anchor_images: canonical sheet(s) of this character (variant -> base sheet)
         - prop_reference_images: prop-specific references (mannequin, sketch, etc.)
         - negative_reference_images: outputs from previous failed style attempts (Gemini only)
     """
@@ -217,15 +221,22 @@ async def _stage_prepare(
     await job_queue_service.update_job_status(job.id, JobStatus.PREPARING, progress=0.1)
 
     anchor_urls = set(job.style_anchors_used or [])
+    identity_urls = set(job.identity_anchors_used or [])
     all_reference_urls = job.reference_urls or []
 
-    # Split into style anchors vs prop-specific references
+    # Split into style anchors vs identity anchors vs prop-specific references. A URL
+    # in both anchor sets is treated as a style anchor (style scoring depends on it).
     anchor_image_urls = [u for u in all_reference_urls if u in anchor_urls]
-    prop_reference_urls = [u for u in all_reference_urls if u not in anchor_urls]
+    identity_image_urls = [
+        u for u in all_reference_urls if u in identity_urls and u not in anchor_urls
+    ]
+    prop_reference_urls = [
+        u for u in all_reference_urls if u not in anchor_urls and u not in identity_urls
+    ]
 
     logger.info(
         f"[PROP-GEN] {job.id} - References: {len(anchor_image_urls)} anchors, "
-        f"{len(prop_reference_urls)} prop refs"
+        f"{len(identity_image_urls)} identity anchors, {len(prop_reference_urls)} prop refs"
     )
 
     async def _fetch(url: str, label: str) -> bytes | None:
@@ -239,6 +250,9 @@ async def _stage_prepare(
 
     anchor_results = await asyncio.gather(*[_fetch(u, "anchor") for u in anchor_image_urls])
     anchor_images = [b for b in anchor_results if b is not None]
+
+    identity_results = await asyncio.gather(*[_fetch(u, "identity-anchor") for u in identity_image_urls])
+    identity_anchor_images = [b for b in identity_results if b is not None]
 
     prop_results = await asyncio.gather(*[_fetch(u, "prop-ref") for u in prop_reference_urls])
     reference_images = [b for b in prop_results if b is not None]
@@ -256,15 +270,16 @@ async def _stage_prepare(
     await job_queue_service.update_job(job.id, progress=0.2)
     logger.info(
         f"[PROP-GEN] {job.id} - Stage 1 complete: "
-        f"{len(anchor_images)} anchors, {len(reference_images)} prop refs, "
-        f"{len(negative_reference_images)} negative refs"
+        f"{len(anchor_images)} anchors, {len(identity_anchor_images)} identity anchors, "
+        f"{len(reference_images)} prop refs, {len(negative_reference_images)} negative refs"
     )
-    return anchor_images, reference_images, negative_reference_images
+    return anchor_images, identity_anchor_images, reference_images, negative_reference_images
 
 
 async def _stage_generate(
     job: JobDocument,
     anchor_images: list[bytes],
+    identity_anchor_images: list[bytes],
     reference_images: list[bytes],
     negative_reference_images: list[bytes],
     api_key: str,
@@ -283,7 +298,10 @@ async def _stage_generate(
     if provider_id == "wavespeed_gpt_image_2":
         image_bytes = await _generate_with_wavespeed(job)
     else:
-        image_bytes = await _generate_with_gemini(job, anchor_images, reference_images, negative_reference_images, api_key)
+        image_bytes = await _generate_with_gemini(
+            job, anchor_images, identity_anchor_images, reference_images,
+            negative_reference_images, api_key,
+        )
 
     try:
         from app.services.credits import get_credit_cost, get_credits_service
@@ -327,6 +345,7 @@ async def _generate_with_wavespeed(job: JobDocument) -> bytes:
 async def _generate_with_gemini(
     job: JobDocument,
     anchor_images: list[bytes],
+    identity_anchor_images: list[bytes],
     reference_images: list[bytes],
     negative_reference_images: list[bytes],
     api_key: str,
@@ -346,10 +365,12 @@ async def _generate_with_gemini(
         prompt=job.prompt,
         style_prompt=None,
         anchor_images=anchor_images,
+        identity_anchor_images=identity_anchor_images,
         reference_images=reference_images,
         negative_reference_images=negative_reference_images,
         layout_page_image=layout_page,
         aspect_ratio=job.aspect_ratio,
+        subject_is_character=job.prop_category == "character",
     )
     validation_error = gemini_image_provider.validate_request(request)
     if validation_error:

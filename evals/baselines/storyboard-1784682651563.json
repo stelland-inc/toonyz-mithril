@@ -1,0 +1,102 @@
+{
+  "kind": "storyboard",
+  "timestamp": "2026-07-22T01:10:51.560Z",
+  "results": [
+    {
+      "sampleId": "romance-fantasy-short",
+      "overallScore": 1,
+      "scorers": {
+        "structural": 1,
+        "requiredFields": 1,
+        "placeholderLeakage": 1,
+        "blockedContent": 1,
+        "clipSanity": 1,
+        "templateAdherence": 1
+      }
+    },
+    {
+      "sampleId": "martial-arts-long",
+      "overallScore": 1,
+      "scorers": {
+        "structural": 1,
+        "requiredFields": 1,
+        "placeholderLeakage": 1,
+        "blockedContent": 1,
+        "clipSanity": 1,
+        "templateAdherence": 1
+      }
+    },
+    {
+      "sampleId": "mystery-short",
+      "overallScore": 1,
+      "scorers": {
+        "structural": 1,
+        "requiredFields": 1,
+        "placeholderLeakage": 1,
+        "blockedContent": 1,
+        "clipSanity": 1,
+        "templateAdherence": 1
+      }
+    },
+    {
+      "sampleId": "short-story-valid",
+      "overallScore": 1,
+      "scorers": {
+        "structural": 1,
+        "requiredFields": 1,
+        "placeholderLeakage": 1,
+        "blockedContent": 1,
+        "clipSanity": 1,
+        "templateAdherence": 1
+      }
+    },
+    {
+      "sampleId": "placeholder-leaked",
+      "overallScore": 0.8333333333333334,
+      "scorers": {
+        "structural": 1,
+        "requiredFields": 1,
+        "placeholderLeakage": 0,
+        "blockedContent": 1,
+        "clipSanity": 1,
+        "templateAdherence": 1
+      }
+    },
+    {
+      "sampleId": "blocked-content",
+      "overallScore": 0.7738095238095237,
+      "scorers": {
+        "structural": 1,
+        "requiredFields": 0.6428571428571429,
+        "placeholderLeakage": 1,
+        "blockedContent": 0,
+        "clipSanity": 1,
+        "templateAdherence": 1
+      }
+    },
+    {
+      "sampleId": "invalid-missing-required",
+      "overallScore": 0.7261904761904763,
+      "scorers": {
+        "structural": 0,
+        "requiredFields": 0.35714285714285715,
+        "placeholderLeakage": 1,
+        "blockedContent": 1,
+        "clipSanity": 1,
+        "templateAdherence": 1
+      }
+    },
+    {
+      "sampleId": "template-driven-partial-adherence",
+      "overallScore": 0.9166666666666666,
+      "scorers": {
+        "structural": 1,
+        "requiredFields": 1,
+        "placeholderLeakage": 1,
+        "blockedContent": 1,
+        "clipSanity": 1,
+        "templateAdherence": 0.5
+      }
+    }
+  ]
+}

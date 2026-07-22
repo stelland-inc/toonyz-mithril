@@ -1,0 +1,218 @@
+"""Deterministic clip-duration assignment + budget rebalancing (Seedance 2.0).
+
+Assigns every adapted clip an `estimatedDurationSeconds` drawn strictly from the
+Seedance 2.0 generation grid (5 / 8 / 10 s), then rebalances the whole sequence
+toward the project's target duration. Runs in the story-adaptation handler,
+where `sceneTier` and the target budget are both known.
+
+Design decisions (locked with PD):
+- Grid is Seedance-only: {5, 8, 10}. No other values may be emitted.
+- Tier is the floor: `core`/`standard` clips never drop below 8s; `filler`
+  floors at 5s. Beat/dialogue need (carried by the model's raw estimate, which
+  already reflects the dialogue it saw) can push a clip UP the grid, never below
+  its tier floor.
+- Action-vs-emotional beat is read from the model's raw estimate as a proxy
+  (no beat-type enum exists): a higher raw estimate skews toward 10s.
+- Budget rebalancing is deterministic (never an LLM instruction): overshoot
+  steps clips down 10->8 then 8->5, lowest tier first; `core` clips are only
+  touched as a last resort once every non-core clip is exhausted.
+
+Pure functions only — no I/O, no LLM calls. Mirrors the style of
+`camera_choreography.py`.
+"""
+
+SEEDANCE_DURATIONS: tuple[int, ...] = (5, 8, 10)
+CORE_TIER = "core"
+_VALID_TIERS = ("core", "standard", "filler")
+
+
+def assign_clip_duration(tier: str | None, raw: object) -> int:
+    """Snap one clip to the Seedance grid from its sceneTier + raw model estimate.
+
+    ``raw`` is the model's `estimated_duration_seconds` (its holistic beat +
+    dialogue judgment). Tier sets the floor; ``raw`` can promote a clip upward.
+    """
+    try:
+        raw_val = float(raw)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        raw_val = 5.0
+
+    if tier == "filler":
+        if raw_val >= 9:
+            return 10
+        if raw_val >= 6:
+            return 8
+        return 5
+    if tier == CORE_TIER:
+        # Core floors at 8; reaches 10 readily (action/impact beats).
+        return 10 if raw_val >= 8 else 8
+    # standard (and any unrecognized tier): floor 8, only long beats hit 10.
+    return 10 if raw_val >= 9 else 8
+
+
+def snap_to_grid(seconds: object) -> int:
+    """Snap any numeric value to the nearest Seedance grid duration (5/8/10).
+
+    Ties break toward the shorter duration. Non-numeric input falls back to the
+    grid's default middle value (8). Used as a deterministic safety net on
+    storyboard output, including the trailer path which authors durations
+    directly (no upstream `assign_clip_duration`).
+    """
+    try:
+        val = float(seconds)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 8
+    return min(SEEDANCE_DURATIONS, key=lambda g: (abs(g - val), g))
+
+
+def parse_target_seconds(target_duration: str | None) -> int | None:
+    """Parse a target-duration string into total seconds.
+
+    Accepts "MM:SS", Korean "N분"/"N분 M초"/"N초", or a bare number (seconds).
+    Returns None when nothing parseable is found.
+    """
+    if not target_duration:
+        return None
+    t = str(target_duration).strip()
+    if not t:
+        return None
+
+    # "MM:SS"
+    if ":" in t:
+        parts = t.split(":")
+        try:
+            minutes = int(parts[0])
+            seconds = int(parts[1]) if len(parts) > 1 and parts[1] != "" else 0
+            return minutes * 60 + seconds
+        except ValueError:
+            return None
+
+    # Korean "N분 M초" / "N분" / "N초"
+    total = 0
+    matched = False
+    if "분" in t:
+        try:
+            total += int(t.split("분")[0].strip()) * 60
+            matched = True
+        except ValueError:
+            pass
+    if "초" in t:
+        seg = t.split("분")[-1] if "분" in t else t
+        digits = "".join(ch for ch in seg.split("초")[0] if ch.isdigit())
+        if digits:
+            total += int(digits)
+            matched = True
+    if matched:
+        return total
+
+    # Bare number = seconds.
+    try:
+        return int(float(t))
+    except ValueError:
+        return None
+
+
+def _eff_tier(tier: str) -> str:
+    return tier if tier in _VALID_TIERS else "standard"
+
+
+def _reduction_order(tiers: list[str]) -> list[tuple[int, int, int]]:
+    """Ordered (index, step_from, step_to) reduction candidates.
+
+    Priority: exhaust ALL non-core reductions (both 10->8 and 8->5) before
+    touching any core clip — core is a genuine last resort, not merely lowest
+    priority within each step. Within that, step 10->8 before 8->5, and filler
+    before standard. Ties broken by clip index.
+    """
+    order: list[tuple[int, int, int]] = []
+    for is_core in (False, True):
+        for step_from, step_to in ((10, 8), (8, 5)):
+            groups = ((CORE_TIER,),) if is_core else (("filler",), ("standard",))
+            for group in groups:
+                for i, tier in enumerate(tiers):
+                    if _eff_tier(tier) in group:
+                        order.append((i, step_from, step_to))
+    return order
+
+
+def _increase_index(durations: list[int], tiers: list[str], step_from: int) -> int | None:
+    """Pick the next non-core clip to step up from ``step_from``, lowest tier
+    first. Core is never stepped up (preserve its authored value)."""
+    for group in (("filler",), ("standard",)):
+        for i, (d, tier) in enumerate(zip(durations, tiers)):
+            eff_tier = tier if tier in _VALID_TIERS else "standard"
+            if d == step_from and eff_tier in group:
+                return i
+    return None
+
+
+def rebalance_to_budget(
+    durations: list[int],
+    tiers: list[str],
+    target_seconds: int | None,
+) -> list[int]:
+    """Adjust grid-snapped durations toward ``target_seconds``.
+
+    Overshoot: step down 10->8 across the sequence, then 8->5, lowest tier
+    first, core last. Undershoot: step up non-core 5->8 then 8->10, lowest tier
+    first, core untouched. Values stay on the grid throughout. Deterministic:
+    ties broken by clip index. No-op when target is None or clips is empty.
+    """
+    if target_seconds is None or not durations:
+        return list(durations)
+
+    d = list(durations)
+    total = sum(d)
+
+    if total > target_seconds:
+        for idx, step_from, step_to in _reduction_order(tiers):
+            if total <= target_seconds:
+                break
+            if d[idx] == step_from:
+                total -= step_from - step_to
+                d[idx] = step_to
+    elif total < target_seconds:
+        for step_from, step_to in ((5, 8), (8, 10)):
+            while total < target_seconds:
+                idx = _increase_index(d, tiers, step_from)
+                if idx is None:
+                    break
+                total += step_to - d[idx]
+                d[idx] = step_to
+
+    return d
+
+
+def apply_clip_durations(
+    adapted_scenes: list[dict],
+    target_duration: str | None,
+) -> list[dict]:
+    """Assign every clip a Seedance-grid duration, then rebalance to budget.
+
+    Mutates each clip's `estimatedDurationSeconds` in place and returns the same
+    ``adapted_scenes`` list. sceneTier is read from the scene (already derived by
+    `_derive_scene_tier`). Fail-soft: scenes/clips without a tier default to
+    "standard".
+    """
+    durations: list[int] = []
+    tiers: list[str] = []
+    clips_ref: list[dict] = []
+
+    for scene in adapted_scenes:
+        tier = scene.get("sceneTier") or "standard"
+        for clip in scene.get("clips") or []:
+            dur = assign_clip_duration(tier, clip.get("estimatedDurationSeconds", 5))
+            clip["estimatedDurationSeconds"] = dur
+            durations.append(dur)
+            tiers.append(tier)
+            clips_ref.append(clip)
+
+    if not clips_ref:
+        return adapted_scenes
+
+    target = parse_target_seconds(target_duration)
+    balanced = rebalance_to_budget(durations, tiers, target)
+    for clip, dur in zip(clips_ref, balanced):
+        clip["estimatedDurationSeconds"] = dur
+
+    return adapted_scenes

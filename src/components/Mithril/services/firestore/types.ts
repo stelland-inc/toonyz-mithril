@@ -177,6 +177,8 @@ export interface AdaptedClip {
   dialogue?: string;
   internalThought?: string;
   emotionalBeat: string;
+  /** Per-clip causal narrative emitted by the stage-05 action-script pass (Epic #610). */
+  clipNarrative?: string;
   // Characters
   charactersFeatured: string[];
   characterEmotions: Record<string, string>;
@@ -260,7 +262,11 @@ export interface AdaptedScene {
   sceneTitle: string;
   narrativeBeat: string;
   hookType: 'opening_hook' | 'escalation' | 'cliffhanger' | 'reveal' | 'climax' | 'resolution';
-  adaptationAction?: 'keep' | 'reorder' | 'visualize' | 'compress' | 'omit';
+  adaptationAction?: 'keep' | 'reorder' | 'visualize' | 'compress' | 'omit' | 'merge';
+  /** Set only when the regen gate reconsidered this scene and kept it as 'keep' — states why
+   *  converting to reorder/visualize would break causal chain, character relationships, or
+   *  reader comprehension. Absent on scenes never reconsidered or successfully converted. */
+  conversionReason?: string;
   clips: AdaptedClip[];
   charactersFeatured: string[];
   directionArchetype?: 'pursuit' | 'duel' | 'impact' | 'journey' | 'atmosphere' | 'reveal' | 'confrontation' | 'interrogation' | 'negotiation';
@@ -268,6 +274,13 @@ export interface AdaptedScene {
   cinematicApproach?: string;
   followsReferenceIndex?: number;
   scenePurpose?: ScenePurpose;
+  /**
+   * Content-density tier used by camera-distribution / Scene Redirection intensity (stage 06).
+   * 'core' is derived server-side from hookType/scenePurpose (opening_hook/cliffhanger/reveal/
+   * climax or betrayal/danger/reveal) — never model-authored. 'standard'/'filler' come from the
+   * model's own judgment when a scene doesn't qualify as core.
+   */
+  sceneTier?: 'core' | 'standard' | 'filler';
   directionGoal?: DirectionGoal;
   directionPatternId?: string;
   directionPatternConfidence?: number;
@@ -543,6 +556,7 @@ export interface BackgroundDocument {
   partIndex?: number; // Which storyboard part this background belongs to (0-based)
   pushedToAssets?: boolean;
   pushedAngles?: string[]; // Individual angles pushed to assets
+  matchedLocationId?: string; // L_ id from IdConverter glossary, if matched
 }
 
 // ============================================
@@ -721,6 +735,8 @@ export interface DirectionAnalysis {
   negativeConstraints: string;
   audioNotes?: string;
   seedancePromptKo?: string;
+  /** Reason set by direction-analysis when it deviates from the stage-05 adaptation_style_seed (archetype/style/shot-sequence). Empty when the seed was inherited as-is. */
+  seedOverrideReason?: string;
   /** @deprecated use dynamicDescriptionA */
   dynamicDescription?: string;
 }
@@ -1050,6 +1066,7 @@ export interface SaveBackgroundInput {
   referenceAnalysis?: BackgroundReferenceAnalysis;
   plannedPrompts?: string[];
   partIndex?: number;
+  matchedLocationId?: string;
 }
 
 export interface UpdateBackgroundInput {
@@ -1060,6 +1077,7 @@ export interface UpdateBackgroundInput {
   plannedPrompts?: string[];
   pushedToAssets?: boolean;
   pushedAngles?: string[];
+  matchedLocationId?: string;
 }
 
 export interface SaveSceneInput {

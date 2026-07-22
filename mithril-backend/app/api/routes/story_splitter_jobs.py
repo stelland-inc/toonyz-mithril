@@ -156,6 +156,8 @@ async def get_story_splitter_job_status(
         progress=job.progress,
         parts=parts,
         parts_count=len(parts) if parts else None,
+        part_event_counts=job.part_event_counts,
+        guardrail_violation=job.guardrail_violation,
         error=error,
         created_at=job.created_at,
         updated_at=job.updated_at,

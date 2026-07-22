@@ -6,7 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { phrase } from "@/utils/phrases";
-import { getChapter, saveBgSheetSettings, updateBackgroundAngleImage, saveBackground, saveBackgroundWithId, updateBackgroundReferenceData, getBackgrounds, clearBgSheet, clearBackgroundAngles, deleteBackground } from "../services/firestore";
+import { getChapter, saveBgSheetSettings, updateBackgroundAngleImage, saveBackground, saveBackgroundWithId, updateBackgroundReferenceData, getBackgrounds, clearBgSheet, clearBackgroundAngles, deleteBackground, updateBackground as updateBackgroundFirestore } from "../services/firestore";
 import { uploadBackgroundImage, uploadBackgroundReferenceImage, deleteBackgroundReferenceImage, deleteBackgroundImage } from "../services/s3";
 import type { Dictionary, Language } from "@/components/Types";
 import {
@@ -106,25 +106,37 @@ const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: numb
   return match ? Number(match[1]) : fallbackIndex + 1;
 };
 
+// Person-exclusion principle (PD): every value describes only architecture,
+// objects, lighting, material, and color — never a person/character/body part.
+// "No characters, no people." is baked into all 9 so no wrapper suffix is
+// required and the personExclusion guard passes on every path.
+//
+// Novel-view mandate (#628): every slot must force a redraw from a new camera
+// position instead of copying the master frame's composition — reference image
+// stays style-only. Distance band + anchor-object frame-height % (from PD)
+// encode relative scale per slot so depth reads consistently across the sheet.
+const NOVEL_VIEW_CLAUSE =
+  "Same location seen from a NEW camera position — redraw the scene fully at this angle/distance. Do NOT reproduce the reference/master frame composition.";
+
 const angleToDetailedPrompt: Record<string, string> = {
   "Front View":
-    "A slight closeup of the background. Direct frontal composition.",
+    `A slight closeup of the background. Distance: mid shot, anchor object at ~35% of frame height. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Worm View":
-    "A worm's eye view low angle version of the background. Camera near floor looking up.",
+    `A worm's eye view low angle version of the background. Distance: near shot, foreground element at ~50% of frame height. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Character A View":
-    "Detect a large noticeable object at eye level where a character would stand and make a closeup. No characters.",
+    `Detect a large noticeable object at eye level and make a closeup. Distance: mid shot, object at ~40% of frame height. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Character B View":
-    "Detect a different large noticeable object at eye level where a character would stand and make a closeup. No characters.",
+    `Detect a different large noticeable object at eye level and make a closeup. Distance: mid shot, object at ~40% of frame height. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Rear View":
-    "Detect corner of the background and make a close up. Part of the ceiling/sky should be visible.",
+    `Detect a corner of the background and make a closeup. Part of the ceiling/sky should be visible. Distance: mid shot, elements at ~30% of frame height. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Bird's Eye View":
-    "A high angle almost bird's eye view of the background, showing the layout from above.",
+    `A high angle almost bird's eye view of the background. Distance: far shot, wide coverage with no dominant object. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Over-Shoulder A":
-    "Detect a large object at eye level and make a closeup. Part of the ceiling/sky should be visible. No characters.",
+    `Detect a large object at eye level and make a closeup. Part of the ceiling/sky should be visible. Distance: mid shot, object at ~40% of frame height. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Over-Shoulder B":
-    "Detect a different large object at eye level and make a closeup. Part of the ceiling/sky should be visible. No characters.",
+    `Detect a different large object at eye level and make a closeup. Part of the ceiling/sky should be visible. Distance: mid shot, object at ~40% of frame height. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
   "Floor Close-up":
-    "Detect the floor/ground surface and do a macro shot of it showing texture and detail.",
+    `Detect the floor/ground surface and do a macroshot of it. Distance: near shot, macro framing with no depth cue. ${NOVEL_VIEW_CLAUSE} No characters, no people. 2d anime background style.`,
 };
 
 interface LoaderProps {
@@ -1064,7 +1076,7 @@ export default function BgSheetGenerator() {
 
       const detailedAngleInstruction =
         angleToDetailedPrompt[imageInfo.angle] || imageInfo.angle;
-      const prompt = `${backgroundBasePrompt} ${detailedAngleInstruction} of a ${background.name}. Description: ${background.description}. Additional Style: ${styleKeyword}. EMPTY SCENE, NO CHARACTERS, NO PEOPLE.`;
+      const prompt = `${backgroundBasePrompt} ${detailedAngleInstruction} of a ${background.name}. Description: ${background.description}. Additional Style: ${styleKeyword}.`;
 
       setBackgrounds((prevBgs) =>
         prevBgs.map((bg) =>
@@ -1216,8 +1228,7 @@ export default function BgSheetGenerator() {
         PHYSICAL CONSISTENCY RULES (MUST MATCH):
         ${referenceDescription}
 
-        Additional Style: ${styleKeyword}.
-        EMPTY SCENE, NO CHARACTERS, NO PEOPLE.`;
+        Additional Style: ${styleKeyword}.`;
 
       setBackgrounds((prevBgs) =>
         prevBgs.map((bg) =>
@@ -1447,6 +1458,16 @@ export default function BgSheetGenerator() {
         }
       }
       setBackgrounds(updatedBackgrounds);
+
+      // 1.5. Persist the L_ location link once a background has generated
+      // images — closes the reuse loop for getBackgroundsByLocationId().
+      for (const bg of updatedBackgrounds) {
+        if (bg.matchedLocationId && bg.images.some((img) => img.imageUrl)) {
+          await updateBackgroundFirestore(currentProjectId, bg.id, {
+            matchedLocationId: bg.matchedLocationId,
+          });
+        }
+      }
 
       // 2. Save settings to Firestore
       await saveBgSheetSettings(currentProjectId, {
@@ -2253,10 +2274,16 @@ export default function BgSheetGenerator() {
     let refImage: string | undefined = background.referenceImageBase64 ||
       (index !== 0 && background.images[0]?.imageBase64 ? background.images[0].imageBase64 : undefined);
 
+    // Reused sheets (#623) carry saved angle images but no master reference —
+    // fall back to any other already-generated angle on the sheet so the
+    // missing angle stays visually consistent with the other 8.
+    const savedAngleImageUrl = background.images.find((img, idx) => idx !== index && img.imageUrl)?.imageUrl;
+    const fallbackReferenceUrl = background.referenceImageUrl || (background.isReusable ? savedAngleImageUrl : undefined);
+
     // If we have a URL but no base64, fetch and cache it
-    if (!refImage && background.referenceImageUrl) {
+    if (!refImage && fallbackReferenceUrl) {
       try {
-        const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(background.referenceImageUrl.split("?")[0])}`;
+        const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(fallbackReferenceUrl.split("?")[0])}`;
         const imageResponse = await fetch(proxyUrl);
         if (imageResponse.ok) {
           const blob = await imageResponse.blob();
@@ -2270,12 +2297,14 @@ export default function BgSheetGenerator() {
             reader.readAsDataURL(blob);
           });
           refImage = fetchedBase64;
-          // Cache the base64 in local state for future use
-          setBackgrounds(prevBgs =>
-            prevBgs.map(bg =>
-              bg.id === bgId ? { ...bg, referenceImageBase64: fetchedBase64 } : bg
-            )
-          );
+          // Only cache as the sheet's master reference when it actually is one
+          if (background.referenceImageUrl) {
+            setBackgrounds(prevBgs =>
+              prevBgs.map(bg =>
+                bg.id === bgId ? { ...bg, referenceImageBase64: fetchedBase64 } : bg
+              )
+            );
+          }
         }
       } catch (error) {
         console.error("Failed to fetch reference image from URL:", error);
@@ -2290,9 +2319,9 @@ export default function BgSheetGenerator() {
       prompt = plannedPrompt;
     } else if (imageInfo.csvContext) {
       // Use storyboard context in the prompt
-      prompt = `${baseStylePrompt} ${detailedAngleInstruction}. Scene context: ${imageInfo.csvContext}. EMPTY SCENE, NO CHARACTERS, NO PEOPLE.`;
+      prompt = `${baseStylePrompt} ${detailedAngleInstruction}. Scene context: ${imageInfo.csvContext}.`;
     } else {
-      prompt = `${baseStylePrompt} ${detailedAngleInstruction} of ${background.name}. EMPTY SCENE, NO CHARACTERS, NO PEOPLE.`;
+      prompt = `${baseStylePrompt} ${detailedAngleInstruction} of ${background.name}.`;
     }
 
     // Update prompt in state
@@ -2326,7 +2355,7 @@ export default function BgSheetGenerator() {
         }
 
         // Submit to orchestrator with reference URL for style consistency
-        const referenceUrl = background.referenceImageUrl || undefined;
+        const referenceUrl = fallbackReferenceUrl || undefined;
         const result = await submitBgJob({
           projectId: currentProjectId,
           bgId: bgId,
@@ -3355,6 +3384,15 @@ export default function BgSheetGenerator() {
                 key={bg.id}
                 className="bg-gray-100 dark:bg-gray-700 rounded-lg p-4 space-y-4"
               >
+                {bg.isReusable && bg.matchedLocationId && (
+                  <div className="flex items-center gap-2 px-3 py-1.5 bg-green-500/10 text-green-600 dark:text-green-400 rounded-lg border border-green-500/20 text-xs font-medium">
+                    <span>✓</span>
+                    <span>
+                      Existing background detected ({bg.matchedLocationId}) — reusable, generation skipped
+                    </span>
+                  </div>
+                )}
+
                 {/* Editable Fields */}
                 <div className="grid grid-cols-1 gap-3">
                   <EditableField
@@ -3629,21 +3667,23 @@ export default function BgSheetGenerator() {
                         Clear Images
                       </button>
                     )}
-                    {/* Sequential Render / Stop Button */}
-                    {bg.isSequentiallyGenerating ? (
-                      <button
-                        onClick={() => handleStopGeneration(bg.id)}
-                        className="text-xs bg-red-600 text-white px-3 py-1 rounded-full font-bold animate-pulse"
-                      >
-                        {phrase(dictionary, "bgsheet_stop", language) || "Stop"}
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => handleGenerateBackgroundsSequential(bg.id)}
-                        className="text-xs bg-teal-600 hover:bg-teal-500 text-white px-3 py-1 rounded-full transition-colors"
-                      >
-                        {phrase(dictionary, "bgsheet_render_images", language) || "Render Images"}
-                      </button>
+                    {/* Sequential Render / Stop Button — hidden for reusable sheets, badge covers this */}
+                    {!bg.isReusable && (
+                      bg.isSequentiallyGenerating ? (
+                        <button
+                          onClick={() => handleStopGeneration(bg.id)}
+                          className="text-xs bg-red-600 text-white px-3 py-1 rounded-full font-bold animate-pulse"
+                        >
+                          {phrase(dictionary, "bgsheet_stop", language) || "Stop"}
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => handleGenerateBackgroundsSequential(bg.id)}
+                          className="text-xs bg-teal-600 hover:bg-teal-500 text-white px-3 py-1 rounded-full transition-colors"
+                        >
+                          {phrase(dictionary, "bgsheet_render_images", language) || "Render Images"}
+                        </button>
+                      )
                     )}
                     {/* Legacy generate all views button */}
                     {/* <button

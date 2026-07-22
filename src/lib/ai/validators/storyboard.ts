@@ -4,13 +4,10 @@ import { AIOutputError } from '@/lib/ai/errors';
 const ClipSchema = z.object({
   story: z.string().min(1),
   imagePrompt: z.string().min(1),
-  videoPrompt: z.string().min(1),
-  soraVideoPrompt: z.string().min(1),
-  veoVideoPrompt: z.string().min(1),
-  videoPromptA: z.string().min(1),
-  videoPromptB: z.string().min(1),
-  videoPromptC: z.string().min(1),
-  videoPromptD: z.string().min(1),
+  imagePromptA: z.string().min(1),
+  imagePromptB: z.string().min(1),
+  imagePromptC: z.string().min(1),
+  imagePromptD: z.string().min(1),
   // May be empty string when no dialogue/narration/sfx/bgm/character is present
   dialogue: z.string(),
   dialogueEn: z.string(),
@@ -25,6 +22,10 @@ const ClipSchema = z.object({
   backgroundPrompt: z.string().min(1),
   // May be empty string for extreme close-ups or clips without characters
   backgroundId: z.string(),
+  backgroundIdA: z.string(),
+  backgroundIdB: z.string(),
+  backgroundIdC: z.string(),
+  backgroundIdD: z.string(),
   characterInfo: z.string(),
 });
 

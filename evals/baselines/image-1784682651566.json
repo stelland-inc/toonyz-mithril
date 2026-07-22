@@ -1,0 +1,72 @@
+{
+  "kind": "image",
+  "timestamp": "2026-07-22T01:10:51.566Z",
+  "results": [
+    {
+      "sampleId": "image-with-reference",
+      "overallScore": 1,
+      "scorers": {
+        "structural": 1,
+        "requiredFields": 1,
+        "placeholderLeakage": 1,
+        "blockedContent": 1,
+        "imageOutput": 1
+      }
+    },
+    {
+      "sampleId": "image-without-reference",
+      "overallScore": 1,
+      "scorers": {
+        "structural": 1,
+        "requiredFields": 1,
+        "placeholderLeakage": 1,
+        "blockedContent": 1,
+        "imageOutput": 1
+      }
+    },
+    {
+      "sampleId": "image-with-reference-long",
+      "overallScore": 1,
+      "scorers": {
+        "structural": 1,
+        "requiredFields": 1,
+        "placeholderLeakage": 1,
+        "blockedContent": 1,
+        "imageOutput": 1
+      }
+    },
+    {
+      "sampleId": "image-blank",
+      "overallScore": 0.8,
+      "scorers": {
+        "structural": 1,
+        "requiredFields": 1,
+        "placeholderLeakage": 1,
+        "blockedContent": 1,
+        "imageOutput": 0
+      }
+    },
+    {
+      "sampleId": "image-empty",
+      "overallScore": 0.4,
+      "scorers": {
+        "structural": 0,
+        "requiredFields": 0,
+        "placeholderLeakage": 1,
+        "blockedContent": 1,
+        "imageOutput": 0
+      }
+    },
+    {
+      "sampleId": "image-invalid-chars",
+      "overallScore": 0.8,
+      "scorers": {
+        "structural": 1,
+        "requiredFields": 1,
+        "placeholderLeakage": 1,
+        "blockedContent": 1,
+        "imageOutput": 0
+      }
+    }
+  ]
+}

@@ -81,6 +81,34 @@ export async function getBackgrounds(projectId: string): Promise<BackgroundDocum
 }
 
 /**
+ * Reverse lookup: matchedLocationId -> reusable BackgroundDocument.
+ * A doc qualifies only if it has an L_ id AND at least one generated angle —
+ * an analyzed-but-never-generated sheet is not a reuse candidate. On duplicate
+ * L_ id, keeps the sheet with the most filled angles (most complete).
+ */
+export async function getBackgroundsByLocationId(
+  projectId: string
+): Promise<Map<string, BackgroundDocument>> {
+  const backgrounds = await getBackgrounds(projectId);
+  const result = new Map<string, BackgroundDocument>();
+
+  const filledAngleCount = (bg: BackgroundDocument) =>
+    (bg.angles || []).filter((a) => a.imageRef).length;
+
+  for (const bg of backgrounds) {
+    if (!bg.matchedLocationId) continue;
+    if (filledAngleCount(bg) === 0) continue;
+
+    const existing = result.get(bg.matchedLocationId);
+    if (!existing || filledAngleCount(bg) > filledAngleCount(existing)) {
+      result.set(bg.matchedLocationId, bg);
+    }
+  }
+
+  return result;
+}
+
+/**
  * Save a new background
  * Returns the auto-generated Firestore document ID
  */
@@ -91,11 +119,17 @@ export async function saveBackground(
   const collectionRef = getBackgroundsCollection(projectId);
   const newDocRef = doc(collectionRef);
 
-  await setDoc(newDocRef, {
+  const docData: Record<string, unknown> = {
     name: input.name,
     description: input.description,
     angles: input.angles || [],
-  });
+  };
+
+  if (input.matchedLocationId !== undefined) {
+    docData.matchedLocationId = input.matchedLocationId;
+  }
+
+  await setDoc(newDocRef, docData);
 
   return newDocRef.id;
 }
@@ -130,6 +164,9 @@ export async function saveBackgroundWithId(
   }
   if (input.partIndex !== undefined) {
     docData.partIndex = input.partIndex;
+  }
+  if (input.matchedLocationId !== undefined) {
+    docData.matchedLocationId = input.matchedLocationId;
   }
 
   await setDoc(docRef, docData);

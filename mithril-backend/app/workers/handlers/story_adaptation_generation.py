@@ -3,6 +3,7 @@
 import logging
 
 from app.config import get_settings
+from app.core.clip_duration import apply_clip_durations
 from app.core.direction_grammar import DIRECTION_PATTERNS
 from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.errors import VideoJobError, classify_exception
@@ -153,6 +154,21 @@ def _emotions_to_dict(raw) -> dict:
     return {}
 
 
+_CORE_HOOK_TYPES = {"opening_hook", "cliffhanger", "reveal", "climax"}
+_CORE_SCENE_PURPOSES = {"betrayal", "danger", "reveal"}
+
+
+def _derive_scene_tier(hook_type: str | None, scene_purpose: str | None, model_tier: str | None) -> str:
+    """core is a deterministic function of hookType/scenePurpose — never trust the model
+    for it, so a scene can't end up tagged hookType=reveal but sceneTier=standard. The model
+    only judges standard vs filler, which isn't derivable from existing enums."""
+    if hook_type in _CORE_HOOK_TYPES or scene_purpose in _CORE_SCENE_PURPOSES:
+        return "core"
+    if model_tier in ("standard", "filler"):
+        return model_tier
+    return "standard"
+
+
 def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
     scenes = []
     for s in raw.get("adapted_scenes", []):
@@ -177,6 +193,9 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 "backgroundContext": c.get("background_context"),
                 "propNotes": c.get("prop_notes"),
                 "soundDesignHint": c.get("sound_design_hint"),
+                # Populated later by the action-script pass (_apply_action_script);
+                # defaults to None here so the key is always present on the persisted clip.
+                "clipNarrative": None,
             })
         follows_ref_index = None
         raw_ref_idx = s.get("follows_reference_index")
@@ -215,12 +234,14 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "narrativeBeat": s.get("narrative_beat", ""),
             "hookType": s.get("hook_type", ""),
             "adaptationAction": s.get("adaptation_action") or "keep",
+            "conversionReason": s.get("conversion_reason") or None,
             "charactersFeatured": s.get("characters_featured", []),
             "directionArchetype": s.get("direction_archetype"),
             "directionStyleMood": s.get("direction_style_mood"),
             "cinematicApproach": s.get("cinematic_approach"),
             "followsReferenceIndex": follows_ref_index,
             "scenePurpose": s.get("scene_purpose"),
+            "sceneTier": _derive_scene_tier(s.get("hook_type"), s.get("scene_purpose"), s.get("scene_tier")),
             "directionGoal": direction_goal,
             "directionPatternId": direction_pattern_id,
             "directionPatternConfidence": s.get("direction_pattern_confidence"),
@@ -239,8 +260,13 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
 
 
 def _action_counts(scenes: list[dict]) -> dict[str, int]:
-    """Count adaptationAction values across scenes (normalizing unknowns to 'keep')."""
-    actions = ["keep", "reorder", "visualize", "compress", "omit"]
+    """Count adaptationAction values across scenes (normalizing unknowns to 'keep').
+
+    'merge' is a content-reduction operation like 'compress' (combines multiple source
+    scenes/beats into one, vs. compress shortening a single scene) — not an expansion/reorder
+    operation, so it's tracked here but deliberately excluded from the reorder+visualize share
+    the regen gate optimizes for (see _reorder_visualize_share)."""
+    actions = ["keep", "reorder", "visualize", "compress", "omit", "merge"]
     counts = {action: 0 for action in actions}
     for s in scenes:
         action = s.get("adaptationAction") or "keep"
@@ -260,6 +286,24 @@ def _reorder_visualize_share(scenes: list[dict]) -> float:
     if not total:
         return 0.0
     return (counts["reorder"] + counts["visualize"]) / total
+
+
+def _gate_attempt_is_maxed_out(scenes: list[dict]) -> bool:
+    """True when at least one 'keep' scene remains and every remaining one carries a
+    conversionReason — i.e. the model held some scenes back and explicitly attested it reviewed
+    each one and conversion would break narrative validity. Only meaningful on regen-feedback
+    attempts (the gate feedback prompt is what asks for the reason); a first-pass result with no
+    reasons requested is never considered maxed out.
+
+    A zero-keep result (full conversion) is deliberately NOT treated as maxed out: an empty set
+    vacuously satisfies "every remaining keep has a reason," which would let a fully-compliant
+    (quota-chasing) attempt short-circuit acceptance without any real validity check — the exact
+    failure mode this gate exists to prevent. Full-conversion attempts fall through to the
+    existing best-by-share/exhaustion path instead, same as before this safeguard existed."""
+    keeps = [s for s in scenes if (s.get("adaptationAction") or "keep") == "keep"]
+    if not keeps:
+        return False
+    return all(bool(s.get("conversionReason")) for s in keeps)
 
 
 def _log_adaptation_action_distribution(job_id: str, scenes: list[dict]) -> None:
@@ -438,6 +482,20 @@ async def process_story_adaptation(
                     f">= threshold {threshold * 100:.1f}%"
                 )
                 break
+            if _gate_attempt_is_maxed_out(result["adaptedScenes"]):
+                # Every remaining keep scene has a stated conversionReason — the model has
+                # already reviewed narrative validity and won't force further conversions.
+                # Accept this attempt as final even though it's below threshold, rather than
+                # regenerating again and letting a later, less-justified (higher-share) attempt
+                # win purely on the argmax-by-share fallback below.
+                best_share = share
+                best_result = result
+                logger.info(
+                    f"[STORY-ADAPTATION] Job {job_id} gate: share {share * 100:.1f}% "
+                    f"< threshold {threshold * 100:.1f}%, but all remaining keep scenes are "
+                    f"self-certified non-convertible — accepting without further regen"
+                )
+                break
             if gate_attempt >= gate_max_attempts:
                 logger.info(
                     f"[STORY-ADAPTATION] Job {job_id} gate: exhausted {gate_max_attempts} attempts, "
@@ -469,6 +527,11 @@ async def process_story_adaptation(
             _seed_focus_character(scene)
             _suppress_ignored_hints(scene)
         await _generate_clip_emotion_progression(job_id, job, api_key, result["adaptedScenes"])
+
+        # Deterministic clip-duration assignment (Seedance 5/8/10 grid) + budget
+        # rebalancing. Runs after sceneTier is final and before persistence so
+        # estimatedDurationSeconds is authoritative downstream. Pure, fail-soft.
+        apply_clip_durations(result["adaptedScenes"], job.target_duration)
 
         # Pass A (issue #584) — weave each scene's ordered clips into a continuous action-line
         # prose script written onto the scene as `actionScript`. Fail-open; derived post-hoc.

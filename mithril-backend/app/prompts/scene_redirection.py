@@ -70,6 +70,13 @@ REDIRECTION_MAPPING: list[dict] = [
             "얼굴 극단적 클로즈업(ECU)이나, 손 클로즈업(예: 떨어지는 손, 움켜쥔 손)으로 전환하여 "
             "그 순간을 암시만 하십시오."
         ),
+        "redirect_core_ko": (
+            "핵심 씬이므로 base 대체안을 그대로 쓰되 강도를 높이십시오. "
+            "결의/체념의 얼굴 ECU에 더해, 각 클립의 imagePrompt에 신체의 물리적 반응을 "
+            "구체적으로 담으십시오: 힘이 풀려 늘어지는 손, 꺾이는 무릎, 손에서 떨어지는 소지품, "
+            "굳어가는 표정. 유혈·상해의 직접 묘사는 여전히 금지이며, 클립 수는 각색 결과에 지정된 "
+            "수를 그대로 유지하십시오(임의로 클립을 추가하지 마십시오)."
+        ),
     },
     {
         "category": "large_scale_battle",
@@ -94,6 +101,12 @@ REDIRECTION_MAPPING: list[dict] = [
             "대규모 군중/전투 장면을 그대로 묘사하지 말고, 주인공과 적 한 명 간의 검투 장면으로 "
             "축소하여 한두 명에 집중한 샷으로 전환하십시오. 배경의 대군은 흐릿하게(out-of-focus) "
             "암시만 하고 직접 묘사하지 마십시오."
+        ),
+        "redirect_core_ko": (
+            "핵심 씬이므로 1대1 축소는 유지하되, 충돌의 물리적 결과를 imagePrompt에 구체적으로 "
+            "묘사하십시오: 튀는 땀·흙먼지, 찢어진 옷자락, 부러진 무기 파편, 갈라진 지면. "
+            "배경 대군은 여전히 흐릿하게 암시만 합니다. 카메라·모션 강도는 이 단계에서 다루지 "
+            "않습니다(이후 연출 분석 단계에서 처리)."
         ),
     },
     {
@@ -143,6 +156,18 @@ REDIRECTION_MAPPING: list[dict] = [
 ]
 
 
+# Scene tier from the upstream story-adaptation stage (see
+# story_adaptation_generation._derive_scene_tier). Only `core` scenes escalate
+# to the higher-intensity redirect variants.
+CORE_TIER = "core"
+_VALID_TIERS = ("core", "standard", "filler")
+
+# Categories that carry a `redirect_core_ko` variant (creative-softening ones).
+# physical_contact_sexual (content-policy) and vfx_glow (model limitation) are
+# deliberately excluded — they redirect identically regardless of importance.
+_CORE_ESCALATABLE_CATEGORIES = ("sacrifice_death", "large_scale_battle")
+
+
 REDIRECTION_ENFORCEMENT_RULE: str = (
     "**[CRITICAL: 금지/난이도 높은 장면 대체 연출 규칙]** "
     "아래 카테고리에 해당하는 장면은 직접적으로 묘사하지 말고, 반드시 지정된 대체 연출로 전환하여 "
@@ -162,6 +187,69 @@ def format_redirection_block() -> str:
         "위 매핑을 우회하거나 무시하고 원본 장면을 직접 묘사하는 것은 절대 금지입니다."
     )
     return f"{REDIRECTION_ENFORCEMENT_RULE}\n\n{table}\n\n{closing}"
+
+
+def _core_scene_titles(adapted_scenes: list[dict] | None) -> list[str]:
+    """Return the titles of scenes tagged sceneTier=core, in order.
+
+    Reads the same sceneTier field emitted by the story-adaptation stage. Scenes
+    without a resolvable core tier are skipped. Falls back to a positional label
+    when a core scene has no title.
+    """
+    titles: list[str] = []
+    for i, scene in enumerate(adapted_scenes or []):
+        raw = scene.get("sceneTier") or scene.get("scene_tier")
+        if raw not in _VALID_TIERS or raw != CORE_TIER:
+            continue
+        title = scene.get("sceneTitle") or scene.get("scene_title") or f"씬 {i + 1}"
+        titles.append(title)
+    return titles
+
+
+def build_redirection_block(adapted_scenes: list[dict] | None = None) -> str:
+    """Render the redirection rule block, with a per-scene CORE-intensity section.
+
+    Always emits the base table (via `format_redirection_block`). When any scene
+    in ``adapted_scenes`` is tagged sceneTier=core, appends a CORE-intensity
+    section that (a) lists those scene titles and (b) gives higher-intensity
+    substitute directions for the escalatable categories only
+    (`sacrifice_death`, `large_scale_battle`). physical_contact_sexual and
+    vfx_glow keep the base rule regardless of importance.
+
+    The CORE variants stay strictly image-level (imagePrompt physical detail) —
+    they never change clip counts (owned by story-adaptation) or camera/motion
+    intensity (owned by DirectionAnalysis).
+
+    When ``adapted_scenes`` is None/empty or contains no core scenes, this is
+    identical to `format_redirection_block()`.
+    """
+    base = format_redirection_block()
+
+    core_titles = _core_scene_titles(adapted_scenes)
+    if not core_titles:
+        return base
+
+    core_rows = []
+    for entry in REDIRECTION_MAPPING:
+        if entry["category"] not in _CORE_ESCALATABLE_CATEGORIES:
+            continue
+        core_variant = entry.get("redirect_core_ko")
+        if core_variant:
+            core_rows.append(f"| {entry['label_ko']} | {core_variant} |")
+
+    if not core_rows:
+        return base
+
+    titles_str = ", ".join(f'"{t}"' for t in core_titles)
+    header = (
+        "\n\n**[CORE 강도 상향 — 아래 핵심(core) 씬에 한함]**\n"
+        f"다음 핵심 씬에서 희생/죽음 또는 대규모 전투 카테고리가 감지되면, 위 base 대체안 대신 "
+        f"아래 CORE 대체안을 적용하십시오. 신체 접촉/성적 묘사와 VFX/빛 효과는 씬 중요도와 무관하게 "
+        f"base 규칙을 그대로 적용합니다.\n"
+        f"핵심 씬: {titles_str}\n"
+    )
+    table = "| 카테고리 | CORE 대체 연출 |\n| :--- | :--- |\n" + "\n".join(core_rows)
+    return base + header + table
 
 
 def detect_hard_categories(text: str) -> list[str]:

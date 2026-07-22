@@ -34,6 +34,7 @@ interface PropDesignBatchSubmitRequest {
     styleKeyword?: string;
     referenceImages?: string[]; // Base64 images to be uploaded to S3
     referenceUrls?: string[]; // Already uploaded S3 URLs
+    identityAnchorImages?: string[]; // Canonical sheet(s) of this character (base64 or URL)
     aspectRatio?: "16:9" | "9:16" | "1:1";
   }>;
   apiKey?: string;
@@ -123,6 +124,30 @@ export async function POST(request: NextRequest) {
           }
         }
 
+        // Identity anchors travel in their own bucket so the worker can label them as
+        // the character's canonical appearance, not as generic prop references.
+        let identityAnchorUrls: string[] = [];
+        if (job.identityAnchorImages && job.identityAnchorImages.length > 0) {
+          identityAnchorUrls = job.identityAnchorImages.filter((img) => img.startsWith("http"));
+          const toUpload = job.identityAnchorImages.filter((img) => !img.startsWith("http"));
+          if (toUpload.length > 0) {
+            if (!s3Client) {
+              console.warn(`[PropDesignOrchestrator] AWS credentials not configured, skipping identity anchor upload for prop ${job.propId}`);
+            } else {
+              try {
+                const uploaded = await Promise.all(
+                  toUpload.map((img, index) =>
+                    uploadBase64ToS3(img, body.projectId, job.propId, 1000 + index)
+                  )
+                );
+                identityAnchorUrls = [...identityAnchorUrls, ...uploaded];
+              } catch (uploadError) {
+                console.error(`[PropDesignOrchestrator] Failed to upload identity anchors for prop ${job.propId}:`, uploadError);
+              }
+            }
+          }
+        }
+
         // Build the full prompt with genre and style if provided
         let fullPrompt = job.prompt;
         if (job.genre || job.styleKeyword) {
@@ -139,9 +164,10 @@ export async function POST(request: NextRequest) {
           prop_name: job.propName,
           category: job.category,
           prompt: fullPrompt,
-          reference_urls: [...anchorUrls, ...referenceUrls],
+          reference_urls: [...anchorUrls, ...identityAnchorUrls, ...referenceUrls],
           run_id: crypto.randomUUID(),
           style_anchor_urls: anchorUrls,
+          identity_anchor_urls: identityAnchorUrls,
           style_rules: styleRules,
           max_style_retries: 2,
           aspect_ratio: job.aspectRatio || "1:1",

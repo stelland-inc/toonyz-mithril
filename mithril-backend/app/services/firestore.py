@@ -323,6 +323,7 @@ class JobQueueService:
             # Style consistency fields
             run_id=request.run_id,
             style_anchors_used=request.style_anchor_urls,
+            identity_anchors_used=request.identity_anchor_urls,
             style_rules=request.style_rules,
             max_style_retries=request.max_style_retries,
         )

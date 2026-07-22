@@ -263,50 +263,62 @@ export function buildCharacterIdentitySheetPrompt(args: {
   description: string;
   genre: string;
   lockedAttrs?: string;
-  // When true, any provided reference image is a generic pose/proportion template
-  // (e.g. an Easy Mode mannequin), NOT the character. The sheet's appearance/outfit
-  // must come from the description, and the reference is used only for pose and
-  // framing — otherwise every character sharing one dummy comes out looking the
-  // same ("quintuplets"). Default false = reference IS the character (exact anchor),
-  // as used by variants that reference a real base character sheet.
-  poseReferenceOnly?: boolean;
+  // True when an image of THIS character (its previously generated master sheet, or
+  // for a variant its base character's sheet) is supplied as a labelled identity
+  // anchor. It does NOT relax the style-only rule for the remaining images.
+  //
+  // Text is the identity source in every case. The pre-existing "use the reference
+  // image as the exact visual anchor" default was the opposite of that and applied to
+  // whatever image happened to be first — including a shared Easy Mode mannequin,
+  // which turned distinct characters into look-alikes ("quintuplets").
+  identityAnchor?: boolean;
 }): string {
   const { name, description, genre } = args;
   const desc = description.trim();
   const lockList = args.lockedAttrs?.trim()
     ? args.lockedAttrs.trim()
     : "hair color, eye color, and core costume design (ornaments, patterns, signature colors)";
-  // Only the poseReferenceOnly wording was measured (the probe sent no reference images).
-  // The visual-anchor variant is carried over unchanged from the pre-probe prompt.
-  const anchorClause = args.poseReferenceOnly
-    ? `Build this character's appearance, outfit, hair, and colors entirely from the description below. If a reference image is provided, it is only a generic pose and proportion guide — use it for posing and framing only, and do not copy its face, clothing, or colors.`
-    : `Use the reference image as the exact visual anchor for the character's appearance, outfit, and colors.`;
-  return `The first image is the page to draw on: one clean, unbroken white page. Everything you draw sits directly on it, and it stays unbroken white behind every panel. 2d anime character reference panels for "${name}", drawn on one continuous unbroken white page. Every panel floats directly on that shared white page, separated from its neighbours by empty white space alone. ${anchorClause} Row one, a turnaround of the same character in one consistent outfit and proportions: front, left side, right side, back, and a solid black silhouette. The left-side view faces left and the right-side view faces right, facing opposite directions. Row two, five face close-ups: smile, surprise, angry, sad, worried. Row three, five face close-ups showing mouth shapes A, E, I, O, U. Row four, four full-body motion poses — walking, running, sitting, jumping — followed by the same standing pose full body under three lighting conditions: daylight, backlit, night, identical pose, on the same white page as every other panel, with only the light on the character changing. Label every panel in English only. In the top-right corner, print the words DO NOT CHANGE followed by: ${lockList}. Keep hair, eye color, facial features, outfit, and proportions identical across every panel.${desc ? ` ${desc}` : ""} ${genre}.`;
+  // Only the identity-from-text wording was measured (the probe sent no reference
+  // images). The style-only and identity-anchor sentences are untested additions.
+  const identityClause = `Face shape, hairstyle, hair color, eye color, and outfit come only from the character description below. Any other image is a generic pose and proportion guide — use it for posing and framing only, and do not copy its face, clothing, or colors.`;
+  const styleClause = `Style reference images inform art style only: line weight, coloring method, shading, and color palette. Never take the face shape, hairstyle, eye color, outfit, or body proportions of any character shown in them. Drawing the character from a style reference is a failure.`;
+  const anchorClause = args.identityAnchor
+    ? ` Use the supplied identity anchor image as the PRIMARY reference for facial features, hair style, and hair color — it is this character's canonical appearance. The style-only rule still applies to every other image.`
+    : "";
+  return `The first image is the page to draw on: one clean, unbroken white page. Everything you draw sits directly on it, and it stays unbroken white behind every panel. 2d anime character reference panels for "${name}", drawn on one continuous unbroken white page. Every panel floats directly on that shared white page, separated from its neighbours by empty white space alone. ${identityClause} ${styleClause}${anchorClause} Row one, a turnaround of the same character in one consistent outfit and proportions: front, left side, right side, back, and a solid black silhouette. The left-side view faces left and the right-side view faces right, facing opposite directions. Row two, five face close-ups: smile, surprise, angry, sad, worried. Row three, five face close-ups showing mouth shapes A, E, I, O, U. Row four, four full-body motion poses — walking, running, sitting, jumping — followed by the same standing pose full body under three lighting conditions: daylight, backlit, night, identical pose, on the same white page as every other panel, with only the light on the character changing. Label every panel in English only. In the top-right corner, print the words DO NOT CHANGE followed by: ${lockList}. Keep hair, eye color, facial features, outfit, and proportions identical across every panel.${desc ? ` ${desc}` : ""} ${genre}.`;
 }
 
 /**
- * True when a character prompt is already the current identity sheet. Matches the
- * "character reference panels" phrase that buildCharacterIdentitySheetPrompt always
- * emits (object sheets say "character design sheet style"; legacy prompts say
- * neither). Anything else — a legacy 3-view prompt from the detect route, a raw
- * master-appearance seed on a linked character, or an empty value — is NOT an
- * identity sheet and should be upgraded at creation and generate time, so the sheet
- * is consistent no matter which path (detection, master link, easy mode) seeded it.
+ * True when a character prompt is already the current identity sheet. Anything else —
+ * a legacy 3-view prompt from the detect route, a raw master-appearance seed on a
+ * linked character, or an empty value — is NOT an identity sheet and should be
+ * upgraded at creation and generate time, so the sheet is consistent no matter which
+ * path (detection, master link, easy mode) seeded it.
  *
- * The marker deliberately moved off "complete design sheet": that phrase named the
- * prompt's own layout AND is the phrase that most reliably summoned a drawn grid, so
- * it no longer appears. Sheets stored before the layout probe still carry it and are
- * upgraded on next generate, which is intended — they hold the prompt that produced
- * grids on 65% of runs.
+ * The marker tracks the identity-sourcing clause rather than the layout wording, and
+ * moves whenever that clause changes. It has moved twice for that reason:
+ *   - off "complete design sheet", which named the prompt's own layout and was the
+ *     phrase that most reliably summoned a drawn grid;
+ *   - off "character reference panels", which every version of the layout emits and so
+ *     could not tell the text-identity prompt from its predecessor. Prompts stored
+ *     before that split say "use the reference image as the exact visual anchor for the
+ *     character's appearance" — they take identity from whatever image landed first,
+ *     including a shared mannequin, and must be upgraded on next generate.
  */
 export function isIdentitySheetPrompt(prompt: string | undefined | null): boolean {
-  return Boolean(prompt && prompt.toLowerCase().includes("character reference panels"));
+  return Boolean(
+    prompt && prompt.toLowerCase().includes("come only from the character description")
+  );
 }
 
 export function getCharacterDesignSheetPrompt(
   prop: { name: string; description: string; csvDescription?: string },
   genre: string,
-  styleKeyword: string
+  styleKeyword: string,
+  // Set when a canonical sheet of this character is sent as a labelled identity
+  // anchor (variant -> base character's sheet). Identity still comes from text;
+  // this only adds the anchor sentence.
+  identityAnchor?: boolean
 ): string {
   // Helper to ensure text ends with period
   const ensurePeriod = (text: string): string => {
@@ -317,7 +329,7 @@ export function getCharacterDesignSheetPrompt(
   const csvDesc = prop.csvDescription?.trim() ? ensurePeriod(prop.csvDescription) : "";
   const visualDesc = prop.description ? ensurePeriod(prop.description) : "";
   const description = [csvDesc, visualDesc].filter(Boolean).join(" ");
-  return buildCharacterIdentitySheetPrompt({ name: prop.name, description, genre });
+  return buildCharacterIdentitySheetPrompt({ name: prop.name, description, genre, identityAnchor });
 }
 
 // Easy Mode template for character design sheet
@@ -354,7 +366,6 @@ export function getEasyModeCharacterPrompt(
       name: prop.name,
       description: `${csvDesc} ${visualDesc}`.trim(),
       genre: genreText,
-      poseReferenceOnly: true,
     });
   }
 
@@ -417,6 +428,5 @@ export function getEasyModeCharacterPrompt(
     description: structuredDesc,
     genre: genreText,
     lockedAttrs: visualFeatures,
-    poseReferenceOnly: true,
   });
 }

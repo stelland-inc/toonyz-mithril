@@ -18,6 +18,9 @@ interface SubmitPropDesignJobParams {
   genre?: string;
   styleKeyword?: string;
   referenceImages?: string[];
+  // Canonical sheet(s) of THIS character — labelled separately downstream as the
+  // primary reference for facial features, hair style, and hair color.
+  identityAnchorImages?: string[];
   aspectRatio?: '16:9' | '9:16' | '1:1';
   runId?: string;
 }

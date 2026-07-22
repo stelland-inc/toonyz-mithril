@@ -1,5 +1,6 @@
 """Storyboard generation task handler."""
 
+import copy
 import functools
 import json
 import logging
@@ -14,6 +15,7 @@ import anyio
 
 
 from app.config import get_settings
+from app.core.clip_duration import snap_to_grid
 from app.core.direction_grammar import get_pattern
 from app.core.errors import (
     ErrorCode,
@@ -31,6 +33,7 @@ from app.prompts.storyboard import (
     ACTIVE_STORYBOARD_SLOT_PROMPT,
     format_character_appearances_block,
 )
+from app.prompts.storyboard_derive import CLIP_DERIVE_SCHEMA, build_derive_prompt
 from app.services.examples import query_storyboard_examples
 from app.services.firestore import get_job_queue_service
 from app.providers.llm import Usage, get_llm_provider
@@ -169,6 +172,28 @@ STORYBOARD_RESPONSE_SCHEMA = {
     "propertyOrdering": ["scenes", "voicePrompts", "characterIdSummary", "genre", "adaptation_log"],
 }
 
+_DERIVED_CLIP_FIELDS = (
+    "imagePromptA", "imagePromptB", "imagePromptC", "imagePromptD",
+    "backgroundIdA", "backgroundIdB", "backgroundIdC", "backgroundIdD",
+)
+
+
+def _strip_derived_fields(schema: dict) -> dict:
+    """Deep-copy a storyboard response schema with imagePromptA-D / backgroundIdA-D
+    removed from the clip item properties + required list (two-stage split, #613)."""
+    stripped = copy.deepcopy(schema)
+    clip_items = stripped["properties"]["scenes"]["items"]["properties"]["clips"]["items"]
+    for field in _DERIVED_CLIP_FIELDS:
+        clip_items["properties"].pop(field, None)
+    clip_items["required"] = [f for f in clip_items["required"] if f not in _DERIVED_CLIP_FIELDS]
+    return stripped
+
+
+# Stage-1 (creative) schema for the two-stage split: same as STORYBOARD_RESPONSE_SCHEMA
+# minus the four derived cut-type fields, which Stage 2 (storyboard_derive.py) fills in.
+# Legacy single-call path keeps using STORYBOARD_RESPONSE_SCHEMA unchanged.
+STORYBOARD_CREATIVE_SCHEMA = _strip_derived_fields(STORYBOARD_RESPONSE_SCHEMA)
+
 # Schema for a single slot/clip in template-driven generation
 SLOT_CLIP_SCHEMA = {
     "type": "OBJECT",
@@ -227,6 +252,22 @@ SLOT_CLIP_SCHEMA = {
         "trailerScriptKo", "trailerScriptEn", "characterIdSummary",
     ],
 }
+
+
+def _strip_derived_fields_flat(schema: dict) -> dict:
+    """Deep-copy a flat (single-clip) response schema with imagePromptA-D /
+    backgroundIdA-D removed from properties + required (two-stage split, #613)."""
+    stripped = copy.deepcopy(schema)
+    for field in _DERIVED_CLIP_FIELDS:
+        stripped["properties"].pop(field, None)
+    stripped["required"] = [f for f in stripped["required"] if f not in _DERIVED_CLIP_FIELDS]
+    return stripped
+
+
+# Stage-1 (creative) schema for the template/slot two-stage split: same as
+# SLOT_CLIP_SCHEMA minus the four derived cut-type fields. Legacy path keeps
+# using SLOT_CLIP_SCHEMA unchanged.
+SLOT_CLIP_CREATIVE_SCHEMA = _strip_derived_fields_flat(SLOT_CLIP_SCHEMA)
 
 
 class CancellationRequested(Exception):
@@ -437,7 +478,7 @@ For every clip in the CLIP SPECIFICATIONS block above, produce the following out
 - `backgroundPrompt`: Seed from `backgroundContext`; the AI may expand with style, but the physical space described in `backgroundContext` must be preserved verbatim as the starting point.
 - `dialogue`: Copy verbatim from clip spec `dialogue` (use empty string if spec says "none").
 - `sfx` / `bgm`: Derive from `soundDesignHint`.
-- `length`: Use `estimatedDurationSeconds` (format as Korean e.g. "4초").
+- `length`: Use `estimatedDurationSeconds` verbatim (already snapped to the Seedance 5/8/10s grid; format as Korean e.g. "8초"). Do not substitute any other value.
 
 Rules:
 - Do NOT invent actions, characters, or emotions not present in the clip spec.
@@ -709,6 +750,76 @@ def _fix_background_id_conflicts(result: dict) -> int:
     return conflicts_fixed
 
 
+def _merge_duplicate_background_locations(result: dict) -> int:
+    """Collapse clips that share one physical location onto a single location number.
+
+    The storyboard LLM sometimes assigns the *same* physical space (byte-identical
+    ``backgroundPrompt`` text) two or more different location numbers across clips —
+    typically bumping the main ``backgroundId`` on a narrative/tonal shift (e.g. a
+    memory beat) while the ``backgroundPrompt`` text and the A/B/C/D angle variants
+    stay pinned to the original location. Observed live: one dragon-lair prompt got
+    main ids 6/7/8/10 across 11 clips while every variant stayed on 6.
+
+    Neither existing pass reconciles this: ``_normalize_background_ids`` renumbers
+    keys 1:1, and ``_fix_background_id_conflicts`` only *splits* (same id, different
+    prompt). This is the inverse — *merge* different ids that describe the same
+    prompt.
+
+    Identity key is the exact backgroundPrompt (whitespace-normalized), NOT the
+    first sentence: these prompts share a boilerplate prefix ("2d anime background
+    no characters. Western Fantasy setting.") so ``_first_sentence`` collides across
+    genuinely different locations. Exact match merges only true duplicates and never
+    over-merges distinct spaces.
+
+    Canonical location per group is chosen by majority vote across *all* id fields
+    (main + A/B/C/D) in the group, so a drifted main loses to the consistent
+    variants regardless of clip order; ties break to the smallest numeric location.
+    Each field keeps its own angle digit. Returns the number of id fields rewritten.
+    """
+    from collections import Counter
+
+    id_fields = ("backgroundId", "backgroundIdA", "backgroundIdB", "backgroundIdC", "backgroundIdD")
+
+    groups: dict[str, list[dict]] = {}
+    for scene in result.get("scenes", []):
+        for clip in scene.get("clips", []):
+            prompt_key = " ".join((clip.get("backgroundPrompt") or "").split())
+            if not prompt_key:
+                continue
+            groups.setdefault(prompt_key, []).append(clip)
+
+    def _loc_rank(location_key: str) -> int:
+        # Smaller numeric locations sort first; non-numeric slugs sort last.
+        return int(location_key) if location_key.isdigit() else 10**9
+
+    rewritten = 0
+    for group in groups.values():
+        counts: Counter[str] = Counter()
+        for clip in group:
+            for field in id_fields:
+                parsed = _split_background_id(clip.get(field, ""))
+                if parsed is not None:
+                    counts[parsed[0]] += 1
+
+        # Nothing to merge when every id field already agrees on one location.
+        if len(counts) <= 1:
+            continue
+
+        # Majority location wins; tie-break to the smallest numeric location.
+        canonical = max(counts.items(), key=lambda kv: (kv[1], -_loc_rank(kv[0])))[0]
+
+        for clip in group:
+            for field in id_fields:
+                parsed = _split_background_id(clip.get(field, ""))
+                if parsed is None:
+                    continue
+                location_key, angle = parsed
+                if location_key != canonical:
+                    clip[field] = f"{canonical}-{angle}"
+                    rewritten += 1
+    return rewritten
+
+
 def _split_source_into_batches(source_text: str, batch_size: int) -> list[str]:
     """Split source text into batches of at most batch_size [PANEL XXX] blocks."""
     parts = re.split(r'(?=\[PANEL \d+\])', source_text)
@@ -852,6 +963,30 @@ def _flatten_clips(result: dict) -> list[dict]:
     ]
 
 
+def _snap_clip_lengths_to_grid(result: dict) -> int:
+    """Force every clip's `length` (and `estimatedDurationSeconds`, if present)
+    onto the Seedance 5/8/10s grid. Returns the number of clips whose length
+    string changed. Idempotent for already-on-grid values.
+
+    `length` is stored as a Korean string like "8초"; the leading digits are
+    parsed, snapped, and rewritten in the same format. Clips with no parseable
+    length are set to the grid default.
+    """
+    changed = 0
+    for clip in _flatten_clips(result):
+        raw_length = clip.get("length")
+        digits = re.search(r"\d+", str(raw_length)) if raw_length is not None else None
+        current = int(digits.group()) if digits else None
+        snapped = snap_to_grid(current if current is not None else clip.get("estimatedDurationSeconds"))
+        new_length = f"{snapped}초"
+        if new_length != raw_length:
+            clip["length"] = new_length
+            changed += 1
+        if "estimatedDurationSeconds" in clip:
+            clip["estimatedDurationSeconds"] = snapped
+    return changed
+
+
 def _merge_batch_results(batch_results: list[dict]) -> dict:
     """Merge multiple batch results into a single storyboard result dict."""
     merged_scenes: list[dict] = []
@@ -898,6 +1033,7 @@ async def _generate_template_storyboard_with_gemini(
     source_text = job.source_text or ""
     genre = job.genre_hint or None
     total_slots = len(template.slots)
+    two_stage_derive = settings.storyboard_two_stage_enabled
 
     panel_count = len(re.findall(r'\[PANEL \d+\]', source_text))
     use_windowing = panel_count > BATCH_SIZE and total_slots > 1
@@ -992,12 +1128,13 @@ async def _generate_template_storyboard_with_gemini(
                 source_text=slot_source_text,
                 feedback_block=feedback_block,
                 character_appearances_block=character_appearances_block,
+                two_stage_derive=two_stage_derive,
             )
 
             clip_response, usage = await provider.generate_structured(
                 settings.storyboard_llm_model,
                 prompt,
-                SLOT_CLIP_SCHEMA,
+                SLOT_CLIP_CREATIVE_SCHEMA if two_stage_derive else SLOT_CLIP_SCHEMA,
                 api_key=api_key,
                 max_output_tokens=65536,
                 meta={
@@ -1104,13 +1241,21 @@ async def _generate_template_storyboard_with_gemini(
             passed_count, len(adherence_records), job.id,
         )
 
-    _postprocess_storyboard_result(result)
-
-    return result, Usage(
+    usage = Usage(
         input_tokens=total_usage_input,
         output_tokens=total_usage_output,
         total_tokens=total_usage_input + total_usage_output,
     )
+
+    if two_stage_derive:
+        # One batched derive call across all slots' clips (accumulated, not per-slot) —
+        # slot-validation already ran against the creative fields above, unaffected.
+        derive_usage = await _derive_clip_variants(result, job, api_key)
+        usage = _merge_usage(usage, derive_usage)
+
+    _postprocess_storyboard_result(result)
+
+    return result, usage
 
 
 async def process_storyboard(
@@ -1272,6 +1417,10 @@ async def process_storyboard(
             if normalized:
                 logger.info(f"[STORYBOARD] {job_id} - Normalized {normalized} background id field(s) to numeric location keys")
 
+            merged = _merge_duplicate_background_locations(result)
+            if merged:
+                logger.info(f"[STORYBOARD] {job_id} - Merged {merged} background id field(s) onto canonical locations for duplicate prompts")
+
         else:
             # Single-call path. Camera direction (shot size / mode / motion amplitude) is
             # authored downstream by DirectionAnalysis (Seedance), so the storyboard stage
@@ -1301,6 +1450,10 @@ async def process_storyboard(
             if normalized:
                 logger.info(f"[STORYBOARD] {job_id} - Normalized {normalized} background id field(s) to numeric location keys")
 
+            merged = _merge_duplicate_background_locations(result)
+            if merged:
+                logger.info(f"[STORYBOARD] {job_id} - Merged {merged} background id field(s) onto canonical locations for duplicate prompts")
+
             try:
                 from app.services.credits import get_credits_service, get_text_cost_from_usage
                 _cost = get_text_cost_from_usage(settings.storyboard_llm_model, _usage)
@@ -1314,6 +1467,16 @@ async def process_storyboard(
 
         # Check for cancellation after AI call
         await check_cancellation(job_id)
+
+        # Deterministic safety net: force every clip's `length` onto the Seedance
+        # 5/8/10s grid regardless of path. The free-form path already receives
+        # grid-snapped estimatedDurationSeconds from story-adaptation, but the
+        # trailer path authors durations itself (non-sequential restructure, no
+        # upstream assignment), so this guarantees no off-grid length reaches the
+        # video stage and gets clamped/discarded at generation time.
+        snapped_lengths = _snap_clip_lengths_to_grid(result)
+        if snapped_lengths:
+            logger.info(f"[STORYBOARD] {job_id} - Snapped {snapped_lengths} clip length(s) to Seedance grid")
 
         # Overwrite backgroundPrompt for any clip reusing a previous-part background ID
         patched = _apply_cross_part_background_consistency(result, job.prev_part_context)
@@ -1499,6 +1662,95 @@ The clips in this scene MUST follow this exact beat sequence — regardless of s
 
 Each clip corresponds to one beat. Tag each clip's `patternBeat` with the beat name (e.g. "{pattern['sequence'][0]}") and `patternBeatIndex` with its 0-based ordinal. This ordering is a HARD CONSTRAINT — the disclosure structure of the scene depends on it.
 """
+
+
+def _merge_usage(a: Usage, b: Usage) -> Usage:
+    """Field-wise add two Usage instances (creative call + derive call)."""
+    return Usage(
+        input_tokens=a.input_tokens + b.input_tokens,
+        output_tokens=a.output_tokens + b.output_tokens,
+        total_tokens=a.total_tokens + b.total_tokens,
+    )
+
+
+async def _derive_clip_variants(result: dict, job: JobDocument, api_key: str) -> Usage:
+    """Stage 2 of the two-stage split (#613): fill imagePromptA-D + backgroundIdA-D on
+    every clip in ``result`` in-place via a single derive-model call. Degrades to copying
+    imagePrompt/backgroundId onto the A-D fields on failure — image generation needs 4
+    frames per clip, so this must never leave a clip without them."""
+    clips_by_index: dict[tuple[int, int], dict] = {}
+    clips_digest = []
+    for scene_index, scene in enumerate(result.get("scenes", [])):
+        for clip_index, clip in enumerate(scene.get("clips", [])):
+            clips_by_index[(scene_index, clip_index)] = clip
+            clips_digest.append({
+                "sceneIndex": scene_index,
+                "clipIndex": clip_index,
+                "imagePrompt": clip.get("imagePrompt", ""),
+                "attentionDevice": clip.get("attentionDevice", ""),
+                "attentionAction": clip.get("attentionAction", ""),
+                "attentionExpression": clip.get("attentionExpression", ""),
+                "attentionMood": clip.get("attentionMood", ""),
+                "backgroundId": clip.get("backgroundId", ""),
+                "backgroundPrompt": clip.get("backgroundPrompt", ""),
+            })
+
+    if not clips_digest:
+        return Usage(0, 0, 0)
+
+    character_appearances_block = format_character_appearances_block(job.character_appearances)
+    prompt = build_derive_prompt(
+        clips_digest,
+        character_appearances_block=character_appearances_block,
+    )
+    provider = get_llm_provider(settings.storyboard_derive_llm_provider)
+
+    derived_list = None
+    usage = Usage(0, 0, 0)
+    for attempt in range(2):  # one retry on failure
+        try:
+            derived_list, derive_usage = await provider.generate_structured(
+                settings.storyboard_derive_llm_model,
+                prompt,
+                CLIP_DERIVE_SCHEMA,
+                api_key=api_key,
+                max_output_tokens=65536,
+                meta={"stage": "storyboard_derive", "prompt_version": "v1"},
+            )
+            usage = derive_usage
+            break
+        except Exception:
+            logger.warning(
+                "[STORYBOARD] %s - derive call failed (attempt %d/2)",
+                job.id, attempt + 1, exc_info=True,
+            )
+
+    degraded_count = 0
+    derived_by_index: dict[tuple[int, int], dict] = {}
+    if derived_list:
+        for entry in derived_list:
+            key = (entry.get("sceneIndex"), entry.get("clipIndex"))
+            derived_by_index[key] = entry
+
+    for key, clip in clips_by_index.items():
+        derived = derived_by_index.get(key)
+        if derived:
+            for letter in ("A", "B", "C", "D"):
+                clip[f"imagePrompt{letter}"] = derived.get(f"imagePrompt{letter}", "") or clip.get("imagePrompt", "")
+                clip[f"backgroundId{letter}"] = derived.get(f"backgroundId{letter}", "") or clip.get("backgroundId", "")
+        else:
+            degraded_count += 1
+            for letter in ("A", "B", "C", "D"):
+                clip[f"imagePrompt{letter}"] = clip.get("imagePrompt", "")
+                clip[f"backgroundId{letter}"] = clip.get("backgroundId", "")
+
+    if degraded_count:
+        logger.warning(
+            "[STORYBOARD] %s - derive stage degraded %d/%d clip(s) to imagePrompt/backgroundId fallback",
+            job.id, degraded_count, len(clips_by_index),
+        )
+
+    return usage
 
 
 async def _generate_storyboard_with_gemini(
@@ -1687,6 +1939,8 @@ async def _generate_storyboard_with_gemini(
     character_appearances_block = format_character_appearances_block(job.character_appearances)
     direction_pattern_block = build_direction_pattern_block(job.direction_pattern_id)
 
+    two_stage_derive = settings.storyboard_two_stage_enabled
+
     prompt = ACTIVE_STORYBOARD_FREE_FORM_PROMPT.render(
         job=job,
         source_text=source_text,
@@ -1704,11 +1958,12 @@ async def _generate_storyboard_with_gemini(
         cinematic_palette_block=cinematic_palette_block,
         character_appearances_block=character_appearances_block,
         direction_pattern_block=direction_pattern_block,
+        two_stage_derive=two_stage_derive,
     )
     result, usage_metadata = await provider.generate_structured(
         settings.storyboard_llm_model,
         prompt,
-        STORYBOARD_RESPONSE_SCHEMA,
+        STORYBOARD_CREATIVE_SCHEMA if two_stage_derive else STORYBOARD_RESPONSE_SCHEMA,
         api_key=api_key,
         max_output_tokens=65536,
         meta={
@@ -1716,6 +1971,9 @@ async def _generate_storyboard_with_gemini(
             "prompt_version": ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version,
         },
     )
+    if two_stage_derive:
+        derive_usage = await _derive_clip_variants(result, job, api_key)
+        usage_metadata = _merge_usage(usage_metadata, derive_usage)
     _postprocess_storyboard_result(result)
     result["_exactClipCount"] = exact_clip_count
     return result, usage_metadata

@@ -52,6 +52,8 @@ def build_direction_analysis_result(da: dict) -> dict:
         direction_analysis_doc["audioNotes"] = da["audio_notes"]
     if da.get("seedance_prompt_ko"):
         direction_analysis_doc["seedancePromptKo"] = da["seedance_prompt_ko"]
+    if da.get("seed_override_reason"):
+        direction_analysis_doc["seedOverrideReason"] = da["seed_override_reason"]
 
     return {
         "doc": direction_analysis_doc,

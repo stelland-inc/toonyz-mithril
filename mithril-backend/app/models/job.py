@@ -173,6 +173,11 @@ class JobDocument(BaseModel):
     style_anchors_used: list[str] = []
     style_attempts: list[dict] = []
 
+    # Canonical sheet(s) of THIS character (a variant's base character sheet). Subset of
+    # reference_urls, split back out by the handler and labelled as the character's
+    # canonical appearance instead of as a generic prop reference.
+    identity_anchors_used: list[str] = []
+
     # Panel editor-specific fields (for type=PANEL)
     session_id: str | None = None  # Session ID for standalone panel editor
     panel_id: str | None = None  # Panel ID within session
@@ -236,6 +241,8 @@ class JobDocument(BaseModel):
     num_parts: int | None = None  # Number of parts to split into
     split_result: list[dict] | None = None  # Array of {text, cliffhangers} parts
     split_result_s3_key: str | None = None  # S3 key for the JSON split result
+    part_event_counts: list[int] | None = None  # QA: events per part (Stage 2)
+    guardrail_violation: bool | None = None  # QA: char-length guardrail fell back
 
     # Character Labeling-specific fields (for type=CHARACTER_LABELING)
     series_id: str | None = None  # User-assigned series ID for character master matching
@@ -508,6 +515,7 @@ class PropDesignSheetJobSubmitRequest(BaseModel):
     provider: Literal["gemini", "wavespeed_gpt_image_2"] = "wavespeed_gpt_image_2"
     run_id: str | None = None
     style_anchor_urls: list[str] = []
+    identity_anchor_urls: list[str] = []
     style_rules: str = ""
     max_style_retries: int = 2
 
@@ -841,6 +849,7 @@ class StorySplitterPart(BaseModel):
 
     text: str
     cliffhangers: list[StorySplitterCliffhanger] = []
+    eventCount: int | None = None  # QA: narrative events assigned to this part
 
 
 class StorySplitterJobStatusResponse(BaseModel):
@@ -852,6 +861,9 @@ class StorySplitterJobStatusResponse(BaseModel):
     # Result
     parts: list[StorySplitterPart] | None = None
     parts_count: int | None = None
+    # QA: Stage 2 event-balance diagnostics
+    part_event_counts: list[int] | None = None
+    guardrail_violation: bool | None = None
     # Error handling
     error: JobError | None = None
     created_at: datetime
@@ -1276,6 +1288,8 @@ class AdaptedClip(CamelCompatModel):
     background_context: str | None = None
     prop_notes: str | None = None
     sound_design_hint: str | None = None
+    # Per-clip causal narrative emitted by the stage-05 action-script pass.
+    clip_narrative: str | None = None
 
 
 class AdaptedScene(CamelCompatModel):

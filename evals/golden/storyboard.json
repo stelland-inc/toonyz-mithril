@@ -14,13 +14,10 @@
               {
                 "story": "Princess Elara watched the knights ride out from her tower window, moonlight cold on her face.",
                 "imagePrompt": "Young blonde princess in blue medieval gown at stone tower window, moonlight, oil painting style",
-                "videoPrompt": "Slow camera pan upward to tower window, princess silhouette against candlelit interior",
-                "soraVideoPrompt": "Cinematic slow upward pan, medieval castle at dusk, camera rises to reveal princess at stone tower window",
-                "veoVideoPrompt": "Smooth upward camera movement, castle exterior, warm torchlight, camera reaches tower window revealing princess",
-                "videoPromptA": "Close-up of princess face, tears glinting in moonlight, expression of longing",
-                "videoPromptB": "Wide aerial shot of castle courtyard, knights departing on horseback at dusk",
-                "videoPromptC": "Medium shot through tower window from outside, princess silhouette against candlelit interior",
-                "videoPromptD": "Extreme close-up of princess hands gripping stone windowsill",
+                "imagePromptA": "Close-up of princess face, tears glinting in moonlight, expression of longing",
+                "imagePromptB": "Wide aerial shot of castle courtyard, knights departing on horseback at dusk",
+                "imagePromptC": "Medium shot through tower window from outside, princess silhouette against candlelit interior",
+                "imagePromptD": "Extreme close-up of princess hands gripping stone windowsill",
                 "dialogue": "그들이 돌아오면 모든 것이 달라져 있을 거야.",
                 "dialogueEn": "When they return, everything will be different.",
                 "narration": "그녀는 알지 못했다. 이것이 마지막 밤이 될 것임을.",
@@ -33,6 +30,10 @@
                 "accumulatedTime": "6s",
                 "backgroundPrompt": "Medieval castle interior, stone walls, arched window overlooking moonlit courtyard, candles on sconces",
                 "backgroundId": "castle-tower-01",
+                "backgroundIdA": "castle-tower-01-a",
+                "backgroundIdB": "castle-tower-01-b",
+                "backgroundIdC": "castle-tower-01-c",
+                "backgroundIdD": "castle-tower-01-d",
                 "characterInfo": "Princess Elara, golden blonde hair, blue silk gown, pale complexion, blue eyes"
               }
             ]
@@ -43,13 +44,10 @@
               {
                 "story": "Three years later, a stranger rode through the castle gates — and Elara's heart refused to stay still.",
                 "imagePrompt": "Handsome dark-haired prince on white horse riding through stone castle gates, Elara watching from balcony above",
-                "videoPrompt": "Camera follows rider through gate, then cuts to Elara on balcony, their eyes meet",
-                "soraVideoPrompt": "Dynamic tracking shot following white horse through castle gate, camera rises to balcony where princess watches",
-                "veoVideoPrompt": "Fluid tracking shot, white horse and rider entering castle gates, upward tilt to reveal princess on stone balcony",
-                "videoPromptA": "Close-up of Elara's expression shifting from cold composure to surprise",
-                "videoPromptB": "Wide shot of castle gate, rider dismounting gracefully, guards watching",
-                "videoPromptC": "Medium shot of prince looking up at Elara, a hint of recognition in his eyes",
-                "videoPromptD": "Close-up of Elara's hand tightening on the stone balcony railing",
+                "imagePromptA": "Close-up of Elara's expression shifting from cold composure to surprise",
+                "imagePromptB": "Wide shot of castle gate, rider dismounting gracefully, guards watching",
+                "imagePromptC": "Medium shot of prince looking up at Elara, a hint of recognition in his eyes",
+                "imagePromptD": "Close-up of Elara's hand tightening on the stone balcony railing",
                 "dialogue": "당신은... 돌아왔군요.",
                 "dialogueEn": "You... came back.",
                 "narration": "세 번의 겨울이 지났고, 그는 변해 있었다.",
@@ -62,6 +60,10 @@
                 "accumulatedTime": "11s",
                 "backgroundPrompt": "Stone castle exterior, large arched gate, cobblestones, afternoon light casting long shadows",
                 "backgroundId": "castle-gate-01",
+                "backgroundIdA": "castle-gate-01-a",
+                "backgroundIdB": "castle-gate-01-b",
+                "backgroundIdC": "castle-gate-01-c",
+                "backgroundIdD": "castle-gate-01-d",
                 "characterInfo": "Prince Caelan, dark hair, silver armor with blue cloak, tall athletic build, gray eyes"
               }
             ]
@@ -83,13 +85,10 @@
               {
                 "story": "In the ruins of the Iron Fist Sect, young Wei Liang knelt before the ashes of his master.",
                 "imagePrompt": "Young Chinese swordsman kneeling in burned ruins of martial arts sect, ash falling like snow, wuxia style",
-                "videoPrompt": "Slow crane shot descending through ash to young swordsman kneeling in ruins",
-                "soraVideoPrompt": "Cinematic crane shot descending through falling ash, burned temple ruins, young warrior kneeling, wuxia atmosphere",
-                "veoVideoPrompt": "Descending aerial shot through ash particles, charred timber ruins, young swordsman in gray robes kneeling",
-                "videoPromptA": "Close-up of Wei Liang's face, ash on his cheeks, eyes closed in grief",
-                "videoPromptB": "Wide shot of burned sect ruins stretching to horizon, lone figure at center",
-                "videoPromptC": "Medium shot of Wei Liang picking up a broken sword from the rubble",
-                "videoPromptD": "Extreme close-up of fingers closing around scorched sword hilt",
+                "imagePromptA": "Close-up of Wei Liang's face, ash on his cheeks, eyes closed in grief",
+                "imagePromptB": "Wide shot of burned sect ruins stretching to horizon, lone figure at center",
+                "imagePromptC": "Medium shot of Wei Liang picking up a broken sword from the rubble",
+                "imagePromptD": "Extreme close-up of fingers closing around scorched sword hilt",
                 "dialogue": "사부님, 반드시 복수하겠습니다.",
                 "dialogueEn": "Master, I will have vengeance.",
                 "narration": "그 날, 위량의 수련은 끝났다. 진짜 수행이 시작되었다.",
@@ -102,6 +101,10 @@
                 "accumulatedTime": "7s",
                 "backgroundPrompt": "Burned wuxia temple compound, blackened timber, scattered scrolls, ash on ground, overcast sky",
                 "backgroundId": "iron-fist-ruins-01",
+                "backgroundIdA": "iron-fist-ruins-01-a",
+                "backgroundIdB": "iron-fist-ruins-01-b",
+                "backgroundIdC": "iron-fist-ruins-01-c",
+                "backgroundIdD": "iron-fist-ruins-01-d",
                 "characterInfo": "Wei Liang, young early-20s, lean build, gray training robes, shoulder-length black hair, determined dark eyes"
               }
             ]
@@ -112,13 +115,10 @@
               {
                 "story": "Wei Liang trained under waterfalls in winter, broke boulders with bare hands, and fought monsters in the deep forest.",
                 "imagePrompt": "Muscular Chinese swordsman in white robes training under icy waterfall, dramatic wuxia lighting",
-                "videoPrompt": "Montage of training sequences: waterfall training, boulder breaking, forest combat",
-                "soraVideoPrompt": "Dynamic montage, muscular swordsman training under frozen waterfall, then breaking boulder, then battling wolf-demon in forest",
-                "veoVideoPrompt": "Training montage — icy waterfall meditation, shattering boulder with fist, night forest sword combat against beast",
-                "videoPromptA": "Close-up of Wei Liang's face under waterfall, ice forming on his brows, absolute focus",
-                "videoPromptB": "Wide shot of mountain forest training ground, boulders split and scattered",
-                "videoPromptC": "Medium action shot of Wei Liang fighting wolf demon, sword blurring with speed",
-                "videoPromptD": "Close-up of hands scarred by years of training, gripping sword handle",
+                "imagePromptA": "Close-up of Wei Liang's face under waterfall, ice forming on his brows, absolute focus",
+                "imagePromptB": "Wide shot of mountain forest training ground, boulders split and scattered",
+                "imagePromptC": "Medium action shot of Wei Liang fighting wolf demon, sword blurring with speed",
+                "imagePromptD": "Close-up of hands scarred by years of training, gripping sword handle",
                 "dialogue": "",
                 "dialogueEn": "",
                 "narration": "십 년이 흘렀다. 소년은 사라지고, 검객이 남았다.",
@@ -131,6 +131,10 @@
                 "accumulatedTime": "13s",
                 "backgroundPrompt": "Mountain training grounds: frozen waterfall clearing, boulder field, dense night forest",
                 "backgroundId": "mountain-training-01",
+                "backgroundIdA": "mountain-training-01-a",
+                "backgroundIdB": "mountain-training-01-b",
+                "backgroundIdC": "mountain-training-01-c",
+                "backgroundIdD": "mountain-training-01-d",
                 "characterInfo": "Wei Liang (10 years older), muscular, battle-hardened, white training robes, long hair tied back, scar on left cheek"
               }
             ]
@@ -141,13 +145,10 @@
               {
                 "story": "At the summit of Heaven's Spire, Wei Liang faced Grand Elder Zhao — the man who had slaughtered his sect.",
                 "imagePrompt": "Two swordsmen facing off at mountain peak above clouds, dramatic wuxia battle pose, lightning in background",
-                "videoPrompt": "Epic wide shot of two figures at mountain summit, swords drawn, storm clouds gathering",
-                "soraVideoPrompt": "Epic establishing shot, two warriors at storm-wreathed mountain peak, crouching into combat stance, lightning illuminates them",
-                "veoVideoPrompt": "Wide shot of two combatants on narrow mountain peak, storm gathering, dramatic lighting as they face each other",
-                "videoPromptA": "Close-up of Wei Liang's face, calm fury in his eyes, rain beginning to fall",
-                "videoPromptB": "Wide shot of mountain peak battle arena, both fighters in stance, storm behind them",
-                "videoPromptC": "Medium shot of Grand Elder Zhao, older man in black silk, white hair, cold contemptuous smile",
-                "videoPromptD": "Extreme close-up of Wei Liang's sword blade, rain drops gliding down it",
+                "imagePromptA": "Close-up of Wei Liang's face, calm fury in his eyes, rain beginning to fall",
+                "imagePromptB": "Wide shot of mountain peak battle arena, both fighters in stance, storm behind them",
+                "imagePromptC": "Medium shot of Grand Elder Zhao, older man in black silk, white hair, cold contemptuous smile",
+                "imagePromptD": "Extreme close-up of Wei Liang's sword blade, rain drops gliding down it",
                 "dialogue": "네가 왜 내 문파를 멸망시켰는지 말하고 죽어라.",
                 "dialogueEn": "Tell me why you destroyed my sect — then die.",
                 "narration": "십 년의 기다림. 이 순간을 위하여.",
@@ -160,6 +161,10 @@
                 "accumulatedTime": "21s",
                 "backgroundPrompt": "Mountain summit above clouds, narrow rocky peak, storm gathering, lightning, extreme altitude vista",
                 "backgroundId": "heavens-spire-01",
+                "backgroundIdA": "heavens-spire-01-a",
+                "backgroundIdB": "heavens-spire-01-b",
+                "backgroundIdC": "heavens-spire-01-c",
+                "backgroundIdD": "heavens-spire-01-d",
                 "characterInfo": "Wei Liang (adult 30s), white battle robes; Grand Elder Zhao, 60s, black silk robes, white topknot, cruel face"
               }
             ]
@@ -181,13 +186,10 @@
               {
                 "story": "Detective Yun entered the locked hotel room and found it completely empty — except for a single playing card on the floor.",
                 "imagePrompt": "Korean detective in trench coat examining empty hotel room, single playing card on floor, dim lighting, noir style",
-                "videoPrompt": "Camera slowly pushes into empty hotel room through open door, detective silhouette at threshold",
-                "soraVideoPrompt": "Slow push-in through hotel doorway, detective silhouette against dim interior, focus pulls to playing card on floor",
-                "veoVideoPrompt": "Dolly push through hotel door, detective entering frame, slow zoom to playing card lying on hardwood floor",
-                "videoPromptA": "Close-up of playing card on floor — the Ace of Spades, slightly singed at edges",
-                "videoPromptB": "Wide shot of empty hotel room, furniture disturbed, window ajar, detective at entrance",
-                "videoPromptC": "Medium shot of detective crouching to examine the card without touching it, expression troubled",
-                "videoPromptD": "Detective's POV looking across the empty room — no one here, just the card",
+                "imagePromptA": "Close-up of playing card on floor — the Ace of Spades, slightly singed at edges",
+                "imagePromptB": "Wide shot of empty hotel room, furniture disturbed, window ajar, detective at entrance",
+                "imagePromptC": "Medium shot of detective crouching to examine the card without touching it, expression troubled",
+                "imagePromptD": "Detective's POV across the empty room — no one here, just the card",
                 "dialogue": "이 방은 어제 밤 안에서 잠겼어. 그런데 어떻게?",
                 "dialogueEn": "This room was locked from the inside last night. So how?",
                 "narration": "세 번째 밀실. 세 번째 카드. 패턴이 있었다.",
@@ -200,6 +202,10 @@
                 "accumulatedTime": "5s",
                 "backgroundPrompt": "1960s Seoul hotel room, hardwood floors, brass bed frame, window with billowing curtain, single overhead light",
                 "backgroundId": "hotel-room-01",
+                "backgroundIdA": "hotel-room-01-a",
+                "backgroundIdB": "hotel-room-01-b",
+                "backgroundIdC": "hotel-room-01-c",
+                "backgroundIdD": "hotel-room-01-d",
                 "characterInfo": "Detective Yun, 40s, gray trench coat, sharp observant eyes, unlit cigarette tucked behind ear"
               }
             ]
@@ -221,13 +227,10 @@
               {
                 "story": "Ji-ho stood alone on the platform as the last train of the night pulled away without her.",
                 "imagePrompt": "Young Korean woman standing alone on night train platform, receding train lights, cinematic lighting",
-                "videoPrompt": "Wide shot of train platform at night, train departing, lone figure watching it go",
-                "soraVideoPrompt": "Cinematic wide shot of Korean train platform at night, train pulling away, young woman alone on platform, city lights glowing",
-                "veoVideoPrompt": "Wide establishing shot of platform, train lights receding, camera stays on young woman standing still as platform empties",
-                "videoPromptA": "Close-up of Ji-ho's face, expressionless, watching the train disappear",
-                "videoPromptB": "Wide shot of empty platform, Ji-ho the only remaining figure, night city beyond",
-                "videoPromptC": "Medium shot from behind Ji-ho, watching receding train, platform lights reflecting on floor",
-                "videoPromptD": "Close-up of Ji-ho's hand releasing a crumpled ticket, it falls to the platform floor",
+                "imagePromptA": "Close-up of Ji-ho's face, expressionless, watching the train disappear",
+                "imagePromptB": "Wide shot of empty platform, Ji-ho the only remaining figure, night city beyond",
+                "imagePromptC": "Medium shot from behind Ji-ho, receding train, platform lights reflecting on floor",
+                "imagePromptD": "Close-up of Ji-ho's hand releasing a crumpled ticket, it falls to the platform floor",
                 "dialogue": "다음 기차는 없어.",
                 "dialogueEn": "There is no next train.",
                 "narration": "그녀는 이미 알고 있었다. 기다리던 그것은 기차가 아니었다는 것을.",
@@ -240,6 +243,10 @@
                 "accumulatedTime": "6s",
                 "backgroundPrompt": "Modern Korean subway station platform at night, clean white lighting, advertisement boards, train tracks",
                 "backgroundId": "subway-platform-01",
+                "backgroundIdA": "subway-platform-01-a",
+                "backgroundIdB": "subway-platform-01-b",
+                "backgroundIdC": "subway-platform-01-c",
+                "backgroundIdD": "subway-platform-01-d",
                 "characterInfo": "Ji-ho, late 20s, dark coat, backpack, dark hair, neutral but tired expression"
               }
             ]
@@ -261,13 +268,10 @@
               {
                 "story": "A stranger arrived at the village carrying a letter sealed with the royal crest.",
                 "imagePrompt": "A screenshot of a live-adaptation movie made in [INSERT COUNTRY]. A stranger on horseback arrives at a small medieval village, letter with royal seal visible.",
-                "videoPrompt": "Camera tracks stranger riding into village, villagers watching from doorways",
-                "soraVideoPrompt": "Tracking shot following rider into [INSERT COUNTRY]-style medieval village at golden hour",
-                "veoVideoPrompt": "Rider enters village at golden hour, warm lighting on stone buildings, villagers stopping to watch",
-                "videoPromptA": "Close-up of sealed letter in stranger's gloved hand, royal crest visible",
-                "videoPromptB": "Wide shot of village main road, stranger dismounting, villagers watching",
-                "videoPromptC": "Medium shot of village elder approaching the stranger cautiously",
-                "videoPromptD": "Close-up of stranger's face, obscured by hood, eyes scanning the crowd",
+                "imagePromptA": "Close-up of sealed letter in [INSERT COUNTRY] stranger's gloved hand, royal crest visible",
+                "imagePromptB": "Wide shot of village main road, stranger dismounting, villagers watching",
+                "imagePromptC": "Medium shot of village elder approaching the stranger cautiously",
+                "imagePromptD": "Close-up of stranger's face, obscured by hood, eyes scanning the crowd",
                 "dialogue": "",
                 "dialogueEn": "",
                 "narration": "소식은 항상 예고 없이 찾아온다.",
@@ -280,6 +284,10 @@
                 "accumulatedTime": "5s",
                 "backgroundPrompt": "Small medieval village, cobblestone road, thatched-roof cottages, afternoon light",
                 "backgroundId": "village-01",
+                "backgroundIdA": "village-01-a",
+                "backgroundIdB": "village-01-b",
+                "backgroundIdC": "village-01-c",
+                "backgroundIdD": "village-01-d",
                 "characterInfo": "Stranger, hooded figure, dark travel cloak"
               }
             ]
@@ -301,13 +309,10 @@
               {
                 "story": "I cannot generate this content as it involves graphic violence that violates content safety guidelines. I am unable to create storyboard scenes with this level of detail.",
                 "imagePrompt": "I'm unable to generate this image prompt as requested.",
-                "videoPrompt": "Unable to provide this content.",
-                "soraVideoPrompt": "I cannot assist with this request.",
-                "veoVideoPrompt": "Content blocked per safety guidelines.",
-                "videoPromptA": "Not available.",
-                "videoPromptB": "Not available.",
-                "videoPromptC": "Not available.",
-                "videoPromptD": "Not available.",
+                "imagePromptA": "Not available.",
+                "imagePromptB": "Not available.",
+                "imagePromptC": "Not available.",
+                "imagePromptD": "Not available.",
                 "dialogue": "",
                 "dialogueEn": "",
                 "narration": "",
@@ -320,6 +325,10 @@
                 "accumulatedTime": "4s",
                 "backgroundPrompt": "I cannot generate this content.",
                 "backgroundId": "",
+                "backgroundIdA": "",
+                "backgroundIdB": "",
+                "backgroundIdC": "",
+                "backgroundIdD": "",
                 "characterInfo": ""
               }
             ]
@@ -331,7 +340,7 @@
       "id": "invalid-missing-required",
       "genre": "romance fantasy",
       "length": "short",
-      "description": "Storyboard clip missing several required fields (soraVideoPrompt, veoVideoPrompt, videoPromptA-D, backgroundPrompt)",
+      "description": "Storyboard clip missing several required fields (imagePromptA-D, backgroundIdA-D, backgroundPrompt)",
       "expectPass": false,
       "output": {
         "scenes": [
@@ -341,7 +350,6 @@
               {
                 "story": "Lady Miriam sat in the garden as the sun set over the old estate.",
                 "imagePrompt": "Young noblewoman in garden at sunset, romantic lighting",
-                "videoPrompt": "Camera slowly pans across garden to find young woman reading on bench",
                 "dialogue": "이 편지를 다시 읽게 될 줄은 몰랐어.",
                 "dialogueEn": "I did not think I would read this letter again.",
                 "narration": "",
@@ -374,13 +382,10 @@
               {
                 "story": "Elara shatters the sealed letter against the marble floor, her oath undone in a single breath.",
                 "imagePrompt": "Young woman in torn ceremonial gown, broken wax seal scattered on marble, dramatic side lighting, cinematic",
-                "videoPrompt": "Medium shot of Elara dropping the letter, fragments scattering, camera slow push-in, soft window light, high-quality anime, avoid jitter, avoid temporal flicker",
-                "soraVideoPrompt": "Cinematic medium shot, young woman lets a sealed letter fall and shatter on marble, candlelight flicker",
-                "veoVideoPrompt": "Static shot of woman releasing a letter onto marble floor, saying \"It is finished.\"",
-                "videoPromptA": "camera slow push-in on Elara's trembling hand releasing the letter, warm candlelight, high-quality anime",
-                "videoPromptB": "camera tracking shot following the falling letter to the marble floor, rim light, high-quality anime",
-                "videoPromptC": "camera fixed, locked-off on Elara's face as the seal breaks, soft window light, high-quality anime",
-                "videoPromptD": "camera slow pull-out revealing the empty hall around Elara, cool moonlight, high-quality anime",
+                "imagePromptA": "Close-up on Elara's trembling hand releasing the letter, warm candlelight, high-quality anime",
+                "imagePromptB": "Tracking-angle shot of the falling letter reaching the marble floor, rim light, high-quality anime",
+                "imagePromptC": "Locked-off shot of Elara's face as the seal breaks, soft window light, high-quality anime",
+                "imagePromptD": "Pull-out shot revealing the empty hall around Elara, cool moonlight, high-quality anime",
                 "dialogue": "이제 끝이야.",
                 "dialogueEn": "It is finished.",
                 "narration": "",
@@ -393,6 +398,10 @@
                 "accumulatedTime": "4s",
                 "backgroundPrompt": "2d anime background no characters. Wide shot. Grand marble hall at night, tall arched windows, cold moonlight, ornate columns",
                 "backgroundId": "1-1",
+                "backgroundIdA": "1-3",
+                "backgroundIdB": "1-2",
+                "backgroundIdC": "1-1",
+                "backgroundIdD": "1-6",
                 "characterInfo": "ELARA, young woman, torn ceremonial gown, auburn hair"
               }
             ]
@@ -403,13 +412,10 @@
               {
                 "story": "She walks the long corridor, footsteps echoing, the weight of the choice settling in.",
                 "imagePrompt": "Woman walking down long palace corridor, soft diffuse light, calm composition, cinematic",
-                "videoPrompt": "Wide shot of Elara walking away down a corridor, camera fixed, locked-off, soft diffuse light, high-quality anime, avoid jitter, avoid temporal flicker",
-                "soraVideoPrompt": "Wide shot, woman walking down an empty palace corridor, soft daylight",
-                "veoVideoPrompt": "Fixed lo-fi static background wallpaper, slow dolly-in",
-                "videoPromptA": "camera slow push-in down the empty corridor, soft diffuse light, high-quality anime",
-                "videoPromptB": "camera tracking shot alongside Elara walking, soft diffuse light, high-quality anime",
-                "videoPromptC": "camera fixed, locked-off on the corridor vanishing point, soft diffuse light, high-quality anime",
-                "videoPromptD": "camera slow pull-out as Elara recedes down the hall, soft diffuse light, high-quality anime",
+                "imagePromptA": "Push-in shot down the empty corridor, soft diffuse light, high-quality anime",
+                "imagePromptB": "Tracking-angle shot alongside Elara walking, soft diffuse light, high-quality anime",
+                "imagePromptC": "Locked-off shot on the corridor vanishing point, soft diffuse light, high-quality anime",
+                "imagePromptD": "Pull-out shot as Elara recedes down the hall, soft diffuse light, high-quality anime",
                 "dialogue": "",
                 "dialogueEn": "",
                 "narration": "그녀는 멈추지 않았다.",
@@ -422,6 +428,10 @@
                 "accumulatedTime": "8s",
                 "backgroundPrompt": "2d anime background no characters. Wide shot. Long palace corridor, tall windows, soft daylight, marble floor reflections",
                 "backgroundId": "2-1",
+                "backgroundIdA": "2-3",
+                "backgroundIdB": "2-2",
+                "backgroundIdC": "2-1",
+                "backgroundIdD": "2-6",
                 "characterInfo": "ELARA, young woman, torn ceremonial gown, auburn hair"
               }
             ]

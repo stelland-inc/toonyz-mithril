@@ -26,8 +26,9 @@ STORY_ADAPTATION_SCHEMA = {
                     },
                     "adaptation_action": {
                         "type": "STRING",
-                        "enum": ["keep", "reorder", "visualize", "compress", "omit"],
+                        "enum": ["keep", "reorder", "visualize", "compress", "omit", "merge"],
                     },
+                    "conversion_reason": {"type": "STRING"},
                     "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
                     "direction_archetype": {
                         "type": "STRING",
@@ -36,6 +37,10 @@ STORY_ADAPTATION_SCHEMA = {
                     "scene_purpose": {
                         "type": "STRING",
                         "enum": ["betrayal", "danger", "reveal", "regression", "confession", "awakening", "battle", "romance_tension", "grief", "revenge", "cliffhanger"],
+                    },
+                    "scene_tier": {
+                        "type": "STRING",
+                        "enum": ["standard", "filler"],
                     },
                     "direction_style_mood": {"type": "STRING"},
                     "cinematic_approach": {"type": "STRING"},
@@ -179,8 +184,19 @@ ACTION_SCRIPT_SCHEMA = {
                 "properties": {
                     "scene_index": {"type": "INTEGER"},
                     "action_script": {"type": "STRING"},
+                    "clips": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "clip_index": {"type": "INTEGER"},
+                                "clip_narrative": {"type": "STRING"},
+                            },
+                            "required": ["clip_index", "clip_narrative"],
+                        },
+                    },
                 },
-                "required": ["scene_index", "action_script"],
+                "required": ["scene_index", "action_script", "clips"],
             },
         },
     },
@@ -246,6 +262,28 @@ def _build_animation_prompt(
 목표 영상 길이: {target_duration}
 {custom_line}
 
+**[각색 예시 - 아래 발췌문과 결과를 참고하여 동일한 수준의 각색 강도를 적용하세요]**
+원작 발췌 (시간 순):
+"민준은 3년 전 그 사건 이후로 검을 놓았다. 오늘도 도장 바닥을 다시 닦으며 하루를 보냈다.
+그날 저녁, 이상한 편지 한 통이 도착했다. '네 아버지는 살해당했다.' 민준의 손이 떨렸다.
+다음 날 그는 사부를 찾아가 진실을 물었다. 사부는 침묵했다. 그날 밤, 사부가 남긴 유품 상자
+속에서 3년 전 사건 현장 사진을 발견했다 - 범인은 다름 아닌 자신의 형이었다."
+
+각색 결과 (JSON 요약):
+- 씬1 [opening_hook, reorder]: 4번째 문단(사진을 발견하는 순간)을 맨 앞으로 전치
+- 씬2 [escalation, compress]: 도장 생활 묘사를 한 줄로 축소 (도장에서 홀로 지내는 일상이라는
+  사건 자체는 재구성 가능), 절약한 시간은 절제된 표정 클로즈업에 재배분
+- 씬3 [reveal, visualize]: "편지가 도착했다"를 3개 클립으로 확장 - 편지를 여는 손, 읽어 내려가는
+  눈동자, 떨리는 손
+- 씬4 [cliffhanger, merge]: "사부에게 진실을 묻는 대화"와 "그날 밤 유품 상자에서 사진을 발견하는
+  장면"은 원작에서 별도로 서술되지만 인과적으로 밀접해 나누면 리듬이 깨지므로, 표정 연기 중심의
+  한 씬으로 결합 (compress 아님 - 두 사건의 정보 모두 손실 없이 유지됨). 유품 상자를 클리프행어로
+  마무리
+핵심 요점: (1) 가장 충격적인 사건 단 하나만 전치할 것 (2) 설명적인 문장은 표정·신체 연기
+시간으로 재배분할 것 (3) 짧은 암시는 visualize로 확장할 것 (4) 인과적으로 밀접한 사건은 merge로
+하나의 씬에 묶을 것 (5) 정보가 보존되는 축소는 compress, 정보가 사실상 소실되는 축소만 omit으로
+구분할 것. 원작에 없는 사건은 절대 창작하지 말 것.
+
 각색 원칙:
 - 오프닝 훅 전치: 원작에서 가장 강렬한 훅 비트(반전·배신·위기 등 reveal/climax급 사건)를 첫 장면으로 끌어오세요. 해당 비트가 원작 시간 순서상 뒤에 있더라도 가장 먼저 보여주는 것을 우선하세요. 단, 나머지 사건들은 서로의 상대적 순서를 유지하세요 (전치되는 것은 가장 강력한 훅 하나뿐입니다)
 - 타임라인 배분: 목표 영상 길이({target_duration})에 비례하여 씬·클립 배치를 조율하세요. openingHook은 전체 타임라인의 약 첫 10% 구간(예: 30초 영상이라면 0~3초)에 배치하고, cliffhanger는 마지막 약 15~20% 구간(예: 30초 영상이라면 25~30초)에 배치하세요. 위 30초 예시는 비율 감각을 보여주기 위한 예시일 뿐이며, 실제 목표 길이에 맞게 비례적으로 조정하세요
@@ -258,23 +296,28 @@ def _build_animation_prompt(
 - hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
 - adaptationAction: 이 씬이 원작 텍스트로부터 어떻게 도출되었는지를 나타내는 값으로, 다음 중 하나를 반드시 기입하세요
   - keep: 원작의 순서와 내용을 거의 그대로 유지한 씬
-  - reorder: 원작과 다른 시간 순서로 배치된 씬 (사건 자체는 원작 기반이지만 순서가 바뀜)
-  - visualize: 원작의 짧은 묘사나 암시를 시각적으로 확장·구체화한 씬 (원작 텍스트 분량보다 훨씬 풍부하게 표현됨)
-  - compress: 원작의 여러 사건/장면을 하나의 씬으로 압축한 씬
-  - omit: 원작에 거의 근거가 없고 대부분 새로 창작된(필러) 씬
+  - reorder: 원작과 다른 시간 순서로 배치된 씬 (내용 자체는 변경 없음)
+  - visualize: 원작의 짧은 묘사나 암시를 구체적인 액션이 있는 여러 클립으로 확장한 씬 (원작 텍스트 분량보다 훨씬 풍부하게 표현됨)
+  - compress: 하나의 씬 길이를 줄이되, 축소된 내용만 보고도 원작 사건을 재구성할 수 있는 씬
+  - omit: 정보 손실이 커서 축소된 내용만으로는 원작 사건을 재구성할 수 없고, 다음 씬으로 넘어가기 위한 최소한의 연결고리만 남은 씬 (compress보다 더 강한 축소)
+  - merge: 원작에서 별도로 서술된 2개 이상의 사건/씬을 하나의 씬으로 결합한 씬 (compress와 다름 - compress는 하나의 씬을 줄이는 것이고, merge는 여러 씬을 하나로 합치는 것입니다)
+  compress vs omit 판단 기준: 축소된 씬만 보고도 원작 사건을 재구성할 수 있다면 compress, 재구성이 불가능하고 다음 씬으로 넘어가기 위한 최소한의 연결고리만 남았다면 omit입니다.
   각 씬을 원작에서 실제로 어떻게 가져왔는지 가장 정확히 설명하는 값을 선택하세요
 
 액션 밀도 원칙 (각 클립에 적용):
 - Visual Hook: 클립의 첫 1초에 가장 큰 시각적 변화(폭발, 빠른 줌인, Fast Motion 등)를 배치하세요
-- Time-Slice Structure: 각 클립(약 5초)을 [0-1.5s / 1.5-3.5s / 3.5-5s] 3구간으로 나눠, 구간마다 카메라 앵글 또는 동작 강도가 달라지도록 구성하세요
+- Time-Slice Structure: 클립을 길이에 따라 시간 구간으로 나눠 구간마다 카메라 앵글 또는 동작 강도가 달라지도록 구성하세요. 단, 구간 수는 아래 '클립 길이별 전개 구조'를 따릅니다 (5초=단일 구간, 8초=2단계, 10초=최대 2비트+전환). 5초 클립을 억지로 여러 단계로 쪼개지 마세요
 - Double Contrast: 모든 씬 전환 시 샷 사이즈(Close-up → Wide 등)와 카메라 모드(Static → Handheld 등)를 동시에 바꾸세요
 - Physics-Based Action: "싸운다"가 아니라 "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다"처럼 물리적 충돌 결과를 묘사하세요
 
 연출 계획 (direction plan) — 각 씬에 대해:
 - directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
 - directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Handheld urgency' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, handheld urgency, anamorphic lens flares")
-- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 반드시 3단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)와 샷 사이즈·카메라 모드 전환을 명시하세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
+- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 샷 사이즈·카메라 모드 전환을 명시하세요. 다단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)는 8초 이상 클립이 포함된 씬에 적용하고, 짧은 5초 단일 비트 클립에는 강요하지 마세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
 - scenePurpose: 이 씬의 감정·서사적 목적을 다음 중 하나로 태깅하세요: betrayal(배신·반전 핵심), danger(위기·위험 핵심), reveal(정보 공개·충격 폭로), regression(회귀·시간역행), confession(고백·감정 집중), awakening(각성·결심), battle(물리적 전투·액션), romance_tension(미묘한 로맨스 긴장), grief(상실·슬픔), revenge(복수·반격 예고), cliffhanger(다음 장면 궁금증). 확신이 없으면 생략해도 됩니다.{reference_attribution_line}
+- sceneTier: 이 씬의 정보 밀도를 standard 또는 filler 중 하나로 태깅하세요 (핵심 반전·위기·클리프행어급 씬은 별도로 자동 분류되므로 여기서는 태깅하지 마세요)
+  - standard: 고조·갈등·대화 등 일반적인 스토리 진행 씬
+  - filler: 세계관 설명, 이동, 분위기 조성 등 정보 밀도가 낮은 씬
 {classifier_section}
 
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
@@ -289,7 +332,12 @@ def _build_animation_prompt(
 - colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
-- estimatedDurationSeconds: 이 클립의 예상 재생 시간 (초, 통상 2~8초)
+- 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
+  · 5초 = 정확히 1개의 액션 비트. 단일 동작 또는 표정 하나. 전개(development) 없음.
+  · 8초 = 1개 액션 비트 + 짧은 전환 1개. 시작-전개 2단계 구조.
+  · 10초 = 최대 2개 액션 비트 + 전환 1개. 코어 씬의 멀티컷 시퀀스에 적합.
+  5초 분량에 10초짜리 전개를 욱여넣거나, 10초 클립을 5초 분량 내용으로 늘어뜨리는 것은 모두 하드 실패입니다.
+- estimatedDurationSeconds: 위 '클립 길이별 전개 구조'에 따라, 이 클립이 담은 액션 비트 수를 기준으로 5·8·10초 중 하나를 추정하세요 (비트 없음/단일 동작=5, 1비트+전환=8, 2비트+전환=10). 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다.
 - dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
 - internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
 - backgroundContext (선택): 배경 장소 및 설정 설명
@@ -325,6 +373,28 @@ def _build_trailer_prompt(
 목표 영상 길이: {target_duration}
 {custom_line}
 
+**[각색 예시 - 아래 발췌문과 결과를 참고하여 동일한 수준의 각색 강도를 적용하세요]**
+원작 발췌 (시간 순):
+"민준은 3년 전 그 사건 이후로 검을 놓았다. 오늘도 도장 바닥을 다시 닦으며 하루를 보냈다.
+그날 저녁, 이상한 편지 한 통이 도착했다. '네 아버지는 살해당했다.' 민준의 손이 떨렸다.
+다음 날 그는 사부를 찾아가 진실을 물었다. 사부는 침묵했다. 그날 밤, 사부가 남긴 유품 상자
+속에서 3년 전 사건 현장 사진을 발견했다 - 범인은 다름 아닌 자신의 형이었다."
+
+각색 결과 (JSON 요약, 감정 파고 순 - 시간 순 아님):
+- 씬1 [opening_hook, reorder]: 형의 정체를 알게 되는 순간(원작 마지막 문단)을 최우선 배치
+  - 원작 전체에서 가장 폭발적인 반전이므로 시간 순서를 완전히 무시하고 맨 앞으로
+- 씬2 [reveal, visualize]: 편지를 열고 손이 떨리는 순간을 감각적으로 확장 - 임팩트 직후 긴장을
+  다시 끌어올리는 두 번째 파고
+- 씬3 [escalation, compress]: 사부에게 진실을 캐묻는 장면의 핵심만 추려 축소 (도장 생활 등 다른
+  씬은 아예 발췌하지 않음 - 이 씬 자체는 축소된 내용만으로도 재구성 가능)
+- 씬4 [cliffhanger, omit]: 유품 상자를 여는 손까지만 보여주고, 상자 속 사진과 결말(대면/복수)은
+  드러내지 않음 - 축소된 내용만으로는 사건을 재구성할 수 없고 다음 장면을 궁금하게 만드는
+  최소한의 연결고리만 남음
+핵심 요점: (1) 시간 순서가 아닌 감정 파고 순서로 배열할 것 (2) 가장 자극적인 장면만 발췌하고
+일상·설명 장면은 과감히 생략할 것 (3) 결말을 직접 보여주지 말고 여운을 남길 것 (4) 정보가
+보존되는 축소는 compress, 정보가 사실상 소실되는 축소만 omit으로 구분할 것. 원작에 없는
+사건은 절대 창작하지 말 것.
+
 각색 원칙:
 - 오프닝 훅: 원작 전체에서 가장 폭발적인 장면으로 시작하세요 (시간 순서 무시, 임팩트 최우선)
 - 감정적 임팩트 순서: 시간 순서가 아닌 감정의 파고(波高) 순서로 씬을 배열하세요
@@ -338,10 +408,12 @@ def _build_trailer_prompt(
 - hookType: opening_hook(도입부 훅), escalation(고조), cliffhanger(클리프행어), reveal(반전/공개), climax(클라이맥스), resolution(결말)
 - adaptationAction: 이 씬이 원작 텍스트로부터 어떻게 도출되었는지를 나타내는 값으로, 다음 중 하나를 반드시 기입하세요
   - keep: 원작의 순서와 내용을 거의 그대로 유지한 씬
-  - reorder: 원작과 다른 시간/감정 순서로 재배치된 씬 (트레일러 특성상 흔히 발생, 사건 자체는 원작 기반)
-  - visualize: 원작의 짧은 묘사나 암시를 시각적으로 확장·구체화한 씬
-  - compress: 원작의 여러 사건/장면을 하나의 하이라이트 씬으로 압축한 씬
-  - omit: 원작에 거의 근거가 없고 대부분 새로 창작된(필러) 씬
+  - reorder: 원작과 다른 시간/감정 순서로 재배치된 씬 (트레일러 특성상 흔히 발생, 내용 자체는 변경 없음)
+  - visualize: 원작의 짧은 묘사나 암시를 구체적인 액션이 있는 여러 클립으로 확장한 씬
+  - compress: 하나의 씬 길이를 줄이되, 축소된 내용만 보고도 원작 사건을 재구성할 수 있는 씬
+  - omit: 정보 손실이 커서 축소된 내용만으로는 원작 사건을 재구성할 수 없고, 다음 씬으로 넘어가기 위한 최소한의 연결고리만 남은 씬 (compress보다 더 강한 축소)
+  - merge: 원작에서 별도로 서술된 2개 이상의 사건/씬을 하나의 하이라이트 씬으로 결합한 씬 (compress와 다름 - compress는 하나의 씬을 줄이는 것이고, merge는 여러 씬을 하나로 합치는 것입니다)
+  compress vs omit 판단 기준: 축소된 씬만 보고도 원작 사건을 재구성할 수 있다면 compress, 재구성이 불가능하고 다음 씬으로 넘어가기 위한 최소한의 연결고리만 남았다면 omit입니다.
   각 씬을 원작에서 실제로 어떻게 가져왔는지 가장 정확히 설명하는 값을 선택하세요
 
 연출 계획 (direction plan) — 각 씬에 대해:
@@ -349,6 +421,9 @@ def _build_trailer_prompt(
 - directionStyleMood: 시각적 톤과 분위기를 영어로 (예: "dark suspense, kinetic close-up energy")
 - cinematicApproach: 씬 연출 방식 1-2문장 영어 (예: "Open with an insert cut, escalate through tight cross-cuts, resolve with a wide pull-back")
 - scenePurpose: 이 씬의 감정·서사적 목적을 다음 중 하나로 태깅하세요: betrayal(배신·반전 핵심), danger(위기·위험 핵심), reveal(정보 공개·충격 폭로), regression(회귀·시간역행), confession(고백·감정 집중), awakening(각성·결심), battle(물리적 전투·액션), romance_tension(미묘한 로맨스 긴장), grief(상실·슬픔), revenge(복수·반격 예고), cliffhanger(다음 장면 궁금증). 확신이 없으면 생략해도 됩니다.{reference_attribution_line}
+- sceneTier: 이 씬의 정보 밀도를 standard 또는 filler 중 하나로 태깅하세요 (핵심 반전·위기·클리프행어급 씬은 별도로 자동 분류되므로 여기서는 태깅하지 마세요)
+  - standard: 고조·갈등·대화 등 일반적인 스토리 진행 씬
+  - filler: 세계관 설명, 이동, 분위기 조성 등 정보 밀도가 낮은 씬
 {classifier_section}
 
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
@@ -363,7 +438,12 @@ def _build_trailer_prompt(
 - colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
-- estimatedDurationSeconds: 이 클립의 예상 재생 시간 (초, 통상 2~8초)
+- 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
+  · 5초 = 정확히 1개의 액션 비트. 단일 동작 또는 표정 하나. 전개(development) 없음.
+  · 8초 = 1개 액션 비트 + 짧은 전환 1개. 시작-전개 2단계 구조.
+  · 10초 = 최대 2개 액션 비트 + 전환 1개. 코어 씬의 멀티컷 시퀀스에 적합.
+  5초 분량에 10초짜리 전개를 욱여넣거나, 10초 클립을 5초 분량 내용으로 늘어뜨리는 것은 모두 하드 실패입니다.
+- estimatedDurationSeconds: 위 '클립 길이별 전개 구조'에 따라, 이 클립이 담은 액션 비트 수를 기준으로 5·8·10초 중 하나를 추정하세요 (비트 없음/단일 동작=5, 1비트+전환=8, 2비트+전환=10). 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다.
 - dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
 - internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
 - backgroundContext (선택): 배경 장소 및 설정 설명
@@ -391,16 +471,24 @@ def _build_prompt(
 
 
 def _build_gate_feedback(current_share: float, target_share: float) -> str:
-    """Korean feedback block appended to the prompt when the regen gate fires, asking the
-    model to raise the reorder/visualize ratio. current_share/target_share are fractions 0.0-1.0."""
+    """Korean feedback block appended to the prompt when the regen gate fires. Asks the model
+    to judge narrative validity BEFORE converting a keep scene, and to state a conversion_reason
+    when it can't be converted, rather than force-converting keep scenes to hit the ratio.
+    current_share/target_share are fractions 0.0-1.0."""
     return (
         f"\n\n[재각색 피드백]\n"
         f"직전 결과의 reorder+visualize 비율이 {current_share * 100:.1f}%로 목표치 "
-        f"{target_share * 100:.1f}%에 미치지 못했습니다. 이번에는 원작에 충실한 범위 내에서 "
-        f"keep으로 분류된 씬들을 가능한 한 reorder(원작과 다른 시간/감정 순서로 재배치) 또는 "
-        f"visualize(원작의 짧은 묘사·암시를 시각적으로 확장·구체화)로 적극 전환하여 "
-        f"reorder+visualize 비율을 {target_share * 100:.1f}% 이상으로 높이세요. "
-        f"단, 원작에 없는 사건을 새로 만들어내지 말고 각 씬의 adaptationAction 값은 실제 각색 방식을 "
+        f"{target_share * 100:.1f}%에 미치지 못했습니다.\n\n"
+        f"이번에는 keep으로 분류된 모든 씬을 다음 순서로 다시 검토하세요:\n"
+        f"1. 이 씬을 reorder 또는 visualize로 전환할 경우 인과관계, 인물관계, 독자의 이해도가 "
+        f"깨지지 않는지 먼저 판단하세요.\n"
+        f"2. 전환 후에도 스토리가 자연스럽게 성립한다면 reorder 또는 visualize로 전환하세요.\n"
+        f"3. 전환 시 스토리가 깨지거나 인과관계 모순이 생긴다면 adaptationAction을 keep으로 "
+        f"유지하고, conversionReason 필드에 전환하지 않은 구체적인 이유를 기입하세요.\n"
+        f"4. 목표 비율({target_share * 100:.1f}%)은 반드시 달성해야 하는 할당량이 아니라 지향점입니다 - "
+        f"전환 가능한 모든 씬을 전환해도 목표치에 못 미치더라도, 숫자를 맞추기 위해 스토리를 "
+        f"억지로 깨뜨리지 마세요.\n\n"
+        f"원작에 없는 사건을 새로 만들어내지 말고, 각 씬의 adaptationAction 값은 실제 각색 방식을 "
         f"정확히 반영해야 합니다."
     )
 
@@ -499,7 +587,17 @@ def _build_action_script_prompt(scenes: list[dict]) -> str:
 - 클립에 없는 사건을 새로 지어내지 마세요.
 - action_script는 클립의 action/dialogue 텍스트와 반드시 같은 언어로 작성하세요 — 번역하지 마세요.
 
+추가로, 각 씬의 clips 배열에 있는 클립마다 clip_narrative(클립별 인과적 서술)를 작성하세요:
+- clip_narrative는 "직전 클립에서 방금 무슨 일이 일어났는지 → 이 클립에서 무엇을 하는지"로 이어지는
+  인과적 연결과, 그 과정에서 발생하는 감정적 변화(emotional shift)를 함께 담은 1~2문장이어야 합니다.
+- action_script와 동일한 규칙을 따르세요: 현재 시제, 캐릭터 이름(NAME)을 주어로 사용, 카메라 용어
+  절대 금지(액션 / 표정 / 대사만 서술), 클립에 없는 사건을 새로 지어내지 마세요.
+- 씬의 첫 클립은 직전 클립이 없으므로, 씬 진입 시점의 상황 → 이 클립이 하는 일로 서술하세요.
+- clip_narrative는 클립의 action/dialogue 텍스트와 반드시 같은 언어로 작성하세요 — 번역하지 마세요.
+- 씬의 모든 클립(clip_index)에 대해 빠짐없이 clip_narrative를 작성하세요.
+
 씬 목록:
 {scenes_block}
 
-각 씬(scene_index)마다 하나의 {{scene_index, action_script}}를 JSON으로 출력하세요."""
+각 씬(scene_index)마다 하나의 {{scene_index, action_script, clips: [{{clip_index, clip_narrative}}, ...]}}를
+JSON으로 출력하세요."""

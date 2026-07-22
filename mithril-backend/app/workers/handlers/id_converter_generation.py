@@ -323,21 +323,42 @@ For each entity, identify its Variants based on persistent, storyboard-relevant 
 
 ## Variant Rules (CRITICAL)
 
-A variant = a stable visual design bucket that a storyboard artist must draw differently and consistently across scenes.
+A variant = a visually distinct state that must be drawn differently and consistently across scenes.
+Only create a new variant when one of the 5 conditions below applies. In every other case, always
+collapse to the base/present variant.
 
-ONLY create a new variant for:
-- Age change across distinct life stages: young child (0-6), pre-teen (7-11), teenager (12-17), young adult (18-29), middle-aged (30-55), elderly (56+). Only split into a new variant if the character is portrayed in a meaningfully different life stage.
-- Distinct recurring outfit/uniform mode (school uniform vs. battle armor, police uniform vs. casual clothes)
-- Major physical transformation (human vs. undead, before/after curse)
-- Regression/reincarnation split (before death vs. after return)
-- Clearly separated life eras or status phases that the text repeatedly distinguishes visually
+[Condition 1] Life-stage change (age bracket)
+young child (0-6) / pre-teen (7-11) / teenager (12-17) / young adult (18-29) / middle-aged (30-55) /
+elderly (56+). Only create a new variant if the character is portrayed in a meaningfully different
+life stage. The passage of time within the same life stage does not create a variant.
 
-DO NOT create variants for:
-- Emotions (angry, crying, happy)
+[Condition 2] Recurring outfit/uniform mode change
+A reversible costume mode that alternates depending on situation, e.g. school uniform <-> battle
+armor, police uniform <-> casual clothes. Any situational swap the character can plausibly wear
+again later falls under this condition.
+
+[Condition 3] Major physical transformation
+Cases where the body form itself fundamentally changes, e.g. human <-> undead, before/after a curse.
+
+[Condition 4] Regression / reincarnation split
+Cases where the same character's timeline branches, e.g. before death vs. after regression/rebirth.
+
+[Condition 5] Social status / rank-phase change (irreversible)
+A change in social status or rank that the text marks with a visible difference and presents as a
+lasting change that is NOT shown reverting later in the text — e.g. slave -> freed commoner ->
+granted a noble title. Judge only on what the text shows so far; do not assume a future reversal.
+
+  * Distinguishing Condition 2 from Condition 5: if the character could plausibly wear that outfit
+  again later (situational, reversible), classify it as Condition 2. If the social standing itself
+  changes in one direction and is not shown reverting, classify it as Condition 5.
+  * If both Condition 2 and Condition 5 apply to the same change, prefer Condition 5.
+
+DO NOT create a variant for:
+- Emotions (anger, crying, joy)
 - Actions or poses (running, fighting, sitting)
 - Scene-specific states (drunk, tired, scared)
 - Temporary injuries (bleeding, bruised) unless the injury is a permanent defining trait
-- One-off wardrobe changes that are not reused and do not define a stable visual mode
+- One-off wardrobe changes that are never reused and do not define a stable visual mode
 
 CRITICAL SPLITTING RULE:
 - If the text clearly supports two recurring present-day looks for the same character, keep them as separate variants instead of collapsing them into a generic PRESENT bucket.

@@ -1,8 +1,8 @@
 import type { ScorerResult, EvalKind } from './types';
 
 const STORYBOARD_CLIP_REQUIRED = [
-  'story', 'imagePrompt', 'videoPrompt', 'soraVideoPrompt', 'veoVideoPrompt',
-  'videoPromptA', 'videoPromptB', 'videoPromptC', 'videoPromptD',
+  'story', 'imagePrompt', 'imagePromptA', 'imagePromptB', 'imagePromptC', 'imagePromptD',
+  'backgroundId', 'backgroundIdA', 'backgroundIdB', 'backgroundIdC', 'backgroundIdD',
   'length', 'accumulatedTime', 'backgroundPrompt',
 ] as const;
 

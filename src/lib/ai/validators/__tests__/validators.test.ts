@@ -19,13 +19,10 @@ describe('validateStoryboardOutput', () => {
             {
               story: 'The hero walks into the room.',
               imagePrompt: 'A hero in a dimly lit room.',
-              videoPrompt: 'Static shot of the hero entering the room.',
-              soraVideoPrompt: 'Slow zoom on the hero entering.',
-              veoVideoPrompt: 'Cinematic tracking shot.',
-              videoPromptA: 'Variant A prompt.',
-              videoPromptB: 'Variant B prompt.',
-              videoPromptC: 'Variant C prompt.',
-              videoPromptD: 'Variant D prompt.',
+              imagePromptA: 'Variant A prompt.',
+              imagePromptB: 'Variant B prompt.',
+              imagePromptC: 'Variant C prompt.',
+              imagePromptD: 'Variant D prompt.',
               dialogue: '',
               dialogueEn: '',
               narration: '',
@@ -38,6 +35,10 @@ describe('validateStoryboardOutput', () => {
               accumulatedTime: '4',
               backgroundPrompt: 'Dimly lit room interior.',
               backgroundId: '',
+              backgroundIdA: '',
+              backgroundIdB: '',
+              backgroundIdC: '',
+              backgroundIdD: '',
               characterInfo: '',
             },
           ],
@@ -69,7 +70,6 @@ describe('validateStoryboardOutput', () => {
           clips: [
             {
               story: 'Hero walks.',
-              videoPrompt: 'Static shot.',
               // imagePrompt missing
             },
           ],

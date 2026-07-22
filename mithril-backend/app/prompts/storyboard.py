@@ -5,7 +5,7 @@ from app.prompts.expression_dictionary import (
     EXPRESSION_ENFORCEMENT_RULE,
     format_expression_dictionary_block,
 )
-from app.prompts.scene_redirection import format_redirection_block
+from app.prompts.scene_redirection import build_redirection_block, format_redirection_block
 
 if TYPE_CHECKING:
     from app.models.job import JobDocument, TemplateSlot
@@ -58,6 +58,7 @@ def _render_free_form(
     cinematic_palette_block: str = "",
     character_appearances_block: str = "",
     direction_pattern_block: str = "",
+    two_stage_derive: bool = False,
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -78,6 +79,49 @@ def _render_free_form(
         adaptation_section = adapted_scenes_block
 
     expression_dictionary_block = format_expression_dictionary_block()
+
+    # Two-stage split (#613): Stage 1 (creative) skips the A-D cut-typing rules
+    # (4-2..4-5) and backgroundIdA-D angle rules (3-a..3-d) — those move to the
+    # Stage 2 derive prompt (app/prompts/storyboard_derive.py) which runs on
+    # imagePrompt/attention output after this call. Gate OFF: unchanged.
+    if two_stage_derive:
+        background_angle_variant_rules = ""
+        derived_cut_rules = ""
+    else:
+        background_angle_variant_rules = f"""
+    3-a/b/c/d 규칙: 모든 backgroundIdA/B/C/D는 반드시 "{{장소번호}}-{{앵글번호}}" 형식이어야 합니다. "SOLID", "ABSTRACT", "NONE" 등 특수값은 절대 사용하지 마십시오. 항상 동일 장소번호에 해당 이미지 프롬프트의 구도에 가장 어울리는 앵글번호(1-9)를 선택하십시오.
+
+    3-a. **backgroundIdA**: imagePromptA(오브젝트/인서트컷 극단 클로즈업)에 가장 어울리는 앵글 선택.
+    예: 눈높이 소품 → 3 또는 4, 바닥 오브젝트 → 9, 테이블 위 오브젝트 부감 → 6
+
+    3-b. **backgroundIdB**: imagePromptB(행동 샷)에 가장 어울리는 앵글 선택.
+    imagePromptB의 첫 단어(카메라 기술어)를 기준으로 결정. 예: Eye-level → 1, Low angle → 2, Bird's eye → 6, Over-shoulder → 7 또는 8
+
+    3-c. **backgroundIdC**: imagePromptC(감정/표정 극단 클로즈업)에 가장 어울리는 앵글 선택.
+    얼굴 정면 클로즈업이면 → 1, 올려다보는 구도 → 2, 내려다보는 구도 → 6
+
+    3-d. **backgroundIdD**: imagePromptD(감정 증폭)에 가장 어울리는 앵글 선택.
+    드라마틱한 로우앵글 → 2, 압도적 하이앵글 → 6, 바닥·지면 강조 → 9
+"""
+        derived_cut_rules = f"""
+    이 네 필드는 각각 imagePromptA(attention_device), imagePromptB(attention_action), imagePromptC(attention_expression), imagePromptD(attention_mood)의 핵심 소재로 사용됩니다.
+
+    4-2. **imagePromptA**: 오브젝/인서트컷(attention_device) 타입 — attentionDevice 항목을 소재로 사용. 극단적 클로즈업. 인물의 얼굴/표정을 포함하지 않음. B-roll 또는 인서트컷 스타일로 작성.
+
+    4-3. **imagePromptB**: 행동(attention_action) 타입 — attentionAction 항목을 소재로 사용. 첫 단어는 카메라 거리+각도 (예: Eye-level Full Shot, High angle Bird's eye view, Low angle Side Close Up).
+
+    4-4. **imagePromptC**: 감정(attention_expression) 타입 — attentionExpression 항목을 소재로 사용. 캐릭터의 얼굴, 눈, 동공 극단적 클로즈업으로 감정 강조. 배경은 단색(검정, 빨강, 진한 파랑 등)으로 처리.
+
+    {EXPRESSION_ENFORCEMENT_RULE}
+
+    {character_appearances_block}
+
+    {expression_dictionary_block}
+
+    4-5. **imagePromptD**: 감정 증폭 타입 — 장면의 감정 강도를 시각적으로 극대화. 방법론 자유 (오브젝트, 인물, 배경, 조명, 색감, 날씨, 카메라 무빙 등 어떤 요소든 활용 가능). attentionDevice/attentionAction/attentionExpression에 구애받지 않고 가장 강렬한 감정 임팩트를 줄 수 있는 방식을 자유롭게 선택.
+
+    {f'이미지 가이드 패키지가 제공된 경우, 위 4-2~4-5 프롬프트는 아래 패키지의 스타일·구조·패턴을 분석하여 동일한 유형으로 작성하십시오.' if image_prompt_qa else ''}
+"""
 
     return f"""
     다음 원본 텍스트를 기반으로 애니메이션 콘티를 제작해 주세요.
@@ -111,13 +155,8 @@ def _render_free_form(
     - 한 번 할당된 backgroundId는 해당 장소가 다시 등장할 때 절대 바꾸지 않습니다.
     - 클립 작성 시 사전 할당한 ID 목록만 참조하십시오. 새 ID를 즉흥적으로 생성하지 마십시오.
 
-    **[CRITICAL: 클립 길이 계산 규칙 (엄격 준수)]**
-    모든 클립의 길이는 **절대로 4초를 넘을 수 없습니다.** 대사가 있는 경우, **'dialogueEn'의 단어 수를 직접 세어서** 아래 표에 따라 시간을 할당하십시오.
-
-    | dialogueEn 단어 수 | 할당 시간 | 비고 |
-    | :--- | :--- | :--- |
-    | **0 ~ 5 단어** | **2초** | 짧은 감탄사, 단답 |
-    | **6 단어 이상** | **4초** | **최대 길이**. 만약 4초 안에 대사를 다 칠 수 없을 정도로 길다면, **반드시 대사를 쪼개어 B-roll 클립과 함께 여러 클립으로 나누세요.** |
+    **[CRITICAL: 클립 길이(length) 규칙]**
+    {"각 클립의 length는 위 각색 결과 클립 스펙의 `estimatedDurationSeconds` 값을 그대로 사용하십시오. 이 값은 이미 Seedance 생성 격자(5/8/10초)로 확정되어 있으므로 임의로 바꾸지 마십시오." if adapted_mode else "각 클립의 length는 5초, 8초, 10초 중 하나여야 합니다. 컷의 호흡에 맞춰 선택하되, 대사가 길거나 감정을 머금는 롱테이크는 8~10초, 짧은 전환·인서트컷은 5초로 배정하십시오. 다른 값(1/2/4초 등)은 사용하지 마십시오."}
 
     **[CRITICAL: 동적 변환 씬 — 강제 2-클립 분할 규칙 (#298)]**
     씬이 AI가 단일 연속 샷으로 렌더링할 수 없는 **동적 공간·상태 변환** (예: 변신, 텔레포트, 순간이동, 환경 전환, 규모 변화, 형태 변형)을 묘사하는 경우, 반드시 **정확히 2개의 클립**으로 분할하십시오:
@@ -129,7 +168,7 @@ def _render_free_form(
     - 하나의 클립은 반드시 하나의 단일 동작이나 정지된 장면만을 묘사해야 합니다.
     - 출력은 반드시 유효한 JSON 객체여야 하며, 'scenes', 'voicePrompts', 'characterIdSummary', 'genre', 'adaptation_log'라는 다섯 개의 키를 가져야 합니다.
 
-    {format_redirection_block()}
+    {build_redirection_block(getattr(job, "adapted_scenes", None))}
 
     **[CRITICAL: 씬(Scene) 구분 규칙]**
     {"씬의 수와 경계는 아래 **[스토리 각색 결과]** 블록에 정의된 씬 목록을 **그대로** 따릅니다. AI가 씬을 재분할하거나 병합하는 것은 금지입니다. 각 씬의 sceneTitle도 각색 결과의 제목을 그대로 사용하십시오." if adapted_mode else "씬은 **서사적 흐름(Narrative Continuity)**을 기준으로 구분합니다. 같은 캐릭터들이 연속적으로 행동하고, 시간 흐름이 이어지며, 감정/액션의 흐름이 끊기지 않는다면 — 장소가 바뀌더라도 — **동일한 씬으로 유지**하십시오. (예: 방 → 복도 → 계단이 연속 행동이면 하나의 씬. 씬을 나누는 기준은 시간 점프, 새 인물 등장, 급격한 감정 전환, 완전히 다른 서사 흐름의 시작입니다.)"}
@@ -157,40 +196,12 @@ def _render_free_form(
     - 같은 물리 장소라도 앵글이 다르면 postfix를 달리합니다 (예: `1-1`과 `1-6`은 같은 방, 다른 앵글).
     - 장소번호는 재등장 시 절대 바꾸지 않습니다. 앵글번호는 클립의 시각적 구도에 맞게 선택하십시오.
 
-    3-a/b/c/d 규칙: 모든 backgroundIdA/B/C/D는 반드시 "{{장소번호}}-{{앵글번호}}" 형식이어야 합니다. "SOLID", "ABSTRACT", "NONE" 등 특수값은 절대 사용하지 마십시오. 항상 동일 장소번호에 해당 이미지 프롬프트의 구도에 가장 어울리는 앵글번호(1-9)를 선택하십시오.
-
-    3-a. **backgroundIdA**: imagePromptA(오브젝트/인서트컷 극단 클로즈업)에 가장 어울리는 앵글 선택.
-    예: 눈높이 소품 → 3 또는 4, 바닥 오브젝트 → 9, 테이블 위 오브젝트 부감 → 6
-
-    3-b. **backgroundIdB**: imagePromptB(행동 샷)에 가장 어울리는 앵글 선택.
-    imagePromptB의 첫 단어(카메라 기술어)를 기준으로 결정. 예: Eye-level → 1, Low angle → 2, Bird's eye → 6, Over-shoulder → 7 또는 8
-
-    3-c. **backgroundIdC**: imagePromptC(감정/표정 극단 클로즈업)에 가장 어울리는 앵글 선택.
-    얼굴 정면 클로즈업이면 → 1, 올려다보는 구도 → 2, 내려다보는 구도 → 6
-
-    3-d. **backgroundIdD**: imagePromptD(감정 증폭)에 가장 어울리는 앵글 선택.
-    드라마틱한 로우앵글 → 2, 압도적 하이앵글 → 6, 바닥·지면 강조 → 9
+    {background_angle_variant_rules}
 
     4. **imagePrompt**: 영어로 작성. 규칙: {image_condition}. 가이드: {image_guide or '없음'}
 
     {attention_guidance}
-    이 네 필드는 각각 imagePromptA(attention_device), imagePromptB(attention_action), imagePromptC(attention_expression), imagePromptD(attention_mood)의 핵심 소재로 사용됩니다.
-
-    4-2. **imagePromptA**: 오브젝/인서트컷(attention_device) 타입 — attentionDevice 항목을 소재로 사용. 극단적 클로즈업. 인물의 얼굴/표정을 포함하지 않음. B-roll 또는 인서트컷 스타일로 작성.
-
-    4-3. **imagePromptB**: 행동(attention_action) 타입 — attentionAction 항목을 소재로 사용. 첫 단어는 카메라 거리+각도 (예: Eye-level Full Shot, High angle Bird's eye view, Low angle Side Close Up).
-
-    4-4. **imagePromptC**: 감정(attention_expression) 타입 — attentionExpression 항목을 소재로 사용. 캐릭터의 얼굴, 눈, 동공 극단적 클로즈업으로 감정 강조. 배경은 단색(검정, 빨강, 진한 파랑 등)으로 처리.
-
-    {EXPRESSION_ENFORCEMENT_RULE}
-
-    {character_appearances_block}
-
-    {expression_dictionary_block}
-
-    4-5. **imagePromptD**: 감정 증폭 타입 — 장면의 감정 강도를 시각적으로 극대화. 방법론 자유 (오브젝트, 인물, 배경, 조명, 색감, 날씨, 카메라 무빙 등 어떤 요소든 활용 가능). attentionDevice/attentionAction/attentionExpression에 구애받지 않고 가장 강렬한 감정 임팩트를 줄 수 있는 방식을 자유롭게 선택.
-
-    {f'이미지 가이드 패키지가 제공된 경우, 위 4-2~4-5 프롬프트는 아래 패키지의 스타일·구조·패턴을 분석하여 동일한 유형으로 작성하십시오.' if image_prompt_qa else ''}
+    {derived_cut_rules}
 
     **[CRITICAL: 캐릭터 묘사 규칙]**
     - **명확한 캐릭터 지칭 (Vague terms 금지)**: 'two people', 'two characters', 'the baby', 'a man' 등 얼버무리는 표현을 절대 사용하지 마십시오. 갓난아기라도 반드시 각 캐릭터의 고유 ID(예: [LEON_BABY], [ELISA_PRESENT])를 사용하여 누구의 샷인지 명확히 밝히십시오.
@@ -220,7 +231,7 @@ def _render_free_form(
 
     11. **bgmEn**: bgm의 영어 번역
 
-    13. **length**: "1초", "2초", "4초" 형식
+    13. **length**: "5초", "8초", "10초" 중 하나 (Seedance 생성 격자). 각색 결과의 estimatedDurationSeconds가 있으면 그 값을 그대로 사용.
 
     14. **accumulatedTime**: "MM:SS" 형식 누적 시간
 
@@ -396,12 +407,12 @@ def _render_trailer(
     - backgroundIdA/B/C/D도 동일 형식, 각 이미지 프롬프트 구도에 맞는 앵글 선택
 
     **[CRITICAL: 클립 길이 계산 규칙]**
-    모든 클립의 길이는 **절대로 4초를 넘을 수 없습니다.** dialogueEn 단어 수 기준: 0~5단어=2초, 6단어 이상=4초(최대).
+    각 클립의 length는 5/8/10초 중 하나여야 합니다(Seedance 생성 격자). 각색 결과 클립 스펙의 estimatedDurationSeconds가 있으면 그 값을 그대로 사용하고, 없으면 컷 호흡에 맞춰 5(짧은 전환)·8(기본)·10(액션/롱테이크)을 선택하십시오. 1/2/4초 등 다른 값은 금지합니다.
 
     **[가장 중요한 규칙]**
     하나의 클립은 반드시 하나의 단일 동작이나 정지된 장면만을 묘사해야 합니다.
 
-    {format_redirection_block()}
+    {build_redirection_block(getattr(job, "adapted_scenes", None))}
 
     **[CRITICAL: 씬(Scene) 구분 규칙]**
     씬은 **서사적 흐름(Narrative Continuity)**을 기준으로 구분합니다. 같은 캐릭터들이 연속적으로 행동하고, 시간 흐름이 이어지며, 감정/액션의 흐름이 끊기지 않는다면 — 장소가 바뀌더라도 — **동일한 씬으로 유지**하십시오. (예: 방 → 복도 → 계단이 연속 행동이면 하나의 씬. 씬을 나누는 기준은 시간 점프, 새 인물 등장, 급격한 감정 전환, 완전히 다른 서사 흐름의 시작입니다.)
@@ -457,7 +468,7 @@ def _render_trailer(
     10. **bgm**: 한국어 배경음악
     11. **bgmEn**: bgm의 영어 번역
 
-    13. **length**: "1초", "2초", "4초" 형식
+    13. **length**: "5초", "8초", "10초" 중 하나 (Seedance 생성 격자). 각색 결과의 estimatedDurationSeconds가 있으면 그 값을 그대로 사용.
     14. **accumulatedTime**: "MM:SS" 형식 누적 시간
     15. **backgroundPrompt**: 영어로 AI 이미지 생성용 배경 환경 묘사 프롬프트를 작성합니다.
     - **반드시 다음 형식으로 시작**: `"2d anime background no characters. Wide shot. [장르 + setting — 예: Modern Contemporary setting, Western Fantasy setting, Sci-Fi Thriller setting]"`
@@ -530,6 +541,7 @@ def _render_slot(
     source_text: str,
     feedback_block: str = "",
     character_appearances_block: str = "",
+    two_stage_derive: bool = False,
 ) -> str:
     story_condition = job.story_condition or ""
     image_condition = job.image_condition or ""
@@ -540,6 +552,30 @@ def _render_slot(
     image_prompt_qa = job.image_prompt_qa or ""
 
     expression_dictionary_block = format_expression_dictionary_block()
+
+    # Two-stage split (#613): Stage 1 (creative) skips backgroundIdA-D angle rule
+    # (3-a/b/c/d) and A-D cut-typing rules (4-2..4-5) — Stage 2 derive prompt fills
+    # those in from Stage-1 output. Gate OFF: unchanged.
+    if two_stage_derive:
+        slot_background_angle_variant_rule = ""
+        slot_derived_cut_rules = ""
+    else:
+        slot_background_angle_variant_rule = "\n    3-a/b/c/d. backgroundIdA/B/C/D도 동일 형식, 각 이미지 프롬프트 구도에 맞는 앵글 선택.\n"
+        slot_derived_cut_rules = f"""
+    4-2. **imagePromptA**: 오브젝트/인서트컷(attentionDevice) 타입 — 극단적 클로즈업, 인물 얼굴/표정 제외.
+    4-3. **imagePromptB**: 행동(attentionAction) 타입 — 첫 단어는 카메라 거리+각도.
+    4-4. **imagePromptC**: 감정(attentionExpression) 타입 — 얼굴/눈/동공 극단적 클로즈업, 배경 단색 처리.
+
+    {EXPRESSION_ENFORCEMENT_RULE}
+
+    {character_appearances_block}
+
+    {expression_dictionary_block}
+
+    4-5. **imagePromptD**: 감정 증폭 타입 — 장면의 감정 강도를 시각적으로 극대화, 방법론 자유.
+
+    {f'이미지 가이드 패키지 패턴을 따르십시오. {image_prompt_qa}' if image_prompt_qa else ''}
+"""
 
     return f"""
     원본 텍스트에서 템플릿 슬롯 {slot_index + 1}/{total_slots}에 해당하는 **단 1개의 클립(shot)**을 생성하세요.
@@ -566,7 +602,7 @@ def _render_slot(
     2. **story**: 규칙: {story_condition}
 
     3. **backgroundId**: "{{장소번호}}-{{앵글번호}}" 형식. 앵글번호 1~9 (1=Front, 2=Worm/Low, 3=Char A, 4=Char B, 5=Rear, 6=Bird's Eye, 7=OTS-A, 8=OTS-B, 9=Floor).
-    3-a/b/c/d. backgroundIdA/B/C/D도 동일 형식, 각 이미지 프롬프트 구도에 맞는 앵글 선택.
+    {slot_background_angle_variant_rule}
 
     4. **imagePrompt**: 영어로 작성. 규칙: {image_condition}. 가이드: {image_guide or '없음'}
 
@@ -575,20 +611,7 @@ def _render_slot(
     - **attentionAction**: 행동 유형 — 인물이 취하는 구체적인 동작
     - **attentionExpression**: 감정 유형 — 인물의 감정 상태·신체 반응
     - **attentionMood**: 분위기 유형 — 장면 전체의 감정적 톤·분위기를 한 단어나 짧은 구로
-
-    4-2. **imagePromptA**: 오브젝트/인서트컷(attentionDevice) 타입 — 극단적 클로즈업, 인물 얼굴/표정 제외.
-    4-3. **imagePromptB**: 행동(attentionAction) 타입 — 첫 단어는 카메라 거리+각도.
-    4-4. **imagePromptC**: 감정(attentionExpression) 타입 — 얼굴/눈/동공 극단적 클로즈업, 배경 단색 처리.
-
-    {EXPRESSION_ENFORCEMENT_RULE}
-
-    {character_appearances_block}
-
-    {expression_dictionary_block}
-
-    4-5. **imagePromptD**: 감정 증폭 타입 — 장면의 감정 강도를 시각적으로 극대화, 방법론 자유.
-
-    {f'이미지 가이드 패키지 패턴을 따르십시오. {image_prompt_qa}' if image_prompt_qa else ''}
+    {slot_derived_cut_rules}
 
     **[CRITICAL: 캐릭터 묘사 규칙]**
     - 'two people', 'a man' 등 모호한 표현 금지 — 반드시 고유 캐릭터 ID 사용.
@@ -604,7 +627,7 @@ def _render_slot(
     11. **narration/narrationEn**: 대사 없는 클립의 나레이션 (원본 발췌)
     12. **sfx/sfxEn**: 효과음
     13. **bgm/bgmEn**: 배경음악
-    14. **length**: "2초" 또는 "4초" (dialogueEn 단어 수 기준: 0~5=2초, 6+=4초)
+    14. **length**: "5초", "8초", "10초" 중 하나 (Seedance 생성 격자). estimatedDurationSeconds가 있으면 그 값을 사용.
     15. **accumulatedTime**: "MM:SS" 형식 (이전 슬롯 누적에서 이어짐)
 
     16. **backgroundPrompt**: "2d anime background no characters. Wide shot. [setting]"로 시작.

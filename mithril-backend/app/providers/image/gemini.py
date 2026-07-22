@@ -134,17 +134,41 @@ class GeminiImageProvider(ImageProvider):
             ))
             parts.append(types.Part.from_bytes(data=request.layout_page_image, mime_type="image/png"))
 
-        # Add style anchor images — define the target visual style
+        # Add style anchor images — define the target visual style. Style anchors are
+        # finished project artwork and usually contain characters, so the style-only
+        # scope has to be stated: without it the model is free to lift the anchor
+        # character's face, hair, and outfit into the sheet.
         if request.anchor_images:
             logger.info(f"[GEMINI-IMAGE] Adding {len(request.anchor_images)} style anchor(s)")
             parts.append(types.Part.from_text(
-                text="STYLE ANCHORS — these images define the target visual style. "
-                     "Match their line weight, color palette, shading treatment, and overall aesthetic:"
+                text="STYLE ANCHORS — these images define the target visual style ONLY. "
+                     "Match their line weight, coloring method, shading treatment, and color palette. "
+                     "Never take the face shape, hairstyle, hair color, eye color, outfit, or body "
+                     "proportions of any character shown in them. Drawing a character copied from a "
+                     "style anchor is a failure:"
             ))
             for i, img_bytes in enumerate(request.anchor_images):
                 mime_type = _detect_mime_type(img_bytes)
                 parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
                 logger.info(f"[GEMINI-IMAGE] ✓ Added style anchor {i+1}/{len(request.anchor_images)}: {mime_type}, {len(img_bytes)} bytes")
+
+        # Add identity anchor images — the canonical appearance of THIS character (its
+        # previously generated master sheet, or for a variant its base character's sheet).
+        # Separate from prop references because the instruction is different in kind:
+        # prop references are reproduced as a subject, an identity anchor defines who the
+        # character IS while the prompt text still governs the sheet's layout.
+        if request.identity_anchor_images:
+            logger.info(f"[GEMINI-IMAGE] Adding {len(request.identity_anchor_images)} identity anchor(s)")
+            parts.append(types.Part.from_text(
+                text="IDENTITY ANCHOR — this is the character's canonical appearance. Use it as the "
+                     "PRIMARY reference for facial features, hair style, and hair color. It does not "
+                     "define the page layout, and the style-only rule above still applies to the "
+                     "STYLE ANCHORS:"
+            ))
+            for i, img_bytes in enumerate(request.identity_anchor_images):
+                mime_type = _detect_mime_type(img_bytes)
+                parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
+                logger.info(f"[GEMINI-IMAGE] ✓ Added identity anchor {i+1}/{len(request.identity_anchor_images)}: {mime_type}, {len(img_bytes)} bytes")
 
         # Add negative reference images (previous failed style attempts) — labeled so the
         # model understands these show what NOT to produce
@@ -159,14 +183,27 @@ class GeminiImageProvider(ImageProvider):
                 parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
                 logger.info(f"[GEMINI-IMAGE] ✓ Added negative reference {i+1}: {mime_type}, {len(img_bytes)} bytes")
 
-        # Add prop-specific reference images — define the subject (shape, design, form)
+        # Add prop-specific reference images — define the subject (shape, design, form).
+        # Not for characters: a character's references are mannequin/pose templates and
+        # user scaffolds, and "reproduce the subject faithfully" contradicts the prompt's
+        # identity-from-text rule — several characters sharing one mannequin came out as
+        # look-alikes.
         has_reference_images = len(request.reference_images) > 0
         if has_reference_images:
             logger.info(f"[GEMINI-IMAGE] Adding {len(request.reference_images)} prop reference(s)")
-            parts.append(types.Part.from_text(
-                text="PROP REFERENCE IMAGES — these define the subject (shape, design, and form of the prop). "
-                     "Reproduce the subject faithfully while applying the style from the STYLE ANCHORS above:"
-            ))
+            if request.subject_is_character:
+                ref_label = (
+                    "POSE REFERENCE IMAGES — these are generic pose and proportion scaffolds. "
+                    "Use them for posing and framing only. Do not copy their face, hairstyle, "
+                    "hair color, eye color, or clothing — the character's identity comes from "
+                    "the description in the prompt:"
+                )
+            else:
+                ref_label = (
+                    "PROP REFERENCE IMAGES — these define the subject (shape, design, and form of the prop). "
+                    "Reproduce the subject faithfully while applying the style from the STYLE ANCHORS above:"
+                )
+            parts.append(types.Part.from_text(text=ref_label))
             for i, img_bytes in enumerate(request.reference_images):
                 mime_type = _detect_mime_type(img_bytes)
                 parts.append(types.Part.from_bytes(data=img_bytes, mime_type=mime_type))
@@ -174,7 +211,8 @@ class GeminiImageProvider(ImageProvider):
 
         logger.info(
             f"[GEMINI-IMAGE] Total parts built: {len(parts)} "
-            f"(1 text + {len(request.anchor_images)} anchors + {len(request.negative_reference_images)} negative + {len(request.reference_images)} prop refs)"
+            f"(1 text + {len(request.anchor_images)} anchors + {len(request.identity_anchor_images)} identity "
+            f"+ {len(request.negative_reference_images)} negative + {len(request.reference_images)} prop refs)"
         )
 
         try:

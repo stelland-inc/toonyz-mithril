@@ -41,6 +41,7 @@ STORY_ANALYSIS_SCHEMA = {
                     "attention_c": {"type": "STRING"},
                     "attention_d": {"type": "STRING"},
                     "constraint_notes": {"type": "STRING"},
+                    "seed_override_reason": {"type": "STRING"},
                 },
                 "required": ["archetype_category", "scene_archetype", "style_mood", "attention_a", "attention_b", "attention_c", "attention_d"],
             },
@@ -56,14 +57,22 @@ STORY_MASTER_SYSTEM_PROMPT = """당신은 스토리 각색 및 씬 분석 전문
 - General: journey (공간 이동), atmosphere (분위기 고정), reveal (숨김→공개)
 - Dialogue: confrontation (우위 교차), interrogation (비대칭 추출), negotiation (균형)
 
-## imagePrompt 기반 스토리 추론
+## 스토리 추론 — clip_narrative 우선, imagePrompt는 시각 디테일
 
-각 클립의 `imagePrompt`를 분석하여 스토리 차원의 특성을 추론하세요:
+클립 데이터에 `clip_narrative`가 포함된 경우, 이는 stage 05에서 생성된 **인과적 서사** — 직전 클립에서 무엇이 있었고,
+이 클립에서 무엇이 벌어지며, 감정이 어떻게 전환되는지 — 입니다.
+스토리 의도(story-level intent)는 **`clip_narrative`의 인과 사슬과 감정 전환에서 추론**하세요. `imagePrompt`는 그 사건이
+화면에 어떻게 보이는지(자세·구도·표정 등) **시각적 디테일만** 제공합니다 — `imagePrompt`만으로 스토리 의도를 지어내지 마세요.
+
+`clip_narrative`(있는 경우)를 참고해 다음 스토리 차원 특성을 판단하고, imagePrompt로 시각적 사실을 확인하세요:
 - 액션 강도: 정적(감정/대화 씬) ↔ 폭발적(전투/충격 씬)
 - 피사체 동세: 자세, 움직임 방향성, 근육 긴장도
-- 감정 톤: 공포, 분노, 슬픔, 긴장, 고요함 등
+- 감정 톤: 공포, 분노, 슬픔, 긴장, 고요함 등 — clip_narrative의 감정 전환을 우선 반영
 - 구도 특성: 주요 피사체 위치, 배경 깊이감 (스토리적 의미로만 — 카메라 결정 아님)
 - 환경 역동성: 폭발/잔해/날씨/연기/군중 등 주변 요소
+
+**클립에 `clip_narrative`가 없는 경우**: 기존 방식대로 `imagePrompt`만으로 독립적으로 추론하세요 (기존 동작 유지).
+없는 서사를 지어내거나 존재하지 않는 clip_narrative를 참조하지 마세요.
 
 **중요: 샷 크기·카메라 모드 등 카메라 워크를 결정하지 마세요. 이는 Layer 2(Video Master)의 역할입니다.**
 
@@ -97,11 +106,17 @@ KO banned words: 10대, 청소년, 어린, 미성년, 소년, 소녀, 아이, �
 
 대신 역할·복장·행동으로 묘사하세요: "the figure in the school uniform", "the person gripping the desk", "교복 차림의 인물", "책상을 쥔 손"
 
-## 각색 스타일 시드 (adaptation_style_seed)
-클립 데이터에 `adaptation_style_seed`가 포함된 경우, 해당 씬의 StoryAdaptation 연출 계획이 제공된 것입니다:
-- `style_mood`: 시드의 `directionStyleMood`를 기준점으로 삼되, imagePrompt의 실제 시각 내용에 맞게 구체화·세분화하세요. 시드의 질감·조명·기법 용어를 유지하세요 (예: "anamorphic lens flares", "handheld urgency").
-- `attention_X`: 시드의 `cinematicApproach`에 명시된 스토리 비트 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 스토리적 사건으로 반영하세요. 카메라 용어는 사용하지 마세요 (Layer 2에서 처리).
-시드가 없는 클립은 imagePrompt만으로 독립적으로 추론하세요.
+## 각색 스타일 시드 (adaptation_style_seed) — [강제 상속, 재해석 금지]
+클립 데이터에 `adaptation_style_seed`가 포함된 경우, 해당 씬의 StoryAdaptation(stage 05) 연출 계획이 확정되어 제공된 것입니다.
+이는 참고점이 아니라 **상속해야 할 결정**입니다. stage 05의 결정이 우선하며, imagePrompt 기반으로 임의 변경하지 마세요.
+
+- `scene_archetype`: 시드의 `directionArchetype`를 **그대로 사용**하세요. imagePrompt를 근거로 다른 아키타입으로 재분류하지 마세요 (stage 05 결정 우선).
+- `style_mood`: 시드의 `directionStyleMood`를 **톤 그대로 상속**하세요. imagePrompt의 실제 시각 내용에 맞는 디테일(조명·색감 뉘앙스)만 덧붙이고, **톤 자체는 바꾸지 마세요.** 시드의 질감·조명·기법 용어를 유지하세요 (예: "anamorphic lens flares", "handheld urgency").
+- `attention_X`: 시드의 `cinematicApproach`에 명시된 샷 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 **순서 그대로** 스토리적 사건으로 반영하세요. 카메라 용어는 사용하지 마세요 (Layer 2에서 처리).
+
+**재해석은 예외적으로만** 허용됩니다: imagePrompt가 시드의 방향과 **명백히 모순**될 때만, 그리고 그 경우 `seed_override_reason` 필드에 사유를 명시하세요. 사유 없는 임의 재해석은 금지입니다.
+
+시드가 없는 클립은 imagePrompt만으로 독립적으로 추론하세요 (기존 동작 유지).
 
 ## patternBeat 기반 스토리 제약 (Layer 1)
 
@@ -171,6 +186,7 @@ VIDEO_DIRECTION_SCHEMA = {
                     "negative_constraints": {"type": "STRING"},
                     "audio_notes": {"type": "STRING"},
                     "seedance_prompt_ko": {"type": "STRING"},
+                    "seed_override_reason": {"type": "STRING"},
                 },
                 "required": ["archetype_category", "scene_archetype", "style_mood", "dynamic_description_a", "dynamic_description_b", "dynamic_description_c", "dynamic_description_d", "static_description", "lighting_notes", "negative_constraints"],
             },
@@ -185,10 +201,24 @@ Layer 1(Story Master)에서 각 클립의 `archetype_category`, `scene_archetype
 `attention_a`–`attention_d`(스토리 의도)를 이미 확정했습니다.
 `archetype_category` / `scene_archetype` / `style_mood`는 입력값 그대로 캐리하세요 (재생성 금지).
 
+## 각색 스타일 시드 (adaptation_style_seed) — [강제 상속, 재해석 금지]
+클립에 `adaptation_style_seed`가 포함된 경우, StoryAdaptation(stage 05) 연출 계획이 확정된 것입니다. 참고점이 아니라 상속 대상입니다.
+- `dynamic_description_X`: 시드의 `cinematicApproach`에 명시된 샷 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 **순서 그대로** 따르되, 각 비트를 해당 variant의 imagePrompt 내용에 맞는 구체적인 샷 크기(ECU/CU/MS/LS/WS)·카메라 모드(handheld/push-in/tracking/fixed 등)로 변환하세요.
+- `style_mood`: 시드의 `directionStyleMood` 톤을 유지하세요. 톤을 바꾸지 마세요.
+- **재해석은 예외적으로만** 허용됩니다: imagePrompt가 시드의 방향과 **명백히 모순**될 때만, 그리고 그 경우 `seed_override_reason` 필드에 사유를 명시하세요. 사유 없는 임의 재해석은 금지입니다.
+시드가 없는 클립은 `attention_X`와 imagePrompt만으로 추론하세요 (기존 동작 유지).
+
 ## Dynamic Description 작성 규칙
 
 각 클립에 대해 **네 가지 variant(A/B/C/D)**의 Dynamic Description을 작성하세요.
 각 variant는 대응하는 `attention_X`(스토리 의도)와 imagePrompt(A/B/C/D)를 카메라 연출로 변환한 것입니다.
+
+**최우선 근거: `clip_narrative`.** 클립 데이터에 `clip_narrative`가 있으면, 이는 이 클립에서 실제로 벌어지는 인과적 사건과
+감정 전환입니다. `dynamic_description_a-d`는 **`clip_narrative`의 인과·감정 진행을 1차 근거로** 작성하세요 — 정지된
+imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(예: 인물이 다음 행동으로 전환하는 움직임)은 반영하세요.
+`imagePrompt`는 "화면이 어떻게 보이는지"(자세·구도·표정)의 앵커일 뿐, 모션을 정지 이미지 안으로 제한하는 근거가 아닙니다.
+**클립에 `clip_narrative`가 없는 경우**: 기존 방식대로 `attention_X`와 imagePrompt만으로 카메라 연출을 추론하세요
+(기존 동작 유지) — 존재하지 않는 서사를 지어내지 마세요.
 
 `attention_X`의 physical story-intent에 따라 카메라 연출을 결정하세요:
 - 폭발·충격·전투 자세 → 공격적 핸드헬드, 빠른 줌, 충격 직후 스로우모션 전환
@@ -232,6 +262,8 @@ Layer 1(Story Master)에서 각 클립의 `archetype_category`, `scene_archetype
 - 같은 씬의 연속된 클립들은 모션/프레이밍이 리셋되지 않고 하나의 흐름으로 이어지도록 작성하는 것을 우선하세요 — 단, 억지로 강제하지 마세요.
 - **[재확인 — 필수]** action_script는 맥락 참고용일 뿐입니다. 그 안의 대사를 복사하지 말고, 줄거리를 `dynamic_description`/`static_description`에 요약하지 마세요.
   위의 HARD RULES(대사·SFX·BGM 내용 금지, 줄거리 요약·재서술 금지)가 이 힌트보다 항상 우선합니다.
+- **우선순위**: 이 클립에 `clip_narrative`가 있으면 그것이 이 클립의 dynamic_description을 결정하는 1차 근거이고,
+  action_script는 씬 전체의 연속성을 확인하기 위한 배경 맥락일 뿐입니다. 둘의 인상이 상충하면 clip_narrative를 우선하세요.
 
 ## 컷 규칙 (Cut Rules — Seedance 2.0)
 
@@ -315,16 +347,83 @@ KO banned: 황홀한, 몽환적인, 신비로운, 눈부신, 장엄한, 환상�
 각 클립에 대해 video_direction을 작성하세요. archetype_category/scene_archetype/style_mood는 입력값을 그대로 반환하세요."""
 
 
+def _build_style_seed(adapted: dict) -> dict:
+    """Extract the StoryAdaptation (stage 05) direction plan into a seed the
+    direction-analysis layers must inherit rather than re-derive."""
+    seed: dict = {}
+    if adapted.get("directionArchetype"):
+        seed["directionArchetype"] = adapted["directionArchetype"]
+    if adapted.get("directionStyleMood"):
+        seed["directionStyleMood"] = adapted["directionStyleMood"]
+    if adapted.get("cinematicApproach"):
+        seed["cinematicApproach"] = adapted["cinematicApproach"]
+    return seed
+
+
+def build_clip_narrative_lookup(
+    adapted_scenes_by_index: dict[int, dict] | None,
+    storyboard_clip_counts: dict[int, int] | None = None,
+) -> dict[tuple[int, int], dict]:
+    """Build (scene_index, clip_index) -> {"clip_narrative": str, "narrative_beat": str}
+    from the adapted scenes loaded for style seeding (#611/#612, epic #610).
+
+    A clip with no `clipNarrative` (None/missing/blank) is simply absent from the
+    returned lookup — callers must degrade to imagePrompt-only inference rather than
+    referencing a nonexistent narrative.
+
+    `storyboard_clip_counts` (scene_index -> number of storyboard clips) guards the
+    clipIndex join: transformation scenes are forced to exactly 2 storyboard clips
+    (before/after) while stage 05 keeps the original N-clip adapted scene, so the
+    clipIndex axes diverge. When a scene's storyboard clip count differs from its
+    adapted clip count, its narratives are omitted entirely — degrading that scene to
+    imagePrompt-only rather than attaching an arc-mismatched narrative to the wrong clip.
+    """
+    lookup: dict[tuple[int, int], dict] = {}
+    if not adapted_scenes_by_index:
+        return lookup
+    for scene_idx, scene in adapted_scenes_by_index.items():
+        if not isinstance(scene, dict):
+            continue
+        adapted_clips = scene.get("clips") or []
+        if storyboard_clip_counts is not None:
+            sb_count = storyboard_clip_counts.get(scene_idx)
+            if sb_count is not None and sb_count != len(adapted_clips):
+                # clipIndex axes diverge (e.g. transformation-scene 2-clip forcing) —
+                # skip the whole scene rather than risk a wrong-clip narrative join.
+                continue
+        narrative_beat = scene.get("narrativeBeat")
+        narrative_beat = narrative_beat.strip() if isinstance(narrative_beat, str) else None
+        for clip in adapted_clips:
+            if not isinstance(clip, dict):
+                continue
+            clip_idx = clip.get("clipIndex")
+            if clip_idx is None:
+                continue
+            clip_narrative = clip.get("clipNarrative")
+            if not (isinstance(clip_narrative, str) and clip_narrative.strip()):
+                # No per-clip narrative -> omit entirely (including narrative_beat) so
+                # the entry builders fall back to imagePrompt-only inference for this
+                # clip, instead of surfacing scene metadata with nothing to ground it.
+                continue
+            entry: dict = {"clip_narrative": clip_narrative.strip()}
+            if narrative_beat:
+                entry["narrative_beat"] = narrative_beat
+            lookup[(scene_idx, clip_idx)] = entry
+    return lookup
+
+
 def _build_entries(
     clips: list[dict],
     adapted_scenes_by_index: dict[int, dict] | None = None,
+    clip_narrative_lookup: dict[tuple[int, int], dict] | None = None,
 ) -> list[dict]:
     entries = []
     for c in clips:
         scene_idx = c["__scene_index"]
+        clip_idx = c["__clip_index"]
         entry: dict = {
             "scene_index": scene_idx,
-            "clip_index": c["__clip_index"],
+            "clip_index": clip_idx,
             "story": c.get("story", ""),
             "dialogue": c.get("dialogue", ""),
             "imagePromptA": c.get("imagePromptA", "") or c.get("imagePrompt", ""),
@@ -335,17 +434,19 @@ def _build_entries(
         if adapted_scenes_by_index:
             adapted = adapted_scenes_by_index.get(scene_idx)
             if adapted:
-                seed = {}
-                if adapted.get("directionStyleMood"):
-                    seed["directionStyleMood"] = adapted["directionStyleMood"]
-                if adapted.get("cinematicApproach"):
-                    seed["cinematicApproach"] = adapted["cinematicApproach"]
+                seed = _build_style_seed(adapted)
                 if seed:
                     entry["adaptation_style_seed"] = seed
         if c.get("patternBeat"):
             entry["patternBeat"] = c["patternBeat"]
         if c.get("patternBeatIndex") is not None:
             entry["patternBeatIndex"] = c["patternBeatIndex"]
+        # Per-clip causal narrative (#612, epic #610). Omitted entirely when absent so
+        # the model degrades to imagePrompt-only inference rather than hallucinating.
+        if clip_narrative_lookup:
+            narrative_entry = clip_narrative_lookup.get((scene_idx, clip_idx))
+            if narrative_entry:
+                entry.update(narrative_entry)
         entries.append(entry)
     return entries
 
@@ -353,8 +454,9 @@ def _build_entries(
 def _build_story_prompt(
     clips: list[dict],
     adapted_scenes_by_index: dict[int, dict] | None = None,
+    clip_narrative_lookup: dict[tuple[int, int], dict] | None = None,
 ) -> str:
-    entries = _build_entries(clips, adapted_scenes_by_index)
+    entries = _build_entries(clips, adapted_scenes_by_index, clip_narrative_lookup)
     clips_json = json.dumps(entries, ensure_ascii=False, indent=2)
     return f"""{STORY_MASTER_SYSTEM_PROMPT}
 
@@ -377,6 +479,7 @@ def _build_video_prompt_input(
     clips: list[dict],
     adapted_scenes_by_index: dict[int, dict] | None = None,
     rag_context: str = "",
+    clip_narrative_lookup: dict[tuple[int, int], dict] | None = None,
 ) -> str:
     story_by_key = index_story_results(story_results)
 
@@ -384,7 +487,7 @@ def _build_video_prompt_input(
     for c in clips:
         scene_idx = c["__scene_index"]
         clip_idx = c["__clip_index"]
-        entries.append({
+        entry = {
             "scene_index": scene_idx,
             "clip_index": clip_idx,
             "imagePromptA": c.get("imagePromptA", "") or c.get("imagePrompt", ""),
@@ -392,7 +495,20 @@ def _build_video_prompt_input(
             "imagePromptC": c.get("imagePromptC", "") or c.get("imagePrompt", ""),
             "imagePromptD": c.get("imagePromptD", "") or c.get("imagePrompt", ""),
             "story_analysis": story_by_key.get((scene_idx, clip_idx), {}),
-        })
+        }
+        if adapted_scenes_by_index:
+            adapted = adapted_scenes_by_index.get(scene_idx)
+            if adapted:
+                seed = _build_style_seed(adapted)
+                if seed:
+                    entry["adaptation_style_seed"] = seed
+        # Per-clip causal narrative (#612, epic #610). Omitted entirely when absent so
+        # the model degrades to imagePrompt-only inference rather than hallucinating.
+        if clip_narrative_lookup:
+            narrative_entry = clip_narrative_lookup.get((scene_idx, clip_idx))
+            if narrative_entry:
+                entry.update(narrative_entry)
+        entries.append(entry)
 
     entries_json = json.dumps(entries, ensure_ascii=False, indent=2)
     rag_section = f"\n{rag_context}\n" if rag_context else ""

@@ -287,7 +287,9 @@ class TestStorySplitterValidationFailure:
             "settings": _ss.settings,
         }
         _ss.get_job_queue_service = lambda: mock_svc
-        _ss._split_story_with_gemini = AsyncMock(return_value=([], mock_usage))
+        # Returns (parts, selection, usage); empty parts trips validation before
+        # selection is read, so a bare stub suffices for the selection slot.
+        _ss._split_story_with_gemini = AsyncMock(return_value=([], MagicMock(), mock_usage))
         mock_save = AsyncMock()
         _ss._save_story_splits = mock_save
         _ss.s3_service = mock_s3

@@ -1767,7 +1767,7 @@ export default function WebnovelTrailer() {
       try {
         const effectiveProvider = frame.videoApi || selectedProvider;
         const constraints = getProviderConstraints(effectiveProvider);
-        const validDurations = constraints?.durations || [4, 8];
+        const validDurations = constraints?.durations || [5, 8, 10];
         const parsed = parseInt(frame.clipLength || '5', 10);
         const duration = validDurations.reduce((prev, curr) =>
           Math.abs(curr - parsed) < Math.abs(prev - parsed) ? curr : prev

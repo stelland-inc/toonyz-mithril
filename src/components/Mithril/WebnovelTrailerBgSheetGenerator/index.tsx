@@ -72,25 +72,29 @@ const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: numb
   return match ? Number(match[1]) : fallbackIndex + 1;
 };
 
+// Person-exclusion principle (PD): every value describes only architecture,
+// objects, lighting, material, and color — never a person/character/body part.
+// "No characters, no people." is baked into all 9 so no wrapper suffix is
+// required and the personExclusion guard passes on every path.
 const angleToDetailedPrompt: Record<string, string> = {
   "Front View":
-    "A slight closeup of the background. Direct frontal composition.",
+    "A slight closeup of the background. No characters, no people. 2d anime background style.",
   "Worm View":
-    "A worm's eye view low angle version of the background. Camera near floor looking up.",
+    "A worm's eye view low angle version of the background. No characters, no people. 2d anime background style.",
   "Character A View":
-    "Detect a large noticeable object at eye level where a character would stand and make a closeup. No characters.",
+    "Detect a large noticeable object at eye level and make a closeup. No characters, no people. 2d anime background style.",
   "Character B View":
-    "Detect a different large noticeable object at eye level where a character would stand and make a closeup. No characters.",
+    "Detect a different large noticeable object at eye level and make a closeup. No characters, no people. 2d anime background style.",
   "Rear View":
-    "Detect corner of the background and make a close up. Part of the ceiling/sky should be visible.",
+    "Detect a corner of the background and make a closeup. Part of the ceiling/sky should be visible. No characters, no people. 2d anime background style.",
   "Bird's Eye View":
-    "A high angle almost bird's eye view of the background, showing the layout from above.",
+    "A high angle almost bird's eye view of the background. No characters, no people. 2d anime background style.",
   "Over-Shoulder A":
-    "Detect a large object at eye level and make a closeup. Part of the ceiling/sky should be visible. No characters.",
+    "Detect a large object at eye level and make a closeup. Part of the ceiling/sky should be visible. No characters, no people. 2d anime background style.",
   "Over-Shoulder B":
-    "Detect a different large object at eye level and make a closeup. Part of the ceiling/sky should be visible. No characters.",
+    "Detect a different large object at eye level and make a closeup. Part of the ceiling/sky should be visible. No characters, no people. 2d anime background style.",
   "Floor Close-up":
-    "Detect the floor/ground surface and do a macro shot of it showing texture and detail.",
+    "Detect the floor/ground surface and do a macroshot of it. No characters, no people. 2d anime background style.",
 };
 
 interface LoaderProps {
@@ -950,7 +954,7 @@ export default function BgSheetGenerator() {
 
       const detailedAngleInstruction =
         angleToDetailedPrompt[imageInfo.angle] || imageInfo.angle;
-      const prompt = `${backgroundBasePrompt} ${detailedAngleInstruction} of a ${background.name}. Description: ${background.description}. Additional Style: ${styleKeyword}. EMPTY SCENE, NO CHARACTERS, NO PEOPLE.`;
+      const prompt = `${backgroundBasePrompt} ${detailedAngleInstruction} of a ${background.name}. Description: ${background.description}. Additional Style: ${styleKeyword}.`;
 
       setBackgrounds((prevBgs) =>
         prevBgs.map((bg) =>
@@ -1102,8 +1106,7 @@ export default function BgSheetGenerator() {
         PHYSICAL CONSISTENCY RULES (MUST MATCH):
         ${referenceDescription}
 
-        Additional Style: ${styleKeyword}.
-        EMPTY SCENE, NO CHARACTERS, NO PEOPLE.`;
+        Additional Style: ${styleKeyword}.`;
 
       setBackgrounds((prevBgs) =>
         prevBgs.map((bg) =>
@@ -2128,9 +2131,9 @@ export default function BgSheetGenerator() {
       prompt = plannedPrompt;
     } else if (imageInfo.csvContext) {
       // Use storyboard context in the prompt
-      prompt = `${baseStylePrompt} ${detailedAngleInstruction}. Scene context: ${imageInfo.csvContext}. EMPTY SCENE, NO CHARACTERS, NO PEOPLE.`;
+      prompt = `${baseStylePrompt} ${detailedAngleInstruction}. Scene context: ${imageInfo.csvContext}.`;
     } else {
-      prompt = `${baseStylePrompt} ${detailedAngleInstruction} of ${background.name}. EMPTY SCENE, NO CHARACTERS, NO PEOPLE.`;
+      prompt = `${baseStylePrompt} ${detailedAngleInstruction} of ${background.name}.`;
     }
 
     // Update prompt in state

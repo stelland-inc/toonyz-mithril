@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     direction_analysis_llm_model: str = "gemini-2.5-pro"
     id_converter_llm_provider: str = "gemini"
     id_converter_llm_model: str = "gemini-2.5-flash"
+    storyboard_derive_llm_provider: str = "gemini"
+    storyboard_derive_llm_model: str = "gemini-2.5-flash"
 
     # Single OpenAI key: used by non-Gemini text stages (when *_LLM_PROVIDER=openai)
     # and the eval judge. Accepts either env name; LIVE_EVAL_OPENAI_API_KEY kept for
@@ -110,6 +112,10 @@ class Settings(BaseSettings):
     # regenerating valid-but-imbalanced results (e.g. every cut defaulting to "fixed").
     camera_choreography_gate_enabled: bool = True
     camera_choreography_gate_max_attempts: int = 2
+
+    # Storyboard two-stage split (#613): creative call + derive call for imagePromptA-D /
+    # backgroundIdA-D. Default OFF, no behavior change until flipped.
+    storyboard_two_stage_enabled: bool = False
 
     # Live eval
     live_eval_enabled: bool = False
