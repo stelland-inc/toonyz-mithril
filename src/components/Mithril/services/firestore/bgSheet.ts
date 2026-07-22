@@ -81,9 +81,10 @@ export async function getBackgrounds(projectId: string): Promise<BackgroundDocum
 }
 
 /**
- * Reverse lookup: matchedLocationId -> BackgroundDocument.
- * Excludes docs with no matchedLocationId. On duplicate L_ id, keeps the
- * sheet with the most filled angles (most complete).
+ * Reverse lookup: matchedLocationId -> reusable BackgroundDocument.
+ * A doc qualifies only if it has an L_ id AND at least one generated angle —
+ * an analyzed-but-never-generated sheet is not a reuse candidate. On duplicate
+ * L_ id, keeps the sheet with the most filled angles (most complete).
  */
 export async function getBackgroundsByLocationId(
   projectId: string
@@ -96,6 +97,7 @@ export async function getBackgroundsByLocationId(
 
   for (const bg of backgrounds) {
     if (!bg.matchedLocationId) continue;
+    if (filledAngleCount(bg) === 0) continue;
 
     const existing = result.get(bg.matchedLocationId);
     if (!existing || filledAngleCount(bg) > filledAngleCount(existing)) {

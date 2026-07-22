@@ -1077,6 +1077,7 @@ export interface UpdateBackgroundInput {
   plannedPrompts?: string[];
   pushedToAssets?: boolean;
   pushedAngles?: string[];
+  matchedLocationId?: string;
 }
 
 export interface SaveSceneInput {

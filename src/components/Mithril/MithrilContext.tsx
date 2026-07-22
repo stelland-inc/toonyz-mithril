@@ -31,7 +31,6 @@ import {
   saveCharacter,
   clearCharacterSheet,
   getBackgrounds,
-  getBackgroundsByLocationId,
   saveBgSheetSettings,
   saveBackground,
   clearBgSheet,
@@ -1802,32 +1801,49 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         matchedLocationId: string;
       }[] = data.backgrounds;
 
-      // Reuse candidates already saved against an L_ id — no unconditional
-      // clearBgSheet here, existing sheets must survive a re-run.
-      let existingByLocation = new Map<string, BackgroundDocument>();
+      // No unconditional clearBgSheet — existing sheets must survive a re-run.
+      // Load every existing background once so we can dedup creation (by L_ id
+      // when matched, by name otherwise) instead of piling up duplicates.
+      let existingBackgrounds: BackgroundDocument[] = [];
       if (currentProjectId) {
-        existingByLocation = await getBackgroundsByLocationId(currentProjectId);
+        existingBackgrounds = await getBackgrounds(currentProjectId);
         await saveBgSheetSettings(currentProjectId, {
           styleKeyword,
           backgroundBasePrompt,
         });
       }
 
+      const hasFilledAngle = (bg: BackgroundDocument) =>
+        (bg.angles || []).some((a) => a.imageRef);
+
+      // Find the existing doc this analyzed background maps to, if any.
+      // Matched → by L_ id. Unmatched → by name among other unmatched docs.
+      const findExisting = (b: { name: string; matchedLocationId: string }) => {
+        if (b.matchedLocationId) {
+          return existingBackgrounds.find(
+            (e) => e.matchedLocationId === b.matchedLocationId
+          );
+        }
+        return existingBackgrounds.find(
+          (e) => !e.matchedLocationId && e.name === b.name
+        );
+      };
+
       const backgroundsWithImages: BgSheetBackground[] = await Promise.all(
         analyzedBackgrounds.map(async (b) => {
-          const existing =
-            !b.isNewLocation && b.matchedLocationId
-              ? existingByLocation.get(b.matchedLocationId)
-              : undefined;
+          const existing = findExisting(b);
 
           if (existing) {
+            // Reuse only when the saved sheet actually has images — a doc that
+            // was analyzed but never generated must stay generatable.
+            const reusable = hasFilledAngle(existing);
             return {
               id: existing.id,
               name: existing.name,
               description: existing.description,
               partIndex: existing.partIndex,
-              matchedLocationId: existing.matchedLocationId,
-              isReusable: true,
+              matchedLocationId: existing.matchedLocationId ?? (b.matchedLocationId || undefined),
+              isReusable: reusable,
               images: BACKGROUND_ANGLES.map((angle) => {
                 const savedAngle = existing.angles.find((a) => a.angle === angle);
                 return {
