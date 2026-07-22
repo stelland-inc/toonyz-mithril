@@ -2263,10 +2263,16 @@ export default function BgSheetGenerator() {
     let refImage: string | undefined = background.referenceImageBase64 ||
       (index !== 0 && background.images[0]?.imageBase64 ? background.images[0].imageBase64 : undefined);
 
+    // Reused sheets (#623) carry saved angle images but no master reference —
+    // fall back to any other already-generated angle on the sheet so the
+    // missing angle stays visually consistent with the other 8.
+    const savedAngleImageUrl = background.images.find((img, idx) => idx !== index && img.imageUrl)?.imageUrl;
+    const fallbackReferenceUrl = background.referenceImageUrl || (background.isReusable ? savedAngleImageUrl : undefined);
+
     // If we have a URL but no base64, fetch and cache it
-    if (!refImage && background.referenceImageUrl) {
+    if (!refImage && fallbackReferenceUrl) {
       try {
-        const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(background.referenceImageUrl.split("?")[0])}`;
+        const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(fallbackReferenceUrl.split("?")[0])}`;
         const imageResponse = await fetch(proxyUrl);
         if (imageResponse.ok) {
           const blob = await imageResponse.blob();
@@ -2280,12 +2286,14 @@ export default function BgSheetGenerator() {
             reader.readAsDataURL(blob);
           });
           refImage = fetchedBase64;
-          // Cache the base64 in local state for future use
-          setBackgrounds(prevBgs =>
-            prevBgs.map(bg =>
-              bg.id === bgId ? { ...bg, referenceImageBase64: fetchedBase64 } : bg
-            )
-          );
+          // Only cache as the sheet's master reference when it actually is one
+          if (background.referenceImageUrl) {
+            setBackgrounds(prevBgs =>
+              prevBgs.map(bg =>
+                bg.id === bgId ? { ...bg, referenceImageBase64: fetchedBase64 } : bg
+              )
+            );
+          }
         }
       } catch (error) {
         console.error("Failed to fetch reference image from URL:", error);
@@ -2336,7 +2344,7 @@ export default function BgSheetGenerator() {
         }
 
         // Submit to orchestrator with reference URL for style consistency
-        const referenceUrl = background.referenceImageUrl || undefined;
+        const referenceUrl = fallbackReferenceUrl || undefined;
         const result = await submitBgJob({
           projectId: currentProjectId,
           bgId: bgId,
