@@ -6,7 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { phrase } from "@/utils/phrases";
-import { getChapter, saveBgSheetSettings, updateBackgroundAngleImage, saveBackground, saveBackgroundWithId, updateBackgroundReferenceData, getBackgrounds, clearBgSheet, clearBackgroundAngles, deleteBackground } from "../services/firestore";
+import { getChapter, saveBgSheetSettings, updateBackgroundAngleImage, saveBackground, saveBackgroundWithId, updateBackgroundReferenceData, getBackgrounds, clearBgSheet, clearBackgroundAngles, deleteBackground, updateBackground as updateBackgroundFirestore } from "../services/firestore";
 import { uploadBackgroundImage, uploadBackgroundReferenceImage, deleteBackgroundReferenceImage, deleteBackgroundImage } from "../services/s3";
 import type { Dictionary, Language } from "@/components/Types";
 import {
@@ -1447,6 +1447,16 @@ export default function BgSheetGenerator() {
         }
       }
       setBackgrounds(updatedBackgrounds);
+
+      // 1.5. Persist the L_ location link once a background has generated
+      // images — closes the reuse loop for getBackgroundsByLocationId().
+      for (const bg of updatedBackgrounds) {
+        if (bg.matchedLocationId && bg.images.some((img) => img.imageUrl)) {
+          await updateBackgroundFirestore(currentProjectId, bg.id, {
+            matchedLocationId: bg.matchedLocationId,
+          });
+        }
+      }
 
       // 2. Save settings to Firestore
       await saveBgSheetSettings(currentProjectId, {
