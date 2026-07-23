@@ -12,6 +12,7 @@ from app.core.story_reasoning import (
     _GOAL_DEFAULT_PATTERN,
     _SCENE_PURPOSE_TO_GOAL,
     _apply_action_script,
+    _apply_direction,
     _apply_emotion_progression,
     _apply_reasoning_direction_prior,
     _apply_scene_reasoning,
@@ -22,10 +23,12 @@ from app.models.job import JobDocument, JobStatus
 from app.prompts.story_adaptation import (
     ACTION_SCRIPT_SCHEMA,
     CLIP_EMOTION_PROGRESSION_SCHEMA,
+    DIRECTION_PASS_SCHEMA,
     GLOBAL_CONTEXT_SCHEMA,
     SCENE_REASONING_SCHEMA,
     STORY_ADAPTATION_SCHEMA,
     _build_action_script_prompt,
+    _build_direction_prompt,
     _build_emotion_progression_prompt,
     _build_gate_feedback,
     _build_global_constraints_line,
@@ -131,6 +134,38 @@ async def _generate_action_script(job_id: str, job: JobDocument, api_key: str, s
             _apply_action_script(scenes, items)
     except Exception as exc:
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} action-script pass failed, proceeding without actionScript: {exc}")
+
+
+async def _generate_direction(job_id: str, job: JobDocument, api_key: str, scenes: list[dict]) -> None:
+    """Pass B (direction, issue #653/SAS-2) — fail-open post-hoc pass that decides
+    directorial intent (directionArchetype/directionStyleMood/cinematicApproach) and
+    clip-level visual/atmosphere/sound fields, taking Pass A's finished scenes as read-only
+    context. Any failure leaves the SAS-1 present-but-default values (None/'medium'/'static'/
+    'cut'/[]/'') untouched — B is additive, never blocking."""
+    if not any(s.get("clips") for s in scenes):
+        return
+    try:
+        provider = get_llm_provider(settings.story_adaptation_llm_provider)
+        model = settings.story_adaptation_reasoning_llm_model
+        raw_data, _u = await provider.generate_structured(
+            model,
+            _build_direction_prompt(scenes),
+            DIRECTION_PASS_SCHEMA,
+            api_key=api_key,
+            temperature=0.7,
+            max_retries=1,
+            meta={"stage": "story_adaptation_direction", "prompt_version": "v1"},
+        )
+        await get_credits_service().record_credit(
+            user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+            job_type=job.type.value, provider_id="gemini_text",
+            cost_usd=get_text_cost_from_usage(model, _u),
+        )
+        items = raw_data.get("scenes", [])
+        if isinstance(items, list):
+            _apply_direction(scenes, items)
+    except Exception as exc:
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} direction pass failed, keeping default direction fields: {exc}")
 
 
 # Fail-closed defaults for the global-context pass-0 call (issue #635). Unlike the other
@@ -657,6 +692,11 @@ async def process_story_adaptation(
         # Pass A (issue #584) — weave each scene's ordered clips into a continuous action-line
         # prose script written onto the scene as `actionScript`. Fail-open; derived post-hoc.
         await _generate_action_script(job_id, job, api_key, result["adaptedScenes"])
+
+        # Pass B (direction, issue #653/SAS-2) — directorial intent + clip visual/atmosphere/
+        # sound, decided over Pass A's finished scenes. Fail-open; leaves SAS-1's
+        # present-but-default values untouched on failure.
+        await _generate_direction(job_id, job, api_key, result["adaptedScenes"])
 
         # Run direction-grammar validation on the final coerced scenes.
         # DG_UNKNOWN_PATTERN and DG_GOAL_PATTERN_MISMATCH won't fire here because

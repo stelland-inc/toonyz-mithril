@@ -216,6 +216,53 @@ ACTION_SCRIPT_SCHEMA = {
 }
 
 
+# Pass B (direction) — spec docs/story-adaptation-narrative-direction-split-spec.md §2-3
+# (issue #653/SAS-2). B-owned fields only: directorial intent (scene) + visual/atmosphere/
+# sound (clip). No authority over narrative content, scene order, hookType, or
+# adaptationAction — those are frozen by Pass A and merged back untouched (see
+# _apply_direction, app/core/story_reasoning.py).
+DIRECTION_PASS_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "scenes": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "scene_index": {"type": "INTEGER"},
+                    "direction_archetype": {
+                        "type": "STRING",
+                        "enum": ["pursuit", "duel", "impact", "journey", "atmosphere", "reveal", "confrontation", "interrogation", "negotiation"],
+                    },
+                    "direction_style_mood": {"type": "STRING"},
+                    "cinematic_approach": {"type": "STRING"},
+                    "clips": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "clip_index": {"type": "INTEGER"},
+                                "color_palette": {"type": "ARRAY", "items": {"type": "STRING"}},
+                                "lighting_mood": {"type": "STRING"},
+                                "atmosphere": {"type": "STRING"},
+                                "transition_out": {
+                                    "type": "STRING",
+                                    "enum": ["cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve"],
+                                },
+                                "sound_design_hint": {"type": "STRING"},
+                            },
+                            "required": ["clip_index", "color_palette", "lighting_mood", "atmosphere", "transition_out"],
+                        },
+                    },
+                },
+                "required": ["scene_index", "direction_archetype", "direction_style_mood", "cinematic_approach", "clips"],
+            },
+        },
+    },
+    "required": ["scenes"],
+}
+
+
 # Global tier foundation (issue #635, epic #634) — pass-0 whole-story inference, frozen
 # before the per-scene call and injected as a hard constraint into both prompt builders below.
 # genre is re-inferred here (cheap, whole-story) alongside the two genuinely new fields so all
@@ -664,3 +711,63 @@ def _build_action_script_prompt(scenes: list[dict]) -> str:
 
 각 씬(scene_index)마다 하나의 {{scene_index, action_script, clips: [{{clip_index, clip_narrative}}, ...]}}를
 JSON으로 출력하세요."""
+
+
+def _build_direction_prompt(scenes: list[dict]) -> str:
+    """Pass B (direction) — spec §2-3 (issue #653/SAS-2). Takes Pass A's finished scenes as
+    read-only input context and asks only for directorial intent (scene) + visual/atmosphere/
+    sound (clip). Mirrors #542's "carry as-is, no regeneration" contract: Pass B has no
+    authority to reorder scenes, change hookType/adaptationAction, or edit narrative content
+    (action/dialogue/internalThought) — those are echoed back for context only."""
+    blocks = []
+    for scene_index, scene in enumerate(scenes):
+        clips = scene.get("clips", [])
+        if not clips:
+            continue
+        clip_lines = []
+        for i, c in enumerate(clips):
+            clip_lines.append(
+                f"  [clip {c.get('clipIndex', i)}]"
+                f" action: {c.get('action', '')}"
+                f" | emotional_beat: {c.get('emotionalBeat', '')}"
+                f" | dialogue: {c.get('dialogue') or ''}"
+                f" | duration: {c.get('estimatedDurationSeconds', 5)}s"
+                f" | background: {c.get('backgroundContext') or ''}"
+            )
+        env = scene.get("environment") or {}
+        env_str = ", ".join(f"{k}={v}" for k, v in env.items() if v) or "미지정"
+        blocks.append(
+            f"씬 {scene_index} [{scene.get('sceneTitle', '')}]"
+            f" (hookType: {scene.get('hookType', '')}, scenePurpose: {scene.get('scenePurpose') or '미지정'},"
+            f" environment: {env_str}):\n"
+            f"  narrative_beat: {scene.get('narrativeBeat', '')}\n"
+            + "\n".join(clip_lines)
+        )
+    scenes_block = "\n\n".join(blocks)
+    return f"""당신은 연출(direction) 전문가입니다. 아래는 이미 확정된 스토리 각색 결과입니다 —
+씬의 순서, 내용, 대사, 내면 독백은 절대 변경할 수 없으며 참고용으로만 제공됩니다.
+
+**금지 사항 (반드시 준수):**
+- 씬 순서를 바꾸거나 씬을 추가/삭제/병합하지 마세요.
+- hookType, adaptationAction 값을 변경하거나 재해석하지 마세요.
+- action, dialogue, internalThought 등 서사 내용을 새로 쓰거나 수정하지 마세요 — 오직
+  아래에 명시된 연출 필드만 채우세요.
+
+각 씬에 대해 다음 연출 필드를 작성하세요:
+- directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
+- directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Handheld urgency' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, handheld urgency, anamorphic lens flares")
+- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 샷 사이즈·카메라 모드 전환을 명시하세요. 다단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)는 8초 이상 클립이 포함된 씬에 적용하고, 짧은 5초 단일 비트 클립에는 강요하지 마세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
+
+각 씬의 clips 배열에 있는 클립마다 다음 필드를 작성하세요:
+- colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
+- lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
+- atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
+- transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
+- soundDesignHint (선택): 음향 효과 또는 BGM 힌트
+
+씬 목록 (읽기 전용 컨텍스트):
+{scenes_block}
+
+각 씬(scene_index)마다 하나의 {{scene_index, direction_archetype, direction_style_mood,
+cinematic_approach, clips: [{{clip_index, color_palette, lighting_mood, atmosphere,
+transition_out, sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""

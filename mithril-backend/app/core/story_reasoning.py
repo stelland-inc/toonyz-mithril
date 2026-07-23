@@ -207,3 +207,65 @@ def _apply_action_script(scenes: list[dict], items: list[dict]) -> None:
             clip = clip_map.get(clip_index)
             if clip is not None and isinstance(clip_narrative, str) and clip_narrative.strip():
                 clip["clipNarrative"] = clip_narrative
+
+
+# ── Pass B (direction, issue #653/SAS-2) — merge directorial-intent onto scenes ──────────
+_DIRECTION_ARCHETYPES = frozenset({
+    "pursuit", "duel", "impact", "journey", "atmosphere", "reveal",
+    "confrontation", "interrogation", "negotiation",
+})
+_TRANSITION_OUTS = frozenset({"cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve"})
+
+
+def _apply_direction(scenes: list[dict], items: list[dict]) -> None:
+    """Merge validated Pass B (direction) output onto `scenes` in place, keyed by
+    scene_index/clip_index. B has no authority over narrative content, scene order,
+    hookType, or adaptationAction — only the B-owned fields below are ever written.
+    Invalid/out-of-range/malformed items are skipped — fail open, Pass A's result is
+    unaffected."""
+    for item in items:
+        try:
+            scene_index = int(item.get("scene_index"))
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= scene_index < len(scenes)):
+            continue
+        scene = scenes[scene_index]
+
+        archetype = item.get("direction_archetype")
+        if archetype in _DIRECTION_ARCHETYPES:
+            scene["directionArchetype"] = archetype
+        style_mood = item.get("direction_style_mood")
+        if isinstance(style_mood, str) and style_mood.strip():
+            scene["directionStyleMood"] = style_mood
+        cinematic_approach = item.get("cinematic_approach")
+        if isinstance(cinematic_approach, str) and cinematic_approach.strip():
+            scene["cinematicApproach"] = cinematic_approach
+
+        clip_map = {c.get("clipIndex"): c for c in scene.get("clips", [])}
+        for rc in item.get("clips", []) or []:
+            if not isinstance(rc, dict):
+                continue
+            try:
+                clip_index = int(rc.get("clip_index"))
+            except (TypeError, ValueError):
+                continue
+            clip = clip_map.get(clip_index)
+            if clip is None:
+                continue
+
+            color_palette = rc.get("color_palette")
+            if isinstance(color_palette, list) and color_palette:
+                clip["colorPalette"] = [c for c in color_palette if isinstance(c, str)]
+            lighting_mood = rc.get("lighting_mood")
+            if isinstance(lighting_mood, str) and lighting_mood.strip():
+                clip["lightingMood"] = lighting_mood
+            atmosphere = rc.get("atmosphere")
+            if isinstance(atmosphere, str) and atmosphere.strip():
+                clip["atmosphere"] = atmosphere
+            transition_out = rc.get("transition_out")
+            if transition_out in _TRANSITION_OUTS:
+                clip["transitionOut"] = transition_out
+            sound_design_hint = rc.get("sound_design_hint")
+            if isinstance(sound_design_hint, str) and sound_design_hint.strip():
+                clip["soundDesignHint"] = sound_design_hint
