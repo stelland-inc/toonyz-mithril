@@ -22,11 +22,14 @@ from app.models.job import JobDocument, JobStatus
 from app.prompts.story_adaptation import (
     ACTION_SCRIPT_SCHEMA,
     CLIP_EMOTION_PROGRESSION_SCHEMA,
+    GLOBAL_CONTEXT_SCHEMA,
     SCENE_REASONING_SCHEMA,
     STORY_ADAPTATION_SCHEMA,
     _build_action_script_prompt,
     _build_emotion_progression_prompt,
     _build_gate_feedback,
+    _build_global_constraints_line,
+    _build_global_context_prompt,
     _build_prompt,
     _build_reasoning_prompt,
     _example_to_ref,
@@ -128,6 +131,61 @@ async def _generate_action_script(job_id: str, job: JobDocument, api_key: str, s
             _apply_action_script(scenes, items)
     except Exception as exc:
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} action-script pass failed, proceeding without actionScript: {exc}")
+
+
+# Fail-closed defaults for the global-context pass-0 call (issue #635). Unlike the other
+# post-hoc passes (reasoning/emotion/action-script), this one's output is a hard constraint
+# injected into the MAIN adaptation prompt, so "leave it absent on failure" isn't an option —
+# the prompt needs *something* frozen to inject. Chosen defaults: genre falls back to the
+# user-supplied genre_hint (or "general" if absent, matching the RAG query's existing
+# fallback at query_examples(genre=job.genre_hint or "general", ...)); tech_level defaults to
+# "modern" as the least assumption-laden setting; visual_theme defaults to "monochrome" as the
+# most neutral/least stylistically opinionated of the four options.
+_GLOBAL_CONTEXT_DEFAULT_TECH_LEVEL = "modern"
+_GLOBAL_CONTEXT_DEFAULT_VISUAL_THEME = "monochrome"
+
+
+async def _generate_global_context(job_id: str, job: JobDocument, api_key: str, source_text: str) -> dict:
+    """Pass 0 (Global tier foundation, issue #635) — cheap whole-story inference of
+    {genre, techLevel, visualTheme}, run once BEFORE the main per-scene adaptation prompt is
+    built and then frozen for the rest of the job. Fail-closed with sensible defaults (not
+    fail-open/absent like the other post-hoc passes) because the main prompt always needs a
+    concrete value to inject as a hard constraint."""
+    fallback = {
+        "genre": job.genre_hint or "general",
+        "techLevel": _GLOBAL_CONTEXT_DEFAULT_TECH_LEVEL,
+        "visualTheme": _GLOBAL_CONTEXT_DEFAULT_VISUAL_THEME,
+    }
+    if not source_text:
+        return fallback
+    try:
+        provider = get_llm_provider(settings.story_adaptation_llm_provider)
+        model = settings.story_adaptation_reasoning_llm_model
+        raw_data, _u = await provider.generate_structured(
+            model,
+            _build_global_context_prompt(source_text),
+            GLOBAL_CONTEXT_SCHEMA,
+            api_key=api_key,
+            temperature=0.2,
+            max_retries=1,
+            meta={"stage": "story_adaptation_global_context", "prompt_version": "v1"},
+        )
+        await get_credits_service().record_credit(
+            user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+            job_type=job.type.value, provider_id="gemini_text",
+            cost_usd=get_text_cost_from_usage(model, _u),
+        )
+        genre = raw_data.get("genre") or fallback["genre"]
+        tech_level = raw_data.get("tech_level")
+        if tech_level not in ("low_tech", "modern", "sci_fi_advanced"):
+            tech_level = fallback["techLevel"]
+        visual_theme = raw_data.get("visual_theme")
+        if visual_theme not in ("neon_dark", "pastel_bright", "monochrome", "vintage"):
+            visual_theme = fallback["visualTheme"]
+        return {"genre": genre, "techLevel": tech_level, "visualTheme": visual_theme}
+    except Exception as exc:
+        logger.warning(f"[STORY-ADAPTATION] Job {job_id} global-context pass failed, using frozen defaults: {exc}")
+        return fallback
 
 
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
@@ -395,6 +453,13 @@ async def process_story_adaptation(
             examples = []
             rag_skipped = True
 
+    # Global tier foundation (issue #635) — infer + freeze {genre, techLevel, visualTheme}
+    # once over the whole story, BEFORE the main per-scene prompt is built, so it can be
+    # injected as a hard constraint. genre_hint / RAG behavior is left untouched (still flows
+    # to query_examples above as before) — this only adds new frozen constraints.
+    global_context = await _generate_global_context(job_id, job, api_key, source_text)
+    global_constraints_line = _build_global_constraints_line(global_context)
+
     base_prompt = _build_prompt(
         source_text=source_text,
         genre_hint=job.genre_hint or "",
@@ -402,6 +467,7 @@ async def process_story_adaptation(
         custom_instruction=job.custom_instruction or "",
         adaptation_mode=job.story_adaptation_mode or "animation",
         rag_context=rag_context,
+        global_constraints=global_constraints_line,
     )
 
     async def _generate_adaptation(prompt: str) -> dict:
@@ -431,6 +497,11 @@ async def process_story_adaptation(
                 result = _to_camel_case_result(raw_data, num_references=len(examples))
                 result["ragReferences"] = [_example_to_ref(ex) for ex in examples]
                 result["ragSkipped"] = rag_skipped
+                # Global tier foundation (#635) — frozen pass-0 values, not the main call's
+                # own `genre` output. Attached here (not in _to_camel_case_result, which only
+                # sees the main call's raw JSON) since global_context is computed upstream.
+                result["techLevel"] = global_context["techLevel"]
+                result["visualTheme"] = global_context["visualTheme"]
                 return result
             except Exception as exc:
                 last_exc = exc
@@ -599,6 +670,8 @@ async def process_story_adaptation(
                 "partIndex": part_index,
                 "adaptedScenes": result["adaptedScenes"],
                 "genre": result["genre"],
+                "techLevel": result.get("techLevel"),
+                "visualTheme": result.get("visualTheme"),
                 "adaptationNotes": result["adaptationNotes"],
                 "estimatedTotalDuration": result["estimatedTotalDuration"],
                 "characterSummary": result["characterSummary"],

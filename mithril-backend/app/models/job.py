@@ -1332,6 +1332,10 @@ class StoryAdaptationResult(CamelCompatModel):
 
     adapted_scenes: list[AdaptedScene]
     genre: str
+    # Global tier foundation (issue #635, epic #634) — frozen pass-0 values, project-wide.
+    # Optional: absent on legacy docs generated before this field existed.
+    tech_level: str | None = None
+    visual_theme: str | None = None
     adaptation_notes: str
     estimated_total_duration: str
     character_summary: list[str]

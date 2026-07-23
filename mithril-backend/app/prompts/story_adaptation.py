@@ -204,6 +204,67 @@ ACTION_SCRIPT_SCHEMA = {
 }
 
 
+# Global tier foundation (issue #635, epic #634) — pass-0 whole-story inference, frozen
+# before the per-scene call and injected as a hard constraint into both prompt builders below.
+# genre is re-inferred here (cheap, whole-story) alongside the two genuinely new fields so all
+# three freeze together; the main call's own `genre` output (STORY_ADAPTATION_SCHEMA) is left
+# untouched — this is an additive pre-check, not a replacement.
+GLOBAL_CONTEXT_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "genre": {"type": "STRING"},
+        "tech_level": {
+            "type": "STRING",
+            "enum": ["low_tech", "modern", "sci_fi_advanced"],
+        },
+        "visual_theme": {
+            "type": "STRING",
+            "enum": ["neon_dark", "pastel_bright", "monochrome", "vintage"],
+        },
+    },
+    "required": ["genre", "tech_level", "visual_theme"],
+}
+
+
+def _build_global_context_prompt(source_text: str) -> str:
+    """Cheap pass-0 prompt: read (a sample of) the whole story once and infer the
+    project-wide production context that must stay frozen across every scene. Truncates to
+    the first 4000 chars — more context than the RAG query's 600-char slice (this needs to
+    see enough of the story to judge tech_level/visual_theme), but still small vs. the full
+    per-scene adaptation call."""
+    sample = source_text[:4000]
+    return f"""당신은 스토리 프로덕션 분석가입니다. 아래 소설/스토리 전체를 훑어보고, 이 작품
+전체에 일관되게 적용될 프로덕션 컨텍스트를 한 번만 판단하세요. 이 값은 이후 모든 씬에
+고정된 제약으로 적용되므로, 개별 장면이 아닌 작품 전체를 기준으로 판단하세요.
+
+- genre: 이 작품의 장르를 한두 단어로
+- tech_level: 이 작품 세계관의 기술 수준 — low_tech(전근대/저기술), modern(현대/동시대),
+  sci_fi_advanced(미래/고도로 발달한 기술) 중 하나
+- visual_theme: 이 작품의 전반적인 비주얼 톤 — neon_dark(네온·어둡고 강렬한 대비),
+  pastel_bright(파스텔·밝고 부드러운 톤), monochrome(무채색·저채도), vintage(빈티지·클래식한
+  질감) 중 하나
+
+소설 텍스트 (일부):
+{sample}
+
+위 기준에 따라 JSON으로 출력하세요."""
+
+
+def _build_global_constraints_line(global_context: dict) -> str:
+    """Render the frozen pass-0 result as a hard-constraint line injected into both
+    per-scene prompt builders. `global_context` is the camelCase dict produced by
+    _generate_global_context (genre/techLevel/visualTheme)."""
+    genre = global_context.get("genre") or ""
+    tech_level = global_context.get("techLevel") or ""
+    visual_theme = global_context.get("visualTheme") or ""
+    if not (genre or tech_level or visual_theme):
+        return ""
+    return (
+        f"\n[전역 제약 (고정, 모순 금지)] 이 작품 전체에 걸쳐 다음 값과 모순되지 않게 각색하세요: "
+        f"genre={genre}, tech_level={tech_level}, visual_theme={visual_theme}"
+    )
+
+
 def _format_rag_context(examples: list[dict]) -> str:
     if not examples:
         return ""
@@ -246,6 +307,7 @@ def _build_animation_prompt(
     target_duration: str,
     custom_instruction: str,
     rag_context: str = "",
+    global_constraints: str = "",
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -258,7 +320,7 @@ def _build_animation_prompt(
     return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
 
 소설/스토리를 숏폼 애니메이션에 최적화된 구조로 재구성하세요.
-{genre_line}{rag_section}
+{genre_line}{global_constraints}{rag_section}
 목표 영상 길이: {target_duration}
 {custom_line}
 
@@ -357,6 +419,7 @@ def _build_trailer_prompt(
     target_duration: str,
     custom_instruction: str,
     rag_context: str = "",
+    global_constraints: str = "",
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -369,7 +432,7 @@ def _build_trailer_prompt(
     return f"""당신은 숏폼 트레일러 각색 전문가입니다.
 
 소설/스토리에서 가장 자극적이고 매력적인 장면들을 선별해 트레일러 구조로 재구성하세요.
-{genre_line}{rag_section}
+{genre_line}{global_constraints}{rag_section}
 목표 영상 길이: {target_duration}
 {custom_line}
 
@@ -464,10 +527,11 @@ def _build_prompt(
     custom_instruction: str,
     adaptation_mode: str = "animation",
     rag_context: str = "",
+    global_constraints: str = "",
 ) -> str:
     if adaptation_mode == "trailer":
-        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context)
-    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context)
+        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints)
+    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints)
 
 
 def _build_gate_feedback(current_share: float, target_share: float) -> str:

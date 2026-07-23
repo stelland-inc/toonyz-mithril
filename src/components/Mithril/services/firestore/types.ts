@@ -300,6 +300,8 @@ export interface StoryAdaptationDocument {
   partIndex?: number;
   adaptedScenes: AdaptedScene[];
   genre: string;
+  techLevel?: 'low_tech' | 'modern' | 'sci_fi_advanced';
+  visualTheme?: 'neon_dark' | 'pastel_bright' | 'monochrome' | 'vintage';
   adaptationNotes: string;
   estimatedTotalDuration: string;
   characterSummary: string[];
