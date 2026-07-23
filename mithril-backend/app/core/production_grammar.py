@@ -23,9 +23,35 @@ LIGHTING_STYLE_FRAGMENTS: dict[str, str] = {
     "harsh_spotlight": "Harsh spotlight; a single hard, focused light source carving sharp-edged shadows and blown highlights.",
 }
 
+LOCATION_FRAGMENTS: dict[str, str] = {
+    "indoor": "Indoor location; enclosed interior space, controlled lighting, walls and ceiling framing the shot.",
+    "outdoor": "Outdoor location; open exterior space, natural light, sky or horizon visible in frame.",
+    "vehicle": "Vehicle interior; confined moving or stationary cabin, windows framing the passing environment.",
+    "mixed": "Mixed indoor/outdoor location; transitional space (doorway, balcony, open garage) spanning both.",
+}
+
+TIME_OF_DAY_FRAGMENTS: dict[str, str] = {
+    "dawn": "Dawn; early morning, soft cool light, low sun angle, long shadows.",
+    "day": "Daytime; full daylight, bright even illumination.",
+    "dusk": "Dusk; evening twilight, warm fading light, low sun angle, long shadows.",
+    "night": "Night; darkness lit by artificial or moon light sources, high contrast.",
+}
+
+WEATHER_FRAGMENTS: dict[str, str] = {
+    "clear": "Clear weather; no precipitation, unobstructed visibility.",
+    "rain": "Rain; falling rain, wet reflective surfaces, reduced visibility.",
+    "snow": "Snow; falling or settled snow, muted colors, cold atmosphere.",
+    "fog": "Fog; low-visibility haze, diffused light, muted contrast.",
+    "storm": "Storm; heavy wind and rain, dramatic dark clouds, lightning-lit highlights.",
+    "none": "",
+}
+
 _TABLES: dict[str, dict[str, str]] = {
     "movement_speed": MOVEMENT_SPEED_FRAGMENTS,
     "lighting_style": LIGHTING_STYLE_FRAGMENTS,
+    "location": LOCATION_FRAGMENTS,
+    "time_of_day": TIME_OF_DAY_FRAGMENTS,
+    "weather": WEATHER_FRAGMENTS,
 }
 
 

@@ -398,7 +398,7 @@ def _build_clip_spec_block(adapted_scenes: list[dict]) -> str:
       action, dialogue, emotionalBeat, charactersFeatured, characterEmotions,
       focusCharacter, shotType, cameraMovement, transitionOut, colorPalette,
       lightingMood, lightingStyle, atmosphere, estimatedDurationSeconds,
-      backgroundContext, soundDesignHint
+      backgroundContext, soundDesignHint, location, timeOfDay, weather
     """
     lines = [
         "CLIP SPECIFICATIONS (follow exactly — do not invent content):",
@@ -461,6 +461,15 @@ def _build_clip_spec_block(adapted_scenes: list[dict]) -> str:
             background_context = clip.get("backgroundContext") or "—"
             lines.append(f"    BG context: {background_context}")
 
+            environment_fragments = [
+                resolve("location", clip.get("location")),
+                resolve("time_of_day", clip.get("timeOfDay")),
+                resolve("weather", clip.get("weather")),
+            ]
+            environment_fragment = " ".join(f for f in environment_fragments if f)
+            if environment_fragment:
+                lines.append(f"    Environment (hard constraint): {environment_fragment}")
+
             sound_design_hint = clip.get("soundDesignHint") or "—"
             lines.append(f"    Sound hint: {sound_design_hint}")
 
@@ -477,10 +486,10 @@ def _build_translation_mode_instructions() -> str:
 For every clip in the CLIP SPECIFICATIONS block above, produce the following output fields:
 - `imagePrompt`: Use `shotType` as the framing prefix (e.g. "Close-up of..."). Incorporate character emotions as expression descriptions. Append `colorPalette` and `lightingMood` as a style suffix; if a "Lighting style (hard constraint)" line is present, incorporate it verbatim as a stronger lighting directive than the free-text Lighting line.
 - `imagePromptEnd`: End-frame variant of `imagePrompt` showing the clip's resolved emotional state.
-- `videoPrompt`: Use `cameraMovement` (e.g. "Camera slowly dollies in..."). Append `atmosphere` as environmental context. Use `transitionOut` to inform the ending beat. Append `colorPalette` and `lightingMood` as a style suffix; if a "Lighting style (hard constraint)" line is present, incorporate it verbatim as a stronger lighting directive than the free-text Lighting line.
+- `videoPrompt`: Use `cameraMovement` (e.g. "Camera slowly dollies in..."). Append `atmosphere` as environmental context. If an "Environment (hard constraint)" line is present, also append/incorporate it as environmental context. Use `transitionOut` to inform the ending beat. Append `colorPalette` and `lightingMood` as a style suffix; if a "Lighting style (hard constraint)" line is present, incorporate it verbatim as a stronger lighting directive than the free-text Lighting line.
 - `soraVideoPrompt`: Sora-optimized version of `videoPrompt` (cinematic language, physically plausible motion).
 - `veoVideoPrompt`: Veo-optimized version of `videoPrompt` (similar structure to soraVideoPrompt).
-- `backgroundPrompt`: Seed from `backgroundContext`; the AI may expand with style, but the physical space described in `backgroundContext` must be preserved verbatim as the starting point.
+- `backgroundPrompt`: Seed from `backgroundContext`; the AI may expand with style, but the physical space described in `backgroundContext` must be preserved verbatim as the starting point. If an "Environment (hard constraint)" line is present, incorporate it as a stronger environmental directive than `backgroundContext` alone — it must not be contradicted, but `backgroundContext` still supplies the concrete place description.
 - `dialogue`: Copy verbatim from clip spec `dialogue` (use empty string if spec says "none").
 - `sfx` / `bgm`: Derive from `soundDesignHint`.
 - `length`: Use `estimatedDurationSeconds` verbatim (already snapped to the Seedance 5/8/10s grid; format as Korean e.g. "8초"). Do not substitute any other value.
@@ -488,7 +497,7 @@ For every clip in the CLIP SPECIFICATIONS block above, produce the following out
 Rules:
 - Do NOT invent actions, characters, or emotions not present in the clip spec.
 - `characterEmotions` affects both `imagePrompt` (expression description) and `videoPrompt` (performance direction).
-- `atmosphere` is appended to `videoPrompt` as environmental context.
+- `atmosphere` is appended to `videoPrompt` as environmental context; the "Environment (hard constraint)" line (when present) is also appended to `videoPrompt` and folded into `backgroundPrompt`.
 - Every clip in the spec must produce exactly one output clip. Do not merge or split clips.
 """
 
