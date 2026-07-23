@@ -424,6 +424,14 @@ def _build_clip_spec_block(adapted_scenes: list[dict], global_ctx: dict | None =
         for clip_idx, clip in enumerate(clips, 1):
             lines.append(f"  Clip {clip_idx}:")
 
+            # Observability (#634/#640): the production-context view collapses the scattered
+            # native fields (global tier + scene flow + per-clip action/env/visual) into one
+            # per-clip snapshot. Debug-level — off in normal runs, on when diagnosing clip drift.
+            logger.debug(
+                "[STORYBOARD] production_context scene=%s clip=%s: %s",
+                scene_idx, clip_idx, build_production_context(clip, scene, global_ctx),
+            )
+
             action = clip.get("action") or ""
             lines.append(f"    Action: {action}")
 
