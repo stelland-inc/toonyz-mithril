@@ -19,6 +19,7 @@ from app.core.clip_duration import snap_to_grid
 from app.core.direction_grammar import get_pattern
 from app.core.production_context import build_production_context, effective_environment
 from app.core.production_grammar import resolve
+from app.core.shot_camera import select_shot_and_camera
 from app.core.errors import (
     ErrorCode,
     VideoJobError,
@@ -435,8 +436,11 @@ def _build_clip_spec_block(adapted_scenes: list[dict], global_ctx: dict | None =
             action = clip.get("action") or ""
             lines.append(f"    Action: {action}")
 
-            shot_type = clip.get("shotType") or ""
-            camera_movement = clip.get("cameraMovement") or ""
+            # SAS-3 (#655): shotType/cameraMovement have no producer post-split (Pass A
+            # dropped them, Pass B never owned them) — StoryboardGenerator decides them here,
+            # deterministically, from the scene's directionArchetype (Pass B) + clip position/
+            # duration. Never read from the adapted clip directly (always absent/default there).
+            shot_type, camera_movement = select_shot_and_camera(clip, scene, clip_idx - 1, len(clips))
             lines.append(f"    Shot: {shot_type} / {camera_movement}")
 
             focus_character = clip.get("focusCharacter") or ""
