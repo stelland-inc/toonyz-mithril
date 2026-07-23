@@ -416,11 +416,14 @@ def build_clip_narrative_lookup(
                 continue
         narrative_beat = scene.get("narrativeBeat")
         narrative_beat = narrative_beat.strip() if isinstance(narrative_beat, str) else None
-        for clip in adapted_clips:
+        # Join key is the per-scene ORDINAL (0-based position within the scene), NOT the
+        # adapted clip's own `clipIndex`. story_adaptation numbers clip_index GLOBALLY
+        # (1..N across all scenes) while storyboard clips (__clip_index) are per-scene
+        # 0-based; keying on raw clipIndex leaves them disjoint (only one accidental
+        # overlap joins). The storyboard_clip_counts guard above already requires
+        # sb_count == len(adapted_clips) for this scene, so ordinal i lines up 1:1.
+        for clip_idx, clip in enumerate(adapted_clips):
             if not isinstance(clip, dict):
-                continue
-            clip_idx = clip.get("clipIndex")
-            if clip_idx is None:
                 continue
             clip_narrative = clip.get("clipNarrative")
             if not (isinstance(clip_narrative, str) and clip_narrative.strip()):
@@ -466,11 +469,10 @@ def build_movement_speed_lookup(
                 # clipIndex axes diverge (e.g. transformation-scene 2-clip forcing) —
                 # skip the whole scene rather than risk a wrong-clip constraint join.
                 continue
-        for clip in adapted_clips:
+        # Per-scene ORDINAL join (see build_clip_narrative_lookup): storyboard
+        # __clip_index is per-scene 0-based, adapted clipIndex is global — key by position.
+        for clip_idx, clip in enumerate(adapted_clips):
             if not isinstance(clip, dict):
-                continue
-            clip_idx = clip.get("clipIndex")
-            if clip_idx is None:
                 continue
             tag = clip.get("movementSpeed")
             fragment = resolve("movement_speed", tag)
