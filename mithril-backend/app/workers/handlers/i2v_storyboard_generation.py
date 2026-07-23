@@ -18,6 +18,12 @@ from app.core.errors import (
 )
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
+from app.prompts.i2v_action_script import (
+    I2V_ACTION_SCRIPT_SCHEMA,
+    _apply_i2v_action_script,
+    _build_i2v_action_script_prompt,
+)
+from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service
 
 logger = logging.getLogger(__name__)
@@ -384,6 +390,38 @@ def _apply_grouped_story_labels(result: dict[str, Any]) -> dict[str, Any]:
             clip['storyGroupSize'] = group_size
 
     return result
+
+
+async def _generate_i2v_action_script(job: JobDocument, api_key: str, scenes: list[dict]) -> None:
+    """Fail-open post-hoc pass (#647) — weaves each scene's ordered clips into a
+    continuous action_script prose + per-clip clipNarrative, mirroring
+    story_adaptation_generation._generate_action_script. Any failure leaves
+    scenes untouched (no actionScript/clipNarrative)."""
+    if not any(s.get("clips") for s in scenes):
+        return
+    try:
+        provider = get_llm_provider(settings.story_adaptation_llm_provider)
+        model = settings.story_adaptation_reasoning_llm_model
+        raw_data, _u = await provider.generate_structured(
+            model,
+            _build_i2v_action_script_prompt(scenes),
+            I2V_ACTION_SCRIPT_SCHEMA,
+            api_key=api_key,
+            temperature=0.4,
+            max_retries=1,
+            meta={"stage": "i2v_action_script", "prompt_version": "v1"},
+        )
+        from app.services.credits import get_credits_service, get_text_cost_from_usage
+        await get_credits_service().record_credit(
+            user_id=job.user_id, project_id=job.project_id, job_id=job.id,
+            job_type=job.type.value, provider_id="gemini_text",
+            cost_usd=get_text_cost_from_usage(model, _u),
+        )
+        items = raw_data.get("scenes", [])
+        if isinstance(items, list):
+            _apply_i2v_action_script(scenes, items)
+    except Exception as exc:
+        logger.warning(f"[I2V-STORYBOARD] Job {job.id} action-script pass failed, proceeding without actionScript: {exc}")
 
 
 def _extract_primary_actor(text: str) -> str:
@@ -914,6 +952,9 @@ async def process_i2v_storyboard(
 
             # Check for cancellation after AI call
             await check_cancellation(job_id)
+
+            # Pass A — fail-open action-script + clipNarrative narration (#647)
+            await _generate_i2v_action_script(job, api_key, result.get("scenes", []))
 
             # Save to project's i2vScript document
             await job_queue_service.update_job_status(job_id, JobStatus.GENERATING, progress=0.8)
