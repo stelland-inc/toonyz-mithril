@@ -100,6 +100,18 @@ STORY_ADAPTATION_SCHEMA = {
                                 "atmosphere": {"type": "STRING"},
                                 "estimated_duration_seconds": {"type": "NUMBER"},
                                 "background_context": {"type": "STRING"},
+                                "location": {
+                                    "type": "STRING",
+                                    "enum": ["indoor", "outdoor", "vehicle", "mixed"],
+                                },
+                                "time_of_day": {
+                                    "type": "STRING",
+                                    "enum": ["dawn", "day", "dusk", "night"],
+                                },
+                                "weather": {
+                                    "type": "STRING",
+                                    "enum": ["clear", "rain", "snow", "fog", "storm", "none"],
+                                },
                                 "prop_notes": {"type": "STRING"},
                                 "sound_design_hint": {"type": "STRING"},
                             },
@@ -404,6 +416,9 @@ def _build_animation_prompt(
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
 - lightingStyle: 조명 카테고리 — dramatic_backlight(강한 역광/실루엣) / soft_ambient(부드럽고 확산된 은은한 조명) / harsh_spotlight(강한 직사광 스포트라이트, 고대비) 중 하나
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
+- location (선택): 공간 유형 — indoor(실내) / outdoor(실외) / vehicle(차량 등 이동수단 내부) / mixed(실내외 혼합) 중 하나
+- timeOfDay (선택): 시간대 — dawn(새벽) / day(낮) / dusk(황혼·해질녘) / night(밤) 중 하나
+- weather (선택): 날씨 — clear(맑음) / rain(비) / snow(눈) / fog(안개) / storm(폭풍) / none(해당 없음·실내 등) 중 하나
 - 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
   · 5초 = 정확히 1개의 액션 비트. 단일 동작 또는 표정 하나. 전개(development) 없음.
   · 8초 = 1개 액션 비트 + 짧은 전환 1개. 시작-전개 2단계 구조.
@@ -513,6 +528,9 @@ def _build_trailer_prompt(
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
 - lightingStyle: 조명 카테고리 — dramatic_backlight(강한 역광/실루엣) / soft_ambient(부드럽고 확산된 은은한 조명) / harsh_spotlight(강한 직사광 스포트라이트, 고대비) 중 하나
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
+- location (선택): 공간 유형 — indoor(실내) / outdoor(실외) / vehicle(차량 등 이동수단 내부) / mixed(실내외 혼합) 중 하나
+- timeOfDay (선택): 시간대 — dawn(새벽) / day(낮) / dusk(황혼·해질녘) / night(밤) 중 하나
+- weather (선택): 날씨 — clear(맑음) / rain(비) / snow(눈) / fog(안개) / storm(폭풍) / none(해당 없음·실내 등) 중 하나
 - 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
   · 5초 = 정확히 1개의 액션 비트. 단일 동작 또는 표정 하나. 전개(development) 없음.
   · 8초 = 1개 액션 비트 + 짧은 전환 1개. 시작-전개 2단계 구조.

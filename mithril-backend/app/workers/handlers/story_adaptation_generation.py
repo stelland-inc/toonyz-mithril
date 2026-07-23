@@ -251,6 +251,9 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 "atmosphere": c.get("atmosphere", ""),
                 "estimatedDurationSeconds": c.get("estimated_duration_seconds", 5),
                 "backgroundContext": c.get("background_context"),
+                "location": c.get("location") or None,
+                "timeOfDay": c.get("time_of_day") or None,
+                "weather": c.get("weather") or None,
                 "propNotes": c.get("prop_notes"),
                 "soundDesignHint": c.get("sound_design_hint"),
                 # Populated later by the action-script pass (_apply_action_script);

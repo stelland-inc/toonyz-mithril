@@ -132,6 +132,12 @@ export type MovementSpeed = 'walk_slow' | 'run_fast' | 'static' | 'erratic';
 
 export type LightingStyle = 'dramatic_backlight' | 'soft_ambient' | 'harsh_spotlight';
 
+export type Location = 'indoor' | 'outdoor' | 'vehicle' | 'mixed';
+
+export type TimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
+
+export type Weather = 'clear' | 'rain' | 'snow' | 'fog' | 'storm' | 'none';
+
 export type ScenePurpose =
   | 'betrayal'
   | 'danger'
@@ -197,6 +203,9 @@ export interface AdaptedClip {
   lightingMood: string;
   lightingStyle?: LightingStyle;
   atmosphere: string;
+  location?: Location;
+  timeOfDay?: TimeOfDay;
+  weather?: Weather;
   // Production hints
   estimatedDurationSeconds: number;
   backgroundContext?: string;
