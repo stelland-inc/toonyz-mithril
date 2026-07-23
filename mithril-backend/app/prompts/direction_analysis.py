@@ -10,6 +10,8 @@ that intent into Seedance camera/shot direction.
 
 import json
 
+from app.core.production_grammar import resolve
+
 MODEL_NAME = "gemini-2.5-pro"
 
 # ============================================================================
@@ -230,6 +232,30 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 샷 타입 레이블(attention_device/action/expression/mood)을 카메라 결정의 유일한 근거로 사용하지 마세요.
 반드시 `attention_X`의 physical story-intent 내용에서 연출을 추론하세요.
 
+## Movement Speed Constraint (movementSpeedConstraint) — 모션 진폭/속도의 하드 상한
+
+클립 데이터에 `movementSpeedConstraint`가 있으면, 이는 이 클립의 **모션 진폭(motion amplitude)과 속도(speed)에
+대한 하드 제약**입니다 — 무엇이 일어나는지(사건)가 아니라 그것이 카메라·피사체 움직임으로 얼마나 크고 빠르게
+표현되는지를 제한합니다.
+
+**우선순위**: `clip_narrative`는 여전히 모션이 "무엇을 담는지"(what — 인과적 사건)의 1차 근거입니다.
+`movementSpeedConstraint`는 그 모션이 "얼마나 크게/빠르게 읽히는지"(how — 진폭·속도)를 제한하는 별도의 축입니다.
+둘은 충돌하지 않습니다 — clip_narrative가 사건을 결정하고, movementSpeedConstraint가 그 사건을 표현하는 카메라의
+에너지 총량에 상한을 겁니다.
+
+- `movementSpeedConstraint`가 static 계열(정지·최소 동작)을 지시하면: clip_narrative가 이동·동작을 암시하더라도
+  카메라를 고정하거나 진폭을 최소로 유지하세요 — **tracking, handheld 추종, large 진폭 샷을 추가하지 마세요.**
+  이 경우 §하드 룰(같은 클립 내 최소 1개 샷 moderate 이상)과 상충하는 것처럼 보일 수 있으나, 상충이 아닙니다:
+  moderate 진폭을 요구하는 attention_action variant는 그 "moderate"를 **진폭 상한 안에서 가장 절제된 형태**
+  (예: 고개·상체의 작은 움직임, fixed 카메라 위에서의 인물 자세 변화)로 표현하세요 — 즉 하드 룰을 충족시키기
+  위한 구실로 tracking/handheld/large 동작을 끌어오지 마세요.
+- `movementSpeedConstraint`가 fast/erratic 계열(급박·불규칙)을 지시하면: 진폭·속도를 크게 끌어올리세요 —
+  tracking, handheld, large 진폭, 급격한 컷 전환을 적극적으로 사용하세요.
+- `movementSpeedConstraint`가 moderate 계열(느린 걸음 등 절제된 이동)을 지시하면: 진폭은 최대 moderate까지만
+  허용하고, 신중하고 절제된 속도감을 유지하세요.
+- **클립에 `movementSpeedConstraint`가 없는 경우**: 기존 방식대로 attention_X와 clip_narrative만으로 진폭·속도를
+  추론하세요 (기존 동작 유지) — 이 절은 해당 클립에 적용하지 마세요.
+
 각 `dynamic_description_X`는 2–3개의 순차적 샷을 현재형으로 묘사하세요. 각 샷은 반드시 다음 3요소를 모두 포함해야 합니다:
 - **샷 크기**: ECU / CU / MS / LS / WS 중 하나
 - **카메라 모드**: handheld / slow push-in / tracking / fixed / slow pull-out / pan / orbit 중 하나
@@ -409,6 +435,56 @@ def build_clip_narrative_lookup(
     return lookup
 
 
+def build_movement_speed_lookup(
+    adapted_scenes_by_index: dict[int, dict] | None,
+    storyboard_clip_counts: dict[int, int] | None = None,
+) -> dict[tuple[int, int], dict]:
+    """Build (scene_index, clip_index) -> {"movement_speed": tag, "movement_speed_fragment": str}
+    from the adapted scenes' `movementSpeed` field (#638, epic #634 slice-1).
+
+    Camera-layer-only (LAYER 2 / Video Master). A clip with no `movementSpeed`
+    (legacy clips) or whose tag resolves to an empty fragment (unknown tag) is
+    simply absent from the returned lookup — callers must degrade to the current
+    inferred-motion behavior rather than referencing a nonexistent constraint.
+
+    Reuses the same `storyboard_clip_counts` clip-index-mismatch guard as
+    `build_clip_narrative_lookup`: any per-clip tag pulled from
+    `adapted_scenes_by_index` is subject to the same clipIndex join risk
+    (transformation scenes forcing a 2-clip storyboard against an N-clip
+    adapted scene).
+    """
+    lookup: dict[tuple[int, int], dict] = {}
+    if not adapted_scenes_by_index:
+        return lookup
+    for scene_idx, scene in adapted_scenes_by_index.items():
+        if not isinstance(scene, dict):
+            continue
+        adapted_clips = scene.get("clips") or []
+        if storyboard_clip_counts is not None:
+            sb_count = storyboard_clip_counts.get(scene_idx)
+            if sb_count is not None and sb_count != len(adapted_clips):
+                # clipIndex axes diverge (e.g. transformation-scene 2-clip forcing) —
+                # skip the whole scene rather than risk a wrong-clip constraint join.
+                continue
+        for clip in adapted_clips:
+            if not isinstance(clip, dict):
+                continue
+            clip_idx = clip.get("clipIndex")
+            if clip_idx is None:
+                continue
+            tag = clip.get("movementSpeed")
+            fragment = resolve("movement_speed", tag)
+            if not fragment:
+                # No tag, or unknown tag resolving to "" -> omit entirely so the
+                # entry builder falls back to current inferred-motion behavior.
+                continue
+            lookup[(scene_idx, clip_idx)] = {
+                "movement_speed": tag,
+                "movement_speed_fragment": fragment,
+            }
+    return lookup
+
+
 def _build_entries(
     clips: list[dict],
     adapted_scenes_by_index: dict[int, dict] | None = None,
@@ -477,6 +553,7 @@ def _build_video_prompt_input(
     adapted_scenes_by_index: dict[int, dict] | None = None,
     rag_context: str = "",
     clip_narrative_lookup: dict[tuple[int, int], dict] | None = None,
+    movement_speed_lookup: dict[tuple[int, int], dict] | None = None,
 ) -> str:
     story_by_key = index_story_results(story_results)
 
@@ -505,6 +582,12 @@ def _build_video_prompt_input(
             narrative_entry = clip_narrative_lookup.get((scene_idx, clip_idx))
             if narrative_entry:
                 entry.update(narrative_entry)
+        # Camera-layer movement-speed constraint (#638, epic #634 slice-1). Omitted
+        # entirely when absent so the model degrades to current inferred motion.
+        if movement_speed_lookup:
+            speed_entry = movement_speed_lookup.get((scene_idx, clip_idx))
+            if speed_entry:
+                entry["movementSpeedConstraint"] = speed_entry["movement_speed_fragment"]
         entries.append(entry)
 
     entries_json = json.dumps(entries, ensure_ascii=False, indent=2)
