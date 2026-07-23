@@ -1369,6 +1369,8 @@ export interface I2VScriptDocument {
 export interface I2VSceneDocument {
   sceneIndex: number;
   sceneTitle: string;
+  /** Continuous action-line prose emitted by the Pass A action-script pass (#647). */
+  actionScript?: string;
 }
 
 export interface I2VClipDocument {
@@ -1383,6 +1385,8 @@ export interface I2VClipDocument {
   storyDetailKo?: string;
   storyGroupLabel?: string;
   storyGroupSize?: number;
+  /** Per-clip causal narrative emitted by the Pass A action-script pass (#647). */
+  clipNarrative?: string;
   // Prompts
   imagePrompt: string;
   imagePromptEnd?: string; // Optional end frame prompt for split frames
@@ -1426,6 +1430,8 @@ export interface SaveI2VScriptInput {
 
 export interface SaveI2VSceneInput {
   sceneTitle: string;
+  /** Continuous action-line prose emitted by the Pass A action-script pass (#647). */
+  actionScript?: string;
 }
 
 export interface SaveI2VClipInput {
@@ -1438,6 +1444,8 @@ export interface SaveI2VClipInput {
   storyDetailKo?: string;
   storyGroupLabel?: string;
   storyGroupSize?: number;
+  /** Per-clip causal narrative emitted by the Pass A action-script pass (#647). */
+  clipNarrative?: string;
   imagePrompt: string;
   imagePromptEnd?: string; // Optional end frame prompt for split frames
   videoPrompt: string;

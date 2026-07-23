@@ -30,10 +30,6 @@ STORY_ADAPTATION_SCHEMA = {
                     },
                     "conversion_reason": {"type": "STRING"},
                     "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
-                    "direction_archetype": {
-                        "type": "STRING",
-                        "enum": ["pursuit", "duel", "impact", "journey", "atmosphere", "reveal", "confrontation", "interrogation", "negotiation"],
-                    },
                     "scene_purpose": {
                         "type": "STRING",
                         "enum": ["betrayal", "danger", "reveal", "regression", "confession", "awakening", "battle", "romance_tension", "grief", "revenge", "cliffhanger"],
@@ -42,8 +38,6 @@ STORY_ADAPTATION_SCHEMA = {
                         "type": "STRING",
                         "enum": ["standard", "filler"],
                     },
-                    "direction_style_mood": {"type": "STRING"},
-                    "cinematic_approach": {"type": "STRING"},
                     "follows_reference_index": {"type": "INTEGER"},
                     "direction_goal": {
                         "type": "STRING",
@@ -85,29 +79,14 @@ STORY_ADAPTATION_SCHEMA = {
                                     },
                                 },
                                 "focus_character": {"type": "STRING"},
-                                "shot_type": {
-                                    "type": "STRING",
-                                    "enum": ["extreme_close_up", "close_up", "medium_close_up", "medium", "medium_wide", "wide", "extreme_wide", "over_shoulder", "pov"],
-                                },
-                                "camera_movement": {
-                                    "type": "STRING",
-                                    "enum": ["static", "pan", "tilt", "zoom_in", "zoom_out", "dolly", "tracking", "handheld"],
-                                },
-                                "transition_out": {
-                                    "type": "STRING",
-                                    "enum": ["cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve"],
-                                },
                                 "movement_speed": {
                                     "type": "STRING",
                                     "enum": ["walk_slow", "run_fast", "static", "erratic"],
                                 },
-                                "color_palette": {"type": "ARRAY", "items": {"type": "STRING"}},
-                                "lighting_mood": {"type": "STRING"},
                                 "lighting_style": {
                                     "type": "STRING",
                                     "enum": ["dramatic_backlight", "soft_ambient", "harsh_spotlight"],
                                 },
-                                "atmosphere": {"type": "STRING"},
                                 "estimated_duration_seconds": {"type": "NUMBER"},
                                 "background_context": {"type": "STRING"},
                                 # Clip env OVERRIDES (issue #643) — leave absent to inherit the
@@ -127,9 +106,8 @@ STORY_ADAPTATION_SCHEMA = {
                                 },
                                 "env_override_reason": {"type": "STRING"},
                                 "prop_notes": {"type": "STRING"},
-                                "sound_design_hint": {"type": "STRING"},
                             },
-                            "required": ["clip_index", "action", "emotional_beat", "characters_featured", "shot_type", "camera_movement", "transition_out", "movement_speed", "color_palette", "lighting_mood", "lighting_style", "atmosphere", "estimated_duration_seconds"],
+                            "required": ["clip_index", "action", "emotional_beat", "characters_featured", "movement_speed", "lighting_style", "estimated_duration_seconds"],
                         },
                     },
                 },
@@ -231,6 +209,53 @@ ACTION_SCRIPT_SCHEMA = {
                     },
                 },
                 "required": ["scene_index", "action_script", "clips"],
+            },
+        },
+    },
+    "required": ["scenes"],
+}
+
+
+# Pass B (direction) — spec docs/story-adaptation-narrative-direction-split-spec.md §2-3
+# (issue #653/SAS-2). B-owned fields only: directorial intent (scene) + visual/atmosphere/
+# sound (clip). No authority over narrative content, scene order, hookType, or
+# adaptationAction — those are frozen by Pass A and merged back untouched (see
+# _apply_direction, app/core/story_reasoning.py).
+DIRECTION_PASS_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "scenes": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "scene_index": {"type": "INTEGER"},
+                    "direction_archetype": {
+                        "type": "STRING",
+                        "enum": ["pursuit", "duel", "impact", "journey", "atmosphere", "reveal", "confrontation", "interrogation", "negotiation"],
+                    },
+                    "direction_style_mood": {"type": "STRING"},
+                    "cinematic_approach": {"type": "STRING"},
+                    "clips": {
+                        "type": "ARRAY",
+                        "items": {
+                            "type": "OBJECT",
+                            "properties": {
+                                "clip_index": {"type": "INTEGER"},
+                                "color_palette": {"type": "ARRAY", "items": {"type": "STRING"}},
+                                "lighting_mood": {"type": "STRING"},
+                                "atmosphere": {"type": "STRING"},
+                                "transition_out": {
+                                    "type": "STRING",
+                                    "enum": ["cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve"],
+                                },
+                                "sound_design_hint": {"type": "STRING"},
+                            },
+                            "required": ["clip_index", "color_palette", "lighting_mood", "atmosphere", "transition_out"],
+                        },
+                    },
+                },
+                "required": ["scene_index", "direction_archetype", "direction_style_mood", "cinematic_approach", "clips"],
             },
         },
     },
@@ -402,14 +427,10 @@ def _build_animation_prompt(
 
 액션 밀도 원칙 (각 클립에 적용):
 - Visual Hook: 클립의 첫 1초에 가장 큰 시각적 변화(폭발, 빠른 줌인, Fast Motion 등)를 배치하세요
-- Time-Slice Structure: 클립을 길이에 따라 시간 구간으로 나눠 구간마다 카메라 앵글 또는 동작 강도가 달라지도록 구성하세요. 단, 구간 수는 아래 '클립 길이별 전개 구조'를 따릅니다 (5초=단일 구간, 8초=2단계, 10초=최대 2비트+전환). 5초 클립을 억지로 여러 단계로 쪼개지 마세요
-- Double Contrast: 모든 씬 전환 시 샷 사이즈(Close-up → Wide 등)와 카메라 모드(Static → Handheld 등)를 동시에 바꾸세요
+- Time-Slice Structure: 클립을 길이에 따라 시간 구간으로 나눠 구간마다 동작 강도가 달라지도록 구성하세요. 단, 구간 수는 아래 '클립 길이별 전개 구조'를 따릅니다 (5초=단일 구간, 8초=2단계, 10초=최대 2비트+전환). 5초 클립을 억지로 여러 단계로 쪼개지 마세요
 - Physics-Based Action: "싸운다"가 아니라 "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다"처럼 물리적 충돌 결과를 묘사하세요
 
-연출 계획 (direction plan) — 각 씬에 대해:
-- directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
-- directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Handheld urgency' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, handheld urgency, anamorphic lens flares")
-- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 샷 사이즈·카메라 모드 전환을 명시하세요. 다단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)는 8초 이상 클립이 포함된 씬에 적용하고, 짧은 5초 단일 비트 클립에는 강요하지 마세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
+씬 태깅 — 각 씬에 대해:
 - scenePurpose: 이 씬의 감정·서사적 목적을 다음 중 하나로 태깅하세요: betrayal(배신·반전 핵심), danger(위기·위험 핵심), reveal(정보 공개·충격 폭로), regression(회귀·시간역행), confession(고백·감정 집중), awakening(각성·결심), battle(물리적 전투·액션), romance_tension(미묘한 로맨스 긴장), grief(상실·슬픔), revenge(복수·반격 예고), cliffhanger(다음 장면 궁금증). 확신이 없으면 생략해도 됩니다.{reference_attribution_line}
 - sceneTier: 이 씬의 정보 밀도를 standard 또는 filler 중 하나로 태깅하세요 (핵심 반전·위기·클리프행어급 씬은 별도로 자동 분류되므로 여기서는 태깅하지 마세요)
   - standard: 고조·갈등·대화 등 일반적인 스토리 진행 씬
@@ -419,17 +440,11 @@ def _build_animation_prompt(
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
 - 각 씬은 반드시 2~8개의 클립을 가져야 합니다
 - action: 해당 클립에서 일어나는 물리적 동작을 구체적으로 묘사하세요 (예: "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다")
-- shotType: extreme_close_up / close_up / medium_close_up / medium / medium_wide / wide / extreme_wide / over_shoulder / pov 중 하나
-- cameraMovement: static / pan / tilt / zoom_in / zoom_out / dolly / tracking / handheld 중 하나
-- transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
 - movementSpeed: 이 클립의 동작 속도감 — walk_slow(느긋하고 절제된 페이싱) / run_fast(긴급하고 추격전 같은 에너지) / static(정지·움직임 없는 고정 숏) / erratic(불규칙하고 예측 불가능한 혼돈스러운 움직임) 중 하나
 - emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
 - charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
 - characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])
-- colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
-- lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
 - lightingStyle: 조명 카테고리 — dramatic_backlight(강한 역광/실루엣) / soft_ambient(부드럽고 확산된 은은한 조명) / harsh_spotlight(강한 직사광 스포트라이트, 고대비) 중 하나
-- atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
 - environment (씬 레벨, scene.environment): 이 씬 전체의 기본 환경을 씬마다 한 번만 지정하세요 — location(indoor/outdoor/vehicle/mixed), timeOfDay(dawn/day/dusk/night), weather(clear/rain/snow/fog/storm/none). 같은 씬의 모든 클립은 기본적으로 이 환경을 상속합니다.
 - 클립의 location / timeOfDay / weather (선택, 오버라이드 전용): 씬 환경과 동일하면 **반드시 비워 두세요** (상속됨). 스토리상 이 클립에서 환경이 실제로 바뀔 때만(예: 인물이 실내에서 실외로 나감, 시간 경과) 바뀐 축만 채우고, envOverrideReason에 그 사유를 반드시 적으세요. 씬 환경과 같은 값을 클립마다 반복해서 채우지 마세요 — 이렇게 해야 씬 내 연속성이 구조적으로 보장됩니다.
 - 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
@@ -442,7 +457,6 @@ def _build_animation_prompt(
 - internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
 - backgroundContext (선택): 배경 장소 및 설정 설명
 - propNotes (선택): 중요한 소품이나 오브젝트 메모
-- soundDesignHint (선택): 음향 효과 또는 BGM 힌트
 - 원작 텍스트에 등장하지 않는 캐릭터를 임의로 생성하지 마세요
 
 소설 텍스트:
@@ -517,10 +531,7 @@ def _build_trailer_prompt(
   compress vs omit 판단 기준: 축소된 씬만 보고도 원작 사건을 재구성할 수 있다면 compress, 재구성이 불가능하고 다음 씬으로 넘어가기 위한 최소한의 연결고리만 남았다면 omit입니다.
   각 씬을 원작에서 실제로 어떻게 가져왔는지 가장 정확히 설명하는 값을 선택하세요
 
-연출 계획 (direction plan) — 각 씬에 대해:
-- directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
-- directionStyleMood: 시각적 톤과 분위기를 영어로 (예: "dark suspense, kinetic close-up energy")
-- cinematicApproach: 씬 연출 방식 1-2문장 영어 (예: "Open with an insert cut, escalate through tight cross-cuts, resolve with a wide pull-back")
+씬 태깅 — 각 씬에 대해:
 - scenePurpose: 이 씬의 감정·서사적 목적을 다음 중 하나로 태깅하세요: betrayal(배신·반전 핵심), danger(위기·위험 핵심), reveal(정보 공개·충격 폭로), regression(회귀·시간역행), confession(고백·감정 집중), awakening(각성·결심), battle(물리적 전투·액션), romance_tension(미묘한 로맨스 긴장), grief(상실·슬픔), revenge(복수·반격 예고), cliffhanger(다음 장면 궁금증). 확신이 없으면 생략해도 됩니다.{reference_attribution_line}
 - sceneTier: 이 씬의 정보 밀도를 standard 또는 filler 중 하나로 태깅하세요 (핵심 반전·위기·클리프행어급 씬은 별도로 자동 분류되므로 여기서는 태깅하지 마세요)
   - standard: 고조·갈등·대화 등 일반적인 스토리 진행 씬
@@ -530,17 +541,11 @@ def _build_trailer_prompt(
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
 - 각 씬은 반드시 2~8개의 클립을 가져야 합니다
 - action: 해당 클립에서 일어나는 물리적 동작을 구체적으로 묘사하세요 (예: "주먹이 얼굴에 꽂히며 고개가 꺾이고 땀방울이 비산한다")
-- shotType: extreme_close_up / close_up / medium_close_up / medium / medium_wide / wide / extreme_wide / over_shoulder / pov 중 하나
-- cameraMovement: static / pan / tilt / zoom_in / zoom_out / dolly / tracking / handheld 중 하나
-- transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
 - movementSpeed: 이 클립의 동작 속도감 — walk_slow(느긋하고 절제된 페이싱) / run_fast(긴급하고 추격전 같은 에너지) / static(정지·움직임 없는 고정 숏) / erratic(불규칙하고 예측 불가능한 혼돈스러운 움직임) 중 하나
 - emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
 - charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
 - characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])
-- colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
-- lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
 - lightingStyle: 조명 카테고리 — dramatic_backlight(강한 역광/실루엣) / soft_ambient(부드럽고 확산된 은은한 조명) / harsh_spotlight(강한 직사광 스포트라이트, 고대비) 중 하나
-- atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
 - environment (씬 레벨, scene.environment): 이 씬 전체의 기본 환경을 씬마다 한 번만 지정하세요 — location(indoor/outdoor/vehicle/mixed), timeOfDay(dawn/day/dusk/night), weather(clear/rain/snow/fog/storm/none). 같은 씬의 모든 클립은 기본적으로 이 환경을 상속합니다.
 - 클립의 location / timeOfDay / weather (선택, 오버라이드 전용): 씬 환경과 동일하면 **반드시 비워 두세요** (상속됨). 스토리상 이 클립에서 환경이 실제로 바뀔 때만(예: 인물이 실내에서 실외로 나감, 시간 경과) 바뀐 축만 채우고, envOverrideReason에 그 사유를 반드시 적으세요. 씬 환경과 같은 값을 클립마다 반복해서 채우지 마세요 — 이렇게 해야 씬 내 연속성이 구조적으로 보장됩니다.
 - 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
@@ -553,7 +558,6 @@ def _build_trailer_prompt(
 - internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
 - backgroundContext (선택): 배경 장소 및 설정 설명
 - propNotes (선택): 중요한 소품이나 오브젝트 메모
-- soundDesignHint (선택): 음향 효과 또는 BGM 힌트
 - 원작 텍스트에 등장하지 않는 캐릭터를 임의로 생성하지 마세요
 
 소설 텍스트:
@@ -707,3 +711,63 @@ def _build_action_script_prompt(scenes: list[dict]) -> str:
 
 각 씬(scene_index)마다 하나의 {{scene_index, action_script, clips: [{{clip_index, clip_narrative}}, ...]}}를
 JSON으로 출력하세요."""
+
+
+def _build_direction_prompt(scenes: list[dict]) -> str:
+    """Pass B (direction) — spec §2-3 (issue #653/SAS-2). Takes Pass A's finished scenes as
+    read-only input context and asks only for directorial intent (scene) + visual/atmosphere/
+    sound (clip). Mirrors #542's "carry as-is, no regeneration" contract: Pass B has no
+    authority to reorder scenes, change hookType/adaptationAction, or edit narrative content
+    (action/dialogue/internalThought) — those are echoed back for context only."""
+    blocks = []
+    for scene_index, scene in enumerate(scenes):
+        clips = scene.get("clips", [])
+        if not clips:
+            continue
+        clip_lines = []
+        for i, c in enumerate(clips):
+            clip_lines.append(
+                f"  [clip {c.get('clipIndex', i)}]"
+                f" action: {c.get('action', '')}"
+                f" | emotional_beat: {c.get('emotionalBeat', '')}"
+                f" | dialogue: {c.get('dialogue') or ''}"
+                f" | duration: {c.get('estimatedDurationSeconds', 5)}s"
+                f" | background: {c.get('backgroundContext') or ''}"
+            )
+        env = scene.get("environment") or {}
+        env_str = ", ".join(f"{k}={v}" for k, v in env.items() if v) or "미지정"
+        blocks.append(
+            f"씬 {scene_index} [{scene.get('sceneTitle', '')}]"
+            f" (hookType: {scene.get('hookType', '')}, scenePurpose: {scene.get('scenePurpose') or '미지정'},"
+            f" environment: {env_str}):\n"
+            f"  narrative_beat: {scene.get('narrativeBeat', '')}\n"
+            + "\n".join(clip_lines)
+        )
+    scenes_block = "\n\n".join(blocks)
+    return f"""당신은 연출(direction) 전문가입니다. 아래는 이미 확정된 스토리 각색 결과입니다 —
+씬의 순서, 내용, 대사, 내면 독백은 절대 변경할 수 없으며 참고용으로만 제공됩니다.
+
+**금지 사항 (반드시 준수):**
+- 씬 순서를 바꾸거나 씬을 추가/삭제/병합하지 마세요.
+- hookType, adaptationAction 값을 변경하거나 재해석하지 마세요.
+- action, dialogue, internalThought 등 서사 내용을 새로 쓰거나 수정하지 마세요 — 오직
+  아래에 명시된 연출 필드만 채우세요.
+
+각 씬에 대해 다음 연출 필드를 작성하세요:
+- directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
+- directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Handheld urgency' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, handheld urgency, anamorphic lens flares")
+- cinematicApproach: 씬 연출 방식을 영어로 작성하되, 샷 사이즈·카메라 모드 전환을 명시하세요. 다단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)는 8초 이상 클립이 포함된 씬에 적용하고, 짧은 5초 단일 비트 클립에는 강요하지 마세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
+
+각 씬의 clips 배열에 있는 클립마다 다음 필드를 작성하세요:
+- colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
+- lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
+- atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
+- transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
+- soundDesignHint (선택): 음향 효과 또는 BGM 힌트
+
+씬 목록 (읽기 전용 컨텍스트):
+{scenes_block}
+
+각 씬(scene_index)마다 하나의 {{scene_index, direction_archetype, direction_style_mood,
+cinematic_approach, clips: [{{clip_index, color_palette, lighting_mood, atmosphere,
+transition_out, sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""

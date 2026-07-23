@@ -1661,6 +1661,8 @@ export type StoryboardJobStatus =
  */
 export interface StoryboardScene {
   sceneTitle: string;
+  /** Continuous action-line prose emitted by the Pass A action-script pass (#647, I2V only). */
+  actionScript?: string;
   clips: Array<{
     story: string;
     attentionDevice?: string;
@@ -1674,6 +1676,8 @@ export interface StoryboardScene {
     storyDetailKo?: string;
     storyGroupLabel?: string;
     storyGroupSize?: number;
+    /** Per-clip causal narrative emitted by the Pass A action-script pass (#647, I2V only). */
+    clipNarrative?: string;
     imagePrompt: string;
     imagePromptEnd?: string;
     videoPrompt: string;

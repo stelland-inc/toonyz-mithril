@@ -2643,6 +2643,7 @@ class I2VScriptService:
             scene_data = {
                 "sceneIndex": scene_index,
                 "sceneTitle": scene.get("sceneTitle", ""),
+                "actionScript": scene.get("actionScript", ""),
             }
             await self._scene_ref(project_id, scene_index).set(scene_data)
 
@@ -2658,6 +2659,7 @@ class I2VScriptService:
                     "storyDetailKo": clip.get("storyDetailKo", ""),
                     "storyGroupLabel": clip.get("storyGroupLabel", ""),
                     "storyGroupSize": clip.get("storyGroupSize"),
+                    "clipNarrative": clip.get("clipNarrative", ""),
                     "imagePrompt": clip.get("imagePrompt", ""),
                     "imagePromptEnd": clip.get("imagePromptEnd", ""),
                     "videoPrompt": clip.get("videoPrompt", ""),

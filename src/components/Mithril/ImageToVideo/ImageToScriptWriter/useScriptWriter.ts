@@ -55,6 +55,7 @@ function toSaveI2VClipInput(clip: Continuity): SaveI2VClipInput {
     storyDetailKo: clip.storyDetailKo,
     storyGroupLabel: clip.storyGroupLabel,
     storyGroupSize: clip.storyGroupSize,
+    clipNarrative: clip.clipNarrative,
     imagePrompt: clip.imagePrompt || '',
     imagePromptEnd: clip.imagePromptEnd || '',
     videoPrompt: clip.videoPrompt || '',
@@ -211,6 +212,7 @@ export function useScriptWriter() {
             storyDetailKo: c.storyDetailKo || '',
             storyGroupLabel: c.storyGroupLabel || '',
             storyGroupSize: c.storyGroupSize,
+            clipNarrative: c.clipNarrative || '',
             imagePrompt: c.imagePrompt || '',
             imagePromptEnd: c.imagePromptEnd,
             videoPrompt: c.videoPrompt || '',
@@ -238,6 +240,7 @@ export function useScriptWriter() {
 
           loadedScenes.push({
             sceneTitle: scene.sceneTitle,
+            actionScript: scene.actionScript || '',
             clips,
           });
         }
@@ -588,7 +591,7 @@ export function useScriptWriter() {
     // Save scenes and clips
     for (let sceneIndex = 0; sceneIndex < scenes.length; sceneIndex++) {
       const scene = scenes[sceneIndex];
-      await saveI2VScene(projectId, sceneIndex, { sceneTitle: scene.sceneTitle });
+      await saveI2VScene(projectId, sceneIndex, { sceneTitle: scene.sceneTitle, actionScript: scene.actionScript });
 
       for (let clipIndex = 0; clipIndex < scene.clips.length; clipIndex++) {
         const clip = scene.clips[clipIndex];
