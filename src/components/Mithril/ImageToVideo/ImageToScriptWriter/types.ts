@@ -29,6 +29,8 @@ export interface CameraComposition {
 export interface Continuity {
   story: string;
   storyDetailKo?: string;
+  /** Per-clip causal narrative emitted by the Pass A action-script pass (#647). */
+  clipNarrative?: string;
   storyGroupLabel?: string;
   storyGroupSize?: number;
   imagePrompt: string;
@@ -66,6 +68,8 @@ export interface VoicePrompt {
 // Scene containing multiple clips
 export interface Scene {
   sceneTitle: string;
+  /** Continuous action-line prose emitted by the Pass A action-script pass (#647). */
+  actionScript?: string;
   clips: Continuity[];
 }
 

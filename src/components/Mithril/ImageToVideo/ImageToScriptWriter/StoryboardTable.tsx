@@ -68,9 +68,22 @@ function getCameraComposition(clip: Continuity): CameraComposition {
 export const StoryboardTable: React.FC<StoryboardTableProps> = ({ data, voicePrompts, hasEndPrompt, onUpdateClip, onReplaceReferenceImage }) => {
   const [currentPage, setCurrentPage] = useState(1);
   const [uploadingCell, setUploadingCell] = useState<string | null>(null);
+  const [expandedActionScripts, setExpandedActionScripts] = useState<Set<number>>(new Set());
+
+  const toggleActionScript = (sceneIndex: number) => {
+    setExpandedActionScripts((prev) => {
+      const next = new Set(prev);
+      if (next.has(sceneIndex)) {
+        next.delete(sceneIndex);
+      } else {
+        next.add(sceneIndex);
+      }
+      return next;
+    });
+  };
 
   const clipHeaders = [
-    "Clip", "Length", "Acc. Time", "BG ID", "Reference", "Story",
+    "Clip", "Length", "Acc. Time", "BG ID", "Reference", "Story", "Narrative",
     "Composition",
     "Image Prompt (Start)",
     ...(hasEndPrompt ? ["Image Prompt (End)"] : []),
@@ -207,10 +220,33 @@ export const StoryboardTable: React.FC<StoryboardTableProps> = ({ data, voicePro
           <tbody className="divide-y divide-gray-700 bg-gray-900">
             {currentRows.map((row, idx) => {
               if (row.type === 'scene-header') {
+                const scene = data[row.sceneIndex];
+                const hasActionScript = !!scene?.actionScript?.trim();
+                const isExpanded = expandedActionScripts.has(row.sceneIndex);
                 return (
                   <tr key={`h-${row.sceneIndex}-${idx}`} className="bg-cyan-900/20 border-l-4 border-cyan-500">
-                    <td colSpan={clipHeaders.length} className="px-4 py-3 text-sm font-bold text-cyan-100 sticky left-0 z-10 bg-cyan-900/20">
-                      Scene {row.sceneIndex + 1}: {row.sceneTitle}
+                    <td colSpan={clipHeaders.length} className="px-4 py-3 sticky left-0 z-10 bg-cyan-900/20">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-sm font-bold text-cyan-100">
+                          Scene {row.sceneIndex + 1}: {row.sceneTitle}
+                        </span>
+                        {hasActionScript && (
+                          <button
+                            type="button"
+                            onClick={() => toggleActionScript(row.sceneIndex)}
+                            className="text-[11px] font-semibold uppercase tracking-wide text-cyan-300 hover:text-cyan-200"
+                          >
+                            {isExpanded ? 'Hide' : 'Show'} Action Script
+                          </button>
+                        )}
+                      </div>
+                      {hasActionScript && isExpanded && (
+                        <div className="mt-2 rounded border border-cyan-800/60 bg-gray-950/40 px-3 py-2">
+                          <p className="whitespace-pre-wrap text-xs leading-relaxed text-gray-300">
+                            {scene!.actionScript}
+                          </p>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 );
@@ -311,6 +347,10 @@ export const StoryboardTable: React.FC<StoryboardTableProps> = ({ data, voicePro
                         <div className="text-[10px] uppercase tracking-wide text-cyan-300/80 mb-1">{clip.storyGroupLabel}</div>
                       )}
                       {clip.story}
+                    </td>
+
+                    <td className="px-3 py-3 text-[11px] text-gray-400 min-w-[180px] leading-relaxed border-r border-gray-800 italic">
+                      {clip.clipNarrative || '-'}
                     </td>
 
                     <td className="px-3 py-3 min-w-[280px] border-r border-gray-800">

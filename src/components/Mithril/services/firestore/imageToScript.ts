@@ -144,6 +144,7 @@ export async function saveI2VScene(
   await setDoc(docRef, {
     sceneIndex,
     sceneTitle: input.sceneTitle,
+    ...(input.actionScript ? { actionScript: input.actionScript } : {}),
   });
 }
 
