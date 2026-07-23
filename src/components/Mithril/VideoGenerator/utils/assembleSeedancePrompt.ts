@@ -7,25 +7,37 @@ export interface SeedanceBilingualPrompt {
 
 /**
  * Assembles the Seedance director prompt from discrete DirectionAnalysis fields.
- * Section order per spec §5.1: Style & Mood → Dynamic Description → Static Description → (Audio for dialogue only)
+ * When narrativeAction is present (#633), it leads: Action → Camera → Setting → Style & Mood → (Audio for dialogue only).
+ * Legacy clips without narrativeAction keep the original order: Style & Mood → Dynamic Description → Static Description → (Audio).
  * Returns [{lang:'en',prompt},{lang:'ko',prompt}]
  */
 export function assembleSeedancePrompt(da: DirectionAnalysis): SeedanceBilingualPrompt[] {
-  const enParts: string[] = [
-    `Style & Mood: ${da.styleMood}`,
-    `Dynamic Description: ${[da.dynamicDescriptionA, da.dynamicDescriptionB, da.dynamicDescriptionC, da.dynamicDescriptionD].filter(Boolean).join(" ")}`,
-    `Static Description: ${da.staticDescription}`,
-  ];
+  const dynamic = [da.dynamicDescriptionA, da.dynamicDescriptionB, da.dynamicDescriptionC, da.dynamicDescriptionD]
+    .filter(Boolean)
+    .join(" ");
+  const enParts: string[] = da.narrativeAction
+    ? [
+        `Action: ${da.narrativeAction}`,
+        `Camera: ${dynamic}`,
+        `Setting: ${da.staticDescription}`,
+        `Style & Mood: ${da.styleMood}`,
+      ]
+    : [
+        `Style & Mood: ${da.styleMood}`,
+        `Dynamic Description: ${dynamic}`,
+        `Static Description: ${da.staticDescription}`,
+      ];
   if (da.archetypeCategory === "dialogue" && da.audioNotes) {
     enParts.push(`Audio: ${da.audioNotes}`);
   }
   const enPrompt = enParts.join(" ");
 
-  const koPrompt = da.seedancePromptKo || enPrompt;
-
+  // KO slot mirrors EN. The model no longer emits a separate KO rewrite
+  // (seedance_prompt_ko removed — it was generated + stored but never submitted;
+  // only the EN prompt at index [0] reaches the video provider).
   return [
     { lang: "en", prompt: enPrompt },
-    { lang: "ko", prompt: koPrompt },
+    { lang: "ko", prompt: enPrompt },
   ];
 }
 
@@ -52,11 +64,18 @@ export function assembleSeedanceVariantPrompt(
     [da.dynamicDescriptionA, da.dynamicDescriptionB, da.dynamicDescriptionC, da.dynamicDescriptionD]
       .filter(Boolean)
       .join(" ");
-  const parts: string[] = [
-    `Style & Mood: ${da.styleMood}`,
-    `Dynamic Description: ${dynamic}`,
-    `Static Description: ${da.staticDescription}`,
-  ];
+  const parts: string[] = da.narrativeAction
+    ? [
+        `Action: ${da.narrativeAction}`,
+        `Camera: ${dynamic}`,
+        `Setting: ${da.staticDescription}`,
+        `Style & Mood: ${da.styleMood}`,
+      ]
+    : [
+        `Style & Mood: ${da.styleMood}`,
+        `Dynamic Description: ${dynamic}`,
+        `Static Description: ${da.staticDescription}`,
+      ];
   if (da.archetypeCategory === "dialogue" && da.audioNotes) {
     parts.push(`Audio: ${da.audioNotes}`);
   }

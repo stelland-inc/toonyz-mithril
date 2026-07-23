@@ -726,6 +726,8 @@ export interface DirectionAnalysis {
   archetypeCategory: 'action' | 'general' | 'dialogue';
   sceneArchetype: SceneArchetype;
   styleMood: string;
+  /** Sanitized present-tense physical motion derived from clipNarrative (#633). Empty for clips without a clipNarrative — legacy prompt shape unchanged. */
+  narrativeAction?: string;
   dynamicDescriptionA: string;
   dynamicDescriptionB: string;
   dynamicDescriptionC: string;
@@ -734,7 +736,6 @@ export interface DirectionAnalysis {
   lightingNotes: string;
   negativeConstraints: string;
   audioNotes?: string;
-  seedancePromptKo?: string;
   /** Reason set by direction-analysis when it deviates from the stage-05 adaptation_style_seed (archetype/style/shot-sequence). Empty when the seed was inherited as-is. */
   seedOverrideReason?: string;
   /** @deprecated use dynamicDescriptionA */
