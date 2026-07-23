@@ -36,7 +36,10 @@ def test_build_prompt_includes_clip_narrative_and_camera_hint() -> None:
 def test_camera_hint_from_composition() -> None:
     assert "none" in _camera_hint_from_composition(None)
     assert "none" in _camera_hint_from_composition({})
-    assert _camera_hint_from_composition({"angle": "low", "movement": "push-in"}) == "low, push-in"
+    # Real CameraComposition keys: shotSize, angle, impliedMovement (order-stable).
+    assert _camera_hint_from_composition({"shotSize": "MS", "angle": "low", "impliedMovement": "push-in"}) == "MS, low, push-in"
+    # Unrelated keys (confidence, subjectPlacement) are ignored, not dumped into the hint.
+    assert _camera_hint_from_composition({"angle": "low", "confidence": 0.8, "subjectPlacement": ["left"]}) == "low"
 
 
 def test_apply_overwrites_video_prompt_by_position() -> None:

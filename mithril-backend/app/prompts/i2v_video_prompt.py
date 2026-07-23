@@ -38,10 +38,15 @@ I2V_VIDEO_PROMPT_SCHEMA = {
 
 
 def _camera_hint_from_composition(composition: dict | None) -> str:
+    _NONE = "none — infer one primary camera instruction from the beat"
     if not isinstance(composition, dict):
-        return "none — infer one primary camera instruction from the beat"
-    parts = [str(v) for v in composition.values() if v]
-    return ", ".join(parts) if parts else "none — infer one primary camera instruction from the beat"
+        return _NONE
+    parts = [
+        str(composition.get(k)).strip()
+        for k in ("shotSize", "angle", "impliedMovement")
+        if str(composition.get(k) or "").strip()
+    ]
+    return ", ".join(parts) if parts else _NONE
 
 
 def _build_i2v_video_prompt_prompt(scenes: list[dict]) -> str:
