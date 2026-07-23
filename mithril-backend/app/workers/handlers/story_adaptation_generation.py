@@ -244,6 +244,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 "shotType": c.get("shot_type", "medium"),
                 "cameraMovement": c.get("camera_movement", "static"),
                 "transitionOut": c.get("transition_out", "cut"),
+                "movementSpeed": c.get("movement_speed", "static"),
                 "colorPalette": c.get("color_palette", []),
                 "lightingMood": c.get("lighting_mood", ""),
                 "atmosphere": c.get("atmosphere", ""),

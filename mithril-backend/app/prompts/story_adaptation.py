@@ -87,6 +87,10 @@ STORY_ADAPTATION_SCHEMA = {
                                     "type": "STRING",
                                     "enum": ["cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve"],
                                 },
+                                "movement_speed": {
+                                    "type": "STRING",
+                                    "enum": ["walk_slow", "run_fast", "static", "erratic"],
+                                },
                                 "color_palette": {"type": "ARRAY", "items": {"type": "STRING"}},
                                 "lighting_mood": {"type": "STRING"},
                                 "atmosphere": {"type": "STRING"},
@@ -95,7 +99,7 @@ STORY_ADAPTATION_SCHEMA = {
                                 "prop_notes": {"type": "STRING"},
                                 "sound_design_hint": {"type": "STRING"},
                             },
-                            "required": ["clip_index", "action", "emotional_beat", "characters_featured", "shot_type", "camera_movement", "transition_out", "color_palette", "lighting_mood", "atmosphere", "estimated_duration_seconds"],
+                            "required": ["clip_index", "action", "emotional_beat", "characters_featured", "shot_type", "camera_movement", "transition_out", "movement_speed", "color_palette", "lighting_mood", "atmosphere", "estimated_duration_seconds"],
                         },
                     },
                 },
@@ -388,6 +392,7 @@ def _build_animation_prompt(
 - shotType: extreme_close_up / close_up / medium_close_up / medium / medium_wide / wide / extreme_wide / over_shoulder / pov 중 하나
 - cameraMovement: static / pan / tilt / zoom_in / zoom_out / dolly / tracking / handheld 중 하나
 - transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
+- movementSpeed: 이 클립의 동작 속도감 — walk_slow(느긋하고 절제된 페이싱) / run_fast(긴급하고 추격전 같은 에너지) / static(정지·움직임 없는 고정 숏) / erratic(불규칙하고 예측 불가능한 혼돈스러운 움직임) 중 하나
 - emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
 - charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
 - characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])
@@ -495,6 +500,7 @@ def _build_trailer_prompt(
 - shotType: extreme_close_up / close_up / medium_close_up / medium / medium_wide / wide / extreme_wide / over_shoulder / pov 중 하나
 - cameraMovement: static / pan / tilt / zoom_in / zoom_out / dolly / tracking / handheld 중 하나
 - transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
+- movementSpeed: 이 클립의 동작 속도감 — walk_slow(느긋하고 절제된 페이싱) / run_fast(긴급하고 추격전 같은 에너지) / static(정지·움직임 없는 고정 숏) / erratic(불규칙하고 예측 불가능한 혼돈스러운 움직임) 중 하나
 - emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
 - charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
 - characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])

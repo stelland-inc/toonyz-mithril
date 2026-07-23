@@ -128,6 +128,8 @@ export type CameraMovement =
 export type TransitionType =
   | 'cut' | 'smash_cut' | 'fade' | 'match_cut' | 'whip_pan' | 'dissolve';
 
+export type MovementSpeed = 'walk_slow' | 'run_fast' | 'static' | 'erratic';
+
 export type ScenePurpose =
   | 'betrayal'
   | 'danger'
@@ -187,6 +189,7 @@ export interface AdaptedClip {
   shotType: ShotType;
   cameraMovement: CameraMovement;
   transitionOut: TransitionType;
+  movementSpeed?: MovementSpeed;
   // Visual direction
   colorPalette: string[];
   lightingMood: string;
