@@ -52,6 +52,16 @@ STORY_ADAPTATION_SCHEMA = {
                     "direction_pattern_id": {"type": "STRING"},
                     "direction_pattern_confidence": {"type": "NUMBER"},
                     "direction_matched_triggers": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    # Scene-level environment (issue #643) — canonical for the whole scene;
+                    # clips inherit unless they emit an override axis + env_override_reason.
+                    "environment": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "location": {"type": "STRING", "enum": ["indoor", "outdoor", "vehicle", "mixed"]},
+                            "time_of_day": {"type": "STRING", "enum": ["dawn", "day", "dusk", "night"]},
+                            "weather": {"type": "STRING", "enum": ["clear", "rain", "snow", "fog", "storm", "none"]},
+                        },
+                    },
                     "clips": {
                         "type": "ARRAY",
                         "items": {
@@ -87,15 +97,39 @@ STORY_ADAPTATION_SCHEMA = {
                                     "type": "STRING",
                                     "enum": ["cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve"],
                                 },
+                                "movement_speed": {
+                                    "type": "STRING",
+                                    "enum": ["walk_slow", "run_fast", "static", "erratic"],
+                                },
                                 "color_palette": {"type": "ARRAY", "items": {"type": "STRING"}},
                                 "lighting_mood": {"type": "STRING"},
+                                "lighting_style": {
+                                    "type": "STRING",
+                                    "enum": ["dramatic_backlight", "soft_ambient", "harsh_spotlight"],
+                                },
                                 "atmosphere": {"type": "STRING"},
                                 "estimated_duration_seconds": {"type": "NUMBER"},
                                 "background_context": {"type": "STRING"},
+                                # Clip env OVERRIDES (issue #643) — leave absent to inherit the
+                                # scene's environment; fill an axis only to override it, and then
+                                # env_override_reason must state the story justification.
+                                "location": {
+                                    "type": "STRING",
+                                    "enum": ["indoor", "outdoor", "vehicle", "mixed"],
+                                },
+                                "time_of_day": {
+                                    "type": "STRING",
+                                    "enum": ["dawn", "day", "dusk", "night"],
+                                },
+                                "weather": {
+                                    "type": "STRING",
+                                    "enum": ["clear", "rain", "snow", "fog", "storm", "none"],
+                                },
+                                "env_override_reason": {"type": "STRING"},
                                 "prop_notes": {"type": "STRING"},
                                 "sound_design_hint": {"type": "STRING"},
                             },
-                            "required": ["clip_index", "action", "emotional_beat", "characters_featured", "shot_type", "camera_movement", "transition_out", "color_palette", "lighting_mood", "atmosphere", "estimated_duration_seconds"],
+                            "required": ["clip_index", "action", "emotional_beat", "characters_featured", "shot_type", "camera_movement", "transition_out", "movement_speed", "color_palette", "lighting_mood", "lighting_style", "atmosphere", "estimated_duration_seconds"],
                         },
                     },
                 },
@@ -204,6 +238,67 @@ ACTION_SCRIPT_SCHEMA = {
 }
 
 
+# Global tier foundation (issue #635, epic #634) — pass-0 whole-story inference, frozen
+# before the per-scene call and injected as a hard constraint into both prompt builders below.
+# genre is re-inferred here (cheap, whole-story) alongside the two genuinely new fields so all
+# three freeze together; the main call's own `genre` output (STORY_ADAPTATION_SCHEMA) is left
+# untouched — this is an additive pre-check, not a replacement.
+GLOBAL_CONTEXT_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "genre": {"type": "STRING"},
+        "tech_level": {
+            "type": "STRING",
+            "enum": ["low_tech", "modern", "sci_fi_advanced"],
+        },
+        "visual_theme": {
+            "type": "STRING",
+            "enum": ["neon_dark", "pastel_bright", "monochrome", "vintage"],
+        },
+    },
+    "required": ["genre", "tech_level", "visual_theme"],
+}
+
+
+def _build_global_context_prompt(source_text: str) -> str:
+    """Cheap pass-0 prompt: read (a sample of) the whole story once and infer the
+    project-wide production context that must stay frozen across every scene. Truncates to
+    the first 4000 chars — more context than the RAG query's 600-char slice (this needs to
+    see enough of the story to judge tech_level/visual_theme), but still small vs. the full
+    per-scene adaptation call."""
+    sample = source_text[:4000]
+    return f"""당신은 스토리 프로덕션 분석가입니다. 아래 소설/스토리 전체를 훑어보고, 이 작품
+전체에 일관되게 적용될 프로덕션 컨텍스트를 한 번만 판단하세요. 이 값은 이후 모든 씬에
+고정된 제약으로 적용되므로, 개별 장면이 아닌 작품 전체를 기준으로 판단하세요.
+
+- genre: 이 작품의 장르를 한두 단어로
+- tech_level: 이 작품 세계관의 기술 수준 — low_tech(전근대/저기술), modern(현대/동시대),
+  sci_fi_advanced(미래/고도로 발달한 기술) 중 하나
+- visual_theme: 이 작품의 전반적인 비주얼 톤 — neon_dark(네온·어둡고 강렬한 대비),
+  pastel_bright(파스텔·밝고 부드러운 톤), monochrome(무채색·저채도), vintage(빈티지·클래식한
+  질감) 중 하나
+
+소설 텍스트 (일부):
+{sample}
+
+위 기준에 따라 JSON으로 출력하세요."""
+
+
+def _build_global_constraints_line(global_context: dict) -> str:
+    """Render the frozen pass-0 result as a hard-constraint line injected into both
+    per-scene prompt builders. `global_context` is the camelCase dict produced by
+    _generate_global_context (genre/techLevel/visualTheme)."""
+    genre = global_context.get("genre") or ""
+    tech_level = global_context.get("techLevel") or ""
+    visual_theme = global_context.get("visualTheme") or ""
+    if not (genre or tech_level or visual_theme):
+        return ""
+    return (
+        f"\n[전역 제약 (고정, 모순 금지)] 이 작품 전체에 걸쳐 다음 값과 모순되지 않게 각색하세요: "
+        f"genre={genre}, tech_level={tech_level}, visual_theme={visual_theme}"
+    )
+
+
 def _format_rag_context(examples: list[dict]) -> str:
     if not examples:
         return ""
@@ -246,6 +341,7 @@ def _build_animation_prompt(
     target_duration: str,
     custom_instruction: str,
     rag_context: str = "",
+    global_constraints: str = "",
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -258,7 +354,7 @@ def _build_animation_prompt(
     return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
 
 소설/스토리를 숏폼 애니메이션에 최적화된 구조로 재구성하세요.
-{genre_line}{rag_section}
+{genre_line}{global_constraints}{rag_section}
 목표 영상 길이: {target_duration}
 {custom_line}
 
@@ -326,12 +422,16 @@ def _build_animation_prompt(
 - shotType: extreme_close_up / close_up / medium_close_up / medium / medium_wide / wide / extreme_wide / over_shoulder / pov 중 하나
 - cameraMovement: static / pan / tilt / zoom_in / zoom_out / dolly / tracking / handheld 중 하나
 - transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
+- movementSpeed: 이 클립의 동작 속도감 — walk_slow(느긋하고 절제된 페이싱) / run_fast(긴급하고 추격전 같은 에너지) / static(정지·움직임 없는 고정 숏) / erratic(불규칙하고 예측 불가능한 혼돈스러운 움직임) 중 하나
 - emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
 - charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
 - characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])
 - colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
+- lightingStyle: 조명 카테고리 — dramatic_backlight(강한 역광/실루엣) / soft_ambient(부드럽고 확산된 은은한 조명) / harsh_spotlight(강한 직사광 스포트라이트, 고대비) 중 하나
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
+- environment (씬 레벨, scene.environment): 이 씬 전체의 기본 환경을 씬마다 한 번만 지정하세요 — location(indoor/outdoor/vehicle/mixed), timeOfDay(dawn/day/dusk/night), weather(clear/rain/snow/fog/storm/none). 같은 씬의 모든 클립은 기본적으로 이 환경을 상속합니다.
+- 클립의 location / timeOfDay / weather (선택, 오버라이드 전용): 씬 환경과 동일하면 **반드시 비워 두세요** (상속됨). 스토리상 이 클립에서 환경이 실제로 바뀔 때만(예: 인물이 실내에서 실외로 나감, 시간 경과) 바뀐 축만 채우고, envOverrideReason에 그 사유를 반드시 적으세요. 씬 환경과 같은 값을 클립마다 반복해서 채우지 마세요 — 이렇게 해야 씬 내 연속성이 구조적으로 보장됩니다.
 - 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
   · 5초 = 정확히 1개의 액션 비트. 단일 동작 또는 표정 하나. 전개(development) 없음.
   · 8초 = 1개 액션 비트 + 짧은 전환 1개. 시작-전개 2단계 구조.
@@ -357,6 +457,7 @@ def _build_trailer_prompt(
     target_duration: str,
     custom_instruction: str,
     rag_context: str = "",
+    global_constraints: str = "",
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -369,7 +470,7 @@ def _build_trailer_prompt(
     return f"""당신은 숏폼 트레일러 각색 전문가입니다.
 
 소설/스토리에서 가장 자극적이고 매력적인 장면들을 선별해 트레일러 구조로 재구성하세요.
-{genre_line}{rag_section}
+{genre_line}{global_constraints}{rag_section}
 목표 영상 길이: {target_duration}
 {custom_line}
 
@@ -432,12 +533,16 @@ def _build_trailer_prompt(
 - shotType: extreme_close_up / close_up / medium_close_up / medium / medium_wide / wide / extreme_wide / over_shoulder / pov 중 하나
 - cameraMovement: static / pan / tilt / zoom_in / zoom_out / dolly / tracking / handheld 중 하나
 - transitionOut: cut / smash_cut / fade / match_cut / whip_pan / dissolve 중 하나
+- movementSpeed: 이 클립의 동작 속도감 — walk_slow(느긋하고 절제된 페이싱) / run_fast(긴급하고 추격전 같은 에너지) / static(정지·움직임 없는 고정 숏) / erratic(불규칙하고 예측 불가능한 혼돈스러운 움직임) 중 하나
 - emotionalBeat: 이 클립에서 느껴지는 핵심 감정 변화를 한 문장으로 서술하세요
 - charactersFeatured: 이 클립에 등장하는 캐릭터 이름 목록
 - characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])
 - colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
+- lightingStyle: 조명 카테고리 — dramatic_backlight(강한 역광/실루엣) / soft_ambient(부드럽고 확산된 은은한 조명) / harsh_spotlight(강한 직사광 스포트라이트, 고대비) 중 하나
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
+- environment (씬 레벨, scene.environment): 이 씬 전체의 기본 환경을 씬마다 한 번만 지정하세요 — location(indoor/outdoor/vehicle/mixed), timeOfDay(dawn/day/dusk/night), weather(clear/rain/snow/fog/storm/none). 같은 씬의 모든 클립은 기본적으로 이 환경을 상속합니다.
+- 클립의 location / timeOfDay / weather (선택, 오버라이드 전용): 씬 환경과 동일하면 **반드시 비워 두세요** (상속됨). 스토리상 이 클립에서 환경이 실제로 바뀔 때만(예: 인물이 실내에서 실외로 나감, 시간 경과) 바뀐 축만 채우고, envOverrideReason에 그 사유를 반드시 적으세요. 씬 환경과 같은 값을 클립마다 반복해서 채우지 마세요 — 이렇게 해야 씬 내 연속성이 구조적으로 보장됩니다.
 - 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
   · 5초 = 정확히 1개의 액션 비트. 단일 동작 또는 표정 하나. 전개(development) 없음.
   · 8초 = 1개 액션 비트 + 짧은 전환 1개. 시작-전개 2단계 구조.
@@ -464,10 +569,11 @@ def _build_prompt(
     custom_instruction: str,
     adaptation_mode: str = "animation",
     rag_context: str = "",
+    global_constraints: str = "",
 ) -> str:
     if adaptation_mode == "trailer":
-        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context)
-    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context)
+        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints)
+    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints)
 
 
 def _build_gate_feedback(current_share: float, target_share: float) -> str:

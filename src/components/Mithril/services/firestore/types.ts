@@ -128,6 +128,23 @@ export type CameraMovement =
 export type TransitionType =
   | 'cut' | 'smash_cut' | 'fade' | 'match_cut' | 'whip_pan' | 'dissolve';
 
+export type MovementSpeed = 'walk_slow' | 'run_fast' | 'static' | 'erratic';
+
+export type LightingStyle = 'dramatic_backlight' | 'soft_ambient' | 'harsh_spotlight';
+
+export type Location = 'indoor' | 'outdoor' | 'vehicle' | 'mixed';
+
+export type TimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
+
+export type Weather = 'clear' | 'rain' | 'snow' | 'fog' | 'storm' | 'none';
+
+/** Scene-level canonical environment (#643). Clips inherit this unless they override an axis. */
+export interface SceneEnvironment {
+  location?: Location;
+  timeOfDay?: TimeOfDay;
+  weather?: Weather;
+}
+
 export type ScenePurpose =
   | 'betrayal'
   | 'danger'
@@ -187,10 +204,22 @@ export interface AdaptedClip {
   shotType: ShotType;
   cameraMovement: CameraMovement;
   transitionOut: TransitionType;
+  movementSpeed?: MovementSpeed;
   // Visual direction
   colorPalette: string[];
   lightingMood: string;
+  lightingStyle?: LightingStyle;
   atmosphere: string;
+  /**
+   * Environment OVERRIDES (#643). Absent = inherit the scene's `environment`; a value
+   * overrides that one axis for this clip only. Effective env = clip axis ?? scene axis.
+   * Legacy #641 docs carry these as per-clip values (every clip an override) — still valid.
+   */
+  location?: Location;
+  timeOfDay?: TimeOfDay;
+  weather?: Weather;
+  /** Story justification when a clip overrides the scene environment (#643). */
+  envOverrideReason?: string;
   // Production hints
   estimatedDurationSeconds: number;
   backgroundContext?: string;
@@ -293,6 +322,11 @@ export interface AdaptedScene {
    * backend Pass A. Absent on legacy documents — treat as optional.
    */
   actionScript?: string;
+  /**
+   * Canonical scene environment (#643). Clips inherit each axis unless they override it.
+   * Absent on legacy documents — the assembler then falls back to clip-level values.
+   */
+  environment?: SceneEnvironment;
 }
 
 export interface StoryAdaptationDocument {
@@ -300,6 +334,8 @@ export interface StoryAdaptationDocument {
   partIndex?: number;
   adaptedScenes: AdaptedScene[];
   genre: string;
+  techLevel?: 'low_tech' | 'modern' | 'sci_fi_advanced';
+  visualTheme?: 'neon_dark' | 'pastel_bright' | 'monochrome' | 'vintage';
   adaptationNotes: string;
   estimatedTotalDuration: string;
   characterSummary: string[];
@@ -726,6 +762,8 @@ export interface DirectionAnalysis {
   archetypeCategory: 'action' | 'general' | 'dialogue';
   sceneArchetype: SceneArchetype;
   styleMood: string;
+  /** Sanitized present-tense physical motion derived from clipNarrative (#633). Empty for clips without a clipNarrative — legacy prompt shape unchanged. */
+  narrativeAction?: string;
   dynamicDescriptionA: string;
   dynamicDescriptionB: string;
   dynamicDescriptionC: string;
@@ -734,7 +772,6 @@ export interface DirectionAnalysis {
   lightingNotes: string;
   negativeConstraints: string;
   audioNotes?: string;
-  seedancePromptKo?: string;
   /** Reason set by direction-analysis when it deviates from the stage-05 adaptation_style_seed (archetype/style/shot-sequence). Empty when the seed was inherited as-is. */
   seedOverrideReason?: string;
   /** @deprecated use dynamicDescriptionA */

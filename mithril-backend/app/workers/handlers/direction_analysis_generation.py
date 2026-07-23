@@ -12,7 +12,7 @@ import logging
 import anyio
 
 from app.config import get_settings
-from app.core.direction_analysis import build_direction_analysis_result, check_attention_action_motion
+from app.core.direction_analysis import build_direction_analysis_result, check_attention_action_motion, check_narrative_action_emitted
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
@@ -22,6 +22,7 @@ from app.prompts.direction_analysis import (
     _build_story_prompt,
     _build_video_prompt_input,
     build_clip_narrative_lookup,
+    build_movement_speed_lookup,
     index_story_results,
 )
 from app.providers.llm import get_llm_provider
@@ -31,6 +32,17 @@ from app.services.firestore import get_db, get_job_queue_service, get_storyboard
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+# LAYER 2 (Video Master) emits per-clip: 4 dynamic descriptions + static +
+# narrative_action (~900 chars each after the KO rewrite was dropped). gemini-2.5-pro
+# thinking tokens share the output budget, so an uncapped call over a long story can
+# still starve the JSON and truncate it. Two guards:
+#   - max_output_tokens reserves room so thinking can never starve the JSON.
+#   - batching backstops outlier-long stories; a typical story (<= batch size) runs in
+#     one call, so the 8.8K-char system prompt is not re-sent per batch.
+_VIDEO_MASTER_BATCH_SIZE = 12
+# Headroom for thinking + JSON of one batch (never let thinking starve the output).
+_VIDEO_MASTER_MAX_OUTPUT_TOKENS = 32768
 
 
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
@@ -138,6 +150,15 @@ async def process_direction_analysis(
         f"[DIRECTION-ANALYSIS] Resolved clip_narrative for {len(clip_narrative_lookup)}/{len(clips)} clips"
     )
 
+    # Camera-layer movement-speed constraint (#638, epic #634 slice-1). Same
+    # clipIndex-mismatch guard as clip_narrative — reuses storyboard_clip_counts.
+    movement_speed_lookup = build_movement_speed_lookup(
+        adapted_scenes_by_index or None, storyboard_clip_counts
+    )
+    logger.info(
+        f"[DIRECTION-ANALYSIS] Resolved movement_speed for {len(movement_speed_lookup)}/{len(clips)} clips"
+    )
+
     state_machine = JobStateMachine(job_id, job.status)
     state_machine.transition_to(JobStatus.GENERATING)
     await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
@@ -200,27 +221,48 @@ async def process_direction_analysis(
                 return {"job_id": job_id, "status": "cancelled"}
 
             # --- LAYER 2: Video Master ---
-            video_prompt = _build_video_prompt_input(
-                story_results,
-                clips,
-                adapted_scenes_by_index or None,
-                rag_context=rag_context,
-                clip_narrative_lookup=clip_narrative_lookup,
-            )
-            results, _u_video = await provider.generate_structured(
-                da_model,
-                video_prompt,
-                VIDEO_DIRECTION_SCHEMA,
-                api_key=api_key,
-                temperature=1.0,
-                max_retries=1,
-                meta={"stage": "direction_analysis_video", "prompt_version": "v1"},
-            )
-            await get_credits_service().record_credit(
-                user_id=job.user_id, project_id=job.project_id, job_id=job_id,
-                job_type=job.type.value, provider_id="gemini_text",
-                cost_usd=get_text_cost_from_usage(da_model, _u_video),
-            )
+            # Chunk clips so per-call output stays under the token cap (see
+            # _VIDEO_MASTER_BATCH_SIZE note). story_results is passed whole each
+            # batch; _build_video_prompt_input pulls only the matching keys.
+            results: list[dict] = []
+            batches = [
+                clips[i : i + _VIDEO_MASTER_BATCH_SIZE]
+                for i in range(0, len(clips), _VIDEO_MASTER_BATCH_SIZE)
+            ]
+            for batch_no, clip_batch in enumerate(batches, start=1):
+                refreshed = await job_queue_service.get_job(job_id)
+                if refreshed and refreshed.cancellation_requested:
+                    await job_queue_service.cancel_job(job_id)
+                    return {"job_id": job_id, "status": "cancelled"}
+
+                video_prompt = _build_video_prompt_input(
+                    story_results,
+                    clip_batch,
+                    adapted_scenes_by_index or None,
+                    rag_context=rag_context,
+                    clip_narrative_lookup=clip_narrative_lookup,
+                    movement_speed_lookup=movement_speed_lookup,
+                )
+                batch_results, _u_video = await provider.generate_structured(
+                    da_model,
+                    video_prompt,
+                    VIDEO_DIRECTION_SCHEMA,
+                    api_key=api_key,
+                    temperature=1.0,
+                    max_retries=1,
+                    max_output_tokens=_VIDEO_MASTER_MAX_OUTPUT_TOKENS,
+                    meta={"stage": "direction_analysis_video", "prompt_version": "v1"},
+                )
+                results.extend(batch_results)
+                await get_credits_service().record_credit(
+                    user_id=job.user_id, project_id=job.project_id, job_id=job_id,
+                    job_type=job.type.value, provider_id="gemini_text",
+                    cost_usd=get_text_cost_from_usage(da_model, _u_video),
+                )
+                logger.info(
+                    f"[DIRECTION-ANALYSIS] Video Master batch {batch_no}/{len(batches)} "
+                    f"parsed: {len(batch_results)} items ({len(clip_batch)} clips sent)"
+                )
             logger.info(f"[DIRECTION-ANALYSIS] Video Master parsed: {len(results)} items")
             story_by_key = index_story_results(story_results)
 
@@ -238,10 +280,19 @@ async def process_direction_analysis(
                 )
                 if motion_warning:
                     logger.warning(f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} motion-amplitude QA: {motion_warning}")
+
+                # #633 QA: clip has clip_narrative but model didn't emit narrative_action.
+                # Non-fatal — logs only, never blocks write-back.
+                narrative_warning = check_narrative_action_emitted(
+                    clip_narrative_lookup.get((scene_index, clip_index)), da
+                )
+                if narrative_warning:
+                    logger.warning(f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} narrative-action QA: {narrative_warning}")
                 logger.debug(
                     f"[DIRECTION-ANALYSIS] Clip {scene_index}-{clip_index} parsed fields: "
                     f"archetype={da.get('archetype_category')}/{da.get('scene_archetype')} | "
                     f"style_mood={da.get('style_mood')!r} | "
+                    f"narrative_action={da.get('narrative_action')!r} | "
                     f"dynamic_description_a={da.get('dynamic_description_a')!r} | "
                     f"static_description={da.get('static_description')!r} | "
                     f"audio_notes={da.get('audio_notes')!r}"

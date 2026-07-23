@@ -11,12 +11,21 @@ def _build_video_prompt(
     static_description: str,
     lighting_notes: str,
     negative_constraints: str,
+    narrative_action: str = "",
 ) -> str:
-    parts = [
-        f"Style & Mood: {style_mood}",
-        f"Dynamic Description: {dynamic}",
-        f"Static Description: {static_description}",
-    ]
+    if narrative_action:
+        parts = [
+            f"Action: {narrative_action}",
+            f"Camera: {dynamic}",
+            f"Setting: {static_description}",
+            f"Style & Mood: {style_mood}",
+        ]
+    else:
+        parts = [
+            f"Style & Mood: {style_mood}",
+            f"Dynamic Description: {dynamic}",
+            f"Static Description: {static_description}",
+        ]
     if lighting_notes:
         parts.append(f"Lighting: {lighting_notes}")
     if negative_constraints:
@@ -28,6 +37,7 @@ def build_direction_analysis_result(da: dict) -> dict:
     """Convert a single `video_direction` item (LAYER 2 Gemini output) into the
     camelCase Firestore doc + the four per-variant video prompts."""
     style_mood = da.get("style_mood", "")
+    narrative_action = da.get("narrative_action", "")
     dynamic_desc_a = da.get("dynamic_description_a", "")
     dynamic_desc_b = da.get("dynamic_description_b", "")
     dynamic_desc_c = da.get("dynamic_description_c", "")
@@ -48,20 +58,31 @@ def build_direction_analysis_result(da: dict) -> dict:
         "lightingNotes": lighting_notes,
         "negativeConstraints": negative_constraints,
     }
+    if narrative_action:
+        direction_analysis_doc["narrativeAction"] = narrative_action
     if da.get("audio_notes"):
         direction_analysis_doc["audioNotes"] = da["audio_notes"]
-    if da.get("seedance_prompt_ko"):
-        direction_analysis_doc["seedancePromptKo"] = da["seedance_prompt_ko"]
     if da.get("seed_override_reason"):
         direction_analysis_doc["seedOverrideReason"] = da["seed_override_reason"]
 
     return {
         "doc": direction_analysis_doc,
-        "video_prompt_a": _build_video_prompt(style_mood, dynamic_desc_a, static_description, lighting_notes, negative_constraints),
-        "video_prompt_b": _build_video_prompt(style_mood, dynamic_desc_b, static_description, lighting_notes, negative_constraints),
-        "video_prompt_c": _build_video_prompt(style_mood, dynamic_desc_c, static_description, lighting_notes, negative_constraints),
-        "video_prompt_d": _build_video_prompt(style_mood, dynamic_desc_d, static_description, lighting_notes, negative_constraints),
+        "video_prompt_a": _build_video_prompt(style_mood, dynamic_desc_a, static_description, lighting_notes, negative_constraints, narrative_action),
+        "video_prompt_b": _build_video_prompt(style_mood, dynamic_desc_b, static_description, lighting_notes, negative_constraints, narrative_action),
+        "video_prompt_c": _build_video_prompt(style_mood, dynamic_desc_c, static_description, lighting_notes, negative_constraints, narrative_action),
+        "video_prompt_d": _build_video_prompt(style_mood, dynamic_desc_d, static_description, lighting_notes, negative_constraints, narrative_action),
     }
+
+
+def check_narrative_action_emitted(narrative_entry: dict | None, video_direction: dict) -> str | None:
+    """#633 QA: a clip with a resolved clip_narrative must emit a non-empty
+    narrative_action. Non-fatal — returns a warning string for the caller to
+    log, or None if OK / not applicable."""
+    if not narrative_entry or not (narrative_entry.get("clip_narrative") or "").strip():
+        return None
+    if not (video_direction.get("narrative_action") or "").strip():
+        return "clip has clip_narrative but narrative_action is empty"
+    return None
 
 
 _MOTION_TOKENS = ("moderate", "large")
