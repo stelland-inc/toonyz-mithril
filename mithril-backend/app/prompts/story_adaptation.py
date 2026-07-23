@@ -93,13 +93,17 @@ STORY_ADAPTATION_SCHEMA = {
                                 },
                                 "color_palette": {"type": "ARRAY", "items": {"type": "STRING"}},
                                 "lighting_mood": {"type": "STRING"},
+                                "lighting_style": {
+                                    "type": "STRING",
+                                    "enum": ["dramatic_backlight", "soft_ambient", "harsh_spotlight"],
+                                },
                                 "atmosphere": {"type": "STRING"},
                                 "estimated_duration_seconds": {"type": "NUMBER"},
                                 "background_context": {"type": "STRING"},
                                 "prop_notes": {"type": "STRING"},
                                 "sound_design_hint": {"type": "STRING"},
                             },
-                            "required": ["clip_index", "action", "emotional_beat", "characters_featured", "shot_type", "camera_movement", "transition_out", "movement_speed", "color_palette", "lighting_mood", "atmosphere", "estimated_duration_seconds"],
+                            "required": ["clip_index", "action", "emotional_beat", "characters_featured", "shot_type", "camera_movement", "transition_out", "movement_speed", "color_palette", "lighting_mood", "lighting_style", "atmosphere", "estimated_duration_seconds"],
                         },
                     },
                 },
@@ -398,6 +402,7 @@ def _build_animation_prompt(
 - characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])
 - colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
+- lightingStyle: 조명 카테고리 — dramatic_backlight(강한 역광/실루엣) / soft_ambient(부드럽고 확산된 은은한 조명) / harsh_spotlight(강한 직사광 스포트라이트, 고대비) 중 하나
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
 - 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
   · 5초 = 정확히 1개의 액션 비트. 단일 동작 또는 표정 하나. 전개(development) 없음.
@@ -506,6 +511,7 @@ def _build_trailer_prompt(
 - characterEmotions: {{"character": 캐릭터명, "emotion": 감정 상태}} 형태의 객체 배열 (예: [{{"character": "민준", "emotion": "분노와 절망이 교차하는 표정"}}])
 - colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
+- lightingStyle: 조명 카테고리 — dramatic_backlight(강한 역광/실루엣) / soft_ambient(부드럽고 확산된 은은한 조명) / harsh_spotlight(강한 직사광 스포트라이트, 고대비) 중 하나
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
 - 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
   · 5초 = 정확히 1개의 액션 비트. 단일 동작 또는 표정 하나. 전개(development) 없음.

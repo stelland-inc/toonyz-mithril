@@ -247,6 +247,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 "movementSpeed": c.get("movement_speed", "static"),
                 "colorPalette": c.get("color_palette", []),
                 "lightingMood": c.get("lighting_mood", ""),
+                "lightingStyle": c.get("lighting_style") or None,
                 "atmosphere": c.get("atmosphere", ""),
                 "estimatedDurationSeconds": c.get("estimated_duration_seconds", 5),
                 "backgroundContext": c.get("background_context"),

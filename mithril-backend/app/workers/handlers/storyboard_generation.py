@@ -17,6 +17,7 @@ import anyio
 from app.config import get_settings
 from app.core.clip_duration import snap_to_grid
 from app.core.direction_grammar import get_pattern
+from app.core.production_grammar import resolve
 from app.core.errors import (
     ErrorCode,
     VideoJobError,
@@ -396,8 +397,8 @@ def _build_clip_spec_block(adapted_scenes: list[dict]) -> str:
     Each AdaptedClip dict uses camelCase keys (serialized from the CamelCompatModel):
       action, dialogue, emotionalBeat, charactersFeatured, characterEmotions,
       focusCharacter, shotType, cameraMovement, transitionOut, colorPalette,
-      lightingMood, atmosphere, estimatedDurationSeconds, backgroundContext,
-      soundDesignHint
+      lightingMood, lightingStyle, atmosphere, estimatedDurationSeconds,
+      backgroundContext, soundDesignHint
     """
     lines = [
         "CLIP SPECIFICATIONS (follow exactly — do not invent content):",
@@ -444,6 +445,10 @@ def _build_clip_spec_block(adapted_scenes: list[dict]) -> str:
             lighting_mood = clip.get("lightingMood") or ""
             lines.append(f"    Lighting: {lighting_mood}")
 
+            lighting_style_fragment = resolve("lighting_style", clip.get("lightingStyle"))
+            if lighting_style_fragment:
+                lines.append(f"    Lighting style (hard constraint): {lighting_style_fragment}")
+
             atmosphere = clip.get("atmosphere") or ""
             lines.append(f"    Atmosphere: {atmosphere}")
 
@@ -470,9 +475,9 @@ def _build_translation_mode_instructions() -> str:
 **[TRANSLATION MODE — translate each clip spec into prompts, do not invent content]**
 
 For every clip in the CLIP SPECIFICATIONS block above, produce the following output fields:
-- `imagePrompt`: Use `shotType` as the framing prefix (e.g. "Close-up of..."). Incorporate character emotions as expression descriptions. Append `colorPalette` and `lightingMood` as a style suffix.
+- `imagePrompt`: Use `shotType` as the framing prefix (e.g. "Close-up of..."). Incorporate character emotions as expression descriptions. Append `colorPalette` and `lightingMood` as a style suffix; if a "Lighting style (hard constraint)" line is present, incorporate it verbatim as a stronger lighting directive than the free-text Lighting line.
 - `imagePromptEnd`: End-frame variant of `imagePrompt` showing the clip's resolved emotional state.
-- `videoPrompt`: Use `cameraMovement` (e.g. "Camera slowly dollies in..."). Append `atmosphere` as environmental context. Use `transitionOut` to inform the ending beat. Append `colorPalette` and `lightingMood` as a style suffix.
+- `videoPrompt`: Use `cameraMovement` (e.g. "Camera slowly dollies in..."). Append `atmosphere` as environmental context. Use `transitionOut` to inform the ending beat. Append `colorPalette` and `lightingMood` as a style suffix; if a "Lighting style (hard constraint)" line is present, incorporate it verbatim as a stronger lighting directive than the free-text Lighting line.
 - `soraVideoPrompt`: Sora-optimized version of `videoPrompt` (cinematic language, physically plausible motion).
 - `veoVideoPrompt`: Veo-optimized version of `videoPrompt` (similar structure to soraVideoPrompt).
 - `backgroundPrompt`: Seed from `backgroundContext`; the AI may expand with style, but the physical space described in `backgroundContext` must be preserved verbatim as the starting point.

@@ -130,6 +130,8 @@ export type TransitionType =
 
 export type MovementSpeed = 'walk_slow' | 'run_fast' | 'static' | 'erratic';
 
+export type LightingStyle = 'dramatic_backlight' | 'soft_ambient' | 'harsh_spotlight';
+
 export type ScenePurpose =
   | 'betrayal'
   | 'danger'
@@ -193,6 +195,7 @@ export interface AdaptedClip {
   // Visual direction
   colorPalette: string[];
   lightingMood: string;
+  lightingStyle?: LightingStyle;
   atmosphere: string;
   // Production hints
   estimatedDurationSeconds: number;
