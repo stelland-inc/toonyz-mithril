@@ -274,14 +274,16 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 "charactersFeatured": c.get("characters_featured", []),
                 "characterEmotions": _emotions_to_dict(c.get("character_emotions")),
                 "focusCharacter": c.get("focus_character"),
-                "shotType": c.get("shot_type", "medium"),
-                "cameraMovement": c.get("camera_movement", "static"),
-                "transitionOut": c.get("transition_out", "cut"),
+                # B/shot fields (SAS-1): not produced by Pass A. Present-but-default until
+                # SAS-2's Pass B merge fills them in — do not read from raw here.
+                "shotType": "medium",
+                "cameraMovement": "static",
+                "transitionOut": "cut",
                 "movementSpeed": c.get("movement_speed", "static"),
-                "colorPalette": c.get("color_palette", []),
-                "lightingMood": c.get("lighting_mood", ""),
+                "colorPalette": [],
+                "lightingMood": "",
                 "lightingStyle": c.get("lighting_style") or None,
-                "atmosphere": c.get("atmosphere", ""),
+                "atmosphere": "",
                 "estimatedDurationSeconds": c.get("estimated_duration_seconds", 5),
                 "backgroundContext": c.get("background_context"),
                 "location": c.get("location") or None,
@@ -289,7 +291,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 "weather": c.get("weather") or None,
                 "envOverrideReason": c.get("env_override_reason") or None,
                 "propNotes": c.get("prop_notes"),
-                "soundDesignHint": c.get("sound_design_hint"),
+                "soundDesignHint": None,
                 # Populated later by the action-script pass (_apply_action_script);
                 # defaults to None here so the key is always present on the persisted clip.
                 "clipNarrative": None,
@@ -339,9 +341,11 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "adaptationAction": s.get("adaptation_action") or "keep",
             "conversionReason": s.get("conversion_reason") or None,
             "charactersFeatured": s.get("characters_featured", []),
-            "directionArchetype": s.get("direction_archetype"),
-            "directionStyleMood": s.get("direction_style_mood"),
-            "cinematicApproach": s.get("cinematic_approach"),
+            # B fields (SAS-1): not produced by Pass A. Present-but-default until SAS-2's
+            # Pass B merge fills them in — do not read from raw here.
+            "directionArchetype": None,
+            "directionStyleMood": None,
+            "cinematicApproach": None,
             "followsReferenceIndex": follows_ref_index,
             "scenePurpose": s.get("scene_purpose"),
             "sceneTier": _derive_scene_tier(s.get("hook_type"), s.get("scene_purpose"), s.get("scene_tier")),
