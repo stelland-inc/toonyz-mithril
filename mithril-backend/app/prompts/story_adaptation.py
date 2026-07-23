@@ -52,6 +52,16 @@ STORY_ADAPTATION_SCHEMA = {
                     "direction_pattern_id": {"type": "STRING"},
                     "direction_pattern_confidence": {"type": "NUMBER"},
                     "direction_matched_triggers": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    # Scene-level environment (issue #643) — canonical for the whole scene;
+                    # clips inherit unless they emit an override axis + env_override_reason.
+                    "environment": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "location": {"type": "STRING", "enum": ["indoor", "outdoor", "vehicle", "mixed"]},
+                            "time_of_day": {"type": "STRING", "enum": ["dawn", "day", "dusk", "night"]},
+                            "weather": {"type": "STRING", "enum": ["clear", "rain", "snow", "fog", "storm", "none"]},
+                        },
+                    },
                     "clips": {
                         "type": "ARRAY",
                         "items": {
@@ -100,6 +110,9 @@ STORY_ADAPTATION_SCHEMA = {
                                 "atmosphere": {"type": "STRING"},
                                 "estimated_duration_seconds": {"type": "NUMBER"},
                                 "background_context": {"type": "STRING"},
+                                # Clip env OVERRIDES (issue #643) — leave absent to inherit the
+                                # scene's environment; fill an axis only to override it, and then
+                                # env_override_reason must state the story justification.
                                 "location": {
                                     "type": "STRING",
                                     "enum": ["indoor", "outdoor", "vehicle", "mixed"],
@@ -112,6 +125,7 @@ STORY_ADAPTATION_SCHEMA = {
                                     "type": "STRING",
                                     "enum": ["clear", "rain", "snow", "fog", "storm", "none"],
                                 },
+                                "env_override_reason": {"type": "STRING"},
                                 "prop_notes": {"type": "STRING"},
                                 "sound_design_hint": {"type": "STRING"},
                             },
@@ -416,9 +430,8 @@ def _build_animation_prompt(
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
 - lightingStyle: 조명 카테고리 — dramatic_backlight(강한 역광/실루엣) / soft_ambient(부드럽고 확산된 은은한 조명) / harsh_spotlight(강한 직사광 스포트라이트, 고대비) 중 하나
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
-- location (선택): 공간 유형 — indoor(실내) / outdoor(실외) / vehicle(차량 등 이동수단 내부) / mixed(실내외 혼합) 중 하나
-- timeOfDay (선택): 시간대 — dawn(새벽) / day(낮) / dusk(황혼·해질녘) / night(밤) 중 하나
-- weather (선택): 날씨 — clear(맑음) / rain(비) / snow(눈) / fog(안개) / storm(폭풍) / none(해당 없음·실내 등) 중 하나
+- environment (씬 레벨, scene.environment): 이 씬 전체의 기본 환경을 씬마다 한 번만 지정하세요 — location(indoor/outdoor/vehicle/mixed), timeOfDay(dawn/day/dusk/night), weather(clear/rain/snow/fog/storm/none). 같은 씬의 모든 클립은 기본적으로 이 환경을 상속합니다.
+- 클립의 location / timeOfDay / weather (선택, 오버라이드 전용): 씬 환경과 동일하면 **반드시 비워 두세요** (상속됨). 스토리상 이 클립에서 환경이 실제로 바뀔 때만(예: 인물이 실내에서 실외로 나감, 시간 경과) 바뀐 축만 채우고, envOverrideReason에 그 사유를 반드시 적으세요. 씬 환경과 같은 값을 클립마다 반복해서 채우지 마세요 — 이렇게 해야 씬 내 연속성이 구조적으로 보장됩니다.
 - 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
   · 5초 = 정확히 1개의 액션 비트. 단일 동작 또는 표정 하나. 전개(development) 없음.
   · 8초 = 1개 액션 비트 + 짧은 전환 1개. 시작-전개 2단계 구조.
@@ -528,9 +541,8 @@ def _build_trailer_prompt(
 - lightingMood: 조명 분위기를 한 문장으로 (예: "역광으로 윤곽만 드러나는 실루엣 조명")
 - lightingStyle: 조명 카테고리 — dramatic_backlight(강한 역광/실루엣) / soft_ambient(부드럽고 확산된 은은한 조명) / harsh_spotlight(강한 직사광 스포트라이트, 고대비) 중 하나
 - atmosphere: 클립의 전반적 분위기와 공간감을 서술하세요
-- location (선택): 공간 유형 — indoor(실내) / outdoor(실외) / vehicle(차량 등 이동수단 내부) / mixed(실내외 혼합) 중 하나
-- timeOfDay (선택): 시간대 — dawn(새벽) / day(낮) / dusk(황혼·해질녘) / night(밤) 중 하나
-- weather (선택): 날씨 — clear(맑음) / rain(비) / snow(눈) / fog(안개) / storm(폭풍) / none(해당 없음·실내 등) 중 하나
+- environment (씬 레벨, scene.environment): 이 씬 전체의 기본 환경을 씬마다 한 번만 지정하세요 — location(indoor/outdoor/vehicle/mixed), timeOfDay(dawn/day/dusk/night), weather(clear/rain/snow/fog/storm/none). 같은 씬의 모든 클립은 기본적으로 이 환경을 상속합니다.
+- 클립의 location / timeOfDay / weather (선택, 오버라이드 전용): 씬 환경과 동일하면 **반드시 비워 두세요** (상속됨). 스토리상 이 클립에서 환경이 실제로 바뀔 때만(예: 인물이 실내에서 실외로 나감, 시간 경과) 바뀐 축만 채우고, envOverrideReason에 그 사유를 반드시 적으세요. 씬 환경과 같은 값을 클립마다 반복해서 채우지 마세요 — 이렇게 해야 씬 내 연속성이 구조적으로 보장됩니다.
 - 클립 길이별 전개 구조 (엄격 준수): 각 클립이 담는 내용의 양은 배정한 길이와 반드시 일치해야 합니다.
   · 5초 = 정확히 1개의 액션 비트. 단일 동작 또는 표정 하나. 전개(development) 없음.
   · 8초 = 1개 액션 비트 + 짧은 전환 1개. 시작-전개 2단계 구조.

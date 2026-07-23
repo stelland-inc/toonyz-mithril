@@ -138,6 +138,13 @@ export type TimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
 
 export type Weather = 'clear' | 'rain' | 'snow' | 'fog' | 'storm' | 'none';
 
+/** Scene-level canonical environment (#643). Clips inherit this unless they override an axis. */
+export interface SceneEnvironment {
+  location?: Location;
+  timeOfDay?: TimeOfDay;
+  weather?: Weather;
+}
+
 export type ScenePurpose =
   | 'betrayal'
   | 'danger'
@@ -203,9 +210,16 @@ export interface AdaptedClip {
   lightingMood: string;
   lightingStyle?: LightingStyle;
   atmosphere: string;
+  /**
+   * Environment OVERRIDES (#643). Absent = inherit the scene's `environment`; a value
+   * overrides that one axis for this clip only. Effective env = clip axis ?? scene axis.
+   * Legacy #641 docs carry these as per-clip values (every clip an override) — still valid.
+   */
   location?: Location;
   timeOfDay?: TimeOfDay;
   weather?: Weather;
+  /** Story justification when a clip overrides the scene environment (#643). */
+  envOverrideReason?: string;
   // Production hints
   estimatedDurationSeconds: number;
   backgroundContext?: string;
@@ -308,6 +322,11 @@ export interface AdaptedScene {
    * backend Pass A. Absent on legacy documents — treat as optional.
    */
   actionScript?: string;
+  /**
+   * Canonical scene environment (#643). Clips inherit each axis unless they override it.
+   * Absent on legacy documents — the assembler then falls back to clip-level values.
+   */
+  environment?: SceneEnvironment;
 }
 
 export interface StoryAdaptationDocument {

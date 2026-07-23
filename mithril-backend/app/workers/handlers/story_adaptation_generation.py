@@ -227,6 +227,39 @@ def _derive_scene_tier(hook_type: str | None, scene_purpose: str | None, model_t
     return "standard"
 
 
+def _to_camel_environment(env: dict | None) -> dict | None:
+    """camelCase the scene-level environment (issue #643). Returns None when the model
+    omitted it — the assembler then falls back to clip-level values (legacy #641 behavior)."""
+    if not isinstance(env, dict):
+        return None
+    out = {
+        "location": env.get("location") or None,
+        "timeOfDay": env.get("time_of_day") or None,
+        "weather": env.get("weather") or None,
+    }
+    if not any(out.values()):
+        return None
+    return out
+
+
+def _normalize_clip_env_overrides(clips: list[dict], scene_env: dict | None) -> None:
+    """Hard-enforce the #643 inherit guarantee in the STORED doc, in place. Drops any clip
+    env axis whose value equals the scene's env for that axis — an explicit repeat of the
+    scene value is redundant and collapses to inheritance, so the persisted clip holds a
+    value ONLY when it genuinely overrides the scene. This makes intra-scene continuity
+    structural regardless of whether the LLM over-fills (the prompt asks it not to, this
+    guarantees it). No scene env (legacy #641) -> nothing to inherit, leave clips as-is."""
+    if not scene_env:
+        return
+    for clip in clips:
+        for clip_axis, env_axis in (("location", "location"), ("timeOfDay", "timeOfDay"), ("weather", "weather")):
+            if clip.get(clip_axis) is not None and clip.get(clip_axis) == scene_env.get(env_axis):
+                clip[clip_axis] = None
+        if not any(clip.get(a) for a in ("location", "timeOfDay", "weather")):
+            # No real override left -> a reason is meaningless.
+            clip["envOverrideReason"] = None
+
+
 def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
     scenes = []
     for s in raw.get("adapted_scenes", []):
@@ -254,6 +287,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 "location": c.get("location") or None,
                 "timeOfDay": c.get("time_of_day") or None,
                 "weather": c.get("weather") or None,
+                "envOverrideReason": c.get("env_override_reason") or None,
                 "propNotes": c.get("prop_notes"),
                 "soundDesignHint": c.get("sound_design_hint"),
                 # Populated later by the action-script pass (_apply_action_script);
@@ -268,6 +302,12 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 follows_ref_index = idx
         except (TypeError, ValueError):
             follows_ref_index = None
+
+        # Scene env + hard-enforce inheritance in the stored doc (#643): strip clip axes
+        # that merely repeat the scene value, so a persisted clip holds env only on a true
+        # override. Must run after clips are built and before they're attached to the scene.
+        scene_env = _to_camel_environment(s.get("environment"))
+        _normalize_clip_env_overrides(clips, scene_env)
 
         direction_goal = s.get("direction_goal") or None
         direction_pattern_id = s.get("direction_pattern_id") or None
@@ -309,6 +349,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "directionPatternId": direction_pattern_id,
             "directionPatternConfidence": s.get("direction_pattern_confidence"),
             "directionMatchedTriggers": s.get("direction_matched_triggers"),
+            "environment": scene_env,
             "clips": clips,
         })
     total_clip_count = sum(len(s["clips"]) for s in scenes)

@@ -1,0 +1,107 @@
+"""Production context assembler (Global Production Context, epic #634, slice-2 #640).
+
+Composes the nested production-context *view* from already-canonical fields on read.
+PURE: no I/O, no genai, no credits, no writes. This is a lens over the source fields
+(StoryAdaptationDocument global tier + AdaptedScene + AdaptedClip), NOT a stored copy —
+so there is exactly one source of truth per field and nothing can go stale. See
+docs/global-production-context-spec.md.
+
+Provenance per field (mirror of the TS `ProductionContext` in
+src/components/Mithril/services/production/productionContext.ts — keep in lockstep):
+  global.*            <- global tier dict (genre / techLevel / visualTheme), frozen pass-0
+  sceneFlow.pacing    <- DERIVED (no canonical field) via derive_pacing()
+  sceneFlow.toneMood  <- REUSE scene.directionStyleMood (free-text passthrough)
+  sceneFlow.scenePurpose        <- scene.scenePurpose (canonical enum)
+  sceneFlow.timeAndSpace.*      <- clip.location / timeOfDay / weather (canonical, slice 2)
+  subjectAction.actionStyle     <- REUSE scene.directionArchetype (canonical)
+  subjectAction.movementSpeed   <- clip.movementSpeed (canonical, slice 1)
+  subjectAction.emotionalIntensity <- REUSE scene.directionGoal (canonical)
+  visualHints.cameraFocus.*     <- clip.shotType / cameraMovement (canonical)
+  visualHints.lightingStyle     <- clip.lightingStyle (canonical, slice 1)
+
+Turning this view into prompt text is a SEPARATE step: finite-visual fields go through
+app.core.production_grammar.resolve(); fuzzy fields (toneMood, pacing) inject raw.
+"""
+
+
+def derive_pacing(scene: dict) -> str:
+    """The one genuinely-computed field — no canonical `pacing` exists, so derive it from
+    sceneTier + average clip duration.
+
+    Heuristic (coarse on purpose; pacing is a fuzzy dim consumed as a hint, not a hard gate):
+      core scene with short clips (avg <= 5s)  -> climax_explosive
+      filler scene                             -> slow_burn
+      short average (<= 6s)                    -> fast_paced
+      otherwise                                -> steady
+    """
+    clips = scene.get("clips") or []
+    tier = scene.get("sceneTier")
+    durations = [
+        c.get("estimatedDurationSeconds")
+        for c in clips
+        if isinstance(c.get("estimatedDurationSeconds"), (int, float))
+    ]
+    avg = sum(durations) / len(durations) if durations else None
+
+    if tier == "core" and avg is not None and avg <= 5:
+        return "climax_explosive"
+    if tier == "filler":
+        return "slow_burn"
+    if avg is not None and avg <= 6:
+        return "fast_paced"
+    return "steady"
+
+
+def effective_environment(clip: dict, scene: dict) -> dict:
+    """Resolve the clip's EFFECTIVE environment (issue #643): each axis is the clip's own
+    value (an override) if present, else inherited from the scene's `environment`.
+
+    This is what gives intra-scene continuity structurally — a clip that omits an axis
+    cannot silently disagree with its scene; it inherits. Legacy #641 docs (clip-level
+    values, no scene.environment) degrade to the clip's own values = prior behavior.
+    """
+    scene_env = scene.get("environment") or {}
+    return {
+        "location": clip.get("location") or scene_env.get("location"),
+        "timeOfDay": clip.get("timeOfDay") or scene_env.get("timeOfDay"),
+        "weather": clip.get("weather") or scene_env.get("weather"),
+    }
+
+
+def build_production_context(
+    clip: dict,
+    scene: dict,
+    global_ctx: dict | None = None,
+) -> dict:
+    """Compose the production-context view for ONE clip. Pure; reads canonical fields only.
+
+    `global_ctx` is the frozen global tier {genre, techLevel, visualTheme} (a narrow slice
+    of the StoryAdaptationDocument, not the whole doc). Missing keys degrade to None — the
+    view never invents values.
+    """
+    g = global_ctx or {}
+    return {
+        "global": {
+            "genre": g.get("genre"),
+            "techLevel": g.get("techLevel"),
+            "visualTheme": g.get("visualTheme"),
+        },
+        "sceneFlow": {
+            "pacing": derive_pacing(scene),
+            "toneMood": scene.get("directionStyleMood"),
+            "scenePurpose": scene.get("scenePurpose"),
+            "timeAndSpace": effective_environment(clip, scene),
+        },
+        "subjectAction": {
+            "actionStyle": scene.get("directionArchetype"),
+            "movementSpeed": clip.get("movementSpeed"),
+            "emotionalIntensity": scene.get("directionGoal"),
+        },
+        "visualHints": {
+            "cameraFocus": {
+                "shotType": clip.get("shotType"),
+                "cameraMovement": clip.get("cameraMovement"),
+            },
+            "lightingStyle": clip.get("lightingStyle"),
+        },
+    }
