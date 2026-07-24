@@ -1,0 +1,424 @@
+"""Deterministic rule-check QA harness over StoryAdaptation output (issue #660).
+
+Pure functions/dataclasses, no I/O, no LLM calls — follows the style of
+`storyboard_qa.py`. Strictly observability-only: attaches a non-blocking QA
+report to a completed story-adaptation job. Must never raise in a way that
+fails or gates the job; the caller
+(`app/workers/handlers/story_adaptation_generation.py`) wraps the entry point
+in a try/except and sets `qa_report=None` on any failure.
+
+Rule half only — the semantic "did the adaptation break the story" dual-model
+judge is a separate, cost-gated track and is explicitly out of scope here.
+
+Reuses (does not reimplement):
+- `app.core.clip_duration.SEEDANCE_DURATIONS`
+- `app.core.camera_choreography.evaluate_camera_distribution`
+- `app.prompts.story_adaptation.STORY_ADAPTATION_SCHEMA` enum vocabularies
+  (adaptationAction, sceneTier)
+"""
+
+import dataclasses
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Literal
+
+from app.core.camera_choreography import CORE_TIER, evaluate_camera_distribution
+from app.core.clip_duration import SEEDANCE_DURATIONS
+from app.prompts.story_adaptation import STORY_ADAPTATION_SCHEMA
+
+QAStatus = Literal["pass", "fail", "not_applicable"]
+
+
+@dataclass
+class QARubricItem:
+    """A single QA rubric evaluation result."""
+
+    item: str
+    label: str
+    status: QAStatus
+    metrics: dict = field(default_factory=dict)
+    detail: str = ""
+
+
+@dataclass
+class StoryAdaptationQAReport:
+    """Top-level QA report attached to a completed story-adaptation job."""
+
+    job_id: str
+    generated_at: str
+    overall_pass: bool
+    items: list[QARubricItem] = field(default_factory=list)
+
+
+_SCENE_PROPS = STORY_ADAPTATION_SCHEMA["properties"]["adapted_scenes"]["items"]["properties"]
+VALID_ADAPTATION_ACTIONS: tuple[str, ...] = tuple(_SCENE_PROPS["adaptation_action"]["enum"])
+# `sceneTier` is model-tagged standard/filler; `core` is a deterministic
+# post-hoc classification (see _derive_scene_tier), never model-authored, but
+# a legitimate value on the persisted scene.
+VALID_SCENE_TIERS: tuple[str, ...] = (*_SCENE_PROPS["scene_tier"]["enum"], CORE_TIER)
+
+_MIN_CLIPS_PER_SCENE = 2
+_MAX_CLIPS_PER_SCENE = 8
+
+
+def _clips_of(scene: dict) -> list[dict]:
+    """Defensive clip-list accessor: never raises on malformed `scene["clips"]`
+    (non-list, or a list containing non-dict entries)."""
+    raw = scene.get("clips") if isinstance(scene, dict) else None
+    if not isinstance(raw, list):
+        return []
+    return [c for c in raw if isinstance(c, dict)]
+
+
+# ============================================================================
+# 1. adaptationAction vocabulary
+# ============================================================================
+
+
+def evaluate_adaptation_action_qa(scenes: list[dict]) -> QARubricItem:
+    """adaptationAction must be one of the canonical enum values."""
+    violations: list[dict] = []
+    for scene_index, scene in enumerate(scenes):
+        action = scene.get("adaptationAction")
+        if action not in VALID_ADAPTATION_ACTIONS:
+            violations.append({"scene_index": scene_index, "adaptationAction": action})
+
+    status: QAStatus = "fail" if violations else "pass"
+    return QARubricItem(
+        item="adaptation_action_vocabulary",
+        label=f"adaptationAction in {VALID_ADAPTATION_ACTIONS}",
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations)},
+        detail=f"{len(violations)} invalid adaptationAction value(s) found",
+    )
+
+
+# ============================================================================
+# 2. sceneTier vocabulary
+# ============================================================================
+
+
+def evaluate_scene_tier_qa(scenes: list[dict]) -> QARubricItem:
+    """sceneTier, when present, must be one of standard/filler/core."""
+    violations: list[dict] = []
+    for scene_index, scene in enumerate(scenes):
+        tier = scene.get("sceneTier")
+        if tier is None:
+            continue
+        if tier not in VALID_SCENE_TIERS:
+            violations.append({"scene_index": scene_index, "sceneTier": tier})
+
+    status: QAStatus = "fail" if violations else "pass"
+    return QARubricItem(
+        item="scene_tier_vocabulary",
+        label="sceneTier in {standard, filler} where tagged (core auto-classified)",
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations)},
+        detail=f"{len(violations)} invalid sceneTier value(s) found",
+    )
+
+
+# ============================================================================
+# 3. Clips per scene (2-8)
+# ============================================================================
+
+
+def evaluate_clips_per_scene_qa(scenes: list[dict]) -> QARubricItem:
+    """Each scene must have between 2 and 8 clips."""
+    violations: list[dict] = []
+    for scene_index, scene in enumerate(scenes):
+        count = len(_clips_of(scene))
+        if not (_MIN_CLIPS_PER_SCENE <= count <= _MAX_CLIPS_PER_SCENE):
+            violations.append({"scene_index": scene_index, "clip_count": count})
+
+    status: QAStatus = "fail" if violations else "pass"
+    return QARubricItem(
+        item="clips_per_scene",
+        label=f"Each scene has {_MIN_CLIPS_PER_SCENE}-{_MAX_CLIPS_PER_SCENE} clips",
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations)},
+        detail=f"{len(violations)} scene(s) outside the clip-count range",
+    )
+
+
+# ============================================================================
+# 4. Clip duration grid
+# ============================================================================
+
+
+def evaluate_clip_duration_qa(scenes: list[dict]) -> QARubricItem:
+    """estimatedDurationSeconds must be on the Seedance grid (already enforced
+    by `apply_clip_durations`; this asserts + reports drift)."""
+    violations: list[dict] = []
+    for scene_index, scene in enumerate(scenes):
+        for clip_index, clip in enumerate(_clips_of(scene)):
+            duration = clip.get("estimatedDurationSeconds")
+            if duration not in SEEDANCE_DURATIONS:
+                violations.append({
+                    "scene_index": scene_index,
+                    "clip_index": clip.get("clipIndex", clip_index),
+                    "estimatedDurationSeconds": duration,
+                })
+
+    status: QAStatus = "fail" if violations else "pass"
+    return QARubricItem(
+        item="clip_duration_grid",
+        label=f"estimatedDurationSeconds in {SEEDANCE_DURATIONS}",
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations)},
+        detail=f"{len(violations)} clip(s) off the Seedance duration grid",
+    )
+
+
+# ============================================================================
+# 5. Content-density per length (PROVISIONAL — warn only, never fail)
+# ============================================================================
+
+_BEAT_SPLIT_RE = re.compile(r"[.!?;\n]+|,\s*(?:그리고|then)\b", re.IGNORECASE)
+# duration -> max beats considered "in budget" (5s=1 beat, 8s=1 beat + short
+# transition ~= 2, 10s <=2 beats + transition ~= 3).
+_DENSITY_BUDGET: dict[int, int] = {5: 1, 8: 2, 10: 3}
+
+
+def _count_beats(text: str) -> int:
+    if not text or not text.strip():
+        return 0
+    segments = [s.strip() for s in _BEAT_SPLIT_RE.split(text) if s.strip()]
+    return len(segments) or 1
+
+
+def evaluate_content_density_qa(scenes: list[dict]) -> QARubricItem:
+    """PROVISIONAL: flag clips whose clipNarrative beat count exceeds the
+    duration's budget. Never fails — status stays pass/not_applicable, flagged
+    clips are reported in metrics for human review."""
+    flagged: list[dict] = []
+    checked = 0
+
+    for scene_index, scene in enumerate(scenes):
+        for clip_index, clip in enumerate(_clips_of(scene)):
+            narrative = clip.get("clipNarrative") or clip.get("action") or ""
+            if not narrative:
+                continue
+            duration = clip.get("estimatedDurationSeconds")
+            budget = _DENSITY_BUDGET.get(duration)
+            if budget is None:
+                continue
+            checked += 1
+            beats = _count_beats(narrative)
+            if beats > budget:
+                flagged.append({
+                    "scene_index": scene_index,
+                    "clip_index": clip.get("clipIndex", clip_index),
+                    "estimatedDurationSeconds": duration,
+                    "beat_count": beats,
+                    "budget": budget,
+                })
+
+    status: QAStatus = "pass" if checked > 0 else "not_applicable"
+    return QARubricItem(
+        item="content_density",
+        label="Content density vs clip length (5s=1 beat, 8s<=2, 10s<=3)",
+        status=status,
+        metrics={
+            "provisional": True,
+            "flagged": flagged,
+            "flagged_count": len(flagged),
+            "checked": checked,
+        },
+        detail=f"{len(flagged)} clip(s) potentially over-dense (warn-only, provisional)",
+    )
+
+
+# ============================================================================
+# 6. Camera technique distribution (reuse camera_choreography)
+# ============================================================================
+
+
+def _flatten_clips_with_tiers(scenes: list[dict]) -> tuple[list[dict], list[str]]:
+    clips: list[dict] = []
+    tiers: list[str] = []
+    for scene in scenes:
+        tier = scene.get("sceneTier") or "standard"
+        for clip in _clips_of(scene):
+            clips.append(clip)
+            tiers.append(tier)
+    return clips, tiers
+
+
+def evaluate_camera_technique_distribution_qa(scenes: list[dict]) -> QARubricItem:
+    """No single camera technique > 50% of clips. Reuses
+    `evaluate_camera_distribution`. StoryAdaptation clips don't carry a
+    `cameraTechnique` field as of #655 (moved to storyboard authority) — if
+    no clip carries the key at all, this check is not_applicable rather than
+    reporting a permanent false failure."""
+    clips, tiers = _flatten_clips_with_tiers(scenes)
+
+    if not any("cameraTechnique" in clip for clip in clips):
+        return QARubricItem(
+            item="camera_technique_balance",
+            label="No single camera technique > 50% of clips",
+            status="not_applicable",
+            metrics={"reason": "no clip carries a cameraTechnique field at this stage"},
+            detail="cameraTechnique not produced by StoryAdaptation; check skipped",
+        )
+
+    dist = evaluate_camera_distribution(clips, clip_tiers=tiers)
+    status: QAStatus = "fail" if dist.exceeds_hard_limit else "pass"
+    return QARubricItem(
+        item="camera_technique_balance",
+        label="No single camera technique > 50% of clips",
+        status=status,
+        metrics={
+            "histogram": dist.histogram,
+            "total": dist.total,
+            "max_technique": dist.max_technique,
+            "max_share": dist.max_share,
+            "exceeds_hard_limit": dist.exceeds_hard_limit,
+            "invalid_count": dist.invalid_count,
+        },
+        detail=f"max_technique={dist.max_technique!r} max_share={dist.max_share * 100:.1f}%",
+    )
+
+
+# ============================================================================
+# 7. No camera terms in action_script / clip_narrative
+# ============================================================================
+
+_CAMERA_TERMS: tuple[str, ...] = (
+    "ecu", "cu", "ms", "ls", "ws", "push-in", "push in", "pull-out", "pull out",
+    "tracking shot", "tracking", "dutch angle", "handheld", "dolly", "pan",
+    "tilt", "zoom", "crane", "steadicam", "gimbal", "close-up", "close up",
+    "wide shot", "medium shot", "fixed camera", "camera",
+)
+_CAMERA_TERM_RE = re.compile(
+    r"\b(?:" + "|".join(re.escape(t) for t in _CAMERA_TERMS) + r")\b",
+    re.IGNORECASE,
+)
+
+
+def evaluate_no_camera_terms_qa(scenes: list[dict]) -> QARubricItem:
+    """actionScript / clipNarrative must contain 0 camera-vocabulary terms."""
+    violations: list[dict] = []
+
+    for scene_index, scene in enumerate(scenes):
+        action_script = str(scene.get("actionScript") or "")
+        for match in _CAMERA_TERM_RE.finditer(action_script):
+            violations.append({
+                "scene_index": scene_index, "field": "actionScript", "term": match.group(0),
+            })
+        for clip_index, clip in enumerate(_clips_of(scene)):
+            narrative = str(clip.get("clipNarrative") or "")
+            for match in _CAMERA_TERM_RE.finditer(narrative):
+                violations.append({
+                    "scene_index": scene_index,
+                    "clip_index": clip.get("clipIndex", clip_index),
+                    "field": "clipNarrative",
+                    "term": match.group(0),
+                })
+
+    status: QAStatus = "fail" if violations else "pass"
+    return QARubricItem(
+        item="no_camera_terms",
+        label="action_script / clip_narrative contain 0 camera terms",
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations)},
+        detail=f"{len(violations)} camera-term violation(s) found",
+    )
+
+
+# ============================================================================
+# 8. Language match (PROVISIONAL — warn only, never fail)
+# ============================================================================
+
+_HANGUL_RE = re.compile(r"[가-힣]")
+
+
+def _hangul_ratio(text: str) -> float:
+    if not text:
+        return 0.0
+    letters = [c for c in text if c.isalpha()]
+    if not letters:
+        return 0.0
+    hangul = sum(1 for c in letters if _HANGUL_RE.match(c))
+    return hangul / len(letters)
+
+
+def evaluate_language_match_qa(scenes: list[dict]) -> QARubricItem:
+    """PROVISIONAL: actionScript/clipNarrative should stay in the same
+    language as the clip's source action/dialogue text (not translated).
+    Never fails — reports flagged clips for human review."""
+    flagged: list[dict] = []
+    checked = 0
+
+    for scene_index, scene in enumerate(scenes):
+        for clip_index, clip in enumerate(_clips_of(scene)):
+            narrative = clip.get("clipNarrative")
+            if not narrative:
+                continue
+            source_text = str(clip.get("action") or "") + " " + str(clip.get("dialogue") or "")
+            if not source_text.strip():
+                continue
+            checked += 1
+            source_is_ko = _hangul_ratio(source_text) > 0.1
+            narrative_is_ko = _hangul_ratio(narrative) > 0.1
+            if source_is_ko != narrative_is_ko:
+                flagged.append({
+                    "scene_index": scene_index,
+                    "clip_index": clip.get("clipIndex", clip_index),
+                    "source_is_korean": source_is_ko,
+                    "clip_narrative_is_korean": narrative_is_ko,
+                })
+
+    status: QAStatus = "pass" if checked > 0 else "not_applicable"
+    return QARubricItem(
+        item="language_match",
+        label="action_script / clip_narrative language matches source (not translated)",
+        status=status,
+        metrics={
+            "provisional": True,
+            "flagged": flagged,
+            "flagged_count": len(flagged),
+            "checked": checked,
+        },
+        detail=f"{len(flagged)} clip(s) with a possible language mismatch (warn-only, provisional)",
+    )
+
+
+# ============================================================================
+# Top-level entry point
+# ============================================================================
+
+
+def build_story_adaptation_qa_report(job_id: str, adapted_scenes: list[dict]) -> dict:
+    """Run all QA evaluators over a completed story-adaptation result and
+    assemble the report.
+
+    ``adapted_scenes`` is the camelCase persisted scene list (as written to
+    `storyAdaptation/data/parts/part_N`).
+
+    Returns a plain dict (JSON/Firestore-serializable) via `dataclasses.asdict`.
+    """
+    scenes = [s for s in (adapted_scenes or []) if isinstance(s, dict)]
+
+    items = [
+        evaluate_adaptation_action_qa(scenes),
+        evaluate_scene_tier_qa(scenes),
+        evaluate_clips_per_scene_qa(scenes),
+        evaluate_clip_duration_qa(scenes),
+        evaluate_content_density_qa(scenes),
+        evaluate_camera_technique_distribution_qa(scenes),
+        evaluate_no_camera_terms_qa(scenes),
+        evaluate_language_match_qa(scenes),
+    ]
+
+    overall_pass = all(item.status in ("pass", "not_applicable") for item in items)
+
+    report = StoryAdaptationQAReport(
+        job_id=job_id,
+        generated_at=datetime.now(timezone.utc).isoformat(),
+        overall_pass=overall_pass,
+        items=items,
+    )
+
+    return dataclasses.asdict(report)

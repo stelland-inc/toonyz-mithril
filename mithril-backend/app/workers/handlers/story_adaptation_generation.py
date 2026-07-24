@@ -8,6 +8,7 @@ from app.core.direction_grammar import DIRECTION_PATTERNS
 from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
+from app.core.story_adaptation_qa import build_story_adaptation_qa_report
 from app.core.story_reasoning import (
     _GOAL_DEFAULT_PATTERN,
     _SCENE_PURPOSE_TO_GOAL,
@@ -729,6 +730,23 @@ async def process_story_adaptation(
 
         _log_adaptation_action_distribution(job_id, result["adaptedScenes"])
 
+        # Deterministic rule-check QA harness (#660): non-blocking,
+        # observability-only. Any exception here is caught, logged, and
+        # results in qa_report=None — it must never fail or gate the job.
+        qa_report = None
+        try:
+            qa_report = build_story_adaptation_qa_report(job_id, result["adaptedScenes"])
+            qa_items = qa_report.get("items", [])
+            failed_items = [i["item"] for i in qa_items if i.get("status") == "fail"]
+            logger.info(
+                "[STORY-ADAPTATION] %s - QA harness: overall_pass=%s failed_items=%s",
+                job_id, qa_report.get("overall_pass"), failed_items,
+            )
+        except Exception:
+            logger.warning(f"[STORY-ADAPTATION] {job_id} - QA harness failed to build report", exc_info=True)
+            qa_report = None
+        result["qaReport"] = qa_report
+
         # Save result to job document
         await job_queue_service.update_story_adaptation_result(job_id, result)
 
@@ -782,7 +800,7 @@ async def process_story_adaptation(
             logger.info(f"[STORY-ADAPTATION] persist_result=False — skipping authoritative storyAdaptation/data/parts/part_<partIndex> write for comparison job {job_id}")
 
         state_machine.transition_to(JobStatus.COMPLETED)
-        await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+        await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED, qa_report=qa_report)
         logger.info(f"[STORY-ADAPTATION] Job {job_id} completed with {len(result['adaptedScenes'])} scenes, {result['totalClipCount']} clips")
 
         try:
