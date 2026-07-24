@@ -9,6 +9,7 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
+from app.core.id_converter_qa import build_id_converter_qa_report
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_id_converter_glossary_output, validate_id_converter_batch_chunk_output
@@ -197,6 +198,24 @@ async def process_glossary_analysis(
         # frontend manual path can still recover.
         await _chain_batch_conversion(job, entities, custom_api_key)
 
+        # Deterministic rule-check QA harness (#658): non-blocking,
+        # observability-only. Any exception here is caught, logged, and
+        # results in qa_report=None — it must never fail or gate the job.
+        qa_report = None
+        try:
+            qa_report = build_id_converter_qa_report(
+                job_id, entities, source_text=job.original_text or "",
+            )
+            qa_items = qa_report.get("items", [])
+            failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
+            logger.info(
+                "[ID-CONV-GLOSSARY] %s - QA harness: overall_pass=%s failed_items=%s",
+                job_id, qa_report.get("overall_pass"), failed_items,
+            )
+        except Exception:
+            logger.warning(f"[ID-CONV-GLOSSARY] {job_id} - QA harness failed to build report", exc_info=True)
+            qa_report = None
+
         # Update job with results
         state_machine.transition_to(JobStatus.COMPLETED)
         await job_queue_service.update_job_status(
@@ -204,6 +223,7 @@ async def process_glossary_analysis(
             JobStatus.COMPLETED,
             progress=1.0,
             glossary_result=entities,
+            qa_report=qa_report,
         )
 
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
