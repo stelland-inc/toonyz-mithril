@@ -51,6 +51,7 @@ class BgSheetQAReport:
     generated_at: str
     overall_pass: bool
     items: list[QARubricItem] = field(default_factory=list)
+    repaired: list[dict] = field(default_factory=list)
 
 
 # The 9 canonical angle labels in N-1..N-9 order (BgSheetGenerator/index.tsx
@@ -256,6 +257,44 @@ def evaluate_glossary_reuse_qa(
 
 
 # ============================================================================
+# Repair-in-code: append missing novel-view clause + resolve glossary bg_id (#662)
+# ============================================================================
+
+
+def repair_novel_view_clause(prompt: str) -> tuple[str, bool]:
+    """Append the verbatim `NOVEL_VIEW_CLAUSE` to an angle prompt that is missing
+    it. Returns (possibly-updated prompt, changed?). Idempotent — a prompt that
+    already contains the clause is returned unchanged.
+    """
+    normalized = " ".join((prompt or "").split()).lower()
+    if _NOVEL_VIEW_CLAUSE_NORM in normalized:
+        return prompt, False
+    base = (prompt or "").rstrip()
+    new = f"{base} {NOVEL_VIEW_CLAUSE}" if base else NOVEL_VIEW_CLAUSE
+    return new, True
+
+
+def resolve_glossary_bg_id(
+    bg_id: str,
+    bg_name: str,
+    known_glossary: dict[str, str] | None,
+) -> tuple[str, bool]:
+    """If a location already exists in the glossary under a different bg_id,
+    return that existing bg_id (deterministic reuse). Returns (bg_id, changed?).
+
+    `known_glossary` maps {location_name: bg_id} for backgrounds already
+    persisted in the project. No glossary / no prior assignment / already
+    matching -> returned unchanged.
+    """
+    if not known_glossary:
+        return bg_id, False
+    existing = known_glossary.get(bg_name)
+    if existing and existing != bg_id:
+        return existing, True
+    return bg_id, False
+
+
+# ============================================================================
 # Top-level entry point
 # ============================================================================
 
@@ -266,6 +305,7 @@ def build_bg_sheet_qa_report(
     bg_name: str,
     prompts_by_angle: dict[str, str],
     known_glossary: dict[str, str] | None = None,
+    repaired: list[dict] | None = None,
 ) -> dict:
     """Run all QA evaluators over a bg sheet's available angle prompts.
 
@@ -297,6 +337,7 @@ def build_bg_sheet_qa_report(
         generated_at=datetime.now(timezone.utc).isoformat(),
         overall_pass=overall_pass,
         items=items,
+        repaired=repaired or [],
     )
 
     return dataclasses.asdict(report)

@@ -7,6 +7,8 @@ from app.core.bg_sheet_qa import (
     evaluate_banned_words_qa,
     evaluate_glossary_reuse_qa,
     evaluate_novel_view_clause_qa,
+    repair_novel_view_clause,
+    resolve_glossary_bg_id,
 )
 
 
@@ -160,3 +162,68 @@ def test_build_report_single_angle_degrades_pair_checks() -> None:
     assert items_by_id["n3_n4_object_distinct"]["status"] == "not_applicable"
     assert items_by_id["n7_n8_object_distinct"]["status"] == "not_applicable"
     assert items_by_id["banned_word_linter"]["status"] == "pass"
+
+
+# ---------------------------------------------------------------------------
+# Repair-in-code: append novel-view clause + resolve glossary bg_id (#662)
+# ---------------------------------------------------------------------------
+
+
+def test_repair_novel_view_appends_when_missing() -> None:
+    prompt = "Closeup of a wooden bookshelf. No characters, no people."
+    new, changed = repair_novel_view_clause(prompt)
+    assert changed is True
+    assert NOVEL_VIEW_CLAUSE in new
+    assert new.startswith(prompt)
+
+
+def test_repair_novel_view_idempotent_when_present() -> None:
+    prompt = _clean_prompt()
+    new, changed = repair_novel_view_clause(prompt)
+    assert changed is False
+    assert new == prompt
+
+
+def test_repair_novel_view_then_check_passes() -> None:
+    prompt = "Closeup of a stone fountain. No characters, no people."
+    new, _ = repair_novel_view_clause(prompt)
+    item = evaluate_novel_view_clause_qa({"Front View": new})
+    assert item.status == "pass"
+
+
+def test_repair_novel_view_empty_prompt() -> None:
+    new, changed = repair_novel_view_clause("")
+    assert changed is True
+    assert new == NOVEL_VIEW_CLAUSE
+
+
+def test_resolve_glossary_bg_id_overwrites_conflict() -> None:
+    bg_id, changed = resolve_glossary_bg_id("bg_9", "Throne Room", {"Throne Room": "bg_5"})
+    assert changed is True
+    assert bg_id == "bg_5"
+
+
+def test_resolve_glossary_bg_id_no_change_when_matching() -> None:
+    bg_id, changed = resolve_glossary_bg_id("bg_5", "Throne Room", {"Throne Room": "bg_5"})
+    assert changed is False
+    assert bg_id == "bg_5"
+
+
+def test_resolve_glossary_bg_id_no_change_when_absent() -> None:
+    bg_id, changed = resolve_glossary_bg_id("bg_9", "New Cavern", {"Throne Room": "bg_5"})
+    assert changed is False
+    assert bg_id == "bg_9"
+
+
+def test_resolve_glossary_bg_id_no_glossary() -> None:
+    bg_id, changed = resolve_glossary_bg_id("bg_9", "Throne Room", None)
+    assert changed is False
+    assert bg_id == "bg_9"
+
+
+def test_build_report_surfaces_repaired_records() -> None:
+    repaired = [{"bg_angle": "Front View", "field": "prompt", "reason": "appended_novel_view_clause"}]
+    report = build_bg_sheet_qa_report(
+        "job1", "bg_5", "Throne Room", {"Front View": _clean_prompt()}, repaired=repaired,
+    )
+    assert report["repaired"] == repaired
