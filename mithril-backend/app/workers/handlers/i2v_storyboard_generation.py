@@ -562,12 +562,19 @@ def _enforce_required_clip_count(result: dict[str, Any], required_clip_count: in
     seed_clip = flattened[-1]
     for idx in range(required_clip_count):
         source_clip = by_reference_index.get(idx)
+        is_padded = source_clip is None and idx >= len(flattened)
         if source_clip is None:
             source_clip = flattened[idx] if idx < len(flattened) else seed_clip
 
         new_clip = copy.deepcopy(source_clip)
         new_clip["referenceImageIndex"] = idx
         new_clip["accumulatedTime"] = _format_time(idx + 1)
+        if is_padded:
+            # Padded slot borrows seed_clip's story/imagePrompt as scaffolding, but
+            # videoPrompt must not be a verbatim duplicate across padded clips (#duplicate
+            # videoPrompt bug) — clear it so downstream guard rails (_ensure_seedance_i2v_prompt,
+            # Pass 2 regen) fill a fresh, non-duplicated prompt per clip.
+            new_clip["videoPrompt"] = ""
         normalized_flattened.append(new_clip)
 
     flattened = normalized_flattened
