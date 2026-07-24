@@ -1949,6 +1949,27 @@ class BackgroundAngleService:
             .document(bg_id)
         )
 
+    async def list_background_names(self, project_id: str) -> dict[str, str]:
+        """Return {name: bg_id} for every background already persisted in this
+        project (`bgSheet/settings/backgrounds/{bg_id}` docs, `name` field set by
+        the frontend on creation). Used by the bg-sheet QA harness (#662) to
+        detect a location being assigned a second, different bg_id.
+        """
+        backgrounds_ref = (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("bgSheet")
+            .document("settings")
+            .collection("backgrounds")
+        )
+        names: dict[str, str] = {}
+        async for doc in backgrounds_ref.stream():
+            data = doc.to_dict() or {}
+            name = data.get("name")
+            if name:
+                names[name] = doc.id
+        return names
+
     async def update_angle_status(
         self,
         project_id: str,

@@ -4,6 +4,7 @@ import logging
 from datetime import datetime, timezone
 
 from app.config import get_settings
+from app.core.bg_sheet_qa import build_bg_sheet_qa_report
 from app.core.errors import (
     ErrorCode,
     VideoJobError,
@@ -307,6 +308,31 @@ async def _stage_complete(
 
     state_machine.transition_to(JobStatus.COMPLETED)
 
+    # Deterministic rule-check QA harness (#662): non-blocking, observability-only.
+    # A single bg job only has its own angle's prompt, so the multi-angle checks
+    # (N-3/N-4, N-7/N-8 distinctness, glossary reuse) report not_applicable here
+    # — they run at full strength in submit_bg_batch (app/api/routes/bg_jobs.py)
+    # where all 9 angle prompts are available together. Any exception here is
+    # caught, logged, and results in qa_report=None — it must never fail or
+    # gate the bg job.
+    qa_report = None
+    try:
+        qa_report = build_bg_sheet_qa_report(
+            job.id,
+            job.bg_id or "",
+            job.bg_name or "",
+            {job.bg_angle or "": job.prompt or ""},
+        )
+        qa_items = qa_report.get("items", [])
+        failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
+        logger.info(
+            "[BG-GEN] %s - QA harness: overall_pass=%s failed_items=%s",
+            job.id, qa_report.get("overall_pass"), failed_items,
+        )
+    except Exception:
+        logger.warning(f"[BG-GEN] {job.id} - QA harness failed to build report", exc_info=True)
+        qa_report = None
+
     # Update job queue
     logger.debug(f"[BG-GEN] {job.id} - Updating job_queue status to COMPLETED")
     await job_queue_service.update_job_status(
@@ -315,6 +341,7 @@ async def _stage_complete(
         image_url=result["image_url"],
         s3_file_name=result["s3_file_name"],
         progress=1.0,
+        qa_report=qa_report,
     )
     logger.info(f"[BG-GEN] {job.id} - Job queue updated")
 

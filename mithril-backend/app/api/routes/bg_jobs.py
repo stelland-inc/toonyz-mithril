@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.api.deps import AuthenticatedUser
+from app.core.bg_sheet_qa import build_bg_sheet_qa_report
 from app.models.job import (
     BgBatchSubmitRequest,
     BgBatchSubmitResponse,
@@ -18,7 +19,7 @@ from app.models.job import (
     JobSubmitResponse,
     JobType,
 )
-from app.services.firestore import get_job_queue_service
+from app.services.firestore import get_bg_angle_service, get_job_queue_service
 from app.workers.tasks import process_bg_job
 
 logger = logging.getLogger(__name__)
@@ -79,6 +80,34 @@ async def submit_bg_batch(
 
     batch_id = str(uuid.uuid4())
     job_responses: list[JobSubmitResponse] = []
+
+    # Deterministic rule-check QA harness (#662): non-blocking, observability-only,
+    # over the full 9-angle prompt set this batch carries (the per-job worker
+    # handler only ever sees its own single angle). Grouped by bg_id since one
+    # batch can cover multiple locations. Never blocks submission.
+    try:
+        by_bg_id: dict[str, dict[str, str]] = {}
+        bg_names: dict[str, str] = {}
+        for job_request in request.jobs:
+            by_bg_id.setdefault(job_request.bg_id, {})[job_request.bg_angle] = job_request.prompt
+            bg_names[job_request.bg_id] = job_request.bg_name
+
+        if by_bg_id:
+            known_glossary = await get_bg_angle_service().list_background_names(request.project_id)
+            for bg_id, prompts_by_angle in by_bg_id.items():
+                qa_report = build_bg_sheet_qa_report(
+                    batch_id, bg_id, bg_names.get(bg_id, ""), prompts_by_angle,
+                    known_glossary={k: v for k, v in known_glossary.items() if v != bg_id},
+                )
+                failed_items = [
+                    item["item"] for item in qa_report.get("items", []) if item.get("status") == "fail"
+                ]
+                logger.info(
+                    "[BG-API] batch=%s bg_id=%s - QA harness: overall_pass=%s failed_items=%s",
+                    batch_id, bg_id, qa_report.get("overall_pass"), failed_items,
+                )
+    except Exception:
+        logger.warning(f"[BG-API] batch={batch_id} - QA harness failed to build report", exc_info=True)
 
     # Apply batch-level API key if individual jobs don't have one
     for job_request in request.jobs:
