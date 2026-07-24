@@ -49,6 +49,7 @@ class StoryboardQAReport:
     generated_at: str
     overall_pass: bool
     items: list[QARubricItem] = field(default_factory=list)
+    repaired: list[dict] = field(default_factory=list)
 
 
 # ============================================================================
@@ -944,7 +945,18 @@ def evaluate_trailer_silent_screens_qa(
     trailer_lines: list[str],
     is_trailer_mode: bool,
 ) -> QARubricItem:
-    """All 3 silent screens (company logo / author credit / title) must be present."""
+    """All 3 silent screens (company logo / author credit / title) must be present.
+
+    Detection-only. The #661 "inject missing silent screen at head of script"
+    repair is **N/A in this handler**: `trailer_lines` come from
+    `job.selected_trailer_script`, which is generation *input* already consumed to
+    produce the storyboard `result` and is not re-persisted here — mutating it
+    would neither fix this run's output nor survive the handler. The correct home
+    for that repair is trailer-script selection (`storyboard_jobs.py`), where the
+    script is authored and persisted before consumption; deferred, not done here.
+    Clip-duration repair (see `repair_clip_durations`) *is* applied because it
+    mutates the persisted `result`.
+    """
     label = "All 3 silent screens present: logo / author credit / title (Mode-B)"
     if not is_trailer_mode:
         return _trailer_not_applicable("trailer_silent_screens", label)
@@ -964,6 +976,83 @@ def evaluate_trailer_silent_screens_qa(
         metrics={"found": found, "missing": missing, "silent_line_count": len(silent_lines)},
         detail=f"missing categories: {missing}" if missing else "all 3 silent screens present",
     )
+
+
+# ============================================================================
+# Repair-in-code: snap off-grid / Stage-05-drifted clip durations (#661)
+# ============================================================================
+
+
+def _rewrite_length_string(raw: object, snapped: int) -> object:
+    """Rewrite the numeric part of a `length` string (e.g. "7초" -> "8초"),
+    preserving the unit suffix. Non-string / no-digit input is returned as-is."""
+    if raw is None:
+        return None
+    new = _CLIP_LENGTH_DIGITS_RE.sub(str(snapped), str(raw), count=1)
+    return new if _CLIP_LENGTH_DIGITS_RE.search(str(raw)) else raw
+
+
+def repair_clip_durations(
+    scenes: list[dict],
+    adapted_scenes: list[dict] | None = None,
+) -> list[dict]:
+    """Snap clip durations onto the Seedance grid and correct unauthorized drift
+    from the Stage 05 value. Mirrors `evaluate_clip_duration_qa`'s comparison
+    logic, then overwrites in place (`length` + `estimatedDurationSeconds`).
+
+    Priority per clip:
+      - Stage-05 anchor available (same clip count in that scene) -> snap the
+        Stage-05 value and force the output onto it (fixes both drift and
+        off-grid in one move).
+      - No anchor -> snap the output value onto the grid only if it is off-grid.
+
+    A clip with no readable duration and no Stage-05 anchor is left untouched
+    for reroll (#664). Returns the list of repair records (for `repaired[]`).
+    """
+    repaired: list[dict] = []
+    adapted = adapted_scenes or []
+
+    for scene_idx, scene in enumerate(scenes):
+        clips = scene.get("clips", []) or []
+        adapted_clips = (
+            adapted[scene_idx].get("clips", []) or []
+            if scene_idx < len(adapted) else []
+        )
+        compare_stage05 = bool(adapted_clips) and len(adapted_clips) == len(clips)
+
+        for clip_idx, clip in enumerate(clips):
+            actual = _parse_output_clip_seconds(clip)
+
+            expected: int | None = None
+            source = "grid_snap"
+            if compare_stage05:
+                stage05_raw = adapted_clips[clip_idx].get("estimatedDurationSeconds")
+                if stage05_raw is not None:
+                    expected = snap_to_grid(stage05_raw)
+                    source = "stage05"
+
+            if expected is None:
+                # No Stage-05 anchor: only snap a readable, off-grid value.
+                if actual is None or actual in SEEDANCE_DURATIONS:
+                    continue
+                expected = snap_to_grid(actual)
+
+            if actual == expected:
+                continue
+
+            clip["estimatedDurationSeconds"] = expected
+            if clip.get("length") is not None:
+                clip["length"] = _rewrite_length_string(clip.get("length"), expected)
+
+            repaired.append({
+                "scene_index": scene_idx,
+                "clip_index": clip_idx,
+                "old_seconds": actual,
+                "new_seconds": expected,
+                "source": source,
+            })
+
+    return repaired
 
 
 # ============================================================================
@@ -1018,13 +1107,15 @@ def build_storyboard_qa_report(
     is_trailer_mode: bool = False,
     selected_trailer_script: str | None = None,
     source_text: str | None = None,
+    repaired: list[dict] | None = None,
 ) -> dict:
     """Run all QA evaluators over a completed storyboard result and assemble the report.
 
     Returns a plain dict (JSON/Firestore-serializable) via `dataclasses.asdict`.
     `is_trailer_mode`/`selected_trailer_script`/`source_text` drive the Mode-B
     (WebnovelTrailerStoryboardGenerator) checks (#661); they no-op (not_applicable)
-    outside trailer mode.
+    outside trailer mode. `repaired` carries any records produced by
+    `repair_clip_durations` so the report surfaces which clips were auto-fixed.
     """
     scenes = result.get("scenes", []) or []
     clips = _flatten(result)
@@ -1054,6 +1145,7 @@ def build_storyboard_qa_report(
         generated_at=datetime.now(timezone.utc).isoformat(),
         overall_pass=overall_pass,
         items=items,
+        repaired=repaired or [],
     )
 
     return dataclasses.asdict(report)

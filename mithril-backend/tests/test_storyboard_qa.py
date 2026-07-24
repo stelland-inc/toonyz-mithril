@@ -10,6 +10,7 @@ from app.core.storyboard_qa import (
     evaluate_trailer_no_repetition_qa,
     evaluate_trailer_silent_screens_qa,
     parse_trailer_script_lines,
+    repair_clip_durations,
 )
 
 
@@ -183,3 +184,69 @@ def test_build_report_runs_mode_b_in_trailer_mode() -> None:
     )
     silent_item = next(i for i in report["items"] if i["item"] == "trailer_silent_screens")
     assert silent_item["status"] == "pass"
+
+
+# ---------------------------------------------------------------------------
+# Repair-in-code: snap off-grid / Stage-05-drifted clip durations (#661)
+# ---------------------------------------------------------------------------
+
+
+def test_repair_snaps_off_grid_no_anchor() -> None:
+    scenes = [_scene([_clip("4초", estimatedDurationSeconds=4)])]
+    repaired = repair_clip_durations(scenes)
+    assert scenes[0]["clips"][0]["length"] == "5초"
+    assert scenes[0]["clips"][0]["estimatedDurationSeconds"] == 5
+    assert len(repaired) == 1
+    assert repaired[0]["old_seconds"] == 4
+    assert repaired[0]["new_seconds"] == 5
+    assert repaired[0]["source"] == "grid_snap"
+
+
+def test_repair_corrects_stage05_drift() -> None:
+    scenes = [_scene([_clip("10초")])]
+    adapted = [{"clips": [{"estimatedDurationSeconds": 8}]}]
+    repaired = repair_clip_durations(scenes, adapted_scenes=adapted)
+    assert scenes[0]["clips"][0]["length"] == "8초"
+    assert scenes[0]["clips"][0]["estimatedDurationSeconds"] == 8
+    assert repaired[0]["source"] == "stage05"
+    assert repaired[0]["new_seconds"] == 8
+
+
+def test_repair_leaves_on_grid_matching_untouched() -> None:
+    scenes = [_scene([_clip("8초")])]
+    adapted = [{"clips": [{"estimatedDurationSeconds": 8}]}]
+    repaired = repair_clip_durations(scenes, adapted_scenes=adapted)
+    assert repaired == []
+    assert scenes[0]["clips"][0]["length"] == "8초"
+
+
+def test_repair_skips_mismatched_clip_count_offgrid_only() -> None:
+    # 2 output clips vs 1 adapted -> no Stage-05 anchor; only off-grid gets snapped
+    scenes = [_scene([_clip("8초"), _clip("11초")])]
+    adapted = [{"clips": [{"estimatedDurationSeconds": 5}]}]
+    repaired = repair_clip_durations(scenes, adapted_scenes=adapted)
+    assert len(repaired) == 1
+    assert repaired[0]["clip_index"] == 1
+    assert scenes[0]["clips"][1]["length"] == "10초"
+    assert scenes[0]["clips"][0]["length"] == "8초"  # on-grid, untouched
+
+
+def test_repair_then_duration_check_passes() -> None:
+    scenes = [_scene([_clip("11초")])]
+    adapted = [{"clips": [{"estimatedDurationSeconds": 10}]}]
+    repair_clip_durations(scenes, adapted_scenes=adapted)
+    item = evaluate_clip_duration_qa(scenes, adapted_scenes=adapted)
+    assert item.status == "pass"
+
+
+def test_repair_skips_unreadable_duration_no_anchor() -> None:
+    scenes = [_scene([{"sceneTitle": "x"}])]  # no length, no estimatedDurationSeconds
+    repaired = repair_clip_durations(scenes)
+    assert repaired == []
+
+
+def test_build_report_surfaces_repaired_records() -> None:
+    result = {"scenes": [_scene([_clip("8초")])]}
+    repaired = [{"scene_index": 0, "clip_index": 0, "old_seconds": 11, "new_seconds": 10, "source": "stage05"}]
+    report = build_storyboard_qa_report("job1", result, None, repaired=repaired)
+    assert report["repaired"] == repaired

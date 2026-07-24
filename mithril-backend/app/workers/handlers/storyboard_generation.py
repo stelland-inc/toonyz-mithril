@@ -26,7 +26,7 @@ from app.core.errors import (
     classify_exception,
 )
 from app.core.state_machine import JobStateMachine
-from app.core.storyboard_qa import build_storyboard_qa_report
+from app.core.storyboard_qa import build_storyboard_qa_report, repair_clip_durations
 from app.core.validators import validate_storyboard_output
 from app.models.job import JobDocument, JobStatus
 from app.prompts.scene_redirection import detect_hard_categories
@@ -1558,6 +1558,25 @@ async def process_storyboard(
         except Exception:
             logger.warning(f"[STORYBOARD] {job_id} - Failed to compute emotionIntensity jump", exc_info=True)
 
+        # Safe deterministic repair (#661): snap off-grid / Stage-05-drifted clip
+        # durations onto the Seedance grid (7->8, 11->10). Runs BEFORE the QA
+        # report and the result persist so the stored storyboard carries the
+        # snapped durations. Mutates result["scenes"] clips in place; non-blocking.
+        repaired_records: list[dict] = []
+        try:
+            repaired_records = repair_clip_durations(
+                result.get("scenes", []) or [],
+                adapted_scenes=getattr(job, "adapted_scenes", None) or [],
+            )
+            if repaired_records:
+                logger.info(
+                    "[STORYBOARD] %s - repaired %d off-grid/drifted clip duration(s)",
+                    job_id, len(repaired_records),
+                )
+        except Exception:
+            logger.warning(f"[STORYBOARD] {job_id} - clip-duration repair failed", exc_info=True)
+            repaired_records = []
+
         # Automated sequence-QA harness (#280): non-blocking, observability-only. Any
         # exception here is caught, logged, and results in qa_report=None — it must
         # never fail or gate the storyboard job.
@@ -1572,6 +1591,7 @@ async def process_storyboard(
                 is_trailer_mode=is_trailer,
                 selected_trailer_script=job.selected_trailer_script,
                 source_text=job.source_text,
+                repaired=repaired_records,
             )
             qa_items = qa_report.get("items", [])
             failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
