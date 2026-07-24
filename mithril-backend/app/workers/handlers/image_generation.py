@@ -9,6 +9,7 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
+from app.core.image_size_qa import build_image_size_qa_report
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_image_output
@@ -273,9 +274,26 @@ async def _stage_upload(
         logger.error(f"[IMAGE-GEN] {job.id} - ✗ S3 upload failed: {e}")
         raise VideoJobError.internal(f"S3 upload failed: {e}")
 
+    # Size/aspect-ratio QA (#663, Gate 9): trivial, non-blocking, observability-only.
+    # Any exception here is caught, logged, and results in qa_report=None — it
+    # must never fail or gate the image job.
+    qa_report = None
+    try:
+        qa_report = build_image_size_qa_report(job.id, image_bytes, job.aspect_ratio)
+        qa_items = qa_report.get("items", [])
+        failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
+        logger.info(
+            "[IMAGE-GEN] %s - QA harness: overall_pass=%s failed_items=%s",
+            job.id, qa_report.get("overall_pass"), failed_items,
+        )
+    except Exception:
+        logger.warning(f"[IMAGE-GEN] {job.id} - QA harness failed to build report", exc_info=True)
+        qa_report = None
+
     return {
         "image_url": image_url,
         "s3_file_name": s3_file_name,
+        "qa_report": qa_report,
     }
 
 
@@ -300,6 +318,7 @@ async def _stage_complete(
         image_url=result["image_url"],
         s3_file_name=result["s3_file_name"],
         progress=1.0,
+        qa_report=result.get("qa_report"),
     )
     logger.info(f"[IMAGE-GEN] {job.id} - ✓ Job queue updated")
 
