@@ -5,6 +5,7 @@ from app.core.id_converter_qa import (
     evaluate_dialogue_tag_leak_qa,
     evaluate_protagonist_qa,
     evaluate_tag_prefix_qa,
+    repair_tag_prefixes,
 )
 
 
@@ -111,3 +112,62 @@ def test_build_report_never_raises_on_malformed_input() -> None:
     report = build_id_converter_qa_report("job-2", [{"type": "CHARACTER"}], source_text=None or "")
     assert isinstance(report, dict)
     assert report["overall_pass"] is False
+
+
+# ---------------------------------------------------------------------------
+# Repair-in-code: safe deterministic tag-prefix fix (#658)
+# ---------------------------------------------------------------------------
+
+
+def test_repair_prepends_missing_prefix() -> None:
+    glossary = _clean_glossary()
+    glossary[1]["variants"][0]["id"] = "JAMES_PRESENT"  # missing C_
+    glossary[2]["variants"][0]["id"] = "DEMON_SWORD"    # missing I_
+    repaired = repair_tag_prefixes(glossary)
+
+    assert glossary[1]["variants"][0]["id"] == "C_JAMES_PRESENT"
+    assert glossary[2]["variants"][0]["id"] == "I_DEMON_SWORD"
+    assert len(repaired) == 2
+    assert repaired[0]["old_id"] == "JAMES_PRESENT"
+    assert repaired[0]["new_id"] == "C_JAMES_PRESENT"
+
+
+def test_repair_leaves_clean_glossary_untouched() -> None:
+    glossary = _clean_glossary()
+    repaired = repair_tag_prefixes(glossary)
+    assert repaired == []
+    assert glossary[0]["variants"][0]["id"] == "C_ELISA_PRESENT"
+
+
+def test_repair_skips_wrong_recognized_prefix_conflict() -> None:
+    # I_ on a CHARACTER = genuine conflict, not a missing prefix -> leave for reroll
+    glossary = _clean_glossary()
+    glossary[1]["variants"][0]["id"] = "I_JAMES_PRESENT"
+    repaired = repair_tag_prefixes(glossary)
+    assert repaired == []
+    assert glossary[1]["variants"][0]["id"] == "I_JAMES_PRESENT"
+
+
+def test_repair_skips_unknown_entity_type() -> None:
+    glossary = _clean_glossary()
+    glossary[1]["type"] = "MYSTERY"
+    glossary[1]["variants"][0]["id"] = "JAMES_PRESENT"
+    repaired = repair_tag_prefixes(glossary)
+    assert repaired == []
+    assert glossary[1]["variants"][0]["id"] == "JAMES_PRESENT"
+
+
+def test_repair_makes_prefix_check_pass_afterwards() -> None:
+    glossary = _clean_glossary()
+    glossary[1]["variants"][0]["id"] = "JAMES_PRESENT"
+    repair_tag_prefixes(glossary)
+    item = evaluate_tag_prefix_qa(glossary)
+    assert item.status == "pass"
+
+
+def test_build_report_surfaces_repaired_records() -> None:
+    repaired = [{"entity_index": 0, "old_id": "X", "new_id": "C_X"}]
+    report = build_id_converter_qa_report(
+        "job-3", _clean_glossary(), source_text="", repaired=repaired
+    )
+    assert report["repaired"] == repaired

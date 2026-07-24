@@ -9,7 +9,7 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
-from app.core.id_converter_qa import build_id_converter_qa_report
+from app.core.id_converter_qa import build_id_converter_qa_report, repair_tag_prefixes
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_id_converter_glossary_output, validate_id_converter_batch_chunk_output
@@ -192,6 +192,23 @@ async def process_glossary_analysis(
         )
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ idConverter document updated")
 
+        # Safe deterministic repair (#658): prepend the correct C_/I_/L_ prefix
+        # to variant ids whose entity type is known but whose tag lacks a
+        # recognized prefix. Runs BEFORE chaining/store so the batch conversion,
+        # the stored glossary, and the QA report all see the fixed tags. Mutates
+        # `entities` in place; non-blocking — failures never gate the job.
+        repaired_records: list[dict] = []
+        try:
+            repaired_records = repair_tag_prefixes(entities)
+            if repaired_records:
+                logger.info(
+                    "[ID-CONV-GLOSSARY] %s - repaired %d tag prefix(es)",
+                    job_id, len(repaired_records),
+                )
+        except Exception:
+            logger.warning(f"[ID-CONV-GLOSSARY] {job_id} - tag-prefix repair failed", exc_info=True)
+            repaired_records = []
+
         # Chain: automatically chunk the source text, create a batch conversion
         # job, and enqueue it so the frontend no longer needs to trigger batch
         # conversion. Failures here must NOT fail the glossary job itself — the
@@ -205,6 +222,7 @@ async def process_glossary_analysis(
         try:
             qa_report = build_id_converter_qa_report(
                 job_id, entities, source_text=job.original_text or "",
+                repaired=repaired_records,
             )
             qa_items = qa_report.get("items", [])
             failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
