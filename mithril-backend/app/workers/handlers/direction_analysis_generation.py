@@ -13,6 +13,7 @@ import anyio
 
 from app.config import get_settings
 from app.core.direction_analysis import build_direction_analysis_result, check_attention_action_motion, check_narrative_action_emitted
+from app.core.direction_analysis_qa import build_direction_analysis_qa_report
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
@@ -268,10 +269,18 @@ async def process_direction_analysis(
 
             # Write back to Firestore
             completed = 0
+            qa_clips: list[dict] = []
+            qa_story_analyses: list[dict] = []
+            qa_seed_archetypes: list[str | None] = []
             for item in results:
                 scene_index = item.get("scene_index", 0)
                 clip_index = item.get("clip_index", 0)
                 da = item.get("video_direction", {})
+                qa_clips.append(da)
+                qa_story_analyses.append(story_by_key.get((scene_index, clip_index), {}))
+                qa_seed_archetypes.append(
+                    (adapted_scenes_by_index.get(scene_index) or {}).get("directionArchetype")
+                )
 
                 # PS-2 (#544) QA: attention_action variant must carry moderate+/large
                 # motion amplitude. Non-fatal — logs only, never blocks write-back.
@@ -321,8 +330,28 @@ async def process_direction_analysis(
                 except Exception as write_exc:
                     logger.warning(f"[DIRECTION-ANALYSIS] Failed to write clip {scene_index}-{clip_index}: {write_exc}")
 
+            # Deterministic rule-check QA harness (#659): non-blocking,
+            # observability-only. Any exception here is caught, logged, and
+            # results in qa_report=None — it must never fail or gate the job.
+            qa_report = None
+            try:
+                qa_report = build_direction_analysis_qa_report(
+                    job_id, qa_clips,
+                    story_analyses=qa_story_analyses,
+                    seed_archetypes=qa_seed_archetypes,
+                )
+                qa_items = qa_report.get("items", [])
+                failed_items = [i["item"] for i in qa_items if i.get("status") == "fail"]
+                logger.info(
+                    "[DIRECTION-ANALYSIS] %s - QA harness: overall_pass=%s failed_items=%s",
+                    job_id, qa_report.get("overall_pass"), failed_items,
+                )
+            except Exception:
+                logger.warning(f"[DIRECTION-ANALYSIS] {job_id} - QA harness failed to build report", exc_info=True)
+                qa_report = None
+
             state_machine.transition_to(JobStatus.COMPLETED)
-            await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+            await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED, qa_report=qa_report)
             logger.info(f"[DIRECTION-ANALYSIS] Job {job_id} completed: {completed}/{len(clips)} clips updated")
             return {"job_id": job_id, "status": "completed", "clips_updated": completed}
 
