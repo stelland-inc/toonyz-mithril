@@ -1569,6 +1569,9 @@ async def process_storyboard(
                 exact_clip_count_for_qa,
                 character_appearances=job.character_appearances,
                 adapted_scenes=getattr(job, "adapted_scenes", None) or [],
+                is_trailer_mode=is_trailer,
+                selected_trailer_script=job.selected_trailer_script,
+                source_text=job.source_text,
             )
             qa_items = qa_report.get("items", [])
             failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]

@@ -14,6 +14,8 @@ Reuses (does not reimplement):
 """
 
 import dataclasses
+import difflib
+import json
 import re
 import statistics
 from dataclasses import dataclass, field
@@ -21,6 +23,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from app.core.camera_choreography import evaluate_camera_distribution
+from app.core.clip_duration import SEEDANCE_DURATIONS, snap_to_grid
 from app.prompts.expression_dictionary import EXPRESSION_DICTIONARY
 from app.prompts.scene_redirection import detect_hard_categories
 
@@ -481,8 +484,11 @@ _VARIANT_CAMERA_PATTERN: dict[str, re.Pattern] = {
     "D": re.compile(r"pull.out", re.IGNORECASE),
 }
 _PROMPT_REQUIRED_FIELDS = (
-    "imagePromptC", "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
-    "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD", "backgroundPrompt",
+    "imagePromptA", "imagePromptB", "imagePromptC", "imagePromptD",
+    "videoPrompt", "soraVideoPrompt", "veoVideoPrompt",
+    "videoPromptA", "videoPromptB", "videoPromptC", "videoPromptD",
+    "backgroundPrompt", "backgroundId",
+    "backgroundIdA", "backgroundIdB", "backgroundIdC", "backgroundIdD",
 )
 _CHARACTER_ANCHOR_FIELDS = ("imagePromptC", "videoPrompt")
 
@@ -691,6 +697,276 @@ def evaluate_camera_purpose_qa(
 
 
 # ============================================================================
+# 9. Clip duration grid + Stage 05 drift (#661 gap)
+# ============================================================================
+
+_CLIP_LENGTH_DIGITS_RE = re.compile(r"\d+")
+
+
+def _parse_output_clip_seconds(clip: dict) -> int | None:
+    """Read a completed storyboard clip's duration in seconds.
+
+    Prefers the Korean `length` string (e.g. "8초"); falls back to
+    `estimatedDurationSeconds` when `length` is absent/unparseable.
+    """
+    raw = clip.get("length")
+    if raw:
+        m = _CLIP_LENGTH_DIGITS_RE.search(str(raw))
+        if m:
+            return int(m.group())
+    dur = clip.get("estimatedDurationSeconds")
+    if dur is not None:
+        try:
+            return int(dur)
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def evaluate_clip_duration_qa(
+    scenes: list[dict],
+    adapted_scenes: list[dict] | None = None,
+) -> QARubricItem:
+    """Clip duration must be on the Seedance grid {5,8,10} with zero unauthorized
+    drift from the Stage 05 (story-adaptation) value.
+
+    Grid membership is checked for every output clip. The Stage-05 comparison is
+    positional (adapted[i].clips[j] <-> scenes[i].clips[j], same correlation as
+    `_clip_tiers_from_scenes`) and only runs for a scene where both sides have
+    the same clip count — a mismatch (e.g. the #298 transformation split) means
+    the mapping is unknown, so that scene is skipped for drift but its clips are
+    still checked for grid membership.
+    """
+    off_grid: list[dict] = []
+    unauthorized_changes: list[dict] = []
+    checked_against_stage05 = 0
+    adapted = adapted_scenes or []
+
+    for scene_idx, scene in enumerate(scenes):
+        clips = scene.get("clips", []) or []
+        adapted_clips = (
+            adapted[scene_idx].get("clips", []) or []
+            if scene_idx < len(adapted) else []
+        )
+        compare_stage05 = bool(adapted_clips) and len(adapted_clips) == len(clips)
+
+        for clip_idx, clip in enumerate(clips):
+            actual = _parse_output_clip_seconds(clip)
+            if actual not in SEEDANCE_DURATIONS:
+                off_grid.append({"scene_index": scene_idx, "clip_index": clip_idx, "actual": actual})
+
+            if compare_stage05:
+                stage05_raw = adapted_clips[clip_idx].get("estimatedDurationSeconds")
+                if stage05_raw is not None:
+                    expected = snap_to_grid(stage05_raw)
+                    checked_against_stage05 += 1
+                    if actual is not None and actual != expected:
+                        unauthorized_changes.append({
+                            "scene_index": scene_idx, "clip_index": clip_idx,
+                            "expected": expected, "actual": actual,
+                        })
+
+    status: QAStatus = "fail" if (off_grid or unauthorized_changes) else "pass"
+    detail = (
+        f"{len(off_grid)} off-grid clip(s), {len(unauthorized_changes)} unauthorized "
+        f"change(s) vs Stage 05 (checked {checked_against_stage05} clip(s))"
+    )
+    return QARubricItem(
+        item="clip_duration_grid",
+        label="Clip duration on Seedance grid (5/8/10s), no unauthorized drift vs Stage 05",
+        status=status,
+        metrics={
+            "off_grid_clips": off_grid,
+            "unauthorized_changes": unauthorized_changes,
+            "off_grid_count": len(off_grid),
+            "unauthorized_change_count": len(unauthorized_changes),
+            "checked_against_stage05": checked_against_stage05,
+        },
+        detail=detail,
+    )
+
+
+# ============================================================================
+# 10. Mode-B (WebnovelTrailerStoryboardGenerator) trailer-script checks (#661)
+# ============================================================================
+#
+# Mode-B scans `job.selected_trailer_script` (the JSON line array chosen from
+# the 3 trailer-script options and used to drive `_generate_trailer_storyboard_
+# with_gemini`), NOT the storyboard output — that is where the copywriting
+# rules from `storyboard_jobs.py` (TRAILER_OPTIONS_PROMPT_TEMPLATE) apply.
+# Each check is a deterministic proxy for a dimension the existing (AI-judge,
+# semantic, separate track) TRAILER_JUDGE_PROMPT_TEMPLATE already scores.
+
+_TRAILER_DIALOGUE_RE = re.compile(r'^([^:()\[\]]+):\s*(?:\[[^\]]*\]\s*)?(.+)$')
+_TRAILER_MONOLOGUE_RE = re.compile(r'^([^:()\[\]]+)\(독백\):\s*(?:\[[^\]]*\]\s*)?(.+)$')
+_TRAILER_SILENT_RE = re.compile(r'^\[무음\]')
+
+# Mirrors the ❌ examples in TRAILER_OPTIONS_PROMPT_TEMPLATE (storyboard_jobs.py):
+# "~한 장면에서", "~가 일어났다", "~를/을 보며" — third-person scene description,
+# which a monologue/copywriting line must never contain.
+_SCENE_DESCRIPTION_MARKERS: tuple[str, ...] = ("장면에서", "일어났다", "를 보며", "을 보며")
+
+# Each category must match ALL of its keywords on at least one `[무음]` line.
+_SILENT_SCREEN_CATEGORIES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("company_logo", ("로고", "기입화면")),
+    ("author_credit", ("작가", "크레딧")),
+    ("title", ("타이틀",)),
+)
+
+_TRAILER_NEAR_DUPLICATE_THRESHOLD = 0.82
+
+
+def parse_trailer_script_lines(selected_trailer_script: str | None) -> list[str]:
+    """Parse `job.selected_trailer_script` (a JSON string array) into a flat line list.
+
+    Mirrors the parsing in `storyboard_generation._generate_trailer_storyboard_with_gemini`.
+    Fail-soft: any malformed input yields an empty list.
+    """
+    if not selected_trailer_script:
+        return []
+    try:
+        parsed = json.loads(selected_trailer_script)
+    except (json.JSONDecodeError, TypeError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [str(line) for line in parsed if str(line).strip()]
+
+
+def _trailer_not_applicable(item: str, label: str) -> QARubricItem:
+    return QARubricItem(item=item, label=label, status="not_applicable", detail="Not trailer mode (Mode-B).")
+
+
+def evaluate_trailer_dialogue_verbatim_qa(
+    trailer_lines: list[str],
+    source_text: str,
+    is_trailer_mode: bool,
+) -> QARubricItem:
+    """Every `Name:` dialogue line (not `Name(독백):`) must be verbatim source text."""
+    label = "Trailer dialogue line (Name:) verbatim from source (Mode-B)"
+    if not is_trailer_mode:
+        return _trailer_not_applicable("trailer_dialogue_verbatim", label)
+
+    normalized_source = " ".join((source_text or "").split())
+    violations: list[dict] = []
+    checked = 0
+
+    for i, line in enumerate(trailer_lines):
+        if _TRAILER_SILENT_RE.match(line) or _TRAILER_MONOLOGUE_RE.match(line):
+            continue
+        m = _TRAILER_DIALOGUE_RE.match(line)
+        if not m:
+            continue
+        checked += 1
+        text = " ".join(m.group(2).split())
+        if text and text not in normalized_source:
+            violations.append({"line_index": i, "line": line, "text": text})
+
+    status: QAStatus = "fail" if violations else ("pass" if checked else "not_applicable")
+    return QARubricItem(
+        item="trailer_dialogue_verbatim",
+        label=label,
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations), "checked": checked},
+        detail=f"{len(violations)}/{checked} dialogue line(s) not found verbatim in source",
+    )
+
+
+def evaluate_trailer_monologue_scene_free_qa(
+    trailer_lines: list[str],
+    is_trailer_mode: bool,
+) -> QARubricItem:
+    """Every `Name(독백):` monologue line must contain no scene-description sentence."""
+    label = "Trailer monologue line (Name(독백):) has no scene-description sentence (Mode-B)"
+    if not is_trailer_mode:
+        return _trailer_not_applicable("trailer_monologue_scene_free", label)
+
+    violations: list[dict] = []
+    checked = 0
+    for i, line in enumerate(trailer_lines):
+        m = _TRAILER_MONOLOGUE_RE.match(line)
+        if not m:
+            continue
+        checked += 1
+        text = m.group(2)
+        matched = [marker for marker in _SCENE_DESCRIPTION_MARKERS if marker in text]
+        if matched:
+            violations.append({"line_index": i, "line": line, "matched_markers": matched})
+
+    status: QAStatus = "fail" if violations else ("pass" if checked else "not_applicable")
+    return QARubricItem(
+        item="trailer_monologue_scene_free",
+        label=label,
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations), "checked": checked},
+        detail=f"{len(violations)}/{checked} monologue line(s) contain scene-description phrasing",
+    )
+
+
+def evaluate_trailer_no_repetition_qa(
+    trailer_lines: list[str],
+    is_trailer_mode: bool,
+) -> QARubricItem:
+    """No two dialogue/monologue lines in one trailer-script option may be near-duplicates."""
+    label = "No repeated/near-duplicate phrasing within trailer-script option (Mode-B)"
+    if not is_trailer_mode:
+        return _trailer_not_applicable("trailer_no_repetition", label)
+
+    texts: list[tuple[int, str]] = []
+    for i, line in enumerate(trailer_lines):
+        if _TRAILER_SILENT_RE.match(line):
+            continue
+        m = _TRAILER_MONOLOGUE_RE.match(line) or _TRAILER_DIALOGUE_RE.match(line)
+        text = m.group(2).strip() if m else line.strip()
+        if text:
+            texts.append((i, text))
+
+    violations: list[dict] = []
+    for a in range(len(texts)):
+        idx_a, text_a = texts[a]
+        for b in range(a + 1, len(texts)):
+            idx_b, text_b = texts[b]
+            ratio = difflib.SequenceMatcher(None, text_a, text_b).ratio()
+            if ratio >= _TRAILER_NEAR_DUPLICATE_THRESHOLD:
+                violations.append({"line_index_a": idx_a, "line_index_b": idx_b, "ratio": round(ratio, 3)})
+
+    status: QAStatus = "fail" if violations else ("pass" if texts else "not_applicable")
+    return QARubricItem(
+        item="trailer_no_repetition",
+        label=label,
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations), "lines_checked": len(texts)},
+        detail=f"{len(violations)} near-duplicate pair(s) found among {len(texts)} line(s)",
+    )
+
+
+def evaluate_trailer_silent_screens_qa(
+    trailer_lines: list[str],
+    is_trailer_mode: bool,
+) -> QARubricItem:
+    """All 3 silent screens (company logo / author credit / title) must be present."""
+    label = "All 3 silent screens present: logo / author credit / title (Mode-B)"
+    if not is_trailer_mode:
+        return _trailer_not_applicable("trailer_silent_screens", label)
+
+    silent_lines = [line for line in trailer_lines if _TRAILER_SILENT_RE.match(line)]
+    found: dict[str, bool] = {
+        category: any(all(kw in line for kw in keywords) for line in silent_lines)
+        for category, keywords in _SILENT_SCREEN_CATEGORIES
+    }
+    missing = [category for category, present in found.items() if not present]
+
+    status: QAStatus = "fail" if missing else "pass"
+    return QARubricItem(
+        item="trailer_silent_screens",
+        label=label,
+        status=status,
+        metrics={"found": found, "missing": missing, "silent_line_count": len(silent_lines)},
+        detail=f"missing categories: {missing}" if missing else "all 3 silent screens present",
+    )
+
+
+# ============================================================================
 # Top-level entry point
 # ============================================================================
 
@@ -739,14 +1015,21 @@ def build_storyboard_qa_report(
     exact_clip_count: int | None,
     character_appearances: dict[str, str] | None = None,
     adapted_scenes: list[dict] | None = None,
+    is_trailer_mode: bool = False,
+    selected_trailer_script: str | None = None,
+    source_text: str | None = None,
 ) -> dict:
     """Run all QA evaluators over a completed storyboard result and assemble the report.
 
     Returns a plain dict (JSON/Firestore-serializable) via `dataclasses.asdict`.
+    `is_trailer_mode`/`selected_trailer_script`/`source_text` drive the Mode-B
+    (WebnovelTrailerStoryboardGenerator) checks (#661); they no-op (not_applicable)
+    outside trailer mode.
     """
     scenes = result.get("scenes", []) or []
     clips = _flatten(result)
     clip_tiers = _clip_tiers_from_scenes(scenes, adapted_scenes)
+    trailer_lines = parse_trailer_script_lines(selected_trailer_script) if is_trailer_mode else []
 
     items = [
         evaluate_camera_qa(clips, clip_tiers=clip_tiers),
@@ -757,6 +1040,11 @@ def build_storyboard_qa_report(
         evaluate_background_descriptor_qa(clips),
         evaluate_prompt_integrity_qa(clips, character_appearances=character_appearances),
         evaluate_camera_purpose_qa(clips, result_scenes=result.get("scenes")),
+        evaluate_clip_duration_qa(scenes, adapted_scenes=adapted_scenes),
+        evaluate_trailer_dialogue_verbatim_qa(trailer_lines, source_text or "", is_trailer_mode),
+        evaluate_trailer_monologue_scene_free_qa(trailer_lines, is_trailer_mode),
+        evaluate_trailer_no_repetition_qa(trailer_lines, is_trailer_mode),
+        evaluate_trailer_silent_screens_qa(trailer_lines, is_trailer_mode),
     ]
 
     overall_pass = all(item.status in ("pass", "not_applicable") for item in items)
