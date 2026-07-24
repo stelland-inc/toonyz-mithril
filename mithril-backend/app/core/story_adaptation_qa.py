@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from app.core.camera_choreography import CORE_TIER, evaluate_camera_distribution
-from app.core.clip_duration import SEEDANCE_DURATIONS
+from app.core.clip_duration import SEEDANCE_DURATIONS, snap_to_grid
 from app.prompts.story_adaptation import STORY_ADAPTATION_SCHEMA
 
 QAStatus = Literal["pass", "fail", "not_applicable"]
@@ -49,6 +49,7 @@ class StoryAdaptationQAReport:
     generated_at: str
     overall_pass: bool
     items: list[QARubricItem] = field(default_factory=list)
+    repaired: list[dict] = field(default_factory=list)
 
 
 _SCENE_PROPS = STORY_ADAPTATION_SCHEMA["properties"]["adapted_scenes"]["items"]["properties"]
@@ -386,16 +387,58 @@ def evaluate_language_match_qa(scenes: list[dict]) -> QARubricItem:
 
 
 # ============================================================================
+# Repair-in-code: snap off-grid clip durations onto the Seedance grid (#660)
+# ============================================================================
+
+
+def repair_clip_durations(scenes: list[dict]) -> list[dict]:
+    """Snap numeric off-grid `estimatedDurationSeconds` values onto the Seedance
+    grid (5/8/10) via `snap_to_grid` (e.g. 7->8, 11->10). Mutates `scenes` in
+    place and returns the list of repair records (also used to populate
+    `repaired[]`).
+
+    Only numeric drift is repaired. A missing / non-numeric duration is left
+    untouched for reroll (#664) — snapping ``None`` to a default would mask a
+    genuine generation failure rather than fix off-grid drift.
+    """
+    repaired: list[dict] = []
+
+    for scene_index, scene in enumerate(scenes):
+        for clip_index, clip in enumerate(_clips_of(scene)):
+            duration = clip.get("estimatedDurationSeconds")
+            if duration in SEEDANCE_DURATIONS:
+                continue
+            if isinstance(duration, bool) or not isinstance(duration, (int, float)):
+                continue  # missing / non-numeric -> leave for reroll
+            snapped = snap_to_grid(duration)
+            clip["estimatedDurationSeconds"] = snapped
+            repaired.append({
+                "scene_index": scene_index,
+                "clip_index": clip.get("clipIndex", clip_index),
+                "old_duration": duration,
+                "new_duration": snapped,
+            })
+
+    return repaired
+
+
+# ============================================================================
 # Top-level entry point
 # ============================================================================
 
 
-def build_story_adaptation_qa_report(job_id: str, adapted_scenes: list[dict]) -> dict:
+def build_story_adaptation_qa_report(
+    job_id: str,
+    adapted_scenes: list[dict],
+    repaired: list[dict] | None = None,
+) -> dict:
     """Run all QA evaluators over a completed story-adaptation result and
     assemble the report.
 
     ``adapted_scenes`` is the camelCase persisted scene list (as written to
-    `storyAdaptation/data/parts/part_N`).
+    `storyAdaptation/data/parts/part_N`). ``repaired`` carries any records
+    produced by `repair_clip_durations` so the report surfaces which durations
+    were auto-snapped pre-persist.
 
     Returns a plain dict (JSON/Firestore-serializable) via `dataclasses.asdict`.
     """
@@ -419,6 +462,7 @@ def build_story_adaptation_qa_report(job_id: str, adapted_scenes: list[dict]) ->
         generated_at=datetime.now(timezone.utc).isoformat(),
         overall_pass=overall_pass,
         items=items,
+        repaired=repaired or [],
     )
 
     return dataclasses.asdict(report)

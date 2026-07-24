@@ -8,7 +8,7 @@ from app.core.direction_grammar import DIRECTION_PATTERNS
 from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
-from app.core.story_adaptation_qa import build_story_adaptation_qa_report
+from app.core.story_adaptation_qa import build_story_adaptation_qa_report, repair_clip_durations
 from app.core.story_reasoning import (
     _GOAL_DEFAULT_PATTERN,
     _SCENE_PURPOSE_TO_GOAL,
@@ -730,12 +730,30 @@ async def process_story_adaptation(
 
         _log_adaptation_action_distribution(job_id, result["adaptedScenes"])
 
+        # Safe deterministic repair (#660): snap numeric off-grid clip durations
+        # onto the Seedance grid (7->8, 11->10). Runs BEFORE the QA report and
+        # the result persist so the stored scenes carry the snapped durations.
+        # Mutates result["adaptedScenes"] in place; non-blocking.
+        repaired_records: list[dict] = []
+        try:
+            repaired_records = repair_clip_durations(result["adaptedScenes"])
+            if repaired_records:
+                logger.info(
+                    "[STORY-ADAPTATION] %s - repaired %d off-grid clip duration(s)",
+                    job_id, len(repaired_records),
+                )
+        except Exception:
+            logger.warning(f"[STORY-ADAPTATION] {job_id} - clip-duration repair failed", exc_info=True)
+            repaired_records = []
+
         # Deterministic rule-check QA harness (#660): non-blocking,
         # observability-only. Any exception here is caught, logged, and
         # results in qa_report=None — it must never fail or gate the job.
         qa_report = None
         try:
-            qa_report = build_story_adaptation_qa_report(job_id, result["adaptedScenes"])
+            qa_report = build_story_adaptation_qa_report(
+                job_id, result["adaptedScenes"], repaired=repaired_records,
+            )
             qa_items = qa_report.get("items", [])
             failed_items = [i["item"] for i in qa_items if i.get("status") == "fail"]
             logger.info(

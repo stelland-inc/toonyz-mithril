@@ -10,6 +10,7 @@ from app.core.story_adaptation_qa import (
     evaluate_language_match_qa,
     evaluate_no_camera_terms_qa,
     evaluate_scene_tier_qa,
+    repair_clip_durations,
 )
 
 
@@ -198,3 +199,49 @@ def test_build_report_never_raises_on_malformed_input() -> None:
 def test_build_report_empty_scenes() -> None:
     report = build_story_adaptation_qa_report("job-3", [])
     assert isinstance(report, dict)
+
+
+# ---------------------------------------------------------------------------
+# Repair-in-code: snap off-grid clip durations (#660)
+# ---------------------------------------------------------------------------
+
+
+def test_repair_snaps_off_grid_durations() -> None:
+    scene = _clean_scene()
+    scene["clips"][0]["estimatedDurationSeconds"] = 7   # -> 8
+    scene["clips"][1]["estimatedDurationSeconds"] = 11  # -> 10
+    repaired = repair_clip_durations([scene])
+
+    assert scene["clips"][0]["estimatedDurationSeconds"] == 8
+    assert scene["clips"][1]["estimatedDurationSeconds"] == 10
+    assert len(repaired) == 2
+    assert repaired[0]["old_duration"] == 7
+    assert repaired[0]["new_duration"] == 8
+
+
+def test_repair_leaves_on_grid_untouched() -> None:
+    scene = _clean_scene()  # durations 5 and 8, both on grid
+    repaired = repair_clip_durations([scene])
+    assert repaired == []
+
+
+def test_repair_skips_non_numeric_duration() -> None:
+    scene = _clean_scene()
+    scene["clips"][0]["estimatedDurationSeconds"] = None
+    repaired = repair_clip_durations([scene])
+    assert repaired == []
+    assert scene["clips"][0]["estimatedDurationSeconds"] is None
+
+
+def test_repair_then_duration_check_passes() -> None:
+    scene = _clean_scene()
+    scene["clips"][0]["estimatedDurationSeconds"] = 7
+    repair_clip_durations([scene])
+    item = evaluate_clip_duration_qa([scene])
+    assert item.status == "pass"
+
+
+def test_build_report_surfaces_repaired_records() -> None:
+    repaired = [{"scene_index": 0, "clip_index": 0, "old_duration": 7, "new_duration": 8}]
+    report = build_story_adaptation_qa_report("job-4", [_clean_scene()], repaired=repaired)
+    assert report["repaired"] == repaired
