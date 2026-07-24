@@ -38,6 +38,7 @@ class ImageSizeQAReport:
     generated_at: str
     overall_pass: bool
     items: list[QARubricItem] = field(default_factory=list)
+    repaired: list[dict] = field(default_factory=list)
 
 
 # Matches ImageJobSubmitRequest.aspect_ratio / BgJobSubmitRequest.aspect_ratio.
@@ -104,13 +105,75 @@ def evaluate_image_size_qa(
     )
 
 
+# ============================================================================
+# Repair-in-code: deterministic center-crop to the spec aspect ratio (#663)
+# ============================================================================
+
+
+def repair_image_to_aspect_ratio(
+    image_bytes: bytes,
+    expected_aspect_ratio: str | None,
+) -> tuple[bytes, dict | None]:
+    """Center-crop `image_bytes` onto the requested aspect ratio when it is off
+    spec (beyond `_ASPECT_RATIO_TOLERANCE`). Returns (possibly-new PNG bytes,
+    repair record or None).
+
+    This gate is essentially all repair (#663) — no reroll. Center-crop is
+    chosen over pad so the corrected frame carries no letterbox bars (it feeds
+    video generation downstream). Pure and never-raise: any decode/encode
+    failure returns the original bytes unchanged with a None record.
+    """
+    expected = _ASPECT_RATIOS.get(expected_aspect_ratio or "")
+    if expected is None:
+        return image_bytes, None
+
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            width, height = img.size
+            if not width or not height:
+                return image_bytes, None
+
+            actual = width / height
+            if abs(actual - expected) / expected <= _ASPECT_RATIO_TOLERANCE:
+                return image_bytes, None
+
+            if actual > expected:
+                # too wide -> crop width
+                new_w = max(1, round(height * expected))
+                left = (width - new_w) // 2
+                box = (left, 0, left + new_w, height)
+            else:
+                # too tall -> crop height
+                new_h = max(1, round(width / expected))
+                top = (height - new_h) // 2
+                box = (0, top, width, top + new_h)
+
+            cropped = img.crop(box)
+            buf = io.BytesIO()
+            cropped.save(buf, format="PNG")
+            new_bytes = buf.getvalue()
+
+    except Exception:
+        return image_bytes, None
+
+    return new_bytes, {
+        "field": "dimensions",
+        "method": "center_crop",
+        "old": [width, height],
+        "new": list(cropped.size),
+        "expected_aspect_ratio": expected_aspect_ratio,
+    }
+
+
 def build_image_size_qa_report(
     job_id: str,
     image_bytes: bytes,
     expected_aspect_ratio: str | None,
+    repaired: list[dict] | None = None,
 ) -> dict:
     """Run the size QA check and assemble the report.
 
+    `repaired` carries any record produced by `repair_image_to_aspect_ratio`.
     Returns a plain dict (JSON/Firestore-serializable) via `dataclasses.asdict`.
     """
     items = [evaluate_image_size_qa(image_bytes, expected_aspect_ratio)]
@@ -121,6 +184,7 @@ def build_image_size_qa_report(
         generated_at=datetime.now(timezone.utc).isoformat(),
         overall_pass=overall_pass,
         items=items,
+        repaired=repaired or [],
     )
 
     return dataclasses.asdict(report)

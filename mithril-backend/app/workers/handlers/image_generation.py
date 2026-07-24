@@ -9,7 +9,7 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
-from app.core.image_size_qa import build_image_size_qa_report
+from app.core.image_size_qa import build_image_size_qa_report, repair_image_to_aspect_ratio
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_image_output
@@ -264,6 +264,23 @@ async def _stage_upload(
     s3_file_name = generate_image_filename(job.project_id, job.frame_id or job.id, job.id)
     logger.debug(f"[IMAGE-GEN] {job.id} - Generated S3 filename: {s3_file_name}")
 
+    # Size/aspect-ratio repair (#663, Gate 9): center-crop off-spec output onto
+    # the requested aspect ratio BEFORE upload so the corrected bytes are the
+    # ones stored. Non-blocking — on any failure the original bytes are kept.
+    repaired_records: list[dict] = []
+    try:
+        repaired_bytes, repair_record = repair_image_to_aspect_ratio(image_bytes, job.aspect_ratio)
+        if repair_record is not None:
+            image_bytes = repaired_bytes
+            repaired_records.append(repair_record)
+            logger.info(
+                "[IMAGE-GEN] %s - repaired image %s -> %s (center-crop to %s)",
+                job.id, repair_record["old"], repair_record["new"], job.aspect_ratio,
+            )
+    except Exception:
+        logger.warning(f"[IMAGE-GEN] {job.id} - aspect-ratio repair failed", exc_info=True)
+        repaired_records = []
+
     # Upload to S3
     logger.info(f"[IMAGE-GEN] {job.id} - Uploading {len(image_bytes)} bytes to S3...")
     try:
@@ -275,11 +292,14 @@ async def _stage_upload(
         raise VideoJobError.internal(f"S3 upload failed: {e}")
 
     # Size/aspect-ratio QA (#663, Gate 9): trivial, non-blocking, observability-only.
-    # Any exception here is caught, logged, and results in qa_report=None — it
-    # must never fail or gate the image job.
+    # Runs on the post-repair bytes, so a repaired image reports pass. Any
+    # exception here is caught, logged, and results in qa_report=None — it must
+    # never fail or gate the image job.
     qa_report = None
     try:
-        qa_report = build_image_size_qa_report(job.id, image_bytes, job.aspect_ratio)
+        qa_report = build_image_size_qa_report(
+            job.id, image_bytes, job.aspect_ratio, repaired=repaired_records,
+        )
         qa_items = qa_report.get("items", [])
         failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
         logger.info(
