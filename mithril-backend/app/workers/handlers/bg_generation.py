@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from app.config import get_settings
 from app.core.bg_sheet_qa import build_bg_sheet_qa_report
+from app.core.qa_reroll import select_reroll_targets
 from app.core.errors import (
     ErrorCode,
     VideoJobError,
@@ -21,6 +22,12 @@ from app.services.s3 import generate_bg_filename, upload_image, download_image
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+# Targeted-reroll opt-in for Gate 8 QA rules (#664). MEASURE-FIRST: stays empty
+# until >=1 week of observe-only data shows a rule fires often enough to justify
+# the reroll cost. Add a rule's `item` name (e.g. "banned_words") here — and
+# supply the per-sheet reroll callbacks to run_targeted_reroll — to enable it.
+REROLL_RULES: frozenset[str] = frozenset()
 
 
 class CancellationRequested(Exception):
@@ -329,6 +336,19 @@ async def _stage_complete(
             "[BG-GEN] %s - QA harness: overall_pass=%s failed_items=%s",
             job.id, qa_report.get("overall_pass"), failed_items,
         )
+
+        # Targeted per-unit reroll (#664). No-op while REROLL_RULES is empty
+        # (measure-first): select_reroll_targets returns [] so nothing is
+        # re-called. When a rule is opted in, build the per-sheet reroll
+        # callbacks and drive run_targeted_reroll here, then rebuild qa_report
+        # so any exhausted unit stays surfaced.
+        reroll_targets = select_reroll_targets(qa_items, REROLL_RULES)
+        if reroll_targets:
+            logger.info(
+                "[BG-GEN] %s - %d QA rule(s) opted into reroll: %s",
+                job.id, len(reroll_targets),
+                [t.rule_item for t in reroll_targets],
+            )
     except Exception:
         logger.warning(f"[BG-GEN] {job.id} - QA harness failed to build report", exc_info=True)
         qa_report = None

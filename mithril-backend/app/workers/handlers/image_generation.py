@@ -10,6 +10,7 @@ from app.core.errors import (
     classify_exception,
 )
 from app.core.image_size_qa import build_image_size_qa_report, repair_image_to_aspect_ratio
+from app.core.qa_reroll import select_reroll_targets
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_image_output
@@ -21,6 +22,13 @@ from app.services.s3 import download_image, generate_image_filename, upload_imag
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+# Targeted-reroll opt-in for Gate 9 QA rules (#664). MEASURE-FIRST: stays empty
+# until >=1 week of observe-only data shows a rule fires often enough to justify
+# the reroll cost. Add a rule's `item` name here — and supply the per-image
+# reroll callbacks to run_targeted_reroll — to enable it. (Note: the Gate 9 size
+# check is already repaired in code; reroll here is for any future rule.)
+REROLL_RULES: frozenset[str] = frozenset()
 
 
 class CancellationRequested(Exception):
@@ -306,6 +314,19 @@ async def _stage_upload(
             "[IMAGE-GEN] %s - QA harness: overall_pass=%s failed_items=%s",
             job.id, qa_report.get("overall_pass"), failed_items,
         )
+
+        # Targeted per-unit reroll (#664). No-op while REROLL_RULES is empty
+        # (measure-first): select_reroll_targets returns [] so nothing is
+        # re-called. When a rule is opted in, build the per-image reroll
+        # callbacks and drive run_targeted_reroll here, then rebuild qa_report
+        # so any exhausted unit stays surfaced.
+        reroll_targets = select_reroll_targets(qa_items, REROLL_RULES)
+        if reroll_targets:
+            logger.info(
+                "[IMAGE-GEN] %s - %d QA rule(s) opted into reroll: %s",
+                job.id, len(reroll_targets),
+                [t.rule_item for t in reroll_targets],
+            )
     except Exception:
         logger.warning(f"[IMAGE-GEN] {job.id} - QA harness failed to build report", exc_info=True)
         qa_report = None

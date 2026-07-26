@@ -10,6 +10,7 @@ from app.core.errors import (
     classify_exception,
 )
 from app.core.id_converter_qa import build_id_converter_qa_report, repair_tag_prefixes
+from app.core.qa_reroll import select_reroll_targets
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_id_converter_glossary_output, validate_id_converter_batch_chunk_output
@@ -19,6 +20,12 @@ from app.services.firestore import get_job_queue_service, get_id_converter_servi
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+# Targeted-reroll opt-in for Gate 1 QA rules (#664). MEASURE-FIRST: stays empty
+# until >=1 week of observe-only data shows a rule fires often enough to justify
+# the reroll cost. Add a rule's `item` name (e.g. "single_protagonist") here —
+# and supply the per-unit reroll callbacks to run_targeted_reroll — to enable it.
+REROLL_RULES: frozenset[str] = frozenset()
 
 # Must stay byte-for-byte identical to the frontend
 # (src/components/Mithril/IdConverter/idConverterChunks.ts).
@@ -230,6 +237,19 @@ async def process_glossary_analysis(
                 "[ID-CONV-GLOSSARY] %s - QA harness: overall_pass=%s failed_items=%s",
                 job_id, qa_report.get("overall_pass"), failed_items,
             )
+
+            # Targeted per-unit reroll (#664). No-op while REROLL_RULES is empty
+            # (measure-first): select_reroll_targets returns [] so nothing is
+            # re-called. When a rule is opted in, build the per-entity reroll
+            # callbacks and drive run_targeted_reroll here, then rebuild
+            # qa_report so any exhausted unit stays surfaced.
+            reroll_targets = select_reroll_targets(qa_items, REROLL_RULES)
+            if reroll_targets:
+                logger.info(
+                    "[ID-CONV-GLOSSARY] %s - %d QA rule(s) opted into reroll: %s",
+                    job_id, len(reroll_targets),
+                    [t.rule_item for t in reroll_targets],
+                )
         except Exception:
             logger.warning(f"[ID-CONV-GLOSSARY] {job_id} - QA harness failed to build report", exc_info=True)
             qa_report = None

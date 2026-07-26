@@ -8,6 +8,7 @@ from app.core.direction_grammar import DIRECTION_PATTERNS
 from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
+from app.core.qa_reroll import select_reroll_targets
 from app.core.story_adaptation_qa import build_story_adaptation_qa_report, repair_clip_durations
 from app.core.story_reasoning import (
     _GOAL_DEFAULT_PATTERN,
@@ -46,6 +47,12 @@ from app.services.firestore import get_job_queue_service
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+# Targeted-reroll opt-in for Gate 4 QA rules (#664). MEASURE-FIRST: stays empty
+# until >=1 week of observe-only data shows a rule fires often enough to justify
+# the reroll cost. Add a rule's `item` name (e.g. "clip_count") here — and
+# supply the per-scene reroll callbacks to run_targeted_reroll — to enable it.
+REROLL_RULES: frozenset[str] = frozenset()
 
 
 async def _generate_scene_reasoning(job_id: str, job: JobDocument, api_key: str, scenes: list[dict]) -> None:
@@ -760,6 +767,19 @@ async def process_story_adaptation(
                 "[STORY-ADAPTATION] %s - QA harness: overall_pass=%s failed_items=%s",
                 job_id, qa_report.get("overall_pass"), failed_items,
             )
+
+            # Targeted per-unit reroll (#664). No-op while REROLL_RULES is empty
+            # (measure-first): select_reroll_targets returns [] so nothing is
+            # re-called. When a rule is opted in, build the per-scene reroll
+            # callbacks and drive run_targeted_reroll here, then rebuild
+            # qa_report so any exhausted unit stays surfaced.
+            reroll_targets = select_reroll_targets(qa_items, REROLL_RULES)
+            if reroll_targets:
+                logger.info(
+                    "[STORY-ADAPTATION] %s - %d QA rule(s) opted into reroll: %s",
+                    job_id, len(reroll_targets),
+                    [t.rule_item for t in reroll_targets],
+                )
         except Exception:
             logger.warning(f"[STORY-ADAPTATION] {job_id} - QA harness failed to build report", exc_info=True)
             qa_report = None
