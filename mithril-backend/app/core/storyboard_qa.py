@@ -604,6 +604,12 @@ def evaluate_camera_purpose_qa(
 
     violations: list[dict] = []
     checked = 0
+    # #670: observability only — this does NOT gate pass/fail. Reports, per
+    # technique, the mean emotionIntensity of clips assigned to it among
+    # multi-candidate scene_purpose entries, so the emotionIntensity-tiebreaker
+    # instruction in camera_purpose.py can be A/B'd (intensity should trend
+    # higher for the more energetic candidate) without a hard rule to violate.
+    intensity_by_technique: dict[str, list[int]] = {}
 
     for scene_idx, scene in enumerate(result_scenes):
         purpose = scene.get("scenePurpose") or scene.get("scene_purpose")
@@ -623,6 +629,15 @@ def evaluate_camera_purpose_qa(
                     "expected_techniques": entry["candidate_techniques"],
                     "actual_technique": technique,
                 })
+            elif len(entry["candidate_techniques"]) > 1:
+                intensity = clip.get("emotionIntensity")
+                if isinstance(intensity, (int, float)):
+                    intensity_by_technique.setdefault(technique, []).append(intensity)
+
+    intensity_by_technique_mean = {
+        technique: round(sum(values) / len(values), 1)
+        for technique, values in intensity_by_technique.items()
+    }
 
     status: QAStatus = "fail" if violations else ("pass" if checked > 0 else "not_applicable")
     return QARubricItem(
@@ -633,6 +648,7 @@ def evaluate_camera_purpose_qa(
             "violations": violations,
             "violation_count": len(violations),
             "clips_checked": checked,
+            "mean_emotion_intensity_by_technique": intensity_by_technique_mean,
         },
         detail=f"{len(violations)} violation(s) across {checked} purpose-tagged clip(s).",
     )

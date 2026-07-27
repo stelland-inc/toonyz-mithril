@@ -23,8 +23,13 @@ CAMERA_TECHNIQUES: list[str] = [
 ]
 
 # Distribution thresholds (fractions of total clips).
-TARGET_MAX_SHARE = 0.30   # Soft target: no technique should exceed this share.
-HARD_MAX_SHARE = 0.50     # Hard fail: exceeding this share must regenerate.
+TARGET_MAX_SHARE = 0.30   # Soft target: `is_ok` (the only thing the regen gate reads) fails here.
+# #670: advisory-only, by design — NOT part of `is_ok` and not read by any regen/failure
+# path in the codebase. A scene_purpose codebook pick (app/core/camera_purpose.py) is a
+# stronger, better-grounded signal than a flat distribution quota, so a single technique
+# clearing 50% (e.g. a purpose-heavy sequence) must never hard-fail a job on its own.
+# Keep surfacing it as a metric (storyboard_qa.py) for visibility; do not wire it to a gate.
+HARD_MAX_SHARE = 0.50
 MIN_DISTINCT_TECHNIQUES = 3  # Minimum number of distinct techniques used.
 
 # Scene tier (from the upstream story-adaptation stage; see
@@ -180,7 +185,9 @@ def build_camera_rebalance_feedback(result: CameraDistributionResult) -> str:
         f"{invalid_line}"
         f"카메라 기법(cameraTechnique)은 다음 6가지 표준 값 중 정확히 하나여야 합니다: {vocab_str}.\n"
         f"분배 규칙은 sceneTier가 standard 또는 filler인 클립만을 대상으로 계산합니다. "
-        f"이 대상 집합에서 단일 기법이 30%를 초과하면 목표 위반이며, 50%를 초과하면 절대 금지(하드 실패)입니다.\n"
+        f"이 대상 집합에서 단일 기법이 30%를 초과하면 목표 위반입니다 (#670: 정성적 권고일 뿐, 작업을 "
+        f"실패시키지 않습니다 — scene_purpose 코드북이 특정 씬에 동일 기법을 지시했다면 그 지시가 이 "
+        f"분배 목표보다 우선합니다).\n"
         f"sceneTier가 core인 씬(핵심 반전·위기·클리프행어)은 분배 계산에서 제외되며, "
         f"긴장을 지속시키기 위해 동일한 기법을 의도적으로 반복해도 됩니다.\n"
         f"또한 대상 집합에서 최소 3종 이상(가능하면 6종 모두)의 기법을 사용해야 합니다.\n"
