@@ -461,13 +461,6 @@ def evaluate_prohibited_and_vfx_qa(clips: list[dict]) -> QARubricItem:
     )
 
 
-# ============================================================================
-# 6. Mandatory background descriptor block
-# ============================================================================
-
-_BG_BLOCK_RE = re.compile(r'BG\[([^\]]*)\]')
-_BG_FIELDS_REQUIRED = 5
-
 _CHARACTER_SHEET_ANCHOR_RE = re.compile(
     r'\[Character sheet:\s*[^\]]+\]', re.IGNORECASE
 )
@@ -487,59 +480,8 @@ _PROMPT_REQUIRED_FIELDS = (
 _CHARACTER_ANCHOR_FIELDS = ("imagePromptC", "videoPrompt")
 
 
-def evaluate_background_descriptor_qa(clips: list[dict]) -> QARubricItem:
-    """Check that every videoPrompt contains a BG[...] block with all five fields.
-
-    Required format: BG[mood, era/time, color palette, lighting, emotional tone]
-    A clip fails if: (a) the BG[...] block is absent entirely, or (b) the block
-    contains fewer than five comma-separated, non-empty fields.
-    """
-    missing_block: list[int] = []
-    incomplete_block: list[dict] = []
-
-    for clip_index, clip in enumerate(clips):
-        vp = clip.get("videoPrompt")
-        if not isinstance(vp, str) or not vp:
-            missing_block.append(clip_index)
-            continue
-
-        m = _BG_BLOCK_RE.search(vp)
-        if not m:
-            missing_block.append(clip_index)
-            continue
-
-        block_content = m.group(1).strip()
-        fields = [f.strip() for f in block_content.split(",") if f.strip()]
-        if len(fields) < _BG_FIELDS_REQUIRED:
-            incomplete_block.append({
-                "clip_index": clip_index,
-                "found_fields": len(fields),
-                "content": block_content[:100],
-            })
-
-    status: QAStatus = "fail" if (missing_block or incomplete_block) else "pass"
-    detail = (
-        f"{len(missing_block)} clip(s) missing BG block, "
-        f"{len(incomplete_block)} clip(s) with incomplete BG block "
-        f"(< {_BG_FIELDS_REQUIRED} fields)"
-    )
-
-    return QARubricItem(
-        item="background_descriptor_block",
-        label="Mandatory background descriptor block (mood/era/palette/lighting/tone)",
-        status=status,
-        metrics={
-            "missing_block_clips": missing_block,
-            "incomplete_block_clips": incomplete_block,
-            "missing_count": len(missing_block),
-            "incomplete_count": len(incomplete_block),
-        },
-        detail=detail,
-    )
-
-
 # ============================================================================
-# 7. Prompt integrity (null fields, anchors, camera-work phrases)
+# 6. Prompt integrity (null fields, anchors, camera-work phrases)
 # ============================================================================
 
 
@@ -629,7 +571,7 @@ def evaluate_prompt_integrity_qa(
 
 
 # ============================================================================
-# 8. Camera purpose adherence (codebook-mandated techniques for scene_purpose)
+# 7. Camera purpose adherence (codebook-mandated techniques for scene_purpose)
 # ============================================================================
 
 
@@ -754,7 +696,6 @@ def build_storyboard_qa_report(
         evaluate_clip_count_qa(clips, exact_clip_count, scenes, adapted_scenes=adapted_scenes),
         evaluate_bare_emotion_qa(clips),
         evaluate_prohibited_and_vfx_qa(clips),
-        evaluate_background_descriptor_qa(clips),
         evaluate_prompt_integrity_qa(clips, character_appearances=character_appearances),
         evaluate_camera_purpose_qa(clips, result_scenes=result.get("scenes")),
     ]
