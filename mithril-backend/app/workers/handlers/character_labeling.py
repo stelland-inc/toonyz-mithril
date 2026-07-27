@@ -141,6 +141,17 @@ async def process_character_labeling(
             proposed_upserts=proposals,
         )
 
+        # Gate 3 judge (#675) — warn-only, sampled; never gates this job.
+        try:
+            if settings.judge_gate3_enabled:
+                from app.workers.tasks import run_gate3_judge_job
+                await run_gate3_judge_job.kiq(job_id)
+                logger.info(f"[CHARACTER-LABELING] {job_id} - Dispatched Gate 3 judge task")
+        except Exception as _judge_exc:
+            logger.warning(
+                f"[CHARACTER-LABELING] {job_id} - Failed to dispatch Gate 3 judge task: {_judge_exc}"
+            )
+
         logger.info(
             f"[CHARACTER-LABELING] {job_id} completed with "
             f"{len(extracted)} extracted characters and {len(proposals)} proposals"

@@ -137,6 +137,13 @@ class Settings(BaseSettings):
     judge_gate7_enabled: bool = False
     judge_gate7_sample_rate: float = 0.30
 
+    # Gate 3 (#675): CharacterLabeling role-classification judge only — the
+    # CharSheet style/identity checks (1+2 in the issue) are parked; CharSheetGenerator
+    # is a synchronous frontend route with no backend job_id for the B1 harness to
+    # attach to. Default OFF, no behaviour change until flipped.
+    judge_gate3_enabled: bool = False
+    judge_gate3_sample_rate: float = 0.30
+
     @property
     def heldout_project_ids(self) -> frozenset[str]:
         return frozenset(x.strip() for x in self.heldout_project_ids_csv.split(",") if x.strip())

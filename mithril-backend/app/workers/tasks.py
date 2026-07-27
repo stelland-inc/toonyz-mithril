@@ -1712,3 +1712,28 @@ async def run_gate7_judge_job(job_id: str) -> dict:
     except Exception as e:
         logger.exception(f"[GATE7-JUDGE-TASK] Judge for job {job_id} raised unexpectedly")
         return {"job_id": job_id, "status": "judge_error", "error": str(e)}
+
+
+@broker.task
+async def run_gate3_judge_job(job_id: str) -> dict:
+    """
+    Fire-and-forget Gate 3 CharacterLabeling role-classification judge task (#675).
+
+    Swallows all exceptions so judge failures never surface as DLQ entries or
+    affect the parent CharacterLabeling job's completed status.
+
+    Args:
+        job_id: The completed character_labeling job's Firestore ID
+
+    Returns:
+        dict with judge result or {"status": "judge_error", ...} on failure
+    """
+    from app.workers.handlers.character_labeling_judge import run_gate3_judge
+
+    try:
+        await run_gate3_judge(job_id)
+        logger.info(f"[GATE3-JUDGE-TASK] Judge for job {job_id} completed")
+        return {"job_id": job_id, "status": "judge_ok"}
+    except Exception as e:
+        logger.exception(f"[GATE3-JUDGE-TASK] Judge for job {job_id} raised unexpectedly")
+        return {"job_id": job_id, "status": "judge_error", "error": str(e)}
