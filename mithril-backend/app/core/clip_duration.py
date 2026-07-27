@@ -64,19 +64,26 @@ def assign_clip_duration(tier: str | None, raw: object, shot_count: int = 1) -> 
     return 10 if raw_val >= 9 else 8
 
 
-def snap_to_grid(seconds: object) -> int:
+def snap_to_grid(seconds: object, shot_count: int = 1) -> int:
     """Snap any numeric value to the nearest Seedance grid duration (5/8/10).
 
     Ties break toward the shorter duration. Non-numeric input falls back to the
     grid's default middle value (8). Used as a deterministic safety net on
     storyboard output, including the trailer path which authors durations
     directly (no upstream `assign_clip_duration`).
+
+    ``shot_count`` (>=2) snaps against the multi-shot grid (12/15) instead.
+    Without it this safety net would clamp a 12s multi-shot clip assigned at
+    stage 05 back down to 10s at stage 06, re-creating the very compression the
+    multi-shot slots exist to prevent (#667/#668). Defaults to 1 so the trailer
+    path and every legacy caller keep the single-shot grid unchanged.
     """
     try:
         val = float(seconds)  # type: ignore[arg-type]
     except (TypeError, ValueError):
-        return 8
-    return min(SEEDANCE_DURATIONS, key=lambda g: (abs(g - val), g))
+        return _SHOT_COUNT_TO_DURATION[min(shot_count, 2)] if shot_count >= 2 else 8
+    grid = SEEDANCE_MULTI_SHOT_DURATIONS if shot_count >= 2 else SEEDANCE_DURATIONS
+    return min(grid, key=lambda g: (abs(g - val), g))
 
 
 def parse_target_seconds(target_duration: str | None) -> int | None:
