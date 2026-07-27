@@ -314,6 +314,13 @@ export interface AdaptedScene {
   directionPatternId?: string;
   directionPatternConfidence?: number;
   directionMatchedTriggers?: string[];
+  /**
+   * EVS new scene fields (#686/#691): free-text, optional. `directingIntent` feeds #687's
+   * subject-split decision + storyboard composition; `emotion` is the scene-level emotional
+   * flow (e.g. "긴장 → 압박 → 경외"), distinct from clip-level `emotionalBeat`.
+   */
+  directingIntent?: string;
+  emotion?: string;
   reasoning?: SceneReasoning;
   importance?: ImportanceRanking;
   /**

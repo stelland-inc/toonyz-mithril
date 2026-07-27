@@ -374,6 +374,10 @@ def _build_adapted_scenes_block(job: JobDocument) -> str:
             lines.append(f"  연출 아키타입: {scene['directionArchetype']}")
         if scene.get("directionStyleMood"):
             lines.append(f"  스타일/무드: {scene['directionStyleMood']}")
+        if scene.get("directingIntent"):
+            lines.append(f"  연출 의도: {scene['directingIntent']}")
+        if scene.get("emotion"):
+            lines.append(f"  감정 흐름: {scene['emotion']}")
         if scene.get("cinematicApproach"):
             approach = scene['cinematicApproach']
             style = scene.get('directionStyleMood', '')

@@ -246,6 +246,14 @@ def _apply_direction(scenes: list[dict], items: list[dict]) -> None:
         if isinstance(cinematic_approach, str) and cinematic_approach.strip():
             scene["cinematicApproach"] = cinematic_approach
 
+        # EVS new scene fields (#686/#691) — free-text, optional.
+        directing_intent = item.get("directing_intent")
+        if isinstance(directing_intent, str) and directing_intent.strip():
+            scene["directingIntent"] = directing_intent
+        emotion = item.get("emotion")
+        if isinstance(emotion, str) and emotion.strip():
+            scene["emotion"] = emotion
+
         # Episode Video Script scene-tier promotion (#686/#690) — all optional.
         movement = item.get("movement")
         if movement in _CAMERA_MOVEMENTS:

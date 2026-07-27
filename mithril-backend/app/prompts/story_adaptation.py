@@ -259,6 +259,11 @@ DIRECTION_PASS_SCHEMA = {
                     },
                     "direction_style_mood": {"type": "STRING"},
                     "cinematic_approach": {"type": "STRING"},
+                    # EVS new scene fields (#686/#691): free-text, optional. directing_intent
+                    # feeds #687's subject-split decision + storyboard composition; emotion is
+                    # the scene-level emotional flow, distinct from clip-level emotional_beat.
+                    "directing_intent": {"type": "STRING"},
+                    "emotion": {"type": "STRING"},
                     # Episode Video Script scene-tier promotion (#686/#690): all optional —
                     # clips inherit via app.core.production_context's effective_* resolvers
                     # when their own per-clip field is absent (#643 pattern).
@@ -824,6 +829,8 @@ def _build_direction_prompt(scenes: list[dict]) -> str:
 - directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
 - directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Handheld urgency' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, handheld urgency, anamorphic lens flares")
 - cinematicApproach: 씬 연출 방식을 영어로 작성하되, 샷 사이즈·카메라 모드 전환을 명시하세요. 다단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)는 8초 이상 클립이 포함된 씬에 적용하고, 짧은 5초 단일 비트 클립에는 강요하지 마세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
+- directingIntent (선택): 이 씬의 연출 의도를 산문으로. 카메라·공간·리듬에 대한 감독의 의도를 서술하세요 (예: "인간은 매우 작아 보인다. 용은 거의 움직이지 않는다. 침묵을 길게 사용한다.")
+- emotion (선택): 씬 전체의 감정 흐름을 화살표로 연결해 작성하세요 (예: "긴장 → 압박 → 경외"). 클립 단위의 emotionalBeat와는 별개로, 씬 전체를 관통하는 감정 곡선입니다.
 - movement (선택): 씬 전체에 걸친 기본 카메라 움직임 — static/pan/tilt/zoom_in/zoom_out/dolly/tracking/handheld 중 하나. 씬의 모든 클립에 공통으로 적용되지 않으면 생략하세요.
 - shotTransition (선택): 씬 안의 클립들이 기본으로 사용할 전환 — cut/smash_cut/fade/match_cut/whip_pan/dissolve 중 하나. 개별 클립이 다르게 요구할 때만 그 클립의 transitionOut으로 덮어쓰세요.
 - soundCue (선택): 씬 전체에 깔리는 음향/BGM 힌트. 개별 클립에 더 구체적인 힌트가 필요할 때만 그 클립의 soundDesignHint로 덮어쓰세요.
@@ -840,6 +847,6 @@ def _build_direction_prompt(scenes: list[dict]) -> str:
 {scenes_block}
 
 각 씬(scene_index)마다 하나의 {{scene_index, direction_archetype, direction_style_mood,
-cinematic_approach, movement, shot_transition, sound_cue, rhythm, clips: [{{clip_index,
-color_palette, lighting_mood, atmosphere, transition_out, sound_design_hint}}, ...]}}를
-JSON으로 출력하세요."""
+cinematic_approach, directing_intent, emotion, movement, shot_transition, sound_cue, rhythm,
+clips: [{{clip_index, color_palette, lighting_mood, atmosphere, transition_out,
+sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
