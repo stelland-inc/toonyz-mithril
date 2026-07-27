@@ -23,6 +23,7 @@ from app.prompts.direction_analysis import (
     _build_video_prompt_input,
     build_clip_narrative_lookup,
     build_movement_speed_lookup,
+    build_shot_count_lookup,
     index_story_results,
 )
 from app.providers.llm import get_llm_provider
@@ -159,6 +160,17 @@ async def process_direction_analysis(
         f"[DIRECTION-ANALYSIS] Resolved movement_speed for {len(movement_speed_lookup)}/{len(clips)} clips"
     )
 
+    # Multi-shot clips (#667/#668), OFF by default. Same clipIndex-mismatch guard.
+    shot_count_lookup = (
+        build_shot_count_lookup(adapted_scenes_by_index or None, storyboard_clip_counts)
+        if settings.multi_shot_clips_enabled
+        else {}
+    )
+    if shot_count_lookup:
+        logger.info(
+            f"[DIRECTION-ANALYSIS] Resolved shot_count>=2 for {len(shot_count_lookup)}/{len(clips)} clips"
+        )
+
     state_machine = JobStateMachine(job_id, job.status)
     state_machine.transition_to(JobStatus.GENERATING)
     await job_queue_service.update_job_status(job_id, JobStatus.GENERATING)
@@ -242,6 +254,7 @@ async def process_direction_analysis(
                     rag_context=rag_context,
                     clip_narrative_lookup=clip_narrative_lookup,
                     movement_speed_lookup=movement_speed_lookup,
+                    shot_count_lookup=shot_count_lookup,
                 )
                 batch_results, _u_video = await provider.generate_structured(
                     da_model,

@@ -21,7 +21,9 @@ _SEEDANCE_SEMAPHORE = asyncio.Semaphore(3)
 SEEDANCE_API_BASE = "https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks"
 
 SEEDANCE_CONSTRAINTS = ProviderConstraints(
-    durations=[5, 8, 10],
+    # 12/15 (#667) are multi-shot-only slots, gated upstream by shot_count —
+    # never reachable from the plain tier/raw duration heuristic.
+    durations=[5, 8, 10, 12, 15],
     sizes={
         "16:9": "1280x720",
         "9:16": "720x1280",

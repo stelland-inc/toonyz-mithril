@@ -39,7 +39,10 @@ MAX_SEGMENT_SECONDS = 10.0
 # keyframes and can land slightly short of the requested duration.
 MIN_SEGMENT_SECONDS = 2.0
 
-# Allowed snap targets (seconds)
+# Allowed snap targets (seconds). Kept at 5/8/10 deliberately (#667): this
+# splits *source* video for the restyle pipeline, not Seedance generation
+# output — there's no shot_count/multi-shot concept here, so it doesn't take
+# the 12/15 grid extension.
 SNAP_TARGETS = (5, 8, 10)
 
 

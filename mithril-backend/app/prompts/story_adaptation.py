@@ -88,6 +88,11 @@ STORY_ADAPTATION_SCHEMA = {
                                     "enum": ["dramatic_backlight", "soft_ambient", "harsh_spotlight"],
                                 },
                                 "estimated_duration_seconds": {"type": "NUMBER"},
+                                # #667/#668 multi-shot clips — only meaningful when the
+                                # multi_shot_clips_enabled instruction block is present in the
+                                # prompt; otherwise the model has no reason to emit >1 and
+                                # apply_clip_durations treats an absent/1 value as single-shot.
+                                "shot_count": {"type": "INTEGER"},
                                 "background_context": {"type": "STRING"},
                                 # Clip env OVERRIDES (issue #643) — leave absent to inherit the
                                 # scene's environment; fill an axis only to override it, and then
@@ -360,6 +365,15 @@ def _example_to_ref(ex: dict) -> dict:
     }
 
 
+# #667/#668: only injected when multi_shot_clips_enabled is on. Off by default —
+# without this block the model has no instruction to ever emit shot_count > 1,
+# so estimatedDurationSeconds stays on the 5/8/10 grid unchanged.
+_SHOT_COUNT_INSTRUCTION = """- shotCount (선택, 기본값 1): 이 클립 안에서 프레이밍이 명확히 전환되는 순간이 있을 때만 2로 설정하세요
+  (예: 클로즈업으로 시작해 컷 전환 후 다른 구도로 이어지는 클립). 대부분의 클립은 1입니다. 3 이상은 아직
+  지원되지 않으니 사용하지 마세요. shotCount=2인 클립은 자동으로 12초 슬롯에 배정되므로, 목표 길이
+  배분에서 이 클립을 8~10초로 세지 마세요."""
+
+
 def _build_animation_prompt(
     source_text: str,
     genre_hint: str,
@@ -367,6 +381,7 @@ def _build_animation_prompt(
     custom_instruction: str,
     rag_context: str = "",
     global_constraints: str = "",
+    multi_shot_enabled: bool = False,
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -375,6 +390,7 @@ def _build_animation_prompt(
         "\n- followsReferenceIndex: 이 씬을 각색할 때 위 참고 사례 중 하나를 직접 참고했다면 해당 사례 번호(1부터 시작, [사례 N]의 N)를 정수로 기입하세요. 참고하지 않았다면 이 필드를 생략하세요."
         if rag_context else ""
     )
+    shot_count_line = f"\n{_SHOT_COUNT_INSTRUCTION}" if multi_shot_enabled else ""
     classifier_section = build_classifier_context()
     return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
 
@@ -452,7 +468,7 @@ def _build_animation_prompt(
   · 8초 = 1개 액션 비트 + 짧은 전환 1개. 시작-전개 2단계 구조.
   · 10초 = 최대 2개 액션 비트 + 전환 1개. 코어 씬의 멀티컷 시퀀스에 적합.
   5초 분량에 10초짜리 전개를 욱여넣거나, 10초 클립을 5초 분량 내용으로 늘어뜨리는 것은 모두 하드 실패입니다.
-- estimatedDurationSeconds: 위 '클립 길이별 전개 구조'에 따라, 이 클립이 담은 액션 비트 수를 기준으로 5·8·10초 중 하나를 추정하세요 (비트 없음/단일 동작=5, 1비트+전환=8, 2비트+전환=10). 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다.
+- estimatedDurationSeconds: 위 '클립 길이별 전개 구조'에 따라, 이 클립이 담은 액션 비트 수를 기준으로 5·8·10초 중 하나를 추정하세요 (비트 없음/단일 동작=5, 1비트+전환=8, 2비트+전환=10). 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다.{shot_count_line}
 - dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
 - internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
 - backgroundContext (선택): 배경 장소 및 설정 설명
@@ -472,6 +488,7 @@ def _build_trailer_prompt(
     custom_instruction: str,
     rag_context: str = "",
     global_constraints: str = "",
+    multi_shot_enabled: bool = False,
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -480,6 +497,7 @@ def _build_trailer_prompt(
         "\n- followsReferenceIndex: 이 씬을 각색할 때 위 참고 사례 중 하나를 직접 참고했다면 해당 사례 번호(1부터 시작, [사례 N]의 N)를 정수로 기입하세요. 참고하지 않았다면 이 필드를 생략하세요."
         if rag_context else ""
     )
+    shot_count_line = f"\n{_SHOT_COUNT_INSTRUCTION}" if multi_shot_enabled else ""
     classifier_section = build_classifier_context()
     return f"""당신은 숏폼 트레일러 각색 전문가입니다.
 
@@ -553,7 +571,7 @@ def _build_trailer_prompt(
   · 8초 = 1개 액션 비트 + 짧은 전환 1개. 시작-전개 2단계 구조.
   · 10초 = 최대 2개 액션 비트 + 전환 1개. 코어 씬의 멀티컷 시퀀스에 적합.
   5초 분량에 10초짜리 전개를 욱여넣거나, 10초 클립을 5초 분량 내용으로 늘어뜨리는 것은 모두 하드 실패입니다.
-- estimatedDurationSeconds: 위 '클립 길이별 전개 구조'에 따라, 이 클립이 담은 액션 비트 수를 기준으로 5·8·10초 중 하나를 추정하세요 (비트 없음/단일 동작=5, 1비트+전환=8, 2비트+전환=10). 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다.
+- estimatedDurationSeconds: 위 '클립 길이별 전개 구조'에 따라, 이 클립이 담은 액션 비트 수를 기준으로 5·8·10초 중 하나를 추정하세요 (비트 없음/단일 동작=5, 1비트+전환=8, 2비트+전환=10). 실제 생성 길이는 이후 단계에서 5/8/10초 격자로 확정됩니다.{shot_count_line}
 - dialogue (선택): 대사가 있을 경우 실제 대사 텍스트
 - internalThought (선택): 캐릭터의 내면 독백이 있을 경우 텍스트
 - backgroundContext (선택): 배경 장소 및 설정 설명
@@ -574,10 +592,11 @@ def _build_prompt(
     adaptation_mode: str = "animation",
     rag_context: str = "",
     global_constraints: str = "",
+    multi_shot_enabled: bool = False,
 ) -> str:
     if adaptation_mode == "trailer":
-        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints)
-    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints)
+        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled)
+    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled)
 
 
 def _build_gate_feedback(current_share: float, target_share: float) -> str:

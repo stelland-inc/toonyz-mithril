@@ -295,6 +295,14 @@ def _normalize_clip_env_overrides(clips: list[dict], scene_env: dict | None) -> 
             clip["envOverrideReason"] = None
 
 
+def _parse_shot_count(raw: object) -> int:
+    """Clamp the model's shot_count to [1, 2] (#667/#668 — 3-shot unproven, see #668)."""
+    try:
+        return max(1, min(2, int(raw)))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 1
+
+
 def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
     scenes = []
     for s in raw.get("adapted_scenes", []):
@@ -320,6 +328,10 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 "lightingStyle": c.get("lighting_style") or None,
                 "atmosphere": "",
                 "estimatedDurationSeconds": c.get("estimated_duration_seconds", 5),
+                # #667/#668: only trust the model's shot_count when the feature is on —
+                # with the instruction absent from the prompt this field is unrequested
+                # noise, not a real multi-shot decision. Clamp to [1, 2] (3-shot unproven).
+                "shotCount": _parse_shot_count(c.get("shot_count")) if settings.multi_shot_clips_enabled else 1,
                 "backgroundContext": c.get("background_context"),
                 "location": c.get("location") or None,
                 "timeOfDay": c.get("time_of_day") or None,
@@ -553,6 +565,7 @@ async def process_story_adaptation(
         adaptation_mode=job.story_adaptation_mode or "animation",
         rag_context=rag_context,
         global_constraints=global_constraints_line,
+        multi_shot_enabled=settings.multi_shot_clips_enabled,
     )
 
     async def _generate_adaptation(prompt: str) -> dict:

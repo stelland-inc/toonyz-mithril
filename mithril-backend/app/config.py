@@ -117,6 +117,12 @@ class Settings(BaseSettings):
     # backgroundIdA-D. Default OFF, no behavior change until flipped.
     storyboard_two_stage_enabled: bool = False
 
+    # Multi-shot clips (#667/#668): stage 05 may tag a clip shot_count=2, which
+    # unlocks the 12s Seedance grid slot and DA's Shot 1/Shot 2 rendering.
+    # Default OFF, no behavior change until flipped. Capped at 2 shots (15s/3-shot
+    # slot exists on the grid but is not reachable yet — identity drift unmeasured).
+    multi_shot_clips_enabled: bool = False
+
     # Live eval
     live_eval_enabled: bool = False
 

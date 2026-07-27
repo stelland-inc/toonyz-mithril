@@ -529,12 +529,18 @@ def evaluate_prompt_integrity_qa(
                         "field": field_name,
                     })
 
-        # Violation D: missing camera phrase in variant prompts
+        # Violation D: missing camera phrase in variant prompts. For a #668
+        # multi-shot prompt ("Shot 1: ... Shot 2: cut to ..."), the variant's
+        # designated camera move belongs to Shot 1 (it must match the start
+        # frame) — check only that segment so Shot 2's different camera move
+        # can't paper over a missing/wrong Shot 1 camera.
         for letter, pattern in _VARIANT_CAMERA_PATTERN.items():
             field_name = f"videoPrompt{letter}"
             value = clip.get(field_name)
             if value and isinstance(value, str) and value.strip():
-                if not pattern.search(value):
+                shot1_split = re.split(r"Shot\s*2\s*:", value, maxsplit=1, flags=re.IGNORECASE)
+                check_value = shot1_split[0]
+                if not pattern.search(check_value):
                     violations.append({
                         "clip_index": i,
                         "violation": "missing_camera_phrase",
