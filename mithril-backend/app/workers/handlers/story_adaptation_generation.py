@@ -4,6 +4,7 @@ import logging
 
 from app.config import get_settings
 from app.core.clip_duration import apply_clip_durations
+from app.core.clip_splitting import cap_shots, expand_clip_shots, renumber_clip_indices, subjects_differ
 from app.core.direction_grammar import DIRECTION_PATTERNS
 from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.errors import VideoJobError, classify_exception
@@ -295,12 +296,27 @@ def _normalize_clip_env_overrides(clips: list[dict], scene_env: dict | None) -> 
             clip["envOverrideReason"] = None
 
 
-def _parse_shot_count(raw: object) -> int:
-    """Clamp the model's shot_count to [1, 2] (#667/#668 — 3-shot unproven, see #668)."""
-    try:
-        return max(1, min(2, int(raw)))  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return 1
+def _build_clips_for_shot_count(base_clip: dict, shots: list[dict]) -> list[dict]:
+    """#687 (epic #686): deterministic branch on the model's declared shot subjects.
+
+    - fewer than 2 usable shots -> single clip, shotCount 1 (today's behavior).
+    - >= 2 shots, clip_subject_split_enabled and subjects differ -> split into one
+      clip per shot (`expand_clip_shots`) — each needs its own starting image.
+    - >= 2 shots, otherwise, multi_shot_clips_enabled -> keep ONE clip,
+      shotCount = len(shots) (#667/#668 multi-shot path: same-subject reframe when
+      split is on, or the pre-#687 "framing switch" criterion when split is off).
+    - >= 2 shots but neither gate applicable -> collapse to a single clip, shotCount 1
+      (shots was unrequested noise — no instruction asked the model to emit it).
+    """
+    if len(shots) >= 2:
+        if settings.clip_subject_split_enabled and subjects_differ(shots[0], shots[1]):
+            return expand_clip_shots(base_clip, shots)
+        if settings.multi_shot_clips_enabled:
+            base_clip["shotCount"] = len(shots)
+            return [base_clip]
+
+    base_clip["shotCount"] = 1
+    return [base_clip]
 
 
 def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
@@ -308,7 +324,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
     for s in raw.get("adapted_scenes", []):
         clips = []
         for c in s.get("clips", []):
-            clips.append({
+            base_clip = {
                 "clipIndex": c.get("clip_index", 0),
                 "action": c.get("action", ""),
                 "dialogue": c.get("dialogue"),
@@ -328,10 +344,6 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 "lightingStyle": c.get("lighting_style") or None,
                 "atmosphere": "",
                 "estimatedDurationSeconds": c.get("estimated_duration_seconds", 5),
-                # #667/#668: only trust the model's shot_count when the feature is on —
-                # with the instruction absent from the prompt this field is unrequested
-                # noise, not a real multi-shot decision. Clamp to [1, 2] (3-shot unproven).
-                "shotCount": _parse_shot_count(c.get("shot_count")) if settings.multi_shot_clips_enabled else 1,
                 "backgroundContext": c.get("background_context"),
                 "location": c.get("location") or None,
                 "timeOfDay": c.get("time_of_day") or None,
@@ -342,7 +354,9 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 # Populated later by the action-script pass (_apply_action_script);
                 # defaults to None here so the key is always present on the persisted clip.
                 "clipNarrative": None,
-            })
+            }
+            shots = cap_shots(c.get("shots"))
+            clips.extend(_build_clips_for_shot_count(base_clip, shots))
         follows_ref_index = None
         raw_ref_idx = s.get("follows_reference_index")
         try:
@@ -403,6 +417,9 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "environment": scene_env,
             "clips": clips,
         })
+    # #687: renumber clipIndex globally, exactly once, now that splits (if any)
+    # have changed each scene's clip count — must happen before apply_clip_durations.
+    renumber_clip_indices(scenes)
     total_clip_count = sum(len(s["clips"]) for s in scenes)
     return {
         "adaptedScenes": scenes,
@@ -566,6 +583,7 @@ async def process_story_adaptation(
         rag_context=rag_context,
         global_constraints=global_constraints_line,
         multi_shot_enabled=settings.multi_shot_clips_enabled,
+        clip_split_enabled=settings.clip_subject_split_enabled,
     )
 
     async def _generate_adaptation(prompt: str) -> dict:

@@ -88,11 +88,29 @@ STORY_ADAPTATION_SCHEMA = {
                                     "enum": ["dramatic_backlight", "soft_ambient", "harsh_spotlight"],
                                 },
                                 "estimated_duration_seconds": {"type": "NUMBER"},
-                                # #667/#668 multi-shot clips — only meaningful when the
-                                # multi_shot_clips_enabled instruction block is present in the
-                                # prompt; otherwise the model has no reason to emit >1 and
-                                # apply_clip_durations treats an absent/1 value as single-shot.
-                                "shot_count": {"type": "INTEGER"},
+                                # #687 (epic #686): replaces the old `shot_count: INTEGER` field.
+                                # Only meaningful when the shots instruction block is present in
+                                # the prompt (multi_shot_clips_enabled or clip_subject_split_enabled);
+                                # otherwise the model has no reason to emit this and the handler
+                                # treats an absent/1-item list as single-shot. Each shot carries an
+                                # explicit `subject` so the split-vs-multi-shot decision is
+                                # deterministic in the handler, not a second model judgment.
+                                "shots": {
+                                    "type": "ARRAY",
+                                    "items": {
+                                        "type": "OBJECT",
+                                        "properties": {
+                                            "subject": {"type": "STRING"},
+                                            "size": {"type": "STRING"},
+                                            "content": {"type": "STRING"},
+                                            "transition_out": {
+                                                "type": "STRING",
+                                                "enum": ["cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve"],
+                                            },
+                                        },
+                                        "required": ["subject", "content"],
+                                    },
+                                },
                                 "background_context": {"type": "STRING"},
                                 # Clip env OVERRIDES (issue #643) — leave absent to inherit the
                                 # scene's environment; fill an axis only to override it, and then
@@ -365,13 +383,24 @@ def _example_to_ref(ex: dict) -> dict:
     }
 
 
-# #667/#668: only injected when multi_shot_clips_enabled is on. Off by default —
-# without this block the model has no instruction to ever emit shot_count > 1,
-# so estimatedDurationSeconds stays on the 5/8/10 grid unchanged.
-_SHOT_COUNT_INSTRUCTION = """- shotCount (선택, 기본값 1): 이 클립 안에서 프레이밍이 명확히 전환되는 순간이 있을 때만 2로 설정하세요
-  (예: 클로즈업으로 시작해 컷 전환 후 다른 구도로 이어지는 클립). 대부분의 클립은 1입니다. 3 이상은 아직
-  지원되지 않으니 사용하지 마세요. shotCount=2인 클립은 자동으로 12초 슬롯에 배정되므로, 목표 길이
-  배분에서 이 클립을 8~10초로 세지 마세요."""
+# #687 (epic #686): only injected when multi_shot_clips_enabled or clip_subject_split_enabled
+# is on. Off by default — without this block the model has no instruction to ever emit
+# `shots`, so estimatedDurationSeconds stays on the 5/8/10 grid unchanged. Replaces the old
+# shot_count instruction: the model no longer decides split-vs-multi-shot itself, it only
+# declares each shot's subject, and the handler branches deterministically on whether the
+# subjects match.
+_SHOTS_INSTRUCTION = """- shots (선택, 기본값 없음 = 이 클립은 단일 shot): 이 클립 안에 뚜렷이 구분되는 두 번째 시각적
+  순간이 있을 때만 2개의 shot 객체 배열로 작성하세요. 3개 이상은 아직 지원되지 않으니 사용하지 마세요.
+  각 shot은 {{subject, size, content, transitionOut}}을 가집니다 — subject는 그 shot에서 화면을
+  실제로 채우는 인물/사물(예: "용", "루안", "왕관"), size는 샷 사이즈(예: "Extreme Close-up"),
+  content는 그 shot에서 벌어지는 내용, transitionOut은 그 shot이 끝나는 방식입니다.
+  **subject를 정직하게 판단하세요 — 이 값이 이후 처리(분리할지, 한 클립으로 유지할지)를 결정합니다:**
+  - 두 shot의 subject가 동일한 물리적 대상이면 (예: 굴러가던 왕관 → 같은 왕관이 튕겨 멈춤) 하나의
+    연속된 사건이므로 두 shot을 그대로 작성하세요. 참조 이미지 한 장으로 두 shot 모두 성립합니다.
+  - 두 shot의 subject가 서로 다른 대상이면 (예: 용의 눈 클로즈업 → 인간이 고개를 드는 순간) 참조
+    이미지 한 장으로는 두 번째 shot의 주체가 화면에 존재하지 않으므로, 각기 독립된 시각적 사건입니다.
+    이 경우에도 그대로 두 shot을 작성하세요 — 분리 여부는 이후 단계에서 자동으로 결정됩니다.
+  대부분의 클립은 shots 필드를 생략합니다(단일 shot)."""
 
 
 def _build_animation_prompt(
@@ -382,6 +411,7 @@ def _build_animation_prompt(
     rag_context: str = "",
     global_constraints: str = "",
     multi_shot_enabled: bool = False,
+    clip_split_enabled: bool = False,
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -390,7 +420,7 @@ def _build_animation_prompt(
         "\n- followsReferenceIndex: 이 씬을 각색할 때 위 참고 사례 중 하나를 직접 참고했다면 해당 사례 번호(1부터 시작, [사례 N]의 N)를 정수로 기입하세요. 참고하지 않았다면 이 필드를 생략하세요."
         if rag_context else ""
     )
-    shot_count_line = f"\n{_SHOT_COUNT_INSTRUCTION}" if multi_shot_enabled else ""
+    shot_count_line = f"\n{_SHOTS_INSTRUCTION}" if (multi_shot_enabled or clip_split_enabled) else ""
     classifier_section = build_classifier_context()
     return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
 
@@ -489,6 +519,7 @@ def _build_trailer_prompt(
     rag_context: str = "",
     global_constraints: str = "",
     multi_shot_enabled: bool = False,
+    clip_split_enabled: bool = False,
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -497,7 +528,7 @@ def _build_trailer_prompt(
         "\n- followsReferenceIndex: 이 씬을 각색할 때 위 참고 사례 중 하나를 직접 참고했다면 해당 사례 번호(1부터 시작, [사례 N]의 N)를 정수로 기입하세요. 참고하지 않았다면 이 필드를 생략하세요."
         if rag_context else ""
     )
-    shot_count_line = f"\n{_SHOT_COUNT_INSTRUCTION}" if multi_shot_enabled else ""
+    shot_count_line = f"\n{_SHOTS_INSTRUCTION}" if (multi_shot_enabled or clip_split_enabled) else ""
     classifier_section = build_classifier_context()
     return f"""당신은 숏폼 트레일러 각색 전문가입니다.
 
@@ -593,10 +624,11 @@ def _build_prompt(
     rag_context: str = "",
     global_constraints: str = "",
     multi_shot_enabled: bool = False,
+    clip_split_enabled: bool = False,
 ) -> str:
     if adaptation_mode == "trailer":
-        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled)
-    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled)
+        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, clip_split_enabled=clip_split_enabled)
+    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, clip_split_enabled=clip_split_enabled)
 
 
 def _build_gate_feedback(current_share: float, target_share: float) -> str:

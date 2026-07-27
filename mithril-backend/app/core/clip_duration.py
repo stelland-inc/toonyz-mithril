@@ -137,13 +137,16 @@ def _eff_tier(tier: str) -> str:
     return tier if tier in _VALID_TIERS else "standard"
 
 
-def _reduction_order(tiers: list[str]) -> list[tuple[int, int, int]]:
+def _reduction_order(tiers: list[str], split_flags: list[bool] | None = None) -> list[tuple[int, int, int]]:
     """Ordered (index, step_from, step_to) reduction candidates.
 
     Priority: exhaust ALL non-core reductions (both 10->8 and 8->5) before
     touching any core clip — core is a genuine last resort, not merely lowest
     priority within each step. Within that, step 10->8 before 8->5, and filler
     before standard. Ties broken by clip index.
+
+    ``split_flags[i]`` True excludes clip i entirely (#687 — a clip split
+    because its beat is short is pinned at the grid floor, not a budget lever).
     """
     order: list[tuple[int, int, int]] = []
     for is_core in (False, True):
@@ -151,16 +154,30 @@ def _reduction_order(tiers: list[str]) -> list[tuple[int, int, int]]:
             groups = ((CORE_TIER,),) if is_core else (("filler",), ("standard",))
             for group in groups:
                 for i, tier in enumerate(tiers):
+                    if split_flags and split_flags[i]:
+                        continue
                     if _eff_tier(tier) in group:
                         order.append((i, step_from, step_to))
     return order
 
 
-def _increase_index(durations: list[int], tiers: list[str], step_from: int) -> int | None:
+def _increase_index(
+    durations: list[int],
+    tiers: list[str],
+    step_from: int,
+    split_flags: list[bool] | None = None,
+) -> int | None:
     """Pick the next non-core clip to step up from ``step_from``, lowest tier
-    first. Core is never stepped up (preserve its authored value)."""
+    first. Core is never stepped up (preserve its authored value).
+
+    ``split_flags[i]`` True excludes clip i (#687 — see `_reduction_order`);
+    without this a split clip pinned at the 5s floor is eligible to be
+    inflated to 8s automatically, exactly backwards from its intent.
+    """
     for group in (("filler",), ("standard",)):
         for i, (d, tier) in enumerate(zip(durations, tiers)):
+            if split_flags and split_flags[i]:
+                continue
             eff_tier = tier if tier in _VALID_TIERS else "standard"
             if d == step_from and eff_tier in group:
                 return i
@@ -171,6 +188,7 @@ def rebalance_to_budget(
     durations: list[int],
     tiers: list[str],
     target_seconds: int | None,
+    split_flags: list[bool] | None = None,
 ) -> list[int]:
     """Adjust grid-snapped durations toward ``target_seconds``.
 
@@ -182,6 +200,11 @@ def rebalance_to_budget(
     Multi-shot clips (12/15, see #667) are pinned: the step tables only match
     d[idx] == 10/8/5, so a 12s or 15s clip is never a candidate for either
     reduction or increase and always survives rebalancing untouched.
+
+    Split clips (#687, ``split_flags[i]`` True) are pinned explicitly: they sit
+    at 5s (the grid floor) precisely because their beat is short, so they must
+    never be a reduction OR increase candidate. Overshoot/undershoot correction
+    comes entirely from non-split clips.
     """
     if target_seconds is None or not durations:
         return list(durations)
@@ -190,7 +213,7 @@ def rebalance_to_budget(
     total = sum(d)
 
     if total > target_seconds:
-        for idx, step_from, step_to in _reduction_order(tiers):
+        for idx, step_from, step_to in _reduction_order(tiers, split_flags):
             if total <= target_seconds:
                 break
             if d[idx] == step_from:
@@ -199,7 +222,7 @@ def rebalance_to_budget(
     elif total < target_seconds:
         for step_from, step_to in ((5, 8), (8, 10)):
             while total < target_seconds:
-                idx = _increase_index(d, tiers, step_from)
+                idx = _increase_index(d, tiers, step_from, split_flags)
                 if idx is None:
                     break
                 total += step_to - d[idx]
@@ -218,26 +241,37 @@ def apply_clip_durations(
     ``adapted_scenes`` list. sceneTier is read from the scene (already derived by
     `_derive_scene_tier`). Fail-soft: scenes/clips without a tier default to
     "standard".
+
+    Clips carrying `clipSplit` (#687 — produced by a subject-change split, see
+    `app/core/clip_splitting.py`) skip the tier/raw heuristic entirely and are
+    pinned at the grid floor (5s) — the split exists because the beat is short,
+    so it must survive `rebalance_to_budget` untouched in either direction.
     """
     durations: list[int] = []
     tiers: list[str] = []
+    split_flags: list[bool] = []
     clips_ref: list[dict] = []
 
     for scene in adapted_scenes:
         tier = scene.get("sceneTier") or "standard"
         for clip in scene.get("clips") or []:
-            shot_count = int(clip.get("shotCount") or 1)
-            dur = assign_clip_duration(tier, clip.get("estimatedDurationSeconds", 5), shot_count)
+            is_split = bool(clip.get("clipSplit"))
+            if is_split:
+                dur = SEEDANCE_DURATIONS[0]  # 5s floor — never derived, never rebalanced.
+            else:
+                shot_count = int(clip.get("shotCount") or 1)
+                dur = assign_clip_duration(tier, clip.get("estimatedDurationSeconds", 5), shot_count)
             clip["estimatedDurationSeconds"] = dur
             durations.append(dur)
             tiers.append(tier)
+            split_flags.append(is_split)
             clips_ref.append(clip)
 
     if not clips_ref:
         return adapted_scenes
 
     target = parse_target_seconds(target_duration)
-    balanced = rebalance_to_budget(durations, tiers, target)
+    balanced = rebalance_to_budget(durations, tiers, target, split_flags)
     for clip, dur in zip(clips_ref, balanced):
         clip["estimatedDurationSeconds"] = dur
 
