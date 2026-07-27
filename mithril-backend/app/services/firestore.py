@@ -1871,6 +1871,17 @@ class JobQueueService:
         await eval_col.document("llm_judge").set(judge_score)
         logger.info(f"[EVAL] Wrote eval scores for job {job_id}")
 
+    async def write_judge_verdict(self, job_id: str, gate: str, verdict_doc: dict) -> None:
+        """Write one warn-only Path B judge gate's verdict (#673).
+
+        Writes to job_queue/{job_id}/eval_scores/judge_{gate}. Sibling of
+        write_eval_scores's live-eval docs in the same subcollection; the
+        parent job document and the deterministic qa_report are untouched.
+        """
+        job_ref = self._job_ref(job_id)
+        await job_ref.collection("eval_scores").document(f"judge_{gate}").set(verdict_doc)
+        logger.info(f"[JUDGE_QA] Wrote judge verdict gate={gate} for job {job_id}")
+
 
 class VideoClipService:
     """Service for updating video clips in project Firestore."""

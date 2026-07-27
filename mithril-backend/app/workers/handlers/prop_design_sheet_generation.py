@@ -154,6 +154,15 @@ async def process_prop_design_sheet_generation(
         # === Stage 4: Complete ===
         await _stage_complete(job, result, state_machine, style_score)
 
+        # Gate 7 judge (#674) — warn-only, sampled; never gates this job.
+        try:
+            if settings.judge_gate7_enabled:
+                from app.workers.tasks import run_gate7_judge_job
+                await run_gate7_judge_job.kiq(job_id)
+                logger.info(f"[PROP-GEN] {job_id} - Dispatched Gate 7 judge task")
+        except Exception as _judge_exc:
+            logger.warning(f"[PROP-GEN] {job_id} - Failed to dispatch Gate 7 judge task: {_judge_exc}")
+
         logger.info(f"[PROP-GEN] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
         logger.info(f"[PROP-GEN] {job_id} - Image URL: {result['image_url']}")
         logger.info(f"[PROP-GEN] {job_id} - S3 File: {result['s3_file_name']}")

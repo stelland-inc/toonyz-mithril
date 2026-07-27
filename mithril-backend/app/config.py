@@ -131,6 +131,12 @@ class Settings(BaseSettings):
     # never leak into the model's prompt context during Gate 1 evaluation runs.
     heldout_project_ids_csv: str = ""
 
+    # Path B judge gates (#672) — warn-only, sampled, never gate/reroll a job.
+    # Gate 7: PropDesigner style/identity judge (#674). Default OFF, no behaviour
+    # change until flipped; sample rate only takes effect once enabled.
+    judge_gate7_enabled: bool = False
+    judge_gate7_sample_rate: float = 0.30
+
     @property
     def heldout_project_ids(self) -> frozenset[str]:
         return frozenset(x.strip() for x in self.heldout_project_ids_csv.split(",") if x.strip())

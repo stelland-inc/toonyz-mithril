@@ -1682,3 +1682,33 @@ async def run_live_eval_job(job_id: str, job_type: str, result_dict: dict) -> di
             "status": "eval_error",
             "error": str(e),
         }
+
+
+# ============================================================================
+# Path B Judge Gate Tasks (#672)
+# ============================================================================
+
+
+@broker.task
+async def run_gate7_judge_job(job_id: str) -> dict:
+    """
+    Fire-and-forget Gate 7 PropDesigner style/identity judge task (#674).
+
+    Swallows all exceptions so judge failures never surface as DLQ entries or
+    affect the parent PropDesigner job's completed status.
+
+    Args:
+        job_id: The completed prop_design_sheet job's Firestore ID
+
+    Returns:
+        dict with judge result or {"status": "judge_error", ...} on failure
+    """
+    from app.workers.handlers.prop_design_judge import run_gate7_judge
+
+    try:
+        await run_gate7_judge(job_id)
+        logger.info(f"[GATE7-JUDGE-TASK] Judge for job {job_id} completed")
+        return {"job_id": job_id, "status": "judge_ok"}
+    except Exception as e:
+        logger.exception(f"[GATE7-JUDGE-TASK] Judge for job {job_id} raised unexpectedly")
+        return {"job_id": job_id, "status": "judge_error", "error": str(e)}
