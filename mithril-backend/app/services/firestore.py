@@ -14,6 +14,7 @@ from google.cloud.firestore_v1 import DocumentReference
 from google.oauth2 import service_account
 
 from app.config import get_settings
+from app.core.qa_rollup import rollup_qa_reports
 from app.models.job import (
     BgJobSubmitRequest,
     CharacterLabelingJobSubmitRequest,
@@ -1488,6 +1489,36 @@ class JobQueueService:
 
         docs = await query.get()
         return [JobDocument(**doc.to_dict()) for doc in docs]
+
+    async def aggregate_qa_reports(
+        self,
+        start: datetime,
+        end: datetime,
+        job_type: str | None = None,
+        scan_limit: int = 5000,
+    ) -> dict:
+        """Roll up non-blocking `qa_report` results across completed jobs (#657, path A).
+
+        Feeds the measure-first gate on the reroll harness (#664): reports the
+        per-rule violation rate so we know which deterministic rules fire often
+        enough to justify wiring reroll (`qa_reroll.REROLL_RULES`).
+
+        Scans the most-recent ``scan_limit`` jobs by ``created_at`` (single-field
+        index — no composite index required), then filters status/type/window in
+        memory. For a busy pipeline over a wide window, raise ``scan_limit``.
+
+        Returns the rollup produced by ``app.core.qa_rollup.rollup_qa_reports``:
+        ``window``, ``jobs_scanned``, ``jobs_with_report``, ``repaired_total``
+        and a ``rules`` list (per job_type × rule item, sorted by fail_rate desc).
+        """
+        query = (
+            self.db.collection(self.COLLECTION)
+            .order_by("created_at", direction=firestore.Query.DESCENDING)
+            .limit(scan_limit)
+        )
+        docs = await query.get()
+        job_dicts = [doc.to_dict() or {} for doc in docs]
+        return rollup_qa_reports(job_dicts, start, end, job_type)
 
     async def move_to_dlq(
         self,
