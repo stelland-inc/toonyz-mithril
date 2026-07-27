@@ -1310,6 +1310,13 @@ class AdaptedScene(CamelCompatModel):
     direction_pattern_id: str | None = None    # e.g. 'S-04'
     direction_pattern_confidence: float | None = None
     direction_matched_triggers: list[str] | None = None
+    # Episode Video Script scene-tier promotion (#686/#690). All optional, all inherited by
+    # clips via the #643 pattern (app.core.production_context effective_* resolvers): the
+    # clip's own field wins if present, else the scene's.
+    movement: str | None = None       # clip cameraMovement overrides
+    shot_transition: str | None = None  # clip transitionOut overrides
+    sound_cue: str | None = None      # clip soundDesignHint overrides
+    rhythm: str | None = None         # falls back to derive_pacing() when absent
     clips: list[AdaptedClip] = []
 
 

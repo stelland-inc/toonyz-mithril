@@ -215,6 +215,10 @@ _DIRECTION_ARCHETYPES = frozenset({
     "confrontation", "interrogation", "negotiation",
 })
 _TRANSITION_OUTS = frozenset({"cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve"})
+_CAMERA_MOVEMENTS = frozenset({
+    "static", "pan", "tilt", "zoom_in", "zoom_out", "dolly", "tracking", "handheld",
+})
+_RHYTHMS = frozenset({"climax_explosive", "slow_burn", "fast_paced", "steady"})
 
 
 def _apply_direction(scenes: list[dict], items: list[dict]) -> None:
@@ -241,6 +245,20 @@ def _apply_direction(scenes: list[dict], items: list[dict]) -> None:
         cinematic_approach = item.get("cinematic_approach")
         if isinstance(cinematic_approach, str) and cinematic_approach.strip():
             scene["cinematicApproach"] = cinematic_approach
+
+        # Episode Video Script scene-tier promotion (#686/#690) — all optional.
+        movement = item.get("movement")
+        if movement in _CAMERA_MOVEMENTS:
+            scene["movement"] = movement
+        shot_transition = item.get("shot_transition")
+        if shot_transition in _TRANSITION_OUTS:
+            scene["shotTransition"] = shot_transition
+        sound_cue = item.get("sound_cue")
+        if isinstance(sound_cue, str) and sound_cue.strip():
+            scene["soundCue"] = sound_cue
+        rhythm = item.get("rhythm")
+        if rhythm in _RHYTHMS:
+            scene["rhythm"] = rhythm
 
         clip_map = {c.get("clipIndex"): c for c in scene.get("clips", [])}
         for rc in item.get("clips", []) or []:
