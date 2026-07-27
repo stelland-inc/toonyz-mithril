@@ -119,6 +119,15 @@ async def process_video_generation(
         # === Stage 4: Update Firestore and complete ===
         await _stage_complete(job, result, state_machine)
 
+        # Gate 10 judge (#676) — warn-only, sampled; never gates this job.
+        try:
+            if job.is_trailer_mode and settings.judge_gate10_enabled:
+                from app.workers.tasks import run_gate10_judge_job
+                await run_gate10_judge_job.kiq(job_id)
+                logger.info(f"[{worker_id}] Job {job_id} - Dispatched Gate 10 judge task")
+        except Exception as _judge_exc:
+            logger.warning(f"[{worker_id}] Job {job_id} - Failed to dispatch Gate 10 judge task: {_judge_exc}")
+
         logger.info(f"[{worker_id}] Job {job_id} completed successfully")
         return {
             "job_id": job_id,

@@ -1830,6 +1830,7 @@ export default function WebnovelTrailer() {
           duration,
           aspectRatio,
           apiKey:      videoApiKey || undefined,
+          isTrailerMode: true,
         });
 
         // If the user cancelled while submitJob was in-flight, cancel immediately and bail out

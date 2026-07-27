@@ -1737,3 +1737,28 @@ async def run_gate3_judge_job(job_id: str) -> dict:
     except Exception as e:
         logger.exception(f"[GATE3-JUDGE-TASK] Judge for job {job_id} raised unexpectedly")
         return {"job_id": job_id, "status": "judge_error", "error": str(e)}
+
+
+@broker.task
+async def run_gate10_judge_job(job_id: str) -> dict:
+    """
+    Fire-and-forget Gate 10 WebnovelTrailer frame-sample camera judge task (#676).
+
+    Swallows all exceptions so judge failures never surface as DLQ entries or
+    affect the parent VIDEO job's completed status.
+
+    Args:
+        job_id: The completed trailer VIDEO job's Firestore ID
+
+    Returns:
+        dict with judge result or {"status": "judge_error", ...} on failure
+    """
+    from app.workers.handlers.webnovel_trailer_judge import run_gate10_judge
+
+    try:
+        await run_gate10_judge(job_id)
+        logger.info(f"[GATE10-JUDGE-TASK] Judge for job {job_id} completed")
+        return {"job_id": job_id, "status": "judge_ok"}
+    except Exception as e:
+        logger.exception(f"[GATE10-JUDGE-TASK] Judge for job {job_id} raised unexpectedly")
+        return {"job_id": job_id, "status": "judge_error", "error": str(e)}

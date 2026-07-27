@@ -101,6 +101,7 @@ class JobSubmitRequest(BaseModel):
     aspect_ratio: Literal["16:9", "9:16"]
     api_key: str | None = None  # Custom API key (optional)
     correlation_id: str | None = None  # End-to-end correlation ID for tracing
+    is_trailer_mode: bool = False  # True when submitted from the WebnovelTrailer stage (#676 Gate 10 scoping)
 
 
 class JobSubmitResponse(BaseModel):

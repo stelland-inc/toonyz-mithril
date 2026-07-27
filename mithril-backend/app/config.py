@@ -144,6 +144,13 @@ class Settings(BaseSettings):
     judge_gate3_enabled: bool = False
     judge_gate3_sample_rate: float = 0.30
 
+    # Gate 10 (#676): WebnovelTrailer frame-sample camera judge. Scoped to
+    # is_trailer_mode VIDEO jobs only. Climax/cliffhanger mandatory human review
+    # is a separate, unconditional surface (frontend issue #685) — not driven by
+    # this sampled judge. Default OFF, 15% sample when enabled.
+    judge_gate10_enabled: bool = False
+    judge_gate10_sample_rate: float = 0.15
+
     @property
     def heldout_project_ids(self) -> frozenset[str]:
         return frozenset(x.strip() for x in self.heldout_project_ids_csv.split(",") if x.strip())

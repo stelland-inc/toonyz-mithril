@@ -170,6 +170,7 @@ class JobQueueService:
             user_id=user_id,
             batch_id=batch_id,
             correlation_id=request.correlation_id,
+            is_trailer_mode=request.is_trailer_mode,
         )
 
         # Store in Firestore
