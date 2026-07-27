@@ -300,7 +300,7 @@ def _build_clips_for_shot_count(base_clip: dict, shots: list[dict]) -> list[dict
     """#687 (epic #686): deterministic branch on the model's declared shot subjects.
 
     - fewer than 2 usable shots -> single clip, shotCount 1 (today's behavior).
-    - >= 2 shots, clip_subject_split_enabled and subjects differ -> split into one
+    - >= 2 shots, clip_splitting_enabled and subjects differ -> split into one
       clip per shot (`expand_clip_shots`) — each needs its own starting image.
     - >= 2 shots, otherwise, multi_shot_clips_enabled -> keep ONE clip,
       shotCount = len(shots) (#667/#668 multi-shot path: same-subject reframe when
@@ -309,7 +309,7 @@ def _build_clips_for_shot_count(base_clip: dict, shots: list[dict]) -> list[dict
       (shots was unrequested noise — no instruction asked the model to emit it).
     """
     if len(shots) >= 2:
-        if settings.clip_subject_split_enabled and subjects_differ(shots[0], shots[1]):
+        if settings.clip_splitting_enabled and subjects_differ(shots[0], shots[1]):
             return expand_clip_shots(base_clip, shots)
         if settings.multi_shot_clips_enabled:
             base_clip["shotCount"] = len(shots)
@@ -583,7 +583,7 @@ async def process_story_adaptation(
         rag_context=rag_context,
         global_constraints=global_constraints_line,
         multi_shot_enabled=settings.multi_shot_clips_enabled,
-        clip_split_enabled=settings.clip_subject_split_enabled,
+        clip_split_enabled=settings.clip_splitting_enabled,
     )
 
     async def _generate_adaptation(prompt: str) -> dict:

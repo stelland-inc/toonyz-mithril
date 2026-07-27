@@ -129,7 +129,7 @@ class Settings(BaseSettings):
     # multi_shot_clips_enabled per the addendum's rollout note — same-subject reframe
     # (Case B) and subject-change split (Case A) must be measurable independently.
     # Default OFF, no behavior change until flipped.
-    clip_subject_split_enabled: bool = False
+    clip_splitting_enabled: bool = False
 
     # Live eval
     live_eval_enabled: bool = False

@@ -90,7 +90,7 @@ STORY_ADAPTATION_SCHEMA = {
                                 "estimated_duration_seconds": {"type": "NUMBER"},
                                 # #687 (epic #686): replaces the old `shot_count: INTEGER` field.
                                 # Only meaningful when the shots instruction block is present in
-                                # the prompt (multi_shot_clips_enabled or clip_subject_split_enabled);
+                                # the prompt (multi_shot_clips_enabled or clip_splitting_enabled);
                                 # otherwise the model has no reason to emit this and the handler
                                 # treats an absent/1-item list as single-shot. Each shot carries an
                                 # explicit `subject` so the split-vs-multi-shot decision is
@@ -383,7 +383,7 @@ def _example_to_ref(ex: dict) -> dict:
     }
 
 
-# #687 (epic #686): only injected when multi_shot_clips_enabled or clip_subject_split_enabled
+# #687 (epic #686): only injected when multi_shot_clips_enabled or clip_splitting_enabled
 # is on. Off by default — without this block the model has no instruction to ever emit
 # `shots`, so estimatedDurationSeconds stays on the 5/8/10 grid unchanged. Replaces the old
 # shot_count instruction: the model no longer decides split-vs-multi-shot itself, it only
