@@ -142,15 +142,18 @@ REDIRECTION_MAPPING: list[dict] = [
             "holy light",
         ],
         "redirect_ko": (
-            "VFX/빛 효과(글로우, 오라, 에너지 방출 등)를 직접 묘사하지 마십시오. "
-            "AI는 설득력 있는 빛 효과를 렌더링할 수 없습니다. "
-            "대신, 그 효과가 오브젝트/캐릭터에 미치는 **물리적 변형**만 묘사하십시오: "
-            "표면에 생기는 균열(hairline cracks spreading across the surface), "
-            "형태 변형/왜곡(edges warping, shape deforming), "
-            "재질 변화(surface material shifting, texture changing). "
-            "예시: 'a glowing sword' → "
-            "'a sword whose surface is fracturing with hairline cracks, edges warping.' "
-            "VFX 용어(glow, aura, radiance, shimmer, energy)는 최종 프롬프트에 절대 남기지 마십시오."
+            "VFX/빛 효과(글로우, 오라, 에너지 방출 등)를 단독으로, 맨몸 묘사로 남기지 마십시오. "
+            "AI는 빛 효과 자체만으로는 설득력 있게 렌더링하지 못합니다. "
+            "VFX 용어는 반드시 관찰 가능한 **구체적 물리적 결과**와 짝을 이룰 때만 허용됩니다: "
+            "표면 균열(cracking), 먼지·파편의 흩날림(dust/debris displacement), "
+            "열기로 인한 공기 왜곡(heat haze/distortion), 흔들리는 그림자(moving shadows), "
+            "표면 반사(surface reflection) 등. "
+            "판단 기준: 그 빛 효과가 주변 세계에 남기는 물리적 흔적이 문장 안에 명시되어 있는가. "
+            "없다면 반드시 추가하거나, 물리적 변형(균열·형태 왜곡·재질 변화)으로 대체하십시오. "
+            "예시: 'a glowing sword' (금지 — 맨몸 묘사) → "
+            "'the sword's edge ignites with searing white light, heat haze rippling the air around "
+            "the blade, scorch marks spreading across the stone it grazes' (허용 — 열 왜곡 + 그을린 "
+            "자국이라는 물리적 결과가 짝을 이룸)."
         ),
     },
 ]

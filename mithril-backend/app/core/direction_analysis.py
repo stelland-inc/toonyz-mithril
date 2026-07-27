@@ -5,28 +5,53 @@ app.workers.handlers.direction_analysis_generation.
 """
 
 
+# #666: start frame already encodes setting/style/mood — restating them in
+# videoPrompt wastes conditioning. Lighting is the one dimension that can
+# legitimately change mid-clip, so it's kept only when the notes describe a
+# shift away from the start frame rather than a static restatement of it.
+_LIGHTING_TRANSITION_MARKERS = (
+    "shift", "transition", "fade", "melt", "turn to", "turns to", "turning to",
+    "cross-fade", "crossfade", "warms to", "cools to", "brightens", "dims to",
+    "flickers on", "kicks in", "cuts to",
+)
+
+
+def _lighting_departs_start_frame(lighting_notes: str) -> bool:
+    lowered = lighting_notes.lower()
+    return any(marker in lowered for marker in _LIGHTING_TRANSITION_MARKERS)
+
+
+def _clamp_shots(shots: object) -> list[dict] | None:
+    """Defensive re-clamp of a Gemini-emitted shots_X array (#668): drop malformed
+    entries, cap at 2 regardless of what the model returned, return None (not an
+    empty list) when fewer than 2 valid shots survive — a single leftover shot
+    isn't a multi-shot clip and must fall back to the ordinary rendering."""
+    if not isinstance(shots, list):
+        return None
+    valid = [
+        s for s in shots
+        if isinstance(s, dict) and (s.get("action") or "").strip()
+    ][:2]
+    return valid if len(valid) >= 2 else None
+
+
 def _build_video_prompt(
-    style_mood: str,
     dynamic: str,
-    static_description: str,
     lighting_notes: str,
     negative_constraints: str,
     narrative_action: str = "",
+    shots: list[dict] | None = None,
 ) -> str:
-    if narrative_action:
+    if shots:
         parts = [
-            f"Action: {narrative_action}",
-            f"Camera: {dynamic}",
-            f"Setting: {static_description}",
-            f"Style & Mood: {style_mood}",
+            f"Shot {i}: {(s.get('action') or '').strip()}, camera {(s.get('camera') or '').strip()}."
+            for i, s in enumerate(shots, start=1)
         ]
+    elif narrative_action:
+        parts = [f"Action: {narrative_action}", f"Camera: {dynamic}"]
     else:
-        parts = [
-            f"Style & Mood: {style_mood}",
-            f"Dynamic Description: {dynamic}",
-            f"Static Description: {static_description}",
-        ]
-    if lighting_notes:
+        parts = [f"Dynamic Description: {dynamic}"]
+    if lighting_notes and _lighting_departs_start_frame(lighting_notes):
         parts.append(f"Lighting: {lighting_notes}")
     if negative_constraints:
         parts.append(f"Avoid: {negative_constraints}")
@@ -45,6 +70,10 @@ def build_direction_analysis_result(da: dict) -> dict:
     static_description = da.get("static_description", "")
     lighting_notes = da.get("lighting_notes", "")
     negative_constraints = da.get("negative_constraints", "")
+    shots_a = _clamp_shots(da.get("shots_a"))
+    shots_b = _clamp_shots(da.get("shots_b"))
+    shots_c = _clamp_shots(da.get("shots_c"))
+    shots_d = _clamp_shots(da.get("shots_d"))
 
     direction_analysis_doc = {
         "archetypeCategory": da.get("archetype_category", ""),
@@ -67,10 +96,10 @@ def build_direction_analysis_result(da: dict) -> dict:
 
     return {
         "doc": direction_analysis_doc,
-        "video_prompt_a": _build_video_prompt(style_mood, dynamic_desc_a, static_description, lighting_notes, negative_constraints, narrative_action),
-        "video_prompt_b": _build_video_prompt(style_mood, dynamic_desc_b, static_description, lighting_notes, negative_constraints, narrative_action),
-        "video_prompt_c": _build_video_prompt(style_mood, dynamic_desc_c, static_description, lighting_notes, negative_constraints, narrative_action),
-        "video_prompt_d": _build_video_prompt(style_mood, dynamic_desc_d, static_description, lighting_notes, negative_constraints, narrative_action),
+        "video_prompt_a": _build_video_prompt(dynamic_desc_a, lighting_notes, negative_constraints, narrative_action, shots_a),
+        "video_prompt_b": _build_video_prompt(dynamic_desc_b, lighting_notes, negative_constraints, narrative_action, shots_b),
+        "video_prompt_c": _build_video_prompt(dynamic_desc_c, lighting_notes, negative_constraints, narrative_action, shots_c),
+        "video_prompt_d": _build_video_prompt(dynamic_desc_d, lighting_notes, negative_constraints, narrative_action, shots_d),
     }
 
 

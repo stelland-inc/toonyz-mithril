@@ -1008,27 +1008,77 @@ def _flatten_clips(result: dict) -> list[dict]:
     ]
 
 
-def _snap_clip_lengths_to_grid(result: dict) -> int:
+def _build_shot_count_lookup(result: dict, adapted_scenes: list[dict] | None) -> dict[tuple[int, int], int]:
+    """Map (scene_idx, clip_idx) -> shot_count for multi-shot clips only (#667/#668).
+
+    Storyboard output carries no `shotCount` of its own — the field lives on the
+    upstream adapted clips — so it is resolved positionally here, using the same
+    per-scene clip-count mismatch guard as
+    `app.prompts.direction_analysis.build_shot_count_lookup`: when a scene's
+    storyboard clip count diverges from its adapted clip count the indices no
+    longer line up, so that scene is skipped rather than mapped wrongly.
+
+    Single-shot clips are absent from the result, so callers default to 1.
+    """
+    lookup: dict[tuple[int, int], int] = {}
+    if not adapted_scenes:
+        return lookup
+
+    sb_scenes = result.get("scenes") or []
+    for scene_idx, adapted in enumerate(adapted_scenes):
+        if scene_idx >= len(sb_scenes) or not isinstance(adapted, dict):
+            continue
+        adapted_clips = adapted.get("clips") or []
+        sb_clips = (sb_scenes[scene_idx] or {}).get("clips") or []
+        if len(sb_clips) != len(adapted_clips):
+            continue
+        for clip_idx, clip in enumerate(adapted_clips):
+            if not isinstance(clip, dict):
+                continue
+            try:
+                shot_count = int(clip.get("shotCount") or 1)
+            except (TypeError, ValueError):
+                continue
+            if shot_count >= 2:
+                lookup[(scene_idx, clip_idx)] = shot_count
+    return lookup
+
+
+def _snap_clip_lengths_to_grid(result: dict, adapted_scenes: list[dict] | None = None) -> int:
     """Force every clip's `length` (and `estimatedDurationSeconds`, if present)
-    onto the Seedance 5/8/10s grid. Returns the number of clips whose length
-    string changed. Idempotent for already-on-grid values.
+    onto the Seedance grid. Returns the number of clips whose length string
+    changed. Idempotent for already-on-grid values.
+
+    Single-shot clips snap to 5/8/10; clips whose upstream adapted clip carries
+    `shotCount` >= 2 snap to the multi-shot grid (12/15) instead (#667/#668).
+    Without that carve-out this safety net silently clamps a 12s multi-shot clip
+    back to 10s, leaving DirectionAnalysis to render `Shot 1:`/`Shot 2:` into a
+    clip too short to hold them. Omitting `adapted_scenes` keeps the pure
+    single-shot behaviour (the trailer path authors its own durations and has no
+    adapted clips to align against).
 
     `length` is stored as a Korean string like "8초"; the leading digits are
     parsed, snapped, and rewritten in the same format. Clips with no parseable
     length are set to the grid default.
     """
+    shot_counts = _build_shot_count_lookup(result, adapted_scenes)
     changed = 0
-    for clip in _flatten_clips(result):
-        raw_length = clip.get("length")
-        digits = re.search(r"\d+", str(raw_length)) if raw_length is not None else None
-        current = int(digits.group()) if digits else None
-        snapped = snap_to_grid(current if current is not None else clip.get("estimatedDurationSeconds"))
-        new_length = f"{snapped}초"
-        if new_length != raw_length:
-            clip["length"] = new_length
-            changed += 1
-        if "estimatedDurationSeconds" in clip:
-            clip["estimatedDurationSeconds"] = snapped
+    for scene_idx, scene in enumerate(result.get("scenes") or []):
+        for clip_idx, clip in enumerate((scene or {}).get("clips") or []):
+            raw_length = clip.get("length")
+            digits = re.search(r"\d+", str(raw_length)) if raw_length is not None else None
+            current = int(digits.group()) if digits else None
+            shot_count = shot_counts.get((scene_idx, clip_idx), 1)
+            snapped = snap_to_grid(
+                current if current is not None else clip.get("estimatedDurationSeconds"),
+                shot_count,
+            )
+            new_length = f"{snapped}초"
+            if new_length != raw_length:
+                clip["length"] = new_length
+                changed += 1
+            if "estimatedDurationSeconds" in clip:
+                clip["estimatedDurationSeconds"] = snapped
     return changed
 
 
@@ -1514,12 +1564,16 @@ async def process_storyboard(
         await check_cancellation(job_id)
 
         # Deterministic safety net: force every clip's `length` onto the Seedance
-        # 5/8/10s grid regardless of path. The free-form path already receives
+        # grid regardless of path. The free-form path already receives
         # grid-snapped estimatedDurationSeconds from story-adaptation, but the
         # trailer path authors durations itself (non-sequential restructure, no
         # upstream assignment), so this guarantees no off-grid length reaches the
         # video stage and gets clamped/discarded at generation time.
-        snapped_lengths = _snap_clip_lengths_to_grid(result)
+        # adapted_scenes is passed so multi-shot clips (#667/#668) snap to the
+        # 12/15 grid instead of being clamped back down to 10.
+        snapped_lengths = _snap_clip_lengths_to_grid(
+            result, getattr(job, "adapted_scenes", None)
+        )
         if snapped_lengths:
             logger.info(f"[STORYBOARD] {job_id} - Snapped {snapped_lengths} clip length(s) to Seedance grid")
 

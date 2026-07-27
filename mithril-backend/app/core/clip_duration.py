@@ -22,16 +22,30 @@ Pure functions only — no I/O, no LLM calls. Mirrors the style of
 """
 
 SEEDANCE_DURATIONS: tuple[int, ...] = (5, 8, 10)
+# #667: multi-shot grid slots, reachable only via an explicit shot_count from
+# stage 05 (never from the tier/raw heuristic below). 15 (3-shot) is on the
+# grid but not yet assignable — capped at 2 shots per #668 until identity
+# drift across a cut is measured.
+SEEDANCE_MULTI_SHOT_DURATIONS: tuple[int, ...] = (12, 15)
+_SHOT_COUNT_TO_DURATION: dict[int, int] = {2: 12, 3: 15}
 CORE_TIER = "core"
 _VALID_TIERS = ("core", "standard", "filler")
 
 
-def assign_clip_duration(tier: str | None, raw: object) -> int:
+def assign_clip_duration(tier: str | None, raw: object, shot_count: int = 1) -> int:
     """Snap one clip to the Seedance grid from its sceneTier + raw model estimate.
 
     ``raw`` is the model's `estimated_duration_seconds` (its holistic beat +
     dialogue judgment). Tier sets the floor; ``raw`` can promote a clip upward.
+
+    ``shot_count`` (>=2) bypasses the tier/raw heuristic entirely and pins the
+    clip to its multi-shot grid slot (12s for 2 shots) — a multi-shot clip
+    needs the extra runtime regardless of tier. Capped at 2; a shot_count of 3
+    is treated as 2 until the 3-shot slot is unlocked (see #668).
     """
+    if shot_count >= 2:
+        return _SHOT_COUNT_TO_DURATION[min(shot_count, 2)]
+
     try:
         raw_val = float(raw)  # type: ignore[arg-type]
     except (TypeError, ValueError):
@@ -50,19 +64,26 @@ def assign_clip_duration(tier: str | None, raw: object) -> int:
     return 10 if raw_val >= 9 else 8
 
 
-def snap_to_grid(seconds: object) -> int:
+def snap_to_grid(seconds: object, shot_count: int = 1) -> int:
     """Snap any numeric value to the nearest Seedance grid duration (5/8/10).
 
     Ties break toward the shorter duration. Non-numeric input falls back to the
     grid's default middle value (8). Used as a deterministic safety net on
     storyboard output, including the trailer path which authors durations
     directly (no upstream `assign_clip_duration`).
+
+    ``shot_count`` (>=2) snaps against the multi-shot grid (12/15) instead.
+    Without it this safety net would clamp a 12s multi-shot clip assigned at
+    stage 05 back down to 10s at stage 06, re-creating the very compression the
+    multi-shot slots exist to prevent (#667/#668). Defaults to 1 so the trailer
+    path and every legacy caller keep the single-shot grid unchanged.
     """
     try:
         val = float(seconds)  # type: ignore[arg-type]
     except (TypeError, ValueError):
-        return 8
-    return min(SEEDANCE_DURATIONS, key=lambda g: (abs(g - val), g))
+        return _SHOT_COUNT_TO_DURATION[min(shot_count, 2)] if shot_count >= 2 else 8
+    grid = SEEDANCE_MULTI_SHOT_DURATIONS if shot_count >= 2 else SEEDANCE_DURATIONS
+    return min(grid, key=lambda g: (abs(g - val), g))
 
 
 def parse_target_seconds(target_duration: str | None) -> int | None:
@@ -157,6 +178,10 @@ def rebalance_to_budget(
     first, core last. Undershoot: step up non-core 5->8 then 8->10, lowest tier
     first, core untouched. Values stay on the grid throughout. Deterministic:
     ties broken by clip index. No-op when target is None or clips is empty.
+
+    Multi-shot clips (12/15, see #667) are pinned: the step tables only match
+    d[idx] == 10/8/5, so a 12s or 15s clip is never a candidate for either
+    reduction or increase and always survives rebalancing untouched.
     """
     if target_seconds is None or not durations:
         return list(durations)
@@ -201,7 +226,8 @@ def apply_clip_durations(
     for scene in adapted_scenes:
         tier = scene.get("sceneTier") or "standard"
         for clip in scene.get("clips") or []:
-            dur = assign_clip_duration(tier, clip.get("estimatedDurationSeconds", 5))
+            shot_count = int(clip.get("shotCount") or 1)
+            dur = assign_clip_duration(tier, clip.get("estimatedDurationSeconds", 5), shot_count)
             clip["estimatedDurationSeconds"] = dur
             durations.append(dur)
             tiers.append(tier)
