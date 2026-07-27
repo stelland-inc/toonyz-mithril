@@ -48,8 +48,17 @@ def build_camera_purpose_block(adapted_scenes: list[dict]) -> str:
             f'- 씬 "{title}" (purpose: {purpose}): '
             f"shot_size={entry['shot_size']}, camera_angle={entry['camera_angle']}, "
             f"movement은 반드시 {techniques} 중 하나를 사용. "
-            f'videoPrompt에 "{entry["prompt_instruction_en"]}" 지시어를 포함할 것.'
+            f'videoPrompt에 "{entry["prompt_instruction_en"]}" 지시어를 포함할 것. '
         )
+        # #670: codebook stays the primary selector — this only breaks the tie
+        # between its candidates using the clip's own emotionIntensity, rather
+        # than leaving the choice arbitrary among equally-valid candidates.
+        if len(entry["candidate_techniques"]) > 1:
+            line += (
+                "후보가 여러 개일 때는 이 클립의 emotionIntensity를 선택 기준으로 삼으십시오: "
+                "낮을수록(1-3) 더 절제되고 느린 기법을, 높을수록(7-10) 더 역동적이고 에너지 넘치는 "
+                "기법을 고르십시오."
+            )
         if entry["reaction_cut_instruction"]:
             line += (
                 f' 추가로 videoPrompt 마지막에 다음 문장을 삽입: '

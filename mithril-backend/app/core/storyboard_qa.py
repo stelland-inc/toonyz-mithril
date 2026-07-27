@@ -465,13 +465,6 @@ def evaluate_prohibited_and_vfx_qa(clips: list[dict]) -> QARubricItem:
     )
 
 
-# ============================================================================
-# 6. Mandatory background descriptor block
-# ============================================================================
-
-_BG_BLOCK_RE = re.compile(r'BG\[([^\]]*)\]')
-_BG_FIELDS_REQUIRED = 5
-
 _CHARACTER_SHEET_ANCHOR_RE = re.compile(
     r'\[Character sheet:\s*[^\]]+\]', re.IGNORECASE
 )
@@ -494,59 +487,8 @@ _PROMPT_REQUIRED_FIELDS = (
 _CHARACTER_ANCHOR_FIELDS = ("imagePromptC", "videoPrompt")
 
 
-def evaluate_background_descriptor_qa(clips: list[dict]) -> QARubricItem:
-    """Check that every videoPrompt contains a BG[...] block with all five fields.
-
-    Required format: BG[mood, era/time, color palette, lighting, emotional tone]
-    A clip fails if: (a) the BG[...] block is absent entirely, or (b) the block
-    contains fewer than five comma-separated, non-empty fields.
-    """
-    missing_block: list[int] = []
-    incomplete_block: list[dict] = []
-
-    for clip_index, clip in enumerate(clips):
-        vp = clip.get("videoPrompt")
-        if not isinstance(vp, str) or not vp:
-            missing_block.append(clip_index)
-            continue
-
-        m = _BG_BLOCK_RE.search(vp)
-        if not m:
-            missing_block.append(clip_index)
-            continue
-
-        block_content = m.group(1).strip()
-        fields = [f.strip() for f in block_content.split(",") if f.strip()]
-        if len(fields) < _BG_FIELDS_REQUIRED:
-            incomplete_block.append({
-                "clip_index": clip_index,
-                "found_fields": len(fields),
-                "content": block_content[:100],
-            })
-
-    status: QAStatus = "fail" if (missing_block or incomplete_block) else "pass"
-    detail = (
-        f"{len(missing_block)} clip(s) missing BG block, "
-        f"{len(incomplete_block)} clip(s) with incomplete BG block "
-        f"(< {_BG_FIELDS_REQUIRED} fields)"
-    )
-
-    return QARubricItem(
-        item="background_descriptor_block",
-        label="Mandatory background descriptor block (mood/era/palette/lighting/tone)",
-        status=status,
-        metrics={
-            "missing_block_clips": missing_block,
-            "incomplete_block_clips": incomplete_block,
-            "missing_count": len(missing_block),
-            "incomplete_count": len(incomplete_block),
-        },
-        detail=detail,
-    )
-
-
 # ============================================================================
-# 7. Prompt integrity (null fields, anchors, camera-work phrases)
+# 6. Prompt integrity (null fields, anchors, camera-work phrases)
 # ============================================================================
 
 
@@ -594,12 +536,18 @@ def evaluate_prompt_integrity_qa(
                         "field": field_name,
                     })
 
-        # Violation D: missing camera phrase in variant prompts
+        # Violation D: missing camera phrase in variant prompts. For a #668
+        # multi-shot prompt ("Shot 1: ... Shot 2: cut to ..."), the variant's
+        # designated camera move belongs to Shot 1 (it must match the start
+        # frame) — check only that segment so Shot 2's different camera move
+        # can't paper over a missing/wrong Shot 1 camera.
         for letter, pattern in _VARIANT_CAMERA_PATTERN.items():
             field_name = f"videoPrompt{letter}"
             value = clip.get(field_name)
             if value and isinstance(value, str) and value.strip():
-                if not pattern.search(value):
+                shot1_split = re.split(r"Shot\s*2\s*:", value, maxsplit=1, flags=re.IGNORECASE)
+                check_value = shot1_split[0]
+                if not pattern.search(check_value):
                     violations.append({
                         "clip_index": i,
                         "violation": "missing_camera_phrase",
@@ -636,7 +584,7 @@ def evaluate_prompt_integrity_qa(
 
 
 # ============================================================================
-# 8. Camera purpose adherence (codebook-mandated techniques for scene_purpose)
+# 7. Camera purpose adherence (codebook-mandated techniques for scene_purpose)
 # ============================================================================
 
 
@@ -663,6 +611,12 @@ def evaluate_camera_purpose_qa(
 
     violations: list[dict] = []
     checked = 0
+    # #670: observability only — this does NOT gate pass/fail. Reports, per
+    # technique, the mean emotionIntensity of clips assigned to it among
+    # multi-candidate scene_purpose entries, so the emotionIntensity-tiebreaker
+    # instruction in camera_purpose.py can be A/B'd (intensity should trend
+    # higher for the more energetic candidate) without a hard rule to violate.
+    intensity_by_technique: dict[str, list[int]] = {}
 
     for scene_idx, scene in enumerate(result_scenes):
         purpose = scene.get("scenePurpose") or scene.get("scene_purpose")
@@ -682,6 +636,15 @@ def evaluate_camera_purpose_qa(
                     "expected_techniques": entry["candidate_techniques"],
                     "actual_technique": technique,
                 })
+            elif len(entry["candidate_techniques"]) > 1:
+                intensity = clip.get("emotionIntensity")
+                if isinstance(intensity, (int, float)):
+                    intensity_by_technique.setdefault(technique, []).append(intensity)
+
+    intensity_by_technique_mean = {
+        technique: round(sum(values) / len(values), 1)
+        for technique, values in intensity_by_technique.items()
+    }
 
     status: QAStatus = "fail" if violations else ("pass" if checked > 0 else "not_applicable")
     return QARubricItem(
@@ -692,6 +655,7 @@ def evaluate_camera_purpose_qa(
             "violations": violations,
             "violation_count": len(violations),
             "clips_checked": checked,
+            "mean_emotion_intensity_by_technique": intensity_by_technique_mean,
         },
         detail=f"{len(violations)} violation(s) across {checked} purpose-tagged clip(s).",
     )
@@ -1128,7 +1092,6 @@ def build_storyboard_qa_report(
         evaluate_clip_count_qa(clips, exact_clip_count, scenes, adapted_scenes=adapted_scenes),
         evaluate_bare_emotion_qa(clips),
         evaluate_prohibited_and_vfx_qa(clips),
-        evaluate_background_descriptor_qa(clips),
         evaluate_prompt_integrity_qa(clips, character_appearances=character_appearances),
         evaluate_camera_purpose_qa(clips, result_scenes=result.get("scenes")),
         evaluate_clip_duration_qa(scenes, adapted_scenes=adapted_scenes),

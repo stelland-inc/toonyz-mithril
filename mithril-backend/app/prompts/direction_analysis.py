@@ -204,7 +204,7 @@ STORY_MASTER_SYSTEM_PROMPT = f"""당신은 스토리 각색 및 씬 분석 전�
 {_ANTISLOP_LINE}
 
 ## Style & Mood 필수
-`style_mood`는 절대 비워두거나 "dark and moody" 같은 generic 표현으로 처리 금지. 반드시 (1) 톤/감정 레지스터, (2) 광질, (3) 초점 특성을 포함한 구체적 묘사로 채우세요. 예: "텅스텐 온기가 서늘한 청백으로 녹아드는 전환, 손에 얕은 심도"
+`style_mood`는 videoPrompt에는 더 이상 포함되지 않고 Firestore 메타데이터로만 저장됩니다 (#666) — 다른 소비자를 위해 여전히 채워야 하지만, 과도하게 공들여 확장하지 마세요. 절대 비워두거나 "dark and moody" 같은 generic 표현으로 처리 금지. (1) 톤/감정 레지스터, (2) 광질, (3) 초점 특성을 포함해 한 문장으로 간결하게 채우세요. 예: "텅스텐 온기가 서늘한 청백으로 녹아드는 전환, 손에 얕은 심도"
 
 각 클립에 대해 story_analysis를 작성하세요."""
 
@@ -213,6 +213,22 @@ STORY_MASTER_SYSTEM_PROMPT = f"""당신은 스토리 각색 및 씬 분석 전�
 # LAYER 2 — Video Master: Seedance camera/shot construction from Layer 1
 # story-intent (mirrors seedance-engine-adapter-v2.md).
 # ============================================================================
+
+# #668: one labeled shot within a multi-shot clip. Capped at 2 items by prompt
+# instruction (MULTI_SHOT_RULE_TEXT) and defensively re-clamped in
+# app.core.direction_analysis._clamp_shots.
+SHOTS_ARRAY_SCHEMA = {
+    "type": "ARRAY",
+    "items": {
+        "type": "OBJECT",
+        "properties": {
+            "shot_index": {"type": "INTEGER"},
+            "action": {"type": "STRING"},
+            "camera": {"type": "STRING"},
+        },
+        "required": ["shot_index", "action", "camera"],
+    },
+}
 
 VIDEO_DIRECTION_SCHEMA = {
     "type": "ARRAY",
@@ -243,6 +259,14 @@ VIDEO_DIRECTION_SCHEMA = {
                     "negative_constraints": {"type": "STRING"},
                     "audio_notes": {"type": "STRING"},
                     "seed_override_reason": {"type": "STRING"},
+                    # #668 multi-shot clips (flag-gated, see MULTI_SHOT_RULE_TEXT).
+                    # Only requested for clips whose stage-05 shot_count is 2 — one
+                    # array per variant, since each variant is its own camera approach.
+                    # Optional/absent for every ordinary (single-shot) clip.
+                    "shots_a": SHOTS_ARRAY_SCHEMA,
+                    "shots_b": SHOTS_ARRAY_SCHEMA,
+                    "shots_c": SHOTS_ARRAY_SCHEMA,
+                    "shots_d": SHOTS_ARRAY_SCHEMA,
                 },
                 "required": ["archetype_category", "scene_archetype", "style_mood", "narrative_action", "dynamic_description_a", "dynamic_description_b", "dynamic_description_c", "dynamic_description_d", "static_description", "lighting_notes", "negative_constraints"],
             },
@@ -490,6 +514,58 @@ def build_clip_narrative_lookup(
     return lookup
 
 
+def build_shot_count_lookup(
+    adapted_scenes_by_index: dict[int, dict] | None,
+    storyboard_clip_counts: dict[int, int] | None = None,
+) -> dict[tuple[int, int], int]:
+    """Build (scene_index, clip_index) -> shot_count from the adapted scenes'
+    `shotCount` field (#667/#668). Only clips with shot_count >= 2 are included —
+    single-shot clips are simply absent, so callers degrade to the current
+    single-shot rendering by default.
+
+    Reuses the same `storyboard_clip_counts` clipIndex-mismatch guard as
+    `build_clip_narrative_lookup` (see its docstring).
+    """
+    lookup: dict[tuple[int, int], int] = {}
+    if not adapted_scenes_by_index:
+        return lookup
+    for scene_idx, scene in adapted_scenes_by_index.items():
+        if not isinstance(scene, dict):
+            continue
+        adapted_clips = scene.get("clips") or []
+        if storyboard_clip_counts is not None:
+            sb_count = storyboard_clip_counts.get(scene_idx)
+            if sb_count is not None and sb_count != len(adapted_clips):
+                continue
+        for clip_idx, clip in enumerate(adapted_clips):
+            if not isinstance(clip, dict):
+                continue
+            try:
+                count = int(clip.get("shotCount") or 1)
+            except (TypeError, ValueError):
+                count = 1
+            if count >= 2:
+                lookup[(scene_idx, clip_idx)] = min(count, 2)
+    return lookup
+
+
+# #668, flag-gated by MULTI_SHOT_CLIPS_ENABLED. Only appended to the Layer-2
+# prompt when the feature is on; the schema's shots_a-d fields stay unused
+# (model has no reason to emit them) when this text is absent.
+MULTI_SHOT_RULE_TEXT = """## 멀티샷 클립 규칙 (5-C) — shot_count가 2인 클립에만 적용
+
+클립 데이터에 `shot_count: 2`가 있으면, 그 클립의 **모든 variant**(A/B/C/D)에 대해
+`dynamic_description_X` 대신 `shots_X` 배열을 작성하세요 (정확히 2개 항목):
+- Shot 1: 반드시 해당 variant의 imagePrompt 구도와 일치해야 합니다 (시작 프레임 그대로) — 액션 1개 + 카메라
+  무브 1개만 담으세요.
+- Shot 2: `cut to [샷 사이즈], [앵글]`로 전환을 명시하며 시작하고, 그 다음 새로운 액션 1개 + 카메라 무브 1개를
+  담으세요.
+- 각 shot의 `camera` 필드에는 샷 사이즈(ECU/CU/MS/LS/WS)와 카메라 모드를 모두 포함하세요.
+- 두 shot에 걸쳐 인물의 외형·의상·정체성을 동일하게 유지하세요 (Character Appearance Lock).
+- `shot_count`가 없거나 1인 클립은 기존 방식(`dynamic_description_X` 단일 텍스트)을 그대로 사용하세요 —
+  `shots_X`를 작성하지 마세요."""
+
+
 def build_movement_speed_lookup(
     adapted_scenes_by_index: dict[int, dict] | None,
     storyboard_clip_counts: dict[int, int] | None = None,
@@ -608,6 +684,7 @@ def _build_video_prompt_input(
     rag_context: str = "",
     clip_narrative_lookup: dict[tuple[int, int], dict] | None = None,
     movement_speed_lookup: dict[tuple[int, int], dict] | None = None,
+    shot_count_lookup: dict[tuple[int, int], int] | None = None,
 ) -> str:
     story_by_key = index_story_results(story_results)
 
@@ -642,10 +719,17 @@ def _build_video_prompt_input(
             speed_entry = movement_speed_lookup.get((scene_idx, clip_idx))
             if speed_entry:
                 entry["movementSpeedConstraint"] = speed_entry["movement_speed_fragment"]
+        # #667/#668: only present for clips stage 05 flagged shot_count=2 — omitted
+        # entirely otherwise so the model has no reason to emit shots_X.
+        if shot_count_lookup:
+            shot_count = shot_count_lookup.get((scene_idx, clip_idx))
+            if shot_count:
+                entry["shot_count"] = shot_count
         entries.append(entry)
 
     entries_json = json.dumps(entries, ensure_ascii=False, indent=2)
     rag_section = f"\n{rag_context}\n" if rag_context else ""
+    multi_shot_section = f"\n{MULTI_SHOT_RULE_TEXT}\n" if shot_count_lookup else ""
 
     scenes_section = ""
     if adapted_scenes_by_index:
@@ -662,7 +746,7 @@ def _build_video_prompt_input(
             )
 
     return f"""{VIDEO_MASTER_SYSTEM_PROMPT}{rag_section}
-{scenes_section}
+{multi_shot_section}{scenes_section}
 분석할 클립 목록 (JSON, story_analysis는 Layer 1 결과):
 {entries_json}
 
