@@ -449,7 +449,8 @@ def _build_clip_spec_block(adapted_scenes: list[dict], global_ctx: dict | None =
             # SAS-3 (#655): shotType/cameraMovement have no producer post-split (Pass A
             # dropped them, Pass B never owned them) — StoryboardGenerator decides them here,
             # deterministically, from the scene's directionArchetype (Pass B) + clip position/
-            # duration. Never read from the adapted clip directly (always absent/default there).
+            # duration, falling back to a #687-declared clip.shotType / #690-declared
+            # scene.movement when present (see shot_camera.py).
             shot_type, camera_movement = select_shot_and_camera(clip, scene, clip_idx - 1, len(clips))
             lines.append(f"    Shot: {shot_type} / {camera_movement}")
 
