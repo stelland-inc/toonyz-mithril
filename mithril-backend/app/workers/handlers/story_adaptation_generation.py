@@ -296,7 +296,29 @@ def _normalize_clip_env_overrides(clips: list[dict], scene_env: dict | None) -> 
             clip["envOverrideReason"] = None
 
 
-def _build_clips_for_shot_count(base_clip: dict, shots: list[dict]) -> list[dict]:
+def _log_shots_probe(raw_shots: object, shots: list[dict], outcome: str) -> None:
+    """#692 probe instrumentation: one line per clip that carried any `shots`.
+
+    Answers, from worker logs alone, which of the three no-split causes is in play:
+    the model emitted nothing (no line at all), it emitted shots whose subjects
+    matched/were empty (`differ=False`), or the flag is off in this process
+    (`split_flag=False`). Cheap enough to leave on — only fires on 2+-shot clips.
+    """
+    raw_count = len(raw_shots) if isinstance(raw_shots, list) else 0
+    if raw_count == 0:
+        return
+    subj_a = shots[0].get("subject") if len(shots) >= 1 else None
+    subj_b = shots[1].get("subject") if len(shots) >= 2 else None
+    differ = subjects_differ(shots[0], shots[1]) if len(shots) >= 2 else None
+    logger.info(
+        "[STORY-ADAPTATION] SHOTS_PROBE raw_shots=%d capped=%d subj_a=%r subj_b=%r "
+        "differ=%s split_flag=%s multi_shot_flag=%s outcome=%s",
+        raw_count, len(shots), subj_a, subj_b, differ,
+        settings.clip_splitting_enabled, settings.multi_shot_clips_enabled, outcome,
+    )
+
+
+def _build_clips_for_shot_count(base_clip: dict, raw_shots: object) -> list[dict]:
     """#687 (epic #686): deterministic branch on the model's declared shot subjects.
 
     - fewer than 2 usable shots -> single clip, shotCount 1 (today's behavior).
@@ -307,16 +329,27 @@ def _build_clips_for_shot_count(base_clip: dict, shots: list[dict]) -> list[dict
       split is on, or the pre-#687 "framing switch" criterion when split is off).
     - >= 2 shots but neither gate applicable -> collapse to a single clip, shotCount 1
       (shots was unrequested noise — no instruction asked the model to emit it).
-    """
-    if len(shots) >= 2:
-        if settings.clip_splitting_enabled and subjects_differ(shots[0], shots[1]):
-            return expand_clip_shots(base_clip, shots)
-        if settings.multi_shot_clips_enabled:
-            base_clip["shotCount"] = len(shots)
-            return [base_clip]
 
-    base_clip["shotCount"] = 1
-    return [base_clip]
+    Takes the model's raw `shots` value (capped here) so the probe log can report
+    how many shots the model actually emitted before `cap_shots` truncated to 2.
+    """
+    shots = cap_shots(raw_shots if isinstance(raw_shots, list) else None)
+    outcome = "single"
+    result: list[dict]
+
+    if len(shots) >= 2 and settings.clip_splitting_enabled and subjects_differ(shots[0], shots[1]):
+        outcome = "split"
+        result = expand_clip_shots(base_clip, shots)
+    elif len(shots) >= 2 and settings.multi_shot_clips_enabled:
+        outcome = "multi_shot"
+        base_clip["shotCount"] = len(shots)
+        result = [base_clip]
+    else:
+        base_clip["shotCount"] = 1
+        result = [base_clip]
+
+    _log_shots_probe(raw_shots, shots, outcome)
+    return result
 
 
 def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
@@ -355,8 +388,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 # defaults to None here so the key is always present on the persisted clip.
                 "clipNarrative": None,
             }
-            shots = cap_shots(c.get("shots"))
-            clips.extend(_build_clips_for_shot_count(base_clip, shots))
+            clips.extend(_build_clips_for_shot_count(base_clip, c.get("shots")))
         follows_ref_index = None
         raw_ref_idx = s.get("follows_reference_index")
         try:
@@ -514,6 +546,12 @@ async def process_story_adaptation(
     job_queue_service = get_job_queue_service()
 
     logger.info(f"[{worker_id}] ========== Starting story adaptation job {job_id} ==========")
+    # #692 probe: proves which gate values THIS worker process actually loaded, so an
+    # absent SHOTS_PROBE line means "model emitted no shots", not "flag never applied".
+    logger.info(
+        "[STORY-ADAPTATION] SHOTS_PROBE gates job=%s clip_splitting_enabled=%s multi_shot_clips_enabled=%s",
+        job_id, settings.clip_splitting_enabled, settings.multi_shot_clips_enabled,
+    )
 
     job = await job_queue_service.get_job(job_id)
     if not job:

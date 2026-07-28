@@ -69,3 +69,55 @@ def test_blank_sound_cue_is_skipped() -> None:
     scenes = [_scene()]
     _apply_direction(scenes, [_direction_item(sound_cue="   ")])
     assert "soundCue" not in scenes[0]
+
+
+# --- emotion arrow normalization (#691 follow-up) -------------------------------------
+
+def test_emotion_normalizes_observed_quote_arrow_substitutes() -> None:
+    """Real strings from a gemini-2.5-pro run that emitted '">"' instead of U+2192."""
+    scenes = [_scene()]
+    _apply_direction(scenes, [_direction_item(emotion='Mystery ">" Vulnerability ">" Dread')])
+    assert scenes[0]["emotion"] == "Mystery → Vulnerability → Dread"
+
+
+def test_emotion_normalizes_bare_double_quote_where_arrow_was_dropped() -> None:
+    scenes = [_scene()]
+    _apply_direction(scenes, [_direction_item(emotion='Awe "" Tension ">" Subtle Shock')])
+    assert scenes[0]["emotion"] == "Awe → Tension → Subtle Shock"
+
+
+def test_emotion_normalizes_ascii_arrows_and_bare_gt() -> None:
+    scenes = [_scene()]
+    _apply_direction(scenes, [_direction_item(emotion="calm -> unease => dread > panic")])
+    assert scenes[0]["emotion"] == "calm → unease → dread → panic"
+
+
+def test_emotion_already_canonical_is_preserved() -> None:
+    scenes = [_scene()]
+    _apply_direction(scenes, [_direction_item(emotion="Foreboding → Gravity → Calm Acceptance")])
+    assert scenes[0]["emotion"] == "Foreboding → Gravity → Calm Acceptance"
+
+
+def test_emotion_without_separator_survives_unchanged() -> None:
+    scenes = [_scene()]
+    _apply_direction(scenes, [_direction_item(emotion="steady dread throughout")])
+    assert scenes[0]["emotion"] == "steady dread throughout"
+
+
+def test_emotion_real_quoted_speech_is_not_split() -> None:
+    """A quote pair enclosing actual text must not read as a separator."""
+    scenes = [_scene()]
+    _apply_direction(scenes, [_direction_item(emotion='he says "stop" -> fear')])
+    assert scenes[0]["emotion"] == 'he says "stop" → fear'
+
+
+def test_emotion_collapses_doubled_and_trailing_separators() -> None:
+    scenes = [_scene()]
+    _apply_direction(scenes, [_direction_item(emotion="awe ->-> dread ->")])
+    assert scenes[0]["emotion"] == "awe → dread"
+
+
+def test_emotion_of_only_separators_is_skipped() -> None:
+    scenes = [_scene()]
+    _apply_direction(scenes, [_direction_item(emotion=" -> -> ")])
+    assert "emotion" not in scenes[0]

@@ -4,6 +4,8 @@ No I/O, no job/credits coupling. Consumed by
 app.workers.handlers.story_adaptation_generation, which owns the actual Gemini calls.
 """
 
+import re
+
 from app.core.direction_grammar import get_patterns_by_goal
 
 _NARRATIVE_FUNCTIONS = (
@@ -220,6 +222,27 @@ _CAMERA_MOVEMENTS = frozenset({
 })
 _RHYTHMS = frozenset({"climax_explosive", "slow_burn", "fast_paced", "steady"})
 
+# `emotion` (#691) is free text whose prompt example uses "긴장 → 압박 → 경외", but the model
+# does not reliably emit U+2192 — an observed run produced '">"' on every scene and a bare
+# '""' where the arrow was dropped entirely. The field is passed verbatim into the storyboard
+# prompt (storyboard_generation._build_adapted_scenes_block), so the garbled separator reaches
+# stage 07 as-is. Normalize the common substitutes to a single canonical arrow here.
+#
+# `"` only matches as a separator when the quotes enclose nothing but optional whitespace and
+# an optional '>', so real quoted text ('He said "stop"') is left alone.
+_ARROW_SEPARATOR_RE = re.compile(r'\s*(?:→|-{1,2}>|={1,2}>|"\s*>?\s*"|>)\s*')
+
+
+def normalize_arrow_flow(text: str) -> str:
+    """Collapse any arrow-ish separator in a flow string to a canonical ' → '.
+
+    Splits on the separator, drops empty segments (so a doubled or trailing separator
+    cannot produce a blank step), and rejoins. A string with no separator at all comes
+    back stripped and otherwise unchanged.
+    """
+    parts = [p.strip() for p in _ARROW_SEPARATOR_RE.split(text)]
+    return " → ".join(p for p in parts if p)
+
 
 def _apply_direction(scenes: list[dict], items: list[dict]) -> None:
     """Merge validated Pass B (direction) output onto `scenes` in place, keyed by
@@ -252,7 +275,11 @@ def _apply_direction(scenes: list[dict], items: list[dict]) -> None:
             scene["directingIntent"] = directing_intent
         emotion = item.get("emotion")
         if isinstance(emotion, str) and emotion.strip():
-            scene["emotion"] = emotion
+            # Canonicalize the arrow separators before storing — the raw value goes
+            # straight into the stage-07 prompt, so it must be readable there.
+            normalized_emotion = normalize_arrow_flow(emotion)
+            if normalized_emotion:
+                scene["emotion"] = normalized_emotion
 
         # Episode Video Script scene-tier promotion (#686/#690) — all optional.
         movement = item.get("movement")
