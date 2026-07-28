@@ -709,6 +709,11 @@ class JobQueueService:
             story_text_s3_key=story_text_key,
             guidelines=request.guidelines,
             num_parts=request.num_parts,
+            # Gate 2 episode auto-count (#679); inert unless auto_episodes is set.
+            auto_episodes=request.auto_episodes,
+            series_id=request.series_id,
+            episode_min_chars=request.episode_min_chars,
+            episode_max_chars=request.episode_max_chars,
             max_retries=3,
         )
 
@@ -2338,6 +2343,66 @@ class StorySplitsService:
         logger.debug(f"Deleted story splits for project {project_id}")
 
 
+class EpisodeSeriesService:
+    """Serialization counter for Gate 2 episode auto-count (#679).
+
+    A serialized web novel's episode numbers must continue across jobs and never
+    restart at 1, so the last episode number is persisted per series in
+    `episodeSeries/{series_id}` — the same series-scoped keying as
+    `characterMasters/{series_id}`.
+
+    Jobs submitted without a `series_id` are one-off: they always start at 1 and
+    nothing is persisted.
+    """
+
+    COLLECTION = "episodeSeries"
+
+    def __init__(self) -> None:
+        self.db = get_db()
+
+    def _doc_ref(self, series_id: str) -> DocumentReference:
+        return self.db.collection(self.COLLECTION).document(series_id)
+
+    async def get_last_episode_number(self, series_id: str) -> int:
+        """Last episode number published for `series_id`; 0 when the series is new."""
+        if not series_id:
+            return 0
+        doc = await self._doc_ref(series_id).get()
+        if not doc.exists:
+            return 0
+        value = (doc.to_dict() or {}).get("lastEpisodeNumber")
+        return value if isinstance(value, int) and value > 0 else 0
+
+    async def set_last_episode_number(
+        self,
+        series_id: str,
+        last_episode_number: int,
+        job_id: str | None = None,
+    ) -> None:
+        """Advance the series counter. Never moves it backwards.
+
+        A re-run of the same manuscript would otherwise rewind the series and
+        make the next job re-issue numbers that are already published.
+        """
+        if not series_id or last_episode_number <= 0:
+            return
+        current = await self.get_last_episode_number(series_id)
+        if last_episode_number <= current:
+            logger.info(
+                f"[EPISODE-SERIES] {series_id}: keeping counter at {current} "
+                f"(job reported {last_episode_number})"
+            )
+            return
+        data: dict[str, Any] = {
+            "lastEpisodeNumber": last_episode_number,
+            "updatedAt": datetime.now(timezone.utc),
+        }
+        if job_id is not None:
+            data["lastJobId"] = job_id
+        await self._doc_ref(series_id).set(data, merge=True)
+        logger.info(f"[EPISODE-SERIES] {series_id}: counter advanced to {last_episode_number}")
+
+
 class StoryboardService:
     """Service for updating storyboard data in project Firestore."""
 
@@ -2756,6 +2821,7 @@ _bg_angle_service: BackgroundAngleService | None = None
 _prop_design_sheet_service: PropDesignSheetService | None = None
 _id_converter_service: IdConverterService | None = None
 _story_splits_service: StorySplitsService | None = None
+_episode_series_service: "EpisodeSeriesService | None" = None
 _storyboard_service: StoryboardService | None = None
 _i2v_script_service: I2VScriptService | None = None
 
@@ -2814,6 +2880,14 @@ def get_story_splits_service() -> StorySplitsService:
     if _story_splits_service is None:
         _story_splits_service = StorySplitsService()
     return _story_splits_service
+
+
+def get_episode_series_service() -> EpisodeSeriesService:
+    """Get or create EpisodeSeriesService instance."""
+    global _episode_series_service
+    if _episode_series_service is None:
+        _episode_series_service = EpisodeSeriesService()
+    return _episode_series_service
 
 
 def get_storyboard_service() -> StoryboardService:

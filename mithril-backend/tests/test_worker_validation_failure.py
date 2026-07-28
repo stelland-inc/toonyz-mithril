@@ -293,7 +293,10 @@ class TestStorySplitterValidationFailure:
         mock_save = AsyncMock()
         _ss._save_story_splits = mock_save
         _ss.s3_service = mock_s3
-        _ss.settings = MagicMock(gemini_api_key="test-key")
+        # episode_auto_split_enabled must be an explicit False: a bare MagicMock
+        # attribute is truthy, which would route this job into Gate 2 episode mode
+        # (#679) instead of the classic split this test stubs.
+        _ss.settings = MagicMock(gemini_api_key="test-key", episode_auto_split_enabled=False)
 
         try:
             result = await _ss.process_story_splitter(job.id, custom_api_key="test-key")

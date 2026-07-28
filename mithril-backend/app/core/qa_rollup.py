@@ -11,7 +11,10 @@ Mirrors the pure-function style of `camera_choreography.py` / `storyboard_qa.py`
 from datetime import datetime, timezone
 
 _COMPLETED = "completed"
-_STATUSES = ("pass", "fail", "not_applicable")
+# "warn" is medium-severity (Gate 2 episode char-range, #679): counted and
+# reported, but deliberately excluded from `fail_rate` so a soft deviation never
+# looks like a hard rule violation on the reroll-eligibility dashboard.
+_STATUSES = ("pass", "warn", "fail", "not_applicable")
 
 
 def _coerce_ts(ts: object) -> datetime | None:
@@ -85,6 +88,7 @@ def rollup_qa_reports(
                     "item": rule_item,
                     "label": item.get("label") or rule_item,
                     "pass": 0,
+                    "warn": 0,
                     "fail": 0,
                     "not_applicable": 0,
                     "total": 0,

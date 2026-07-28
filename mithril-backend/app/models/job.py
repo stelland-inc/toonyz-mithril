@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 
 def _to_camel(value: str) -> str:
@@ -244,6 +244,14 @@ class JobDocument(BaseModel):
     split_result_s3_key: str | None = None  # S3 key for the JSON split result
     part_event_counts: list[int] | None = None  # QA: events per part (Stage 2)
     guardrail_violation: bool | None = None  # QA: char-length guardrail fell back
+    # Gate 2 episode auto-count (#679). When auto_episodes is set, num_parts is
+    # ignored and the model decides the episode count itself.
+    auto_episodes: bool | None = None
+    episode_min_chars: int | None = None  # Planner-supplied episode size range
+    episode_max_chars: int | None = None
+    start_episode_number: int | None = None  # First episode number of this job
+    episodes: list[dict] | None = None  # Resolved Episode records (see core/episode_splitting)
+    reading_batch_count: int | None = None  # Reading-sized passes used (technical unit)
 
     # Character Labeling-specific fields (for type=CHARACTER_LABELING)
     series_id: str | None = None  # User-assigned series ID for character master matching
@@ -836,6 +844,39 @@ class StorySplitterJobSubmitRequest(BaseModel):
     guidelines: str = ""  # Genre-specific splitting guidelines
     num_parts: int = Field(ge=2, le=50, default=8)  # Number of parts to split into
     api_key: str | None = None  # Custom API key (optional)
+    # Gate 2 (#679): let the model decide the episode count. When true,
+    # `num_parts` is ignored entirely.
+    auto_episodes: bool = False
+    # Series the manuscript belongs to. Drives serialization: episode numbers
+    # continue from the series' persisted counter instead of restarting at 1.
+    series_id: str | None = None
+    # Planner-supplied episode char-count range. Omitted values fall back to the
+    # `EPISODE_MIN_CHARS` / `EPISODE_MAX_CHARS` settings.
+    episode_min_chars: int | None = Field(default=None, ge=200, le=200000)
+    episode_max_chars: int | None = Field(default=None, ge=200, le=200000)
+
+    @model_validator(mode="after")
+    def _check_episode_range(self) -> "StorySplitterJobSubmitRequest":
+        lo, hi = self.episode_min_chars, self.episode_max_chars
+        if lo is not None and hi is not None and lo > hi:
+            raise ValueError(
+                f"episode_min_chars ({lo}) must not exceed episode_max_chars ({hi})"
+            )
+        return self
+
+
+class StorySplitterConfigResponse(BaseModel):
+    """Server-side StorySplitter configuration the UI needs at render time (#679).
+
+    Episode mode is selected by the deploy flag, not by the user, so the
+    frontend cannot know which controls are meaningful without asking. Read-only
+    and non-secret: flags and char-count bounds only.
+    """
+
+    episode_mode_enabled: bool
+    episode_min_chars: int
+    episode_max_chars: int
+    max_batch_chars: int
 
 
 class StorySplitterCliffhanger(BaseModel):
@@ -851,6 +892,25 @@ class StorySplitterPart(BaseModel):
     text: str
     cliffhangers: list[StorySplitterCliffhanger] = []
     eventCount: int | None = None  # QA: narrative events assigned to this part
+    # Gate 2 episode fields (#679); None on the classic fixed-num_parts path.
+    episodeNumber: int | None = None
+    cliffhangerSentence: str | None = None
+    charCount: int | None = None
+
+
+class StorySplitterEpisode(BaseModel):
+    """One AI-decided episode (Gate 2, #679).
+
+    Char indices are derived in code from the verbatim cliffhanger sentence —
+    never taken from the model. `end_char_index` is exclusive.
+    """
+
+    episode_number: int
+    start_char_index: int
+    end_char_index: int
+    char_count: int
+    cliffhanger_sentence: str
+    reason: str = ""
 
 
 class StorySplitterJobStatusResponse(BaseModel):
@@ -865,6 +925,11 @@ class StorySplitterJobStatusResponse(BaseModel):
     # QA: Stage 2 event-balance diagnostics
     part_event_counts: list[int] | None = None
     guardrail_violation: bool | None = None
+    # Gate 2 episode auto-count (#679)
+    episodes: list[StorySplitterEpisode] | None = None
+    start_episode_number: int | None = None
+    reading_batch_count: int | None = None
+    qa_report: dict | None = None  # Non-blocking Gate 2 auto-check report
     # Error handling
     error: JobError | None = None
     created_at: datetime

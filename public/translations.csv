@@ -597,6 +597,12 @@ storysplitter_clear,초기화,,Clear
 storysplitter_upload_txt,또는 여기에 TXT 파일을 직접 업로드하세요,,Or upload a TXT file directly here
 storysplitter_upload_txt_desc,이전 단계와 무관하게 새 파일을 업로드하여 대체할 수 있습니다,,You can upload a new file to replace the text independently from previous stages
 storysplitter_part,파트,,Part
+storysplitter_episode,회차,,Episode
+storysplitter_chars,자,,chars
+storysplitter_episode_mode_note,AI가 원고를 읽고 회차 수를 직접 정합니다. 작은 사건이 마무리되며 클리프행어가 걸리는 지점에서 나뉘며 긴 원고는 자동으로 나누어 읽습니다.,,The AI reads the manuscript and decides the episode count itself. Episodes end where a small event resolves and a cliffhanger lands; long manuscripts are read in batches automatically.
+storysplitter_series_id,시리즈 ID (선택),,Series ID (optional)
+storysplitter_series_id_placeholder,예: my-webnovel-s1,,e.g. my-webnovel-s1
+storysplitter_series_id_hint,연재 중인 시리즈의 회차 번호를 이어서 매깁니다. 비워두면 1회차부터 시작합니다.,,Continues episode numbering for an ongoing series. Leave empty to start at episode 1.
 storysplitter_more_chars,개의 문자가 더 있습니다,,more characters
 storysplitter_error,오류:,,Error:
 storyboard_title,AI 애니메이션 스토리보드 생성기,,AI Animation Storyboard Generator

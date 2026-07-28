@@ -1345,6 +1345,10 @@ export interface StorySplitterCliffhanger {
 export interface StorySplitterPart {
   text: string;
   cliffhangers: StorySplitterCliffhanger[];
+  // Gate 2 episode auto-count (#679); undefined on the fixed-num_parts path.
+  episodeNumber?: number;
+  cliffhangerSentence?: string;
+  charCount?: number;
 }
 
 /**

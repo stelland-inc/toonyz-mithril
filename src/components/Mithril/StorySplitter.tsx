@@ -139,6 +139,11 @@ export default function StorySplitter() {
   const [fileName, setFileName] = useState<string>("");
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [numParts, setNumParts] = useState<number>(8);
+  // Gate 2 (#679): episode mode is selected by the backend deploy flag, never by
+  // the user — so the only thing this component decides is which controls are
+  // worth showing. seriesId keeps episode numbers running across jobs.
+  const [episodeModeEnabled, setEpisodeModeEnabled] = useState<boolean>(false);
+  const [seriesId, setSeriesId] = useState<string>("");
   const [selectedGenre, setSelectedGenre] = useState<string>("fantasy");
   const [guidelines, setGuidelines] = useState<string>(GENRE_PRESETS.fantasy);
   const [isUploading, setIsUploading] = useState(false);
@@ -189,6 +194,30 @@ export default function StorySplitter() {
     loadChapter();
   }, [currentProjectId]);
 
+  // Which split mode this deploy runs (Gate 2, #679). On failure the proxy
+  // returns episodeModeEnabled=false, which renders the classic controls.
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadConfig = async () => {
+      try {
+        const response = await fetch("/api/story-splitter/orchestrator/config");
+        if (!response.ok) return;
+        const config = await response.json();
+        if (!cancelled) {
+          setEpisodeModeEnabled(Boolean(config.episodeModeEnabled));
+        }
+      } catch (err) {
+        console.error("Error loading story splitter config:", err);
+      }
+    };
+
+    loadConfig();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Sync splitResult to stageResult when it changes
   useEffect(() => {
     if (!splitResult) return;
@@ -196,13 +225,24 @@ export default function StorySplitter() {
   }, [splitResult, setStageResult]);
 
   const handleGenerate = useCallback(async () => {
+    if (episodeModeEnabled) {
+      // numParts is ignored by the backend here; the AI decides the count.
+      // autoEpisodes mirrors the backend flag rather than driving it — the
+      // backend ORs the two, so this stays correct if the flag flips mid-session.
+      await startStorySplit(originalText, guidelines, numParts, {
+        autoEpisodes: true,
+        seriesId: seriesId.trim() || undefined,
+      });
+      return;
+    }
+
     // Special case: if numParts is 1, don't split - just create a single part
     if (numParts === 1) {
       await startStorySplit(originalText, guidelines, 1);
     } else {
       await startStorySplit(originalText, guidelines, numParts);
     }
-  }, [originalText, guidelines, numParts, startStorySplit]);
+  }, [originalText, guidelines, numParts, episodeModeEnabled, seriesId, startStorySplit]);
 
   const handleDownload = useCallback(async () => {
     if (!splitResult) return;
@@ -441,23 +481,51 @@ export default function StorySplitter() {
 
       {/* Configuration Section */}
       <div className="space-y-4">
-        <div>
-          <label
-            htmlFor="numParts"
-            className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300"
-          >
-            {phrase(dictionary, "storysplitter_num_parts", language)}
-          </label>
-          <input
-            type="number"
-            id="numParts"
-            min={1}
-            max={50}
-            value={numParts}
-            onChange={(e) => setNumParts(Math.max(1, Math.min(50, parseInt(e.target.value) || 1)))}
-            className="w-24 p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
-          />
-        </div>
+        {/* Gate 2 (#679): episode mode replaces the part count outright — the two
+            controls are never shown together, because only one of them does
+            anything on a given deploy. */}
+        {episodeModeEnabled ? (
+          <div>
+            <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+              {phrase(dictionary, "storysplitter_episode_mode_note", language)}
+            </p>
+            <label
+              htmlFor="seriesId"
+              className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300"
+            >
+              {phrase(dictionary, "storysplitter_series_id", language)}
+            </label>
+            <input
+              type="text"
+              id="seriesId"
+              value={seriesId}
+              onChange={(e) => setSeriesId(e.target.value)}
+              placeholder={phrase(dictionary, "storysplitter_series_id_placeholder", language)}
+              className="block w-full max-w-sm p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
+            />
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {phrase(dictionary, "storysplitter_series_id_hint", language)}
+            </p>
+          </div>
+        ) : (
+          <div>
+            <label
+              htmlFor="numParts"
+              className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300"
+            >
+              {phrase(dictionary, "storysplitter_num_parts", language)}
+            </label>
+            <input
+              type="number"
+              id="numParts"
+              min={1}
+              max={50}
+              value={numParts}
+              onChange={(e) => setNumParts(Math.max(1, Math.min(50, parseInt(e.target.value) || 1)))}
+              className="w-24 p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
+            />
+          </div>
+        )}
         <div>
           <label
             htmlFor="guidelines"
@@ -562,10 +630,21 @@ export default function StorySplitter() {
                 {/* Part Header */}
                 <div className="p-4 bg-gray-200 dark:bg-gray-900 border-b border-gray-300 dark:border-gray-700 flex justify-between items-center">
                   <h4 className="font-bold text-xl text-[#619CD1]">
-                    {phrase(dictionary, "storysplitter_part", language)} {index + 1}
+                    {/* Episode mode carries a real, serialization-continuous number
+                        that need not equal index + 1 (#679). */}
+                    {part.episodeNumber != null
+                      ? `${phrase(dictionary, "storysplitter_episode", language)} ${part.episodeNumber}`
+                      : `${phrase(dictionary, "storysplitter_part", language)} ${index + 1}`}
                   </h4>
-                  <div className="text-xs text-gray-500 dark:text-gray-400 bg-gray-300 dark:bg-gray-700 px-3 py-1 rounded-full">
-                    {part.cliffhangers?.length || 0} {phrase(dictionary, "storysplitter_key_points", language)}
+                  <div className="flex items-center gap-2">
+                    {part.charCount != null && (
+                      <div className="text-xs text-gray-500 dark:text-gray-400 bg-gray-300 dark:bg-gray-700 px-3 py-1 rounded-full">
+                        {part.charCount.toLocaleString()} {phrase(dictionary, "storysplitter_chars", language)}
+                      </div>
+                    )}
+                    <div className="text-xs text-gray-500 dark:text-gray-400 bg-gray-300 dark:bg-gray-700 px-3 py-1 rounded-full">
+                      {part.cliffhangers?.length || 0} {phrase(dictionary, "storysplitter_key_points", language)}
+                    </div>
                   </div>
                 </div>
 

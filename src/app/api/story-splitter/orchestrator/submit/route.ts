@@ -12,6 +12,12 @@ interface StorySplitterSubmitRequest {
   guidelines?: string;
   numParts?: number;
   apiKey?: string;
+  // Gate 2 (#679): let the backend AI decide the episode count. When true,
+  // numParts is ignored. seriesId continues episode numbering across jobs.
+  autoEpisodes?: boolean;
+  seriesId?: string;
+  episodeMinChars?: number;
+  episodeMaxChars?: number;
 }
 
 export async function POST(request: NextRequest) {
@@ -34,6 +40,10 @@ export async function POST(request: NextRequest) {
       guidelines: body.guidelines || "",
       num_parts: body.numParts || 8,
       api_key: body.apiKey,
+      auto_episodes: body.autoEpisodes ?? false,
+      series_id: body.seriesId,
+      episode_min_chars: body.episodeMinChars,
+      episode_max_chars: body.episodeMaxChars,
     };
 
 

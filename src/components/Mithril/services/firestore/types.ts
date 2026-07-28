@@ -105,6 +105,11 @@ export interface CliffhangerDocument {
 export interface PartWithAnalysisDocument {
   text: string;
   cliffhangers: CliffhangerDocument[];
+  // Gate 2 episode auto-count (#679). Present only when the split ran in
+  // episode mode; undefined on the classic fixed-num_parts path.
+  episodeNumber?: number;
+  cliffhangerSentence?: string;
+  charCount?: number;
 }
 
 export interface StorySplitsDocument {

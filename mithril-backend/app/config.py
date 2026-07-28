@@ -181,6 +181,32 @@ class Settings(BaseSettings):
     judge_gate4_model_b_provider: str = "openai"
     judge_gate4_model_b_model: str = "gpt-4o"
 
+    # Gate 2 (#679, epic #678): web-novel episode auto-count on StorySplitter.
+    # Two separate units, easy to conflate — keep them apart:
+    #   * `episode_split_max_batch_chars` is READING-SIZED SLICING (technical): the
+    #     most source text the model digests in one pass. Nothing to do with where
+    #     an episode ends.
+    #   * `episode_min_chars` / `episode_max_chars` is EPISODE SIZE (story): the
+    #     range the AI's chosen episode boundaries should land in.
+    # The episode range is a PLANNER-SUPPLIED number (doc page 25: count 10-20
+    # popular titles). Until the planner confirms it, these defaults are a
+    # placeholder and the range check is warn-only, never a gate.
+    #
+    # `episode_auto_split_enabled` is the MODE SELECTOR, not a permission bit:
+    # with it on, StorySplitter runs episode mode for every job on the deploy.
+    # There is no per-user toggle by design. A job may still set `auto_episodes`
+    # on the request to force the path while the flag is off (probe / eval only).
+    episode_auto_split_enabled: bool = False
+    episode_split_max_batch_chars: int = 50000
+    episode_min_chars: int = 4000
+    episode_max_chars: int = 7000
+
+    # Gate 2 judge (#679): "does this episode ending create curiosity?" Warn-only,
+    # sampled through the B1 harness (#673). Default OFF, ~3/10 when enabled.
+    judge_gate2_enabled: bool = False
+    judge_gate2_sample_rate: float = 0.30
+    judge_gate2_max_episodes: int = 12
+
     @property
     def heldout_project_ids(self) -> frozenset[str]:
         return frozenset(x.strip() for x in self.heldout_project_ids_csv.split(",") if x.strip())
