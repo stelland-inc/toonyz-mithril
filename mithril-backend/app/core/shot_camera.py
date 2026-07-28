@@ -9,6 +9,14 @@ re-parsing free-text fields (`cinematicApproach`/`atmosphere`) in isolation, sin
 silently reintroduce the NLP-guessing dependency the split explicitly moved away from.
 
 Pure functions only — no I/O, no LLM calls. Mirrors the style of clip_duration.py.
+
+Declared overrides (#687/#690 follow-up, shared gap found during epic #686 validation):
+`select_shot_and_camera` never read `clip.shotType` / `scene.movement`, so a #687 split's
+declared shot size and a #690 scene's declared camera movement were silently discarded —
+both clips of a subject-change split fell back to the same archetype baseline. Both inputs
+are declared enums (not free text), so honoring them does not reintroduce the NLP-guessing
+dependency the archetype table exists to avoid. The archetype table remains the default for
+clips/scenes that declare nothing.
 """
 
 VALID_SHOT_TYPES: tuple[str, ...] = (
@@ -62,16 +70,39 @@ def _resolve_archetype(scene: dict) -> str:
     return _SCENE_PURPOSE_TO_ARCHETYPE.get(scene.get("scenePurpose") or "", "confrontation")
 
 
+def _normalize_shot_type(raw: object) -> str | None:
+    """Map a declared shot size (free-form, e.g. "Extreme Close-up") to the VALID_SHOT_TYPES
+    enum. Returns None on no match so the caller can fall back to the archetype table rather
+    than emit an unrecognized value.
+    """
+    if not raw:
+        return None
+    normalized = "_".join(str(raw).strip().lower().replace("-", " ").split())
+    return normalized if normalized in VALID_SHOT_TYPES else None
+
+
 def select_shot_and_camera(clip: dict, scene: dict, clip_index: int, clip_count: int) -> tuple[str, str]:
     """Return (shotType, cameraMovement) for one clip. Always returns a valid, non-empty pair.
 
     Deterministic: the scene's `directionArchetype` (Pass B) sets the baseline visual grammar;
-    clip position then applies the Visual Hook / Double Contrast principles (formerly prompted
-    directly to the StoryAdaptation model, now enforced here instead — see SAS-1's removal of
-    the "Double Contrast" prompt line); `estimatedDurationSeconds` caps movement complexity for
-    single-beat 5s clips. Never re-derives from atmosphere/cinematicApproach free text.
+    a #687 split's declared `shotType` and a #690 scene's declared `movement` (clip-level
+    `cameraMovement` wins if also set) override that baseline when present; clip position then
+    applies the Visual Hook / Double Contrast principles (formerly prompted directly to the
+    StoryAdaptation model, now enforced here instead — see SAS-1's removal of the "Double
+    Contrast" prompt line); `estimatedDurationSeconds` caps movement complexity for single-beat
+    5s clips. Never re-derives from atmosphere/cinematicApproach free text.
     """
-    shot_type, camera_movement = _ARCHETYPE_BASE.get(_resolve_archetype(scene), _DEFAULT_BASE)
+    archetype_shot_type, archetype_camera_movement = _ARCHETYPE_BASE.get(_resolve_archetype(scene), _DEFAULT_BASE)
+
+    declared_shot_type = _normalize_shot_type(clip.get("shotType")) if clip.get("clipSplit") else None
+    shot_type = declared_shot_type or archetype_shot_type
+
+    declared_camera_movement = clip.get("cameraMovement") or scene.get("movement")
+    camera_movement = (
+        declared_camera_movement
+        if declared_camera_movement in VALID_CAMERA_MOVEMENTS
+        else archetype_camera_movement
+    )
 
     hook_type = scene.get("hookType")
     is_first = clip_index == 0

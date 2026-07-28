@@ -17,7 +17,12 @@ import anyio
 from app.config import get_settings
 from app.core.clip_duration import snap_to_grid
 from app.core.direction_grammar import get_pattern
-from app.core.production_context import build_production_context, effective_environment
+from app.core.production_context import (
+    build_production_context,
+    effective_environment,
+    effective_sound_cue,
+    effective_transition_out,
+)
 from app.core.production_grammar import resolve
 from app.core.shot_camera import select_shot_and_camera
 from app.core.errors import (
@@ -369,6 +374,10 @@ def _build_adapted_scenes_block(job: JobDocument) -> str:
             lines.append(f"  연출 아키타입: {scene['directionArchetype']}")
         if scene.get("directionStyleMood"):
             lines.append(f"  스타일/무드: {scene['directionStyleMood']}")
+        if scene.get("directingIntent"):
+            lines.append(f"  연출 의도: {scene['directingIntent']}")
+        if scene.get("emotion"):
+            lines.append(f"  감정 흐름: {scene['emotion']}")
         if scene.get("cinematicApproach"):
             approach = scene['cinematicApproach']
             style = scene.get('directionStyleMood', '')
@@ -414,13 +423,14 @@ def _build_clip_spec_block(adapted_scenes: list[dict], global_ctx: dict | None =
         clips = scene.get("clips") or []
 
         # Production context view (epic #634 slice-2, #640) — composed on read from the
-        # canonical global tier + scene + clip fields, never stored. Surfaces `pacing`, the
-        # one genuinely-derived signal (no canonical field), into the prompt as proof the
-        # assembler threads doc+scene+clip. All other view fields already emit as their own
-        # canonical lines above/below, so only the derived one is surfaced here.
+        # canonical global tier + scene + clip fields, never stored. Surfaces `pacing`
+        # (scene.rhythm if authored, else derive_pacing() fallback — #686/#690) into the
+        # prompt as proof the assembler threads doc+scene+clip. All other view fields
+        # already emit as their own canonical lines above/below, so only this one is
+        # surfaced here.
         if clips:
             _scene_ctx = build_production_context(clips[0], scene, global_ctx)
-            lines.append(f"  Pacing (derived): {_scene_ctx['sceneFlow']['pacing']}")
+            lines.append(f"  Pacing: {_scene_ctx['sceneFlow']['pacing']}")
 
         for clip_idx, clip in enumerate(clips, 1):
             lines.append(f"  Clip {clip_idx}:")
@@ -439,7 +449,8 @@ def _build_clip_spec_block(adapted_scenes: list[dict], global_ctx: dict | None =
             # SAS-3 (#655): shotType/cameraMovement have no producer post-split (Pass A
             # dropped them, Pass B never owned them) — StoryboardGenerator decides them here,
             # deterministically, from the scene's directionArchetype (Pass B) + clip position/
-            # duration. Never read from the adapted clip directly (always absent/default there).
+            # duration, falling back to a #687-declared clip.shotType / #690-declared
+            # scene.movement when present (see shot_camera.py).
             shot_type, camera_movement = select_shot_and_camera(clip, scene, clip_idx - 1, len(clips))
             lines.append(f"    Shot: {shot_type} / {camera_movement}")
 
@@ -478,7 +489,7 @@ def _build_clip_spec_block(adapted_scenes: list[dict], global_ctx: dict | None =
             duration = clip.get("estimatedDurationSeconds")
             lines.append(f"    Duration: {duration if duration is not None else '—'}s")
 
-            transition_out = clip.get("transitionOut") or "—"
+            transition_out = effective_transition_out(clip, scene) or "—"
             lines.append(f"    Transition out: {transition_out}")
 
             background_context = clip.get("backgroundContext") or "—"
@@ -496,7 +507,7 @@ def _build_clip_spec_block(adapted_scenes: list[dict], global_ctx: dict | None =
             if environment_fragment:
                 lines.append(f"    Environment (hard constraint): {environment_fragment}")
 
-            sound_design_hint = clip.get("soundDesignHint") or "—"
+            sound_design_hint = effective_sound_cue(clip, scene) or "—"
             lines.append(f"    Sound hint: {sound_design_hint}")
 
         lines.append("")
@@ -512,7 +523,7 @@ def _build_translation_mode_instructions() -> str:
 For every clip in the CLIP SPECIFICATIONS block above, produce the following output fields:
 - `imagePrompt`: Use `shotType` as the framing prefix (e.g. "Close-up of..."). Incorporate character emotions as expression descriptions. Append `colorPalette` and `lightingMood` as a style suffix; if a "Lighting style (hard constraint)" line is present, incorporate it verbatim as a stronger lighting directive than the free-text Lighting line. If an "Environment (hard constraint)" line is present, incorporate it (time of day, weather, location) so the frame's lighting and setting match the clip's environment.
 - `imagePromptEnd`: End-frame variant of `imagePrompt` showing the clip's resolved emotional state. Inherit the same "Environment (hard constraint)" setting as `imagePrompt`.
-- `videoPrompt`: Use `cameraMovement` (e.g. "Camera slowly dollies in..."). Append `atmosphere` as environmental context. If an "Environment (hard constraint)" line is present, also append/incorporate it as environmental context. Use `transitionOut` to inform the ending beat. Append `colorPalette` and `lightingMood` as a style suffix; if a "Lighting style (hard constraint)" line is present, incorporate it verbatim as a stronger lighting directive than the free-text Lighting line. Modulate the camera tempo + motion energy to the scene's "Pacing (derived)" value (see Rules) — WITHOUT changing `length`.
+- `videoPrompt`: Use `cameraMovement` (e.g. "Camera slowly dollies in..."). Append `atmosphere` as environmental context. If an "Environment (hard constraint)" line is present, also append/incorporate it as environmental context. Use `transitionOut` to inform the ending beat. Append `colorPalette` and `lightingMood` as a style suffix; if a "Lighting style (hard constraint)" line is present, incorporate it verbatim as a stronger lighting directive than the free-text Lighting line. Modulate the camera tempo + motion energy to the scene's "Pacing" value (see Rules) — WITHOUT changing `length`.
 - `soraVideoPrompt`: Sora-optimized version of `videoPrompt` (cinematic language, physically plausible motion).
 - `veoVideoPrompt`: Veo-optimized version of `videoPrompt` (similar structure to soraVideoPrompt).
 - `backgroundPrompt`: Seed from `backgroundContext`; the AI may expand with style, but the physical space described in `backgroundContext` must be preserved verbatim as the starting point. If an "Environment (hard constraint)" line is present, incorporate it as a stronger environmental directive than `backgroundContext` alone — it must not be contradicted, but `backgroundContext` still supplies the concrete place description.
@@ -524,7 +535,7 @@ Rules:
 - Do NOT invent actions, characters, or emotions not present in the clip spec.
 - `characterEmotions` affects both `imagePrompt` (expression description) and `videoPrompt` (performance direction).
 - `atmosphere` is appended to `videoPrompt` as environmental context; the "Environment (hard constraint)" line (when present) is also incorporated into `imagePrompt`/`imagePromptEnd`, appended to `videoPrompt`, and folded into `backgroundPrompt`.
-- Scene "Pacing (derived)" shapes the video tempo of every clip in that scene — it is a rhythm/energy directive, NEVER a duration change (`length` stays exactly as given):
+- Scene "Pacing" shapes the video tempo of every clip in that scene — it is a rhythm/energy directive, NEVER a duration change (`length` stays exactly as given):
   - `slow_burn`: lingering holds, slow sustained camera moves, minimal cutting energy, patient framing.
   - `steady`: balanced, even camera motion; neither rushed nor languid.
   - `fast_paced`: kinetic camera, quick punches of motion, urgent push-ins/whip movement, high cutting energy.

@@ -314,6 +314,13 @@ export interface AdaptedScene {
   directionPatternId?: string;
   directionPatternConfidence?: number;
   directionMatchedTriggers?: string[];
+  /**
+   * EVS new scene fields (#686/#691): free-text, optional. `directingIntent` feeds #687's
+   * subject-split decision + storyboard composition; `emotion` is the scene-level emotional
+   * flow (e.g. "긴장 → 압박 → 경외"), distinct from clip-level `emotionalBeat`.
+   */
+  directingIntent?: string;
+  emotion?: string;
   reasoning?: SceneReasoning;
   importance?: ImportanceRanking;
   /**
@@ -327,6 +334,18 @@ export interface AdaptedScene {
    * Absent on legacy documents — the assembler then falls back to clip-level values.
    */
   environment?: SceneEnvironment;
+  /**
+   * Episode Video Script scene-tier promotion (#686/#690). All optional, all inherited by
+   * clips via the #643 pattern: the clip's own field wins if present, else the scene's.
+   */
+  /** Scene-wide default camera movement. Clip's own `cameraMovement` overrides it. */
+  movement?: 'static' | 'pan' | 'tilt' | 'zoom_in' | 'zoom_out' | 'dolly' | 'tracking' | 'handheld';
+  /** Scene-wide default transition. Clip's own `transitionOut` overrides it. */
+  shotTransition?: 'cut' | 'smash_cut' | 'fade' | 'match_cut' | 'whip_pan' | 'dissolve';
+  /** Scene-wide sound/BGM hint. Clip's own `soundDesignHint` overrides it. */
+  soundCue?: string;
+  /** Authored editing rhythm. Falls back to `derive_pacing()` server-side when absent. */
+  rhythm?: 'climax_explosive' | 'slow_burn' | 'fast_paced' | 'steady';
 }
 
 export interface StoryAdaptationDocument {

@@ -3,7 +3,11 @@
 from app.core.production_context import (
     build_production_context,
     derive_pacing,
+    effective_camera_movement,
     effective_environment,
+    effective_rhythm,
+    effective_sound_cue,
+    effective_transition_out,
 )
 
 
@@ -117,3 +121,65 @@ def test_build_context_timeandspace_uses_effective_env() -> None:
     scene = _scene(environment={"location": "indoor", "timeOfDay": "night", "weather": "rain"})
     ctx = build_production_context({}, scene, {})
     assert ctx["sceneFlow"]["timeAndSpace"] == {"location": "indoor", "timeOfDay": "night", "weather": "rain"}
+
+
+# --- EVS scene-tier promotion (#686/#690): movement/shotTransition/soundCue/rhythm ---
+
+def test_clip_omitting_transition_inherits_scene_shot_transition() -> None:
+    scene = {"shotTransition": "smash_cut"}
+    assert effective_transition_out({}, scene) == "smash_cut"
+
+
+def test_clip_own_transition_overrides_scene() -> None:
+    scene = {"shotTransition": "smash_cut"}
+    clip = {"transitionOut": "fade"}
+    assert effective_transition_out(clip, scene) == "fade"
+
+
+def test_legacy_doc_neither_transition_present_is_none() -> None:
+    assert effective_transition_out({}, {}) is None
+
+
+def test_clip_omitting_camera_movement_inherits_scene_movement() -> None:
+    scene = {"movement": "tracking"}
+    assert effective_camera_movement({}, scene) == "tracking"
+
+
+def test_clip_own_camera_movement_overrides_scene() -> None:
+    scene = {"movement": "tracking"}
+    clip = {"cameraMovement": "static"}
+    assert effective_camera_movement(clip, scene) == "static"
+
+
+def test_clip_omitting_sound_hint_inherits_scene_sound_cue() -> None:
+    scene = {"soundCue": "distant thunder rumble"}
+    assert effective_sound_cue({}, scene) == "distant thunder rumble"
+
+
+def test_clip_own_sound_hint_overrides_scene() -> None:
+    scene = {"soundCue": "distant thunder rumble"}
+    clip = {"soundDesignHint": "glass shattering"}
+    assert effective_sound_cue(clip, scene) == "glass shattering"
+
+
+def test_authored_rhythm_wins_over_derived() -> None:
+    scene = _scene(rhythm="slow_burn", sceneTier="core", clips=[_clip(estimatedDurationSeconds=5)])
+    # Would derive to climax_explosive (core + short avg) if not for the authored override.
+    assert effective_rhythm(scene) == "slow_burn"
+
+
+def test_rhythm_falls_back_to_derive_pacing_when_absent() -> None:
+    scene = _scene(sceneTier="filler")
+    assert effective_rhythm(scene) == derive_pacing(scene) == "slow_burn"
+
+
+def test_build_context_pacing_uses_effective_rhythm() -> None:
+    scene = _scene(rhythm="fast_paced")
+    ctx = build_production_context(_clip(), scene, {})
+    assert ctx["sceneFlow"]["pacing"] == "fast_paced"
+
+
+def test_build_context_camera_movement_uses_effective_resolver() -> None:
+    scene = _scene(movement="dolly", clips=[{}])
+    ctx = build_production_context({}, scene, {})
+    assert ctx["visualHints"]["cameraFocus"]["cameraMovement"] == "dolly"

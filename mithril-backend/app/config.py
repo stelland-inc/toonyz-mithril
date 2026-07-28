@@ -123,6 +123,14 @@ class Settings(BaseSettings):
     # slot exists on the grid but is not reachable yet — identity drift unmeasured).
     multi_shot_clips_enabled: bool = False
 
+    # Clip subject-change splitting (#686/#687): stage 05 may declare 2 `shots` on a
+    # clip; when their `subject` differs, the clip is deterministically split into one
+    # clip per shot instead of kept as one multi-shot clip. Separate gate from
+    # multi_shot_clips_enabled per the addendum's rollout note — same-subject reframe
+    # (Case B) and subject-change split (Case A) must be measurable independently.
+    # Default OFF, no behavior change until flipped.
+    clip_splitting_enabled: bool = False
+
     # Live eval
     live_eval_enabled: bool = False
 
