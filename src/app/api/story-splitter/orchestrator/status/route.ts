@@ -72,6 +72,11 @@ export async function GET(request: NextRequest) {
       // Results
       parts: data.parts,
       partsCount: data.parts_count,
+      // Gate 2 episode auto-count (#679); null on the classic fixed-parts path
+      episodes: data.episodes,
+      startEpisodeNumber: data.start_episode_number,
+      readingBatchCount: data.reading_batch_count,
+      qaReport: data.qa_report,
       // Error info
       error: data.error,
       createdAt: data.created_at,

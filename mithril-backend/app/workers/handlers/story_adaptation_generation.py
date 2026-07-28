@@ -8,7 +8,10 @@ from app.core.clip_splitting import cap_shots, expand_clip_shots, renumber_clip_
 from app.core.direction_grammar import DIRECTION_PATTERNS
 from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.errors import VideoJobError, classify_exception
+from app.core.judge_sampling import should_sample
 from app.core.state_machine import JobStateMachine
+from app.core.qa_reroll import select_reroll_targets
+from app.core.story_adaptation_qa import build_story_adaptation_qa_report, repair_clip_durations
 from app.core.story_reasoning import (
     _GOAL_DEFAULT_PATTERN,
     _SCENE_PURPOSE_TO_GOAL,
@@ -27,7 +30,6 @@ from app.prompts.story_adaptation import (
     DIRECTION_PASS_SCHEMA,
     GLOBAL_CONTEXT_SCHEMA,
     SCENE_REASONING_SCHEMA,
-    STORY_ADAPTATION_SCHEMA,
     _build_action_script_prompt,
     _build_direction_prompt,
     _build_emotion_progression_prompt,
@@ -38,6 +40,7 @@ from app.prompts.story_adaptation import (
     _build_reasoning_prompt,
     _example_to_ref,
     _format_rag_context,
+    build_story_adaptation_schema,
 )
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
@@ -46,6 +49,12 @@ from app.services.firestore import get_job_queue_service
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+# Targeted-reroll opt-in for Gate 4 QA rules (#664). MEASURE-FIRST: stays empty
+# until >=1 week of observe-only data shows a rule fires often enough to justify
+# the reroll cost. Add a rule's `item` name (e.g. "clip_count") here — and
+# supply the per-scene reroll callbacks to run_targeted_reroll — to enable it.
+REROLL_RULES: frozenset[str] = frozenset()
 
 
 async def _generate_scene_reasoning(job_id: str, job: JobDocument, api_key: str, scenes: list[dict]) -> None:
@@ -352,6 +361,27 @@ def _build_clips_for_shot_count(base_clip: dict, raw_shots: object) -> list[dict
     return result
 
 
+def _parse_open_question_count(raw: object) -> int | None:
+    """Clamp the model's open_question_count to a non-negative int, or None when absent
+    (B5a #677 — the field is unrequested unless the flag is on, and never required)."""
+    if raw is None:
+        return None
+    try:
+        return max(0, int(raw))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_spoiler_score(raw: object) -> float | None:
+    """Clamp the model's spoiler_score into [0.0, 1.0], or None when absent/unparseable."""
+    if raw is None:
+        return None
+    try:
+        return max(0.0, min(1.0, float(raw)))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
 def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
     scenes = []
     for s in raw.get("adapted_scenes", []):
@@ -446,6 +476,11 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "directionPatternId": direction_pattern_id,
             "directionPatternConfidence": s.get("direction_pattern_confidence"),
             "directionMatchedTriggers": s.get("direction_matched_triggers"),
+            # B5a (#677) telemetry — None whenever the flag is off (field never requested)
+            # or the model omitted it. Never derived, never defaulted to 0: an absent value
+            # and a genuine 0 must stay distinguishable for the Gate 4 judge and the A/B.
+            "openQuestionCount": _parse_open_question_count(s.get("open_question_count")),
+            "spoilerScore": _parse_spoiler_score(s.get("spoiler_score")),
             "environment": scene_env,
             "clips": clips,
         })
@@ -621,7 +656,11 @@ async def process_story_adaptation(
         rag_context=rag_context,
         global_constraints=global_constraints_line,
         multi_shot_enabled=settings.multi_shot_clips_enabled,
+        open_question_fields_enabled=settings.story_adaptation_open_question_fields_enabled,
         clip_split_enabled=settings.clip_splitting_enabled,
+    )
+    adaptation_schema = build_story_adaptation_schema(
+        settings.story_adaptation_open_question_fields_enabled
     )
 
     async def _generate_adaptation(prompt: str) -> dict:
@@ -637,7 +676,7 @@ async def process_story_adaptation(
                 raw_data, _u = await provider.generate_structured(
                     model,
                     prompt,
-                    STORY_ADAPTATION_SCHEMA,
+                    adaptation_schema,
                     api_key=api_key,
                     temperature=1.0,
                     max_retries=1,
@@ -798,6 +837,54 @@ async def process_story_adaptation(
 
         _log_adaptation_action_distribution(job_id, result["adaptedScenes"])
 
+        # Safe deterministic repair (#660): snap numeric off-grid clip durations
+        # onto the Seedance grid (7->8, 11->10). Runs BEFORE the QA report and
+        # the result persist so the stored scenes carry the snapped durations.
+        # Mutates result["adaptedScenes"] in place; non-blocking.
+        repaired_records: list[dict] = []
+        try:
+            repaired_records = repair_clip_durations(result["adaptedScenes"])
+            if repaired_records:
+                logger.info(
+                    "[STORY-ADAPTATION] %s - repaired %d off-grid clip duration(s)",
+                    job_id, len(repaired_records),
+                )
+        except Exception:
+            logger.warning(f"[STORY-ADAPTATION] {job_id} - clip-duration repair failed", exc_info=True)
+            repaired_records = []
+
+        # Deterministic rule-check QA harness (#660): non-blocking,
+        # observability-only. Any exception here is caught, logged, and
+        # results in qa_report=None — it must never fail or gate the job.
+        qa_report = None
+        try:
+            qa_report = build_story_adaptation_qa_report(
+                job_id, result["adaptedScenes"], repaired=repaired_records,
+            )
+            qa_items = qa_report.get("items", [])
+            failed_items = [i["item"] for i in qa_items if i.get("status") == "fail"]
+            logger.info(
+                "[STORY-ADAPTATION] %s - QA harness: overall_pass=%s failed_items=%s",
+                job_id, qa_report.get("overall_pass"), failed_items,
+            )
+
+            # Targeted per-unit reroll (#664). No-op while REROLL_RULES is empty
+            # (measure-first): select_reroll_targets returns [] so nothing is
+            # re-called. When a rule is opted in, build the per-scene reroll
+            # callbacks and drive run_targeted_reroll here, then rebuild
+            # qa_report so any exhausted unit stays surfaced.
+            reroll_targets = select_reroll_targets(qa_items, REROLL_RULES)
+            if reroll_targets:
+                logger.info(
+                    "[STORY-ADAPTATION] %s - %d QA rule(s) opted into reroll: %s",
+                    job_id, len(reroll_targets),
+                    [t.rule_item for t in reroll_targets],
+                )
+        except Exception:
+            logger.warning(f"[STORY-ADAPTATION] {job_id} - QA harness failed to build report", exc_info=True)
+            qa_report = None
+        result["qaReport"] = qa_report
+
         # Save result to job document
         await job_queue_service.update_story_adaptation_result(job_id, result)
 
@@ -851,7 +938,7 @@ async def process_story_adaptation(
             logger.info(f"[STORY-ADAPTATION] persist_result=False — skipping authoritative storyAdaptation/data/parts/part_<partIndex> write for comparison job {job_id}")
 
         state_machine.transition_to(JobStatus.COMPLETED)
-        await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED)
+        await job_queue_service.update_job_status(job_id, JobStatus.COMPLETED, qa_report=qa_report)
         logger.info(f"[STORY-ADAPTATION] Job {job_id} completed with {len(result['adaptedScenes'])} scenes, {result['totalClipCount']} clips")
 
         try:
@@ -862,6 +949,21 @@ async def process_story_adaptation(
                 logger.info(f"[STORY-ADAPTATION] Dispatched live eval task for job {job_id}")
         except Exception as _eval_exc:
             logger.warning(f"[STORY-ADAPTATION] Failed to dispatch live eval task for job {job_id}: {_eval_exc}")
+
+        # Gate 4 (#677 B5b) — warn-only dual-model story-break judge. Dispatched only
+        # for jobs that actually persisted an adaptation: the judge reads the per-part
+        # doc, so a persist_result=False comparison run has nothing of its own to judge.
+        try:
+            if (
+                settings.judge_gate4_enabled
+                and getattr(job, "persist_result", True)
+                and should_sample(job_id, settings.judge_gate4_sample_rate)
+            ):
+                from app.workers.tasks import run_gate4_judge_job
+                await run_gate4_judge_job.kiq(job_id)
+                logger.info(f"[STORY-ADAPTATION] Dispatched Gate 4 judge for job {job_id}")
+        except Exception as _judge_exc:
+            logger.warning(f"[STORY-ADAPTATION] Failed to dispatch Gate 4 judge for job {job_id}: {_judge_exc}")
 
         return {"job_id": job_id, "status": "completed", "result": result}
 

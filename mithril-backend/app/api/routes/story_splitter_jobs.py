@@ -12,10 +12,13 @@ from app.models.job import (
     JobStatus,
     JobSubmitResponse,
     JobType,
+    StorySplitterConfigResponse,
+    StorySplitterEpisode,
     StorySplitterJobSubmitRequest,
     StorySplitterJobStatusResponse,
     StorySplitterPart,
 )
+from app.config import get_settings
 from app.services.firestore import get_job_queue_service, get_story_splits_service
 from app.services.s3 import download_json_object
 from app.workers.tasks import process_story_splitter_job
@@ -65,6 +68,24 @@ async def _load_story_split_parts(job: JobDocument) -> list[StorySplitterPart] |
     return None
 
 
+@router.get("/config", response_model=StorySplitterConfigResponse)
+async def get_story_splitter_config(
+    user: AuthenticatedUser,
+) -> StorySplitterConfigResponse:
+    """Report which StorySplitter mode this deploy runs (#679).
+
+    Declared before `/{job_id}/status` so the literal path is never captured by
+    the job-id parameter.
+    """
+    settings = get_settings()
+    return StorySplitterConfigResponse(
+        episode_mode_enabled=settings.episode_auto_split_enabled,
+        episode_min_chars=settings.episode_min_chars,
+        episode_max_chars=settings.episode_max_chars,
+        max_batch_chars=settings.episode_split_max_batch_chars,
+    )
+
+
 @router.post("/submit", response_model=JobSubmitResponse)
 async def submit_story_splitter_job(
     request: StorySplitterJobSubmitRequest,
@@ -80,6 +101,10 @@ async def submit_story_splitter_job(
     logger.info(f"[STORY-SPLITTER-API] User: {user.uid}, Project: {request.project_id}")
     logger.info(f"[STORY-SPLITTER-API] Text length: {len(request.text)} chars")
     logger.info(f"[STORY-SPLITTER-API] Num parts: {request.num_parts}")
+    logger.info(
+        f"[STORY-SPLITTER-API] Auto episodes: {request.auto_episodes}, "
+        f"series: {request.series_id or 'none'}"
+    )
     logger.info(f"[STORY-SPLITTER-API] Has guidelines: {bool(request.guidelines)}")
     logger.info(f"[STORY-SPLITTER-API] Has custom API key: {bool(request.api_key)}")
 
@@ -158,6 +183,10 @@ async def get_story_splitter_job_status(
         parts_count=len(parts) if parts else None,
         part_event_counts=job.part_event_counts,
         guardrail_violation=job.guardrail_violation,
+        episodes=[StorySplitterEpisode(**e) for e in (job.episodes or [])] or None,
+        start_episode_number=job.start_episode_number,
+        reading_batch_count=job.reading_batch_count,
+        qa_report=job.qa_report,
         error=error,
         created_at=job.created_at,
         updated_at=job.updated_at,

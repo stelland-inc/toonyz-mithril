@@ -1,12 +1,19 @@
 """Monitoring API endpoints for Firestore billable metrics."""
 
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
 
 from app.api.deps import AuthenticatedUser
-from app.services.monitoring import RANGE_CONFIG, get_monitoring_service
+from app.services.firestore import get_job_queue_service
+from app.services.monitoring import (
+    RANGE_CONFIG,
+    _cache_get,
+    _cache_set,
+    get_monitoring_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -37,4 +44,106 @@ async def get_firestore_metrics(
         raise HTTPException(
             status_code=502,
             detail=f"Failed to fetch metrics from Google Cloud Monitoring: {type(e).__name__}: {e}",
+        )
+
+
+# Range key -> lookback window in minutes (reuses the monitoring RANGE_CONFIG keys).
+_QA_RANGE_MINUTES: dict[str, int] = {k: v["minutes"] for k, v in RANGE_CONFIG.items()}
+
+
+@router.get("/qa-report")
+async def get_qa_report_rollup(
+    user: AuthenticatedUser,
+    range: Annotated[str, Query()] = "7d",
+    job_type: Annotated[str | None, Query()] = None,
+    scan_limit: Annotated[int, Query(ge=1, le=20000)] = 5000,
+) -> dict:
+    """Per-rule QA violation-rate rollup across completed jobs (#657 path A → #664).
+
+    Reads the non-blocking `qa_report` attached to completed jobs and aggregates
+    each deterministic rule's pass/fail counts, so the measure-first gate on the
+    reroll harness can be flipped per rule from real data.
+    """
+    if range not in _QA_RANGE_MINUTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid range '{range}'. Must be one of: {list(_QA_RANGE_MINUTES)}",
+        )
+
+    # The rollup scans up to `scan_limit` job docs per call and filters the
+    # window in memory, so an uncached range toggle costs a full re-scan. Cache
+    # on the range *key* (not the resolved window, which moves every second);
+    # trade-off is a served `window` up to the TTL stale.
+    cache_key = f"qa-report:{range}:{job_type or '*'}:{scan_limit}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(minutes=_QA_RANGE_MINUTES[range])
+
+    try:
+        service = get_job_queue_service()
+        result = await service.aggregate_qa_reports(
+            start=start, end=end, job_type=job_type, scan_limit=scan_limit
+        )
+        _cache_set(cache_key, result)
+        return result
+    except Exception as e:
+        import traceback
+        logger.error(f"Failed to aggregate QA reports: {type(e).__name__}: {e}")
+        logger.error(traceback.format_exc())
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to aggregate QA reports: {type(e).__name__}: {e}",
+        )
+
+
+@router.get("/judge-report")
+async def get_judge_report_rollup(
+    user: AuthenticatedUser,
+    range: Annotated[str, Query()] = "7d",
+    gate: Annotated[str | None, Query()] = None,
+    scan_limit: Annotated[int, Query(ge=1, le=20000)] = 5000,
+) -> dict:
+    """Per-gate judge-verdict fire-rate + sample-size rollup (#672 → #683).
+
+    Sibling of `/monitoring/qa-report` for the Path B judge side. Reads the
+    sampled verdicts warn-only judge gates write to each job's `eval_scores`
+    subcollection and aggregates pass/fail/needs_human_review/not_applicable/
+    error counts per (job_type, gate), feeding the calibration loop that
+    measures judge-vs-human agreement and tunes sample rates.
+    """
+    if range not in _QA_RANGE_MINUTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid range '{range}'. Must be one of: {list(_QA_RANGE_MINUTES)}",
+        )
+
+    # Costlier than the qa-report sibling: on top of the `scan_limit` job scan
+    # it reads two subcollections per job (`eval_scores` + `human_review`), so
+    # an uncached call can issue thousands of queries. Same range-key caching
+    # trade-off as above — served `window` may be up to the TTL stale.
+    cache_key = f"judge-report:{range}:{gate or '*'}:{scan_limit}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(minutes=_QA_RANGE_MINUTES[range])
+
+    try:
+        service = get_job_queue_service()
+        result = await service.aggregate_judge_reports(
+            start=start, end=end, gate=gate, scan_limit=scan_limit
+        )
+        _cache_set(cache_key, result)
+        return result
+    except Exception as e:
+        import traceback
+        logger.error(f"Failed to aggregate judge reports: {type(e).__name__}: {e}")
+        logger.error(traceback.format_exc())
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to aggregate judge reports: {type(e).__name__}: {e}",
         )

@@ -1,6 +1,7 @@
 """Story Splitter generation task handler."""
 
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from app.config import get_settings
@@ -9,6 +10,14 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
+from app.core.episode_slicing import ReadingBatch, next_batch_end
+from app.core.episode_splitting import (
+    Episode,
+    build_episode_split_qa_report,
+    close_final_episode,
+    resolve_episodes,
+)
+from app.core.judge_sampling import should_sample
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_story_splitter_output
@@ -18,6 +27,12 @@ from app.core.story_splitter import (
     select_split_points,
 )
 from app.models.job import JobDocument, JobStatus
+from app.prompts.episode_splitter import (
+    ACTIVE_EPISODE_BATCH_SUMMARY_PROMPT,
+    ACTIVE_EPISODE_SPLIT_PROMPT,
+    BATCH_SUMMARY_RESPONSE_SCHEMA,
+    EPISODE_SPLIT_RESPONSE_SCHEMA,
+)
 from app.prompts.story_splitter import (
     ACTIVE_STORY_SPLITTER_CANDIDATES_PROMPT,
     ACTIVE_STORY_SPLITTER_PASS2_PROMPT,
@@ -143,25 +158,63 @@ async def process_story_splitter(
         # Check for cancellation before AI call
         await check_cancellation(job_id)
 
-        # Call Gemini for story splitting
-        logger.info(f"[STORY-SPLITTER] {job_id} - Calling Gemini API for story splitting...")
-        parts, selection, _usage = await _split_story_with_gemini(
-            story_text,
-            job.guidelines or "",
-            job.num_parts or 8,
-            api_key
-        )
-        logger.info(f"[STORY-SPLITTER] {job_id} - Split into {len(parts)} parts")
+        # Gate 2 (#679): the model decides the episode count itself.
+        #
+        # The deploy flag is the mode selector — with EPISODE_AUTO_SPLIT_ENABLED on,
+        # this stage runs episode mode for every job. There is deliberately no
+        # per-user toggle: asking a writer to choose between "AI-decided episodes"
+        # and "8 parts" is a choice they have no basis to make.
+        #
+        # `auto_episodes` on the request stays as an explicit override so probe /
+        # eval scripts can force the path on a deploy where the flag is still off.
+        # It is OR'd, never AND'd: a job that asks for episode mode always gets it,
+        # rather than silently falling back to a fixed part count.
+        use_episode_mode = settings.episode_auto_split_enabled or bool(job.auto_episodes)
+
+        episode_outcome: _EpisodeSplitOutcome | None = None
+        selection = None
+        if use_episode_mode:
+            logger.info(f"[STORY-SPLITTER] {job_id} - Episode auto-count mode (Gate 2)")
+            parts, episode_outcome = await _split_story_into_episodes(
+                job_id,
+                story_text,
+                job.guidelines or "",
+                api_key,
+                series_id=job.series_id or "",
+                min_chars=job.episode_min_chars or settings.episode_min_chars,
+                max_chars=job.episode_max_chars or settings.episode_max_chars,
+                max_batch_chars=settings.episode_split_max_batch_chars,
+            )
+            usages = episode_outcome.usages
+            logger.info(
+                f"[STORY-SPLITTER] {job_id} - AI decided {len(parts)} episode(s) "
+                f"({episode_outcome.start_episode_number}-"
+                f"{episode_outcome.last_episode_number}) over "
+                f"{len(episode_outcome.batches)} reading batch(es)"
+            )
+        else:
+            # Call Gemini for story splitting
+            logger.info(f"[STORY-SPLITTER] {job_id} - Calling Gemini API for story splitting...")
+            parts, selection, _usage = await _split_story_with_gemini(
+                story_text,
+                job.guidelines or "",
+                job.num_parts or 8,
+                api_key
+            )
+            usages = [_usage]
+            logger.info(f"[STORY-SPLITTER] {job_id} - Split into {len(parts)} parts")
+
         validate_story_splitter_output(parts)
 
         try:
             from app.services.credits import get_credits_service, get_text_cost_from_usage
-            _cost = get_text_cost_from_usage(settings.story_splitter_llm_model, _usage)
-            await get_credits_service().record_credit(
-                user_id=job.user_id, project_id=job.project_id,
-                job_id=job.id, job_type=job.type.value,
-                provider_id="gemini_text", cost_usd=_cost,
-            )
+            for _usage_entry in usages:
+                _cost = get_text_cost_from_usage(settings.story_splitter_llm_model, _usage_entry)
+                await get_credits_service().record_credit(
+                    user_id=job.user_id, project_id=job.project_id,
+                    job_id=job.id, job_type=job.type.value,
+                    provider_id="gemini_text", cost_usd=_cost,
+                )
         except Exception:
             logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
 
@@ -184,16 +237,62 @@ async def process_story_splitter(
 
         # Update job status and store split_result_s3_key so _load_story_split_parts
         # can reliably find the result via S3 without needing the storySplits doc
+        completion_fields: dict = {"split_result_s3_key": result_key}
+        if episode_outcome is not None:
+            # No part_event_counts / guardrail_violation here: episode boundaries
+            # are story-chosen, so there is no fixed part count to balance events
+            # across. The omission is recorded explicitly as the
+            # `episode_event_balance` not_applicable item inside qa_report, so the
+            # rollup sees a skipped rule rather than a missing one.
+            completion_fields.update(
+                episodes=[e.to_dict() for e in episode_outcome.episodes],
+                start_episode_number=episode_outcome.start_episode_number,
+                reading_batch_count=len(episode_outcome.batches),
+                auto_episodes=True,
+                qa_report=episode_outcome.qa_report,
+            )
+        else:
+            # QA: Stage 2 event-balance diagnostics for downstream visibility.
+            completion_fields.update(
+                part_event_counts=selection.part_event_counts,
+                guardrail_violation=selection.guardrail_violation,
+            )
+
         state_machine.transition_to(JobStatus.COMPLETED)
         await job_queue_service.update_job_status(
             job_id,
             JobStatus.COMPLETED,
             progress=1.0,
-            split_result_s3_key=result_key,
-            # QA: Stage 2 event-balance diagnostics for downstream visibility.
-            part_event_counts=selection.part_event_counts,
-            guardrail_violation=selection.guardrail_violation,
+            **completion_fields,
         )
+
+        # Advance the series counter only after the job is durably completed, so a
+        # failed job never burns episode numbers for the series.
+        if episode_outcome is not None and job.series_id and episode_outcome.last_episode_number:
+            try:
+                from app.services.firestore import get_episode_series_service
+                await get_episode_series_service().set_last_episode_number(
+                    job.series_id, episode_outcome.last_episode_number, job_id=job_id,
+                )
+            except Exception:
+                logger.warning(
+                    f"[STORY-SPLITTER] {job_id} - Failed to persist series episode counter",
+                    exc_info=True,
+                )
+
+        # Gate 2 judge (#679) — warn-only, sampled; never gates this job.
+        # Sampled here as well as inside the harness (same deterministic function,
+        # same job_id) so unsampled jobs never occupy a broker slot.
+        if episode_outcome is not None:
+            try:
+                if settings.judge_gate2_enabled and should_sample(job_id, settings.judge_gate2_sample_rate):
+                    from app.workers.tasks import run_gate2_judge_job
+                    await run_gate2_judge_job.kiq(job_id)
+                    logger.info(f"[STORY-SPLITTER] {job_id} - Dispatched Gate 2 judge task")
+            except Exception as _judge_exc:
+                logger.warning(
+                    f"[STORY-SPLITTER] {job_id} - Failed to dispatch Gate 2 judge task: {_judge_exc}"
+                )
 
         if story_text_s3_key:
             await s3_service.delete_object(story_text_s3_key)
@@ -552,6 +651,343 @@ async def _analyze_part(
     )
     return result.get("cliffhangers", [])
 
+
+
+# ============================================================================
+# Gate 2 (#679) — web-novel episode splitting, AI decides the episode count
+# ============================================================================
+
+# Chars of the previous batch's tail fed to the continuity summarizer. The
+# summary answers "where did we just leave off", so only the tail matters.
+_SUMMARY_TAIL_CHARS = 6000
+
+# Hard ceiling on reading batches, so a pathological locator failure cannot spin
+# the worker on a huge manuscript.
+_MAX_READING_BATCHES = 40
+
+
+@dataclass
+class _EpisodeSplitOutcome:
+    """Everything the completion path needs from the episode-mode split."""
+
+    episodes: list[Episode]
+    batches: list[ReadingBatch]
+    unresolved: list[dict]
+    usages: list[object]
+    start_episode_number: int
+    qa_report: dict | None
+
+    @property
+    def last_episode_number(self) -> int | None:
+        return self.episodes[-1].episode_number if self.episodes else None
+
+
+async def _split_story_into_episodes(
+    job_id: str,
+    text: str,
+    guidelines: str,
+    api_key: str,
+    *,
+    series_id: str,
+    min_chars: int,
+    max_chars: int,
+    max_batch_chars: int,
+) -> tuple[list[dict], _EpisodeSplitOutcome]:
+    """Episode auto-count split (Gate 2, #679).
+
+    Step 1 — reading-sized slicing (technical): walk the manuscript in batches of
+    at most `max_batch_chars`, each cut at a sentence/paragraph boundary. From
+    batch 2 on, a short summary of where the previous batch ended is prepended so
+    the model does not restart the story.
+
+    Step 2 — episode splitting (story): each batch's model call decides how many
+    episodes it contains and marks a verbatim cliffhanger at each episode end.
+    Boundaries are re-derived in code from those sentences, so episodes tile the
+    source with no gap or overlap by construction.
+
+    The unconsumed tail of a batch (text after its last episode boundary) is
+    carried into the next batch rather than forced into a short episode, which is
+    why batch starts follow episode boundaries instead of the previous batch end.
+
+    Returns `(parts, outcome)` where `parts` matches the existing StorySplitter
+    part contract so downstream stages need no change.
+    """
+    import asyncio
+
+    from app.services.firestore import get_episode_series_service
+
+    start_episode_number = 1
+    if series_id:
+        try:
+            last = await get_episode_series_service().get_last_episode_number(series_id)
+            start_episode_number = last + 1
+        except Exception:
+            logger.warning(
+                f"[STORY-SPLITTER] {job_id} - Failed to read series counter for "
+                f"{series_id}; starting at 1", exc_info=True,
+            )
+    logger.info(
+        f"[STORY-SPLITTER] {job_id} - Episode numbering starts at "
+        f"{start_episode_number} (series={series_id or 'none'})"
+    )
+
+    episodes: list[Episode] = []
+    batches: list[ReadingBatch] = []
+    unresolved: list[dict] = []
+    usages: list[object] = []
+
+    cursor = 0
+    batch_index = 0
+    previous_summary = ""
+
+    while cursor < len(text) and batch_index < _MAX_READING_BATCHES:
+        await check_cancellation(job_id)
+
+        batch_end, cut_kind = next_batch_end(text, cursor, max_batch_chars)
+        is_final_batch = batch_end >= len(text)
+        batch = ReadingBatch(
+            index=batch_index,
+            start_char=cursor,
+            end_char=batch_end,
+            cut_kind=cut_kind,
+            has_prev_summary=batch_index > 0,
+            summary=previous_summary,
+        )
+        batches.append(batch)
+        logger.info(
+            f"[STORY-SPLITTER] {job_id} - Batch {batch_index}: chars "
+            f"{cursor}-{batch_end} ({batch.char_count}), cut={cut_kind}, "
+            f"final={is_final_batch}"
+        )
+
+        next_number = start_episode_number + len(episodes)
+        raw_episodes, usage = await _generate_episode_split(
+            api_key,
+            text[cursor:batch_end],
+            guidelines,
+            min_chars=min_chars,
+            max_chars=max_chars,
+            next_episode_number=next_number,
+            previous_summary=previous_summary,
+            is_final_batch=is_final_batch,
+        )
+        usages.append(usage)
+
+        resolution = resolve_episodes(
+            raw_episodes,
+            text,
+            search_start=cursor,
+            search_end=batch_end,
+            start_episode_number=next_number,
+            locate=find_split_point,
+        )
+        episodes.extend(resolution.episodes)
+        unresolved.extend(resolution.unresolved)
+        logger.info(
+            f"[STORY-SPLITTER] {job_id} - Batch {batch_index}: "
+            f"{len(resolution.episodes)} episode(s) resolved, "
+            f"{len(resolution.unresolved)} unresolved"
+        )
+
+        new_cursor = resolution.cursor
+        if new_cursor <= cursor and not is_final_batch:
+            # Nothing resolved in this batch. Advancing the cursor without an
+            # episode would leave a hole in the coverage, so emit a fallback
+            # episode spanning the whole batch. Its empty cliffhanger makes the
+            # verbatim auto-check fail, which is exactly the intended signal.
+            logger.warning(
+                f"[STORY-SPLITTER] {job_id} - Batch {batch_index} produced no "
+                f"resolvable cliffhanger; emitting a fallback episode over the "
+                f"whole batch"
+            )
+            episodes.append(
+                Episode(
+                    episode_number=next_number,
+                    start_char_index=cursor,
+                    end_char_index=batch_end,
+                    char_count=batch_end - cursor,
+                    cliffhanger_sentence="",
+                    reason="fallback: no cliffhanger in this batch could be located in the source",
+                )
+            )
+            new_cursor = batch_end
+
+        cursor = new_cursor
+        batch_index += 1
+
+        if is_final_batch:
+            # The batch reached EOF, so there is nothing left to read. Any text
+            # after the last episode boundary is a short tail, folded into the
+            # final episode by close_final_episode below. Re-entering the loop
+            # here would re-read the same tail batch after batch.
+            break
+
+        previous_summary = await _summarize_batch_end(
+            api_key,
+            text[max(batch.start_char, cursor - _SUMMARY_TAIL_CHARS):cursor],
+            previous_summary,
+        )
+
+    if cursor < len(text) and batch_index >= _MAX_READING_BATCHES:
+        logger.warning(
+            f"[STORY-SPLITTER] {job_id} - Hit the {_MAX_READING_BATCHES}-batch cap "
+            f"with {len(text) - cursor} chars left; the tail is folded into the "
+            f"last episode"
+        )
+
+    episodes = close_final_episode(
+        episodes, text, cursor=cursor, start_episode_number=start_episode_number + len(episodes),
+    )
+
+    qa_report = None
+    try:
+        qa_report = build_episode_split_qa_report(
+            job_id,
+            episodes,
+            text,
+            batches=batches,
+            max_batch_chars=max_batch_chars,
+            min_chars=min_chars,
+            max_chars=max_chars,
+            start_episode_number=start_episode_number,
+            unresolved=unresolved,
+        )
+        failed = [i["item"] for i in qa_report.get("items", []) if i.get("status") == "fail"]
+        logger.info(
+            f"[STORY-SPLITTER] {job_id} - Gate 2 QA overall_pass="
+            f"{qa_report.get('overall_pass')} failed={failed}"
+        )
+    except Exception:
+        # Observability only — a broken QA harness must never fail the job.
+        logger.warning(f"[STORY-SPLITTER] {job_id} - Gate 2 QA report failed", exc_info=True)
+        qa_report = None
+
+    # Per-episode BEGINNING/MIDDLE/ENDING analysis, same as the classic path, so
+    # the `parts` contract downstream stages consume is identical.
+    sem = _get_analysis_semaphore()
+
+    async def _analyze_limited(part_text: str, idx: int) -> list[dict]:
+        async with sem:
+            return await _analyze_part(api_key, part_text, guidelines, idx, len(episodes))
+
+    episode_texts = [text[e.start_char_index:e.end_char_index].strip() for e in episodes]
+    analysis_results = await asyncio.gather(
+        *[_analyze_limited(t, i) for i, t in enumerate(episode_texts)],
+        return_exceptions=True,
+    )
+
+    parts: list[dict] = []
+    for episode, part_text, result in zip(episodes, episode_texts, analysis_results):
+        if isinstance(result, Exception):
+            logger.warning(
+                f"[STORY-SPLITTER] {job_id} - Episode {episode.episode_number} "
+                f"analysis failed: {result}. Using empty cliffhangers."
+            )
+            cliffhangers = []
+        else:
+            cliffhangers = result
+        parts.append({
+            "text": part_text,
+            "cliffhangers": cliffhangers,
+            "episodeNumber": episode.episode_number,
+            "cliffhangerSentence": episode.cliffhanger_sentence,
+            "charCount": episode.char_count,
+        })
+
+    outcome = _EpisodeSplitOutcome(
+        episodes=episodes,
+        batches=batches,
+        unresolved=unresolved,
+        usages=usages,
+        start_episode_number=start_episode_number,
+        qa_report=qa_report,
+    )
+    return parts, outcome
+
+
+async def _generate_episode_split(
+    api_key: str,
+    batch_text: str,
+    guidelines: str,
+    *,
+    min_chars: int,
+    max_chars: int,
+    next_episode_number: int,
+    previous_summary: str,
+    is_final_batch: bool,
+) -> tuple[list[dict], object]:
+    """One model call: how many episodes is this batch, and where does each end?"""
+    system_instruction = ACTIVE_EPISODE_SPLIT_PROMPT.render(
+        guidelines=guidelines,
+        min_chars=min_chars,
+        max_chars=max_chars,
+        next_episode_number=next_episode_number,
+        previous_summary=previous_summary,
+        is_final_batch=is_final_batch,
+    )
+    prompt = (
+        f"다음 원고를 읽고 회차를 나누세요:\n\n---\n{batch_text}\n---"
+    )
+    provider = get_llm_provider(settings.story_splitter_llm_provider)
+    result, usage = await provider.generate_structured(
+        settings.story_splitter_llm_model,
+        prompt,
+        EPISODE_SPLIT_RESPONSE_SCHEMA,
+        api_key=api_key,
+        system_instruction=system_instruction,
+        meta={
+            "stage": "episode_split",
+            "prompt_version": ACTIVE_EPISODE_SPLIT_PROMPT.version,
+        },
+    )
+    raw = result.get("episodes")
+    if not isinstance(raw, list):
+        logger.warning("[STORY-SPLITTER] Episode split returned no `episodes` array")
+        return [], usage
+    return [r for r in raw if isinstance(r, dict)], usage
+
+
+async def _summarize_batch_end(
+    api_key: str,
+    tail_text: str,
+    previous_summary: str,
+) -> str:
+    """Condense where a batch ended so the next batch continues instead of restarting.
+
+    Never raises: a failed summary degrades continuity for the next batch but
+    must not fail the job. The missing summary is caught by the
+    `reading_batch_summary_carry` auto-check.
+    """
+    if not tail_text.strip():
+        return previous_summary
+
+    system_instruction = ACTIVE_EPISODE_BATCH_SUMMARY_PROMPT.render(
+        previous_summary=previous_summary,
+    )
+    prompt = f"다음은 방금 읽은 배치의 마지막 부분입니다:\n\n---\n{tail_text}\n---"
+    try:
+        provider = get_llm_provider(settings.story_splitter_llm_provider)
+        result, _usage = await provider.generate_structured(
+            settings.story_splitter_llm_model,
+            prompt,
+            BATCH_SUMMARY_RESPONSE_SCHEMA,
+            api_key=api_key,
+            system_instruction=system_instruction,
+            meta={
+                "stage": "episode_batch_summary",
+                "prompt_version": ACTIVE_EPISODE_BATCH_SUMMARY_PROMPT.version,
+            },
+        )
+    except Exception:
+        logger.warning("[STORY-SPLITTER] Batch continuity summary failed", exc_info=True)
+        return previous_summary
+
+    summary = str(result.get("summary") or "").strip()
+    characters = result.get("characters")
+    if isinstance(characters, list) and characters:
+        names = ", ".join(str(c) for c in characters[:12])
+        summary = f"{summary}\n등장인물: {names}" if summary else f"등장인물: {names}"
+    return summary or previous_summary
 
 
 async def _save_story_splits(

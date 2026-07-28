@@ -107,6 +107,12 @@ class Settings(BaseSettings):
     story_adaptation_min_reorder_visualize_ratio: float = 0.0  # Threshold 0.0-1.0; 0.0 = gate disabled
     story_adaptation_gate_max_attempts: int = 2                # Total generation attempts the gate may make (>= 1)
 
+    # B5a (#677) — per-scene openQuestionCount / spoilerScore telemetry for the Gate 4
+    # story-break judge. Default OFF: flipping it on adds two schema properties and one
+    # prompt block to the touchiest stage, so it stays behind this flag until the A/B
+    # probe (scripts/probe_story_adaptation_ab.py) shows no adaptation-quality regression.
+    story_adaptation_open_question_fields_enabled: bool = False
+
     # Camera choreography regen gate (storyboard cameraTechnique distribution).
     # Enforces a balanced camera-technique distribution across a clip sequence by
     # regenerating valid-but-imbalanced results (e.g. every cut defaulting to "fixed").
@@ -138,6 +144,68 @@ class Settings(BaseSettings):
     # When set, these IDs are excluded from all RAG retrieval so held-out titles
     # never leak into the model's prompt context during Gate 1 evaluation runs.
     heldout_project_ids_csv: str = ""
+
+    # Path B judge gates (#672) — warn-only, sampled, never gate/reroll a job.
+    # Gate 7: PropDesigner style/identity judge (#674). Default OFF, no behaviour
+    # change until flipped; sample rate only takes effect once enabled.
+    judge_gate7_enabled: bool = False
+    judge_gate7_sample_rate: float = 0.30
+
+    # Gate 3 (#675): CharacterLabeling role-classification judge only — the
+    # CharSheet style/identity checks (1+2 in the issue) are parked; CharSheetGenerator
+    # is a synchronous frontend route with no backend job_id for the B1 harness to
+    # attach to. Default OFF, no behaviour change until flipped.
+    judge_gate3_enabled: bool = False
+    judge_gate3_sample_rate: float = 0.30
+
+    # Gate 10 (#676): WebnovelTrailer frame-sample camera judge. Scoped to
+    # is_trailer_mode VIDEO jobs only. Climax/cliffhanger mandatory human review
+    # is a separate, unconditional surface (frontend issue #685) — not driven by
+    # this sampled judge. Default OFF, 15% sample when enabled.
+    judge_gate10_enabled: bool = False
+    judge_gate10_sample_rate: float = 0.15
+
+    # Gate 4 (#677 B5b): StoryAdaptation dual-model story-break judge. The most
+    # expensive gate in Path B — two LLM calls per sampled job — so it is cost-gated
+    # three ways: the flag, the sample rate, and scene scoping (only `reorder` and
+    # `visualize` scenes are judged, since those are the transformations that can
+    # actually break the story; `keep`/`compress`/`omit`/`merge` are skipped).
+    # `judge_gate4_max_scenes` bounds the prompt for pathological jobs.
+    # Models A and B must be DIFFERENT — two independent opinions are the whole
+    # mechanism; a disagreement routes to human review and never auto-fails.
+    judge_gate4_enabled: bool = False
+    judge_gate4_sample_rate: float = 0.30
+    judge_gate4_max_scenes: int = 12
+    judge_gate4_model_a_provider: str = "gemini"
+    judge_gate4_model_a_model: str = "gemini-2.5-pro"
+    judge_gate4_model_b_provider: str = "openai"
+    judge_gate4_model_b_model: str = "gpt-4o"
+
+    # Gate 2 (#679, epic #678): web-novel episode auto-count on StorySplitter.
+    # Two separate units, easy to conflate — keep them apart:
+    #   * `episode_split_max_batch_chars` is READING-SIZED SLICING (technical): the
+    #     most source text the model digests in one pass. Nothing to do with where
+    #     an episode ends.
+    #   * `episode_min_chars` / `episode_max_chars` is EPISODE SIZE (story): the
+    #     range the AI's chosen episode boundaries should land in.
+    # The episode range is a PLANNER-SUPPLIED number (doc page 25: count 10-20
+    # popular titles). Until the planner confirms it, these defaults are a
+    # placeholder and the range check is warn-only, never a gate.
+    #
+    # `episode_auto_split_enabled` is the MODE SELECTOR, not a permission bit:
+    # with it on, StorySplitter runs episode mode for every job on the deploy.
+    # There is no per-user toggle by design. A job may still set `auto_episodes`
+    # on the request to force the path while the flag is off (probe / eval only).
+    episode_auto_split_enabled: bool = False
+    episode_split_max_batch_chars: int = 50000
+    episode_min_chars: int = 4000
+    episode_max_chars: int = 7000
+
+    # Gate 2 judge (#679): "does this episode ending create curiosity?" Warn-only,
+    # sampled through the B1 harness (#673). Default OFF, ~3/10 when enabled.
+    judge_gate2_enabled: bool = False
+    judge_gate2_sample_rate: float = 0.30
+    judge_gate2_max_episodes: int = 12
 
     @property
     def heldout_project_ids(self) -> frozenset[str]:

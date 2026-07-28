@@ -156,11 +156,3 @@ export const DEFAULT_WEBNOVEL_MAPPING: WebnovelTrailerColumnMapping = {
   bgmKo:               '',
   bgmEn:               '',
 };
-
-export interface RefineResult {
-  clipId: string;
-  action: 'kept' | 'refined';
-  originalPrompt: string;
-  refinedPrompt: string;
-  reason: string;
-}

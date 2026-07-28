@@ -14,6 +14,12 @@ interface SubmitJobParams {
   text: string;
   guidelines?: string;
   numParts?: number;
+  // Gate 2 (#679): backend decides the episode count; numParts is ignored when
+  // autoEpisodes is true. seriesId continues episode numbering across jobs.
+  autoEpisodes?: boolean;
+  seriesId?: string;
+  episodeMinChars?: number;
+  episodeMaxChars?: number;
 }
 
 interface SubmitJobResponse {
@@ -87,6 +93,10 @@ export function useStorySplitterOrchestrator({
           guidelines: params.guidelines,
           numParts: params.numParts,
           apiKey: customApiKey,
+          autoEpisodes: params.autoEpisodes ?? false,
+          seriesId: params.seriesId,
+          episodeMinChars: params.episodeMinChars,
+          episodeMaxChars: params.episodeMaxChars,
         }),
       });
 

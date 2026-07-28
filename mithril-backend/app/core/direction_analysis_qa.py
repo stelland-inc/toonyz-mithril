@@ -1,0 +1,457 @@
+"""Deterministic rule-check QA harness over DirectionAnalysis output (issue #659).
+
+Pure functions/dataclasses, no I/O, no LLM calls — follows the style of
+`storyboard_qa.py`. Strictly observability-only: attaches a non-blocking QA
+report to a completed direction-analysis job. Must never raise in a way that
+fails or gates the job; the caller
+(`app/workers/handlers/direction_analysis_generation.py`) wraps the entry
+point in a try/except and sets `qa_report=None` on any failure.
+
+Reuses (does not reimplement):
+- `app.prompts.direction_analysis.AGE_BLIND_EN` / `AGE_BLIND_KO`
+- `app.prompts.direction_analysis.ANTISLOP_EN` / `ANTISLOP_KO`
+  (+ `ANTISLOP_STILLNESS_TERMS_EN` / `_KO` exception set)
+- `app.core.direction_analysis.check_attention_action_motion`
+"""
+
+import dataclasses
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Literal
+
+from app.core.direction_analysis import check_attention_action_motion
+from app.prompts.direction_analysis import (
+    AGE_BLIND_EN,
+    AGE_BLIND_KO,
+    ANTISLOP_EN,
+    ANTISLOP_KO,
+    ANTISLOP_STILLNESS_TERMS_EN,
+    ANTISLOP_STILLNESS_TERMS_KO,
+)
+
+QAStatus = Literal["pass", "fail", "not_applicable"]
+
+
+@dataclass
+class QARubricItem:
+    """A single QA rubric evaluation result."""
+
+    item: str
+    label: str
+    status: QAStatus
+    metrics: dict = field(default_factory=dict)
+    detail: str = ""
+
+
+@dataclass
+class DirectionAnalysisQAReport:
+    """Top-level QA report attached to a completed direction-analysis job."""
+
+    job_id: str
+    generated_at: str
+    overall_pass: bool
+    items: list[QARubricItem] = field(default_factory=list)
+
+
+# Fields scanned per clip for banned-word / dialogue-leak / shot-size checks.
+_TEXT_FIELDS = (
+    "style_mood", "narrative_action",
+    "dynamic_description_a", "dynamic_description_b",
+    "dynamic_description_c", "dynamic_description_d",
+    "static_description", "lighting_notes", "negative_constraints", "audio_notes",
+)
+_DYNAMIC_FIELDS = (
+    "dynamic_description_a", "dynamic_description_b",
+    "dynamic_description_c", "dynamic_description_d",
+)
+
+
+def _strip_annotation(term: str) -> str:
+    """Strip a trailing clarifying "(...)" annotation from a prompt banlist entry.
+
+    E.g. "cinematic (as filler)" -> "cinematic", "아름답다 (감탄 형용사)" -> "아름답다".
+    """
+    return term.split(" (", 1)[0].strip()
+
+
+def _clip_text(clip: dict) -> str:
+    return " ".join(str(clip.get(f) or "") for f in _TEXT_FIELDS)
+
+
+# ============================================================================
+# 1. Age-Blind linter
+# ============================================================================
+
+_AGE_BLIND_EN_TERMS = [_strip_annotation(t) for t in AGE_BLIND_EN]
+_AGE_BLIND_KO_TERMS = [_strip_annotation(t) for t in AGE_BLIND_KO]
+_AGE_BLIND_EN_RE = [
+    (term, re.compile(rf"\b{re.escape(term)}\b", re.IGNORECASE))
+    for term in _AGE_BLIND_EN_TERMS
+]
+
+
+def evaluate_age_blind_qa(clips: list[dict]) -> QARubricItem:
+    """0 occurrences of the Age-Blind EN/KO banned words in direction fields."""
+    violations: list[dict] = []
+
+    for clip_index, clip in enumerate(clips):
+        text = _clip_text(clip)
+        for term, pattern in _AGE_BLIND_EN_RE:
+            if pattern.search(text):
+                violations.append({"clip_index": clip_index, "term": term, "lang": "en"})
+        for term in _AGE_BLIND_KO_TERMS:
+            if term in text:
+                violations.append({"clip_index": clip_index, "term": term, "lang": "ko"})
+
+    status: QAStatus = "fail" if violations else "pass"
+    return QARubricItem(
+        item="age_blind_linter",
+        label="Age-Blind labeling linter (0 banned age-descriptor occurrences)",
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations)},
+        detail=f"{len(violations)} age-blind violation(s) found",
+    )
+
+
+# ============================================================================
+# 2. Antislop linter
+# ============================================================================
+
+_ANTISLOP_EN_TERMS = [_strip_annotation(t) for t in ANTISLOP_EN]
+_ANTISLOP_KO_TERMS = [_strip_annotation(t) for t in ANTISLOP_KO]
+_ANTISLOP_STILLNESS_EN = {_strip_annotation(t) for t in ANTISLOP_STILLNESS_TERMS_EN}
+_ANTISLOP_STILLNESS_KO = {_strip_annotation(t) for t in ANTISLOP_STILLNESS_TERMS_KO}
+
+_STILLNESS_EXCEPTION_RE = re.compile(
+    r"camera\s+(?:holds?|is)\s+fixed.{0,60}(?:micro|미세)"
+    r"|카메라(?:는|가)?\s*고정된\s*채.{0,60}미세",
+    re.IGNORECASE,
+)
+
+
+def evaluate_antislop_qa(clips: list[dict]) -> QARubricItem:
+    """0 occurrences of Antislop EN/KO banned words, minus the stillness exception."""
+    violations: list[dict] = []
+
+    for clip_index, clip in enumerate(clips):
+        text = _clip_text(clip)
+        text_lower = text.lower()
+        exception_present = bool(_STILLNESS_EXCEPTION_RE.search(text))
+
+        for term in _ANTISLOP_EN_TERMS:
+            if term in _ANTISLOP_STILLNESS_EN and exception_present:
+                continue
+            if term.lower() in text_lower:
+                violations.append({"clip_index": clip_index, "term": term, "lang": "en"})
+
+        for term in _ANTISLOP_KO_TERMS:
+            if term in _ANTISLOP_STILLNESS_KO and exception_present:
+                continue
+            if term in text:
+                violations.append({"clip_index": clip_index, "term": term, "lang": "ko"})
+
+    status: QAStatus = "fail" if violations else "pass"
+    return QARubricItem(
+        item="antislop_linter",
+        label="Antislop banlist linter (0 banned adjective/filler occurrences)",
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations)},
+        detail=f"{len(violations)} antislop violation(s) found",
+    )
+
+
+# ============================================================================
+# 3. No direct character names
+# ============================================================================
+
+
+def evaluate_character_name_leak_qa(
+    clips: list[dict],
+    character_names: list[str] | None = None,
+) -> QARubricItem:
+    """No character name may appear directly in direction fields (appearance/role only)."""
+    if not character_names:
+        return QARubricItem(
+            item="character_name_leak",
+            label="No direct character names in direction fields",
+            status="not_applicable",
+            metrics={"reason": "no character_names provided"},
+            detail="character_names not provided; check skipped",
+        )
+
+    name_patterns = [
+        (name, re.compile(rf"\b{re.escape(name)}\b", re.IGNORECASE))
+        for name in character_names if name
+    ]
+    violations: list[dict] = []
+
+    for clip_index, clip in enumerate(clips):
+        text = _clip_text(clip)
+        for name, pattern in name_patterns:
+            if pattern.search(text):
+                violations.append({"clip_index": clip_index, "name": name})
+
+    status: QAStatus = "fail" if violations else "pass"
+    return QARubricItem(
+        item="character_name_leak",
+        label="No direct character names in direction fields",
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations)},
+        detail=f"{len(violations)} character-name-leak violation(s) found",
+    )
+
+
+# ============================================================================
+# 4. Shot size vocabulary
+# ============================================================================
+
+_VALID_SHOT_SIZES = ("ECU", "CU", "MS", "LS", "WS")
+_VALID_SHOT_SIZE_RE = re.compile(r"\b(?:" + "|".join(_VALID_SHOT_SIZES) + r")\b")
+_INVALID_SHOT_SIZE_ALIASES = ("XCU", "BCU", "ECS", "EWS", "MCU", "OTS", "POV", "FS")
+_INVALID_SHOT_SIZE_RE = re.compile(
+    r"\b(?:" + "|".join(_INVALID_SHOT_SIZE_ALIASES) + r")\b"
+)
+
+
+def evaluate_shot_size_qa(clips: list[dict]) -> QARubricItem:
+    """Each non-empty dynamic_description must use only ECU/CU/MS/LS/WS shot-size labels."""
+    violations: list[dict] = []
+
+    for clip_index, clip in enumerate(clips):
+        for field_name in _DYNAMIC_FIELDS:
+            text = str(clip.get(field_name) or "")
+            if not text.strip():
+                continue
+            invalid_tokens = sorted(set(_INVALID_SHOT_SIZE_RE.findall(text)))
+            if invalid_tokens:
+                violations.append({
+                    "clip_index": clip_index,
+                    "field": field_name,
+                    "reason": "invalid_shot_size_token",
+                    "tokens": invalid_tokens,
+                })
+            elif not _VALID_SHOT_SIZE_RE.search(text):
+                violations.append({
+                    "clip_index": clip_index,
+                    "field": field_name,
+                    "reason": "no_valid_shot_size_token",
+                })
+
+    status: QAStatus = "fail" if violations else "pass"
+    return QARubricItem(
+        item="shot_size_vocabulary",
+        label="Shot size vocabulary (ECU/CU/MS/LS/WS only)",
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations)},
+        detail=f"{len(violations)} shot-size violation(s) found",
+    )
+
+
+# ============================================================================
+# 5. Not all shots micro (clip-level) + 6. Action variant hard rule
+# ============================================================================
+
+_MOTION_TOKENS = ("moderate", "large")
+_MICRO_TOKEN = "micro"
+
+
+def evaluate_all_micro_qa(clips: list[dict]) -> QARubricItem:
+    """Clip-level: not all shots may be micro (>=1 moderate/large required)."""
+    violations: list[dict] = []
+
+    for clip_index, clip in enumerate(clips):
+        found_micro = False
+        found_moderate_plus = False
+        for field_name in _DYNAMIC_FIELDS:
+            text = str(clip.get(field_name) or "").lower()
+            if not text:
+                continue
+            if _MICRO_TOKEN in text:
+                found_micro = True
+            if any(token in text for token in _MOTION_TOKENS):
+                found_moderate_plus = True
+
+        if found_micro and not found_moderate_plus:
+            violations.append({"clip_index": clip_index})
+
+    status: QAStatus = "fail" if violations else "pass"
+    return QARubricItem(
+        item="all_micro_motion",
+        label="Not all shots within a clip are micro (>=1 moderate/large required)",
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations)},
+        detail=f"{len(violations)} all-micro clip violation(s) found",
+    )
+
+
+def evaluate_action_motion_hard_rule_qa(
+    clips: list[dict],
+    story_analyses: list[dict] | None = None,
+) -> QARubricItem:
+    """Hard rule: attention_action variants must carry moderate+/large motion.
+
+    Re-runs `check_attention_action_motion` per clip (does not reimplement it).
+    """
+    if not story_analyses:
+        return QARubricItem(
+            item="action_variant_motion_hard_rule",
+            label="Action-type shots are always >= moderate motion (hard rule)",
+            status="not_applicable",
+            metrics={"reason": "no story_analyses provided"},
+            detail="story_analyses not provided; check skipped",
+        )
+
+    violations: list[dict] = []
+    for clip_index, clip in enumerate(clips):
+        story_analysis = story_analyses[clip_index] if clip_index < len(story_analyses) else {}
+        warning = check_attention_action_motion(story_analysis or {}, clip)
+        if warning:
+            violations.append({"clip_index": clip_index, "detail": warning})
+
+    status: QAStatus = "fail" if violations else "pass"
+    return QARubricItem(
+        item="action_variant_motion_hard_rule",
+        label="Action-type shots are always >= moderate motion (hard rule)",
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations)},
+        detail=f"{len(violations)} attention_action hard-rule violation(s) found",
+    )
+
+
+# ============================================================================
+# 7. No dialogue/SFX/BGM content mixed into direction fields
+# ============================================================================
+
+_QUOTED_DIALOGUE_RE = re.compile(r'["“”「」][^"“”「」]{2,}["“”「」]')
+_AUDIO_MARKER_RE = re.compile(
+    r"\b(?:SFX|BGM|sound\s*effect|background\s*music)\b|효과음|배경음악|대사(?:는|:)",
+    re.IGNORECASE,
+)
+
+
+def evaluate_audio_dialogue_leak_qa(clips: list[dict]) -> QARubricItem:
+    """No dialogue/SFX/BGM content may be embedded in direction fields."""
+    violations: list[dict] = []
+
+    for clip_index, clip in enumerate(clips):
+        for field_name in _TEXT_FIELDS:
+            text = str(clip.get(field_name) or "")
+            if not text:
+                continue
+            if _QUOTED_DIALOGUE_RE.search(text):
+                violations.append({
+                    "clip_index": clip_index, "field": field_name, "reason": "quoted_dialogue",
+                })
+            marker = _AUDIO_MARKER_RE.search(text)
+            if marker:
+                violations.append({
+                    "clip_index": clip_index, "field": field_name,
+                    "reason": "audio_marker", "matched": marker.group(0),
+                })
+
+    status: QAStatus = "fail" if violations else "pass"
+    return QARubricItem(
+        item="audio_dialogue_leak",
+        label="No dialogue/SFX/BGM content in direction fields",
+        status=status,
+        metrics={"violations": violations, "violation_count": len(violations)},
+        detail=f"{len(violations)} audio/dialogue leak violation(s) found",
+    )
+
+
+# ============================================================================
+# 8. directionArchetype change requires seed_override_reason
+# ============================================================================
+
+
+def evaluate_archetype_override_qa(
+    clips: list[dict],
+    seed_archetypes: list[str | None] | None = None,
+) -> QARubricItem:
+    """A scene_archetype that diverges from the Stage 05 seed directionArchetype
+    must carry a non-empty seed_override_reason."""
+    if not seed_archetypes:
+        return QARubricItem(
+            item="archetype_override_reason",
+            label="directionArchetype change vs Stage 05 requires seed_override_reason",
+            status="not_applicable",
+            metrics={"reason": "no seed_archetypes provided"},
+            detail="seed_archetypes not provided; check skipped",
+        )
+
+    violations: list[dict] = []
+    checked = 0
+
+    for clip_index, clip in enumerate(clips):
+        seed = seed_archetypes[clip_index] if clip_index < len(seed_archetypes) else None
+        if not seed:
+            continue
+        checked += 1
+        actual = clip.get("scene_archetype")
+        if actual and actual != seed and not (clip.get("seed_override_reason") or "").strip():
+            violations.append({
+                "clip_index": clip_index,
+                "seed_archetype": seed,
+                "actual_archetype": actual,
+            })
+
+    status: QAStatus = "fail" if violations else ("pass" if checked > 0 else "not_applicable")
+    return QARubricItem(
+        item="archetype_override_reason",
+        label="directionArchetype change vs Stage 05 requires seed_override_reason",
+        status=status,
+        metrics={
+            "violations": violations,
+            "violation_count": len(violations),
+            "checked": checked,
+        },
+        detail=f"{len(violations)} unexplained archetype change(s) across {checked} seeded clip(s)",
+    )
+
+
+# ============================================================================
+# Top-level entry point
+# ============================================================================
+
+
+def build_direction_analysis_qa_report(
+    job_id: str,
+    clips: list[dict],
+    story_analyses: list[dict] | None = None,
+    character_names: list[str] | None = None,
+    seed_archetypes: list[str | None] | None = None,
+) -> dict:
+    """Run all QA evaluators over a completed direction-analysis batch and
+    assemble the report.
+
+    ``clips`` is the list of raw ``video_direction`` dicts (snake_case Layer-2
+    output). ``story_analyses`` (optional) is the positionally-aligned Layer-1
+    ``story_analysis`` dict list, used for the attention_action hard rule.
+    ``character_names`` (optional) enables the name-leak check.
+    ``seed_archetypes`` (optional) is the positionally-aligned Stage-05
+    ``directionArchetype`` seed per clip, used for the override-reason check.
+
+    Returns a plain dict (JSON/Firestore-serializable) via `dataclasses.asdict`.
+    """
+    items = [
+        evaluate_age_blind_qa(clips),
+        evaluate_antislop_qa(clips),
+        evaluate_character_name_leak_qa(clips, character_names=character_names),
+        evaluate_shot_size_qa(clips),
+        evaluate_all_micro_qa(clips),
+        evaluate_action_motion_hard_rule_qa(clips, story_analyses=story_analyses),
+        evaluate_audio_dialogue_leak_qa(clips),
+        evaluate_archetype_override_qa(clips, seed_archetypes=seed_archetypes),
+    ]
+
+    overall_pass = all(item.status in ("pass", "not_applicable") for item in items)
+
+    report = DirectionAnalysisQAReport(
+        job_id=job_id,
+        generated_at=datetime.now(timezone.utc).isoformat(),
+        overall_pass=overall_pass,
+        items=items,
+    )
+
+    return dataclasses.asdict(report)

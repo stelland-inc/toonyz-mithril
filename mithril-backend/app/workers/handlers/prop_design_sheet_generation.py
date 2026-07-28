@@ -10,6 +10,7 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
+from app.core.judge_sampling import should_sample
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.style_scorer import StyleScore, score_style_consistency
@@ -153,6 +154,18 @@ async def process_prop_design_sheet_generation(
 
         # === Stage 4: Complete ===
         await _stage_complete(job, result, state_machine, style_score)
+
+        # Gate 7 judge (#674) — warn-only, sampled; never gates this job.
+        # Sampled here as well as inside the harness: same deterministic function on the
+        # same job_id, so the verdict set is identical, but unsampled jobs never occupy a
+        # broker slot. The harness keeps its own check for direct callers.
+        try:
+            if settings.judge_gate7_enabled and should_sample(job_id, settings.judge_gate7_sample_rate):
+                from app.workers.tasks import run_gate7_judge_job
+                await run_gate7_judge_job.kiq(job_id)
+                logger.info(f"[PROP-GEN] {job_id} - Dispatched Gate 7 judge task")
+        except Exception as _judge_exc:
+            logger.warning(f"[PROP-GEN] {job_id} - Failed to dispatch Gate 7 judge task: {_judge_exc}")
 
         logger.info(f"[PROP-GEN] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")
         logger.info(f"[PROP-GEN] {job_id} - Image URL: {result['image_url']}")

@@ -1,0 +1,71 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getCurrentSession } from "@/lib/mithrilAuth";
+
+const BACKEND_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
+const INTERNAL_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
+
+function backendHeaders(userId: string) {
+  return {
+    "Content-Type": "application/json",
+    "X-Internal-Secret": INTERNAL_SECRET,
+    "X-User-Id": userId,
+  };
+}
+
+/**
+ * POST /api/qa-review/regenerate
+ * Admin-only proxy to the mithril-backend QA regenerate endpoint (#696).
+ * Enqueues an actual re-run of the flagged unit for one QA gate.
+ */
+export async function POST(request: NextRequest) {
+  const session = await getCurrentSession();
+  if (!session) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
+
+  if (session.role !== "admin") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  const targetUrl = `${BACKEND_URL}/api/v1/qa-review/regenerate`;
+  console.log(`[qa-review regenerate proxy] → ${targetUrl} (userId=${session.userId})`);
+
+  try {
+    const res = await fetch(targetUrl, {
+      method: "POST",
+      headers: backendHeaders(session.userId),
+      body: JSON.stringify(body),
+    });
+
+    const text = await res.text();
+
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      console.error(`[qa-review regenerate proxy] non-JSON response (${res.status}):`, text.slice(0, 200));
+      return NextResponse.json(
+        { error: `Backend error (${res.status}): ${text.slice(0, 200)}` },
+        { status: res.ok ? 502 : res.status },
+      );
+    }
+
+    if (!res.ok) {
+      const detail = (data as Record<string, unknown>)?.detail ?? "Backend error";
+      console.error(`[qa-review regenerate proxy] backend returned error:`, data);
+      return NextResponse.json({ error: detail }, { status: res.status });
+    }
+
+    return NextResponse.json(data);
+  } catch (err) {
+    console.error("[qa-review regenerate proxy] fetch error:", err);
+    return NextResponse.json({ error: "Failed to reach backend" }, { status: 502 });
+  }
+}

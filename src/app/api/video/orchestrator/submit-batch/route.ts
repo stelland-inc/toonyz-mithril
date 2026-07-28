@@ -16,6 +16,8 @@ interface JobRequest {
   duration: number;
   aspectRatio: "16:9" | "9:16";
   apiKey?: string;
+  // True when submitted from the WebnovelTrailer stage (#676 Gate 10 scoping)
+  isTrailerMode?: boolean;
 }
 
 interface BatchSubmitRequest {
@@ -48,6 +50,7 @@ export async function POST(request: NextRequest) {
       duration: job.duration,
       aspect_ratio: job.aspectRatio,
       api_key: job.apiKey,
+      is_trailer_mode: job.isTrailerMode ?? false,
     }));
 
     // Forward to orchestrator backend

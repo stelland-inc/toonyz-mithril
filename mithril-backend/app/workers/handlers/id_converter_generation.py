@@ -9,6 +9,8 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
+from app.core.id_converter_qa import build_id_converter_qa_report, repair_tag_prefixes
+from app.core.qa_reroll import select_reroll_targets
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_id_converter_glossary_output, validate_id_converter_batch_chunk_output
@@ -18,6 +20,12 @@ from app.services.firestore import get_job_queue_service, get_id_converter_servi
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+# Targeted-reroll opt-in for Gate 1 QA rules (#664). MEASURE-FIRST: stays empty
+# until >=1 week of observe-only data shows a rule fires often enough to justify
+# the reroll cost. Add a rule's `item` name (e.g. "single_protagonist") here —
+# and supply the per-unit reroll callbacks to run_targeted_reroll — to enable it.
+REROLL_RULES: frozenset[str] = frozenset()
 
 # Must stay byte-for-byte identical to the frontend
 # (src/components/Mithril/IdConverter/idConverterChunks.ts).
@@ -191,11 +199,60 @@ async def process_glossary_analysis(
         )
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ idConverter document updated")
 
+        # Safe deterministic repair (#658): prepend the correct C_/I_/L_ prefix
+        # to variant ids whose entity type is known but whose tag lacks a
+        # recognized prefix. Runs BEFORE chaining/store so the batch conversion,
+        # the stored glossary, and the QA report all see the fixed tags. Mutates
+        # `entities` in place; non-blocking — failures never gate the job.
+        repaired_records: list[dict] = []
+        try:
+            repaired_records = repair_tag_prefixes(entities)
+            if repaired_records:
+                logger.info(
+                    "[ID-CONV-GLOSSARY] %s - repaired %d tag prefix(es)",
+                    job_id, len(repaired_records),
+                )
+        except Exception:
+            logger.warning(f"[ID-CONV-GLOSSARY] {job_id} - tag-prefix repair failed", exc_info=True)
+            repaired_records = []
+
         # Chain: automatically chunk the source text, create a batch conversion
         # job, and enqueue it so the frontend no longer needs to trigger batch
         # conversion. Failures here must NOT fail the glossary job itself — the
         # frontend manual path can still recover.
         await _chain_batch_conversion(job, entities, custom_api_key)
+
+        # Deterministic rule-check QA harness (#658): non-blocking,
+        # observability-only. Any exception here is caught, logged, and
+        # results in qa_report=None — it must never fail or gate the job.
+        qa_report = None
+        try:
+            qa_report = build_id_converter_qa_report(
+                job_id, entities, source_text=job.original_text or "",
+                repaired=repaired_records,
+            )
+            qa_items = qa_report.get("items", [])
+            failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
+            logger.info(
+                "[ID-CONV-GLOSSARY] %s - QA harness: overall_pass=%s failed_items=%s",
+                job_id, qa_report.get("overall_pass"), failed_items,
+            )
+
+            # Targeted per-unit reroll (#664). No-op while REROLL_RULES is empty
+            # (measure-first): select_reroll_targets returns [] so nothing is
+            # re-called. When a rule is opted in, build the per-entity reroll
+            # callbacks and drive run_targeted_reroll here, then rebuild
+            # qa_report so any exhausted unit stays surfaced.
+            reroll_targets = select_reroll_targets(qa_items, REROLL_RULES)
+            if reroll_targets:
+                logger.info(
+                    "[ID-CONV-GLOSSARY] %s - %d QA rule(s) opted into reroll: %s",
+                    job_id, len(reroll_targets),
+                    [t.rule_item for t in reroll_targets],
+                )
+        except Exception:
+            logger.warning(f"[ID-CONV-GLOSSARY] {job_id} - QA harness failed to build report", exc_info=True)
+            qa_report = None
 
         # Update job with results
         state_machine.transition_to(JobStatus.COMPLETED)
@@ -204,6 +261,7 @@ async def process_glossary_analysis(
             JobStatus.COMPLETED,
             progress=1.0,
             glossary_result=entities,
+            qa_report=qa_report,
         )
 
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} ========== JOB COMPLETED SUCCESSFULLY ==========")

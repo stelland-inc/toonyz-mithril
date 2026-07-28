@@ -10,6 +10,7 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
+from app.core.judge_sampling import should_sample
 from app.core.retry import RetryState, get_retry_config
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
@@ -118,6 +119,19 @@ async def process_video_generation(
 
         # === Stage 4: Update Firestore and complete ===
         await _stage_complete(job, result, state_machine)
+
+        # Gate 10 judge (#676) — warn-only, sampled; never gates this job.
+        try:
+            if (
+                job.is_trailer_mode
+                and settings.judge_gate10_enabled
+                and should_sample(job_id, settings.judge_gate10_sample_rate)
+            ):
+                from app.workers.tasks import run_gate10_judge_job
+                await run_gate10_judge_job.kiq(job_id)
+                logger.info(f"[{worker_id}] Job {job_id} - Dispatched Gate 10 judge task")
+        except Exception as _judge_exc:
+            logger.warning(f"[{worker_id}] Job {job_id} - Failed to dispatch Gate 10 judge task: {_judge_exc}")
 
         logger.info(f"[{worker_id}] Job {job_id} completed successfully")
         return {

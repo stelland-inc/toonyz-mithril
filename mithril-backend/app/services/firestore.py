@@ -14,6 +14,8 @@ from google.cloud.firestore_v1 import DocumentReference
 from google.oauth2 import service_account
 
 from app.config import get_settings
+from app.core.judge_rollup import rollup_judge_verdicts
+from app.core.qa_rollup import rollup_qa_reports
 from app.models.job import (
     BgJobSubmitRequest,
     CharacterLabelingJobSubmitRequest,
@@ -48,6 +50,35 @@ from app.services.s3 import get_story_splitter_input_key, upload_text_object
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+# Projection for `aggregate_qa_reports` — exactly the fields
+# `app.core.qa_rollup.rollup_qa_reports` reads. Job docs also carry prompts,
+# results and full storyboard/adaptation payloads that the rollup discards, and
+# on a 5000-doc scan those dwarf everything here. Note Firestore cannot project
+# into array elements, so `qa_report` is taken whole rather than
+# `qa_report.items` / `qa_report.repaired` — that would only drop the scalar
+# `overall_pass` while making the projection silently truncate if a rule ever
+# reads another `qa_report` field. Keep in sync with `rollup_qa_reports`.
+_QA_ROLLUP_FIELDS = (
+    "status",
+    "type",
+    "completed_at",
+    "created_at",
+    "qa_report",
+)
+
+# Projection for `aggregate_judge_reports`. The parent job doc contributes only
+# `type` (stamped onto each verdict) — verdicts and human decisions come from
+# subcollections, and the window filter runs on the verdict's `evaluated_at`,
+# not the job. `created_at` is here solely because `order_by` requires it.
+# `doc.reference` is unaffected by projection, so the subcollection walk works.
+_JUDGE_ROLLUP_FIELDS = ("type", "created_at")
+
+# Max jobs whose subcollections are read concurrently in `aggregate_judge_reports`
+# (each holds 2 queries: `eval_scores` + `human_review`). Unbounded gather over a
+# 5000-job scan would fan out 10k simultaneous Firestore queries and risk
+# resource-exhausted errors.
+_JUDGE_ROLLUP_CONCURRENCY = 32
 
 # Firestore client (lazily initialized)
 _db: firestore.AsyncClient | None = None
@@ -169,6 +200,7 @@ class JobQueueService:
             user_id=user_id,
             batch_id=batch_id,
             correlation_id=request.correlation_id,
+            is_trailer_mode=request.is_trailer_mode,
         )
 
         # Store in Firestore
@@ -707,6 +739,11 @@ class JobQueueService:
             story_text_s3_key=story_text_key,
             guidelines=request.guidelines,
             num_parts=request.num_parts,
+            # Gate 2 episode auto-count (#679); inert unless auto_episodes is set.
+            auto_episodes=request.auto_episodes,
+            series_id=request.series_id,
+            episode_min_chars=request.episode_min_chars,
+            episode_max_chars=request.episode_max_chars,
             max_retries=3,
         )
 
@@ -1489,6 +1526,131 @@ class JobQueueService:
         docs = await query.get()
         return [JobDocument(**doc.to_dict()) for doc in docs]
 
+    async def aggregate_qa_reports(
+        self,
+        start: datetime,
+        end: datetime,
+        job_type: str | None = None,
+        scan_limit: int = 5000,
+    ) -> dict:
+        """Roll up non-blocking `qa_report` results across completed jobs (#657, path A).
+
+        Feeds the measure-first gate on the reroll harness (#664): reports the
+        per-rule violation rate so we know which deterministic rules fire often
+        enough to justify wiring reroll (`qa_reroll.REROLL_RULES`).
+
+        Scans the most-recent ``scan_limit`` jobs by ``created_at`` (single-field
+        index — no composite index required), then filters status/type/window in
+        memory. For a busy pipeline over a wide window, raise ``scan_limit``.
+
+        Returns the rollup produced by ``app.core.qa_rollup.rollup_qa_reports``:
+        ``window``, ``jobs_scanned``, ``jobs_with_report``, ``repaired_total``
+        and a ``rules`` list (per job_type × rule item, sorted by fail_rate desc).
+        """
+        query = (
+            self.db.collection(self.COLLECTION)
+            .select(_QA_ROLLUP_FIELDS)
+            .order_by("created_at", direction=firestore.Query.DESCENDING)
+            .limit(scan_limit)
+        )
+        docs = await query.get()
+        job_dicts = [doc.to_dict() or {} for doc in docs]
+        return rollup_qa_reports(job_dicts, start, end, job_type)
+
+    async def aggregate_judge_reports(
+        self,
+        start: datetime,
+        end: datetime,
+        gate: str | None = None,
+        scan_limit: int = 5000,
+    ) -> dict:
+        """Roll up Path B judge-gate verdicts across recent jobs (#672, #683).
+
+        Sibling of `aggregate_qa_reports` for the judge side. Feeds the
+        calibration loop: measuring judge-vs-human agreement, tuning sample
+        rates, and deciding which judges to trust, the same way path A's
+        rollup does for deterministic rules.
+
+        Judge verdicts live at `job_queue/{job_id}/eval_scores/judge_{gate}`
+        (`write_judge_verdict`), one subcollection per job rather than a flat
+        collection. Two ways to read that back:
+
+          1. `collection_group("eval_scores")` — a single query across every
+             job's subcollection. Cheaper in reads, but the `eval_scores`
+             subcollection name is shared with the unrelated live-eval docs
+             (`schema_validation`, `llm_judge`), and any collection-group
+             query needs its indexed field(s) explicitly enabled for
+             collection-group scope in the Firestore console (a one-time
+             manual step, not auto-created like top-level indexes).
+          2. Scan recent jobs by `created_at` (already single-field indexed,
+             same as `aggregate_qa_reports`), then fetch each job's
+             `eval_scores` subcollection directly by parent reference — no
+             index of any kind required, since subcollection reads under a
+             known document path never need one.
+
+        This follows (2), the same index-dodging strategy as
+        `aggregate_qa_reports`, to avoid introducing any new Firestore index
+        requirement. Trade-off: `scan_limit` job reads plus one subcollection
+        read per job (fetched concurrently), so for a busy pipeline over a
+        wide window, raise `scan_limit` — and if judge-verdict volume grows
+        enough that this gets expensive, switch to (1) and provision the
+        collection-group index.
+
+        Only docs whose id starts with `judge_` (i.e. carry a `gate` field)
+        are treated as judge verdicts; `schema_validation`/`llm_judge` live-eval
+        docs in the same subcollection are ignored.
+
+        Also fetches each job's `human_review` subcollection (#682) by the
+        same parent-reference walk — no new Firestore index, since
+        subcollection reads under a known document path never need one — and
+        joins each flagged verdict to its human decision (keyed by `gate`,
+        the `human_review` doc id) so the rollup can compute judge-vs-human
+        agreement (#695). This doubles the per-job reads on top of (2)'s
+        existing `scan_limit` job scan; raise `scan_limit` accordingly for a
+        busy pipeline over a wide window.
+
+        Returns the rollup produced by
+        `app.core.judge_rollup.rollup_judge_verdicts`: `window`,
+        `verdicts_scanned`, and a `gates` list (per job_type x gate, sorted by
+        `fire_rate` descending, each carrying `reviewed`/`released`/
+        `acknowledged`/`regenerate_requested`/`false_positive_rate`/
+        `review_coverage`).
+        """
+        query = (
+            self.db.collection(self.COLLECTION)
+            .select(_JUDGE_ROLLUP_FIELDS)
+            .order_by("created_at", direction=firestore.Query.DESCENDING)
+            .limit(scan_limit)
+        )
+        job_docs = await query.get()
+
+        semaphore = asyncio.Semaphore(_JUDGE_ROLLUP_CONCURRENCY)
+
+        async def _fetch_verdicts(job_doc) -> list[dict]:
+            data = job_doc.to_dict() or {}
+            job_type = data.get("type") or "unknown"
+            async with semaphore:
+                eval_docs, human_docs = await asyncio.gather(
+                    job_doc.reference.collection("eval_scores").get(),
+                    job_doc.reference.collection("human_review").get(),
+                )
+            human_by_gate = {d.id: (d.to_dict() or {}) for d in human_docs}
+            out = []
+            for eval_doc in eval_docs:
+                if not eval_doc.id.startswith("judge_"):
+                    continue
+                entry = eval_doc.to_dict() or {}
+                entry["job_type"] = job_type
+                human_review = human_by_gate.get(entry.get("gate"))
+                if human_review:
+                    entry["human_decision"] = human_review.get("decision")
+                out.append(entry)
+            return out
+
+        results = await asyncio.gather(*(_fetch_verdicts(doc) for doc in job_docs))
+        entries = [entry for sub in results for entry in sub]
+        return rollup_judge_verdicts(entries, start, end, gate)
+
     async def move_to_dlq(
         self,
         job_id: str,
@@ -1588,6 +1750,75 @@ class JobQueueService:
             "story_adaptation_result": result,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         })
+
+    async def has_downstream_story_adaptation_jobs(self, project_id: str, part_index: int) -> bool:
+        """True if a storyboard/i2v_storyboard job already exists for this
+        project+part (#696 promote guard).
+
+        Every later stage (direction analysis, props, bg, images, video) only
+        runs after a storyboard job, so checking storyboard/i2v_storyboard
+        coverage is sufficient — no need to enumerate every downstream type.
+
+        NOTE: needs a Firestore composite index (project_id ASC, part_index
+        ASC, type ASC) — same story as the eval_scores collectionGroup index
+        noted in `qaReview.ts`; the first failed-precondition error carries a
+        console link to create it.
+        """
+        query = (
+            self.db.collection(self.COLLECTION)
+            .where("project_id", "==", project_id)
+            .where("part_index", "==", part_index)
+            .where("type", "in", [JobType.STORYBOARD.value, JobType.I2V_STORYBOARD.value])
+            .limit(1)
+        )
+        docs = await query.get()
+        return len(docs) > 0
+
+    async def promote_story_adaptation_result(
+        self,
+        *,
+        project_id: str,
+        part_index: int,
+        result: dict,
+        job_id: str,
+    ) -> None:
+        """Write a regenerated adaptation into the authoritative per-part doc
+        (#696). Mirrors the persist_result=True branch of
+        `story_adaptation_generation.py`'s handler exactly — same collection
+        path, same field shape, same write-once createdAt — so a promoted
+        regen is indistinguishable from a normal completed adaptation.
+        """
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        adaptation_ref = (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("storyAdaptation")
+            .document("data")
+            .collection("parts")
+            .document(f"part_{part_index}")
+        )
+        adaptation_doc = {
+            "projectId": project_id,
+            "partIndex": part_index,
+            "adaptedScenes": result["adaptedScenes"],
+            "genre": result["genre"],
+            "techLevel": result.get("techLevel"),
+            "visualTheme": result.get("visualTheme"),
+            "adaptationNotes": result["adaptationNotes"],
+            "estimatedTotalDuration": result["estimatedTotalDuration"],
+            "characterSummary": result["characterSummary"],
+            "totalClipCount": result["totalClipCount"],
+            "ragReferences": result["ragReferences"],
+            "ragSkipped": result["ragSkipped"],
+            "directionValidation": result.get("directionValidation", []),
+            "jobId": job_id,
+            "updatedAt": SERVER_TIMESTAMP,
+        }
+        existing = await adaptation_ref.get()
+        if not existing.exists:
+            adaptation_doc["createdAt"] = SERVER_TIMESTAMP
+        await adaptation_ref.set(adaptation_doc, merge=True)
 
     async def create_direction_analysis_job(
         self,
@@ -1840,6 +2071,33 @@ class JobQueueService:
         await eval_col.document("llm_judge").set(judge_score)
         logger.info(f"[EVAL] Wrote eval scores for job {job_id}")
 
+    async def write_judge_verdict(self, job_id: str, gate: str, verdict_doc: dict) -> None:
+        """Write one warn-only Path B judge gate's verdict (#673).
+
+        Writes to job_queue/{job_id}/eval_scores/judge_{gate}. Sibling of
+        write_eval_scores's live-eval docs in the same subcollection; the
+        parent job document and the deterministic qa_report are untouched.
+        """
+        job_ref = self._job_ref(job_id)
+        await job_ref.collection("eval_scores").document(f"judge_{gate}").set(verdict_doc)
+        logger.info(f"[JUDGE_QA] Wrote judge verdict gate={gate} for job {job_id}")
+
+    async def write_human_review(self, job_id: str, gate: str, review_doc: dict) -> None:
+        """Write a human reviewer's decision for one QA gate (#682).
+
+        Writes to job_queue/{job_id}/human_review/{gate}. Mirror-image of
+        write_judge_verdict's eval_scores subcollection; the parent job
+        document and the deterministic qa_report are untouched.
+        """
+        job_ref = self._job_ref(job_id)
+        await job_ref.collection("human_review").document(gate).set(review_doc, merge=True)
+        logger.info(f"[QA_REVIEW] Wrote human review gate={gate} for job {job_id}")
+
+    async def get_human_review(self, job_id: str, gate: str) -> dict | None:
+        """Read job_queue/{job_id}/human_review/{gate}, or None if absent (#696)."""
+        doc = await self._job_ref(job_id).collection("human_review").document(gate).get()
+        return doc.to_dict() if doc.exists else None
+
 
 class VideoClipService:
     """Service for updating video clips in project Firestore."""
@@ -1948,6 +2206,27 @@ class BackgroundAngleService:
             .collection("backgrounds")
             .document(bg_id)
         )
+
+    async def list_background_names(self, project_id: str) -> dict[str, str]:
+        """Return {name: bg_id} for every background already persisted in this
+        project (`bgSheet/settings/backgrounds/{bg_id}` docs, `name` field set by
+        the frontend on creation). Used by the bg-sheet QA harness (#662) to
+        detect a location being assigned a second, different bg_id.
+        """
+        backgrounds_ref = (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("bgSheet")
+            .document("settings")
+            .collection("backgrounds")
+        )
+        names: dict[str, str] = {}
+        async for doc in backgrounds_ref.stream():
+            data = doc.to_dict() or {}
+            name = data.get("name")
+            if name:
+                names[name] = doc.id
+        return names
 
     async def update_angle_status(
         self,
@@ -2272,6 +2551,66 @@ class StorySplitsService:
         """
         await self._doc_ref(project_id).delete()
         logger.debug(f"Deleted story splits for project {project_id}")
+
+
+class EpisodeSeriesService:
+    """Serialization counter for Gate 2 episode auto-count (#679).
+
+    A serialized web novel's episode numbers must continue across jobs and never
+    restart at 1, so the last episode number is persisted per series in
+    `episodeSeries/{series_id}` — the same series-scoped keying as
+    `characterMasters/{series_id}`.
+
+    Jobs submitted without a `series_id` are one-off: they always start at 1 and
+    nothing is persisted.
+    """
+
+    COLLECTION = "episodeSeries"
+
+    def __init__(self) -> None:
+        self.db = get_db()
+
+    def _doc_ref(self, series_id: str) -> DocumentReference:
+        return self.db.collection(self.COLLECTION).document(series_id)
+
+    async def get_last_episode_number(self, series_id: str) -> int:
+        """Last episode number published for `series_id`; 0 when the series is new."""
+        if not series_id:
+            return 0
+        doc = await self._doc_ref(series_id).get()
+        if not doc.exists:
+            return 0
+        value = (doc.to_dict() or {}).get("lastEpisodeNumber")
+        return value if isinstance(value, int) and value > 0 else 0
+
+    async def set_last_episode_number(
+        self,
+        series_id: str,
+        last_episode_number: int,
+        job_id: str | None = None,
+    ) -> None:
+        """Advance the series counter. Never moves it backwards.
+
+        A re-run of the same manuscript would otherwise rewind the series and
+        make the next job re-issue numbers that are already published.
+        """
+        if not series_id or last_episode_number <= 0:
+            return
+        current = await self.get_last_episode_number(series_id)
+        if last_episode_number <= current:
+            logger.info(
+                f"[EPISODE-SERIES] {series_id}: keeping counter at {current} "
+                f"(job reported {last_episode_number})"
+            )
+            return
+        data: dict[str, Any] = {
+            "lastEpisodeNumber": last_episode_number,
+            "updatedAt": datetime.now(timezone.utc),
+        }
+        if job_id is not None:
+            data["lastJobId"] = job_id
+        await self._doc_ref(series_id).set(data, merge=True)
+        logger.info(f"[EPISODE-SERIES] {series_id}: counter advanced to {last_episode_number}")
 
 
 class StoryboardService:
@@ -2692,6 +3031,7 @@ _bg_angle_service: BackgroundAngleService | None = None
 _prop_design_sheet_service: PropDesignSheetService | None = None
 _id_converter_service: IdConverterService | None = None
 _story_splits_service: StorySplitsService | None = None
+_episode_series_service: "EpisodeSeriesService | None" = None
 _storyboard_service: StoryboardService | None = None
 _i2v_script_service: I2VScriptService | None = None
 
@@ -2750,6 +3090,14 @@ def get_story_splits_service() -> StorySplitsService:
     if _story_splits_service is None:
         _story_splits_service = StorySplitsService()
     return _story_splits_service
+
+
+def get_episode_series_service() -> EpisodeSeriesService:
+    """Get or create EpisodeSeriesService instance."""
+    global _episode_series_service
+    if _episode_series_service is None:
+        _episode_series_service = EpisodeSeriesService()
+    return _episode_series_service
 
 
 def get_storyboard_service() -> StoryboardService:
