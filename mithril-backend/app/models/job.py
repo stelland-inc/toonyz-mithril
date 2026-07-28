@@ -1699,6 +1699,24 @@ class VideoAssembleJobStatusResponse(BaseModel):
     completed_at: datetime | None = None
 
 
+class HumanReviewSubmitRequest(BaseModel):
+    """Request model for submitting a human QA review decision (#682)."""
+
+    job_id: str
+    gate: str
+    decision: Literal["released", "regenerate_requested", "acknowledged"]
+    reviewer_note: str | None = None
+
+
+class HumanReviewResponse(BaseModel):
+    """Response model for a submitted human QA review decision (#682)."""
+
+    job_id: str
+    gate: str
+    decision: str
+    reviewed_at: str
+
+
 # ============================================================================
 # Production Template Models
 # ============================================================================

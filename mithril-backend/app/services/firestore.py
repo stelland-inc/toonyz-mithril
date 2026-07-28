@@ -1888,6 +1888,17 @@ class JobQueueService:
         await job_ref.collection("eval_scores").document(f"judge_{gate}").set(verdict_doc)
         logger.info(f"[JUDGE_QA] Wrote judge verdict gate={gate} for job {job_id}")
 
+    async def write_human_review(self, job_id: str, gate: str, review_doc: dict) -> None:
+        """Write a human reviewer's decision for one QA gate (#682).
+
+        Writes to job_queue/{job_id}/human_review/{gate}. Mirror-image of
+        write_judge_verdict's eval_scores subcollection; the parent job
+        document and the deterministic qa_report are untouched.
+        """
+        job_ref = self._job_ref(job_id)
+        await job_ref.collection("human_review").document(gate).set(review_doc, merge=True)
+        logger.info(f"[QA_REVIEW] Wrote human review gate={gate} for job {job_id}")
+
 
 class VideoClipService:
     """Service for updating video clips in project Firestore."""

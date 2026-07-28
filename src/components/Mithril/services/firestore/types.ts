@@ -1719,3 +1719,117 @@ export interface EvalScoreJudgeDoc {
 }
 
 export type EvalScoreDoc = EvalScoreSchemaDoc | EvalScoreJudgeDoc;
+
+// ============================================
+// QA Loop Human Review (#682)
+// ============================================
+
+/**
+ * A sampled Path B judge verdict (#672-677), written by the backend to
+ * job_queue/{job_id}/eval_scores/judge_{gate}. Matches
+ * `app/workers/handlers/judge_qa.py`'s `verdict_doc` shape exactly.
+ */
+export interface JudgeVerdictDoc {
+  gate: QaGateId | string;
+  sampled: boolean;
+  verdict: 'pass' | 'fail' | 'needs_human_review' | 'not_applicable' | 'error' | null;
+  reason: string | null;
+  model: string | null;
+  details: Record<string, unknown> | null;
+  evaluated_at: string;
+}
+
+export type HumanReviewDecision = 'released' | 'regenerate_requested' | 'acknowledged';
+
+/**
+ * A human reviewer's decision, written to job_queue/{job_id}/human_review/{gate}
+ * by `POST /api/v1/qa-review/submit`. Matches `HumanReviewSubmitRequest`/
+ * the `review_doc` shape in `app/api/routes/qa_review.py`.
+ */
+export interface HumanReviewDoc {
+  gate: string;
+  decision: HumanReviewDecision;
+  reviewer_user_id: string;
+  reviewer_note: string | null;
+  reviewed_at: string;
+}
+
+export type QaGateId =
+  | 'gate3_character_labeling_role'
+  | 'gate4_story_adaptation_break'
+  | 'gate7_prop_style_identity'
+  | 'gate10_webnovel_trailer_camera';
+
+/** Gate 4's `details` shape — see `story_adaptation_judge.py::combine()`. */
+export interface Gate4JudgeDetails extends Record<string, unknown> {
+  model_a: {
+    model: string | null;
+    verdict: string | null;
+    reason: string | null;
+    answers: Array<{
+      question: string;
+      verdict: 'pass' | 'fail';
+      scene_indexes: number[];
+      reason: string;
+    }>;
+    usage: Record<string, unknown>;
+  };
+  model_b: {
+    model: string | null;
+    verdict: string | null;
+    reason: string | null;
+    answers: Array<{
+      question: string;
+      verdict: 'pass' | 'fail';
+      scene_indexes: number[];
+      reason: string;
+    }>;
+    usage: Record<string, unknown>;
+  };
+  total_tokens: number;
+  disagreement_questions?: string[];
+}
+
+/** Gate 10's `details` shape — see `webnovel_trailer_judge.py::_judge_fn()`. */
+export interface Gate10JudgeDetails extends Record<string, unknown> {
+  instructed_technique: string | null;
+  camera_checked: boolean;
+  actual_duration: number;
+  requested_duration: number | null | undefined;
+}
+
+/** Gate 7's `details` shape — see `prop_design_judge.py::_judge_fn()`. */
+export interface Gate7JudgeDetails extends Record<string, unknown> {
+  prop_category: string | null | undefined;
+  style_score: number | null | undefined;
+  style_pass: boolean | null | undefined;
+  style_drift: string | null | undefined;
+  style_retry_count: number | null | undefined;
+  style_attempt: number | null | undefined;
+  style_retry_fired: boolean;
+  style_attempts: unknown;
+  identity_score: number | null;
+  identity_threshold: number;
+  identity_breakdown: unknown;
+}
+
+/** Per-rule aggregate from `GET /api/v1/monitoring/qa-report` (`app/core/qa_rollup.py`). */
+export interface QaReportRuleRollup {
+  job_type: string;
+  item: string;
+  label: string;
+  pass: number;
+  warn: number;
+  fail: number;
+  not_applicable: number;
+  total: number;
+  fail_rate: number;
+}
+
+export interface QaReportRollup {
+  window: { start: string; end: string };
+  jobs_scanned: number;
+  jobs_with_report: number;
+  repaired_total: number;
+  rules: QaReportRuleRollup[];
+}
