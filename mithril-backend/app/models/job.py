@@ -1760,6 +1760,23 @@ class RegenerateResponse(BaseModel):
     requested_at: str
 
 
+class PromoteRegenerationRequest(BaseModel):
+    """Request model to promote a completed gate4 regeneration (#696)."""
+
+    job_id: str
+    gate: str
+
+
+class PromoteRegenerationResponse(BaseModel):
+    """Response model after a regeneration result has been promoted (#696)."""
+
+    job_id: str
+    gate: str
+    regeneration_job_id: str
+    part_index: int
+    promoted_at: str
+
+
 # ============================================================================
 # Production Template Models
 # ============================================================================

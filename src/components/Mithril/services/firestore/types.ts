@@ -1759,6 +1759,11 @@ export interface HumanReviewDoc {
   regeneration_attempt_count?: number;
   regeneration_requested_at?: string;
   regeneration_requested_by?: string;
+  // Promote bookkeeping (#696, gate4 only), merged by
+  // `POST /api/v1/qa-review/regenerate/promote`.
+  promoted_job_id?: string;
+  promoted_at?: string;
+  promoted_by?: string;
 }
 
 /** Response of `POST /api/v1/qa-review/regenerate/preview` (#696). Read-only. */
@@ -1781,6 +1786,15 @@ export interface RegenerateResult {
   regeneration_job_type: string;
   attempt_number: number;
   requested_at: string;
+}
+
+/** Response of `POST /api/v1/qa-review/regenerate/promote` (#696, gate4 only). */
+export interface PromoteRegenerationResult {
+  job_id: string;
+  gate: string;
+  regeneration_job_id: string;
+  part_index: number;
+  promoted_at: string;
 }
 
 export type QaGateId =

@@ -21,6 +21,7 @@ import type {
   HumanReviewDecision,
   HumanReviewDoc,
   JudgeVerdictDoc,
+  PromoteRegenerationResult,
   QaGateId,
   RegeneratePreviewResult,
   RegenerateResult,
@@ -174,4 +175,23 @@ export async function requestRegenerate(jobId: string, gate: string): Promise<Re
     throw new Error((data as { error?: string }).error || `Failed to regenerate (${response.status})`);
   }
   return data as RegenerateResult;
+}
+
+/**
+ * Promotes a completed gate4 regeneration into the authoritative adaptation
+ * (#696). Backend refuses if any storyboard/i2v_storyboard job already exists
+ * for the project/part — see `promote_regeneration` in `qa_review.py`.
+ */
+export async function promoteRegeneration(jobId: string, gate: string): Promise<PromoteRegenerationResult> {
+  const response = await fetch('/api/qa-review/regenerate/promote', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ job_id: jobId, gate }),
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error((data as { error?: string }).error || `Failed to promote (${response.status})`);
+  }
+  return data as PromoteRegenerationResult;
 }

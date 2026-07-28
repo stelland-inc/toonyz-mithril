@@ -19,6 +19,7 @@ import {
   submitHumanReview,
   previewRegenerate,
   requestRegenerate,
+  promoteRegeneration,
 } from "@/components/Mithril/services/firestore/qaReview";
 import type {
   FlaggedJudgeVerdict,
@@ -101,9 +102,19 @@ function Gate7RegenResult({
 function Gate4RegenResult({
   original,
   regenerated,
+  promotedJobId,
+  regenerationJobId,
+  onPromote,
+  promoting,
+  promoteError,
 }: {
   original: JobQueueDocument["story_adaptation_result"] | undefined;
   regenerated: JobQueueDocument["story_adaptation_result"] | undefined;
+  promotedJobId: string | undefined;
+  regenerationJobId: string;
+  onPromote: () => void;
+  promoting: boolean;
+  promoteError: string | null;
 }) {
   const [expandedScenes, setExpandedScenes] = useState<Set<number>>(new Set());
   const noop = () => {};
@@ -113,14 +124,31 @@ function Gate4RegenResult({
   }
 
   const diff = computeSummaryDiff(original, regenerated);
+  const alreadyPromoted = promotedJobId === regenerationJobId;
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm rounded-md bg-gray-50 dark:bg-black/20 px-3 py-2">
-        <span className="text-xs font-semibold uppercase text-gray-500">Regenerated vs original</span>
-        <span>Scenes {diff.left.sceneCount} → {diff.right.sceneCount}</span>
-        <span>Clips {diff.left.totalClips} → {diff.right.totalClips}</span>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm rounded-md bg-gray-50 dark:bg-black/20 px-3 py-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="text-xs font-semibold uppercase text-gray-500">Regenerated vs original</span>
+          <span>Scenes {diff.left.sceneCount} → {diff.right.sceneCount}</span>
+          <span>Clips {diff.left.totalClips} → {diff.right.totalClips}</span>
+        </div>
+        {alreadyPromoted ? (
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+            <CheckCircle2 className="w-3.5 h-3.5" /> Promoted
+          </span>
+        ) : (
+          <Button size="sm" variant="outline" disabled={promoting} onClick={onPromote}>
+            {promoting ? "Promoting…" : "Promote to production"}
+          </Button>
+        )}
       </div>
+      {promoteError && (
+        <div className="p-2 rounded-md bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-xs">
+          {promoteError}
+        </div>
+      )}
       <AdaptedStoryTable
         scenes={(regenerated.adaptedScenes ?? []) as AdaptedScene[]}
         expandedScenes={expandedScenes}
@@ -150,6 +178,8 @@ export function QaReviewItemDetail({ verdict, job, onClose }: QaReviewItemDetail
   const [regenSubmitting, setRegenSubmitting] = useState(false);
   const [regenError, setRegenError] = useState<string | null>(null);
   const [regenJob, setRegenJob] = useState<JobQueueDocument | null>(null);
+  const [promoting, setPromoting] = useState(false);
+  const [promoteError, setPromoteError] = useState<string | null>(null);
 
   const regenSupported = REGEN_SUPPORTED_GATES.has(verdict.gate);
 
@@ -162,6 +192,8 @@ export function QaReviewItemDetail({ verdict, job, onClose }: QaReviewItemDetail
     setRegenConfirming(false);
     setRegenError(null);
     setRegenJob(null);
+    setPromoting(false);
+    setPromoteError(null);
     const unsubscribe = subscribeToHumanReviewStatus(
       verdict.jobId,
       verdict.gate,
@@ -206,6 +238,18 @@ export function QaReviewItemDetail({ verdict, job, onClose }: QaReviewItemDetail
       setRegenError(err instanceof Error ? err.message : "Failed to enqueue regeneration");
     } finally {
       setRegenSubmitting(false);
+    }
+  }
+
+  async function handlePromote() {
+    setPromoteError(null);
+    setPromoting(true);
+    try {
+      await promoteRegeneration(verdict.jobId, verdict.gate);
+    } catch (err) {
+      setPromoteError(err instanceof Error ? err.message : "Failed to promote regeneration");
+    } finally {
+      setPromoting(false);
     }
   }
 
@@ -414,7 +458,9 @@ export function QaReviewItemDetail({ verdict, job, onClose }: QaReviewItemDetail
             <p className="text-xs text-gray-500">
               Job {existingReview.regeneration_job_id}
               {verdict.gate === "gate4_story_adaptation_break" &&
-                " · comparison run only, production adaptation was not overwritten"}
+                (existingReview.promoted_job_id === existingReview.regeneration_job_id
+                  ? " · promoted to production"
+                  : " · comparison run only, production adaptation was not overwritten")}
             </p>
           </div>
         )}
@@ -429,6 +475,11 @@ export function QaReviewItemDetail({ verdict, job, onClose }: QaReviewItemDetail
               <Gate4RegenResult
                 original={job?.story_adaptation_result}
                 regenerated={regenJob?.story_adaptation_result}
+                promotedJobId={existingReview.promoted_job_id}
+                regenerationJobId={existingReview.regeneration_job_id}
+                onPromote={handlePromote}
+                promoting={promoting}
+                promoteError={promoteError}
               />
             )}
           </div>

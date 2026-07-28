@@ -28,6 +28,8 @@ from app.core.qa_regenerate import (
 from app.models.job import (
     HumanReviewResponse,
     HumanReviewSubmitRequest,
+    PromoteRegenerationRequest,
+    PromoteRegenerationResponse,
     PropDesignSheetJobSubmitRequest,
     RegeneratePreviewRequest,
     RegeneratePreviewResponse,
@@ -245,4 +247,98 @@ async def regenerate(
         regeneration_job_type=GATE_JOB_TYPE[request.gate],
         attempt_number=eligibility.attempt_number,
         requested_at=requested_at,
+    )
+
+
+@router.post("/regenerate/promote", response_model=PromoteRegenerationResponse)
+async def promote_regeneration(
+    request: PromoteRegenerationRequest,
+    user: AuthenticatedUser,
+) -> PromoteRegenerationResponse:
+    """Promote a completed gate4 regeneration into the authoritative adaptation (#696).
+
+    Only safe because of the guard below: if any storyboard/i2v_storyboard job
+    already exists for this project+part, the old adaptation has already been
+    consumed downstream and promoting would silently invalidate it (#566 isn't
+    built to handle that) — so promote is refused. Gate 7 doesn't need this
+    endpoint: its regen already IS production the moment it completes.
+    """
+    if request.gate != "gate4_story_adaptation_break":
+        raise HTTPException(
+            status_code=400, detail=f"Promote is only wired for gate4, got {request.gate!r}"
+        )
+
+    service = get_job_queue_service()
+
+    job = await service.get_job(request.job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail=f"Job {request.job_id} not found")
+
+    review_doc = await service.get_human_review(request.job_id, request.gate)
+    regen_job_id = (review_doc or {}).get("regeneration_job_id")
+    if not regen_job_id:
+        raise HTTPException(
+            status_code=409, detail="No regeneration has been requested for this job/gate"
+        )
+
+    regen_job = await service.get_job(regen_job_id)
+    regen_done = (
+        regen_job and regen_job.status.value == "completed" and regen_job.story_adaptation_result
+    )
+    if not regen_done:
+        raise HTTPException(
+            status_code=409, detail="Regeneration job is not a completed adaptation yet"
+        )
+
+    part_index = job.part_index if job.part_index is not None else 0
+
+    downstream_exists = await service.has_downstream_story_adaptation_jobs(
+        job.project_id, part_index
+    )
+    if downstream_exists:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Downstream storyboard work already exists for this project/part — "
+                "promoting would silently invalidate it. Not supported yet (see #566)."
+            ),
+        )
+
+    try:
+        await service.promote_story_adaptation_result(
+            project_id=job.project_id,
+            part_index=part_index,
+            result=regen_job.story_adaptation_result,
+            job_id=regen_job_id,
+        )
+    except Exception as e:
+        import traceback
+        logger.error(f"Failed to promote regeneration: {type(e).__name__}: {e}")
+        logger.error(traceback.format_exc())
+        raise HTTPException(
+            status_code=502, detail=f"Failed to promote regeneration: {type(e).__name__}: {e}"
+        )
+
+    promoted_at = datetime.now(timezone.utc).isoformat()
+    await service.write_human_review(
+        request.job_id,
+        request.gate,
+        {
+            "promoted_job_id": regen_job_id,
+            "promoted_at": promoted_at,
+            "promoted_by": user.uid,
+        },
+    )
+
+    logger.info(
+        f"[QA_REGENERATE] promoted gate=gate4 job={request.job_id} "
+        f"regen={regen_job_id} part={part_index}"
+    )
+
+    return PromoteRegenerationResponse(
+        job_id=request.job_id,
+        gate=request.gate,
+        regeneration_job_id=regen_job_id,
+        part_index=part_index,
+        promoted_at=promoted_at,
     )

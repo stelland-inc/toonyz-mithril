@@ -1751,6 +1751,75 @@ class JobQueueService:
             "updated_at": datetime.now(timezone.utc).isoformat(),
         })
 
+    async def has_downstream_story_adaptation_jobs(self, project_id: str, part_index: int) -> bool:
+        """True if a storyboard/i2v_storyboard job already exists for this
+        project+part (#696 promote guard).
+
+        Every later stage (direction analysis, props, bg, images, video) only
+        runs after a storyboard job, so checking storyboard/i2v_storyboard
+        coverage is sufficient — no need to enumerate every downstream type.
+
+        NOTE: needs a Firestore composite index (project_id ASC, part_index
+        ASC, type ASC) — same story as the eval_scores collectionGroup index
+        noted in `qaReview.ts`; the first failed-precondition error carries a
+        console link to create it.
+        """
+        query = (
+            self.db.collection(self.COLLECTION)
+            .where("project_id", "==", project_id)
+            .where("part_index", "==", part_index)
+            .where("type", "in", [JobType.STORYBOARD.value, JobType.I2V_STORYBOARD.value])
+            .limit(1)
+        )
+        docs = await query.get()
+        return len(docs) > 0
+
+    async def promote_story_adaptation_result(
+        self,
+        *,
+        project_id: str,
+        part_index: int,
+        result: dict,
+        job_id: str,
+    ) -> None:
+        """Write a regenerated adaptation into the authoritative per-part doc
+        (#696). Mirrors the persist_result=True branch of
+        `story_adaptation_generation.py`'s handler exactly — same collection
+        path, same field shape, same write-once createdAt — so a promoted
+        regen is indistinguishable from a normal completed adaptation.
+        """
+        from google.cloud.firestore_v1 import SERVER_TIMESTAMP
+
+        adaptation_ref = (
+            self.db.collection("projects")
+            .document(project_id)
+            .collection("storyAdaptation")
+            .document("data")
+            .collection("parts")
+            .document(f"part_{part_index}")
+        )
+        adaptation_doc = {
+            "projectId": project_id,
+            "partIndex": part_index,
+            "adaptedScenes": result["adaptedScenes"],
+            "genre": result["genre"],
+            "techLevel": result.get("techLevel"),
+            "visualTheme": result.get("visualTheme"),
+            "adaptationNotes": result["adaptationNotes"],
+            "estimatedTotalDuration": result["estimatedTotalDuration"],
+            "characterSummary": result["characterSummary"],
+            "totalClipCount": result["totalClipCount"],
+            "ragReferences": result["ragReferences"],
+            "ragSkipped": result["ragSkipped"],
+            "directionValidation": result.get("directionValidation", []),
+            "jobId": job_id,
+            "updatedAt": SERVER_TIMESTAMP,
+        }
+        existing = await adaptation_ref.get()
+        if not existing.exists:
+            adaptation_doc["createdAt"] = SERVER_TIMESTAMP
+        await adaptation_ref.set(adaptation_doc, merge=True)
+
     async def create_direction_analysis_job(
         self,
         request: DirectionAnalysisJobSubmitRequest,
