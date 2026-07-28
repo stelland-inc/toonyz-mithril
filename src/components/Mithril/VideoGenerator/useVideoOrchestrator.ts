@@ -17,6 +17,8 @@ interface SubmitJobParams {
   duration: number;
   aspectRatio: '16:9' | '9:16';
   apiKey?: string;
+  // True when submitted from the WebnovelTrailer stage (#676 Gate 10 scoping)
+  isTrailerMode?: boolean;
 }
 
 interface SubmitBatchParams {

@@ -9,6 +9,8 @@ from app.core.errors import (
     VideoJobError,
     classify_exception,
 )
+from app.core.image_size_qa import build_image_size_qa_report, repair_image_to_aspect_ratio
+from app.core.qa_reroll import select_reroll_targets
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_image_output
@@ -20,6 +22,13 @@ from app.services.s3 import download_image, generate_image_filename, upload_imag
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+# Targeted-reroll opt-in for Gate 9 QA rules (#664). MEASURE-FIRST: stays empty
+# until >=1 week of observe-only data shows a rule fires often enough to justify
+# the reroll cost. Add a rule's `item` name here — and supply the per-image
+# reroll callbacks to run_targeted_reroll — to enable it. (Note: the Gate 9 size
+# check is already repaired in code; reroll here is for any future rule.)
+REROLL_RULES: frozenset[str] = frozenset()
 
 
 class CancellationRequested(Exception):
@@ -263,6 +272,23 @@ async def _stage_upload(
     s3_file_name = generate_image_filename(job.project_id, job.frame_id or job.id, job.id)
     logger.debug(f"[IMAGE-GEN] {job.id} - Generated S3 filename: {s3_file_name}")
 
+    # Size/aspect-ratio repair (#663, Gate 9): center-crop off-spec output onto
+    # the requested aspect ratio BEFORE upload so the corrected bytes are the
+    # ones stored. Non-blocking — on any failure the original bytes are kept.
+    repaired_records: list[dict] = []
+    try:
+        repaired_bytes, repair_record = repair_image_to_aspect_ratio(image_bytes, job.aspect_ratio)
+        if repair_record is not None:
+            image_bytes = repaired_bytes
+            repaired_records.append(repair_record)
+            logger.info(
+                "[IMAGE-GEN] %s - repaired image %s -> %s (center-crop to %s)",
+                job.id, repair_record["old"], repair_record["new"], job.aspect_ratio,
+            )
+    except Exception:
+        logger.warning(f"[IMAGE-GEN] {job.id} - aspect-ratio repair failed", exc_info=True)
+        repaired_records = []
+
     # Upload to S3
     logger.info(f"[IMAGE-GEN] {job.id} - Uploading {len(image_bytes)} bytes to S3...")
     try:
@@ -273,9 +299,42 @@ async def _stage_upload(
         logger.error(f"[IMAGE-GEN] {job.id} - ✗ S3 upload failed: {e}")
         raise VideoJobError.internal(f"S3 upload failed: {e}")
 
+    # Size/aspect-ratio QA (#663, Gate 9): trivial, non-blocking, observability-only.
+    # Runs on the post-repair bytes, so a repaired image reports pass. Any
+    # exception here is caught, logged, and results in qa_report=None — it must
+    # never fail or gate the image job.
+    qa_report = None
+    try:
+        qa_report = build_image_size_qa_report(
+            job.id, image_bytes, job.aspect_ratio, repaired=repaired_records,
+        )
+        qa_items = qa_report.get("items", [])
+        failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
+        logger.info(
+            "[IMAGE-GEN] %s - QA harness: overall_pass=%s failed_items=%s",
+            job.id, qa_report.get("overall_pass"), failed_items,
+        )
+
+        # Targeted per-unit reroll (#664). No-op while REROLL_RULES is empty
+        # (measure-first): select_reroll_targets returns [] so nothing is
+        # re-called. When a rule is opted in, build the per-image reroll
+        # callbacks and drive run_targeted_reroll here, then rebuild qa_report
+        # so any exhausted unit stays surfaced.
+        reroll_targets = select_reroll_targets(qa_items, REROLL_RULES)
+        if reroll_targets:
+            logger.info(
+                "[IMAGE-GEN] %s - %d QA rule(s) opted into reroll: %s",
+                job.id, len(reroll_targets),
+                [t.rule_item for t in reroll_targets],
+            )
+    except Exception:
+        logger.warning(f"[IMAGE-GEN] {job.id} - QA harness failed to build report", exc_info=True)
+        qa_report = None
+
     return {
         "image_url": image_url,
         "s3_file_name": s3_file_name,
+        "qa_report": qa_report,
     }
 
 
@@ -300,6 +359,7 @@ async def _stage_complete(
         image_url=result["image_url"],
         s3_file_name=result["s3_file_name"],
         progress=1.0,
+        qa_report=result.get("qa_report"),
     )
     logger.info(f"[IMAGE-GEN] {job.id} - ✓ Job queue updated")
 

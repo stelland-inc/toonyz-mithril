@@ -99,6 +99,30 @@ export interface Cliffhanger {
 export interface PartWithAnalysis {
   text: string;
   cliffhangers: Cliffhanger[];
+  // Gate 2 episode auto-count (#679). Present only when the split ran in
+  // episode mode; undefined on the classic fixed-num_parts path.
+  episodeNumber?: number;
+  cliffhangerSentence?: string;
+  charCount?: number;
+}
+
+/**
+ * Gate 2 (#679) options for a story split.
+ *
+ * When `autoEpisodes` is true the backend decides the episode count itself and
+ * `numParts` is ignored. `seriesId` makes episode numbers continue across jobs
+ * for an ongoing serialization instead of restarting at 1.
+ *
+ * Mode is normally selected by the backend's EPISODE_AUTO_SPLIT_ENABLED flag, not
+ * here — StorySplitter reads it from the config endpoint and mirrors it. Setting
+ * `autoEpisodes` explicitly is an override that works even when the flag is off,
+ * kept for probe / eval callers; the backend ORs the two.
+ */
+export interface StorySplitOptions {
+  autoEpisodes?: boolean;
+  seriesId?: string;
+  episodeMinChars?: number;
+  episodeMaxChars?: number;
 }
 
 export interface SplitResult {
@@ -266,7 +290,7 @@ interface MithrilContextProps {
 
   // Story Splitter (Stage 2)
   storySplitter: StorySplitterState;
-  startStorySplit: (text: string, guidelines: string, numParts: number) => Promise<void>;
+  startStorySplit: (text: string, guidelines: string, numParts: number, options?: StorySplitOptions) => Promise<void>;
   clearStorySplit: () => void;
 
   // Story Adaptation (Stage 4a)
@@ -918,7 +942,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   useDirectionAnalysisSubscription(currentProjectId, loadFromFirestore);
 
   // Story Splitter methods
-  const startStorySplit = useCallback(async (text: string, guidelines: string, numParts: number) => {
+  const startStorySplit = useCallback(async (text: string, guidelines: string, numParts: number, options?: StorySplitOptions) => {
     if (!text) {
       setStorySplitter(prev => ({
         ...prev,
@@ -943,8 +967,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
     try {
       // Submit job to orchestrator
-      // Special case: if numParts is 1, don't call API - just create a single part
-      if (numParts === 1) {
+      // Special case: if numParts is 1, don't call API - just create a single part.
+      // Skipped in auto-episode mode, where numParts carries no meaning at all —
+      // the backend decides the count, and it may well be more than one.
+      if (numParts === 1 && !options?.autoEpisodes) {
         const singlePart = {
           text,
           cliffhangers: [], // No cliffhangers for single part
@@ -979,6 +1005,11 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           guidelines,
           numParts,
           apiKey: customApiKey,
+          // Gate 2 (#679); omitted fields keep the classic fixed-parts behaviour.
+          autoEpisodes: options?.autoEpisodes ?? false,
+          seriesId: options?.seriesId,
+          episodeMinChars: options?.episodeMinChars,
+          episodeMaxChars: options?.episodeMaxChars,
         }),
       });
 

@@ -1682,3 +1682,133 @@ async def run_live_eval_job(job_id: str, job_type: str, result_dict: dict) -> di
             "status": "eval_error",
             "error": str(e),
         }
+
+
+# ============================================================================
+# Path B Judge Gate Tasks (#672)
+# ============================================================================
+
+
+@broker.task
+async def run_gate7_judge_job(job_id: str) -> dict:
+    """
+    Fire-and-forget Gate 7 PropDesigner style/identity judge task (#674).
+
+    Swallows all exceptions so judge failures never surface as DLQ entries or
+    affect the parent PropDesigner job's completed status.
+
+    Args:
+        job_id: The completed prop_design_sheet job's Firestore ID
+
+    Returns:
+        dict with judge result or {"status": "judge_error", ...} on failure
+    """
+    from app.workers.handlers.prop_design_judge import run_gate7_judge
+
+    try:
+        await run_gate7_judge(job_id)
+        logger.info(f"[GATE7-JUDGE-TASK] Judge for job {job_id} completed")
+        return {"job_id": job_id, "status": "judge_ok"}
+    except Exception as e:
+        logger.exception(f"[GATE7-JUDGE-TASK] Judge for job {job_id} raised unexpectedly")
+        return {"job_id": job_id, "status": "judge_error", "error": str(e)}
+
+
+@broker.task
+async def run_gate2_judge_job(job_id: str) -> dict:
+    """
+    Fire-and-forget Gate 2 episode-ending curiosity judge task (#679).
+
+    Swallows all exceptions so judge failures never surface as DLQ entries or
+    affect the parent StorySplitter job's completed status.
+
+    Args:
+        job_id: The completed story_splitter job's Firestore ID
+
+    Returns:
+        dict with judge result or {"status": "judge_error", ...} on failure
+    """
+    from app.workers.handlers.episode_split_judge import run_gate2_judge
+
+    try:
+        await run_gate2_judge(job_id)
+        logger.info(f"[GATE2-JUDGE-TASK] Judge for job {job_id} completed")
+        return {"job_id": job_id, "status": "judge_ok"}
+    except Exception as e:
+        logger.exception(f"[GATE2-JUDGE-TASK] Judge for job {job_id} raised unexpectedly")
+        return {"job_id": job_id, "status": "judge_error", "error": str(e)}
+
+
+@broker.task
+async def run_gate3_judge_job(job_id: str) -> dict:
+    """
+    Fire-and-forget Gate 3 CharacterLabeling role-classification judge task (#675).
+
+    Swallows all exceptions so judge failures never surface as DLQ entries or
+    affect the parent CharacterLabeling job's completed status.
+
+    Args:
+        job_id: The completed character_labeling job's Firestore ID
+
+    Returns:
+        dict with judge result or {"status": "judge_error", ...} on failure
+    """
+    from app.workers.handlers.character_labeling_judge import run_gate3_judge
+
+    try:
+        await run_gate3_judge(job_id)
+        logger.info(f"[GATE3-JUDGE-TASK] Judge for job {job_id} completed")
+        return {"job_id": job_id, "status": "judge_ok"}
+    except Exception as e:
+        logger.exception(f"[GATE3-JUDGE-TASK] Judge for job {job_id} raised unexpectedly")
+        return {"job_id": job_id, "status": "judge_error", "error": str(e)}
+
+
+@broker.task
+async def run_gate10_judge_job(job_id: str) -> dict:
+    """
+    Fire-and-forget Gate 10 WebnovelTrailer frame-sample camera judge task (#676).
+
+    Swallows all exceptions so judge failures never surface as DLQ entries or
+    affect the parent VIDEO job's completed status.
+
+    Args:
+        job_id: The completed trailer VIDEO job's Firestore ID
+
+    Returns:
+        dict with judge result or {"status": "judge_error", ...} on failure
+    """
+    from app.workers.handlers.webnovel_trailer_judge import run_gate10_judge
+
+    try:
+        await run_gate10_judge(job_id)
+        logger.info(f"[GATE10-JUDGE-TASK] Judge for job {job_id} completed")
+        return {"job_id": job_id, "status": "judge_ok"}
+    except Exception as e:
+        logger.exception(f"[GATE10-JUDGE-TASK] Judge for job {job_id} raised unexpectedly")
+        return {"job_id": job_id, "status": "judge_error", "error": str(e)}
+
+
+@broker.task
+async def run_gate4_judge_job(job_id: str) -> dict:
+    """
+    Fire-and-forget Gate 4 StoryAdaptation dual-model story-break judge task (#677 B5b).
+
+    Swallows all exceptions so judge failures never surface as DLQ entries or
+    affect the parent StoryAdaptation job's completed status.
+
+    Args:
+        job_id: The completed story_adaptation job's Firestore ID
+
+    Returns:
+        dict with judge result or {"status": "judge_error", ...} on failure
+    """
+    from app.workers.handlers.story_adaptation_judge import run_gate4_judge
+
+    try:
+        await run_gate4_judge(job_id)
+        logger.info(f"[GATE4-JUDGE-TASK] Judge for job {job_id} completed")
+        return {"job_id": job_id, "status": "judge_ok"}
+    except Exception as e:
+        logger.exception(f"[GATE4-JUDGE-TASK] Judge for job {job_id} raised unexpectedly")
+        return {"job_id": job_id, "status": "judge_error", "error": str(e)}

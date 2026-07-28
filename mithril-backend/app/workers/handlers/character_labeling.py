@@ -11,6 +11,7 @@ from google import genai
 from app.config import get_settings
 from app.core import character_similarity
 from app.core.errors import VideoJobError, classify_exception
+from app.core.judge_sampling import should_sample
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
 from app.services import s3 as s3_service
@@ -140,6 +141,19 @@ async def process_character_labeling(
             extracted_characters=extracted,
             proposed_upserts=proposals,
         )
+
+        # Gate 3 judge (#675) — warn-only, sampled; never gates this job.
+        # Sampled here as well as inside the harness (same deterministic function, same
+        # job_id) so unsampled jobs never occupy a broker slot.
+        try:
+            if settings.judge_gate3_enabled and should_sample(job_id, settings.judge_gate3_sample_rate):
+                from app.workers.tasks import run_gate3_judge_job
+                await run_gate3_judge_job.kiq(job_id)
+                logger.info(f"[CHARACTER-LABELING] {job_id} - Dispatched Gate 3 judge task")
+        except Exception as _judge_exc:
+            logger.warning(
+                f"[CHARACTER-LABELING] {job_id} - Failed to dispatch Gate 3 judge task: {_judge_exc}"
+            )
 
         logger.info(
             f"[CHARACTER-LABELING] {job_id} completed with "

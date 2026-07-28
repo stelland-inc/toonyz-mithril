@@ -52,6 +52,8 @@ interface OrchestratorSubmitRequest {
   apiKey?: string;
   // Correlation ID for end-to-end tracing (optional)
   correlationId?: string;
+  // True when submitted from the WebnovelTrailer stage (#676 Gate 10 scoping)
+  isTrailerMode?: boolean;
 }
 
 export async function POST(request: NextRequest) {
@@ -112,6 +114,7 @@ export async function POST(request: NextRequest) {
         api_key: body.apiKey,
         // Correlation ID forwarded for end-to-end tracing
         correlation_id: correlationId,
+        is_trailer_mode: body.isTrailerMode ?? false,
       }),
     });
 
