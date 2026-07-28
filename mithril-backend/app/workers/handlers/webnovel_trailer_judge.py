@@ -18,6 +18,23 @@ Two components:
 Mandatory human review for climax/cliffhanger scenes is a SEPARATE,
 unconditional surface (frontend issue #685) — this judge never gates, and its
 sampled verdict is not what drives that review queue.
+
+Overlap with the refine-prompts alignment check (#676 blocker 1) — RESOLVED, no
+overlap:
+- `src/app/api/webnovel-trailer/refine-prompts/route.ts` ran PRE-generation on a
+  single start frame and asked "does the prompt's subject match the image?",
+  rewriting the prompt on mismatch. Gate 10 runs POST-generation over 5 ordered
+  frames and asks "did the instructed camera motion actually happen?", warning
+  only. Different axis, different timing, different action — complementary, not
+  duplicated work.
+- Moot in practice: both call sites (bulk `handleRefinePrompts` and per-clip
+  `handleRefineClip` in `WebnovelTrailer/index.tsx`) were intentionally dropped
+  by `df603fd0`. The route is unreferenced; nothing replaced it.
+- If refine-prompts is ever reinstated, note the coupling: it rewrites the same
+  `job.prompt` that `_detect_instructed_technique` regexes below. Its rule 3
+  ("keep any camera movement instructions… they MUST appear at the start") is a
+  soft LLM guarantee, and a rewrite that drops the camera term makes this gate
+  silently skip the clip rather than fail loudly.
 """
 from __future__ import annotations
 
