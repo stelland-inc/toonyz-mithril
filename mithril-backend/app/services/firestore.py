@@ -14,6 +14,7 @@ from google.cloud.firestore_v1 import DocumentReference
 from google.oauth2 import service_account
 
 from app.config import get_settings
+from app.core.judge_rollup import rollup_judge_verdicts
 from app.core.qa_rollup import rollup_qa_reports
 from app.models.job import (
     BgJobSubmitRequest,
@@ -1525,6 +1526,78 @@ class JobQueueService:
         docs = await query.get()
         job_dicts = [doc.to_dict() or {} for doc in docs]
         return rollup_qa_reports(job_dicts, start, end, job_type)
+
+    async def aggregate_judge_reports(
+        self,
+        start: datetime,
+        end: datetime,
+        gate: str | None = None,
+        scan_limit: int = 5000,
+    ) -> dict:
+        """Roll up Path B judge-gate verdicts across recent jobs (#672, #683).
+
+        Sibling of `aggregate_qa_reports` for the judge side. Feeds the
+        calibration loop: measuring judge-vs-human agreement, tuning sample
+        rates, and deciding which judges to trust, the same way path A's
+        rollup does for deterministic rules.
+
+        Judge verdicts live at `job_queue/{job_id}/eval_scores/judge_{gate}`
+        (`write_judge_verdict`), one subcollection per job rather than a flat
+        collection. Two ways to read that back:
+
+          1. `collection_group("eval_scores")` — a single query across every
+             job's subcollection. Cheaper in reads, but the `eval_scores`
+             subcollection name is shared with the unrelated live-eval docs
+             (`schema_validation`, `llm_judge`), and any collection-group
+             query needs its indexed field(s) explicitly enabled for
+             collection-group scope in the Firestore console (a one-time
+             manual step, not auto-created like top-level indexes).
+          2. Scan recent jobs by `created_at` (already single-field indexed,
+             same as `aggregate_qa_reports`), then fetch each job's
+             `eval_scores` subcollection directly by parent reference — no
+             index of any kind required, since subcollection reads under a
+             known document path never need one.
+
+        This follows (2), the same index-dodging strategy as
+        `aggregate_qa_reports`, to avoid introducing any new Firestore index
+        requirement. Trade-off: `scan_limit` job reads plus one subcollection
+        read per job (fetched concurrently), so for a busy pipeline over a
+        wide window, raise `scan_limit` — and if judge-verdict volume grows
+        enough that this gets expensive, switch to (1) and provision the
+        collection-group index.
+
+        Only docs whose id starts with `judge_` (i.e. carry a `gate` field)
+        are treated as judge verdicts; `schema_validation`/`llm_judge` live-eval
+        docs in the same subcollection are ignored.
+
+        Returns the rollup produced by
+        `app.core.judge_rollup.rollup_judge_verdicts`: `window`,
+        `verdicts_scanned`, and a `gates` list (per job_type x gate, sorted by
+        `fire_rate` descending).
+        """
+        query = (
+            self.db.collection(self.COLLECTION)
+            .order_by("created_at", direction=firestore.Query.DESCENDING)
+            .limit(scan_limit)
+        )
+        job_docs = await query.get()
+
+        async def _fetch_verdicts(job_doc) -> list[dict]:
+            data = job_doc.to_dict() or {}
+            job_type = data.get("type") or "unknown"
+            eval_docs = await job_doc.reference.collection("eval_scores").get()
+            out = []
+            for eval_doc in eval_docs:
+                if not eval_doc.id.startswith("judge_"):
+                    continue
+                entry = eval_doc.to_dict() or {}
+                entry["job_type"] = job_type
+                out.append(entry)
+            return out
+
+        results = await asyncio.gather(*(_fetch_verdicts(doc) for doc in job_docs))
+        entries = [entry for sub in results for entry in sub]
+        return rollup_judge_verdicts(entries, start, end, gate)
 
     async def move_to_dlq(
         self,

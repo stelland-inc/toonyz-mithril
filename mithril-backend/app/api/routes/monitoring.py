@@ -81,3 +81,42 @@ async def get_qa_report_rollup(
             status_code=502,
             detail=f"Failed to aggregate QA reports: {type(e).__name__}: {e}",
         )
+
+
+@router.get("/judge-report")
+async def get_judge_report_rollup(
+    user: AuthenticatedUser,
+    range: Annotated[str, Query()] = "7d",
+    gate: Annotated[str | None, Query()] = None,
+    scan_limit: Annotated[int, Query(ge=1, le=20000)] = 5000,
+) -> dict:
+    """Per-gate judge-verdict fire-rate + sample-size rollup (#672 → #683).
+
+    Sibling of `/monitoring/qa-report` for the Path B judge side. Reads the
+    sampled verdicts warn-only judge gates write to each job's `eval_scores`
+    subcollection and aggregates pass/fail/needs_human_review/not_applicable/
+    error counts per (job_type, gate), feeding the calibration loop that
+    measures judge-vs-human agreement and tunes sample rates.
+    """
+    if range not in _QA_RANGE_MINUTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid range '{range}'. Must be one of: {list(_QA_RANGE_MINUTES)}",
+        )
+
+    end = datetime.now(timezone.utc)
+    start = end - timedelta(minutes=_QA_RANGE_MINUTES[range])
+
+    try:
+        service = get_job_queue_service()
+        return await service.aggregate_judge_reports(
+            start=start, end=end, gate=gate, scan_limit=scan_limit
+        )
+    except Exception as e:
+        import traceback
+        logger.error(f"Failed to aggregate judge reports: {type(e).__name__}: {e}")
+        logger.error(traceback.format_exc())
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to aggregate judge reports: {type(e).__name__}: {e}",
+        )
