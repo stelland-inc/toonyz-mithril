@@ -90,6 +90,24 @@ async def _judge_fn(job_id: str) -> dict[str, Any]:
         "verdict": verdict,
         "reason": "; ".join(reasons) if reasons else "style + identity within tolerance",
         "model": "style_scorer+character_similarity",
+        # #674 check 3 — observability that the existing drift-retry actually fired.
+        # `style_attempts` is the per-attempt record the retry loop appends to, so a
+        # non-empty list with style_retry_count > 0 is the evidence a regeneration ran.
+        # identity_score rides along so IDENTITY_MATCH_THRESHOLD can be calibrated from
+        # the observed distribution instead of the borrowed 0.68 guess.
+        "details": {
+            "prop_category": job.prop_category,
+            "style_score": job.style_score,
+            "style_pass": job.style_pass,
+            "style_drift": job.style_drift,
+            "style_retry_count": job.style_retry_count,
+            "style_attempt": job.style_attempt,
+            "style_retry_fired": bool(job.style_retry_count),
+            "style_attempts": job.style_attempts,
+            "identity_score": identity_score,
+            "identity_threshold": IDENTITY_MATCH_THRESHOLD,
+            "identity_breakdown": identity_result["breakdown"] if identity_result else None,
+        },
     }
 
 

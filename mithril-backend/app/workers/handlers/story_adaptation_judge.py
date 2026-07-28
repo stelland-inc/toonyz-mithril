@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import asdict, is_dataclass
 from typing import Any
 
 from app.config import get_settings
@@ -83,13 +84,21 @@ def select_risky_scenes(scenes: list[dict], max_scenes: int) -> list[tuple[int, 
 
     The original index is preserved so the judge's `scene_indexes` point at positions
     in the full adaptation, not at positions in the filtered subset.
+
+    When more risky scenes exist than the cap allows, they are thinned by an even
+    stride across the story rather than truncated to the first N — head-truncation
+    would make late-story breakage (the cliffhanger end of a part, where reordering
+    concentrates) permanently unreachable by this gate.
     """
     picked = [
         (i, s)
         for i, s in enumerate(scenes)
         if isinstance(s, dict) and (s.get("adaptationAction") or "keep") in RISKY_ACTIONS
     ]
-    return picked[:max_scenes] if max_scenes > 0 else picked
+    if max_scenes > 0 and len(picked) > max_scenes:
+        stride = len(picked) / max_scenes
+        picked = [picked[int(i * stride)] for i in range(max_scenes)]
+    return picked
 
 
 def _scene_digest(index: int, scene: dict, neighbours: dict[int, dict]) -> str:
@@ -171,6 +180,20 @@ fails, otherwise "pass".
 """
 
 
+def _usage_to_dict(usage: Any) -> dict[str, Any]:
+    """Normalize a provider's usage object into a plain dict of token counts.
+
+    Providers return the `Usage` dataclass; tests and future providers may hand back a
+    plain dict. Anything else degrades to {} rather than raising — a missing cost
+    reading must never cost us the verdict.
+    """
+    if is_dataclass(usage) and not isinstance(usage, type):
+        return asdict(usage)
+    if isinstance(usage, dict):
+        return dict(usage)
+    return {}
+
+
 async def _ask_one(
     provider_id: str,
     model: str,
@@ -193,8 +216,9 @@ async def _ask_one(
         )
         # #677 requires the dual-model spend be measured before wide enable. Token usage
         # rides along in `details` and the log line so the 2x cost is observable from the
-        # sampled runs themselves, rather than estimated.
-        usage_dict = dict(usage) if isinstance(usage, dict) else {}
+        # sampled runs themselves, rather than estimated. `generate_structured` returns a
+        # `Usage` dataclass (providers/llm/base.py), NOT a dict — unpack it as one.
+        usage_dict = _usage_to_dict(usage)
         logger.info(
             "[GATE4] %s/%s usage=%s", provider_id, model, usage_dict or "unavailable"
         )
@@ -243,6 +267,11 @@ def combine(a: dict, b: dict) -> dict[str, Any]:
     details = {
         "model_a": {k: a.get(k) for k in _keys},
         "model_b": {k: b.get(k) for k in _keys},
+        # Rollup so #677's "measure the 2x spend before wide enable" is answerable
+        # straight off the sampled eval_scores doc, without summing the two sub-dicts.
+        "total_tokens": sum(
+            int((r.get("usage") or {}).get("total_tokens") or 0) for r in (a, b)
+        ),
     }
 
     if not a["ok"] and not b["ok"]:

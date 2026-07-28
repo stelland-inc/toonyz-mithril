@@ -74,7 +74,18 @@ _CAMERA_TECHNIQUE_PATTERNS: dict[str, re.Pattern] = {
     "dutch_angle": re.compile(r"dutch.angle", re.IGNORECASE),
     "handheld": re.compile(r"handheld", re.IGNORECASE),
 }
-assert set(_CAMERA_TECHNIQUE_PATTERNS) == set(CAMERA_TECHNIQUES)
+
+# Soft reconciliation, not an assert: a bare `assert` is stripped under `python -O` and
+# would import-crash this handler the day CAMERA_TECHNIQUES gains an entry. An unmapped
+# technique only means clips instructing it skip the camera check (and report
+# `not_applicable`), which is the warn-only failure mode we want.
+_UNMAPPED_TECHNIQUES = set(CAMERA_TECHNIQUES) - set(_CAMERA_TECHNIQUE_PATTERNS)
+if _UNMAPPED_TECHNIQUES:
+    logger.warning(
+        "[GATE10-JUDGE] no regex for camera techniques %s — clips instructing them "
+        "will skip the camera check",
+        sorted(_UNMAPPED_TECHNIQUES),
+    )
 
 
 def _detect_instructed_technique(prompt: str) -> str | None:
@@ -232,6 +243,8 @@ def _technique_description(technique: str) -> str:
         "pull_out": "camera moves away from the subject over the clip",
         "tracking": "camera follows the subject's movement laterally",
         "fixed": "camera does not move; only the subject moves",
+        "dutch_angle": "camera is tilted off-horizontal, horizon line askew",
+        "handheld": "camera shakes or drifts continuously as if hand-held",
     }.get(technique, technique)
 
 
@@ -250,6 +263,9 @@ async def _judge_fn(job_id: str) -> dict[str, Any]:
 
     reasons: list[str] = []
     verdict = "pass"
+    camera_checked = False
+    technique: str | None = None
+    actual_duration = 0.0
 
     with tempfile.TemporaryDirectory() as tmpdir:
         video_path = os.path.join(tmpdir, "clip.mp4")
@@ -275,6 +291,9 @@ async def _judge_fn(job_id: str) -> dict[str, Any]:
 
             if frames:
                 motion_result = await _score_camera_motion(frames, technique, api_key)
+                # A fail-open scoring skip is not evidence the motion happened — it must
+                # not count as a completed camera check either.
+                camera_checked = motion_result.get("reason") != "scoring_skipped"
                 if not motion_result["observed"]:
                     verdict = "fail"
                     reasons.append(
@@ -282,10 +301,33 @@ async def _judge_fn(job_id: str) -> dict[str, Any]:
                         f"{motion_result['reason']}"
                     )
 
+    # An unjudged clip must never read as a clean pass: during calibration that mixes
+    # "judged and clean" with "never judged" into one rate and makes the gate look far
+    # more agreeable than it is. Deterministic failures still outrank this.
+    if verdict == "pass" and not camera_checked:
+        verdict = "not_applicable"
+        if technique is None:
+            reasons.append("camera check skipped: no camera technique named in the clip prompt")
+        elif not api_key:
+            reasons.append(f"camera check skipped: no gemini api key (instructed '{technique}')")
+        else:
+            reasons.append(
+                f"camera check skipped: frame extraction or scoring unavailable "
+                f"(instructed '{technique}')"
+            )
+
     return {
         "verdict": verdict,
         "reason": "; ".join(reasons) if reasons else "length/error checks and camera motion within tolerance",
         "model": _SCORING_MODEL,
+        # Lets the calibration pass separate judged from unjudged clips, and read the
+        # deterministic duration drift without re-probing the video.
+        "details": {
+            "instructed_technique": technique,
+            "camera_checked": camera_checked,
+            "actual_duration": actual_duration,
+            "requested_duration": job.duration,
+        },
     }
 
 

@@ -16,6 +16,11 @@ def _job(**overrides):
         style_pass=True,
         style_drift=None,
         style_reason=None,
+        # Drift-retry observability fields the judge surfaces for #674 check 3.
+        style_score=0.91,
+        style_retry_count=0,
+        style_attempt=0,
+        style_attempts=[],
     )
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
@@ -155,6 +160,48 @@ def test_judge_fn_fails_on_identity_mismatch(monkeypatch):
     result = anyio.run(prop_design_judge._judge_fn, "job-1")
     assert result["verdict"] == "fail"
     assert "identity mismatch" in result["reason"]
+    # Calibration needs the raw score + threshold, not just the boolean outcome.
+    assert result["details"]["identity_score"] == 0.2
+    assert result["details"]["identity_threshold"] == prop_design_judge.IDENTITY_MATCH_THRESHOLD
+
+
+def test_judge_fn_details_report_drift_retry_firing(monkeypatch):
+    """#674 check 3: the verdict carries evidence the drift-retry actually ran."""
+    job = _job(
+        prop_category="object",
+        style_retry_count=2,
+        style_attempt=2,
+        style_score=0.74,
+        style_attempts=[{"attempt": 1, "score": 0.41}, {"attempt": 2, "score": 0.74}],
+    )
+
+    class FakeService:
+        async def get_job(self, job_id):
+            return job
+
+    monkeypatch.setattr(
+        "app.services.firestore.get_job_queue_service", lambda: FakeService()
+    )
+    details = anyio.run(prop_design_judge._judge_fn, "job-1")["details"]
+    assert details["style_retry_fired"] is True
+    assert details["style_retry_count"] == 2
+    assert len(details["style_attempts"]) == 2
+    assert details["style_score"] == 0.74
+
+
+def test_judge_fn_details_report_no_retry(monkeypatch):
+    job = _job(prop_category="object")
+
+    class FakeService:
+        async def get_job(self, job_id):
+            return job
+
+    monkeypatch.setattr(
+        "app.services.firestore.get_job_queue_service", lambda: FakeService()
+    )
+    details = anyio.run(prop_design_judge._judge_fn, "job-1")["details"]
+    assert details["style_retry_fired"] is False
+    assert details["identity_score"] is None
 
 
 # ---------------------------------------------------------------------------

@@ -122,7 +122,12 @@ def test_judge_fn_probe_failure_returns_error(monkeypatch):
     assert "video probe failed" in result["reason"]
 
 
-def test_judge_fn_passes_when_deterministic_ok_and_no_technique(monkeypatch):
+def test_judge_fn_not_applicable_when_no_technique(monkeypatch):
+    """No camera keyword in the prompt = the camera judge never ran.
+
+    That must not be reported as a clean pass, or calibration reads unjudged clips
+    as agreement.
+    """
     job = _job(prompt="a quiet still moment", duration=8)
     _patch_job(monkeypatch, job)
 
@@ -138,7 +143,10 @@ def test_judge_fn_passes_when_deterministic_ok_and_no_technique(monkeypatch):
     monkeypatch.setattr(wtj, "_run_ffprobe_duration", lambda path: 8.1)
 
     result = anyio.run(wtj._judge_fn, "job-1")
-    assert result["verdict"] == "pass"
+    assert result["verdict"] == "not_applicable"
+    assert "no camera technique named" in result["reason"]
+    assert result["details"]["camera_checked"] is False
+    assert result["details"]["instructed_technique"] is None
 
 
 def test_judge_fn_fails_on_deterministic_duration_drift(monkeypatch):
@@ -236,8 +244,72 @@ def test_judge_fn_skips_vision_judge_without_api_key(monkeypatch):
     monkeypatch.setattr(wtj, "_extract_frames", fake_extract)
 
     result = anyio.run(wtj._judge_fn, "job-1")
-    assert result["verdict"] == "pass"
+    assert result["verdict"] == "not_applicable"
+    assert "no gemini api key" in result["reason"]
     assert called["extract"] is False
+    # The instruction was still detected — only the scoring was unavailable.
+    assert result["details"]["instructed_technique"] == "push_in"
+    assert result["details"]["camera_checked"] is False
+
+
+def test_judge_fn_not_applicable_when_scoring_fails_open(monkeypatch):
+    """A fail-open scoring skip is not evidence the motion happened."""
+    job = _job(prompt="push in on her face", duration=8)
+    _patch_job(monkeypatch, job)
+
+    class FakeSettings:
+        gemini_api_key = "key"
+
+    monkeypatch.setattr(wtj, "get_settings", lambda: FakeSettings())
+
+    async def fake_download(url, path):
+        return None
+
+    monkeypatch.setattr(wtj, "_download_video", fake_download)
+    monkeypatch.setattr(wtj, "_run_ffprobe_duration", lambda path: 8.0)
+    monkeypatch.setattr(wtj, "_extract_frames", lambda path, duration: [b"frame1", b"frame2"])
+
+    async def fake_score(frames, technique, api_key):
+        return {"observed": True, "reason": "scoring_skipped"}
+
+    monkeypatch.setattr(wtj, "_score_camera_motion", fake_score)
+
+    result = anyio.run(wtj._judge_fn, "job-1")
+    assert result["verdict"] == "not_applicable"
+    assert result["details"]["camera_checked"] is False
+
+
+def test_judge_fn_deterministic_failure_outranks_not_applicable(monkeypatch):
+    """A duration drift still fails even when the camera check never ran."""
+    job = _job(prompt="a quiet still moment", duration=8)
+    _patch_job(monkeypatch, job)
+
+    class FakeSettings:
+        gemini_api_key = "key"
+
+    monkeypatch.setattr(wtj, "get_settings", lambda: FakeSettings())
+
+    async def fake_download(url, path):
+        return None
+
+    monkeypatch.setattr(wtj, "_download_video", fake_download)
+    monkeypatch.setattr(wtj, "_run_ffprobe_duration", lambda path: 15.0)
+
+    result = anyio.run(wtj._judge_fn, "job-1")
+    assert result["verdict"] == "fail"
+    assert result["details"]["camera_checked"] is False
+    assert result["details"]["actual_duration"] == 15.0
+
+
+def test_every_camera_technique_has_a_description():
+    """Guards the gap that left dutch_angle/handheld described by their bare slug."""
+    for technique in wtj._CAMERA_TECHNIQUE_PATTERNS:
+        assert wtj._technique_description(technique) != technique
+
+
+def test_no_unmapped_camera_techniques():
+    """Reconciliation is soft at import; assert it here instead of at module scope."""
+    assert wtj._UNMAPPED_TECHNIQUES == set()
 
 
 # ---------------------------------------------------------------------------

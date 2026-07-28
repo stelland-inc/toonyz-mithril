@@ -11,6 +11,7 @@ from app.workers.handlers.judge_qa import run_judge_gate
 from app.workers.handlers.story_adaptation_judge import (
     GATE,
     RISKY_ACTIONS,
+    _usage_to_dict,
     build_prompt,
     combine,
     select_risky_scenes,
@@ -69,6 +70,18 @@ def test_missing_action_defaults_to_keep_and_is_skipped() -> None:
 def test_max_scenes_caps_the_prompt() -> None:
     scenes = [{"adaptationAction": "reorder"} for _ in range(30)]
     assert len(select_risky_scenes(scenes, max_scenes=12)) == 12
+
+
+def test_capped_selection_spreads_across_the_story_instead_of_truncating() -> None:
+    """Head-truncation would make late-story breakage permanently unreachable."""
+    scenes = [{"adaptationAction": "reorder", "sceneTitle": str(i)} for i in range(30)]
+    picked = select_risky_scenes(scenes, max_scenes=6)
+    indexes = [i for i, _ in picked]
+
+    assert len(picked) == 6
+    assert indexes == sorted(set(indexes))       # ordered, no scene judged twice
+    assert indexes[0] == 0                       # story opening still covered
+    assert indexes[-1] >= 24                     # and so is the cliffhanger end
 
 
 def test_non_dict_scenes_are_ignored() -> None:
@@ -179,6 +192,34 @@ def test_details_carry_per_model_token_usage_for_cost_measurement() -> None:
     )
     assert out["details"]["model_a"]["usage"] == {"total_tokens": 900}
     assert out["details"]["model_b"]["usage"] == {"total_tokens": 1100}
+    # Rollup so the 2x spend is readable without summing the two sub-dicts.
+    assert out["details"]["total_tokens"] == 2000
+
+
+def test_usage_dataclass_is_unpacked_not_dropped() -> None:
+    """`generate_structured` returns the `Usage` DATACLASS, not a dict.
+
+    An isinstance(usage, dict) guard silently yields {} for every real run, which
+    would leave #677's "measure the dual-model cost before wide enable" unanswerable.
+    """
+    from app.providers.llm.base import Usage
+
+    out = _usage_to_dict(Usage(input_tokens=400, output_tokens=100, total_tokens=500))
+    assert out == {"input_tokens": 400, "output_tokens": 100, "total_tokens": 500}
+
+
+def test_usage_accepts_plain_dict_and_degrades_on_anything_else() -> None:
+    assert _usage_to_dict({"total_tokens": 7}) == {"total_tokens": 7}
+    assert _usage_to_dict(None) == {}
+    assert _usage_to_dict("nonsense") == {}
+
+
+def test_total_tokens_rollup_survives_a_missing_usage() -> None:
+    out = combine(
+        _model("a", True, "pass", _answers(), usage={"total_tokens": 900}),
+        _model("b", True, "pass", _answers()),
+    )
+    assert out["details"]["total_tokens"] == 900
 
 
 def test_missing_answers_are_treated_as_pass_not_disagreement() -> None:

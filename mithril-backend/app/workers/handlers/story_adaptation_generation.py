@@ -7,6 +7,7 @@ from app.core.clip_duration import apply_clip_durations
 from app.core.direction_grammar import DIRECTION_PATTERNS
 from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.errors import VideoJobError, classify_exception
+from app.core.judge_sampling import should_sample
 from app.core.state_machine import JobStateMachine
 from app.core.qa_reroll import select_reroll_targets
 from app.core.story_adaptation_qa import build_story_adaptation_qa_report, repair_clip_durations
@@ -897,7 +898,11 @@ async def process_story_adaptation(
         # for jobs that actually persisted an adaptation: the judge reads the per-part
         # doc, so a persist_result=False comparison run has nothing of its own to judge.
         try:
-            if settings.judge_gate4_enabled and getattr(job, "persist_result", True):
+            if (
+                settings.judge_gate4_enabled
+                and getattr(job, "persist_result", True)
+                and should_sample(job_id, settings.judge_gate4_sample_rate)
+            ):
                 from app.workers.tasks import run_gate4_judge_job
                 await run_gate4_judge_job.kiq(job_id)
                 logger.info(f"[STORY-ADAPTATION] Dispatched Gate 4 judge for job {job_id}")
