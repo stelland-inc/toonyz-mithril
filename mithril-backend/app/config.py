@@ -157,6 +157,22 @@ class Settings(BaseSettings):
     judge_gate10_enabled: bool = False
     judge_gate10_sample_rate: float = 0.15
 
+    # Gate 4 (#677 B5b): StoryAdaptation dual-model story-break judge. The most
+    # expensive gate in Path B — two LLM calls per sampled job — so it is cost-gated
+    # three ways: the flag, the sample rate, and scene scoping (only `reorder` and
+    # `visualize` scenes are judged, since those are the transformations that can
+    # actually break the story; `keep`/`compress`/`omit`/`merge` are skipped).
+    # `judge_gate4_max_scenes` bounds the prompt for pathological jobs.
+    # Models A and B must be DIFFERENT — two independent opinions are the whole
+    # mechanism; a disagreement routes to human review and never auto-fails.
+    judge_gate4_enabled: bool = False
+    judge_gate4_sample_rate: float = 0.30
+    judge_gate4_max_scenes: int = 12
+    judge_gate4_model_a_provider: str = "gemini"
+    judge_gate4_model_a_model: str = "gemini-2.5-pro"
+    judge_gate4_model_b_provider: str = "openai"
+    judge_gate4_model_b_model: str = "gpt-4o"
+
     @property
     def heldout_project_ids(self) -> frozenset[str]:
         return frozenset(x.strip() for x in self.heldout_project_ids_csv.split(",") if x.strip())

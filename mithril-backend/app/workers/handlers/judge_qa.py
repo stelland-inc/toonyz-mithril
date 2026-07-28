@@ -35,7 +35,9 @@ async def run_judge_gate(
     `judge_fn` is only invoked when `enabled` is True and `job_id` is sampled
     at `sample_rate` (see `should_sample`). It must return a dict with
     `verdict`/`reason`/`model` keys — any other shape is tolerated (missing
-    keys persist as None).
+    keys persist as None). An optional `details` value is persisted verbatim
+    for gates whose verdict isn't self-explanatory (Gate 4's dual-model
+    per-question answers, #677); gates that omit it store None.
     """
     if not enabled:
         logger.info("[JUDGE_QA] gate=%s disabled, skipping job %s", gate, job_id)
@@ -54,6 +56,7 @@ async def run_judge_gate(
         "verdict": None,
         "reason": None,
         "model": None,
+        "details": None,
         "evaluated_at": datetime.now(tz=timezone.utc).isoformat(),
     }
 
@@ -62,6 +65,7 @@ async def run_judge_gate(
         verdict_doc["verdict"] = result.get("verdict")
         verdict_doc["reason"] = result.get("reason")
         verdict_doc["model"] = result.get("model")
+        verdict_doc["details"] = result.get("details")
     except Exception as exc:  # noqa: BLE001
         logger.warning("[JUDGE_QA] gate=%s judge_fn raised for job %s: %s", gate, job_id, exc)
         verdict_doc["verdict"] = "error"

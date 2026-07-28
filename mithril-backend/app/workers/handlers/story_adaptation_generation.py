@@ -893,6 +893,17 @@ async def process_story_adaptation(
         except Exception as _eval_exc:
             logger.warning(f"[STORY-ADAPTATION] Failed to dispatch live eval task for job {job_id}: {_eval_exc}")
 
+        # Gate 4 (#677 B5b) — warn-only dual-model story-break judge. Dispatched only
+        # for jobs that actually persisted an adaptation: the judge reads the per-part
+        # doc, so a persist_result=False comparison run has nothing of its own to judge.
+        try:
+            if settings.judge_gate4_enabled and getattr(job, "persist_result", True):
+                from app.workers.tasks import run_gate4_judge_job
+                await run_gate4_judge_job.kiq(job_id)
+                logger.info(f"[STORY-ADAPTATION] Dispatched Gate 4 judge for job {job_id}")
+        except Exception as _judge_exc:
+            logger.warning(f"[STORY-ADAPTATION] Failed to dispatch Gate 4 judge for job {job_id}: {_judge_exc}")
+
         return {"job_id": job_id, "status": "completed", "result": result}
 
     except Exception as exc:
