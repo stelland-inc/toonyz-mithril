@@ -1717,6 +1717,49 @@ class HumanReviewResponse(BaseModel):
     reviewed_at: str
 
 
+class RegeneratePreviewRequest(BaseModel):
+    """Request model for a regenerate cost/eligibility preview (#696)."""
+
+    job_id: str
+    gate: str
+
+
+class RegeneratePreviewResponse(BaseModel):
+    """Preview shown before a human confirms 'Request regenerate' (#696).
+
+    No side effects — read-only. `eligible=False` means the confirm button
+    should stay disabled; `reason` explains why (unsupported gate, in-flight
+    regen already running, attempt cap hit).
+    """
+
+    job_id: str
+    gate: str
+    eligible: bool
+    reason: str | None = None
+    estimated_cost_usd: float
+    cost_is_estimate: bool = True
+    attempt_number: int
+    max_attempts: int
+
+
+class RegenerateRequest(BaseModel):
+    """Request model to actually enqueue a regeneration re-run (#696)."""
+
+    job_id: str
+    gate: str
+
+
+class RegenerateResponse(BaseModel):
+    """Response model after a regeneration job has been enqueued (#696)."""
+
+    job_id: str
+    gate: str
+    regeneration_job_id: str
+    regeneration_job_type: str
+    attempt_number: int
+    requested_at: str
+
+
 # ============================================================================
 # Production Template Models
 # ============================================================================

@@ -1752,6 +1752,35 @@ export interface HumanReviewDoc {
   reviewer_user_id: string;
   reviewer_note: string | null;
   reviewed_at: string;
+  // Regeneration bookkeeping (#696), merged onto this doc by
+  // `POST /api/v1/qa-review/regenerate`. Absent until a regen has been
+  // requested at least once for this (job, gate).
+  regeneration_job_id?: string;
+  regeneration_attempt_count?: number;
+  regeneration_requested_at?: string;
+  regeneration_requested_by?: string;
+}
+
+/** Response of `POST /api/v1/qa-review/regenerate/preview` (#696). Read-only. */
+export interface RegeneratePreviewResult {
+  job_id: string;
+  gate: string;
+  eligible: boolean;
+  reason: string | null;
+  estimated_cost_usd: number;
+  cost_is_estimate: boolean;
+  attempt_number: number;
+  max_attempts: number;
+}
+
+/** Response of `POST /api/v1/qa-review/regenerate` (#696). */
+export interface RegenerateResult {
+  job_id: string;
+  gate: string;
+  regeneration_job_id: string;
+  regeneration_job_type: string;
+  attempt_number: number;
+  requested_at: string;
 }
 
 export type QaGateId =

@@ -17,7 +17,14 @@ import {
   Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
-import type { HumanReviewDecision, HumanReviewDoc, JudgeVerdictDoc, QaGateId } from './types';
+import type {
+  HumanReviewDecision,
+  HumanReviewDoc,
+  JudgeVerdictDoc,
+  QaGateId,
+  RegeneratePreviewResult,
+  RegenerateResult,
+} from './types';
 
 export interface FlaggedJudgeVerdict extends JudgeVerdictDoc {
   jobId: string;
@@ -129,4 +136,42 @@ export async function submitHumanReview(
     const data = await response.json().catch(() => ({}));
     throw new Error((data as { error?: string }).error || `Failed to submit review (${response.status})`);
   }
+}
+
+/**
+ * Read-only eligibility + estimated-cost check for "Request regenerate"
+ * (#696). Call before showing the confirm dialog; has no side effects.
+ */
+export async function previewRegenerate(jobId: string, gate: string): Promise<RegeneratePreviewResult> {
+  const response = await fetch('/api/qa-review/regenerate/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ job_id: jobId, gate }),
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error((data as { error?: string }).error || `Failed to preview regenerate (${response.status})`);
+  }
+  return data as RegeneratePreviewResult;
+}
+
+/**
+ * Enqueues an actual re-run of the flagged unit for one QA gate (#696).
+ * Only wired for gate7_prop_style_identity and gate4_story_adaptation_break —
+ * see `app/core/qa_regenerate.py` for why. Call only after the human has
+ * confirmed the cost shown by `previewRegenerate`.
+ */
+export async function requestRegenerate(jobId: string, gate: string): Promise<RegenerateResult> {
+  const response = await fetch('/api/qa-review/regenerate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ job_id: jobId, gate }),
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error((data as { error?: string }).error || `Failed to regenerate (${response.status})`);
+  }
+  return data as RegenerateResult;
 }

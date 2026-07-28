@@ -84,6 +84,20 @@ def test_window_filter():
     assert out["jobs_scanned"] == 1
 
 
+def test_window_filter_iso_string_timestamps():
+    # Job docs persist timestamps as ISO strings, not datetimes — the window
+    # filter must still apply, or every range returns an identical rollup.
+    jobs = [
+        _job(ts=(NOW - timedelta(days=1)).isoformat(), items=[_item("x", "fail")]),
+        _job(ts=(NOW - timedelta(days=30)).isoformat(), items=[_item("x", "fail")]),
+        _job(ts=(NOW - timedelta(days=30)).isoformat().replace("+00:00", "Z"),
+             items=[_item("x", "fail")]),
+        _job(ts="not-a-timestamp", items=[_item("x", "fail")]),  # unparseable: kept
+    ]
+    out = rollup_qa_reports(jobs, START, END)
+    assert out["jobs_scanned"] == 2
+
+
 def test_job_type_filter_and_grouping():
     jobs = [
         _job(jtype="direction_analysis", items=[_item("banned", "fail")]),

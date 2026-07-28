@@ -18,7 +18,18 @@ _STATUSES = ("pass", "warn", "fail", "not_applicable")
 
 
 def _coerce_ts(ts: object) -> datetime | None:
-    """Return a tz-aware datetime or None. Guards naive datetimes as UTC."""
+    """Return a tz-aware datetime or None. Guards naive datetimes and ISO strings.
+
+    Job docs persist timestamps as ISO strings (`model_dump(mode="json")` on
+    create, `.isoformat()` on completion), not Firestore Timestamps, so the
+    string branch is the common case — without it every job reads as
+    "no timestamp" and the range filter silently no-ops.
+    """
+    if isinstance(ts, str):
+        try:
+            ts = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        except ValueError:
+            return None
     if not isinstance(ts, datetime):
         return None
     if ts.tzinfo is None:

@@ -8,7 +8,12 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app.api.deps import AuthenticatedUser
 from app.services.firestore import get_job_queue_service
-from app.services.monitoring import RANGE_CONFIG, get_monitoring_service
+from app.services.monitoring import (
+    RANGE_CONFIG,
+    _cache_get,
+    _cache_set,
+    get_monitoring_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -65,14 +70,25 @@ async def get_qa_report_rollup(
             detail=f"Invalid range '{range}'. Must be one of: {list(_QA_RANGE_MINUTES)}",
         )
 
+    # The rollup scans up to `scan_limit` job docs per call and filters the
+    # window in memory, so an uncached range toggle costs a full re-scan. Cache
+    # on the range *key* (not the resolved window, which moves every second);
+    # trade-off is a served `window` up to the TTL stale.
+    cache_key = f"qa-report:{range}:{job_type or '*'}:{scan_limit}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
     end = datetime.now(timezone.utc)
     start = end - timedelta(minutes=_QA_RANGE_MINUTES[range])
 
     try:
         service = get_job_queue_service()
-        return await service.aggregate_qa_reports(
+        result = await service.aggregate_qa_reports(
             start=start, end=end, job_type=job_type, scan_limit=scan_limit
         )
+        _cache_set(cache_key, result)
+        return result
     except Exception as e:
         import traceback
         logger.error(f"Failed to aggregate QA reports: {type(e).__name__}: {e}")
@@ -104,14 +120,25 @@ async def get_judge_report_rollup(
             detail=f"Invalid range '{range}'. Must be one of: {list(_QA_RANGE_MINUTES)}",
         )
 
+    # Costlier than the qa-report sibling: on top of the `scan_limit` job scan
+    # it reads two subcollections per job (`eval_scores` + `human_review`), so
+    # an uncached call can issue thousands of queries. Same range-key caching
+    # trade-off as above — served `window` may be up to the TTL stale.
+    cache_key = f"judge-report:{range}:{gate or '*'}:{scan_limit}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
     end = datetime.now(timezone.utc)
     start = end - timedelta(minutes=_QA_RANGE_MINUTES[range])
 
     try:
         service = get_job_queue_service()
-        return await service.aggregate_judge_reports(
+        result = await service.aggregate_judge_reports(
             start=start, end=end, gate=gate, scan_limit=scan_limit
         )
+        _cache_set(cache_key, result)
+        return result
     except Exception as e:
         import traceback
         logger.error(f"Failed to aggregate judge reports: {type(e).__name__}: {e}")

@@ -51,6 +51,35 @@ from app.services.s3 import get_story_splitter_input_key, upload_text_object
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
+# Projection for `aggregate_qa_reports` — exactly the fields
+# `app.core.qa_rollup.rollup_qa_reports` reads. Job docs also carry prompts,
+# results and full storyboard/adaptation payloads that the rollup discards, and
+# on a 5000-doc scan those dwarf everything here. Note Firestore cannot project
+# into array elements, so `qa_report` is taken whole rather than
+# `qa_report.items` / `qa_report.repaired` — that would only drop the scalar
+# `overall_pass` while making the projection silently truncate if a rule ever
+# reads another `qa_report` field. Keep in sync with `rollup_qa_reports`.
+_QA_ROLLUP_FIELDS = (
+    "status",
+    "type",
+    "completed_at",
+    "created_at",
+    "qa_report",
+)
+
+# Projection for `aggregate_judge_reports`. The parent job doc contributes only
+# `type` (stamped onto each verdict) — verdicts and human decisions come from
+# subcollections, and the window filter runs on the verdict's `evaluated_at`,
+# not the job. `created_at` is here solely because `order_by` requires it.
+# `doc.reference` is unaffected by projection, so the subcollection walk works.
+_JUDGE_ROLLUP_FIELDS = ("type", "created_at")
+
+# Max jobs whose subcollections are read concurrently in `aggregate_judge_reports`
+# (each holds 2 queries: `eval_scores` + `human_review`). Unbounded gather over a
+# 5000-job scan would fan out 10k simultaneous Firestore queries and risk
+# resource-exhausted errors.
+_JUDGE_ROLLUP_CONCURRENCY = 32
+
 # Firestore client (lazily initialized)
 _db: firestore.AsyncClient | None = None
 
@@ -1520,6 +1549,7 @@ class JobQueueService:
         """
         query = (
             self.db.collection(self.COLLECTION)
+            .select(_QA_ROLLUP_FIELDS)
             .order_by("created_at", direction=firestore.Query.DESCENDING)
             .limit(scan_limit)
         )
@@ -1588,18 +1618,22 @@ class JobQueueService:
         """
         query = (
             self.db.collection(self.COLLECTION)
+            .select(_JUDGE_ROLLUP_FIELDS)
             .order_by("created_at", direction=firestore.Query.DESCENDING)
             .limit(scan_limit)
         )
         job_docs = await query.get()
 
+        semaphore = asyncio.Semaphore(_JUDGE_ROLLUP_CONCURRENCY)
+
         async def _fetch_verdicts(job_doc) -> list[dict]:
             data = job_doc.to_dict() or {}
             job_type = data.get("type") or "unknown"
-            eval_docs, human_docs = await asyncio.gather(
-                job_doc.reference.collection("eval_scores").get(),
-                job_doc.reference.collection("human_review").get(),
-            )
+            async with semaphore:
+                eval_docs, human_docs = await asyncio.gather(
+                    job_doc.reference.collection("eval_scores").get(),
+                    job_doc.reference.collection("human_review").get(),
+                )
             human_by_gate = {d.id: (d.to_dict() or {}) for d in human_docs}
             out = []
             for eval_doc in eval_docs:
@@ -1989,6 +2023,11 @@ class JobQueueService:
         job_ref = self._job_ref(job_id)
         await job_ref.collection("human_review").document(gate).set(review_doc, merge=True)
         logger.info(f"[QA_REVIEW] Wrote human review gate={gate} for job {job_id}")
+
+    async def get_human_review(self, job_id: str, gate: str) -> dict | None:
+        """Read job_queue/{job_id}/human_review/{gate}, or None if absent (#696)."""
+        doc = await self._job_ref(job_id).collection("human_review").document(gate).get()
+        return doc.to_dict() if doc.exists else None
 
 
 class VideoClipService:
