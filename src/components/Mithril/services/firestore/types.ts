@@ -1833,3 +1833,35 @@ export interface QaReportRollup {
   repaired_total: number;
   rules: QaReportRuleRollup[];
 }
+
+/**
+ * Per (job_type, gate) aggregate from `GET /api/v1/monitoring/judge-report`
+ * (`app/core/judge_rollup.py`). `false_positive_rate` and `review_coverage`
+ * are `null` (not `0.0`) when nothing has been reviewed / flagged yet — a
+ * zero rate would otherwise read as "the judge is never wrong" (#695).
+ */
+export interface JudgeReportGateRollup {
+  job_type: string;
+  gate: string;
+  pass: number;
+  fail: number;
+  needs_human_review: number;
+  not_applicable: number;
+  error: number;
+  skipped: number;
+  unknown: number;
+  sample_size: number;
+  fire_rate: number;
+  reviewed: number;
+  released: number;
+  acknowledged: number;
+  regenerate_requested: number;
+  false_positive_rate: number | null;
+  review_coverage: number | null;
+}
+
+export interface JudgeReportRollup {
+  window: { start: string; end: string };
+  verdicts_scanned: number;
+  gates: JudgeReportGateRollup[];
+}

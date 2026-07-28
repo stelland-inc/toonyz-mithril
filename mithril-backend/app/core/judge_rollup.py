@@ -25,6 +25,20 @@ _NEEDS_REVIEW = "needs_human_review"
 _NOT_APPLICABLE = "not_applicable"
 _ERROR = "error"
 
+# A verdict is "flagged" (surfaced in the human QA review queue, see
+# `subscribeToFlaggedJudgeVerdicts`) when it's fail or needs_human_review.
+# Only flagged verdicts carry a human decision worth joining (#695).
+_FLAGGED = (_FAIL, _NEEDS_REVIEW)
+
+# Human decisions written by `write_human_review` (#682). A decision on a
+# flagged verdict is itself a verdict on the judge: `released` means the
+# judge was wrong (false positive); `acknowledged` / `regenerate_requested`
+# mean the judge was right.
+_RELEASED = "released"
+_ACKNOWLEDGED = "acknowledged"
+_REGENERATE_REQUESTED = "regenerate_requested"
+_HUMAN_DECISIONS = (_RELEASED, _ACKNOWLEDGED, _REGENERATE_REQUESTED)
+
 
 def _coerce_ts(ts: object) -> datetime | None:
     """Return a tz-aware datetime or None. Guards naive datetimes and ISO strings."""
@@ -56,6 +70,13 @@ def rollup_judge_verdicts(
     ``evaluated_at`` are included (cannot be excluded by window, mirroring
     `qa_rollup`'s treatment of missing timestamps).
 
+    When a verdict is flagged (``fail`` / ``needs_human_review``), the caller
+    may also inject a ``human_decision`` key joined from the sibling
+    ``job_queue/{job_id}/human_review/{gate}`` doc (#682) — one of
+    ``released`` / ``acknowledged`` / ``regenerate_requested``. Non-flagged
+    verdicts never had a review queued, so any ``human_decision`` on them is
+    ignored (#695).
+
     A verdict is bucketed as:
       - ``pass`` / ``fail`` / ``needs_human_review`` / ``not_applicable`` / ``error``
         when ``verdict`` matches one of those literal strings
@@ -68,6 +89,17 @@ def rollup_judge_verdicts(
     convention: ``fail / (pass + fail)``, excluding all other buckets from the
     denominator, so a gate with no applicable pass/fail pairs reports 0.0
     rather than dividing by zero.
+
+    Each bucket also carries the human-agreement join (#695):
+      - ``reviewed`` / ``released`` / ``acknowledged`` / ``regenerate_requested``
+        counts, tallied only for flagged verdicts with a recognized
+        ``human_decision``
+      - ``false_positive_rate`` = ``released / reviewed``, or ``None`` when
+        ``reviewed`` is 0 — never 0.0, since a zero-sample rate would read as
+        "the judge is never wrong" instead of "nobody's checked yet"
+      - ``review_coverage`` = ``reviewed / (fail + needs_human_review)``, or
+        ``None`` when nothing was flagged — sample size has to travel with
+        the agreement rate or it's unreadable
 
     Returns a dict with ``window``, ``verdicts_scanned`` and a ``gates`` list
     (per job_type × gate) sorted by ``fire_rate`` descending.
@@ -104,6 +136,10 @@ def rollup_judge_verdicts(
                 "skipped": 0,
                 "unknown": 0,
                 "sample_size": 0,
+                "reviewed": 0,
+                "released": 0,
+                "acknowledged": 0,
+                "regenerate_requested": 0,
             },
         )
 
@@ -119,10 +155,23 @@ def rollup_judge_verdicts(
         else:
             bucket["unknown"] += 1
 
+        if verdict in _FLAGGED:
+            human_decision = data.get("human_decision")
+            if human_decision in _HUMAN_DECISIONS:
+                bucket["reviewed"] += 1
+                bucket[human_decision] += 1
+
     gates: list[dict] = []
     for bucket in per_gate.values():
         applicable = bucket["pass"] + bucket["fail"]
         bucket["fire_rate"] = bucket["fail"] / applicable if applicable > 0 else 0.0
+
+        flagged = bucket["fail"] + bucket["needs_human_review"]
+        bucket["review_coverage"] = bucket["reviewed"] / flagged if flagged > 0 else None
+        bucket["false_positive_rate"] = (
+            bucket["released"] / bucket["reviewed"] if bucket["reviewed"] > 0 else None
+        )
+
         gates.append(bucket)
     gates.sort(key=lambda g: g["fire_rate"], reverse=True)
 

@@ -16,8 +16,9 @@ def _entry(
     verdict="pass",
     sampled=True,
     ts=None,
+    human_decision=None,
 ) -> dict:
-    return {
+    entry = {
         "gate": gate,
         "job_type": job_type,
         "verdict": verdict,
@@ -27,6 +28,9 @@ def _entry(
         "model": "gemini-2.5-pro",
         "details": None,
     }
+    if human_decision is not None:
+        entry["human_decision"] = human_decision
+    return entry
 
 
 def test_empty_input():
@@ -153,3 +157,61 @@ def test_naive_timestamp_treated_as_utc():
     entry["evaluated_at"] = (NOW - timedelta(hours=1)).replace(tzinfo=None).isoformat()
     out = rollup_judge_verdicts([entry], START, END)
     assert out["verdicts_scanned"] == 1
+
+
+# --- human-vs-judge agreement join (#695) ---------------------------------
+
+
+def test_zero_reviewed_reports_null_not_zero():
+    entries = [_entry(verdict="fail"), _entry(verdict="pass")]
+    (bucket,) = rollup_judge_verdicts(entries, START, END)["gates"]
+    assert bucket["reviewed"] == 0
+    assert bucket["false_positive_rate"] is None
+    # one flagged (fail), zero reviewed -> coverage 0.0, not None
+    assert bucket["review_coverage"] == 0.0
+
+
+def test_no_flagged_verdicts_review_coverage_null():
+    entries = [_entry(verdict="pass"), _entry(verdict="not_applicable")]
+    (bucket,) = rollup_judge_verdicts(entries, START, END)["gates"]
+    assert bucket["review_coverage"] is None
+
+
+def test_released_is_false_positive():
+    entries = [
+        _entry(verdict="fail", human_decision="released"),
+        _entry(verdict="fail", human_decision="released"),
+        _entry(verdict="fail", human_decision="acknowledged"),
+        _entry(verdict="fail"),  # unreviewed
+    ]
+    (bucket,) = rollup_judge_verdicts(entries, START, END)["gates"]
+    assert bucket["fail"] == 4
+    assert bucket["reviewed"] == 3
+    assert bucket["released"] == 2
+    assert bucket["acknowledged"] == 1
+    assert bucket["regenerate_requested"] == 0
+    assert abs(bucket["false_positive_rate"] - 2 / 3) < 1e-9
+    assert abs(bucket["review_coverage"] - 3 / 4) < 1e-9
+
+
+def test_needs_human_review_verdicts_also_join():
+    entries = [
+        _entry(verdict="needs_human_review", human_decision="regenerate_requested"),
+    ]
+    (bucket,) = rollup_judge_verdicts(entries, START, END)["gates"]
+    assert bucket["reviewed"] == 1
+    assert bucket["regenerate_requested"] == 1
+    assert bucket["review_coverage"] == 1.0
+
+
+def test_human_decision_on_non_flagged_verdict_ignored():
+    entries = [_entry(verdict="pass", human_decision="released")]
+    (bucket,) = rollup_judge_verdicts(entries, START, END)["gates"]
+    assert bucket["reviewed"] == 0
+    assert bucket["released"] == 0
+
+
+def test_unrecognized_human_decision_ignored():
+    entries = [_entry(verdict="fail", human_decision="something_else")]
+    (bucket,) = rollup_judge_verdicts(entries, START, END)["gates"]
+    assert bucket["reviewed"] == 0

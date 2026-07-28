@@ -56,6 +56,7 @@ import MithrilHeader from '@/components/Mithril/MithrilHeader';
 import type { MithrilUserRole, MithrilApprovalStatus } from '@/components/Mithril/services/firestore/types';
 import QaReviewQueue from '@/components/Mithril/QaReview/QaReviewQueue';
 import QaReportReadout from '@/components/Mithril/QaReview/QaReportReadout';
+import JudgeReportReadout from '@/components/Mithril/QaReview/JudgeReportReadout';
 
 interface AdminUser {
   id: string;
@@ -162,6 +163,7 @@ function AdminContent() {
         <div className="px-12 pb-8 space-y-6">
           <QaReviewQueue />
           <QaReportReadout />
+          <JudgeReportReadout />
         </div>
       ) : (
         <Suspense fallback={<div className="p-8 text-gray-400">Loading...</div>}>

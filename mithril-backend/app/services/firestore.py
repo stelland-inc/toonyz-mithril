@@ -1570,10 +1570,21 @@ class JobQueueService:
         are treated as judge verdicts; `schema_validation`/`llm_judge` live-eval
         docs in the same subcollection are ignored.
 
+        Also fetches each job's `human_review` subcollection (#682) by the
+        same parent-reference walk — no new Firestore index, since
+        subcollection reads under a known document path never need one — and
+        joins each flagged verdict to its human decision (keyed by `gate`,
+        the `human_review` doc id) so the rollup can compute judge-vs-human
+        agreement (#695). This doubles the per-job reads on top of (2)'s
+        existing `scan_limit` job scan; raise `scan_limit` accordingly for a
+        busy pipeline over a wide window.
+
         Returns the rollup produced by
         `app.core.judge_rollup.rollup_judge_verdicts`: `window`,
         `verdicts_scanned`, and a `gates` list (per job_type x gate, sorted by
-        `fire_rate` descending).
+        `fire_rate` descending, each carrying `reviewed`/`released`/
+        `acknowledged`/`regenerate_requested`/`false_positive_rate`/
+        `review_coverage`).
         """
         query = (
             self.db.collection(self.COLLECTION)
@@ -1585,13 +1596,20 @@ class JobQueueService:
         async def _fetch_verdicts(job_doc) -> list[dict]:
             data = job_doc.to_dict() or {}
             job_type = data.get("type") or "unknown"
-            eval_docs = await job_doc.reference.collection("eval_scores").get()
+            eval_docs, human_docs = await asyncio.gather(
+                job_doc.reference.collection("eval_scores").get(),
+                job_doc.reference.collection("human_review").get(),
+            )
+            human_by_gate = {d.id: (d.to_dict() or {}) for d in human_docs}
             out = []
             for eval_doc in eval_docs:
                 if not eval_doc.id.startswith("judge_"):
                     continue
                 entry = eval_doc.to_dict() or {}
                 entry["job_type"] = job_type
+                human_review = human_by_gate.get(entry.get("gate"))
+                if human_review:
+                    entry["human_decision"] = human_review.get("decision")
                 out.append(entry)
             return out
 
