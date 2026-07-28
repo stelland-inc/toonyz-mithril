@@ -88,11 +88,29 @@ STORY_ADAPTATION_SCHEMA = {
                                     "enum": ["dramatic_backlight", "soft_ambient", "harsh_spotlight"],
                                 },
                                 "estimated_duration_seconds": {"type": "NUMBER"},
-                                # #667/#668 multi-shot clips — only meaningful when the
-                                # multi_shot_clips_enabled instruction block is present in the
-                                # prompt; otherwise the model has no reason to emit >1 and
-                                # apply_clip_durations treats an absent/1 value as single-shot.
-                                "shot_count": {"type": "INTEGER"},
+                                # #687 (epic #686): replaces the old `shot_count: INTEGER` field.
+                                # Only meaningful when the shots instruction block is present in
+                                # the prompt (multi_shot_clips_enabled or clip_splitting_enabled);
+                                # otherwise the model has no reason to emit this and the handler
+                                # treats an absent/1-item list as single-shot. Each shot carries an
+                                # explicit `subject` so the split-vs-multi-shot decision is
+                                # deterministic in the handler, not a second model judgment.
+                                "shots": {
+                                    "type": "ARRAY",
+                                    "items": {
+                                        "type": "OBJECT",
+                                        "properties": {
+                                            "subject": {"type": "STRING"},
+                                            "size": {"type": "STRING"},
+                                            "content": {"type": "STRING"},
+                                            "transition_out": {
+                                                "type": "STRING",
+                                                "enum": ["cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve"],
+                                            },
+                                        },
+                                        "required": ["subject", "content"],
+                                    },
+                                },
                                 "background_context": {"type": "STRING"},
                                 # Clip env OVERRIDES (issue #643) — leave absent to inherit the
                                 # scene's environment; fill an axis only to override it, and then
@@ -280,6 +298,27 @@ DIRECTION_PASS_SCHEMA = {
                     },
                     "direction_style_mood": {"type": "STRING"},
                     "cinematic_approach": {"type": "STRING"},
+                    # EVS new scene fields (#686/#691): free-text, optional. directing_intent
+                    # feeds #687's subject-split decision + storyboard composition; emotion is
+                    # the scene-level emotional flow, distinct from clip-level emotional_beat.
+                    "directing_intent": {"type": "STRING"},
+                    "emotion": {"type": "STRING"},
+                    # Episode Video Script scene-tier promotion (#686/#690): all optional —
+                    # clips inherit via app.core.production_context's effective_* resolvers
+                    # when their own per-clip field is absent (#643 pattern).
+                    "movement": {
+                        "type": "STRING",
+                        "enum": ["static", "pan", "tilt", "zoom_in", "zoom_out", "dolly", "tracking", "handheld"],
+                    },
+                    "shot_transition": {
+                        "type": "STRING",
+                        "enum": ["cut", "smash_cut", "fade", "match_cut", "whip_pan", "dissolve"],
+                    },
+                    "sound_cue": {"type": "STRING"},
+                    "rhythm": {
+                        "type": "STRING",
+                        "enum": ["climax_explosive", "slow_burn", "fast_paced", "steady"],
+                    },
                     "clips": {
                         "type": "ARRAY",
                         "items": {
@@ -404,13 +443,24 @@ def _example_to_ref(ex: dict) -> dict:
     }
 
 
-# #667/#668: only injected when multi_shot_clips_enabled is on. Off by default —
-# without this block the model has no instruction to ever emit shot_count > 1,
-# so estimatedDurationSeconds stays on the 5/8/10 grid unchanged.
-_SHOT_COUNT_INSTRUCTION = """- shotCount (선택, 기본값 1): 이 클립 안에서 프레이밍이 명확히 전환되는 순간이 있을 때만 2로 설정하세요
-  (예: 클로즈업으로 시작해 컷 전환 후 다른 구도로 이어지는 클립). 대부분의 클립은 1입니다. 3 이상은 아직
-  지원되지 않으니 사용하지 마세요. shotCount=2인 클립은 자동으로 12초 슬롯에 배정되므로, 목표 길이
-  배분에서 이 클립을 8~10초로 세지 마세요."""
+# #687 (epic #686): only injected when multi_shot_clips_enabled or clip_splitting_enabled
+# is on. Off by default — without this block the model has no instruction to ever emit
+# `shots`, so estimatedDurationSeconds stays on the 5/8/10 grid unchanged. Replaces the old
+# shot_count instruction: the model no longer decides split-vs-multi-shot itself, it only
+# declares each shot's subject, and the handler branches deterministically on whether the
+# subjects match.
+_SHOTS_INSTRUCTION = """- shots (선택, 기본값 없음 = 이 클립은 단일 shot): 이 클립 안에 뚜렷이 구분되는 두 번째 시각적
+  순간이 있을 때만 2개의 shot 객체 배열로 작성하세요. 3개 이상은 아직 지원되지 않으니 사용하지 마세요.
+  각 shot은 {{subject, size, content, transitionOut}}을 가집니다 — subject는 그 shot에서 화면을
+  실제로 채우는 인물/사물(예: "용", "루안", "왕관"), size는 샷 사이즈(예: "Extreme Close-up"),
+  content는 그 shot에서 벌어지는 내용, transitionOut은 그 shot이 끝나는 방식입니다.
+  **subject를 정직하게 판단하세요 — 이 값이 이후 처리(분리할지, 한 클립으로 유지할지)를 결정합니다:**
+  - 두 shot의 subject가 동일한 물리적 대상이면 (예: 굴러가던 왕관 → 같은 왕관이 튕겨 멈춤) 하나의
+    연속된 사건이므로 두 shot을 그대로 작성하세요. 참조 이미지 한 장으로 두 shot 모두 성립합니다.
+  - 두 shot의 subject가 서로 다른 대상이면 (예: 용의 눈 클로즈업 → 인간이 고개를 드는 순간) 참조
+    이미지 한 장으로는 두 번째 shot의 주체가 화면에 존재하지 않으므로, 각기 독립된 시각적 사건입니다.
+    이 경우에도 그대로 두 shot을 작성하세요 — 분리 여부는 이후 단계에서 자동으로 결정됩니다.
+  대부분의 클립은 shots 필드를 생략합니다(단일 shot)."""
 
 
 # B5a (#677): only injected when story_adaptation_open_question_fields_enabled is on.
@@ -433,6 +483,7 @@ def _build_animation_prompt(
     global_constraints: str = "",
     multi_shot_enabled: bool = False,
     open_question_fields_enabled: bool = False,
+    clip_split_enabled: bool = False,
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -441,7 +492,7 @@ def _build_animation_prompt(
         "\n- followsReferenceIndex: 이 씬을 각색할 때 위 참고 사례 중 하나를 직접 참고했다면 해당 사례 번호(1부터 시작, [사례 N]의 N)를 정수로 기입하세요. 참고하지 않았다면 이 필드를 생략하세요."
         if rag_context else ""
     )
-    shot_count_line = f"\n{_SHOT_COUNT_INSTRUCTION}" if multi_shot_enabled else ""
+    shot_count_line = f"\n{_SHOTS_INSTRUCTION}" if (multi_shot_enabled or clip_split_enabled) else ""
     open_question_line = (
         f"\n{_OPEN_QUESTION_INSTRUCTION}" if open_question_fields_enabled else ""
     )
@@ -544,6 +595,7 @@ def _build_trailer_prompt(
     global_constraints: str = "",
     multi_shot_enabled: bool = False,
     open_question_fields_enabled: bool = False,
+    clip_split_enabled: bool = False,
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -552,7 +604,7 @@ def _build_trailer_prompt(
         "\n- followsReferenceIndex: 이 씬을 각색할 때 위 참고 사례 중 하나를 직접 참고했다면 해당 사례 번호(1부터 시작, [사례 N]의 N)를 정수로 기입하세요. 참고하지 않았다면 이 필드를 생략하세요."
         if rag_context else ""
     )
-    shot_count_line = f"\n{_SHOT_COUNT_INSTRUCTION}" if multi_shot_enabled else ""
+    shot_count_line = f"\n{_SHOTS_INSTRUCTION}" if (multi_shot_enabled or clip_split_enabled) else ""
     open_question_line = (
         f"\n{_OPEN_QUESTION_INSTRUCTION}" if open_question_fields_enabled else ""
     )
@@ -651,12 +703,13 @@ def _build_prompt(
     rag_context: str = "",
     global_constraints: str = "",
     multi_shot_enabled: bool = False,
+    clip_split_enabled: bool = False,
     open_question_fields_enabled: bool = False,
 ) -> str:
     if adaptation_mode == "trailer":
-        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled)
-    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled)
-
+        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled, clip_split_enabled=clip_split_enabled)
+    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled, clip_split_enabled=clip_split_enabled)
+    
 
 def _build_gate_feedback(current_share: float, target_share: float) -> str:
     """Korean feedback block appended to the prompt when the regen gate fires. Asks the model
@@ -835,6 +888,12 @@ def _build_direction_prompt(scenes: list[dict]) -> str:
 - directionArchetype: 9가지 중 하나 (pursuit/duel/impact/journey/atmosphere/reveal/confrontation/interrogation/negotiation)
 - directionStyleMood: 시각적 톤과 분위기를 영어로. 'Beautiful'·'Breathtaking' 같은 감탄사 대신 'Anamorphic lens flares', 'Grainy 35mm film', 'Handheld urgency' 같은 장비·기법 용어를 사용하세요 (예: "high-contrast chiaroscuro, handheld urgency, anamorphic lens flares")
 - cinematicApproach: 씬 연출 방식을 영어로 작성하되, 샷 사이즈·카메라 모드 전환을 명시하세요. 다단계 시각 변화(Visual Hook → 핵심 액션 → 클리프행어/전환)는 8초 이상 클립이 포함된 씬에 적용하고, 짧은 5초 단일 비트 클립에는 강요하지 마세요 (예: "Open with a 1s extreme close-up of clenched fists [static], cut to a wide handheld shot as the punch lands and sweat scatters, close with a pull-back revealing the crowd's reaction")
+- directingIntent (선택): 이 씬의 연출 의도를 산문으로. 카메라·공간·리듬에 대한 감독의 의도를 서술하세요 (예: "인간은 매우 작아 보인다. 용은 거의 움직이지 않는다. 침묵을 길게 사용한다.")
+- emotion (선택): 씬 전체의 감정 흐름을 화살표로 연결해 작성하세요 (예: "긴장 → 압박 → 경외"). 클립 단위의 emotionalBeat와는 별개로, 씬 전체를 관통하는 감정 곡선입니다.
+- movement (선택): 씬 전체에 걸친 기본 카메라 움직임 — static/pan/tilt/zoom_in/zoom_out/dolly/tracking/handheld 중 하나. 씬의 모든 클립에 공통으로 적용되지 않으면 생략하세요.
+- shotTransition (선택): 씬 안의 클립들이 기본으로 사용할 전환 — cut/smash_cut/fade/match_cut/whip_pan/dissolve 중 하나. 개별 클립이 다르게 요구할 때만 그 클립의 transitionOut으로 덮어쓰세요.
+- soundCue (선택): 씬 전체에 깔리는 음향/BGM 힌트. 개별 클립에 더 구체적인 힌트가 필요할 때만 그 클립의 soundDesignHint로 덮어쓰세요.
+- rhythm (선택): 씬의 편집 리듬 — climax_explosive/slow_burn/fast_paced/steady 중 하나. 확신이 없으면 생략하세요 (생략 시 씬 길이·티어로부터 자동 유추됩니다).
 
 각 씬의 clips 배열에 있는 클립마다 다음 필드를 작성하세요:
 - colorPalette: 2~3개의 색감 키워드 (한국어 또는 영어 서술 형식, 헥스코드 사용 금지, 예: ["차가운 청회색", "어두운 군청", "창백한 흰색"])
@@ -847,5 +906,6 @@ def _build_direction_prompt(scenes: list[dict]) -> str:
 {scenes_block}
 
 각 씬(scene_index)마다 하나의 {{scene_index, direction_archetype, direction_style_mood,
-cinematic_approach, clips: [{{clip_index, color_palette, lighting_mood, atmosphere,
-transition_out, sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
+cinematic_approach, directing_intent, emotion, movement, shot_transition, sound_cue, rhythm,
+clips: [{{clip_index, color_palette, lighting_mood, atmosphere, transition_out,
+sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""

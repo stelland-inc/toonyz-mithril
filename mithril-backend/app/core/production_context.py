@@ -9,14 +9,15 @@ docs/global-production-context-spec.md.
 Provenance per field (mirror of the TS `ProductionContext` in
 src/components/Mithril/services/production/productionContext.ts — keep in lockstep):
   global.*            <- global tier dict (genre / techLevel / visualTheme), frozen pass-0
-  sceneFlow.pacing    <- DERIVED (no canonical field) via derive_pacing()
+  sceneFlow.pacing    <- scene.rhythm if authored, else DERIVED via derive_pacing() (#686/#690)
   sceneFlow.toneMood  <- REUSE scene.directionStyleMood (free-text passthrough)
   sceneFlow.scenePurpose        <- scene.scenePurpose (canonical enum)
-  sceneFlow.timeAndSpace.*      <- clip.location / timeOfDay / weather (canonical, slice 2)
+  sceneFlow.timeAndSpace.*      <- clip.location / timeOfDay / weather, else scene.environment (#643)
   subjectAction.actionStyle     <- REUSE scene.directionArchetype (canonical)
   subjectAction.movementSpeed   <- clip.movementSpeed (canonical, slice 1)
   subjectAction.emotionalIntensity <- REUSE scene.directionGoal (canonical)
-  visualHints.cameraFocus.*     <- clip.shotType / cameraMovement (canonical)
+  visualHints.cameraFocus.shotType     <- clip.shotType (canonical)
+  visualHints.cameraFocus.cameraMovement <- clip.cameraMovement, else scene.movement (#686/#690)
   visualHints.lightingStyle     <- clip.lightingStyle (canonical, slice 1)
 
 Turning this view into prompt text is a SEPARATE step: finite-visual fields go through
@@ -68,6 +69,32 @@ def effective_environment(clip: dict, scene: dict) -> dict:
     }
 
 
+def effective_camera_movement(clip: dict, scene: dict) -> str | None:
+    """Resolve EFFECTIVE camera movement (#686/#690, EVS scene-tier promotion): clip's own
+    `cameraMovement` if present, else the scene's `movement`. Same #643 inherit pattern as
+    `effective_environment`."""
+    return clip.get("cameraMovement") or scene.get("movement")
+
+
+def effective_transition_out(clip: dict, scene: dict) -> str | None:
+    """Resolve EFFECTIVE transition-out (#686/#690): clip's own `transitionOut` if present,
+    else the scene's `shotTransition`."""
+    return clip.get("transitionOut") or scene.get("shotTransition")
+
+
+def effective_sound_cue(clip: dict, scene: dict) -> str | None:
+    """Resolve EFFECTIVE sound cue (#686/#690): clip's own `soundDesignHint` if present,
+    else the scene's `soundCue`."""
+    return clip.get("soundDesignHint") or scene.get("soundCue")
+
+
+def effective_rhythm(scene: dict) -> str:
+    """Resolve EFFECTIVE rhythm (#686/#690): the scene's authored `rhythm` wins; falls back
+    to the derived `derive_pacing()` heuristic when absent (spec: "promote to authored,
+    derived becomes fallback")."""
+    return scene.get("rhythm") or derive_pacing(scene)
+
+
 def build_production_context(
     clip: dict,
     scene: dict,
@@ -87,7 +114,7 @@ def build_production_context(
             "visualTheme": g.get("visualTheme"),
         },
         "sceneFlow": {
-            "pacing": derive_pacing(scene),
+            "pacing": effective_rhythm(scene),
             "toneMood": scene.get("directionStyleMood"),
             "scenePurpose": scene.get("scenePurpose"),
             "timeAndSpace": effective_environment(clip, scene),
@@ -100,7 +127,7 @@ def build_production_context(
         "visualHints": {
             "cameraFocus": {
                 "shotType": clip.get("shotType"),
-                "cameraMovement": clip.get("cameraMovement"),
+                "cameraMovement": effective_camera_movement(clip, scene),
             },
             "lightingStyle": clip.get("lightingStyle"),
         },

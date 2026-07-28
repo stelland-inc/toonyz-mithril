@@ -4,6 +4,7 @@ import logging
 
 from app.config import get_settings
 from app.core.clip_duration import apply_clip_durations
+from app.core.clip_splitting import cap_shots, expand_clip_shots, renumber_clip_indices, subjects_differ
 from app.core.direction_grammar import DIRECTION_PATTERNS
 from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.errors import VideoJobError, classify_exception
@@ -304,12 +305,60 @@ def _normalize_clip_env_overrides(clips: list[dict], scene_env: dict | None) -> 
             clip["envOverrideReason"] = None
 
 
-def _parse_shot_count(raw: object) -> int:
-    """Clamp the model's shot_count to [1, 2] (#667/#668 — 3-shot unproven, see #668)."""
-    try:
-        return max(1, min(2, int(raw)))  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return 1
+def _log_shots_probe(raw_shots: object, shots: list[dict], outcome: str) -> None:
+    """#692 probe instrumentation: one line per clip that carried any `shots`.
+
+    Answers, from worker logs alone, which of the three no-split causes is in play:
+    the model emitted nothing (no line at all), it emitted shots whose subjects
+    matched/were empty (`differ=False`), or the flag is off in this process
+    (`split_flag=False`). Cheap enough to leave on — only fires on 2+-shot clips.
+    """
+    raw_count = len(raw_shots) if isinstance(raw_shots, list) else 0
+    if raw_count == 0:
+        return
+    subj_a = shots[0].get("subject") if len(shots) >= 1 else None
+    subj_b = shots[1].get("subject") if len(shots) >= 2 else None
+    differ = subjects_differ(shots[0], shots[1]) if len(shots) >= 2 else None
+    logger.info(
+        "[STORY-ADAPTATION] SHOTS_PROBE raw_shots=%d capped=%d subj_a=%r subj_b=%r "
+        "differ=%s split_flag=%s multi_shot_flag=%s outcome=%s",
+        raw_count, len(shots), subj_a, subj_b, differ,
+        settings.clip_splitting_enabled, settings.multi_shot_clips_enabled, outcome,
+    )
+
+
+def _build_clips_for_shot_count(base_clip: dict, raw_shots: object) -> list[dict]:
+    """#687 (epic #686): deterministic branch on the model's declared shot subjects.
+
+    - fewer than 2 usable shots -> single clip, shotCount 1 (today's behavior).
+    - >= 2 shots, clip_splitting_enabled and subjects differ -> split into one
+      clip per shot (`expand_clip_shots`) — each needs its own starting image.
+    - >= 2 shots, otherwise, multi_shot_clips_enabled -> keep ONE clip,
+      shotCount = len(shots) (#667/#668 multi-shot path: same-subject reframe when
+      split is on, or the pre-#687 "framing switch" criterion when split is off).
+    - >= 2 shots but neither gate applicable -> collapse to a single clip, shotCount 1
+      (shots was unrequested noise — no instruction asked the model to emit it).
+
+    Takes the model's raw `shots` value (capped here) so the probe log can report
+    how many shots the model actually emitted before `cap_shots` truncated to 2.
+    """
+    shots = cap_shots(raw_shots if isinstance(raw_shots, list) else None)
+    outcome = "single"
+    result: list[dict]
+
+    if len(shots) >= 2 and settings.clip_splitting_enabled and subjects_differ(shots[0], shots[1]):
+        outcome = "split"
+        result = expand_clip_shots(base_clip, shots)
+    elif len(shots) >= 2 and settings.multi_shot_clips_enabled:
+        outcome = "multi_shot"
+        base_clip["shotCount"] = len(shots)
+        result = [base_clip]
+    else:
+        base_clip["shotCount"] = 1
+        result = [base_clip]
+
+    _log_shots_probe(raw_shots, shots, outcome)
+    return result
 
 
 def _parse_open_question_count(raw: object) -> int | None:
@@ -338,7 +387,7 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
     for s in raw.get("adapted_scenes", []):
         clips = []
         for c in s.get("clips", []):
-            clips.append({
+            base_clip = {
                 "clipIndex": c.get("clip_index", 0),
                 "action": c.get("action", ""),
                 "dialogue": c.get("dialogue"),
@@ -358,10 +407,6 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 "lightingStyle": c.get("lighting_style") or None,
                 "atmosphere": "",
                 "estimatedDurationSeconds": c.get("estimated_duration_seconds", 5),
-                # #667/#668: only trust the model's shot_count when the feature is on —
-                # with the instruction absent from the prompt this field is unrequested
-                # noise, not a real multi-shot decision. Clamp to [1, 2] (3-shot unproven).
-                "shotCount": _parse_shot_count(c.get("shot_count")) if settings.multi_shot_clips_enabled else 1,
                 "backgroundContext": c.get("background_context"),
                 "location": c.get("location") or None,
                 "timeOfDay": c.get("time_of_day") or None,
@@ -372,7 +417,8 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
                 # Populated later by the action-script pass (_apply_action_script);
                 # defaults to None here so the key is always present on the persisted clip.
                 "clipNarrative": None,
-            })
+            }
+            clips.extend(_build_clips_for_shot_count(base_clip, c.get("shots")))
         follows_ref_index = None
         raw_ref_idx = s.get("follows_reference_index")
         try:
@@ -438,6 +484,9 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "environment": scene_env,
             "clips": clips,
         })
+    # #687: renumber clipIndex globally, exactly once, now that splits (if any)
+    # have changed each scene's clip count — must happen before apply_clip_durations.
+    renumber_clip_indices(scenes)
     total_clip_count = sum(len(s["clips"]) for s in scenes)
     return {
         "adaptedScenes": scenes,
@@ -532,6 +581,12 @@ async def process_story_adaptation(
     job_queue_service = get_job_queue_service()
 
     logger.info(f"[{worker_id}] ========== Starting story adaptation job {job_id} ==========")
+    # #692 probe: proves which gate values THIS worker process actually loaded, so an
+    # absent SHOTS_PROBE line means "model emitted no shots", not "flag never applied".
+    logger.info(
+        "[STORY-ADAPTATION] SHOTS_PROBE gates job=%s clip_splitting_enabled=%s multi_shot_clips_enabled=%s",
+        job_id, settings.clip_splitting_enabled, settings.multi_shot_clips_enabled,
+    )
 
     job = await job_queue_service.get_job(job_id)
     if not job:
@@ -602,6 +657,7 @@ async def process_story_adaptation(
         global_constraints=global_constraints_line,
         multi_shot_enabled=settings.multi_shot_clips_enabled,
         open_question_fields_enabled=settings.story_adaptation_open_question_fields_enabled,
+        clip_split_enabled=settings.clip_splitting_enabled,
     )
     adaptation_schema = build_story_adaptation_schema(
         settings.story_adaptation_open_question_fields_enabled
