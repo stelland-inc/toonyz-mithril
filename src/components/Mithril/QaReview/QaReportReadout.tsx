@@ -75,10 +75,10 @@ export default function QaReportReadout() {
           <div>
             <CardTitle className="text-xl flex items-center gap-2">
               <BarChart3 className="w-5 h-5 text-[#619CD1]" />
-              Deterministic QA Report (Path A)
+              Deterministic QA Report
             </CardTitle>
             <CardDescription>
-              Per-rule violation rates from the non-blocking `qa_report` measured on completed jobs (#657).
+              Per-rule violation rates from the non-blocking QA.
             </CardDescription>
           </div>
           <Select value={range} onValueChange={setRange}>

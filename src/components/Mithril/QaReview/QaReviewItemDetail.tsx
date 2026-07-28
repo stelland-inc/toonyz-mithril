@@ -13,7 +13,7 @@ import { Badge } from "@/components/shadcnUI/Badge";
 import { Button } from "@/components/shadcnUI/Button";
 import { Textarea } from "@/components/shadcnUI/Textarea";
 import { Label } from "@/components/shadcnUI/Label";
-import { X, CheckCircle2, RotateCcw, Eye } from "lucide-react";
+import { X, CheckCircle2, Eye } from "lucide-react";
 import {
   subscribeToHumanReviewStatus,
   submitHumanReview,
@@ -264,7 +264,19 @@ export function QaReviewItemDetail({ verdict, job, onClose }: QaReviewItemDetail
           </p>
         )}
       </CardContent>
-      <CardFooter className="flex gap-2 justify-end">
+      <CardFooter className="flex flex-wrap gap-2 justify-end items-center">
+        {/*
+          Decisions are captured, not acted on: they persist to
+          job_queue/{jobId}/human_review/{gate} and nothing downstream consumes
+          them yet. Acknowledge/Release are honest about that (they only claim to
+          record), and their released-vs-acknowledged split is the judge
+          false-positive signal the calibration rollup needs (#695). "Request
+          regenerate" is hidden until it actually enqueues a re-run (#696) --
+          it was the one control whose label promised an action it never performed.
+        */}
+        <p className="text-xs text-gray-500 mr-auto">
+          Decisions are recorded for judge calibration; no automatic re-run yet.
+        </p>
         <Button
           variant="outline"
           size="sm"
@@ -273,15 +285,6 @@ export function QaReviewItemDetail({ verdict, job, onClose }: QaReviewItemDetail
         >
           <CheckCircle2 className="w-4 h-4 mr-1" />
           {submitting === "acknowledged" ? "Saving…" : "Acknowledge"}
-        </Button>
-        <Button
-          variant="destructive"
-          size="sm"
-          disabled={submitting !== null}
-          onClick={() => handleDecision("regenerate_requested")}
-        >
-          <RotateCcw className="w-4 h-4 mr-1" />
-          {submitting === "regenerate_requested" ? "Saving…" : "Request regenerate"}
         </Button>
         <Button
           size="sm"

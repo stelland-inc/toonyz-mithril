@@ -142,7 +142,7 @@ export default function QaReviewQueue() {
             QA Review Queue
           </CardTitle>
           <CardDescription>
-            Judge verdicts flagged fail / needs_human_review for gates 3, 4, 7, and 10.
+            Needs human review.
             Selecting a row opens the detail view where a decision can be recorded.
           </CardDescription>
         </CardHeader>
