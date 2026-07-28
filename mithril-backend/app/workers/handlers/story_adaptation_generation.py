@@ -28,7 +28,6 @@ from app.prompts.story_adaptation import (
     DIRECTION_PASS_SCHEMA,
     GLOBAL_CONTEXT_SCHEMA,
     SCENE_REASONING_SCHEMA,
-    STORY_ADAPTATION_SCHEMA,
     _build_action_script_prompt,
     _build_direction_prompt,
     _build_emotion_progression_prompt,
@@ -39,6 +38,7 @@ from app.prompts.story_adaptation import (
     _build_reasoning_prompt,
     _example_to_ref,
     _format_rag_context,
+    build_story_adaptation_schema,
 )
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
@@ -311,6 +311,27 @@ def _parse_shot_count(raw: object) -> int:
         return 1
 
 
+def _parse_open_question_count(raw: object) -> int | None:
+    """Clamp the model's open_question_count to a non-negative int, or None when absent
+    (B5a #677 — the field is unrequested unless the flag is on, and never required)."""
+    if raw is None:
+        return None
+    try:
+        return max(0, int(raw))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_spoiler_score(raw: object) -> float | None:
+    """Clamp the model's spoiler_score into [0.0, 1.0], or None when absent/unparseable."""
+    if raw is None:
+        return None
+    try:
+        return max(0.0, min(1.0, float(raw)))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
 def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
     scenes = []
     for s in raw.get("adapted_scenes", []):
@@ -408,6 +429,11 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             "directionPatternId": direction_pattern_id,
             "directionPatternConfidence": s.get("direction_pattern_confidence"),
             "directionMatchedTriggers": s.get("direction_matched_triggers"),
+            # B5a (#677) telemetry — None whenever the flag is off (field never requested)
+            # or the model omitted it. Never derived, never defaulted to 0: an absent value
+            # and a genuine 0 must stay distinguishable for the Gate 4 judge and the A/B.
+            "openQuestionCount": _parse_open_question_count(s.get("open_question_count")),
+            "spoilerScore": _parse_spoiler_score(s.get("spoiler_score")),
             "environment": scene_env,
             "clips": clips,
         })
@@ -574,6 +600,10 @@ async def process_story_adaptation(
         rag_context=rag_context,
         global_constraints=global_constraints_line,
         multi_shot_enabled=settings.multi_shot_clips_enabled,
+        open_question_fields_enabled=settings.story_adaptation_open_question_fields_enabled,
+    )
+    adaptation_schema = build_story_adaptation_schema(
+        settings.story_adaptation_open_question_fields_enabled
     )
 
     async def _generate_adaptation(prompt: str) -> dict:
@@ -589,7 +619,7 @@ async def process_story_adaptation(
                 raw_data, _u = await provider.generate_structured(
                     model,
                     prompt,
-                    STORY_ADAPTATION_SCHEMA,
+                    adaptation_schema,
                     api_key=api_key,
                     temperature=1.0,
                     max_retries=1,

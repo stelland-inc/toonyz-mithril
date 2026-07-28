@@ -128,6 +128,45 @@ STORY_ADAPTATION_SCHEMA = {
 }
 
 
+# B5a (#677) — curiosity/spoiler telemetry per scene. Kept OUT of the base schema on
+# purpose: the control arm of the A/B must see the byte-identical schema it sees today,
+# since an optional property still nudges the model. `build_story_adaptation_schema`
+# splices these in only when the flag is on, and they are never `required` — a scene
+# that omits them is valid.
+_OPEN_QUESTION_SCENE_PROPS = {
+    "open_question_count": {"type": "INTEGER"},
+    "spoiler_score": {"type": "NUMBER"},
+}
+
+
+def build_story_adaptation_schema(open_question_fields_enabled: bool = False) -> dict:
+    """Response schema for the main adaptation call.
+
+    Returns `STORY_ADAPTATION_SCHEMA` unchanged when the flag is off, so the control
+    arm and every pre-#677 caller are unaffected. When on, returns a deep-ish copy with
+    the two B5a scene properties added (the copy only forks the nodes on the mutation
+    path — nothing shared is written to).
+    """
+    if not open_question_fields_enabled:
+        return STORY_ADAPTATION_SCHEMA
+
+    scenes = STORY_ADAPTATION_SCHEMA["properties"]["adapted_scenes"]
+    items = scenes["items"]
+    return {
+        **STORY_ADAPTATION_SCHEMA,
+        "properties": {
+            **STORY_ADAPTATION_SCHEMA["properties"],
+            "adapted_scenes": {
+                **scenes,
+                "items": {
+                    **items,
+                    "properties": {**items["properties"], **_OPEN_QUESTION_SCENE_PROPS},
+                },
+            },
+        },
+    }
+
+
 # Pass 1 (Reasoning) — spec docs/story-reasoning-schema-spec.md §5. Emits SceneReasoning +
 # ImportanceRanking per scene, keyed to the scenes Pass 2 (adaptation) will produce. Prompted
 # against each scene's own narrativeBeat/clip text (not the raw source), which keeps it cheap
@@ -374,6 +413,17 @@ _SHOT_COUNT_INSTRUCTION = """- shotCount (선택, 기본값 1): 이 클립 안�
   배분에서 이 클립을 8~10초로 세지 마세요."""
 
 
+# B5a (#677): only injected when story_adaptation_open_question_fields_enabled is on.
+# Off by default — without this block the model is never asked for either field, and the
+# schema doesn't carry them either (see build_story_adaptation_schema), so the control
+# arm is byte-identical to today's prompt. Deliberately worded as measurement-only:
+# these are telemetry the Gate 4 judge (B5b) will read, NOT new adaptation objectives.
+# The model must not change how it adapts a scene in order to move either number.
+_OPEN_QUESTION_INSTRUCTION = """- openQuestionCount: 이 씬을 본 직후 시청자에게 아직 답이 주어지지 않은 궁금증(미해결 질문)이 몇 개 남는지 0 이상의 정수로 기입하세요. 이 씬에서 새로 생긴 질문뿐 아니라 앞 씬에서 넘어와 아직 해소되지 않은 질문도 함께 세되, 이 씬에서 답이 밝혀진 질문은 빼세요. 클리프행어 직후에는 보통 이 값이 커집니다.
+- spoilerScore: 이 씬이 원작의 핵심 반전·결말을 미리 노출하는 정도를 0.0~1.0 사이의 소수로 기입하세요 (0.0 = 전혀 노출하지 않음, 1.0 = 핵심 반전을 그대로 드러냄).
+- 위 두 값은 각색 품질을 측정하기 위한 관찰용 지표입니다. 이 숫자를 좋게 만들려고 각색 방식(씬 순서, adaptationAction, 클립 구성)을 바꾸지 마세요 — 각색은 위 원칙 그대로 수행하고, 그 결과를 있는 그대로 측정해 기입하세요."""
+
+
 def _build_animation_prompt(
     source_text: str,
     genre_hint: str,
@@ -382,6 +432,7 @@ def _build_animation_prompt(
     rag_context: str = "",
     global_constraints: str = "",
     multi_shot_enabled: bool = False,
+    open_question_fields_enabled: bool = False,
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -391,6 +442,9 @@ def _build_animation_prompt(
         if rag_context else ""
     )
     shot_count_line = f"\n{_SHOT_COUNT_INSTRUCTION}" if multi_shot_enabled else ""
+    open_question_line = (
+        f"\n{_OPEN_QUESTION_INSTRUCTION}" if open_question_fields_enabled else ""
+    )
     classifier_section = build_classifier_context()
     return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
 
@@ -450,7 +504,7 @@ def _build_animation_prompt(
 - scenePurpose: 이 씬의 감정·서사적 목적을 다음 중 하나로 태깅하세요: betrayal(배신·반전 핵심), danger(위기·위험 핵심), reveal(정보 공개·충격 폭로), regression(회귀·시간역행), confession(고백·감정 집중), awakening(각성·결심), battle(물리적 전투·액션), romance_tension(미묘한 로맨스 긴장), grief(상실·슬픔), revenge(복수·반격 예고), cliffhanger(다음 장면 궁금증). 확신이 없으면 생략해도 됩니다.{reference_attribution_line}
 - sceneTier: 이 씬의 정보 밀도를 standard 또는 filler 중 하나로 태깅하세요 (핵심 반전·위기·클리프행어급 씬은 별도로 자동 분류되므로 여기서는 태깅하지 마세요)
   - standard: 고조·갈등·대화 등 일반적인 스토리 진행 씬
-  - filler: 세계관 설명, 이동, 분위기 조성 등 정보 밀도가 낮은 씬
+  - filler: 세계관 설명, 이동, 분위기 조성 등 정보 밀도가 낮은 씬{open_question_line}
 {classifier_section}
 
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
@@ -489,6 +543,7 @@ def _build_trailer_prompt(
     rag_context: str = "",
     global_constraints: str = "",
     multi_shot_enabled: bool = False,
+    open_question_fields_enabled: bool = False,
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -498,6 +553,9 @@ def _build_trailer_prompt(
         if rag_context else ""
     )
     shot_count_line = f"\n{_SHOT_COUNT_INSTRUCTION}" if multi_shot_enabled else ""
+    open_question_line = (
+        f"\n{_OPEN_QUESTION_INSTRUCTION}" if open_question_fields_enabled else ""
+    )
     classifier_section = build_classifier_context()
     return f"""당신은 숏폼 트레일러 각색 전문가입니다.
 
@@ -553,7 +611,7 @@ def _build_trailer_prompt(
 - scenePurpose: 이 씬의 감정·서사적 목적을 다음 중 하나로 태깅하세요: betrayal(배신·반전 핵심), danger(위기·위험 핵심), reveal(정보 공개·충격 폭로), regression(회귀·시간역행), confession(고백·감정 집중), awakening(각성·결심), battle(물리적 전투·액션), romance_tension(미묘한 로맨스 긴장), grief(상실·슬픔), revenge(복수·반격 예고), cliffhanger(다음 장면 궁금증). 확신이 없으면 생략해도 됩니다.{reference_attribution_line}
 - sceneTier: 이 씬의 정보 밀도를 standard 또는 filler 중 하나로 태깅하세요 (핵심 반전·위기·클리프행어급 씬은 별도로 자동 분류되므로 여기서는 태깅하지 마세요)
   - standard: 고조·갈등·대화 등 일반적인 스토리 진행 씬
-  - filler: 세계관 설명, 이동, 분위기 조성 등 정보 밀도가 낮은 씬
+  - filler: 세계관 설명, 이동, 분위기 조성 등 정보 밀도가 낮은 씬{open_question_line}
 {classifier_section}
 
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
@@ -593,10 +651,11 @@ def _build_prompt(
     rag_context: str = "",
     global_constraints: str = "",
     multi_shot_enabled: bool = False,
+    open_question_fields_enabled: bool = False,
 ) -> str:
     if adaptation_mode == "trailer":
-        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled)
-    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled)
+        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled)
+    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled)
 
 
 def _build_gate_feedback(current_share: float, target_share: float) -> str:

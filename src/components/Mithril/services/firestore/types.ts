@@ -314,6 +314,15 @@ export interface AdaptedScene {
   directionPatternId?: string;
   directionPatternConfidence?: number;
   directionMatchedTriggers?: string[];
+  /**
+   * Curiosity/spoiler telemetry for the Gate 4 story-break judge (#677 B5a).
+   * `openQuestionCount` is how many reader questions are still unanswered after this
+   * scene; `spoilerScore` (0-1) is how much of the source's core twist it gives away.
+   * Both are observation-only — nothing in the pipeline optimizes for them. Written
+   * only when the backend flag is on, so treat absent as "not measured", not zero.
+   */
+  openQuestionCount?: number;
+  spoilerScore?: number;
   reasoning?: SceneReasoning;
   importance?: ImportanceRanking;
   /**

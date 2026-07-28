@@ -1311,6 +1311,11 @@ class AdaptedScene(CamelCompatModel):
     direction_pattern_id: str | None = None    # e.g. 'S-04'
     direction_pattern_confidence: float | None = None
     direction_matched_triggers: list[str] | None = None
+    # B5a (#677) — curiosity/spoiler telemetry for the Gate 4 story-break judge.
+    # Only populated when story_adaptation_open_question_fields_enabled is on; None on
+    # every legacy document and whenever the model omitted the field.
+    open_question_count: int | None = None
+    spoiler_score: float | None = None
     clips: list[AdaptedClip] = []
 
 

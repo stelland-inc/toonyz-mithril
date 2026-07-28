@@ -107,6 +107,12 @@ class Settings(BaseSettings):
     story_adaptation_min_reorder_visualize_ratio: float = 0.0  # Threshold 0.0-1.0; 0.0 = gate disabled
     story_adaptation_gate_max_attempts: int = 2                # Total generation attempts the gate may make (>= 1)
 
+    # B5a (#677) — per-scene openQuestionCount / spoilerScore telemetry for the Gate 4
+    # story-break judge. Default OFF: flipping it on adds two schema properties and one
+    # prompt block to the touchiest stage, so it stays behind this flag until the A/B
+    # probe (scripts/probe_story_adaptation_ab.py) shows no adaptation-quality regression.
+    story_adaptation_open_question_fields_enabled: bool = False
+
     # Camera choreography regen gate (storyboard cameraTechnique distribution).
     # Enforces a balanced camera-technique distribution across a clip sequence by
     # regenerating valid-but-imbalanced results (e.g. every cut defaulting to "fixed").
