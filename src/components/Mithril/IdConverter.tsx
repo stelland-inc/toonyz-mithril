@@ -155,7 +155,13 @@ export default function IdConverter() {
   ];
   const [isVideoConfigOpen, setIsVideoConfigOpen] = useState(false);
   const [targetDuration, setTargetDuration] = useState(durationOptions[0]);
-  const [genreHint, setGenreHint] = useState(genreOptions[1]);
+  // Empty = auto-detect, and it has to stay the default. An empty genre_hint is
+  // the backend's "you decide" signal all the way down: the prompt omits the
+  // 장르 힌트 line, the RAG query falls back to "general", and the adaptation
+  // schema makes the model report the genre it inferred. Defaulting to a real
+  // genre here stamps it on every project whose owner never touched the select,
+  // and it wins over StoryAdaptation's own "" default via the prefill below.
+  const [genreHint, setGenreHint] = useState("");
   // 몇 화 -> StorySplitter's numParts. Same default (8) and same range the
   // backend accepts (num_parts: ge=2, le=50).
   const [episodeCount, setEpisodeCount] = useState(EPISODE_COUNT_DEFAULT);
@@ -1157,6 +1163,9 @@ export default function IdConverter() {
                       onChange={(e) => setGenreHint(e.target.value)}
                       className="p-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
                     >
+                      <option value="">
+                        {phrase(dictionary, "id_converter_genre_auto", language) || "자동 감지"}
+                      </option>
                       {genreOptions.map((opt) => (
                         <option key={opt} value={opt}>{opt}</option>
                       ))}
