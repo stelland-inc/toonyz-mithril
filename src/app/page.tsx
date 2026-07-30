@@ -188,6 +188,30 @@ const AUDIENCES = [
   },
 ]
 
+// Priced per finished delivery — the two B2B production formats
+const B2B_ITEMS = [
+  { name: 'Teaser', desc: 'A short promotional cut from your source material.', price: '$250' },
+  { name: 'Short-form', desc: 'A full short-form animation draft.', price: '$700–1,000' },
+]
+
+const CONTACT = [
+  { label: 'Call', value: '+82 2-6952-7933', href: 'tel:+82269527933' },
+  { label: 'Email', value: 'hello@stelland.io', href: 'mailto:hello@stelland.io' },
+  { label: 'Office', value: '12th Floor, 503 Teheran-ro, Gangnam-gu, Seoul' },
+]
+
+// Billing rhythm marker — the one thing that separates the three offers
+function Cadence({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-2.5">
+      <span className="w-6 h-px bg-[#619CD160]" />
+      <span className={`${cinzel.className} text-[10px] font-bold tracking-[0.28em] uppercase text-[#619CD1]`}>
+        {children}
+      </span>
+    </span>
+  )
+}
+
 // ── Page ────────────────────────────────────────────────────────────────────
 
 export default function HomePage() {
@@ -241,13 +265,14 @@ export default function HomePage() {
             <a href="#features" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">Features</a>
             <a href="#how-it-works" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">How it works</a>
             <a href="#for-who" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">Who it&apos;s for</a>
+            <a href="#pricing" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">Pricing</a>
           </nav>
 
           <Link
             href="/mithril"
             className="text-[15px] font-semibold px-4 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white transition-all duration-200 hover:shadow-[0_0_20px_rgba(97,156,209,0.4)]"
           >
-            Get Started
+            Sign In
           </Link>
         </div>
       </header>
@@ -662,6 +687,150 @@ export default function HomePage() {
               </FadeIn>
             ))}
           </div>
+        </div>
+      </section>
+
+      {/* ── Pricing ── */}
+      <section id="pricing" className="py-32 px-6 md:px-10 border-t border-white/[0.06]">
+        <div className="max-w-6xl mx-auto">
+          <FadeIn className="mb-16 max-w-2xl">
+            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">Pricing</p>
+            <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
+              Pay by the delivery,<br />
+              <em>the month, or the year.</em>
+            </h2>
+          </FadeIn>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* B2B production — two line items, priced per finished piece */}
+            <FadeIn className="md:col-span-2">
+              <div
+                className="relative rounded-2xl border p-8 h-full overflow-hidden"
+                style={{ background: '#0F0E0E', borderColor: '#619CD13d' }}
+              >
+                <div
+                  className="absolute -top-20 -right-20 w-56 h-56 rounded-full pointer-events-none"
+                  style={{ background: 'radial-gradient(circle, rgba(97,156,209,0.14) 0%, transparent 70%)' }}
+                />
+
+                <div className="relative z-10">
+                  <Cadence>Per delivery</Cadence>
+                  <h3 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white mt-5 mb-2`}>
+                    Animation Production
+                  </h3>
+                  <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3] mb-8 max-w-md`}>
+                    We run the pipeline and hand back the finished draft. Priced per piece.
+                  </p>
+
+                  <div className="border-t border-white/[0.06] divide-y divide-white/[0.06]">
+                    {B2B_ITEMS.map((item) => (
+                      <div key={item.name} className="flex items-baseline justify-between gap-6 py-5">
+                        <div className="min-w-0">
+                          <p className="text-[15px] font-semibold text-white mb-1">{item.name}</p>
+                          <p className={`${dmSans.className} text-[14px] text-[#6A6663] leading-[1.3]`}>{item.desc}</p>
+                        </div>
+                        <p
+                          className={`${exo2.className} text-[24px] md:text-[30px] font-extrabold text-[#619CD1] whitespace-nowrap`}
+                          style={{ letterSpacing: '-0.02em' }}
+                        >
+                          {item.price}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </FadeIn>
+
+            {/* Creator subscription */}
+            <FadeIn delay={0.1}>
+              <div
+                className="rounded-2xl border border-white/[0.07] p-8 h-full flex flex-col transition-colors duration-300 hover:border-white/[0.12]"
+                style={{ background: '#0F0E0E' }}
+              >
+                <Cadence>Per month</Cadence>
+                <h3 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white mt-5 mb-2`}>
+                  Creator
+                </h3>
+                <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>
+                  Run the studio yourself. For individual artists and authors.
+                </p>
+
+                <div className="mt-auto pt-10 flex items-baseline gap-1.5">
+                  <span className={`${exo2.className} text-[52px] font-extrabold text-white`} style={{ letterSpacing: '-0.03em' }}>
+                    $39
+                  </span>
+                  <span className={`${dmSans.className} text-[14px] text-[#6A6663]`}>/ month</span>
+                </div>
+              </div>
+            </FadeIn>
+
+            {/* OEM licensing — different in kind, so a different shape */}
+            <FadeIn delay={0.2} className="md:col-span-3">
+              <div
+                className="rounded-2xl border border-white/[0.07] p-8 md:px-10 md:py-9 flex flex-col md:flex-row md:items-center justify-between gap-8 transition-colors duration-300 hover:border-white/[0.12]"
+                style={{ background: '#0F0E0E' }}
+              >
+                <div>
+                  <Cadence>Per year</Cadence>
+                  <h3 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white mt-5 mb-2`}>
+                    OEM Licensing
+                  </h3>
+                  <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3] max-w-xl`}>
+                    License the pipeline to run inside your own studio, under your own brand.
+                  </p>
+                </div>
+
+                <div className="flex items-baseline gap-1.5 flex-shrink-0">
+                  <span className={`${exo2.className} text-[40px] md:text-[48px] font-extrabold text-white`} style={{ letterSpacing: '-0.03em' }}>
+                    $50,000
+                  </span>
+                  <span className={`${dmSans.className} text-[14px] text-[#6A6663]`}>/ year</span>
+                </div>
+              </div>
+            </FadeIn>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Contact ── */}
+      <section id="contact" className="px-6 md:px-10 pb-8">
+        <div className="max-w-6xl mx-auto border-t border-white/[0.06] pt-14">
+          <FadeIn>
+            <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr),minmax(0,1.6fr)] gap-10 md:gap-16 items-start">
+              <div>
+                <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">Contact</p>
+                <h2
+                  className={`${exo2.className} font-light text-white leading-tight`}
+                  style={{ fontSize: 'clamp(28px, 3vw, 38px)', letterSpacing: '-0.03em' }}
+                >
+                  Reach the studio.
+                </h2>
+              </div>
+
+              <dl className="grid grid-cols-1 sm:grid-cols-3 gap-8">
+                {CONTACT.map((c) => (
+                  <div key={c.label}>
+                    <dt className={`${cinzel.className} text-[10px] font-bold tracking-[0.28em] uppercase text-[#4A4744] mb-3`}>
+                      {c.label}
+                    </dt>
+                    <dd className={`${dmSans.className} text-[15px] leading-[1.4]`}>
+                      {c.href ? (
+                        <a
+                          href={c.href}
+                          className="text-[#9A9490] hover:text-[#619CD1] transition-colors duration-200"
+                        >
+                          {c.value}
+                        </a>
+                      ) : (
+                        <span className="text-[#9A9490]">{c.value}</span>
+                      )}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </FadeIn>
         </div>
       </section>
 
