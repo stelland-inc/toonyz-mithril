@@ -23,6 +23,8 @@ import {
   getMetadata,
   updateCurrentStage as updateCurrentStageFirestore,
   getChapter,
+  getPipelineSettings as getPipelineSettingsFirestore,
+  savePipelineSettings as savePipelineSettingsFirestore,
   getStorySplits,
   saveStorySplits,
   deleteStorySplits,
@@ -64,7 +66,7 @@ import {
   pushBgsToAssets as pushBgsToAssetsFirestore,
   type BackgroundDocument,
 } from "./services/firestore";
-import type { UploadType, StoryAdaptationDocument } from "./services/firestore/types";
+import type { UploadType, StoryAdaptationDocument, PipelineSettings } from "./services/firestore/types";
 import { deleteAllBackgroundImages, uploadDataset } from "./services/s3";
 import type { PendingDataset } from "./services/datasets/types";
 import { extractExamplesFromD1, approveExample } from "./services/examples";
@@ -268,6 +270,11 @@ interface MithrilContextProps {
   previousStage: number | null;
   goToNextStage: () => void;
   goToPreviousStage: () => void;
+  /** Reason the current stage is not ready to advance, or null when it is.
+   *  Set by the active stage component; cleared automatically on stage change so
+   *  an unmounted stage can never leave the Next button stuck. */
+  nextStageBlockedReason: string | null;
+  setNextStageBlockedReason: (reason: string | null) => void;
 
   // File management (Stage 1 - Upload Manager)
   uploadedFiles: File[];
@@ -346,6 +353,13 @@ interface MithrilContextProps {
   uploadType: UploadType;
   setUploadType: (type: UploadType) => void;
   isStageSkipped: (stage: number) => boolean;
+
+  // Pipeline-wide settings (target duration/genre/instructions/episode count),
+  // set at Stage 1 (IdConverter), consumed later by StorySplitter
+  // (episodeCount -> numParts) and StoryAdaptation as defaults. The setter takes
+  // a partial patch and merges it.
+  pipelineSettings: PipelineSettings;
+  setPipelineSettings: (patch: PipelineSettings) => Promise<void>;
 
   // Reload data from Firestore
   reloadFromFirestore: () => Promise<void>;
@@ -473,6 +487,13 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
   }, [searchParams, currentProjectId, projectType, normalizeStageForPipeline]); // Note: currentStage intentionally omitted to avoid loops
 
+  // Stage-advance gate. Owned by whichever stage is mounted; reset on every
+  // stage change so a stale block can't outlive the component that set it.
+  const [nextStageBlockedReason, setNextStageBlockedReason] = useState<string | null>(null);
+  useEffect(() => {
+    setNextStageBlockedReason(null);
+  }, [currentStage]);
+
   // Custom API Key state
   const [customApiKey, setCustomApiKeyState] = useState<string>("");
 
@@ -595,6 +616,17 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     setUploadTypeState(type);
   }, []);
 
+  // Pipeline-wide settings state (target duration/genre/instructions/episode count)
+  const [pipelineSettings, setPipelineSettingsState] = useState<PipelineSettings>({});
+
+  // Merge-write a partial patch so saving one field never drops the others.
+  const setPipelineSettings = useCallback(async (patch: PipelineSettings) => {
+    setPipelineSettingsState(prev => ({ ...prev, ...patch }));
+    if (currentProjectId) {
+      await savePipelineSettingsFirestore(currentProjectId, patch);
+    }
+  }, [currentProjectId]);
+
   // Check if a stage should be skipped based on upload type
   const isStageSkipped = useCallback((stage: number): boolean => {
     // Stage 2 (Story Splitter) is skipped when upload type is 'chapter'
@@ -631,6 +663,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       if (chapterData) {
         setUploadTypeState(chapterData.uploadType || 'novel');
       }
+
+      // Pipeline-wide settings live in their own doc — written at Stage 1 before
+      // any chapter exists, so this must not be nested in the chapter block.
+      setPipelineSettingsState(await getPipelineSettingsFirestore(currentProjectId));
 
       // Story splitter data + active-job restoration (stays inline — touches refs)
       const storySplitsData = await getStorySplits(currentProjectId);
@@ -2388,6 +2424,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         setCurrentStage,
         previousStage,
         goToNextStage,
+        nextStageBlockedReason,
+        setNextStageBlockedReason,
         goToPreviousStage,
         // File management
         uploadedFiles,
@@ -2455,6 +2493,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         uploadType,
         setUploadType,
         isStageSkipped,
+        // Pipeline-wide settings (Stage 1 -> StoryAdaptation defaults)
+        pipelineSettings,
+        setPipelineSettings,
         // Reload
         reloadFromFirestore,
         // Splitter crop event bus

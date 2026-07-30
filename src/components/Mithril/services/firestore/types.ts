@@ -86,6 +86,17 @@ export interface UpdateProjectInput {
 
 export type UploadType = 'novel' | 'chapter';
 
+// Shared pipeline-wide config set at Stage 1 (IdConverter), consumed later by
+// StorySplitter (episodeCount -> numParts) and StoryAdaptation as their
+// defaults instead of duplicating local-only state. Stored in its own document
+// (`projects/{id}/settings/pipeline`), see services/firestore/pipelineSettings.
+export interface PipelineSettings {
+  targetDuration?: string;
+  genreHint?: string;
+  customInstruction?: string;
+  episodeCount?: number;
+}
+
 export interface ChapterDocument {
   content: string;
   filename: string;
@@ -1547,6 +1558,9 @@ export interface IdConverterDocument {
   generatedAt: Timestamp;
   glossaryJobId?: string;     // Active/last glossary job ID
   batchJobId?: string;        // Active/last batch job ID
+  // How many times a dead batch job has been auto-resubmitted on load. Caps the
+  // silent recovery so a chunk that always fails stops burning credits.
+  batchRetryCount?: number;
 }
 
 export interface SaveIdConverterInput {
@@ -1571,6 +1585,7 @@ export interface UpdateIdConverterInput {
   uploadType?: UploadType;      // Upload type (novel or chapter)
   glossaryJobId?: string;
   batchJobId?: string;
+  batchRetryCount?: number;
 }
 
 // ============================================

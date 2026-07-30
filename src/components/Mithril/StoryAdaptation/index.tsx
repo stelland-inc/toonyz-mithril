@@ -31,6 +31,7 @@ export default function StoryAdaptation() {
     isStageSkipped,
     customApiKey,
     projectType,
+    pipelineSettings,
   } = useMithril();
 
   const adaptationMode: "animation" | "trailer" =
@@ -64,6 +65,18 @@ export default function StoryAdaptation() {
   const [customInstruction, setCustomInstruction] = useState("");
   const [skipRag, setSkipRag] = useState(false);
   const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
+
+  // Prefill from Stage 1 (IdConverter) pipeline-wide settings once, on load.
+  // Later user edits here stay local-only and don't get overwritten.
+  const pipelineSettingsAppliedRef = useRef(false);
+  useEffect(() => {
+    if (pipelineSettingsAppliedRef.current) return;
+    if (!pipelineSettings || Object.keys(pipelineSettings).length === 0) return;
+    pipelineSettingsAppliedRef.current = true;
+    if (pipelineSettings.targetDuration) setTargetDuration(pipelineSettings.targetDuration);
+    if (pipelineSettings.genreHint) setGenreHint(pipelineSettings.genreHint);
+    if (pipelineSettings.customInstruction) setCustomInstruction(pipelineSettings.customInstruction);
+  }, [pipelineSettings]);
 
   const activeJobIdRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);

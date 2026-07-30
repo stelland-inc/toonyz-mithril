@@ -170,10 +170,13 @@ interface PrevNextButtonsProps {
   nextLabel: string;
   finishLabel: string;
   stacked?: boolean;
+  /** Set when the current stage isn't ready to advance; doubles as the tooltip. */
+  nextBlockedReason?: string | null;
 }
 
-function PrevNextButtons({ currentStage, lastStageId, onPrev, onNext, onFinish, prevLabel, nextLabel, finishLabel, stacked = false }: PrevNextButtonsProps) {
+function PrevNextButtons({ currentStage, lastStageId, onPrev, onNext, onFinish, prevLabel, nextLabel, finishLabel, stacked = false, nextBlockedReason = null }: PrevNextButtonsProps) {
   const isLastStage = currentStage === lastStageId;
+  const isNextBlocked = !!nextBlockedReason;
   return (
     <div className={stacked ? "flex flex-col gap-2 w-full" : "flex gap-4 justify-center"}>
       <button
@@ -189,9 +192,11 @@ function PrevNextButtons({ currentStage, lastStageId, onPrev, onNext, onFinish, 
       </button>
       <button
         onClick={isLastStage ? onFinish : onNext}
+        disabled={isNextBlocked}
+        title={nextBlockedReason ?? undefined}
         className={`px-6 py-2 rounded-md font-medium transition-all duration-200 ${stacked ? "w-full" : ""} ${
-          isLastStage
-            ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
+          isNextBlocked
+            ? "bg-gray-200 dark:bg-gray-700 text-gray-400 dark:text-gray-500 cursor-not-allowed"
             : "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
         }`}
       >
@@ -222,6 +227,7 @@ function MithrilContent() {
     goToPreviousStage,
     projectType,
     isStageSkipped,
+    nextStageBlockedReason,
   } = useMithril();
   const { setSidebarNode } = useStageSidebar();
   const { language, dictionary } = useLanguage();
@@ -376,6 +382,7 @@ function MithrilContent() {
               prevLabel={prevLabel}
               nextLabel={nextLabel}
               finishLabel={finishLabel}
+              nextBlockedReason={nextStageBlockedReason}
               stacked
             />
           </div>
@@ -478,6 +485,7 @@ function MithrilContent() {
             prevLabel={prevLabel}
             nextLabel={nextLabel}
             finishLabel={finishLabel}
+            nextBlockedReason={nextStageBlockedReason}
           />
         </div>
       </div>

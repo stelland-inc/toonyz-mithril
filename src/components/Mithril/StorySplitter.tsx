@@ -130,7 +130,7 @@ const Loader: React.FC<LoaderProps> = ({ dictionary, language }) => (
 
 
 export default function StorySplitter() {
-  const { setStageResult, storySplitter, startStorySplit, clearStorySplit, isStageSkipped, goToNextStage, lastStorySplitterJobId } = useMithril();
+  const { setStageResult, storySplitter, startStorySplit, clearStorySplit, isStageSkipped, goToNextStage, lastStorySplitterJobId, pipelineSettings } = useMithril();
   const { schemaScore } = useEvalScores(lastStorySplitterJobId);
   const { language, dictionary } = useLanguage();
   const { currentProjectId } = useProject();
@@ -148,6 +148,18 @@ export default function StorySplitter() {
   const [guidelines, setGuidelines] = useState<string>(GENRE_PRESETS.fantasy);
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Prefill numParts from the 몇 화 value set at Stage 1 (IdConverter), once on
+  // load. Prefill-once so edits made here win, and a later Stage-1 save can't
+  // yank the field out from under the user mid-session. Inert in episode mode,
+  // where the backend decides the count and numParts is ignored.
+  const episodeCountAppliedRef = useRef(false);
+  useEffect(() => {
+    if (episodeCountAppliedRef.current) return;
+    if (!pipelineSettings?.episodeCount) return;
+    episodeCountAppliedRef.current = true;
+    setNumParts(pipelineSettings.episodeCount);
+  }, [pipelineSettings]);
 
   // Use state from context
   const { isLoading, error, result: splitResult } = storySplitter;
