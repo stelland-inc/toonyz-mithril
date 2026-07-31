@@ -19,18 +19,49 @@ MAX_GUIDE_MOTIFS = 6
 MAX_GUIDE_PROHIBITIONS = 8
 MAX_GUIDE_CHARACTER_NOTES = 10
 
+# Which guide fields each consumer reads (#703 Part 1). Deliberately NOT
+# "everything everywhere": the block enters every prompt of that stage, and a
+# stage that cannot act on a field only pays tokens for it.
+#   storyboard        -> composition/visual identity; per-character notes are
+#                        DirectionAnalysis's business, not the storyboard's
+#   direction_analysis -> per-clip camera/motion; worldTone and motifs are
+#                        already baked into the imagePrompt it reads
+STORYBOARD_GUIDE_FIELDS = (
+    "directingPhilosophy", "worldTone", "recurringVisualMotifs", "prohibitions",
+)
+DIRECTION_ANALYSIS_GUIDE_FIELDS = (
+    "directingPhilosophy", "characterDirectingNotes", "prohibitions",
+)
+ALL_GUIDE_FIELDS = (
+    "directingPhilosophy", "worldTone", "recurringVisualMotifs",
+    "characterDirectingNotes", "prohibitions",
+)
 
-def _build_series_guide_constraints_line(guide: dict | None) -> str:
-    """Render the frozen guide as a hard-constraint block appended to
-    `_build_global_constraints_line`'s output in the adaptation handler (A.6
-    "Consumption").
 
-    Fail-open by construction: an absent/empty guide renders "" and the
-    adaptation prompt is byte-identical to what it is today.
+def build_series_guide_block(
+    guide: dict | None,
+    fields: tuple[str, ...] = ALL_GUIDE_FIELDS,
+    header: str = (
+        "[시리즈 연출 가이드 (고정, 회차 전체 공통)] 이 시리즈는 아래 연출 정체성을 "
+        "따릅니다. 여기서 벗어나면 안 됩니다."
+    ),
+) -> str:
+    """Render the frozen guide as a read-only constraint block (#703 Part 1).
 
-    Lists are truncated — the guide is injected into every per-scene prompt,
-    so an unbounded motif/prohibition list would dominate the prompt budget of
-    the scene it is supposed to be background for.
+    **Fail-open by construction**: an absent/empty guide, or one whose selected
+    fields are all empty, renders "" — so the consuming prompt is byte-identical
+    to what it is today. That is what lets every injection site be added without
+    a separate "guide off" code path.
+
+    `fields` picks which guide fields this consumer reads (see the
+    `*_GUIDE_FIELDS` tuples above). Lists are truncated because the block enters
+    every prompt of the stage and an unbounded motif/prohibition list would
+    crowd out the scene it is meant to be background for.
+
+    `characterDirectingNotes` lookup is fail-open per-character by nature: the
+    block lists only the characters the frozen guide happens to know, and a
+    character introduced by a later manuscript in a serialized series simply
+    gets no note rather than a wrong one.
     """
     if not guide:
         return ""
@@ -41,31 +72,47 @@ def _build_series_guide_constraints_line(guide: dict | None) -> str:
     prohibitions = [str(p).strip() for p in (guide.get("prohibitions") or []) if p]
     character_notes = guide.get("characterDirectingNotes") or {}
 
-    if not (philosophy or world_tone or motifs or prohibitions or character_notes):
-        return ""
-
-    lines = [
-        "\n[시리즈 연출 가이드 (고정, 회차 전체 공통)] 이 시리즈는 아래 연출 정체성을 "
-        "따릅니다. 각 씬의 각색은 여기서 벗어나면 안 됩니다."
-    ]
-    if philosophy:
+    lines: list[str] = []
+    if "directingPhilosophy" in fields and philosophy:
         lines.append(f"- 연출 철학: {philosophy}")
-    if world_tone:
+    if "worldTone" in fields and world_tone:
         lines.append(f"- 세계관 톤: {world_tone}")
-    if motifs:
-        lines.append(
-            "- 반복 비주얼 모티프: " + "; ".join(motifs[:MAX_GUIDE_MOTIFS])
-        )
-    if character_notes:
+    if "recurringVisualMotifs" in fields and motifs:
+        lines.append("- 반복 비주얼 모티프: " + "; ".join(motifs[:MAX_GUIDE_MOTIFS]))
+    if "characterDirectingNotes" in fields and character_notes:
         note_items = list(character_notes.items())[:MAX_GUIDE_CHARACTER_NOTES]
         rendered = "; ".join(f"{char_id}: {note}" for char_id, note in note_items)
         lines.append(f"- 인물별 연출 노트: {rendered}")
-    if prohibitions:
+    if "prohibitions" in fields and prohibitions:
         lines.append(
             "- 금지 사항 (반드시 준수): "
             + "; ".join(prohibitions[:MAX_GUIDE_PROHIBITIONS])
         )
-    return "\n".join(lines)
+
+    if not lines:
+        return ""
+    return "\n".join([header, *lines])
+
+
+def _build_series_guide_constraints_line(guide: dict | None) -> str:
+    """StoryAdaptation's variant (#702, A.6) — the whole guide, prefixed with a
+    newline so it appends cleanly to `_build_global_constraints_line`'s output."""
+    block = build_series_guide_block(
+        guide,
+        header=(
+            "[시리즈 연출 가이드 (고정, 회차 전체 공통)] 이 시리즈는 아래 연출 정체성을 "
+            "따릅니다. 각 씬의 각색은 여기서 벗어나면 안 됩니다."
+        ),
+    )
+    return f"\n{block}" if block else ""
+
+
+def build_storyboard_series_guide_block(guide: dict | None) -> str:
+    """Storyboard's variant (#703 Part 1) — trailing blank lines so it drops into
+    the free-form prompt's `{...}` slot without collapsing the surrounding
+    sections, and "" when there is no guide (no stray whitespace either)."""
+    block = build_series_guide_block(guide, fields=STORYBOARD_GUIDE_FIELDS)
+    return f"{block}\n\n" if block else ""
 
 
 SERIES_VIDEO_GUIDE_SCHEMA = {

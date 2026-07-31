@@ -1114,6 +1114,9 @@ class StoryboardJobSubmitRequest(BaseModel):
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from Stage 4a; fallback to raw source_text if absent
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
     genre_hint: str | None = None  # Genre (from Stage 4a adaptation); drives production-template selection
+    # #703: series this episode belongs to. Only used to look up the frozen Series
+    # Video Guide; omitting it generates the storyboard exactly as before.
+    series_id: str | None = None
     # API key
     api_key: str | None = None
     correlation_id: str | None = None  # End-to-end correlation ID for tracing

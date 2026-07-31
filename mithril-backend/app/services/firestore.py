@@ -972,6 +972,8 @@ class JobQueueService:
             adapted_scenes=request.adapted_scenes,
             prev_part_context=request.prev_part_context,
             genre_hint=request.genre_hint,
+            # #703: only used to look up the frozen Series Video Guide.
+            series_id=request.series_id,
             skip_rag=request.skip_rag,
             max_retries=3,
             correlation_id=request.correlation_id,

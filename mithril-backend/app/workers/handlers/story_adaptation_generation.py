@@ -256,33 +256,12 @@ async def _generate_global_context(job_id: str, job: JobDocument, api_key: str, 
 
 async def _load_series_video_guide(job_id: str, job: JobDocument) -> dict | None:
     """Read the frozen Series Video Guide for this job's series (#702, A.6
-    "Consumption").
-
-    **Fail-open**: returns None when the gate is off, the job has no
-    `series_id`, no guide has been generated yet, or the read errors — and a
-    None guide renders an empty constraint block, so a series with no guide
-    adapts exactly as it does today. No extra model call: this is one
-    Firestore read of an already-frozen document.
+    "Consumption"). Thin wrapper over the shared fail-open loader so the
+    adaptation and storyboard sites cannot drift apart on when a guide applies.
     """
-    if not settings.series_video_guide_enabled or not job.series_id:
-        return None
-    try:
-        from app.services.firestore import get_series_video_guide_service
+    from app.workers.handlers.series_video_guide import load_series_video_guide
 
-        guide = await get_series_video_guide_service().get(job.series_id)
-    except Exception:
-        logger.warning(
-            f"[STORY-ADAPTATION] Job {job_id} failed to load series video guide for "
-            f"series {job.series_id}; adapting without it",
-            exc_info=True,
-        )
-        return None
-    if guide:
-        logger.info(
-            f"[STORY-ADAPTATION] Job {job_id} applying series video guide "
-            f"(series={job.series_id}, version={guide.get('version')})"
-        )
-    return guide
+    return await load_series_video_guide(job.series_id, f"[STORY-ADAPTATION] Job {job_id}")
 
 
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:

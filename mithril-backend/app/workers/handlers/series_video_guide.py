@@ -27,6 +27,36 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
+async def load_series_video_guide(series_id: str | None, log_prefix: str) -> dict | None:
+    """The frozen guide for `series_id`, or None (#703 Part 1 consumption).
+
+    **Fail-open**, and the single place that decides so: returns None when the
+    gate is off, the job carries no `series_id`, no guide has been generated
+    yet, or the read errors. Every injection site renders "" from a None guide,
+    so the prompt is byte-identical to what it is today.
+
+    One Firestore read of an already-frozen document — no model call.
+    """
+    if not settings.series_video_guide_enabled or not series_id:
+        return None
+    try:
+        from app.services.firestore import get_series_video_guide_service
+
+        guide = await get_series_video_guide_service().get(series_id)
+    except Exception:
+        logger.warning(
+            "%s failed to load series video guide for series %s; proceeding without it",
+            log_prefix, series_id, exc_info=True,
+        )
+        return None
+    if guide:
+        logger.info(
+            "%s applying series video guide (series=%s, version=%s)",
+            log_prefix, series_id, guide.get("version"),
+        )
+    return guide
+
+
 async def generate_series_video_guide(
     *,
     user_id: str,
