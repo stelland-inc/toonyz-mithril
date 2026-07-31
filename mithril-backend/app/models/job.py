@@ -851,6 +851,9 @@ class StorySplitterJobSubmitRequest(BaseModel):
     # Series the manuscript belongs to. Drives serialization: episode numbers
     # continue from the series' persisted counter instead of restarting at 1.
     series_id: str | None = None
+    # #702: submission-time genre hint, forwarded to the Series Video Guide's
+    # single inference call. Advisory only — the guide's model may override it.
+    genre_hint: str | None = None
     # Planner-supplied episode char-count range. Omitted values fall back to the
     # `EPISODE_MIN_CHARS` / `EPISODE_MAX_CHARS` settings.
     episode_min_chars: int | None = Field(default=None, ge=200, le=200000)
@@ -1329,6 +1332,9 @@ class StoryAdaptationJobSubmitRequest(BaseModel):
     skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
     persist_result: bool = True  # When False, worker skips writing canonical storyAdaptation/data doc (comparison run)
     cliffhanger_sentence: str | None = None  # #704: this part's cliffhanger (StorySplitterPart.cliffhangerSentence), episode-split path only
+    # #702: series the episode belongs to. Only used to look up the frozen Series
+    # Video Guide; absent series_id (or no guide) adapts exactly as before.
+    series_id: str | None = None
     api_key: str | None = None
 
 
@@ -1817,3 +1823,39 @@ class ProductionTemplate(BaseModel):
     slots: list[TemplateSlot]
 
     model_config = ConfigDict(populate_by_name=True)
+
+
+# ============================================================================
+# Series Video Guide (#702, spec Part A)
+# ============================================================================
+
+
+class SeriesVideoGuide(BaseModel):
+    """A.1 schema — the series' frozen directing identity."""
+
+    seriesId: str
+    seriesTitle: str = ""
+    genre: str = ""
+    directingPhilosophy: str = ""
+    worldTone: str = ""
+    recurringVisualMotifs: list[str] = []
+    characterDirectingNotes: dict[str, str] = {}
+    prohibitions: list[str] = []
+    version: int = 1
+
+
+class SeriesVideoGuideRegenerateRequest(BaseModel):
+    """Explicit regeneration request (A.5) — never silently overwrites; the
+    caller must call this route intentionally."""
+
+    series_id: str
+    project_id: str
+    genre_hint: str | None = None
+    api_key: str | None = None
+
+
+class SeriesVideoGuideRegenerateResponse(BaseModel):
+    """The freshly regenerated + frozen guide, with its bumped version."""
+
+    guide: SeriesVideoGuide
+    previous_version: int | None = None

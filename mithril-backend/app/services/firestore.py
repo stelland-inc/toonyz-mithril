@@ -742,6 +742,9 @@ class JobQueueService:
             # Gate 2 episode auto-count (#679); inert unless auto_episodes is set.
             auto_episodes=request.auto_episodes,
             series_id=request.series_id,
+            # #702: forwarded to the chained Series Video Guide call, not used by
+            # the split itself.
+            genre_hint=request.genre_hint,
             episode_min_chars=request.episode_min_chars,
             episode_max_chars=request.episode_max_chars,
             max_retries=3,
@@ -1734,6 +1737,7 @@ class JobQueueService:
             skip_rag=request.skip_rag,
             persist_result=request.persist_result,
             cliffhanger_sentence=request.cliffhanger_sentence,
+            series_id=request.series_id,
             max_retries=3,
         )
 
@@ -2618,6 +2622,52 @@ class EpisodeSeriesService:
         logger.info(f"[EPISODE-SERIES] {series_id}: counter advanced to {last_episode_number}")
 
 
+class SeriesVideoGuideService:
+    """Series Video Guide storage (#702, spec Part A).
+
+    One frozen document per `series_id`, mirroring `EpisodeSeriesService`'s
+    series-scoped keying. Full-replace on save (`merge=False`) — this is an
+    explicit freeze/regenerate artifact, not an incremental counter, so a
+    regeneration is meant to fully replace the previous guide rather than
+    merge fields into it.
+    """
+
+    COLLECTION = "seriesVideoGuides"
+
+    def __init__(self) -> None:
+        self.db = get_db()
+
+    def _doc_ref(self, series_id: str) -> DocumentReference:
+        return self.db.collection(self.COLLECTION).document(series_id)
+
+    async def get(self, series_id: str) -> dict | None:
+        """The frozen guide for `series_id`, or None if never generated."""
+        if not series_id:
+            return None
+        doc = await self._doc_ref(series_id).get()
+        if not doc.exists:
+            return None
+        return doc.to_dict()
+
+    async def save(self, series_id: str, guide: dict, version: int) -> None:
+        """Freeze/replace the guide for `series_id`.
+
+        Staleness propagation to previously-generated episodes on
+        regeneration is #566 (artifact provenance/staleness) territory — not
+        built here; this only bumps `version` and writes the new guide.
+        """
+        if not series_id:
+            return
+        data: dict[str, Any] = {
+            **guide,
+            "seriesId": series_id,
+            "version": version,
+            "updatedAt": datetime.now(timezone.utc),
+        }
+        await self._doc_ref(series_id).set(data, merge=False)
+        logger.info(f"[SERIES-VIDEO-GUIDE] {series_id}: saved guide version={version}")
+
+
 class StoryboardService:
     """Service for updating storyboard data in project Firestore."""
 
@@ -3037,6 +3087,7 @@ _prop_design_sheet_service: PropDesignSheetService | None = None
 _id_converter_service: IdConverterService | None = None
 _story_splits_service: StorySplitsService | None = None
 _episode_series_service: "EpisodeSeriesService | None" = None
+_series_video_guide_service: "SeriesVideoGuideService | None" = None
 _storyboard_service: StoryboardService | None = None
 _i2v_script_service: I2VScriptService | None = None
 
@@ -3103,6 +3154,14 @@ def get_episode_series_service() -> EpisodeSeriesService:
     if _episode_series_service is None:
         _episode_series_service = EpisodeSeriesService()
     return _episode_series_service
+
+
+def get_series_video_guide_service() -> SeriesVideoGuideService:
+    """Get or create SeriesVideoGuideService instance."""
+    global _series_video_guide_service
+    if _series_video_guide_service is None:
+        _series_video_guide_service = SeriesVideoGuideService()
+    return _series_video_guide_service
 
 
 def get_storyboard_service() -> StoryboardService:

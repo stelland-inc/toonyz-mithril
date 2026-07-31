@@ -1,0 +1,86 @@
+"""Series Video Guide generation (issue #702, spec Part A).
+
+Deliberately NOT `series_video_guide_generation.py` and NOT a Taskiq task —
+spec A.6 is explicit this is "a function, not a job type": one Gemini call
+over a sample, run inline the same way pass-0
+(`story_adaptation_generation._generate_global_context`) runs inline.
+
+Two call sites share `generate_series_video_guide`:
+- the StorySplitter handler chains it in-process right after the parts are
+  built (`app.workers.handlers.story_splitter_generation`)
+- the synchronous regeneration route (`app.api.routes.series_video_guide`)
+"""
+
+import logging
+
+from app.config import get_settings
+from app.core.series_video_guide import normalize_guide_output
+from app.core.series_video_guide import build_glossary_summary, sample_episode_slices
+from app.prompts.series_video_guide import (
+    SERIES_VIDEO_GUIDE_SCHEMA,
+    _build_series_video_guide_prompt,
+)
+from app.providers.llm import get_llm_provider
+from app.services.credits import get_credits_service, get_text_cost_from_usage
+
+logger = logging.getLogger(__name__)
+settings = get_settings()
+
+
+async def generate_series_video_guide(
+    *,
+    user_id: str,
+    project_id: str,
+    series_id: str,
+    parts: list,
+    glossary: list[dict],
+    genre_hint: str | None,
+    api_key: str | None = None,
+    job_id: str | None = None,
+) -> dict:
+    """One Gemini call -> normalized Series Video Guide dict (no `seriesId`/
+    `version` — the caller stamps those on save, since the route bumps
+    `version` and the chain call always writes `version=1`).
+
+    Provider/model follow the pass-0 convention (A.6): reuses
+    `story_adaptation_llm_provider` / `story_adaptation_reasoning_llm_model`
+    rather than adding a new `SERIES_VIDEO_GUIDE_LLM_PROVIDER/_MODEL` pair.
+
+    Raises on failure — callers are responsible for the fail-open try/except
+    (the chain call must never fail the StorySplitter job; the regeneration
+    route surfaces the error to the caller instead).
+    """
+    resolved_api_key = api_key or settings.gemini_api_key
+    if not resolved_api_key:
+        raise ValueError("No Gemini API key configured for series video guide generation")
+
+    glossary_summary = build_glossary_summary(glossary)
+    episode_samples = sample_episode_slices(parts)
+
+    provider = get_llm_provider(settings.story_adaptation_llm_provider)
+    model = settings.story_adaptation_reasoning_llm_model
+    prompt = _build_series_video_guide_prompt(glossary_summary, episode_samples, genre_hint)
+
+    raw_data, usage = await provider.generate_structured(
+        model,
+        prompt,
+        SERIES_VIDEO_GUIDE_SCHEMA,
+        api_key=resolved_api_key,
+        temperature=0.3,
+        max_retries=1,
+        meta={"stage": "series_video_guide", "prompt_version": "v1"},
+    )
+
+    try:
+        await get_credits_service().record_credit(
+            user_id=user_id, project_id=project_id, job_id=job_id or "",
+            job_type="series_video_guide", provider_id="gemini_text",
+            cost_usd=get_text_cost_from_usage(model, usage),
+        )
+    except Exception:
+        logger.warning(
+            "[SERIES-VIDEO-GUIDE] Failed to record credit for series %s", series_id,
+            exc_info=True,
+        )
+
+    return normalize_guide_output(raw_data, fallback_genre=genre_hint or "general")

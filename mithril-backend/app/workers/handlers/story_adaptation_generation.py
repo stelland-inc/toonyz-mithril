@@ -52,6 +52,7 @@ from app.prompts.story_adaptation import (
     _format_rag_context,
     build_story_adaptation_schema,
 )
+from app.prompts.series_video_guide import _build_series_guide_constraints_line
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.examples import query_examples
@@ -251,6 +252,37 @@ async def _generate_global_context(job_id: str, job: JobDocument, api_key: str, 
     except Exception as exc:
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} global-context pass failed, using frozen defaults: {exc}")
         return fallback
+
+
+async def _load_series_video_guide(job_id: str, job: JobDocument) -> dict | None:
+    """Read the frozen Series Video Guide for this job's series (#702, A.6
+    "Consumption").
+
+    **Fail-open**: returns None when the gate is off, the job has no
+    `series_id`, no guide has been generated yet, or the read errors — and a
+    None guide renders an empty constraint block, so a series with no guide
+    adapts exactly as it does today. No extra model call: this is one
+    Firestore read of an already-frozen document.
+    """
+    if not settings.series_video_guide_enabled or not job.series_id:
+        return None
+    try:
+        from app.services.firestore import get_series_video_guide_service
+
+        guide = await get_series_video_guide_service().get(job.series_id)
+    except Exception:
+        logger.warning(
+            f"[STORY-ADAPTATION] Job {job_id} failed to load series video guide for "
+            f"series {job.series_id}; adapting without it",
+            exc_info=True,
+        )
+        return None
+    if guide:
+        logger.info(
+            f"[STORY-ADAPTATION] Job {job_id} applying series video guide "
+            f"(series={job.series_id}, version={guide.get('version')})"
+        )
+    return guide
 
 
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
@@ -678,6 +710,13 @@ async def process_story_adaptation(
     # to query_examples above as before) — this only adds new frozen constraints.
     global_context = await _generate_global_context(job_id, job, api_key, source_text)
     global_constraints_line = _build_global_constraints_line(global_context)
+
+    # Series Video Guide (#702) — the series' frozen directing identity, injected
+    # alongside the pass-0 constraints line rather than as a separate prompt slot,
+    # so every existing per-scene builder picks it up unchanged. Fail-open: absent
+    # guide renders "" and the prompt is byte-identical to today's.
+    series_guide = await _load_series_video_guide(job_id, job)
+    global_constraints_line += _build_series_guide_constraints_line(series_guide)
 
     base_prompt = _build_prompt(
         source_text=source_text,
