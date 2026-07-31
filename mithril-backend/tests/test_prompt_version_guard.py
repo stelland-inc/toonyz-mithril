@@ -31,8 +31,9 @@ _GUARDED_BARE_NAMES = {"call_gemini"}
 ALLOWLIST: set[tuple[str, int]] = set()
 
 
-def _find_violations_in_file(path: Path) -> list[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+def _find_violations_in_source(source: str, filename: str) -> list[str]:
+    tree = ast.parse(source, filename=filename)
+    path = Path(filename)
     violations: list[str] = []
 
     for node in ast.walk(tree):
@@ -66,15 +67,31 @@ def _find_violations_in_file(path: Path) -> list[str]:
             )
             continue
 
-        has_prompt_version = any(
-            isinstance(k, ast.Constant) and k.value == "prompt_version"
-            for k in meta_kw.value.keys
-            if k is not None
+        prompt_version_value = next(
+            (
+                v
+                for k, v in zip(meta_kw.value.keys, meta_kw.value.values)
+                if isinstance(k, ast.Constant) and k.value == "prompt_version"
+            ),
+            None,
         )
-        if not has_prompt_version:
+        if prompt_version_value is None:
             violations.append(
                 f"{path.name}:{node.lineno} — {call_label} `meta=` is missing "
                 f"a \"prompt_version\" key"
+            )
+        elif not (
+            isinstance(prompt_version_value, ast.Attribute)
+            and prompt_version_value.attr == "version"
+        ):
+            # A literal (or any other non-`.version` expression) satisfies
+            # "key present" but not "value derives from a PromptTemplate" —
+            # the exact defect #720 exists to close (see e.g. the
+            # `"prompt_version": "v1"` that escaped both #714 and #717).
+            violations.append(
+                f"{path.name}:{node.lineno} — {call_label} \"prompt_version\" is "
+                f"not a `<PROMPT_TEMPLATE>.version` attribute access — got "
+                f"{ast.dump(prompt_version_value)}"
             )
 
     return violations
@@ -83,7 +100,9 @@ def _find_violations_in_file(path: Path) -> list[str]:
 def test_every_llm_call_declares_prompt_version():
     all_violations: list[str] = []
     for path in sorted(HANDLERS_DIR.glob("*.py")):
-        all_violations.extend(_find_violations_in_file(path))
+        all_violations.extend(
+            _find_violations_in_source(path.read_text(encoding="utf-8"), str(path))
+        )
 
     assert not all_violations, (
         "LLM call(s) missing prompt_version in meta (#717 guard):\n  "
@@ -91,6 +110,38 @@ def test_every_llm_call_declares_prompt_version():
         + "\n\nFix: pass meta={\"stage\": ..., \"prompt_version\": ACTIVE_X_PROMPT.version} "
         "sourced from a real app/prompts/ PromptTemplate."
     )
+
+
+def test_guard_rejects_hardcoded_literal_version():
+    """#720 — a hardcoded `"prompt_version": "v1"` must fail the guard, not
+    just a missing key. This is the exact shape that escaped #714/#717."""
+    bad_source = '''
+async def handler():
+    await provider.generate_structured(
+        model,
+        prompt,
+        schema,
+        meta={"stage": "example", "prompt_version": "v1"},
+    )
+'''
+    violations = _find_violations_in_source(bad_source, "fixture_bad.py")
+    assert len(violations) == 1
+    assert "not a `<PROMPT_TEMPLATE>.version` attribute access" in violations[0]
+
+
+def test_guard_accepts_template_attribute_version():
+    """Sanity check the positive case: `.version` off any name passes clean."""
+    good_source = '''
+async def handler():
+    await provider.generate_structured(
+        model,
+        prompt,
+        schema,
+        meta={"stage": "example", "prompt_version": ACTIVE_EXAMPLE_PROMPT.version},
+    )
+'''
+    violations = _find_violations_in_source(good_source, "fixture_good.py")
+    assert violations == []
 
 
 def test_allowlist_is_empty():
