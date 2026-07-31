@@ -337,11 +337,12 @@ export interface AdaptedScene {
   reasoning?: SceneReasoning;
   importance?: ImportanceRanking;
   /**
-   * Continuous action-line prose for this scene (character names as subjects,
+   * Beat-array action-line prose for this scene (character names as subjects,
    * physical beats, dialogue), in the clip's own language. Written by the
-   * backend Pass A. Absent on legacy documents — treat as optional.
+   * backend Pass A (#704: array of beats, was a single string pre-#704 — tolerate
+   * both on legacy documents).
    */
-  actionScript?: string;
+  actionScript?: string[] | string;
   /**
    * Canonical scene environment (#643). Clips inherit each axis unless they override it.
    * Absent on legacy documents — the assembler then falls back to clip-level values.
@@ -359,6 +360,40 @@ export interface AdaptedScene {
   soundCue?: string;
   /** Authored editing rhythm. Falls back to `derive_pacing()` server-side when absent. */
   rhythm?: 'climax_explosive' | 'slow_burn' | 'fast_paced' | 'steady';
+}
+
+/** Episode Video Script (#704, spec Part B §5) — a projection over `adaptedScenes`,
+ *  not a separately-generated document. Rebuilt server-side on every write; never
+ *  edit it directly. */
+export interface EpisodeVideoScriptScene {
+  sceneTitle?: string;
+  directingIntent?: string;
+  emotion?: string;
+  rhythm?: string;
+  movement?: string;
+  shotTransition?: string;
+  soundCue?: string;
+  directionArchetype?: string;
+  /** Alias of AdaptedScene.cinematicApproach — projection-only rename (§5.2). */
+  cameraStrategy?: string;
+  actionScript: string[];
+  dialogue: { character: string; line: string; timing: number }[];
+}
+
+export interface EpisodeVideoScript {
+  episodeId: string;
+  episodeGoal?: string | null;
+  emotionCurve?: string | null;
+  scenes: EpisodeVideoScriptScene[];
+}
+
+/** #704: `AdaptedScene.actionScript` is now a beat array; legacy docs may still hold
+ *  a bare string. Joins either shape into display prose. */
+export function joinActionScript(actionScript: AdaptedScene['actionScript']): string {
+  if (Array.isArray(actionScript)) {
+    return actionScript.join(' ');
+  }
+  return actionScript ?? '';
 }
 
 export interface StoryAdaptationDocument {
@@ -382,6 +417,12 @@ export interface StoryAdaptationDocument {
   targetDurationSeconds?: number | null;
   totalDurationSeconds?: number | null;
   budgetOvershoot?: number | null;
+  /** Episode Video Script §5.1 (#704) — top-level, since Pass A produces scenes. */
+  episodeGoal?: string | null;
+  emotionCurve?: string | null;
+  /** Server-computed projection (#704 B.1) — present whenever the backend last wrote
+   *  this doc post-#704; absent on untouched legacy docs. */
+  episodeVideoScript?: EpisodeVideoScript;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   jobId?: string;
