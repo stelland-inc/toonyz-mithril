@@ -816,7 +816,22 @@ async def process_story_adaptation(
         # Deterministic clip-duration assignment (Seedance 5/8/10 grid) + budget
         # rebalancing. Runs after sceneTier is final and before persistence so
         # estimatedDurationSeconds is authoritative downstream. Pure, fail-soft.
-        apply_clip_durations(result["adaptedScenes"], job.target_duration)
+        budget_info = apply_clip_durations(result["adaptedScenes"], job.target_duration)
+
+        # #708 (C.6): target_duration is advisory — split clips are pinned and
+        # excluded from rebalancing, so a split-heavy episode can finish over
+        # budget with no lever left. Record it honestly instead of completing
+        # silently; #710 has no runtime data without this.
+        result["targetDurationSeconds"] = budget_info["targetDurationSeconds"]
+        result["totalDurationSeconds"] = budget_info["totalDurationSeconds"]
+        result["budgetOvershoot"] = budget_info["budgetOvershoot"]
+        if not budget_info["converged"]:
+            logger.warning(
+                "[STORY-ADAPTATION] %s - target_duration budget not converged: "
+                "target=%ss total=%ss overshoot=%ss pinned(split)=%ss",
+                job_id, budget_info["targetDurationSeconds"], budget_info["totalDurationSeconds"],
+                budget_info["budgetOvershoot"], budget_info["pinnedDurationSeconds"],
+            )
 
         # #705 (C.1): persist the shot structure expand_clip_shots would otherwise
         # discard. Built after durations are final and clipIndex is renumbered
@@ -942,6 +957,9 @@ async def process_story_adaptation(
                 "partIndex": part_index,
                 "adaptedScenes": result["adaptedScenes"],
                 "shotPlan": result.get("shotPlan", []),
+                "targetDurationSeconds": result.get("targetDurationSeconds"),
+                "totalDurationSeconds": result.get("totalDurationSeconds"),
+                "budgetOvershoot": result.get("budgetOvershoot"),
                 "genre": result["genre"],
                 "techLevel": result.get("techLevel"),
                 "visualTheme": result.get("visualTheme"),

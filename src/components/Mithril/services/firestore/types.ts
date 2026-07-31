@@ -375,6 +375,13 @@ export interface StoryAdaptationDocument {
   ragReferences?: RagReference[];
   ragSkipped?: boolean;
   directionValidation?: DirectionValidationMessage[];
+  /** #705 (epic #686): shot structure recorded when a clip splits on subject change. */
+  shotPlan?: { sceneId: string; shots: { shotId: string; size: string | null; durationSec: number | null; content: string | null; transitionOut: string | null }[] }[];
+  /** #708: target_duration is advisory — split clips are pinned and excluded from
+   * rebalancing, so the sequence can land over target with no lever left to pull. */
+  targetDurationSeconds?: number | null;
+  totalDurationSeconds?: number | null;
+  budgetOvershoot?: number | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   jobId?: string;
