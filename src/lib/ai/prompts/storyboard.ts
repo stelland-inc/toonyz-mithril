@@ -50,3 +50,47 @@ ${maxChars.toLocaleString()}자를 초과하거나 ${minChars.toLocaleString()}�
 };
 
 export const ACTIVE_STORYBOARD_PROMPT = storySplitterSystemV1;
+
+// ---------------------------------------------------------------------------
+// storyboard/revise-scene
+// ---------------------------------------------------------------------------
+
+export const storyboardReviseSceneSystemV1: PromptTemplate = {
+  id: 'storyboard-revise-scene-system-v1',
+  version: '1.0.0',
+  model: 'gemini-2.5-flash',
+  render: () => `You are a storyboard revision assistant. Revise the provided scene clips according to the instruction.
+Return a JSON object with a "clips" array (same length as input).
+For each clip return ONLY these fields: story, imagePrompt, videoPrompt, dialogue, dialogueEn, narration, narrationEn, sfx, sfxEn, backgroundPrompt.
+Preserve exact values for anything not affected by the instruction.
+Apply the instruction coherently across ALL clips in the scene.
+Output valid JSON only — no markdown fences.`,
+};
+
+export interface StoryboardReviseSceneClip {
+  story: string;
+  imagePrompt: string;
+  videoPrompt: string;
+  dialogue: string;
+  dialogueEn: string;
+  narration: string;
+  narrationEn: string;
+  sfx: string;
+  sfxEn: string;
+  backgroundPrompt: string;
+}
+
+export interface StoryboardReviseSceneUserVars {
+  instruction: string;
+  clips: StoryboardReviseSceneClip[];
+}
+
+export const storyboardReviseSceneUserV1: PromptTemplate<StoryboardReviseSceneUserVars> = {
+  id: 'storyboard-revise-scene-user-v1',
+  version: '1.0.0',
+  model: 'gemini-2.5-flash',
+  render: ({ instruction, clips }) => `Instruction: "${instruction}"
+
+Scene clips (${clips.length} clips):
+${JSON.stringify(clips, null, 2)}`,
+};

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
 import type { Scene, Continuity } from "@/components/Mithril/StoryboardGenerator/types";
+import { storyboardReviseSceneSystemV1, storyboardReviseSceneUserV1 } from '@/lib/ai/prompts/storyboard';
 
 export const maxDuration = 60;
 
@@ -63,32 +64,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const systemPrompt = `You are a storyboard revision assistant. Revise the provided scene clips according to the instruction.
-Return a JSON object with a "clips" array (same length as input).
-For each clip return ONLY these fields: story, imagePrompt, videoPrompt, dialogue, dialogueEn, narration, narrationEn, sfx, sfxEn, backgroundPrompt.
-Preserve exact values for anything not affected by the instruction.
-Apply the instruction coherently across ALL clips in the scene.
-Output valid JSON only — no markdown fences.`;
+    const systemPrompt = storyboardReviseSceneSystemV1.render();
 
-    const userPrompt = `Instruction: "${instruction}"
-
-Scene clips (${scene.clips.length} clips):
-${JSON.stringify(
-  scene.clips.map((c) => ({
-    story: c.story,
-    imagePrompt: c.imagePrompt,
-    videoPrompt: c.videoPrompt,
-    dialogue: c.dialogue,
-    dialogueEn: c.dialogueEn,
-    narration: c.narration,
-    narrationEn: c.narrationEn,
-    sfx: c.sfx,
-    sfxEn: c.sfxEn,
-    backgroundPrompt: c.backgroundPrompt,
-  })),
-  null,
-  2
-)}`;
+    const userPrompt = storyboardReviseSceneUserV1.render({
+      instruction,
+      clips: scene.clips.map((c) => ({
+        story: c.story,
+        imagePrompt: c.imagePrompt,
+        videoPrompt: c.videoPrompt,
+        dialogue: c.dialogue,
+        dialogueEn: c.dialogueEn,
+        narration: c.narration,
+        narrationEn: c.narrationEn,
+        sfx: c.sfx,
+        sfxEn: c.sfxEn,
+        backgroundPrompt: c.backgroundPrompt,
+      })),
+    });
 
     const response = await callGeminiText({
       apiKey,
@@ -99,7 +91,11 @@ ${JSON.stringify(
           systemInstruction: { parts: [{ text: systemPrompt }] },
         },
       },
-      meta: { stage: "storyboard-revise-scene", routeKind: "direct" },
+      meta: {
+        stage: "storyboard-revise-scene",
+        routeKind: "direct",
+        promptVersion: storyboardReviseSceneSystemV1.version,
+      },
     });
 
     const rawText = response.candidates?.[0]?.content?.parts?.[0]?.text;

@@ -99,6 +99,14 @@
     "version": "1.0.0",
     "hash": "ecaaf5535ebb"
   },
+  "storyboard-revise-scene-system-v1": {
+    "version": "1.0.0",
+    "hash": "105139642a5d"
+  },
+  "storyboard-revise-scene-user-v1": {
+    "version": "1.0.0",
+    "hash": "0068f8d7acec"
+  },
   "thumbnail-generate-v1": {
     "version": "1.0.0",
     "hash": "ddeccf064b81"
