@@ -311,6 +311,7 @@ class JobDocument(BaseModel):
     target_duration: str | None = None  # Target video duration
     story_adaptation_mode: str | None = None  # "animation" or "trailer"
     story_adaptation_result: dict | None = None  # {adaptedScenes, genre, adaptationNotes, ...}
+    cliffhanger_sentence: str | None = None  # #704: this part's cliffhanger, if the episode-split path produced one — steers emotionCurve's endpoint
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
     direction_analysis_clips_count: int | None = None
@@ -1327,6 +1328,7 @@ class StoryAdaptationJobSubmitRequest(BaseModel):
     location_entities: list[dict] = []  # [{id, name, description}] from ID Converter
     skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
     persist_result: bool = True  # When False, worker skips writing canonical storyAdaptation/data doc (comparison run)
+    cliffhanger_sentence: str | None = None  # #704: this part's cliffhanger (StorySplitterPart.cliffhangerSentence), episode-split path only
     api_key: str | None = None
 
 
@@ -1386,6 +1388,9 @@ class AdaptedScene(CamelCompatModel):
     # flow, distinct from clip-level emotional_beat.
     directing_intent: str | None = None
     emotion: str | None = None
+    # #704: beat array (spec §5.2). `str` tolerated for legacy docs written before
+    # the array format (pre-#704) — the EVS projection normalizes either shape.
+    action_script: str | list[str] | None = None
     # Episode Video Script scene-tier promotion (#686/#690). All optional, all inherited by
     # clips via the #643 pattern (app.core.production_context effective_* resolvers): the
     # clip's own field wins if present, else the scene's.
@@ -1425,6 +1430,11 @@ class StoryAdaptationResult(CamelCompatModel):
     total_clip_count: int | None = None
     rag_references: list[RagReference] = []
     rag_skipped: bool = False
+    # Episode Video Script §5.1 (#704) — top-level, not per-scene since Pass A produces
+    # scenes. Optional: the action-script pass is fail-open.
+    episode_goal: str | None = None
+    emotion_curve: str | None = None
+    episode_video_script: dict | None = None
 
 
 class StoryAdaptationJobStatusResponse(BaseModel):

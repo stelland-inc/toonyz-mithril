@@ -740,11 +740,17 @@ def _build_video_prompt_input(
 
     scenes_section = ""
     if adapted_scenes_by_index:
-        scene_scripts = {
-            str(idx): adapted["actionScript"]
-            for idx, adapted in sorted(adapted_scenes_by_index.items())
-            if isinstance(adapted.get("actionScript"), str) and adapted["actionScript"].strip()
-        }
+        scene_scripts = {}
+        for idx, adapted in sorted(adapted_scenes_by_index.items()):
+            action_script = adapted.get("actionScript")
+            # #704: actionScript is now a beat array; join into one string for this
+            # continuity-context block. Tolerate legacy docs still holding a bare string.
+            if isinstance(action_script, list):
+                beats = [b for b in action_script if isinstance(b, str) and b.strip()]
+                if beats:
+                    scene_scripts[str(idx)] = " ".join(beats)
+            elif isinstance(action_script, str) and action_script.strip():
+                scene_scripts[str(idx)] = action_script
         if scene_scripts:
             scripts_json = json.dumps(scene_scripts, ensure_ascii=False, indent=2)
             scenes_section = (

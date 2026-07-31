@@ -16,6 +16,7 @@ from app.core.clip_splitting import (
 )
 from app.core.direction_grammar import DIRECTION_PATTERNS
 from app.core.direction_grammar_rules import validate_direction_sequence
+from app.core.episode_video_script import build_episode_video_script
 from app.core.errors import VideoJobError, classify_exception
 from app.core.judge_sampling import should_sample
 from app.core.state_machine import JobStateMachine
@@ -125,23 +126,27 @@ async def _generate_clip_emotion_progression(job_id: str, job: JobDocument, api_
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} clip emotion-progression pass failed, keeping original emotionalBeat: {exc}")
 
 
-async def _generate_action_script(job_id: str, job: JobDocument, api_key: str, scenes: list[dict]) -> None:
+async def _generate_action_script(
+    job_id: str, job: JobDocument, api_key: str, scenes: list[dict], result: dict,
+) -> None:
     """Pass A — fail-open post-hoc pass that weaves each scene's ordered clips into a
-    continuous action-line prose script written onto the scene as `actionScript`. Any
-    failure leaves scenes untouched (no actionScript)."""
+    beat-array action script written onto the scene as `actionScript` (#704: array, not a
+    single string), plus the episode-level `episodeGoal`/`emotionCurve` (#704 §5.1) written
+    onto `result`. Any failure leaves scenes/result untouched."""
     if not any(s.get("clips") for s in scenes):
         return
     try:
         provider = get_llm_provider(settings.story_adaptation_llm_provider)
         model = settings.story_adaptation_reasoning_llm_model
+        cliffhanger_sentence = getattr(job, "cliffhanger_sentence", None)
         raw_data, _u = await provider.generate_structured(
             model,
-            _build_action_script_prompt(scenes),
+            _build_action_script_prompt(scenes, cliffhanger_sentence),
             ACTION_SCRIPT_SCHEMA,
             api_key=api_key,
             temperature=0.4,
             max_retries=1,
-            meta={"stage": "story_adaptation_action_script", "prompt_version": "v1"},
+            meta={"stage": "story_adaptation_action_script", "prompt_version": "v2"},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -151,6 +156,12 @@ async def _generate_action_script(job_id: str, job: JobDocument, api_key: str, s
         items = raw_data.get("scenes", [])
         if isinstance(items, list):
             _apply_action_script(scenes, items)
+        episode_goal = raw_data.get("episode_goal")
+        if isinstance(episode_goal, str) and episode_goal.strip():
+            result["episodeGoal"] = episode_goal.strip()
+        emotion_curve = raw_data.get("emotion_curve")
+        if isinstance(emotion_curve, str) and emotion_curve.strip():
+            result["emotionCurve"] = emotion_curve.strip()
     except Exception as exc:
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} action-script pass failed, proceeding without actionScript: {exc}")
 
@@ -840,7 +851,7 @@ async def process_story_adaptation(
 
         # Pass A (issue #584) — weave each scene's ordered clips into a continuous action-line
         # prose script written onto the scene as `actionScript`. Fail-open; derived post-hoc.
-        await _generate_action_script(job_id, job, api_key, result["adaptedScenes"])
+        await _generate_action_script(job_id, job, api_key, result["adaptedScenes"], result)
 
         # Pass B (direction, issue #653/SAS-2) — directorial intent + clip visual/atmosphere/
         # sound, decided over Pass A's finished scenes. Fail-open; leaves SAS-1's
@@ -956,6 +967,18 @@ async def process_story_adaptation(
                 "projectId": job.project_id,
                 "partIndex": part_index,
                 "adaptedScenes": result["adaptedScenes"],
+                "episodeGoal": result.get("episodeGoal"),
+                "emotionCurve": result.get("emotionCurve"),
+                # #704 (spec Part B) — projection over the fields above, not a stored
+                # generation output. Rebuilt on every write so it never drifts from scenes.
+                "episodeVideoScript": build_episode_video_script(
+                    result["adaptedScenes"],
+                    part_index=part_index,
+                    # episode_number: not yet sourced onto JobDocument — falls back to
+                    # part_index keying (D0), which is always sufficient per spec.
+                    episode_goal=result.get("episodeGoal"),
+                    emotion_curve=result.get("emotionCurve"),
+                ),
                 "shotPlan": result.get("shotPlan", []),
                 "targetDurationSeconds": result.get("targetDurationSeconds"),
                 "totalDurationSeconds": result.get("totalDurationSeconds"),

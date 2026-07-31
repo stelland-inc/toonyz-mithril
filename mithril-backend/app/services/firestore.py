@@ -1733,6 +1733,7 @@ class JobQueueService:
             story_adaptation_mode=request.adaptation_mode,
             skip_rag=request.skip_rag,
             persist_result=request.persist_result,
+            cliffhanger_sentence=request.cliffhanger_sentence,
             max_retries=3,
         )
 
