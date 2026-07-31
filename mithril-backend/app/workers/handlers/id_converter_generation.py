@@ -21,6 +21,7 @@ from app.prompts.id_converter import (
 )
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_id_converter_service
+from app.services.prompt_provenance import record_prompt_call
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -192,6 +193,16 @@ async def process_glossary_analysis(
             )
         except Exception:
             logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
+
+        try:
+            await record_prompt_call(
+                job_queue_service,
+                job_id,
+                ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT,
+                settings.id_converter_llm_model,
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
 
         # Save to project's idConverter document
         logger.debug(f"[ID-CONV-GLOSSARY] {job_id} - Updating idConverter document in project")
@@ -655,6 +666,16 @@ async def process_batch_conversion(
                 )
             except Exception:
                 logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
+
+            try:
+                await record_prompt_call(
+                    job_queue_service,
+                    job_id,
+                    ACTIVE_ID_CONVERTER_CHUNK_PROMPT,
+                    settings.id_converter_llm_model,
+                )
+            except Exception:
+                logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
 
             # Validate translated output before writing to project Firestore
             validate_id_converter_batch_chunk_output(

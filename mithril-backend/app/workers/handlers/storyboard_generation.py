@@ -46,6 +46,7 @@ from app.prompts.storyboard import (
 from app.prompts.storyboard_derive import CLIP_DERIVE_SCHEMA, build_derive_prompt
 from app.services.examples import query_storyboard_examples
 from app.services.firestore import get_job_queue_service
+from app.services.prompt_provenance import record_prompt_call
 from app.workers.handlers.series_video_guide import load_series_video_guide
 from app.providers.llm import Usage, get_llm_provider
 from app.services.gemini import _is_transient_gemini_error
@@ -1264,6 +1265,13 @@ async def _generate_template_storyboard_with_gemini(
             )
             total_usage_input += usage.input_tokens
             total_usage_output += usage.output_tokens
+            try:
+                await record_prompt_call(
+                    get_job_queue_service(), job.id,
+                    ACTIVE_STORYBOARD_SLOT_PROMPT, settings.storyboard_llm_model,
+                )
+            except Exception:
+                logger.warning(f"Failed to record prompt provenance for job {job.id}", exc_info=True)
             candidate_clip = dict(clip_response)
 
             if not settings.slot_validation_enabled:
@@ -2155,6 +2163,13 @@ async def _generate_storyboard_with_gemini(
             "prompt_version": ACTIVE_STORYBOARD_FREE_FORM_PROMPT.version,
         },
     )
+    try:
+        await record_prompt_call(
+            get_job_queue_service(), job.id,
+            ACTIVE_STORYBOARD_FREE_FORM_PROMPT, settings.storyboard_llm_model,
+        )
+    except Exception:
+        logger.warning(f"Failed to record prompt provenance for job {job.id}", exc_info=True)
     if two_stage_derive:
         derive_usage = await _derive_clip_variants(result, job, api_key)
         usage_metadata = _merge_usage(usage_metadata, derive_usage)
@@ -2309,6 +2324,13 @@ async def _generate_trailer_storyboard_with_gemini(
                 "prompt_version": ACTIVE_STORYBOARD_TRAILER_PROMPT.version,
             },
         )
+        try:
+            await record_prompt_call(
+                get_job_queue_service(), job.id,
+                ACTIVE_STORYBOARD_TRAILER_PROMPT, settings.storyboard_llm_model,
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job.id}", exc_info=True)
         _postprocess_storyboard_result(result)
         result["_exactClipCount"] = exact_clip_count
         logger.info(
@@ -2378,6 +2400,13 @@ async def _generate_trailer_storyboard_with_gemini(
         )
         total_usage_input += usage.input_tokens
         total_usage_output += usage.output_tokens
+        try:
+            await record_prompt_call(
+                get_job_queue_service(), job.id,
+                ACTIVE_STORYBOARD_TRAILER_PROMPT, settings.storyboard_llm_model,
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job.id}", exc_info=True)
         group_results.append(group_result)
 
     result = _merge_batch_results(group_results)

@@ -34,6 +34,7 @@ from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.examples import query_direction_examples
 from app.services.firestore import get_db, get_job_queue_service, get_storyboard_service
+from app.services.prompt_provenance import record_prompt_call
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -235,6 +236,12 @@ async def process_direction_analysis(
                 job_type=job.type.value, provider_id="gemini_text",
                 cost_usd=get_text_cost_from_usage(da_model, _u_story),
             )
+            try:
+                await record_prompt_call(
+                    job_queue_service, job_id, ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT, da_model
+                )
+            except Exception:
+                logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
             logger.info(f"[DIRECTION-ANALYSIS] Story Master parsed: {len(story_results)} items")
 
             refreshed = await job_queue_service.get_job(job_id)
@@ -282,6 +289,12 @@ async def process_direction_analysis(
                     job_type=job.type.value, provider_id="gemini_text",
                     cost_usd=get_text_cost_from_usage(da_model, _u_video),
                 )
+                try:
+                    await record_prompt_call(
+                        job_queue_service, job_id, ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT, da_model
+                    )
+                except Exception:
+                    logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
                 logger.info(
                     f"[DIRECTION-ANALYSIS] Video Master batch {batch_no}/{len(batches)} "
                     f"parsed: {len(batch_results)} items ({len(clip_batch)} clips sent)"

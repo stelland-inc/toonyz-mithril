@@ -39,6 +39,7 @@ from app.prompts.story_splitter import (
 )
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service
+from app.services.prompt_provenance import record_prompt_call
 from app.services import s3 as s3_service
 
 logger = logging.getLogger(__name__)
@@ -196,6 +197,7 @@ async def process_story_splitter(
             # Call Gemini for story splitting
             logger.info(f"[STORY-SPLITTER] {job_id} - Calling Gemini API for story splitting...")
             parts, selection, _usage = await _split_story_with_gemini(
+                job_id,
                 story_text,
                 job.guidelines or "",
                 job.num_parts or 8,
@@ -421,6 +423,7 @@ _CANDIDATE_MAX_RETRIES = 2
 
 
 async def _split_story_with_gemini(
+    job_id: str,
     text: str,
     guidelines: str,
     num_parts: int,
@@ -443,7 +446,7 @@ async def _split_story_with_gemini(
     import asyncio
 
     candidates, total_event_count, split_usage = await _extract_candidates(
-        api_key, text, guidelines, num_parts
+        job_id, api_key, text, guidelines, num_parts
     )
     logger.info(
         f"[STORY-SPLITTER] Stage 1 complete: {len(candidates)} candidates, "
@@ -480,7 +483,7 @@ async def _split_story_with_gemini(
 
     async def _analyze_limited(part_text: str, idx: int) -> list[dict]:
         async with sem:
-            return await _analyze_part(api_key, part_text, guidelines, idx, num_parts)
+            return await _analyze_part(job_id, api_key, part_text, guidelines, idx, num_parts)
 
     analysis_results = await asyncio.gather(
         *[_analyze_limited(part, i) for i, part in enumerate(text_parts)],
@@ -550,6 +553,7 @@ def _derive_char_ends(
 
 
 async def _extract_candidates(
+    job_id: str,
     api_key: str,
     text: str,
     guidelines: str,
@@ -615,6 +619,13 @@ async def _extract_candidates(
                 "prompt_version": ACTIVE_STORY_SPLITTER_CANDIDATES_PROMPT.version,
             },
         )
+        try:
+            await record_prompt_call(
+                get_job_queue_service(), job_id,
+                ACTIVE_STORY_SPLITTER_CANDIDATES_PROMPT, settings.story_splitter_llm_model,
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
 
         raw_candidates = result.get("candidates", [])
         total_event_count = result.get("total_event_count", 0)
@@ -647,6 +658,7 @@ async def _extract_candidates(
 
 
 async def _analyze_part(
+    job_id: str,
     api_key: str,
     part_text: str,
     guidelines: str,
@@ -698,6 +710,13 @@ async def _analyze_part(
             "prompt_version": ACTIVE_STORY_SPLITTER_PASS2_PROMPT.version,
         },
     )
+    try:
+        await record_prompt_call(
+            get_job_queue_service(), job_id,
+            ACTIVE_STORY_SPLITTER_PASS2_PROMPT, settings.story_splitter_llm_model,
+        )
+    except Exception:
+        logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
     return result.get("cliffhangers", [])
 
 
@@ -821,6 +840,13 @@ async def _split_story_into_episodes(
             is_final_batch=is_final_batch,
         )
         usages.append(usage)
+        try:
+            await record_prompt_call(
+                get_job_queue_service(), job_id,
+                ACTIVE_EPISODE_SPLIT_PROMPT, settings.story_splitter_llm_model,
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
 
         resolution = resolve_episodes(
             raw_episodes,
@@ -872,6 +898,7 @@ async def _split_story_into_episodes(
             break
 
         previous_summary = await _summarize_batch_end(
+            job_id,
             api_key,
             text[max(batch.start_char, cursor - _SUMMARY_TAIL_CHARS):cursor],
             previous_summary,
@@ -917,7 +944,7 @@ async def _split_story_into_episodes(
 
     async def _analyze_limited(part_text: str, idx: int) -> list[dict]:
         async with sem:
-            return await _analyze_part(api_key, part_text, guidelines, idx, len(episodes))
+            return await _analyze_part(job_id, api_key, part_text, guidelines, idx, len(episodes))
 
     episode_texts = [text[e.start_char_index:e.end_char_index].strip() for e in episodes]
     analysis_results = await asyncio.gather(
@@ -997,6 +1024,7 @@ async def _generate_episode_split(
 
 
 async def _summarize_batch_end(
+    job_id: str,
     api_key: str,
     tail_text: str,
     previous_summary: str,
@@ -1030,6 +1058,14 @@ async def _summarize_batch_end(
     except Exception:
         logger.warning("[STORY-SPLITTER] Batch continuity summary failed", exc_info=True)
         return previous_summary
+
+    try:
+        await record_prompt_call(
+            get_job_queue_service(), job_id,
+            ACTIVE_EPISODE_BATCH_SUMMARY_PROMPT, settings.story_splitter_llm_model,
+        )
+    except Exception:
+        logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
 
     summary = str(result.get("summary") or "").strip()
     characters = result.get("characters")

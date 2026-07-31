@@ -32,6 +32,7 @@ from app.prompts.i2v_video_prompt import (
 )
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service
+from app.services.prompt_provenance import record_prompt_call
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -424,6 +425,12 @@ async def _generate_i2v_action_script(job: JobDocument, api_key: str, scenes: li
             job_type=job.type.value, provider_id="gemini_text",
             cost_usd=get_text_cost_from_usage(model, _u),
         )
+        try:
+            await record_prompt_call(
+                get_job_queue_service(), job.id, ACTIVE_I2V_ACTION_SCRIPT_PROMPT, model
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job.id}", exc_info=True)
         items = raw_data.get("scenes", [])
         if isinstance(items, list):
             _apply_i2v_action_script(scenes, items)
@@ -458,6 +465,12 @@ async def _generate_i2v_video_prompts(job: JobDocument, api_key: str, result: di
             job_type=job.type.value, provider_id="gemini_text",
             cost_usd=get_text_cost_from_usage(model, _u),
         )
+        try:
+            await record_prompt_call(
+                get_job_queue_service(), job.id, ACTIVE_I2V_VIDEO_PROMPT_PROMPT, model
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job.id}", exc_info=True)
         items = raw_data.get("scenes", [])
         if isinstance(items, list):
             _apply_i2v_video_prompts(scenes, items)

@@ -73,3 +73,41 @@ The frontend equivalent lives in `src/lib/ai/prompts/` (`lockHash.ts` +
 `lockRegistry.ts`), with its own root-level `prompts.lock.json`: `npm run
 prompts:lock` / `npm run prompts:lock:check`, guarded by
 `src/lib/ai/prompts/__tests__/promptLockfile.test.ts` (part of `npm test`).
+
+## Prompt provenance on job docs (#716)
+
+Every handler that renders a registered `PromptTemplate` calls
+`record_prompt_call(job_queue_service, job_id, TEMPLATE, resolved_model)`
+(`app/services/prompt_provenance.py`) right after that LLM call succeeds.
+`JobQueueService.append_prompt_provenance` (`app/services/firestore.py`) then
+`ArrayUnion`s one entry onto the job doc per call — this is why multi-call
+stages (story_adaptation: 6 calls, storyboard/story_splitter: several) end up
+with one entry per call instead of the last call's stamp overwriting the rest:
+
+```json
+{
+  "promptProvenance": [
+    {"promptId": "story_adaptation", "promptVersion": "v1", "promptHash": "a3f9c21e88b0", "promptModel": "gemini-2.5-pro"}
+  ],
+  "promptStamps": ["story_adaptation@v1"]
+}
+```
+
+`promptModel` is always the **resolved** model — the local variable actually
+passed to `provider.generate_structured(...)`, which may be a
+`{STAGE}_LLM_MODEL` override — never `PromptTemplate.model` (the declared
+default). Same camelCase field family as the #566 artifact-provenance work,
+even on otherwise snake_case job docs, since these fields are consumed
+frontend-side (#712) alongside other camelCase `result` fields.
+
+Stamping is best-effort: every call site wraps `record_prompt_call` in its own
+`try/except`, so a Firestore hiccup logs a warning and never fails the job.
+
+Query "every artifact produced by prompt X at version Y":
+
+```python
+db.collection("jobs").where("promptStamps", "array_contains", "story_adaptation@v1")
+```
+
+No backfill — documents written before this shipped simply lack the fields;
+consumers must tolerate their absence.

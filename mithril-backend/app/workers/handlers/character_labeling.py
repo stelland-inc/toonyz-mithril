@@ -20,6 +20,7 @@ from app.services.character_embeddings import embed_character_image_from_url
 from app.services.credits import get_credits_service, get_text_cost
 from app.services.gemini import call_gemini
 from app.services.firestore import get_db, get_job_queue_service
+from app.services.prompt_provenance import record_prompt_call
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -126,6 +127,16 @@ async def process_character_labeling(
             )
         except Exception:
             logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
+
+        try:
+            await record_prompt_call(
+                job_queue_service,
+                job_id,
+                ACTIVE_CHARACTER_LABELING_PROMPT,
+                ACTIVE_CHARACTER_LABELING_PROMPT.model,
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
 
         await check_cancellation(job_id)
 
