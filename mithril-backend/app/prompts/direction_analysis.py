@@ -11,6 +11,7 @@ that intent into Seedance camera/shot direction.
 import json
 
 from app.core.production_grammar import resolve
+from app.prompts.base import PromptTemplate
 
 MODEL_NAME = "gemini-2.5-pro"
 
@@ -764,3 +765,15 @@ def _build_video_prompt_input(
 {entries_json}
 
 위 클립 각각에 대해 video_direction을 JSON 배열로 출력하세요."""
+
+
+# PromptTemplate wrappers — version-tracking only (#714). Handlers keep calling the bare
+# builder functions above directly for rendering; these exist so handler `meta={...}` dicts
+# can read `.version` instead of hardcoding a literal string. Versions match today's inline
+# literals exactly — no version is changing.
+ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT = PromptTemplate(
+    id="direction_analysis_story", version="v1", model=MODEL_NAME, _render=_build_story_prompt,
+)
+ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT = PromptTemplate(
+    id="direction_analysis_video", version="v1", model=MODEL_NAME, _render=_build_video_prompt_input,
+)

@@ -8,6 +8,8 @@ composition (if any) still has final say: the handler re-applies
 by app.workers.handlers.i2v_storyboard_generation.
 """
 
+from app.prompts.base import PromptTemplate
+
 I2V_VIDEO_PROMPT_SCHEMA = {
     "type": "OBJECT",
     "properties": {
@@ -125,3 +127,13 @@ def _apply_i2v_video_prompts(scenes: list[dict], items: list[dict]) -> None:
             video_prompt = rc.get("video_prompt")
             if isinstance(video_prompt, str) and video_prompt.strip():
                 clips[clip_index]["videoPrompt"] = video_prompt.strip()
+
+
+# PromptTemplate wrapper — version-tracking only (#714). The handler keeps calling
+# _build_i2v_video_prompt_prompt directly for rendering; this exists so its `meta={...}`
+# dict can read `.version` instead of hardcoding a literal string. Version matches today's
+# inline literal exactly — no version is changing. model is chosen at runtime via
+# settings.story_adaptation_reasoning_llm_model, so it is left blank here.
+ACTIVE_I2V_VIDEO_PROMPT_PROMPT = PromptTemplate(
+    id="i2v_video_prompt", version="v1", model="", _render=_build_i2v_video_prompt_prompt,
+)

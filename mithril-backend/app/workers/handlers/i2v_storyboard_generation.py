@@ -19,11 +19,13 @@ from app.core.errors import (
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
 from app.prompts.i2v_action_script import (
+    ACTIVE_I2V_ACTION_SCRIPT_PROMPT,
     I2V_ACTION_SCRIPT_SCHEMA,
     _apply_i2v_action_script,
     _build_i2v_action_script_prompt,
 )
 from app.prompts.i2v_video_prompt import (
+    ACTIVE_I2V_VIDEO_PROMPT_PROMPT,
     I2V_VIDEO_PROMPT_SCHEMA,
     _apply_i2v_video_prompts,
     _build_i2v_video_prompt_prompt,
@@ -414,7 +416,7 @@ async def _generate_i2v_action_script(job: JobDocument, api_key: str, scenes: li
             api_key=api_key,
             temperature=0.4,
             max_retries=1,
-            meta={"stage": "i2v_action_script", "prompt_version": "v1"},
+            meta={"stage": "i2v_action_script", "prompt_version": ACTIVE_I2V_ACTION_SCRIPT_PROMPT.version},
         )
         from app.services.credits import get_credits_service, get_text_cost_from_usage
         await get_credits_service().record_credit(
@@ -448,7 +450,7 @@ async def _generate_i2v_video_prompts(job: JobDocument, api_key: str, result: di
             api_key=api_key,
             temperature=0.4,
             max_retries=1,
-            meta={"stage": "i2v_video_prompt", "prompt_version": "v1"},
+            meta={"stage": "i2v_video_prompt", "prompt_version": ACTIVE_I2V_VIDEO_PROMPT_PROMPT.version},
         )
         from app.services.credits import get_credits_service, get_text_cost_from_usage
         await get_credits_service().record_credit(

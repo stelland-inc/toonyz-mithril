@@ -36,6 +36,12 @@ from app.core.story_reasoning import (
 from app.models.job import JobDocument, JobStatus
 from app.prompts.story_adaptation import (
     ACTION_SCRIPT_SCHEMA,
+    ACTIVE_STORY_ADAPTATION_PROMPT,
+    ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT,
+    ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT,
+    ACTIVE_STORY_ADAPTATION_EMOTION_PROGRESSION_PROMPT,
+    ACTIVE_STORY_ADAPTATION_GLOBAL_CONTEXT_PROMPT,
+    ACTIVE_STORY_ADAPTATION_REASONING_PROMPT,
     CLIP_EMOTION_PROGRESSION_SCHEMA,
     DIRECTION_PASS_SCHEMA,
     GLOBAL_CONTEXT_SCHEMA,
@@ -84,7 +90,7 @@ async def _generate_scene_reasoning(job_id: str, job: JobDocument, api_key: str,
             api_key=api_key,
             temperature=0.4,
             max_retries=1,
-            meta={"stage": "story_adaptation_reasoning", "prompt_version": "v1"},
+            meta={"stage": "story_adaptation_reasoning", "prompt_version": ACTIVE_STORY_ADAPTATION_REASONING_PROMPT.version},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -113,7 +119,7 @@ async def _generate_clip_emotion_progression(job_id: str, job: JobDocument, api_
             api_key=api_key,
             temperature=0.4,
             max_retries=1,
-            meta={"stage": "story_adaptation_emotion_progression", "prompt_version": "v1"},
+            meta={"stage": "story_adaptation_emotion_progression", "prompt_version": ACTIVE_STORY_ADAPTATION_EMOTION_PROGRESSION_PROMPT.version},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -147,7 +153,7 @@ async def _generate_action_script(
             api_key=api_key,
             temperature=0.4,
             max_retries=1,
-            meta={"stage": "story_adaptation_action_script", "prompt_version": "v2"},
+            meta={"stage": "story_adaptation_action_script", "prompt_version": ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT.version},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -185,7 +191,7 @@ async def _generate_direction(job_id: str, job: JobDocument, api_key: str, scene
             api_key=api_key,
             temperature=0.7,
             max_retries=1,
-            meta={"stage": "story_adaptation_direction", "prompt_version": "v1"},
+            meta={"stage": "story_adaptation_direction", "prompt_version": ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT.version},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -234,7 +240,7 @@ async def _generate_global_context(job_id: str, job: JobDocument, api_key: str, 
             api_key=api_key,
             temperature=0.2,
             max_retries=1,
-            meta={"stage": "story_adaptation_global_context", "prompt_version": "v1"},
+            meta={"stage": "story_adaptation_global_context", "prompt_version": ACTIVE_STORY_ADAPTATION_GLOBAL_CONTEXT_PROMPT.version},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -730,7 +736,7 @@ async def process_story_adaptation(
                     api_key=api_key,
                     temperature=1.0,
                     max_retries=1,
-                    meta={"stage": "story_adaptation", "prompt_version": "v1"},
+                    meta={"stage": "story_adaptation", "prompt_version": ACTIVE_STORY_ADAPTATION_PROMPT.version},
                 )
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id, job_id=job_id,

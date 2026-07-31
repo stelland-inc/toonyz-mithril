@@ -19,6 +19,8 @@ from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
 from app.prompts.direction_analysis import (
+    ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT,
+    ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT,
     STORY_ANALYSIS_SCHEMA,
     VIDEO_DIRECTION_SCHEMA,
     _build_story_prompt,
@@ -226,7 +228,7 @@ async def process_direction_analysis(
                 api_key=api_key,
                 temperature=1.0,
                 max_retries=1,
-                meta={"stage": "direction_analysis_story", "prompt_version": "v1"},
+                meta={"stage": "direction_analysis_story", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT.version},
             )
             await get_credits_service().record_credit(
                 user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -272,7 +274,7 @@ async def process_direction_analysis(
                     temperature=1.0,
                     max_retries=1,
                     max_output_tokens=_VIDEO_MASTER_MAX_OUTPUT_TOKENS,
-                    meta={"stage": "direction_analysis_video", "prompt_version": "v1"},
+                    meta={"stage": "direction_analysis_video", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT.version},
                 )
                 results.extend(batch_results)
                 await get_credits_service().record_credit(
