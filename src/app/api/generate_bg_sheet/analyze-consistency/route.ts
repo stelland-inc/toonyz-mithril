@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { bgAnalyzeConsistencyV1 } from '@/lib/ai/prompts/bg-sheet';
 
 interface AnalyzeConsistencyRequest {
   imageBase64: string;
@@ -25,18 +26,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const prompt = `
-      Analyze this background image for the purpose of 3D reconstruction and consistency.
-      List the FIXED physical elements that must remain identical in other angles.
-
-      Output Format:
-      - ARCHITECTURE: (Style, wall color, floor material, ceiling type, window shape/location)
-      - KEY FURNITURE: (List specific items, their exact colors, and their fixed positions relative to each other)
-      - LIGHTING: (Source of light, color temperature, shadows)
-      - DECOR: (Rugs, curtains, wall art - describe specific patterns/colors)
-
-      Do NOT describe the camera angle. Only describe the static physical reality of the room.
-    `;
+    const prompt = bgAnalyzeConsistencyV1.render();
 
     const response = await callGeminiText({
       apiKey,
@@ -52,7 +42,11 @@ export async function POST(request: NextRequest) {
           { text: prompt },
         ],
       },
-      meta: { stage: 'bg-analyze-consistency', routeKind: 'direct' },
+      meta: {
+        stage: 'bg-analyze-consistency',
+        routeKind: 'direct',
+        promptVersion: bgAnalyzeConsistencyV1.version,
+      },
     });
 
     const analysis = response.text || "";

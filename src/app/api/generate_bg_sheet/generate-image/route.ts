@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertNoPersonAssoc } from "@/lib/ai/personExclusion";
+import { bgGenerateImageNegativeV1 } from '@/lib/ai/prompts/bg-sheet';
 
 const MODELSLAB_T2I_URL = "https://modelslab.com/api/v6/images/text2img";
 const MODEL_ID = "z-image-turbo";
@@ -14,8 +15,7 @@ interface GenerateImageRequest {
   negativePrompt?: string;
 }
 
-const BASE_NEGATIVE_PROMPT =
-  "text, speech bubbles, word balloons, captions, watermarks, borders, panel borders, letterbox bars, people, person, human, humans, man, woman, child, character, characters, face, faces, body, bodies, figure, figures, silhouette, silhouettes";
+const BASE_NEGATIVE_PROMPT = bgGenerateImageNegativeV1.render();
 
 function aspectRatioToDimensions(aspectRatio: string): { width: number; height: number } {
   const map: Record<string, { width: number; height: number }> = {

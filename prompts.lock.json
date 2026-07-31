@@ -1,4 +1,28 @@
 {
+  "bg-analyze-consistency-v1": {
+    "version": "1.0.0",
+    "hash": "f6ca1fa53f9b"
+  },
+  "bg-analyze-reference-v1": {
+    "version": "1.0.0",
+    "hash": "fa8b09296c56"
+  },
+  "bg-analyze-v1": {
+    "version": "1.0.0",
+    "hash": "9cbfa6a994a3"
+  },
+  "bg-from-sketch-v1": {
+    "version": "1.0.0",
+    "hash": "1fb29e6057f5"
+  },
+  "bg-generate-image-negative-v1": {
+    "version": "1.0.0",
+    "hash": "84b13b9425f9"
+  },
+  "bg-plan-prompts-v1": {
+    "version": "1.0.0",
+    "hash": "12913cdbce77"
+  },
   "character-analyze-v1": {
     "version": "1.0.0",
     "hash": "7cce7ece48fa"

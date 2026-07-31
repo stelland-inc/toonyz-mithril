@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { bgAnalyzeReferenceV1 } from '@/lib/ai/prompts/bg-sheet';
 
 interface AnalyzeReferenceRequest {
   imageBase64: string;
@@ -63,20 +64,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const prompt = `
-      Analyze this background image to identify specific spatial elements for 3D reconstruction and multi-view generation.
-
-      Identify the following:
-      - Floor/ground type and material
-      - Objects on the left side of the scene
-      - Objects on the right side of the scene
-      - Objects in the rear/back of the scene
-      - Ceiling or sky elements
-      - Objects in the top-left diagonal area
-      - Objects in the top-right diagonal area
-
-      Be specific about materials, colors, and positions. This will be used to maintain consistency across different camera angles.
-    `;
+    const prompt = bgAnalyzeReferenceV1.render();
 
     const response = await callGeminiText({
       apiKey,
@@ -96,7 +84,11 @@ export async function POST(request: NextRequest) {
           responseSchema: referenceAnalysisSchema,
         },
       },
-      meta: { stage: 'bg-analyze-reference', routeKind: 'direct' },
+      meta: {
+        stage: 'bg-analyze-reference',
+        routeKind: 'direct',
+        promptVersion: bgAnalyzeReferenceV1.version,
+      },
     });
 
     const text = response.text;
