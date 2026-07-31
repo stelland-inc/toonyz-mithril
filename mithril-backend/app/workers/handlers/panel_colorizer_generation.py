@@ -18,6 +18,12 @@ from app.core.errors import (
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
+from app.prompts.panel_colorizer import (
+    ACTIVE_PANEL_COLORIZER_CLEANUP_PROMPT,
+    ACTIVE_PANEL_COLORIZER_PALETTE_TEXT,
+    ACTIVE_PANEL_COLORIZER_PROMPT,
+)
+from app.providers.llm.gemini import log_ai_call
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import generate_panel_colorizer_filename, upload_image
 
@@ -37,14 +43,6 @@ async def check_cancellation(job_id: str) -> None:
     if job and job.cancellation_requested:
         logger.info(f"Cancellation detected for panel colorizer job {job_id}")
         raise CancellationRequested(f"Job {job_id} was cancelled by user")
-
-
-_LIGHTING_PRESETS = {
-    "Morning": "LIGHTING: Morning (Cool, blueish tint, soft shadows, fresh atmosphere).",
-    "Daylight": "LIGHTING: Daylight (Neutral, bright, high contrast, clear visibility).",
-    "Evening": "LIGHTING: Evening (Golden hour, warm orange/purple tint, long shadows, dramatic sunset).",
-    "Night": "LIGHTING: Night (Dark, blue/purple ambient, strong contrast, moonlight or artificial lights).",
-}
 
 
 def make_pixelate_swatch(image_bytes: bytes, tile: int = 20) -> bytes:
@@ -145,58 +143,13 @@ def make_character_swatch(characters: list[dict]) -> bytes:
 
 
 def build_character_palette_text(characters: list[dict]) -> str:
-    """
-    Build a text block listing hex colour assignments per character.
-
-    Only includes characters that have at least one colour defined.
-    Returns an empty string when no characters have colours.
-    """
-    lines = []
-    for char in characters:
-        colors = char.get("colors", [])
-        if not colors:
-            continue
-        name = char.get("name", "Unknown")
-        description = char.get("description", "")
-        color_parts = [
-            f"{c.get('role', 'color')}={c.get('hex', '#000000')}"
-            for c in colors
-            if c.get("hex")
-        ]
-        if not color_parts:
-            continue
-        desc_suffix = f" ({description})" if description else ""
-        lines.append(f'- "{name}"{desc_suffix}: {", ".join(color_parts)}')
-
-    if not lines:
-        return ""
-
-    header = (
-        "CHARACTER COLOR ASSIGNMENTS "
-        "(apply exactly — use description to identify each character):"
-    )
-    return header + "\n" + "\n".join(lines)
+    """Build character colour-assignment text block (moved to app/prompts/panel_colorizer.py, #717)."""
+    return ACTIVE_PANEL_COLORIZER_PALETTE_TEXT.render(characters=characters)
 
 
 def build_cleanup_prompt() -> str:
-    """Build prompt for removing text/bubbles from a colorized panel."""
-    return """You are a manga/comic art processor. Your task is to REMOVE ALL TEXT ELEMENTS from this colorized manga panel while PRESERVING everything else perfectly.
-
-REMOVE COMPLETELY:
-- All speech bubbles (the bubble shapes AND the text inside them)
-- All thought bubbles
-- All narration boxes and caption boxes
-- All sound effects (SFX / onomatopoeia — e.g. BOOM, CRASH, WHOOSH)
-- All typography and lettering of any kind
-- All panel border lines and dividing lines between panels
-
-PRESERVE PERFECTLY:
-- All character art, poses, and expressions
-- All colors exactly as they appear
-- All background artwork and environments
-- All background effects (lighting, shadows, atmosphere, color grading)
-
-Fill every removed bubble, text box, and border area by seamlessly continuing the background artwork that logically exists behind them."""
+    """Build prompt for removing text/bubbles from a colorized panel (moved, #717)."""
+    return ACTIVE_PANEL_COLORIZER_CLEANUP_PROMPT.render()
 
 
 def build_colorizer_prompt(
@@ -207,59 +160,15 @@ def build_colorizer_prompt(
     time_of_day: str | None = None,
     character_palette_text: str = "",
 ) -> str:
-    """
-    Build the prompt for manga panel colorization.
-
-    Args:
-        mode: "colorize" applies flat colorization to the line art;
-              "remix" uses raw global_prompt as the sole user instruction.
-        time_of_day: Optional lighting preset that tints the applied colors.
-    """
-    if mode == "remix":
-        return global_prompt or "Refine this image."
-
-    if has_references:
-        reference_section = f"""INPUT:
-- IMAGES 1–{reference_count}: COLOR REFERENCE IMAGES (character sheets / color guides).
-- IMAGE {reference_count + 1}: TARGET MANGA PANEL (black-and-white line art).
-
-COLOR EXTRACTION:
-- Extract Hair Color, Eye Color, Skin Tone, and Clothing Colors from the REFERENCE IMAGES.
-- Apply those exact colors to the matching elements in the TARGET MANGA PANEL.
-- The reference images are COLOR GUIDES ONLY. They must NEVER appear in the output in any form — do not embed, render, inset, or copy any visual element from them into the output image."""
-    else:
-        reference_section = """INPUT:
-- IMAGE 1: TARGET MANGA PANEL (black-and-white line art)."""
-
-    lighting_section = ""
-    if time_of_day:
-        lighting_text = _LIGHTING_PRESETS.get(time_of_day, f"LIGHTING: {time_of_day}.")
-        lighting_section = f"""
-LIGHTING:
-{lighting_text}
-Apply this lighting as a color tint over the scene while keeping all line art intact.
-"""
-
-    extra = f"\nADDITIONAL INSTRUCTIONS: {global_prompt}" if global_prompt else ""
-
-    palette_section = f"\n\n{character_palette_text}" if character_palette_text else ""
-
-    prompt = f"""You are a manga colorist. You add flat color to a black-and-white manga panel — nothing else.
-
-THE ONE RULE: Change color only; add nothing and remove nothing. Every line, shape, mark, bubble, piece of text, border, and the framing/aspect ratio stay exactly as drawn. Do not crop, outpaint, redraw, soften, or invent.
-
-{reference_section}
-{lighting_section}
-HOW TO COLOR:
-- Fill the areas between the existing black lines with flat color; the lines stay black. Light or grey areas stay light — never darken them.
-- Match the original's shading density. Faint grey shading or stubble stays light skin with only subtle shadow — it never becomes solid hair. Do not add, thicken, or extend any hair, beard, moustache, or eyebrows beyond the strokes actually drawn.
-- A shape with NO internal lines (a flat black or back-lit silhouette) stays a flat dark shape — invent no face, eyes, or detail inside it. A shape WITH internal lines (visible face, folds, hands, weapon) is a normal figure — colorize it fully, even when dark or back-lit; never flatten it into a featureless silhouette. When unsure, colorize.
-
-ADD NOTHING NEW:
-- No new characters, objects, clouds, foliage, water, gradients, or textures. Empty, white, and sky areas stay empty — flat color only.
-- No new text of ANY kind: no speech or thought bubbles, no narration or caption boxes, no dialogue, letters, numbers, CJK characters, sound effects, logos, watermarks, stamps, seals, branding, or page numbers — even if the scene "looks like" it should have them. Ignore the meaning of any existing dialogue; draw only what the lines show.{extra}{palette_section}"""
-
-    return prompt
+    """Build the prompt for manga panel colorization (moved to app/prompts/panel_colorizer.py, #717)."""
+    return ACTIVE_PANEL_COLORIZER_PROMPT.render(
+        global_prompt=global_prompt,
+        has_references=has_references,
+        reference_count=reference_count,
+        mode=mode,
+        time_of_day=time_of_day,
+        character_palette_text=character_palette_text,
+    )
 
 
 # Aspect ratios Gemini reliably accepts via image_config. Maps label -> W/H.
@@ -674,6 +583,8 @@ async def _stage_generate(
     await job_queue_service.update_job_status(job.id, JobStatus.GENERATING, progress=0.3)
 
     logger.info(f"[PANEL-COLORIZER] {job.id} - Calling {provider_id} API (mode={job.colorizer_mode})...")
+    import time as _time
+    _started = _time.monotonic()
     try:
         if job.colorizer_mode == "inpaint":
             if not job.inpaint_source_url:
@@ -732,6 +643,23 @@ async def _stage_generate(
                 api_key=api_key,
             )
         logger.info(f"[PANEL-COLORIZER] {job.id} - Image generated: {len(image_bytes)} bytes")
+
+        # #717 — prompt_version reaches a structured log line, same convention as
+        # app/providers/image/gemini.py. Inpaint uses job.inpaint_prompt (user-authored,
+        # not a registered template), so it's excluded here.
+        if job.colorizer_mode != "inpaint":
+            _template = (
+                ACTIVE_PANEL_COLORIZER_CLEANUP_PROMPT
+                if job.colorizer_mode == "cleanup"
+                else ACTIVE_PANEL_COLORIZER_PROMPT
+            )
+            log_ai_call(
+                stage=_template.id,
+                prompt_version=_template.version,
+                model=provider_id,
+                latency_ms=(_time.monotonic() - _started) * 1000,
+                status="success",
+            )
     except Exception as e:
         logger.error(f"[PANEL-COLORIZER] {job.id} - {provider_id} API error: {type(e).__name__}: {str(e)}")
         raise classify_exception(e)

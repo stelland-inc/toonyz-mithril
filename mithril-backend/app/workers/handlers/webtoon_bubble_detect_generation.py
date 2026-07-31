@@ -20,6 +20,8 @@ from app.core.errors import (
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
+from app.prompts.webtoon_bubble_detect import ACTIVE_WEBTOON_BUBBLE_DETECT_PROMPT
+from app.providers.llm.gemini import log_ai_call
 from app.services.credits import get_credits_service, get_text_cost
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import (
@@ -144,36 +146,6 @@ _MATTE_FLOOD_THRESH = 50   # flood-fill connectivity threshold
 _MATTE_DILATE = 5          # MaxFilter kernel (odd) to grow the mask over the outline
 _MATTE_MIN_COVERAGE = 0.05 # discard a matte covering less than this fraction (failed fill)
 
-_DETECT_PROMPT = """Detect EVERY speech bubble, thought bubble, and narration/caption box in this manga/comic page.
-
-For each detection, return:
-- "box_2d": its bounding box as [ymin, xmin, ymax, xmax] on a 0-1000 normalized scale.
-- "text": the verbatim text inside it (empty string if there is none).
-- "kind": exactly one of "speech", "thought", or "narration".
-
-Bounding box rules (CRITICAL):
-- The box MUST enclose the ENTIRE bubble shape — its full outline and whole filled
-  interior (white / colored / screentoned), INCLUDING the pointing tail — NOT just
-  the text. The text is almost always smaller than the bubble; never box only the
-  text glyphs, or the bubble will be clipped.
-- If a bubble is partially cut off by a panel border or the page edge, still box its
-  full visible extent up to that edge.
-- Give each distinct bubble its own box. Do NOT merge two touching or overlapping
-  bubbles into one box, and do NOT split a single bubble into several boxes.
-
-Kinds:
-- "speech": a tailed, rounded/oval speech bubble.
-- "thought": a cloud-shaped or dotted-tail thought bubble.
-- "narration": a rectangular narration/caption box with no tail.
-
-Detection rules:
-- Include EVERY bubble, even if it is small, faint, low-contrast, off-white / grey /
-  screentoned, borderless (text with no drawn outline), or overlaps artwork or a
-  panel border.
-- Do NOT include sound effects (SFX / onomatopoeia) drawn directly on the art,
-  outside any bubble.
-- Do NOT emit a detection for empty regions or plain artwork."""
-
 _DETECT_RESPONSE_SCHEMA = {
     "type": "OBJECT",
     "properties": {
@@ -252,6 +224,8 @@ async def _detect_bubbles_gemini(
 
     client = genai.Client(api_key=api_key)
 
+    import time as _time
+    _started = _time.monotonic()
     response = await client.aio.models.generate_content(
         model=_DETECT_MODEL,
         contents=[
@@ -259,10 +233,19 @@ async def _detect_bubbles_gemini(
             types.Part.from_text(text="Detect all speech bubbles, thought bubbles, and narration/caption boxes in this page."),
         ],
         config=types.GenerateContentConfig(
-            system_instruction=_DETECT_PROMPT,
+            system_instruction=ACTIVE_WEBTOON_BUBBLE_DETECT_PROMPT.render(),
             response_mime_type="application/json",
             response_schema=_DETECT_RESPONSE_SCHEMA,
         ),
+    )
+    # #717 — prompt_version reaches a structured log line, same convention as
+    # app/providers/image/gemini.py.
+    log_ai_call(
+        stage=ACTIVE_WEBTOON_BUBBLE_DETECT_PROMPT.id,
+        prompt_version=ACTIVE_WEBTOON_BUBBLE_DETECT_PROMPT.version,
+        model=_DETECT_MODEL,
+        latency_ms=(_time.monotonic() - _started) * 1000,
+        status="success",
     )
 
     usage = response.usage_metadata

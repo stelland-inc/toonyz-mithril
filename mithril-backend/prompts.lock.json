@@ -19,6 +19,26 @@
     "hash": "35e44b50dba9",
     "version": "v1"
   },
+  "gate10_webnovel_trailer_judge_frames_intro": {
+    "hash": "1ca72039c1b7",
+    "version": "v1"
+  },
+  "gate10_webnovel_trailer_judge_instruction": {
+    "hash": "54e10d905573",
+    "version": "v1"
+  },
+  "gate2_episode_curiosity_judge": {
+    "hash": "28c56529ede4",
+    "version": "v1"
+  },
+  "gate3_character_labeling_role_judge": {
+    "hash": "c9b63b1df818",
+    "version": "v1"
+  },
+  "gate4_story_adaptation_break_judge": {
+    "hash": "8f20c28a8d03",
+    "version": "v1"
+  },
   "i2v_action_script": {
     "hash": "1036e8732f7c",
     "version": "v1"
@@ -37,6 +57,30 @@
   },
   "image_generation": {
     "hash": "805e691df303",
+    "version": "v1"
+  },
+  "panel_background": {
+    "hash": "9a5083dd7603",
+    "version": "v1"
+  },
+  "panel_colorizer": {
+    "hash": "2aab13793b0d",
+    "version": "v1"
+  },
+  "panel_colorizer_cleanup": {
+    "hash": "0027e79f5815",
+    "version": "v1"
+  },
+  "panel_colorizer_palette_text": {
+    "hash": "7dd8bcdcc156",
+    "version": "v1"
+  },
+  "panel_splitter_detect": {
+    "hash": "73a4f2eda81b",
+    "version": "v1"
+  },
+  "panel_transform": {
+    "hash": "43bf3a129fa4",
     "version": "v1"
   },
   "story_adaptation": {
@@ -71,6 +115,18 @@
     "hash": "cda32c0ee055",
     "version": "v1"
   },
+  "storyboard_derive": {
+    "hash": "bb88bc46129f",
+    "version": "v1"
+  },
+  "storyboard_editor_generate": {
+    "hash": "44f135d9362b",
+    "version": "v1"
+  },
+  "storyboard_editor_remix": {
+    "hash": "fe975863a782",
+    "version": "v1"
+  },
   "storyboard_free_form": {
     "hash": "c337d1768cee",
     "version": "v1"
@@ -81,6 +137,14 @@
   },
   "storyboard_trailer": {
     "hash": "8698b1330df5",
+    "version": "v1"
+  },
+  "webtoon_bubble_detect": {
+    "hash": "df26eb2b8402",
+    "version": "v1"
+  },
+  "webtoon_reframe_cleanup": {
+    "hash": "6e5d921e650a",
     "version": "v1"
   }
 }

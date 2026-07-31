@@ -38,6 +38,7 @@ from dataclasses import asdict, is_dataclass
 from typing import Any
 
 from app.config import get_settings
+from app.prompts.story_adaptation_judge import ACTIVE_STORY_ADAPTATION_JUDGE_PROMPT
 from app.workers.handlers.judge_qa import run_judge_gate
 
 logger = logging.getLogger(__name__)
@@ -48,7 +49,6 @@ GATE = "gate4_story_adaptation_break"
 # reductive actions (compress/omit/merge) are deliberately not judged here.
 RISKY_ACTIONS = ("reorder", "visualize")
 
-_MAX_SOURCE_CHARS = 20000
 _QUESTIONS = ("transition_integrity", "direction_matches_mood", "cause_effect_flow")
 
 
@@ -145,39 +145,10 @@ def _scene_digest(index: int, scene: dict, neighbours: dict[int, dict]) -> str:
 
 
 def build_prompt(source_text: str, picked: list[tuple[int, dict]], all_scenes: list[dict]) -> str:
+    """Build the Gate 4 judge prompt (text moved to app/prompts/story_adaptation_judge.py, #717)."""
     neighbours = {i: s for i, s in enumerate(all_scenes) if isinstance(s, dict)}
     scene_blocks = "\n\n".join(_scene_digest(i, s, neighbours) for i, s in picked)
-    return f"""You are auditing an automated novel-to-video story adaptation for story breakage.
-
-Only scenes the adapter REORDERED (moved out of source order) or VISUALIZED (expanded a
-brief line into multiple clips) are shown — those are the transformations that can break a
-story. Judge the adaptation as a viewer would experience it, in the order presented.
-
-Answer these three questions:
-- transition_integrity: does each scene still connect to the scenes around it, or did the
-  transformation leave a gap a viewer cannot bridge?
-- direction_matches_mood: does the assigned directionGoal / scenePurpose match what the
-  scene's own content and clips actually convey?
-- cause_effect_flow: after reordering and expansion, does cause still precede effect, and
-  do character motivations still follow from what the viewer has been shown?
-
-Source text (may be truncated):
----
-{source_text[:_MAX_SOURCE_CHARS]}
----
-
-Adapted scenes under review:
-{scene_blocks}
-
-Judge only what the evidence supports. Expansion (visualize) adding new SHOTS of an existing
-beat is expected and is not breakage — inventing events absent from the source is. Reordering
-one hook to the front is a deliberate, correct technique of this pipeline; judge whether the
-result still reads coherently, not whether the order matches the source.
-
-Return JSON only. Give one entry in "answers" per question, each with the scene indexes that
-motivated it (empty when the question passes). Top-level "verdict" is "fail" if ANY question
-fails, otherwise "pass".
-"""
+    return ACTIVE_STORY_ADAPTATION_JUDGE_PROMPT.render(source_text=source_text, scene_blocks=scene_blocks)
 
 
 def _usage_to_dict(usage: Any) -> dict[str, Any]:
@@ -212,7 +183,11 @@ async def _ask_one(
             _response_schema(),
             api_key=api_key,
             max_retries=2,
-            meta={"stage": "gate4_story_adaptation_break_judge", "model_role": provider_id},
+            meta={
+                "stage": "gate4_story_adaptation_break_judge",
+                "model_role": provider_id,
+                "prompt_version": ACTIVE_STORY_ADAPTATION_JUDGE_PROMPT.version,
+            },
         )
         # #677 requires the dual-model spend be measured before wide enable. Token usage
         # rides along in `details` and the log line so the 2x cost is observable from the

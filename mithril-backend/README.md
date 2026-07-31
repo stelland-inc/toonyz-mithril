@@ -111,3 +111,36 @@ db.collection("jobs").where("promptStamps", "array_contains", "story_adaptation@
 
 No backfill — documents written before this shipped simply lack the fields;
 consumers must tolerate their absence.
+
+## Migrating inline prompts into app/prompts (#717)
+
+Every backend handler making an LLM call now renders from a registered
+`PromptTemplate` in `app/prompts/` — no inline prompt text left in a handler
+body. Each migration was a **pure move**: same text, `v1`, verified
+byte-identical against the pre-move function (either an existing test that
+already asserted on the rendered text, or an inline before/after string
+comparison run during the move).
+
+Two call conventions both count as "making an LLM call" for this purpose:
+- `provider.generate_structured(...)` / `provider.generate_text(...)` — pass
+  `meta={"stage": ..., "prompt_version": ACTIVE_X_PROMPT.version}`.
+- A raw `genai.Client(...).models.generate_content(...)` call that bypasses
+  the provider abstraction (most image-generation handlers) — call
+  `log_ai_call(stage=ACTIVE_X_PROMPT.id, prompt_version=ACTIVE_X_PROMPT.version,
+  model=..., latency_ms=..., status=...)` (`app/providers/llm/gemini.py`,
+  same convention `app/providers/image/gemini.py` already used) right after
+  the call succeeds.
+
+`tests/test_prompt_version_guard.py` statically (AST, not a mock) asserts
+every `generate_structured`/`generate_text`/`call_gemini` call site in
+`app/workers/handlers/*.py` has a `meta={"prompt_version": ...}` literal —
+CI fails immediately if a new handler adds an LLM call without one. The
+allowlist is empty; a real gap should get a template, not an allowlist entry.
+
+Two calls not in the issue's original grep-derived handler list were caught
+by this guard while it was being written: `storyboard_generation.py`'s
+`storyboard_derive` two-stage call (bare `"prompt_version": "v1"` literal
+disconnected from any template) and two judges'
+`call_gemini(...)` calls (`character_labeling_judge.py`,
+`episode_split_judge.py` — `call_gemini` isn't `provider.generate_structured`,
+so an AST check that only matched the latter would have missed them).

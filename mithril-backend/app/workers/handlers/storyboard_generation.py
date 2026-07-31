@@ -43,7 +43,11 @@ from app.prompts.storyboard import (
     ACTIVE_STORYBOARD_SLOT_PROMPT,
     format_character_appearances_block,
 )
-from app.prompts.storyboard_derive import CLIP_DERIVE_SCHEMA, build_derive_prompt
+from app.prompts.storyboard_derive import (
+    ACTIVE_STORYBOARD_DERIVE_PROMPT,
+    CLIP_DERIVE_SCHEMA,
+    build_derive_prompt,
+)
 from app.services.examples import query_storyboard_examples
 from app.services.firestore import get_job_queue_service
 from app.services.prompt_provenance import record_prompt_call
@@ -1891,7 +1895,7 @@ async def _derive_clip_variants(result: dict, job: JobDocument, api_key: str) ->
                 CLIP_DERIVE_SCHEMA,
                 api_key=api_key,
                 max_output_tokens=65536,
-                meta={"stage": "storyboard_derive", "prompt_version": "v1"},
+                meta={"stage": "storyboard_derive", "prompt_version": ACTIVE_STORYBOARD_DERIVE_PROMPT.version},
             )
             usage = derive_usage
             break
