@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
+import { mangaDetectCharacterBboxV1 } from '@/lib/ai/prompts/manga';
 
 interface DetectCharacterBboxRequest {
   image: string; // base64 jpeg of the panel crop
@@ -53,8 +54,10 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
       );
     }
 
-    const descriptor = character_description?.trim() ? ` (${character_description.trim()})` : "";
-    const prompt = `Find "${character_name}"${descriptor} in this image. Return found=true and a tight box_2d [ymin,xmin,ymax,xmax] 0-1000 around the character figure. If not found, return found=false and box_2d=[0,0,1000,1000].`;
+    const prompt = mangaDetectCharacterBboxV1.render({
+      characterName: character_name,
+      characterDescription: character_description,
+    });
 
     const response = await callGeminiText({
       apiKey,
@@ -72,7 +75,11 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
           temperature: 0.1,
         },
       },
-      meta: { stage: "manga-detect-character-bbox", routeKind: "direct" },
+      meta: {
+        stage: "manga-detect-character-bbox",
+        routeKind: "direct",
+        promptVersion: mangaDetectCharacterBboxV1.version,
+      },
     });
 
     void recordTextCredit({

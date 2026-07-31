@@ -10,6 +10,7 @@ import type {
   CutTransition,
   CameraComposition,
 } from '@/components/Mithril/ImageToVideo/ImageToScriptWriter/types';
+import { mangaAnalyzeStoryboardV1 } from '@/lib/ai/prompts/manga';
 
 interface AnalyzeStoryboardRequest {
   image: string; // base64 encoded annotated image with panel boxes
@@ -135,26 +136,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const nsfwSection = isNsfw ? `
-4. **NSFW & Video Prompt**:
-   - First, determine if a panel is NSFW. If it is, include the indicator "**NSFW" in the output.
-   - For NSFW panels, generate a recommended video prompt and a recommended Video Model based on the following conditions:
-     Condition 1: If the panel is more of a still shot, no dynamic movement or action is detected (e.g., even if nude, just lying in bed, surprised face, no action started yet), print video prompt:
-     still shot, light breathing, don't add any effects that did not exist, body stays still
-     Additionally, print recommended Video Model: Grok
-     Condition 2: If the panel contains action, loud sound effects and repetitive strong motion is detected, print video prompt:
-     still shot, sex scene, woman is repeatedly sexually penetrated by man, fast moving, breasts fast movement, man is penetrating fast, keep angle same, nude body no clothing, don't move hand
-     Additionally, print recommended Video Model: Wan 2.2
-     Condition 3: If a panel is an abstract visualization of movement of a substance, interpret the anticipated motion based on the visual and the sfx analyzed, then generate a video prompt describing the motion.
-     Additionally, print recommended Video Model: Wan 2.2
-   - The phrases "still shot, light breathing, don't add any effects that did not exist, body stays still" (for Condition 1) and "still shot, sex scene", "fast moving", "keep angle same, nude body no clothing, don't move hand" (for Condition 2) are fixed templates. Do NOT include brackets [] in the output. The other parts of the prompt should be adjusted depending on the action detected in the scene.
-   - For panels that are not NSFW, skip the video prompt entirely.` : '';
-
-    const nsfwOutputFormat = isNsfw ? `
-**NSFW (if applicable)
-Video Prompt: [Generated Video Prompt] (if NSFW)
-Video Model: [Recommended Video Model] (if NSFW)` : '';
-
     const fallbackComposition: CameraComposition = {
       shotSize: 'MS',
       angle: 'eye-level',
@@ -172,64 +153,12 @@ Video Model: [Recommended Video Model] (if NSFW)` : '';
     ): Promise<StoryboardResult['panels']> => {
       const cropLabels = new Set(windowCrops.map((panel) => panel.label));
 
-      const firstPanelInstruction = isTrueFirst
-        ? `The FIRST panel has no predecessor, so its transitionFromPrev MUST be "new-setup" (and its impliedMovement should default to "static" unless the panel itself clearly implies motion).`
-        : `The FIRST panel listed here continues from an earlier panel of the same page (its predecessor exists in reading order but is not repeated in this batch), so compute its transitionFromPrev and impliedMovement normally relative to that prior context — do NOT force "new-setup" just because it is first in this list.`;
-
-      const prompt = `Analyze this manga/comic page.
-  There are numbered green boxes drawn on the full page image representing the target panels.
-  You are also given cropped images for the panels. Use the cropped panel images as the primary source for OCR/text extraction, and use the full page only for context.
-
-**TASK**: Write a raw text script for EACH highlighted panel.
-
-**REQUIREMENTS**:
-1. **NO Names/IDs**: Describe characters by visual traits (e.g., "Man with scar", "Blonde girl"). Do NOT use "CHARACTER_ID".
-2. **Visuals & Camera**:
-   - Specify Camera Shot (e.g., Close Up, Wide Shot, Low Angle).
-   - Describe the action/scene.
-   - **Peak Emotion**: If a character is in a peak volatile emotion, specify **WHICH** emotion explicitly (e.g., "Peak WRATH emotion", "Peak SORROW emotion", "Peak TERROR emotion").
-   - **Structured cameraComposition**: In ADDITION to the prose VISUAL line above (keep that unchanged), return a separate structured "cameraComposition" object per panel using ONLY these constrained values:
-     - shotSize: one of ECU, CU, MCU, MS, MLS, WS, EWS.
-     - angle: one of low, eye-level, high, birds-eye, worms-eye, dutch.
-     - framing: a short free-text note, e.g. "rule-of-thirds, high headroom".
-     - subjectPlacement: an array of one or more of left, center, right, foreground, background.
-     - confidence: a number 0..1. Manga is stylized: shot size and angle are usually reliable to infer, but framing and subject placement are more of a stylistic hint — set confidence lower when you are uncertain.
-     - impliedMovement: one of static, push-in, pull-out, pan-left, pan-right, tilt-up, tilt-down, handheld, whip-pan, crane.
-     - transitionFromPrev: one of new-setup, match-cut, continuous, reverse, jump-cut.
-   - **Sequence-aware fields (impliedMovement, transitionFromPrev)**: These are computed RELATIVE TO THE PREVIOUS PANEL in reading order (the panels are given to you ordered). ${firstPanelInstruction} Reason from concrete cross-panel cues:
-     - Subject/scene gets larger between panels → push-in; gets smaller → pull-out (scale delta ⇒ dolly).
-     - Subject shifts horizontally across frames → pan-left / pan-right; vertical angle change → tilt-up / tilt-down.
-     - Same subject continues with a clean shot-size jump (subject continuity) → match-cut; smooth ongoing action in the same setup → continuous.
-     - Camera flips to the opposite side of the same conversation/scene → reverse.
-     - No clear geometric relation, or a different scene/location/time → new-setup; a jarring same-subject cut → jump-cut.
-3. **Dialogue & Text - OCR First, No Rewriting**:
-   - Extract dialogue, narration, captions, and SFX from the original image text as literally as possible.
-   - DO NOT paraphrase, summarize, reinterpret, translate, complete, clean up, or invent missing words.
-   - Preserve the original wording from the source image. If text is cut off or unreadable, keep the readable portion only and use [UNREADABLE] for unreadable parts.
-   - Do NOT merge separate dialogue lines into a cleaner sentence unless the exact text in the panel visibly continues across bubbles and can be copied verbatim in sequence.
-   - Narration/caption text must also be copied verbatim from the source, not rewritten into a new narration.
-   - If a panel has no dialogue or narration, leave those lines blank rather than inventing text.
-   - **Narration**: Use "NARRATION: [Exact text from the panel]".
-   - **Speech**: Use "DIALOGUE: [Visual Subject]: [Exact text from the panel]".${nsfwSection}
-4. **Coverage Rules**:
-   - Return exactly one result for every requested panel label.
-   - Do not omit any label.
-   - Do not duplicate any label.
-   - The required labels are: ${windowLabels.join(', ')}.
-   - Cropped panel images are provided for these labels: ${windowLabels.map((label) => `${label}${cropLabels.has(label) ? '' : ' (no crop provided)'}`).join(', ')}.
-
-**Output Format**:
-VISUAL: [Camera Shot] [Description + Peak Emotion if applicable]
-DIALOGUE: [Visual Subject]: [Exact text from the panel]
-NARRATION: [Exact text from the panel]
-SFX: [Sound Effects]${nsfwOutputFormat}
-
-Return a JSON object with a "panels" array where each panel has:
-- label: the panel number (matching the green box)
-- script: the full formatted script text
-- cameraComposition: the structured camera object described above (shotSize, angle, framing, subjectPlacement, confidence, impliedMovement, transitionFromPrev)
-
-Analyze all ${windowLabels.length} panels listed above.`;
+      const prompt = mangaAnalyzeStoryboardV1.render({
+        windowLabels,
+        cropLabels,
+        isNsfw,
+        isTrueFirst,
+      });
 
       const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [
         {
@@ -268,7 +197,11 @@ Analyze all ${windowLabels.length} panels listed above.`;
             temperature: 0.2,
           },
         },
-        meta: { stage: 'manga-analyze-storyboard', routeKind: 'direct' },
+        meta: {
+          stage: 'manga-analyze-storyboard',
+          routeKind: 'direct',
+          promptVersion: mangaAnalyzeStoryboardV1.version,
+        },
       });
 
       await recordTextCredit({

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
+import { mangaExtractCharactersV1 } from '@/lib/ai/prompts/manga';
 
 // The client sends one window (~12 panels) per request, so each call is a single
 // vision request to Gemini. Give it headroom — vision calls can run 30-60s.
@@ -136,30 +137,7 @@ async function processWindow(
   rosterSoFar: RosterMember[],
   panels: ResolvedPanel[]
 ): Promise<WindowResult> {
-  const rosterJson = JSON.stringify(rosterSoFar, null, 2);
-  const panelSummaries = panels
-    .map((p) => `panel_id=${p.panel_id}\nscript:\n${p.script_text}`)
-    .join("\n\n---\n\n");
-
-  const prompt = `You are building a stable character roster for a manga chapter.
-
-## Current Roster (${rosterSoFar.length} members)
-${rosterSoFar.length === 0 ? "(empty — this is the first window)" : rosterJson}
-
-## Your Task
-Analyze the ${panels.length} panels in this window. For each panel:
-1. Match characters to existing roster members using visual traits and [Visual Subject] tags in the script.
-2. Only add a NEW roster entry when a genuinely new **recurring** character appears (not a one-off background figure).
-3. Suppress extras and crowd members (they may appear once and never recur — omit them or set recurring=false logic).
-4. Set reference_panel_id to the panel where the character is best visible (large, clear, isolated).
-5. Keep IDs stable — never rename or re-ID an existing member.
-6. New IDs must follow the pattern CHAR_NNN (e.g., CHAR_001, CHAR_002, continuing from the highest existing ID).
-7. Every input panel_id must appear in panel_assignments exactly once.
-
-## Panel Scripts
-${panelSummaries}
-
-Return the complete updated roster plus one assignment entry per panel.`;
+  const prompt = mangaExtractCharactersV1.render({ rosterSoFar, panels });
 
   const parts: Array<
     { text: string } | { inlineData: { data: string; mimeType: string } }
@@ -188,7 +166,11 @@ Return the complete updated roster plus one assignment entry per panel.`;
         temperature: 0.1,
       },
     },
-    meta: { stage: "manga-extract-characters", routeKind: "direct" },
+    meta: {
+      stage: "manga-extract-characters",
+      routeKind: "direct",
+      promptVersion: mangaExtractCharactersV1.version,
+    },
   });
 
   await recordTextCredit({

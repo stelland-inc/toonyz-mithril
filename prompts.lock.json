@@ -43,9 +43,33 @@
     "version": "2.0.0",
     "hash": "6ecf5fc8c8cb"
   },
+  "manga-analyze-storyboard-v1": {
+    "version": "1.0.0",
+    "hash": "dc79361266fe"
+  },
   "manga-character-sheet-v1": {
     "version": "1.0.0",
     "hash": "b49f7aedfb55"
+  },
+  "manga-detect-character-bbox-v1": {
+    "version": "1.0.0",
+    "hash": "2c8210f45d82"
+  },
+  "manga-extract-characters-v1": {
+    "version": "1.0.0",
+    "hash": "4a219168285f"
+  },
+  "manga-generate-storyboard-v1": {
+    "version": "1.0.0",
+    "hash": "ae79950fe14f"
+  },
+  "manga-split-start-end-v1": {
+    "version": "1.0.0",
+    "hash": "62797d7f87cd"
+  },
+  "manga-suggest-palette-v1": {
+    "version": "1.0.0",
+    "hash": "529017779fe3"
   },
   "master-prompt-by-genre-v1": {
     "version": "1.0.0",

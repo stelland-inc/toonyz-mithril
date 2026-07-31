@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
+import { mangaSuggestPaletteV1 } from '@/lib/ai/prompts/manga';
 
 interface SuggestPaletteCharacter {
   id: string;
@@ -102,19 +103,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const prompt = `You are a colorist for a manga adaptation. Assign a distinct, coherent color palette to each character below.
-For each character output these identity roles first: Hair, Skin, Eyes.
-Then add ONE role per distinct visible garment/part, and NAME THE ROLE AFTER THE GARMENT — e.g. Robe, Cape, Sash, Collar, Hat, Armor, Gloves, Belt.
-Rules:
-- Do NOT use generic role names like "Outfit" or "Accent". Each clothing role must name a specific garment, so its color binds to one region and stays consistent across panels/angles.
-- Split multi-part outfits: a blue robe with a red shoulder cape is TWO roles — Robe=blue, Cape=red — not one "Outfit".
-- Ground each garment role in what the reference crop and description actually show; if the description names a garment (e.g. "red cape/mantle"), use that garment as a role.
-- Infer plausible hues from the grayscale shading visible in each reference crop (darker values → darker hair/clothing)
-- No two characters should share the same Hair color
-- The overall cast palette should feel harmonious (genre-appropriate)
-${artDirection ? `- Art direction hint: ${artDirection}` : ""}
-- All hex values must be valid #RRGGBB format
-Respond with JSON only.`;
+    const prompt = mangaSuggestPaletteV1.render({ artDirection });
 
     const parts: Array<
       { text: string } | { inlineData: { data: string; mimeType: string } }
@@ -145,7 +134,11 @@ Respond with JSON only.`;
           temperature: 0.4,
         },
       },
-      meta: { stage: "manga-suggest-palette", routeKind: "direct" },
+      meta: {
+        stage: "manga-suggest-palette",
+        routeKind: "direct",
+        promptVersion: mangaSuggestPaletteV1.version,
+      },
     });
 
     await recordTextCredit({
