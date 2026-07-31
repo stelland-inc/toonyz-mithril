@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
 import { validateImageOutput } from '@/lib/ai/validators/image';
 import { AIOutputError } from '@/lib/ai/errors';
+import { thumbnailGenerateV1 } from '@/lib/ai/prompts/misc';
 
 interface RequestBody {
   sceneContext: string;
@@ -12,42 +13,6 @@ interface RequestBody {
   aspectRatio: "16:9" | "9:16";
   customPrompt?: string;
   customApiKey?: string;
-}
-
-function buildPrompt(
-  sceneTitle: string,
-  sceneContext: string,
-  hasReference: boolean,
-  customPrompt?: string
-): string {
-  if (customPrompt?.trim()) {
-    return `${customPrompt.trim()}
-${hasReference
-  ? "Use the reference image as the base. Keep the same character identity, outfit, environment, palette, and overall art style. Do not invent a different person or setting."
-  : "Create a clear, story-specific thumbnail based on the provided scene context. Avoid generic stock-like imagery."}
-Format: eye-catching YouTube/SNS thumbnail composition with one clear focal subject.
-IMPORTANT: Do not include any text, letters, words, titles, captions, or typography anywhere in the image.`;
-  }
-
-  return `Create a polished webnovel/video thumbnail image.
-Title: ${sceneTitle || "Untitled Scene"}
-Context:
-${sceneContext}
-
-Composition requirements:
-- Use one dominant focal subject, preferably the main character's face or upper body
-- Emotionally intense, expressive pose or expression
-- High contrast, vivid and saturated colors
-- Dynamic framing that creates curiosity and urgency
-- Clean enough to read at small sizes (YouTube thumbnail scale)
-- Avoid clutter, extra characters, or irrelevant objects unless the context explicitly needs them
-- Prefer cinematic crop, readable silhouette, and dramatic lighting
-
-${hasReference
-  ? "Reference handling: use the reference image as the visual anchor. Preserve the same character identity, costume, hairstyle, location, and style. Improve composition for thumbnail readability, but do not change the underlying subject into something unrelated."
-  : "No reference image is available, so infer the scene carefully from the context and keep the result specific rather than generic."}
-IMPORTANT: Do not include any text, letters, words, titles, captions, or typography anywhere in the image.
-Format: image only, no overlaid text.`;
 }
 
 export async function POST(request: NextRequest) {
@@ -98,7 +63,12 @@ export async function POST(request: NextRequest) {
     }
 
     parts.push({
-      text: buildPrompt(sceneTitle, sceneContext, !!resolvedBase64, customPrompt),
+      text: thumbnailGenerateV1.render({
+        sceneTitle,
+        sceneContext,
+        hasReference: !!resolvedBase64,
+        customPrompt,
+      }),
     });
 
     if (resolvedBase64) {
@@ -121,7 +91,7 @@ export async function POST(request: NextRequest) {
           },
         },
       },
-      meta: { stage: 'thumbnail-generate', routeKind: 'direct' },
+      meta: { stage: 'thumbnail-generate', routeKind: 'direct', promptVersion: thumbnailGenerateV1.version },
     });
 
     const candidate = response.candidates?.[0];

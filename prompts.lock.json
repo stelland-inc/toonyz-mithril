@@ -35,9 +35,25 @@
     "version": "1.0.0",
     "hash": "a3aa05704bba"
   },
+  "nsfw-revise-prompt-system-v1": {
+    "version": "1.0.0",
+    "hash": "9baf107a7a4d"
+  },
+  "nsfw-revise-prompt-user-v1": {
+    "version": "1.0.0",
+    "hash": "587970b8b562"
+  },
+  "split-start-end-frames-v1": {
+    "version": "1.0.0",
+    "hash": "b12f10681845"
+  },
   "story-splitter-system-v1": {
     "version": "1.0.0",
     "hash": "ecaaf5535ebb"
+  },
+  "thumbnail-generate-v1": {
+    "version": "1.0.0",
+    "hash": "ddeccf064b81"
   },
   "trailer-anime-a-v1": {
     "version": "1.0.0",
