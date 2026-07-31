@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, Film } from "lucide-react";
 import { useMithril } from "../MithrilContext";
+import { useProject } from "@/contexts/ProjectContext";
+import SeriesGuidePanel from "./SeriesGuidePanel";
 import { getStageIdByKey } from "../config/projectTypes";
 import { joinActionScript } from "../services/firestore/types";
 import type { AdaptedScene, EpisodeVideoScriptScene } from "../services/firestore/types";
@@ -10,11 +12,12 @@ import type { AdaptedScene, EpisodeVideoScriptScene } from "../services/firestor
 /**
  * Video Script (issue #709, spec docs/video-script-architecture-spec.md §3.5).
  *
- * Read-only reader for Part B (Episode Video Script) of the story-adaptation
- * document. Hard-depends only on #704 (scenes always exist once story adaptation
- * has run) — the Series Guide (#702) and per-scene shot breakdown reader (beyond
- * the raw shotPlan already persisted by #705) are additive follow-ups behind their
- * own flags, so their sections are simply omitted here rather than stubbed.
+ * Reader for Part B (Episode Video Script) of the story-adaptation document, with
+ * the Series Video Guide (#702, Part A) above it and per-scene shot breakdowns
+ * (#705, Part C) inside it. Hard-depends only on #704 (scenes always exist once
+ * story adaptation has run); the guide and shot-plan sections are additive and are
+ * omitted entirely when absent rather than stubbed — both ship behind default-OFF
+ * flags, so "absent" is the normal state, not a degraded one.
  */
 
 interface ShotPlanShot {
@@ -196,6 +199,7 @@ export default function VideoScript() {
     projectType,
     previousStage,
   } = useMithril();
+  const { currentProject, currentProjectId } = useProject();
 
   // #709: this is a `visibility: 'tool'` stage — absent from the stepper, so there is
   // no way back except an explicit link. Prefer wherever the user actually came from
@@ -269,6 +273,10 @@ export default function VideoScript() {
           </p>
         </div>
       </section>
+
+      {/* Part A — series-wide, above the scenes it governs (§3.5). Renders nothing
+          when the project has no seriesId or the series has no frozen guide. */}
+      <SeriesGuidePanel seriesId={currentProject?.seriesId} projectId={currentProjectId} />
 
       {scenes.length === 0 && (
         <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-900/60 dark:text-gray-300">

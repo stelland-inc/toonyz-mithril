@@ -1862,3 +1862,32 @@ class SeriesVideoGuideRegenerateResponse(BaseModel):
 
     guide: SeriesVideoGuide
     previous_version: int | None = None
+
+
+class SeriesVideoGuideResponse(BaseModel):
+    """Read response for the Video Script view (spec §3.5).
+
+    `guide` is None when the series has no frozen guide — the default state
+    while `SERIES_VIDEO_GUIDE_ENABLED` is OFF. §3.5: "Missing guide -> omit the
+    section entirely", so this is a normal 200 with a null body, not a 404.
+    """
+
+    guide: SeriesVideoGuide | None = None
+
+
+class SeriesVideoGuideUpdateRequest(BaseModel):
+    """Manual edit of the frozen guide from the Video Script view (A.4).
+
+    Every field is optional; omitted fields keep their current value, so the
+    view can PATCH just the paragraph the user touched. Only the human-authored
+    fields are editable — `seriesId` and `version` are owned by the server.
+    """
+
+    series_id: str
+    seriesTitle: str | None = None
+    genre: str | None = None
+    directingPhilosophy: str | None = None
+    worldTone: str | None = None
+    recurringVisualMotifs: list[str] | None = None
+    characterDirectingNotes: dict[str, str] | None = None
+    prohibitions: list[str] | None = None

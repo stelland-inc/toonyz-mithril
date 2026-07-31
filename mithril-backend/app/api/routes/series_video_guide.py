@@ -20,6 +20,8 @@ from app.models.job import (
     SeriesVideoGuide,
     SeriesVideoGuideRegenerateRequest,
     SeriesVideoGuideRegenerateResponse,
+    SeriesVideoGuideResponse,
+    SeriesVideoGuideUpdateRequest,
 )
 from app.services.firestore import get_id_converter_service, get_series_video_guide_service
 from app.services.s3 import download_json_object
@@ -58,6 +60,84 @@ async def _load_parts(project_id: str) -> list:
         )
         return []
     return raw_parts if isinstance(raw_parts, list) else []
+
+
+def _to_model(series_id: str, guide: dict) -> SeriesVideoGuide:
+    """Firestore dict -> response model, dropping keys the schema does not own
+    (`updatedAt`, and `seriesId`/`version` which are passed explicitly)."""
+    payload = {
+        k: v for k, v in guide.items()
+        if k not in ("seriesId", "version", "updatedAt")
+    }
+    return SeriesVideoGuide(
+        seriesId=series_id, version=guide.get("version") or 1, **payload
+    )
+
+
+@router.get("/{series_id}", response_model=SeriesVideoGuideResponse)
+async def get_series_video_guide(
+    series_id: str,
+    user: AuthenticatedUser,
+) -> SeriesVideoGuideResponse:
+    """The frozen guide for `series_id`, for the Video Script view (§3.5).
+
+    Returns 200 with `guide=null` when none exists rather than 404: no guide is
+    the DEFAULT state while the gate is OFF, and §3.5 wants the section simply
+    omitted, which a null body expresses without making the client treat a
+    normal state as an error.
+    """
+    guide = await get_series_video_guide_service().get(series_id)
+    if not guide:
+        return SeriesVideoGuideResponse(guide=None)
+    return SeriesVideoGuideResponse(guide=_to_model(series_id, guide))
+
+
+@router.patch("/update", response_model=SeriesVideoGuideRegenerateResponse)
+async def update_series_video_guide(
+    request: SeriesVideoGuideUpdateRequest,
+    user: AuthenticatedUser,
+) -> SeriesVideoGuideRegenerateResponse:
+    """Apply a manual edit from the Video Script view (A.4 "visible and editable").
+
+    **Bumps `version`, exactly like a regeneration.** A.4 says edits after
+    Episode 1 "follow A.5", and A.5's contract is bump-and-flag — a hand edit
+    changes what every later episode inherits just as much as a regeneration
+    does, so it cannot be the one mutation that silently leaves prior episodes
+    looking current. Staleness propagation itself stays #566's job.
+
+    Omitted fields keep their current value, so the view can PATCH only what
+    the user actually touched.
+    """
+    guide_service = get_series_video_guide_service()
+    existing = await guide_service.get(request.series_id)
+    if not existing:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No series video guide exists for series {request.series_id}",
+        )
+
+    previous_version = existing.get("version")
+    next_version = (previous_version or 0) + 1
+
+    edits = request.model_dump(exclude_none=True, exclude={"series_id"})
+    merged = {
+        k: v for k, v in existing.items()
+        if k not in ("seriesId", "version", "updatedAt")
+    }
+    merged.update(edits)
+
+    await guide_service.save(request.series_id, merged, version=next_version)
+    logger.info(
+        f"[SERIES-VIDEO-GUIDE] Manually edited series {request.series_id} "
+        f"(fields={sorted(edits)}): version {previous_version} -> {next_version}"
+    )
+
+    return SeriesVideoGuideRegenerateResponse(
+        guide=SeriesVideoGuide(
+            seriesId=request.series_id, version=next_version, **merged
+        ),
+        previous_version=previous_version,
+    )
 
 
 @router.post("/regenerate", response_model=SeriesVideoGuideRegenerateResponse)

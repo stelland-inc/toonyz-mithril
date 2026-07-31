@@ -380,6 +380,23 @@ export interface EpisodeVideoScriptScene {
   dialogue: { character: string; line: string; timing: number }[];
 }
 
+/** Series Video Guide (#702, spec Part A.1) — the series' directing identity,
+ *  judged once from the source material and frozen as a constraint every episode
+ *  inherits. Lives at series scope (Firestore `seriesVideoGuides/{seriesId}`), NOT
+ *  on the project document, and is read through `/api/series-video-guide/[seriesId]`.
+ *  `characterDirectingNotes` is keyed by glossary characterId, not by name. */
+export interface SeriesVideoGuide {
+  seriesId: string;
+  seriesTitle?: string;
+  genre?: string;
+  directingPhilosophy?: string;
+  worldTone?: string;
+  recurringVisualMotifs?: string[];
+  characterDirectingNotes?: Record<string, string>;
+  prohibitions?: string[];
+  version: number;
+}
+
 export interface EpisodeVideoScript {
   episodeId: string;
   episodeGoal?: string | null;
