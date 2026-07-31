@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
           },
         },
       },
-      meta: { stage: "manga-character-sheet", routeKind: "direct" },
+      meta: { stage: "manga-character-sheet", routeKind: "direct", promptVersion: mangaCharacterSheetV1.version },
     });
 
     for (const candidate of response.candidates || []) {

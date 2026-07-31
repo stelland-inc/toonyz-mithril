@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
           },
         },
       },
-      meta: { stage: 'character-edit-profile', routeKind: 'direct' },
+      meta: { stage: 'character-edit-profile', routeKind: 'direct', promptVersion: characterEditProfileV1.version },
     });
 
     // Extract image from response

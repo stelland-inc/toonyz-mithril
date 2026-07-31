@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
           },
         },
       },
-      meta: { stage: 'character-master-sheet', routeKind: 'direct' },
+      meta: { stage: 'character-master-sheet', routeKind: 'direct', promptVersion: characterMasterSheetV1.version },
     });
 
     // Extract image from response

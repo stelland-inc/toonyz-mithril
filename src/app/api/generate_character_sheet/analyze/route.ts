@@ -113,7 +113,7 @@ export async function POST(request: NextRequest) {
           responseSchema: analysisSchema,
         },
       },
-      meta: { stage: 'character-analyze', routeKind: 'direct' },
+      meta: { stage: 'character-analyze', routeKind: 'direct', promptVersion: ACTIVE_CHARACTER_SHEET_PROMPT.version },
     });
 
     const responseText = response.text?.trim();

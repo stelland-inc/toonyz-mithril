@@ -52,6 +52,7 @@ export async function POST(request: NextRequest) {
     ];
 
     let finalPrompt = prompt;
+    let promptVersion: string | undefined;
 
     if (styleReferenceBase64) {
       // Add style reference as second image
@@ -64,6 +65,7 @@ export async function POST(request: NextRequest) {
 
       // Strict prompt engineering for style transfer
       finalPrompt = characterFromSketchV1.render({ prompt });
+      promptVersion = characterFromSketchV1.version;
     }
 
     parts.push({ text: finalPrompt });
@@ -82,7 +84,7 @@ export async function POST(request: NextRequest) {
           },
         },
       },
-      meta: { stage: 'character-generate-from-sketch', routeKind: 'direct' },
+      meta: { stage: 'character-generate-from-sketch', routeKind: 'direct', promptVersion },
     });
 
     // Extract image from response

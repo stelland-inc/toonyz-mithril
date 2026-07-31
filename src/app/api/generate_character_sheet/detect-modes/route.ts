@@ -92,7 +92,7 @@ export async function POST(request: NextRequest) {
           responseSchema: modesSchema,
         },
       },
-      meta: { stage: 'character-detect-modes', routeKind: 'direct' },
+      meta: { stage: 'character-detect-modes', routeKind: 'direct', promptVersion: characterDetectModesV1.version },
     });
 
     const responseText = response.text?.trim();
