@@ -4,7 +4,16 @@ import logging
 
 from app.config import get_settings
 from app.core.clip_duration import apply_clip_durations
-from app.core.clip_splitting import cap_shots, expand_clip_shots, renumber_clip_indices, subjects_differ
+from app.core.clip_splitting import (
+    _MAX_MULTI_SHOTS,
+    _MAX_SPLIT_SHOTS,
+    any_subjects_differ,
+    build_shot_plan,
+    cap_shots,
+    expand_clip_shots,
+    renumber_clip_indices,
+    subjects_differ,
+)
 from app.core.direction_grammar import DIRECTION_PATTERNS
 from app.core.direction_grammar_rules import validate_direction_sequence
 from app.core.errors import VideoJobError, classify_exception
@@ -306,54 +315,66 @@ def _normalize_clip_env_overrides(clips: list[dict], scene_env: dict | None) -> 
 
 
 def _log_shots_probe(raw_shots: object, shots: list[dict], outcome: str) -> None:
-    """#692 probe instrumentation: one line per clip that carried any `shots`.
+    """#692 probe instrumentation, generalized by #705 (C.7): one line per clip
+    that carried any `shots`.
 
     Answers, from worker logs alone, which of the three no-split causes is in play:
     the model emitted nothing (no line at all), it emitted shots whose subjects
-    matched/were empty (`differ=False`), or the flag is off in this process
-    (`split_flag=False`). Cheap enough to leave on — only fires on 2+-shot clips.
+    matched/were empty (`differ_vector` all False), or the flag is off in this
+    process (`split_flag=False`). Logs the full subject list and pairwise-differ
+    vector rather than just the first two, so a differing third shot (the C.3
+    failure) is visible even when it never changes the split decision. Cheap
+    enough to leave on — only fires on 2+-shot clips.
     """
     raw_count = len(raw_shots) if isinstance(raw_shots, list) else 0
     if raw_count == 0:
         return
-    subj_a = shots[0].get("subject") if len(shots) >= 1 else None
-    subj_b = shots[1].get("subject") if len(shots) >= 2 else None
-    differ = subjects_differ(shots[0], shots[1]) if len(shots) >= 2 else None
+    subjects = [s.get("subject") for s in shots]
+    differ_vector = [subjects_differ(a, b) for a, b in zip(shots, shots[1:])]
     logger.info(
-        "[STORY-ADAPTATION] SHOTS_PROBE raw_shots=%d capped=%d subj_a=%r subj_b=%r "
-        "differ=%s split_flag=%s multi_shot_flag=%s outcome=%s",
-        raw_count, len(shots), subj_a, subj_b, differ,
+        "[STORY-ADAPTATION] SHOTS_PROBE raw_shots=%d capped=%d subjects=%r "
+        "differ_vector=%s split_flag=%s multi_shot_flag=%s outcome=%s",
+        raw_count, len(shots), subjects, differ_vector,
         settings.clip_splitting_enabled, settings.multi_shot_clips_enabled, outcome,
     )
 
 
 def _build_clips_for_shot_count(base_clip: dict, raw_shots: object) -> list[dict]:
-    """#687 (epic #686): deterministic branch on the model's declared shot subjects.
+    """#687 (epic #686), split/multi-shot caps and subject scan generalized by #705.
 
     - fewer than 2 usable shots -> single clip, shotCount 1 (today's behavior).
-    - >= 2 shots, clip_splitting_enabled and subjects differ -> split into one
-      clip per shot (`expand_clip_shots`) — each needs its own starting image.
+    - >= 2 shots, clip_splitting_enabled and any consecutive pair's subjects
+      differ -> split into one clip per shot (`expand_clip_shots`), capped at
+      `_MAX_SPLIT_SHOTS` — each needs its own starting image. All-or-nothing:
+      one differing pair splits every shot in the clip, including runs sharing
+      a subject (C.3 — grouping same-subject runs is deferred to #710).
     - >= 2 shots, otherwise, multi_shot_clips_enabled -> keep ONE clip,
-      shotCount = len(shots) (#667/#668 multi-shot path: same-subject reframe when
-      split is on, or the pre-#687 "framing switch" criterion when split is off).
+      shotCount = len(shots), capped at `_MAX_MULTI_SHOTS` (#667/#668 multi-shot
+      path: same-subject reframe when split is on, or the pre-#687 "framing
+      switch" criterion when split is off).
     - >= 2 shots but neither gate applicable -> collapse to a single clip, shotCount 1
       (shots was unrequested noise — no instruction asked the model to emit it).
 
-    Takes the model's raw `shots` value (capped here) so the probe log can report
-    how many shots the model actually emitted before `cap_shots` truncated to 2.
+    Takes the model's raw `shots` value uncapped so the split-vs-multi-shot
+    decision (and the probe log) sees every declared shot, not just the first
+    `_MAX_MULTI_SHOTS` of them — capping happens per-branch, after the decision.
     """
-    shots = cap_shots(raw_shots if isinstance(raw_shots, list) else None)
+    filtered = cap_shots(raw_shots, _MAX_SPLIT_SHOTS)
     outcome = "single"
     result: list[dict]
+    shots: list[dict]
 
-    if len(shots) >= 2 and settings.clip_splitting_enabled and subjects_differ(shots[0], shots[1]):
+    if len(filtered) >= 2 and settings.clip_splitting_enabled and any_subjects_differ(filtered):
         outcome = "split"
+        shots = filtered
         result = expand_clip_shots(base_clip, shots)
-    elif len(shots) >= 2 and settings.multi_shot_clips_enabled:
+    elif len(filtered) >= 2 and settings.multi_shot_clips_enabled:
         outcome = "multi_shot"
+        shots = filtered[:_MAX_MULTI_SHOTS]
         base_clip["shotCount"] = len(shots)
         result = [base_clip]
     else:
+        shots = filtered
         base_clip["shotCount"] = 1
         result = [base_clip]
 
@@ -797,6 +818,11 @@ async def process_story_adaptation(
         # estimatedDurationSeconds is authoritative downstream. Pure, fail-soft.
         apply_clip_durations(result["adaptedScenes"], job.target_duration)
 
+        # #705 (C.1): persist the shot structure expand_clip_shots would otherwise
+        # discard. Built after durations are final and clipIndex is renumbered
+        # (both already done above) so shotId/durationSec are authoritative.
+        result["shotPlan"] = build_shot_plan(result["adaptedScenes"])
+
         # Pass A (issue #584) — weave each scene's ordered clips into a continuous action-line
         # prose script written onto the scene as `actionScript`. Fail-open; derived post-hoc.
         await _generate_action_script(job_id, job, api_key, result["adaptedScenes"])
@@ -915,6 +941,7 @@ async def process_story_adaptation(
                 "projectId": job.project_id,
                 "partIndex": part_index,
                 "adaptedScenes": result["adaptedScenes"],
+                "shotPlan": result.get("shotPlan", []),
                 "genre": result["genre"],
                 "techLevel": result.get("techLevel"),
                 "visualTheme": result.get("visualTheme"),

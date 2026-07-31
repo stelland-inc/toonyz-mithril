@@ -12,7 +12,10 @@ Pure functions only — no I/O, no LLM calls. Mirrors the style of
 `clip_duration.py`.
 """
 
-_MAX_SHOTS = 2  # #668: 3-shot slot exists on the grid but is unmeasured.
+# #705 (epic #686): _MAX_SHOTS did two unrelated jobs — one generation's internal
+# cut vs. independent per-shot generations — replaced with two caps.
+_MAX_MULTI_SHOTS = 2  # same-subject multi-shot path; #668 internal-cut drift unmeasured.
+_MAX_SPLIT_SHOTS = 5  # independent generations, own reference image each; a cost bound (#701).
 
 
 def _normalize_subject(subject: object) -> str:
@@ -33,11 +36,21 @@ def subjects_differ(shot_a: dict, shot_b: dict) -> bool:
     return a != b
 
 
-def cap_shots(shots: list[dict] | None) -> list[dict]:
-    """Cap at _MAX_SHOTS (#668) and drop non-dict entries defensively."""
+def any_subjects_differ(shots: list[dict]) -> bool:
+    """True when any consecutive pair of shots declares differing subjects.
+
+    #705: `subjects_differ(shots[0], shots[1])` alone misses a third shot whose
+    subject differs from both anchors (e.g. [dragon, dragon, Luan] returns False
+    on the fixed-index check) and silently falls into the multi-shot branch.
+    """
+    return any(subjects_differ(a, b) for a, b in zip(shots, shots[1:]))
+
+
+def cap_shots(shots: list[dict] | None, max_shots: int) -> list[dict]:
+    """Cap at the caller-supplied max and drop non-dict entries defensively."""
     if not isinstance(shots, list):
         return []
-    return [s for s in shots if isinstance(s, dict)][:_MAX_SHOTS]
+    return [s for s in shots if isinstance(s, dict)][:max_shots]
 
 
 def expand_clip_shots(base_clip: dict, shots: list[dict]) -> list[dict]:
@@ -74,6 +87,38 @@ def expand_clip_shots(base_clip: dict, shots: list[dict]) -> list[dict]:
         clip["transitionOut"] = parent_transition if i == last_i else "cut"
         out.append(clip)
     return out
+
+
+def build_shot_plan(scenes: list[dict]) -> list[dict]:
+    """#705 (C.1): persist the shot structure `expand_clip_shots` otherwise discards.
+
+    One entry per scene that owns split clips, shots ordered by clipIndex. Only
+    covers the split path (`clipSplit: True`) — a split clip IS one shot, so its
+    own shotType/action/transitionOut/estimatedDurationSeconds are the shot's
+    data with nothing extra to track. The multi-shot path (#667/#668) keeps its
+    sub-shot breakdown internal to one clip; not persisted here.
+
+    Call after `apply_clip_durations` so `durationSec` is authoritative, and
+    after `renumber_clip_indices` so shotId ordering is stable.
+    """
+    plan: list[dict] = []
+    for scene_idx, scene in enumerate(scenes):
+        split_clips = [c for c in (scene.get("clips") or []) if c.get("clipSplit")]
+        if not split_clips:
+            continue
+        scene_id = f"S{scene_idx + 1:02d}"
+        shots = [
+            {
+                "shotId": f"{scene_id}-{i + 1:02d}",
+                "size": clip.get("shotType"),
+                "durationSec": clip.get("estimatedDurationSeconds"),
+                "content": clip.get("action"),
+                "transitionOut": clip.get("transitionOut"),
+            }
+            for i, clip in enumerate(split_clips)
+        ]
+        plan.append({"sceneId": scene_id, "shots": shots})
+    return plan
 
 
 def renumber_clip_indices(scenes: list[dict]) -> None:

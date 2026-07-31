@@ -559,7 +559,8 @@ MULTI_SHOT_RULE_TEXT = """## 멀티샷 클립 규칙 (5-C) — shot_count가 2�
 - Shot 1: 반드시 해당 variant의 imagePrompt 구도와 일치해야 합니다 (시작 프레임 그대로) — 액션 1개 + 카메라
   무브 1개만 담으세요.
 - Shot 2: `cut to [샷 사이즈], [앵글]`로 전환을 명시하며 시작하고, 그 다음 새로운 액션 1개 + 카메라 무브 1개를
-  담으세요.
+  담으세요. 클립 데이터에 `imagePromptEnd`가 있으면, 새로 지어내지 말고 shot 2의 구도를 `imagePromptEnd`와
+  일치시키세요.
 - 각 shot의 `camera` 필드에는 샷 사이즈(ECU/CU/MS/LS/WS)와 카메라 모드를 모두 포함하세요.
 - 두 shot에 걸쳐 인물의 외형·의상·정체성을 동일하게 유지하세요 (Character Appearance Lock).
 - `shot_count`가 없거나 1인 클립은 기존 방식(`dynamic_description_X` 단일 텍스트)을 그대로 사용하세요 —
@@ -725,6 +726,12 @@ def _build_video_prompt_input(
             shot_count = shot_count_lookup.get((scene_idx, clip_idx))
             if shot_count:
                 entry["shot_count"] = shot_count
+                # #705 (D.2): only relevant alongside shot_count — an end frame anchors
+                # shot 2's composition instead of the model inventing it. Omitted when
+                # stage 05 didn't generate one so the model keeps composing shot 2 freely.
+                end_prompt = c.get("imagePromptEnd")
+                if end_prompt:
+                    entry["imagePromptEnd"] = end_prompt
         entries.append(entry)
 
     entries_json = json.dumps(entries, ensure_ascii=False, indent=2)

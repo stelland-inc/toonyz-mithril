@@ -1802,6 +1802,7 @@ class JobQueueService:
             "projectId": project_id,
             "partIndex": part_index,
             "adaptedScenes": result["adaptedScenes"],
+            "shotPlan": result.get("shotPlan", []),
             "genre": result["genre"],
             "techLevel": result.get("techLevel"),
             "visualTheme": result.get("visualTheme"),

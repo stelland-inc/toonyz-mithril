@@ -79,7 +79,7 @@ def _cmd_worksheet(args: argparse.Namespace) -> None:
         scenes = _load_scenes(doc_path)
         for scene_index, scene in enumerate(scenes):
             for clip in scene.get("clips") or []:
-                shots = cap_shots(clip.get("shots"))
+                shots = cap_shots(clip.get("shots"), 2)
                 if len(shots) < 2:
                     continue
                 shot_a, shot_b = shots[0], shots[1]
@@ -179,7 +179,7 @@ def _corpus_stats(dir_path: Path) -> dict:
             tier = scene.get("sceneTier")
             for clip in scene.get("clips") or []:
                 total_clips += 1
-                if len(cap_shots(clip.get("shots"))) >= 2:
+                if len(cap_shots(clip.get("shots"), 2)) >= 2:
                     multi_shot_declared += 1
                 if clip.get("clipSplit"):
                     split_clips += 1
