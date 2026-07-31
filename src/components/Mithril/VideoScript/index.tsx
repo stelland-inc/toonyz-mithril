@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronRight, Film } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, Film } from "lucide-react";
 import { useMithril } from "../MithrilContext";
+import { getStageIdByKey } from "../config/projectTypes";
 import { joinActionScript } from "../services/firestore/types";
 import type { AdaptedScene, EpisodeVideoScriptScene } from "../services/firestore/types";
 
@@ -187,7 +188,21 @@ function Field({ label, value }: { label: string; value: string }) {
 }
 
 export default function VideoScript() {
-  const { storyAdaptation, getStoryPartIndices, setStoryAdaptationActivePartIndex } = useMithril();
+  const {
+    storyAdaptation,
+    getStoryPartIndices,
+    setStoryAdaptationActivePartIndex,
+    setCurrentStage,
+    projectType,
+    previousStage,
+  } = useMithril();
+
+  // #709: this is a `visibility: 'tool'` stage — absent from the stepper, so there is
+  // no way back except an explicit link. Prefer wherever the user actually came from
+  // (MithrilContext tracks it for exactly this), falling back to the stage that
+  // produced this document when arriving directly by URL.
+  const storyAdaptationStageId = getStageIdByKey(projectType, 'story-adaptation');
+  const backStageId = previousStage ?? storyAdaptationStageId;
 
   const partIndices = getStoryPartIndices();
   const [selectedPartIndex, setSelectedPartIndex] = useState(storyAdaptation.activePartIndex);
@@ -221,6 +236,17 @@ export default function VideoScript() {
         <div className="flex flex-col gap-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
+              {backStageId !== undefined && backStageId !== null && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentStage(backStageId)}
+                  className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+                  title="Back to the previous stage"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Back
+                </button>
+              )}
               <Film className="h-4 w-4 text-gray-400" />
               <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Video Script</h3>
             </div>

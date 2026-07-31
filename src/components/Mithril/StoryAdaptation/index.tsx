@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Sparkles, X, ChevronRight, ChevronDown, Trash2, Loader2, Upload, Download, GitCompare } from "lucide-react";
+import { Sparkles, X, ChevronRight, ChevronDown, Trash2, Loader2, Upload, Download, GitCompare, FileText } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useEvalScores } from "../shared/useEvalScores";
 import { EvalBadge } from "../shared/EvalBadge";
@@ -15,6 +15,7 @@ import { RagProvenancePanel } from "./components/RagProvenancePanel";
 import { AdaptationComparisonView } from "./components/AdaptationComparisonView";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import type { AdaptedScene, AdaptedClip } from "../services/firestore/types";
+import { getStageIdByKey } from "../config/projectTypes";
 import type { DirectionGoal } from "../config/directionGrammar";
 import type { StoryAdaptationJobUpdate, StoryAdaptationJobStatus } from "./hooks/useStoryAdaptationOrchestrator";
 
@@ -31,7 +32,13 @@ export default function StoryAdaptation() {
     isStageSkipped,
     customApiKey,
     projectType,
+    setCurrentStage,
   } = useMithril();
+
+  // #709: the Video Script reader is a `visibility: 'tool'` stage, so it is absent
+  // from the stepper and only reachable from here — the stage that produces the
+  // document it renders. Undefined on project types without a story-adaptation stage.
+  const videoScriptStageId = getStageIdByKey(projectType, 'video-script');
 
   const adaptationMode: "animation" | "trailer" =
     projectType === "webnovel-trailer" || projectType === "webnovel-trailer-nsfw"
@@ -765,6 +772,16 @@ export default function StoryAdaptation() {
             <div className="flex items-center gap-2">
               <h3 className="font-semibold text-gray-800 dark:text-gray-200">Adaptation Result</h3>
               <EvalBadge schemaScore={schemaScore} />
+              {videoScriptStageId !== undefined && (
+                <button
+                  onClick={() => setCurrentStage(videoScriptStageId)}
+                  className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 rounded text-sm font-bold transition-colors flex items-center gap-2 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-300 dark:border-gray-600"
+                  title="Read this episode's Video Script — directing intent, action script and dialogue per scene"
+                >
+                  <FileText className="w-4 h-4" />
+                  Video Script
+                </button>
+              )}
             </div>
             <div className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400">
               <span>Genre: <strong className="text-gray-900 dark:text-gray-100">{result.genre}</strong></span>

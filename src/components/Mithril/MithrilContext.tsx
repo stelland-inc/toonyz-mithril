@@ -430,6 +430,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   // Track if we're programmatically changing the URL (to avoid infinite loops)
   const isUpdatingUrl = useRef(false);
+  // The stage this context last pushed to the URL itself (#709). `isUpdatingUrl` alone
+  // is a 100ms timeout and loses the race under a slow render, at which point the
+  // URL-sync effect below re-normalizes our own push — bouncing an in-app jump to a
+  // tool stage onto stage 5 (PropDesigner). This records the intent, so our own
+  // navigation is identifiable regardless of timing.
+  const lastPushedStage = useRef<number | null>(null);
 
   // Sync project type from currentProject
   useEffect(() => {
@@ -458,6 +464,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     if (stageParam && !isUpdatingUrl.current) {
       const stage = parseInt(stageParam, 10);
       if (!isNaN(stage) && isValidStage(projectType, stage)) {
+        // #709: this stage came from our own setCurrentStage() push, which already set
+        // state to exactly it. Normalizing here would undo a deliberate in-app jump —
+        // tool stages (video-script, direction-analysis, character-sheet/labeling) would
+        // land on stage 5 instead. Normalization is for restoring a stale URL, not for
+        // second-guessing navigation the app just performed.
+        if (stage === lastPushedStage.current) return;
         // Normalize tool-only stages to a pipeline stage
         const normalized = normalizeStageForPipeline(stage);
         if (normalized !== currentStage) {
@@ -878,6 +890,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     const projectId = searchParams.get('project');
     if (projectId) {
       isUpdatingUrl.current = true;
+      // Set synchronously before the push so the URL-sync effect can identify this
+      // navigation as ours no matter how long the router takes (#709).
+      lastPushedStage.current = stage;
       router.push(`/mithril?project=${projectId}&stage=${stage}`, { scroll: false });
       // Reset flag after a short delay to allow the URL update to complete
       setTimeout(() => {
