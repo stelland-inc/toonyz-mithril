@@ -799,7 +799,7 @@ export default function StoryAdaptation() {
           {!!result.budgetOvershoot && (
             <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300">
               Over target by {formatDuration(result.budgetOvershoot ?? 0)} — {formatDuration(result.totalDurationSeconds ?? 0)} actual vs.
-              {" "}{formatDuration(result.targetDurationSeconds ?? 0)} target. Split clips are pinned at the grid floor and can't be
+              {" "}{formatDuration(result.targetDurationSeconds ?? 0)} target. Split clips are pinned at the grid floor and can&apos;t be
               shortened further to close the gap.
             </p>
           )}
