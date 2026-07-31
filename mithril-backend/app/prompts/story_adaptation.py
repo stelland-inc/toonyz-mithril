@@ -97,6 +97,10 @@ STORY_ADAPTATION_SCHEMA = {
                                 # deterministic in the handler, not a second model judgment.
                                 "shots": {
                                     "type": "ARRAY",
+                                    # #707 (epic #686): bounds the blast radius of relaxing the
+                                    # 2-shot prompt ceiling to 5 — the absent bound was why the
+                                    # defensive clamp in clip_splitting.cap_shots existed.
+                                    "maxItems": 5,
                                     "items": {
                                         "type": "OBJECT",
                                         "properties": {
@@ -449,8 +453,8 @@ def _example_to_ref(ex: dict) -> dict:
 # shot_count instruction: the model no longer decides split-vs-multi-shot itself, it only
 # declares each shot's subject, and the handler branches deterministically on whether the
 # subjects match.
-_SHOTS_INSTRUCTION = """- shots (선택, 기본값 없음 = 이 클립은 단일 shot): 이 클립 안에 뚜렷이 구분되는 두 번째 시각적
-  순간이 있을 때만 2개의 shot 객체 배열로 작성하세요. 3개 이상은 아직 지원되지 않으니 사용하지 마세요.
+_SHOTS_INSTRUCTION = """- shots (선택, 기본값 없음 = 이 클립은 단일 shot): 이 클립 안에 뚜렷이 구분되는 시각적
+  순간이 여러 개 있을 때만 2~5개의 shot 객체 배열로 작성하세요.
   각 shot은 {{subject, size, content, transitionOut}}을 가집니다 — subject는 그 shot에서 화면을
   실제로 채우는 인물/사물(예: "용", "루안", "왕관"), size는 샷 사이즈(예: "Extreme Close-up"),
   content는 그 shot에서 벌어지는 내용, transitionOut은 그 shot이 끝나는 방식입니다.
