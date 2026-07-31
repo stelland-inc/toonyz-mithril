@@ -1,0 +1,86 @@
+{
+  "character_labeling": {
+    "hash": "7bf0015ef079",
+    "version": "v1"
+  },
+  "direction_analysis_story": {
+    "hash": "32d7371584e5",
+    "version": "v1"
+  },
+  "direction_analysis_video": {
+    "hash": "588c540cbea7",
+    "version": "v1"
+  },
+  "episode_batch_summary": {
+    "hash": "c980a4abc1b4",
+    "version": "v1"
+  },
+  "episode_split": {
+    "hash": "35e44b50dba9",
+    "version": "v1"
+  },
+  "i2v_action_script": {
+    "hash": "1036e8732f7c",
+    "version": "v1"
+  },
+  "i2v_video_prompt": {
+    "hash": "0995cfe0c784",
+    "version": "v1"
+  },
+  "id_converter_chunk": {
+    "hash": "a7e9595aaa5a",
+    "version": "v1"
+  },
+  "id_converter_glossary": {
+    "hash": "64339093ae0a",
+    "version": "v1"
+  },
+  "image_generation": {
+    "hash": "805e691df303",
+    "version": "v1"
+  },
+  "story_adaptation": {
+    "hash": "a40541158ccf",
+    "version": "v1"
+  },
+  "story_adaptation_action_script": {
+    "hash": "9aa2237c9288",
+    "version": "v2"
+  },
+  "story_adaptation_direction": {
+    "hash": "80cb2a52e19a",
+    "version": "v1"
+  },
+  "story_adaptation_emotion_progression": {
+    "hash": "72a096f882e2",
+    "version": "v1"
+  },
+  "story_adaptation_global_context": {
+    "hash": "d39ff3b40eba",
+    "version": "v1"
+  },
+  "story_adaptation_reasoning": {
+    "hash": "266fe95ecba6",
+    "version": "v1"
+  },
+  "story_splitter_candidates": {
+    "hash": "1f805de5f83b",
+    "version": "v1"
+  },
+  "story_splitter_pass2": {
+    "hash": "cda32c0ee055",
+    "version": "v1"
+  },
+  "storyboard_free_form": {
+    "hash": "c337d1768cee",
+    "version": "v1"
+  },
+  "storyboard_slot": {
+    "hash": "71c34a1274a2",
+    "version": "v1"
+  },
+  "storyboard_trailer": {
+    "hash": "8698b1330df5",
+    "version": "v1"
+  }
+}

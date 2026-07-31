@@ -50,3 +50,26 @@ ANTHROPIC_API_KEY=sk-ant-...
   attaches a source file works only on `gemini`; `openai`/`anthropic` raise
   `NotImplementedError`. The inline-text path works on all three.
 - Parity check: `python -m scripts.llm_provider_parity --providers gemini anthropic openai`
+
+## Prompt content-hash lockfile (#715)
+
+`PromptTemplate.content_hash` (`app/prompts/base.py`) hashes the `_render` builder's
+source, plus any module-level constants it pulls in (declared per-template via
+`_hash_extra=(...)`). `prompts.lock.json` pins `(version, hash)` for every template
+in `app/prompts/registry.py`; CI (`.github/workflows/ci.yml` → `prompt-lockfile` job)
+fails if a builder's source changes without a version bump.
+
+```bash
+python -m scripts.prompts lock    # regenerate prompts.lock.json — run after a deliberate version bump
+python -m scripts.prompts check   # same check CI runs
+```
+
+New template: add it to `ALL_PROMPT_TEMPLATES` in `app/prompts/registry.py`, then
+run `lock`. If its render body reads a module-level constant by name, pass that
+constant's value via `_hash_extra=(...)` — otherwise the hash won't move when the
+constant's text changes.
+
+The frontend equivalent lives in `src/lib/ai/prompts/` (`lockHash.ts` +
+`lockRegistry.ts`), with its own root-level `prompts.lock.json`: `npm run
+prompts:lock` / `npm run prompts:lock:check`, guarded by
+`src/lib/ai/prompts/__tests__/promptLockfile.test.ts` (part of `npm test`).

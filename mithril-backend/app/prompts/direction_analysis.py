@@ -773,7 +773,9 @@ def _build_video_prompt_input(
 # literals exactly — no version is changing.
 ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT = PromptTemplate(
     id="direction_analysis_story", version="v1", model=MODEL_NAME, _render=_build_story_prompt,
+    _hash_extra=(STORY_MASTER_SYSTEM_PROMPT,),
 )
 ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT = PromptTemplate(
     id="direction_analysis_video", version="v1", model=MODEL_NAME, _render=_build_video_prompt_input,
+    _hash_extra=(VIDEO_MASTER_SYSTEM_PROMPT, MULTI_SHOT_RULE_TEXT),
 )

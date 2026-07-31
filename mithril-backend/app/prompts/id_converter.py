@@ -137,6 +137,7 @@ ACTIVE_ID_CONVERTER_GLOSSARY_PROMPT = PromptTemplate(
     version="v1",
     model="",  # model is chosen at runtime via settings.id_converter_llm_model
     _render=_render_glossary_prompt,
+    _hash_extra=(GLOSSARY_SYSTEM_PROMPT,),
 )
 
 

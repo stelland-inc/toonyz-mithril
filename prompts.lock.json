@@ -1,0 +1,54 @@
+{
+  "character-analyze-v1": {
+    "version": "1.0.0",
+    "hash": "7cce7ece48fa"
+  },
+  "character-detect-modes-v1": {
+    "version": "1.0.0",
+    "hash": "405a6117a9fe"
+  },
+  "character-edit-profile-v1": {
+    "version": "1.0.0",
+    "hash": "ac0636122423"
+  },
+  "character-from-sketch-v1": {
+    "version": "1.0.0",
+    "hash": "189055b5e0dd"
+  },
+  "character-master-sheet-v1": {
+    "version": "2.0.0",
+    "hash": "6ecf5fc8c8cb"
+  },
+  "manga-character-sheet-v1": {
+    "version": "1.0.0",
+    "hash": "b49f7aedfb55"
+  },
+  "master-prompt-by-genre-v1": {
+    "version": "1.0.0",
+    "hash": "1c458dd494c8"
+  },
+  "master-prompt-short-v1": {
+    "version": "1.0.0",
+    "hash": "7de5c1fda871"
+  },
+  "master-prompt-v1": {
+    "version": "1.0.0",
+    "hash": "a3aa05704bba"
+  },
+  "story-splitter-system-v1": {
+    "version": "1.0.0",
+    "hash": "ecaaf5535ebb"
+  },
+  "trailer-anime-a-v1": {
+    "version": "1.0.0",
+    "hash": "9354752a6245"
+  },
+  "trailer-cinematic-a-v1": {
+    "version": "1.0.0",
+    "hash": "8774ff51eb88"
+  },
+  "trailer-cinematic-b-v1": {
+    "version": "1.0.0",
+    "hash": "a96106a96df7"
+  }
+}
