@@ -30,6 +30,24 @@ This script works in three stages, run separately:
    snapping to 5s) is NOT measured here — the issue is explicit that this needs eyes
    on generated video output, not counters; this probe cannot substitute for that.
 
+#710 (epic #686, needs #708) folds in two more subcommands for the probe cohort —
+flags are already true in mithril-backend/.env, so SHOTS_PROBE lines and both split
+ON/OFF corpora should already be accumulating for this run:
+
+4. `shots-log` — parse grep'd SHOTS_PROBE worker log lines (folds in #701, closed as
+   deferred): declared-shot-count distribution (validates/moves `_MAX_SPLIT_SHOTS=5`),
+   subject differ-vs-match rate, and routing outcome breakdown.
+
+5. `cost` — same ON/OFF corpora as `compare`, reports extra split-clip count as the
+   #710 cost metric (duration is explicitly not the goal — C.2) and a rough image-
+   generation dollar cost. Video cost is NOT estimated (Seedance is token-priced, not
+   duration-priced) — pull that from the credits ledger for the cohort's video jobs.
+
+Beat survival and identity-drift-across-split-boundaries (#710's other two metrics)
+need eyes on real generated output from a blind comparison (see issue's "Judge
+circularity" section) and are not covered by this script — same reason `compare`
+can't cover time-padding drift.
+
 Usage:
     python mithril-backend/scripts/probe_clip_splitting_accuracy.py worksheet \\
         --doc project1.json project2.json --out worksheet.csv
@@ -41,18 +59,28 @@ Usage:
 
     python mithril-backend/scripts/probe_clip_splitting_accuracy.py compare \\
         --on-dir exports/split_on/ --off-dir exports/split_off/
+
+    python mithril-backend/scripts/probe_clip_splitting_accuracy.py shots-log \\
+        --log shots_probe.log
+
+    python mithril-backend/scripts/probe_clip_splitting_accuracy.py cost \\
+        --on-dir exports/split_on/ --off-dir exports/split_off/
 """
 
 import argparse
+import ast
 import csv
 import json
+import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 
 from app.core.clip_splitting import cap_shots, subjects_differ  # noqa: E402
+from app.services.credits import IMAGE_COST_TABLE  # noqa: E402
 
 _WORKSHEET_FIELDS = [
     "source", "scene_index", "scene_title", "clip_index", "clip_action",
@@ -79,7 +107,7 @@ def _cmd_worksheet(args: argparse.Namespace) -> None:
         scenes = _load_scenes(doc_path)
         for scene_index, scene in enumerate(scenes):
             for clip in scene.get("clips") or []:
-                shots = cap_shots(clip.get("shots"))
+                shots = cap_shots(clip.get("shots"), 2)
                 if len(shots) < 2:
                     continue
                 shot_a, shot_b = shots[0], shots[1]
@@ -179,7 +207,7 @@ def _corpus_stats(dir_path: Path) -> dict:
             tier = scene.get("sceneTier")
             for clip in scene.get("clips") or []:
                 total_clips += 1
-                if len(cap_shots(clip.get("shots"))) >= 2:
+                if len(cap_shots(clip.get("shots"), 2)) >= 2:
                     multi_shot_declared += 1
                 if clip.get("clipSplit"):
                     split_clips += 1
@@ -241,6 +269,84 @@ def _cmd_compare(args: argparse.Namespace) -> None:
     )
 
 
+# #710 (epic #686): folds in #701's deferred deliverable. SHOTS_PROBE lines
+# (story_adaptation_generation.py:_log_shots_probe) are already accumulating —
+# both CLIP_SPLITTING_ENABLED and MULTI_SHOT_CLIPS_ENABLED are true in
+# mithril-backend/.env for this cohort. Get lines with:
+#   cd mithril-backend && docker compose logs worker | grep SHOTS_PROBE > shots_probe.log
+_SHOTS_PROBE_RE = re.compile(
+    r"SHOTS_PROBE raw_shots=(?P<raw>\d+) capped=(?P<capped>\d+) subjects=(?P<subjects>\[.*?\]) "
+    r"differ_vector=(?P<differ>\[.*?\]) split_flag=(?P<split_flag>\w+) "
+    r"multi_shot_flag=(?P<multi_flag>\w+) outcome=(?P<outcome>\w+)"
+)
+
+
+def _cmd_shots_log(args: argparse.Namespace) -> None:
+    lines = Path(args.log).read_text(encoding="utf-8", errors="replace").splitlines()
+    matches = [m for m in (_SHOTS_PROBE_RE.search(line) for line in lines) if m]
+
+    if not matches:
+        print(f"No SHOTS_PROBE lines matched in {args.log}.", file=sys.stderr)
+        print(
+            "Either the flags were never on for this log window, or the model never "
+            "emitted `shots` -- the two are indistinguishable from this log alone.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    raw_counts = Counter(int(m["raw"]) for m in matches)
+    outcomes = Counter(m["outcome"] for m in matches)
+    differ_any = sum(1 for m in matches if any(ast.literal_eval(m["differ"])))
+    differ_none = len(matches) - differ_any
+
+    print(f"SHOTS_PROBE lines matched: {len(matches)}")
+    print()
+    print("declared shot count distribution (raw_shots, before any cap):")
+    for count in sorted(raw_counts):
+        n = raw_counts[count]
+        flag = "  <- validates/moves _MAX_SPLIT_SHOTS=5" if count > 5 else ""
+        print(f"  {count}: {n} ({n / len(matches):.1%}){flag}")
+    print()
+    print("subject differ vs match (any consecutive pair differing, per any_subjects_differ):")
+    print(f"  differ: {differ_any} ({differ_any / len(matches):.1%})")
+    print(f"  match:  {differ_none} ({differ_none / len(matches):.1%})")
+    print()
+    print("routing outcome (split / multi_shot / single):")
+    for outcome, n in outcomes.most_common():
+        print(f"  {outcome}: {n} ({n / len(matches):.1%})")
+    print(
+        "\nNOTE: this is the declare rate among clips where the model emitted `shots` at "
+        "all -- it says nothing about how many total clips exist in the cohort. Pair with "
+        "`compare`'s total_clips to get the overall multi-subject rate."
+    )
+
+
+def _cmd_cost(args: argparse.Namespace) -> None:
+    on_stats = _corpus_stats(Path(args.on_dir))
+    off_stats = _corpus_stats(Path(args.off_dir))
+
+    extra_split_clips = on_stats["split_clips"] - off_stats["split_clips"]
+    image_cost = IMAGE_COST_TABLE.get(("image", "gemini"), 0.0)
+    extra_image_cost = extra_split_clips * image_cost
+
+    print(f"split_clips: OFF={off_stats['split_clips']} ON={on_stats['split_clips']}")
+    print(f"extra split clips (ON vs OFF): {extra_split_clips}")
+    print(f"  each is +1 independent image generation and +1 video generation")
+    print()
+    print(f"extra image-generation cost: {extra_split_clips} x ${image_cost:.3f} = ${extra_image_cost:.2f}")
+    print(
+        "\nVideo-generation cost is NOT estimated here -- Seedance pricing is per actual "
+        "token usage (get_seedance_token_cost), not a flat duration rate, so it cannot be "
+        "computed from exported docs alone. Pull actual per-job cost from the credits "
+        "ledger for the cohort's video jobs instead of estimating it offline."
+    )
+    print(
+        "\nThis is the #710 'cost' metric this measurement should use to set "
+        "_MAX_SPLIT_SHOTS -- duration is explicitly not the goal (C.2), so extra "
+        "generations are the real downside of raising the cap."
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -258,6 +364,17 @@ def main() -> None:
     p_compare.add_argument("--on-dir", required=True, help="Dir of exported docs with clip_splitting_enabled=True.")
     p_compare.add_argument("--off-dir", required=True, help="Dir of exported docs with clip_splitting_enabled=False.")
     p_compare.set_defaults(func=_cmd_compare)
+
+    p_shots_log = sub.add_parser(
+        "shots-log", help="#710/#701: parse worker SHOTS_PROBE lines for declare rate + shot-count distribution."
+    )
+    p_shots_log.add_argument("--log", required=True, help="File of grep'd SHOTS_PROBE log lines.")
+    p_shots_log.set_defaults(func=_cmd_shots_log)
+
+    p_cost = sub.add_parser("cost", help="#710: estimate extra-generation cost from split-clip inflation.")
+    p_cost.add_argument("--on-dir", required=True, help="Dir of exported docs with clip_splitting_enabled=True.")
+    p_cost.add_argument("--off-dir", required=True, help="Dir of exported docs with clip_splitting_enabled=False.")
+    p_cost.set_defaults(func=_cmd_cost)
 
     args = parser.parse_args()
     args.func(args)

@@ -4,9 +4,19 @@ import logging
 
 from app.config import get_settings
 from app.core.clip_duration import apply_clip_durations
-from app.core.clip_splitting import cap_shots, expand_clip_shots, renumber_clip_indices, subjects_differ
+from app.core.clip_splitting import (
+    _MAX_MULTI_SHOTS,
+    _MAX_SPLIT_SHOTS,
+    any_subjects_differ,
+    build_shot_plan,
+    cap_shots,
+    expand_clip_shots,
+    renumber_clip_indices,
+    subjects_differ,
+)
 from app.core.direction_grammar import DIRECTION_PATTERNS
 from app.core.direction_grammar_rules import validate_direction_sequence
+from app.core.episode_video_script import build_episode_video_script
 from app.core.errors import VideoJobError, classify_exception
 from app.core.judge_sampling import should_sample
 from app.core.state_machine import JobStateMachine
@@ -42,6 +52,7 @@ from app.prompts.story_adaptation import (
     _format_rag_context,
     build_story_adaptation_schema,
 )
+from app.prompts.series_video_guide import _build_series_guide_constraints_line
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.examples import query_examples
@@ -116,23 +127,27 @@ async def _generate_clip_emotion_progression(job_id: str, job: JobDocument, api_
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} clip emotion-progression pass failed, keeping original emotionalBeat: {exc}")
 
 
-async def _generate_action_script(job_id: str, job: JobDocument, api_key: str, scenes: list[dict]) -> None:
+async def _generate_action_script(
+    job_id: str, job: JobDocument, api_key: str, scenes: list[dict], result: dict,
+) -> None:
     """Pass A — fail-open post-hoc pass that weaves each scene's ordered clips into a
-    continuous action-line prose script written onto the scene as `actionScript`. Any
-    failure leaves scenes untouched (no actionScript)."""
+    beat-array action script written onto the scene as `actionScript` (#704: array, not a
+    single string), plus the episode-level `episodeGoal`/`emotionCurve` (#704 §5.1) written
+    onto `result`. Any failure leaves scenes/result untouched."""
     if not any(s.get("clips") for s in scenes):
         return
     try:
         provider = get_llm_provider(settings.story_adaptation_llm_provider)
         model = settings.story_adaptation_reasoning_llm_model
+        cliffhanger_sentence = getattr(job, "cliffhanger_sentence", None)
         raw_data, _u = await provider.generate_structured(
             model,
-            _build_action_script_prompt(scenes),
+            _build_action_script_prompt(scenes, cliffhanger_sentence),
             ACTION_SCRIPT_SCHEMA,
             api_key=api_key,
             temperature=0.4,
             max_retries=1,
-            meta={"stage": "story_adaptation_action_script", "prompt_version": "v1"},
+            meta={"stage": "story_adaptation_action_script", "prompt_version": "v2"},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
@@ -142,6 +157,12 @@ async def _generate_action_script(job_id: str, job: JobDocument, api_key: str, s
         items = raw_data.get("scenes", [])
         if isinstance(items, list):
             _apply_action_script(scenes, items)
+        episode_goal = raw_data.get("episode_goal")
+        if isinstance(episode_goal, str) and episode_goal.strip():
+            result["episodeGoal"] = episode_goal.strip()
+        emotion_curve = raw_data.get("emotion_curve")
+        if isinstance(emotion_curve, str) and emotion_curve.strip():
+            result["emotionCurve"] = emotion_curve.strip()
     except Exception as exc:
         logger.warning(f"[STORY-ADAPTATION] Job {job_id} action-script pass failed, proceeding without actionScript: {exc}")
 
@@ -233,6 +254,16 @@ async def _generate_global_context(job_id: str, job: JobDocument, api_key: str, 
         return fallback
 
 
+async def _load_series_video_guide(job_id: str, job: JobDocument) -> dict | None:
+    """Read the frozen Series Video Guide for this job's series (#702, A.6
+    "Consumption"). Thin wrapper over the shared fail-open loader so the
+    adaptation and storyboard sites cannot drift apart on when a guide applies.
+    """
+    from app.workers.handlers.series_video_guide import load_series_video_guide
+
+    return await load_series_video_guide(job.series_id, f"[STORY-ADAPTATION] Job {job_id}")
+
+
 def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
     if custom_api_key:
         return custom_api_key
@@ -306,54 +337,66 @@ def _normalize_clip_env_overrides(clips: list[dict], scene_env: dict | None) -> 
 
 
 def _log_shots_probe(raw_shots: object, shots: list[dict], outcome: str) -> None:
-    """#692 probe instrumentation: one line per clip that carried any `shots`.
+    """#692 probe instrumentation, generalized by #705 (C.7): one line per clip
+    that carried any `shots`.
 
     Answers, from worker logs alone, which of the three no-split causes is in play:
     the model emitted nothing (no line at all), it emitted shots whose subjects
-    matched/were empty (`differ=False`), or the flag is off in this process
-    (`split_flag=False`). Cheap enough to leave on — only fires on 2+-shot clips.
+    matched/were empty (`differ_vector` all False), or the flag is off in this
+    process (`split_flag=False`). Logs the full subject list and pairwise-differ
+    vector rather than just the first two, so a differing third shot (the C.3
+    failure) is visible even when it never changes the split decision. Cheap
+    enough to leave on — only fires on 2+-shot clips.
     """
     raw_count = len(raw_shots) if isinstance(raw_shots, list) else 0
     if raw_count == 0:
         return
-    subj_a = shots[0].get("subject") if len(shots) >= 1 else None
-    subj_b = shots[1].get("subject") if len(shots) >= 2 else None
-    differ = subjects_differ(shots[0], shots[1]) if len(shots) >= 2 else None
+    subjects = [s.get("subject") for s in shots]
+    differ_vector = [subjects_differ(a, b) for a, b in zip(shots, shots[1:])]
     logger.info(
-        "[STORY-ADAPTATION] SHOTS_PROBE raw_shots=%d capped=%d subj_a=%r subj_b=%r "
-        "differ=%s split_flag=%s multi_shot_flag=%s outcome=%s",
-        raw_count, len(shots), subj_a, subj_b, differ,
+        "[STORY-ADAPTATION] SHOTS_PROBE raw_shots=%d capped=%d subjects=%r "
+        "differ_vector=%s split_flag=%s multi_shot_flag=%s outcome=%s",
+        raw_count, len(shots), subjects, differ_vector,
         settings.clip_splitting_enabled, settings.multi_shot_clips_enabled, outcome,
     )
 
 
 def _build_clips_for_shot_count(base_clip: dict, raw_shots: object) -> list[dict]:
-    """#687 (epic #686): deterministic branch on the model's declared shot subjects.
+    """#687 (epic #686), split/multi-shot caps and subject scan generalized by #705.
 
     - fewer than 2 usable shots -> single clip, shotCount 1 (today's behavior).
-    - >= 2 shots, clip_splitting_enabled and subjects differ -> split into one
-      clip per shot (`expand_clip_shots`) — each needs its own starting image.
+    - >= 2 shots, clip_splitting_enabled and any consecutive pair's subjects
+      differ -> split into one clip per shot (`expand_clip_shots`), capped at
+      `_MAX_SPLIT_SHOTS` — each needs its own starting image. All-or-nothing:
+      one differing pair splits every shot in the clip, including runs sharing
+      a subject (C.3 — grouping same-subject runs is deferred to #710).
     - >= 2 shots, otherwise, multi_shot_clips_enabled -> keep ONE clip,
-      shotCount = len(shots) (#667/#668 multi-shot path: same-subject reframe when
-      split is on, or the pre-#687 "framing switch" criterion when split is off).
+      shotCount = len(shots), capped at `_MAX_MULTI_SHOTS` (#667/#668 multi-shot
+      path: same-subject reframe when split is on, or the pre-#687 "framing
+      switch" criterion when split is off).
     - >= 2 shots but neither gate applicable -> collapse to a single clip, shotCount 1
       (shots was unrequested noise — no instruction asked the model to emit it).
 
-    Takes the model's raw `shots` value (capped here) so the probe log can report
-    how many shots the model actually emitted before `cap_shots` truncated to 2.
+    Takes the model's raw `shots` value uncapped so the split-vs-multi-shot
+    decision (and the probe log) sees every declared shot, not just the first
+    `_MAX_MULTI_SHOTS` of them — capping happens per-branch, after the decision.
     """
-    shots = cap_shots(raw_shots if isinstance(raw_shots, list) else None)
+    filtered = cap_shots(raw_shots, _MAX_SPLIT_SHOTS)
     outcome = "single"
     result: list[dict]
+    shots: list[dict]
 
-    if len(shots) >= 2 and settings.clip_splitting_enabled and subjects_differ(shots[0], shots[1]):
+    if len(filtered) >= 2 and settings.clip_splitting_enabled and any_subjects_differ(filtered):
         outcome = "split"
+        shots = filtered
         result = expand_clip_shots(base_clip, shots)
-    elif len(shots) >= 2 and settings.multi_shot_clips_enabled:
+    elif len(filtered) >= 2 and settings.multi_shot_clips_enabled:
         outcome = "multi_shot"
+        shots = filtered[:_MAX_MULTI_SHOTS]
         base_clip["shotCount"] = len(shots)
         result = [base_clip]
     else:
+        shots = filtered
         base_clip["shotCount"] = 1
         result = [base_clip]
 
@@ -647,6 +690,13 @@ async def process_story_adaptation(
     global_context = await _generate_global_context(job_id, job, api_key, source_text)
     global_constraints_line = _build_global_constraints_line(global_context)
 
+    # Series Video Guide (#702) — the series' frozen directing identity, injected
+    # alongside the pass-0 constraints line rather than as a separate prompt slot,
+    # so every existing per-scene builder picks it up unchanged. Fail-open: absent
+    # guide renders "" and the prompt is byte-identical to today's.
+    series_guide = await _load_series_video_guide(job_id, job)
+    global_constraints_line += _build_series_guide_constraints_line(series_guide)
+
     base_prompt = _build_prompt(
         source_text=source_text,
         genre_hint=job.genre_hint or "",
@@ -795,11 +845,31 @@ async def process_story_adaptation(
         # Deterministic clip-duration assignment (Seedance 5/8/10 grid) + budget
         # rebalancing. Runs after sceneTier is final and before persistence so
         # estimatedDurationSeconds is authoritative downstream. Pure, fail-soft.
-        apply_clip_durations(result["adaptedScenes"], job.target_duration)
+        budget_info = apply_clip_durations(result["adaptedScenes"], job.target_duration)
+
+        # #708 (C.6): target_duration is advisory — split clips are pinned and
+        # excluded from rebalancing, so a split-heavy episode can finish over
+        # budget with no lever left. Record it honestly instead of completing
+        # silently; #710 has no runtime data without this.
+        result["targetDurationSeconds"] = budget_info["targetDurationSeconds"]
+        result["totalDurationSeconds"] = budget_info["totalDurationSeconds"]
+        result["budgetOvershoot"] = budget_info["budgetOvershoot"]
+        if not budget_info["converged"]:
+            logger.warning(
+                "[STORY-ADAPTATION] %s - target_duration budget not converged: "
+                "target=%ss total=%ss overshoot=%ss pinned(split)=%ss",
+                job_id, budget_info["targetDurationSeconds"], budget_info["totalDurationSeconds"],
+                budget_info["budgetOvershoot"], budget_info["pinnedDurationSeconds"],
+            )
+
+        # #705 (C.1): persist the shot structure expand_clip_shots would otherwise
+        # discard. Built after durations are final and clipIndex is renumbered
+        # (both already done above) so shotId/durationSec are authoritative.
+        result["shotPlan"] = build_shot_plan(result["adaptedScenes"])
 
         # Pass A (issue #584) — weave each scene's ordered clips into a continuous action-line
         # prose script written onto the scene as `actionScript`. Fail-open; derived post-hoc.
-        await _generate_action_script(job_id, job, api_key, result["adaptedScenes"])
+        await _generate_action_script(job_id, job, api_key, result["adaptedScenes"], result)
 
         # Pass B (direction, issue #653/SAS-2) — directorial intent + clip visual/atmosphere/
         # sound, decided over Pass A's finished scenes. Fail-open; leaves SAS-1's
@@ -915,6 +985,22 @@ async def process_story_adaptation(
                 "projectId": job.project_id,
                 "partIndex": part_index,
                 "adaptedScenes": result["adaptedScenes"],
+                "episodeGoal": result.get("episodeGoal"),
+                "emotionCurve": result.get("emotionCurve"),
+                # #704 (spec Part B) — projection over the fields above, not a stored
+                # generation output. Rebuilt on every write so it never drifts from scenes.
+                "episodeVideoScript": build_episode_video_script(
+                    result["adaptedScenes"],
+                    part_index=part_index,
+                    # episode_number: not yet sourced onto JobDocument — falls back to
+                    # part_index keying (D0), which is always sufficient per spec.
+                    episode_goal=result.get("episodeGoal"),
+                    emotion_curve=result.get("emotionCurve"),
+                ),
+                "shotPlan": result.get("shotPlan", []),
+                "targetDurationSeconds": result.get("targetDurationSeconds"),
+                "totalDurationSeconds": result.get("totalDurationSeconds"),
+                "budgetOvershoot": result.get("budgetOvershoot"),
                 "genre": result["genre"],
                 "techLevel": result.get("techLevel"),
                 "visualTheme": result.get("visualTheme"),

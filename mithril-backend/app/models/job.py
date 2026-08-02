@@ -311,6 +311,7 @@ class JobDocument(BaseModel):
     target_duration: str | None = None  # Target video duration
     story_adaptation_mode: str | None = None  # "animation" or "trailer"
     story_adaptation_result: dict | None = None  # {adaptedScenes, genre, adaptationNotes, ...}
+    cliffhanger_sentence: str | None = None  # #704: this part's cliffhanger, if the episode-split path produced one — steers emotionCurve's endpoint
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
     direction_analysis_clips_count: int | None = None
@@ -850,6 +851,9 @@ class StorySplitterJobSubmitRequest(BaseModel):
     # Series the manuscript belongs to. Drives serialization: episode numbers
     # continue from the series' persisted counter instead of restarting at 1.
     series_id: str | None = None
+    # #702: submission-time genre hint, forwarded to the Series Video Guide's
+    # single inference call. Advisory only — the guide's model may override it.
+    genre_hint: str | None = None
     # Planner-supplied episode char-count range. Omitted values fall back to the
     # `EPISODE_MIN_CHARS` / `EPISODE_MAX_CHARS` settings.
     episode_min_chars: int | None = Field(default=None, ge=200, le=200000)
@@ -1110,6 +1114,9 @@ class StoryboardJobSubmitRequest(BaseModel):
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from Stage 4a; fallback to raw source_text if absent
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
     genre_hint: str | None = None  # Genre (from Stage 4a adaptation); drives production-template selection
+    # #703: series this episode belongs to. Only used to look up the frozen Series
+    # Video Guide; omitting it generates the storyboard exactly as before.
+    series_id: str | None = None
     # API key
     api_key: str | None = None
     correlation_id: str | None = None  # End-to-end correlation ID for tracing
@@ -1327,6 +1334,10 @@ class StoryAdaptationJobSubmitRequest(BaseModel):
     location_entities: list[dict] = []  # [{id, name, description}] from ID Converter
     skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
     persist_result: bool = True  # When False, worker skips writing canonical storyAdaptation/data doc (comparison run)
+    cliffhanger_sentence: str | None = None  # #704: this part's cliffhanger (StorySplitterPart.cliffhangerSentence), episode-split path only
+    # #702: series the episode belongs to. Only used to look up the frozen Series
+    # Video Guide; absent series_id (or no guide) adapts exactly as before.
+    series_id: str | None = None
     api_key: str | None = None
 
 
@@ -1386,6 +1397,9 @@ class AdaptedScene(CamelCompatModel):
     # flow, distinct from clip-level emotional_beat.
     directing_intent: str | None = None
     emotion: str | None = None
+    # #704: beat array (spec §5.2). `str` tolerated for legacy docs written before
+    # the array format (pre-#704) — the EVS projection normalizes either shape.
+    action_script: str | list[str] | None = None
     # Episode Video Script scene-tier promotion (#686/#690). All optional, all inherited by
     # clips via the #643 pattern (app.core.production_context effective_* resolvers): the
     # clip's own field wins if present, else the scene's.
@@ -1425,6 +1439,11 @@ class StoryAdaptationResult(CamelCompatModel):
     total_clip_count: int | None = None
     rag_references: list[RagReference] = []
     rag_skipped: bool = False
+    # Episode Video Script §5.1 (#704) — top-level, not per-scene since Pass A produces
+    # scenes. Optional: the action-script pass is fail-open.
+    episode_goal: str | None = None
+    emotion_curve: str | None = None
+    episode_video_script: dict | None = None
 
 
 class StoryAdaptationJobStatusResponse(BaseModel):
@@ -1807,3 +1826,68 @@ class ProductionTemplate(BaseModel):
     slots: list[TemplateSlot]
 
     model_config = ConfigDict(populate_by_name=True)
+
+
+# ============================================================================
+# Series Video Guide (#702, spec Part A)
+# ============================================================================
+
+
+class SeriesVideoGuide(BaseModel):
+    """A.1 schema — the series' frozen directing identity."""
+
+    seriesId: str
+    seriesTitle: str = ""
+    genre: str = ""
+    directingPhilosophy: str = ""
+    worldTone: str = ""
+    recurringVisualMotifs: list[str] = []
+    characterDirectingNotes: dict[str, str] = {}
+    prohibitions: list[str] = []
+    version: int = 1
+
+
+class SeriesVideoGuideRegenerateRequest(BaseModel):
+    """Explicit regeneration request (A.5) — never silently overwrites; the
+    caller must call this route intentionally."""
+
+    series_id: str
+    project_id: str
+    genre_hint: str | None = None
+    api_key: str | None = None
+
+
+class SeriesVideoGuideRegenerateResponse(BaseModel):
+    """The freshly regenerated + frozen guide, with its bumped version."""
+
+    guide: SeriesVideoGuide
+    previous_version: int | None = None
+
+
+class SeriesVideoGuideResponse(BaseModel):
+    """Read response for the Video Script view (spec §3.5).
+
+    `guide` is None when the series has no frozen guide — the default state
+    while `SERIES_VIDEO_GUIDE_ENABLED` is OFF. §3.5: "Missing guide -> omit the
+    section entirely", so this is a normal 200 with a null body, not a 404.
+    """
+
+    guide: SeriesVideoGuide | None = None
+
+
+class SeriesVideoGuideUpdateRequest(BaseModel):
+    """Manual edit of the frozen guide from the Video Script view (A.4).
+
+    Every field is optional; omitted fields keep their current value, so the
+    view can PATCH just the paragraph the user touched. Only the human-authored
+    fields are editable — `seriesId` and `version` are owned by the server.
+    """
+
+    series_id: str
+    seriesTitle: str | None = None
+    genre: str | None = None
+    directingPhilosophy: str | None = None
+    worldTone: str | None = None
+    recurringVisualMotifs: list[str] | None = None
+    characterDirectingNotes: dict[str, str] | None = None
+    prohibitions: list[str] | None = None

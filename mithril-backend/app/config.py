@@ -207,6 +207,13 @@ class Settings(BaseSettings):
     judge_gate2_sample_rate: float = 0.30
     judge_gate2_max_episodes: int = 12
 
+    # Series Video Guide (#702, spec Part A): a series' directing identity,
+    # judged once from the glossary + one prose slice per episode, frozen and
+    # inherited by every later StorySplitter job for the same series. Default
+    # OFF; "a function, not a job type" — chained in-process off the
+    # StorySplitter handler, never a Taskiq task (A.6).
+    series_video_guide_enabled: bool = False
+
     @property
     def heldout_project_ids(self) -> frozenset[str]:
         return frozenset(x.strip() for x in self.heldout_project_ids_csv.split(",") if x.strip())

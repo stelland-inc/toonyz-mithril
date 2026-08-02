@@ -465,6 +465,139 @@ def evaluate_prohibited_and_vfx_qa(clips: list[dict]) -> QARubricItem:
     )
 
 
+# ============================================================================
+# 5b. Series-guide `prohibitions` linter (#703 Part 2, step 1)
+# ============================================================================
+#
+# This is the measurement that gates the rest of Part A. `prohibitions` is the
+# only deterministically checkable guide field — negative constraints are
+# lintable, positive ones ("direct it like X") are not. It answers one question
+# with a yes/no: does the injected guide reach the output at all?
+#
+# If the guide cannot even suppress the descriptors it explicitly bans, the
+# richer subjective fields are almost certainly not landing either, and the
+# expensive half of Part A should be reconsidered rather than measured with a
+# costlier judge. Precedent for pulling a built feature on a measurement:
+# the grid-retry gate (#3/20 -> 2/20, 1.8x cost) and the BG anchor-ratio gate
+# (71% flag rate).
+
+# Leading/trailing negation markers stripped to recover the banned descriptor
+# from a free-text prohibition. "no unmotivated slow motion" -> "unmotivated
+# slow motion"; "동기 없는 슬로우모션 금지" -> "동기 없는 슬로우모션".
+_PROHIBITION_NEGATION_RE = re.compile(
+    r"^\s*(?:no|not|never|avoid|don'?t|do\s+not|ban(?:ned)?|prohibit(?:ed)?|"
+    r"forbidden|disallow(?:ed)?)\b[:\s]*"
+    r"|[\s,]*(?:금지|하지\s*마세요|하지\s*말\s*것|하지\s*않는다|안\s*됨|불가)\s*\.?\s*$",
+    re.IGNORECASE,
+)
+_QUOTED_SPAN_RE = re.compile(r"[\"'“‘«]([^\"'”’»]{2,60})[\"'”’»]")
+_PROHIBITION_MIN_TERM_LEN = 3
+# Free-text fields of a generated storyboard clip that a prohibition could
+# plausibly govern. Same set the VFX/hard-category linter scans, plus the
+# background prompt — prohibitions are frequently about the world, not the subject.
+_PROHIBITION_SCAN_FIELDS = (*_PROHIBITED_VFX_FIELDS, "backgroundPrompt")
+
+
+def extract_prohibition_terms(prohibition: str) -> list[str]:
+    """Recover the checkable banned descriptor(s) from one free-text prohibition.
+
+    Quoted spans win when present — the model was pointing at literal wording,
+    which is the highest-precision signal available. Otherwise the whole
+    prohibition minus its negation markers is treated as one term, and
+    slash-separated alternatives ("epic/majestic") are split apart.
+
+    Returns [] for a prohibition with nothing checkable left, which the caller
+    counts separately rather than silently treating as satisfied.
+    """
+    text = (prohibition or "").strip()
+    if not text:
+        return []
+
+    quoted = [q.strip() for q in _QUOTED_SPAN_RE.findall(text)]
+    raw_terms = quoted if quoted else [_PROHIBITION_NEGATION_RE.sub("", text).strip()]
+
+    terms: list[str] = []
+    for raw in raw_terms:
+        for part in re.split(r"\s*[/|]\s*", raw):
+            part = part.strip(" .,;:·—-")
+            if len(part) >= _PROHIBITION_MIN_TERM_LEN:
+                terms.append(part)
+    return terms
+
+
+def evaluate_series_prohibitions_qa(
+    clips: list[dict],
+    series_guide: dict | None,
+) -> QARubricItem:
+    """Do the guide's own `prohibitions` show up in the generated storyboard?
+
+    `not_applicable` when there is no guide or it declared no prohibitions —
+    the overwhelming majority of jobs while the gate is OFF, and never a `fail`.
+
+    `uncheckable_prohibition_count` is reported deliberately: a prohibition
+    whose wording yields no literal term is NOT evidence of compliance, and
+    reading a 0-violation result without it would overstate what was measured.
+    """
+    prohibitions = [
+        str(p).strip() for p in ((series_guide or {}).get("prohibitions") or []) if p
+    ]
+    if not prohibitions:
+        return QARubricItem(
+            item="series_guide_prohibitions_linter",
+            label="Series Video Guide prohibitions linter (0 banned-descriptor occurrences)",
+            status="not_applicable",
+            metrics={},
+            detail="No series video guide prohibitions to check",
+        )
+
+    checkable: list[tuple[str, str]] = []  # (prohibition, term)
+    uncheckable: list[str] = []
+    for prohibition in prohibitions:
+        terms = extract_prohibition_terms(prohibition)
+        if not terms:
+            uncheckable.append(prohibition)
+            continue
+        checkable.extend((prohibition, term) for term in terms)
+
+    violations: list[dict] = []
+    for clip_index, clip in enumerate(clips):
+        for field_name in _PROHIBITION_SCAN_FIELDS:
+            value = clip.get(field_name)
+            if not isinstance(value, str) or not value:
+                continue
+            value_lower = value.lower()
+            for prohibition, term in checkable:
+                if term.lower() in value_lower:
+                    violations.append({
+                        "clip_index": clip_index,
+                        "field": field_name,
+                        "term": term,
+                        "prohibition": prohibition,
+                    })
+
+    violated_terms = {v["term"] for v in violations}
+    status: QAStatus = "fail" if violations else "pass"
+    return QARubricItem(
+        item="series_guide_prohibitions_linter",
+        label="Series Video Guide prohibitions linter (0 banned-descriptor occurrences)",
+        status=status,
+        metrics={
+            "violations": violations,
+            "violation_count": len(violations),
+            "prohibition_count": len(prohibitions),
+            "checkable_term_count": len(checkable),
+            "uncheckable_prohibitions": uncheckable,
+            "uncheckable_prohibition_count": len(uncheckable),
+            "violated_term_count": len(violated_terms),
+        },
+        detail=(
+            f"{len(violations)} prohibition violation(s) across {len(violated_terms)} "
+            f"distinct term(s); {len(uncheckable)} of {len(prohibitions)} prohibition(s) "
+            "had no literal term to check"
+        ),
+    )
+
+
 _CHARACTER_SHEET_ANCHOR_RE = re.compile(
     r'\[Character sheet:\s*[^\]]+\]', re.IGNORECASE
 )
@@ -1072,6 +1205,7 @@ def build_storyboard_qa_report(
     selected_trailer_script: str | None = None,
     source_text: str | None = None,
     repaired: list[dict] | None = None,
+    series_guide: dict | None = None,
 ) -> dict:
     """Run all QA evaluators over a completed storyboard result and assemble the report.
 
@@ -1092,6 +1226,7 @@ def build_storyboard_qa_report(
         evaluate_clip_count_qa(clips, exact_clip_count, scenes, adapted_scenes=adapted_scenes),
         evaluate_bare_emotion_qa(clips),
         evaluate_prohibited_and_vfx_qa(clips),
+        evaluate_series_prohibitions_qa(clips, series_guide),
         evaluate_prompt_integrity_qa(clips, character_appearances=character_appearances),
         evaluate_camera_purpose_qa(clips, result_scenes=result.get("scenes")),
         evaluate_clip_duration_qa(scenes, adapted_scenes=adapted_scenes),

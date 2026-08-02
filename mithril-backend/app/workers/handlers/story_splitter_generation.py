@@ -266,6 +266,55 @@ async def process_story_splitter(
             **completion_fields,
         )
 
+        # Series Video Guide (#702, spec Part A): the first StorySplitter job for a
+        # series generates the frozen guide; later jobs for the same series inherit
+        # it and skip regeneration (A.2). Inline call, not a job — fail-open, same
+        # discipline as the direction-analysis chain in storyboard_generation.py:
+        # this must never fail or block the splitter job itself.
+        if settings.series_video_guide_enabled and job.series_id:
+            try:
+                from app.services.firestore import (
+                    get_id_converter_service,
+                    get_series_video_guide_service,
+                )
+
+                guide_service = get_series_video_guide_service()
+                existing_guide = await guide_service.get(job.series_id)
+                if existing_guide is not None:
+                    logger.info(
+                        f"[STORY-SPLITTER] {job_id} - Series {job.series_id} already has a "
+                        "frozen video guide; skipping regeneration"
+                    )
+                else:
+                    id_converter_data = await get_id_converter_service().get_data(job.project_id)
+                    glossary = (id_converter_data or {}).get("glossary", [])
+
+                    from app.workers.handlers.series_video_guide import (
+                        generate_series_video_guide,
+                    )
+
+                    guide = await generate_series_video_guide(
+                        user_id=job.user_id,
+                        project_id=job.project_id,
+                        series_id=job.series_id,
+                        parts=parts,
+                        glossary=glossary,
+                        genre_hint=job.genre_hint,
+                        api_key=api_key,
+                        job_id=job_id,
+                    )
+                    await guide_service.save(job.series_id, guide, version=1)
+                    logger.info(
+                        f"[STORY-SPLITTER] {job_id} - Generated and froze Series Video "
+                        f"Guide for series {job.series_id}"
+                    )
+            except Exception:
+                logger.warning(
+                    f"[STORY-SPLITTER] {job_id} - Failed to generate/check Series Video "
+                    f"Guide for series {job.series_id}",
+                    exc_info=True,
+                )
+
         # Advance the series counter only after the job is durably completed, so a
         # failed job never burns episode numbers for the series.
         if episode_outcome is not None and job.series_id and episode_outcome.last_episode_number:

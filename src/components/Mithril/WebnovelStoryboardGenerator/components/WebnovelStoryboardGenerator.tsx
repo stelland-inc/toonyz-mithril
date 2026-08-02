@@ -51,6 +51,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { updateProject } from "../../services/firestore/projects";
 import type { Scene, Continuity } from "../../StoryboardGenerator/types";
 import type { AdaptedScene } from "../../services/firestore/types";
+import { joinActionScript } from "../../services/firestore/types";
 
 /** Convert natural-language duration (e.g. "5 min", "약 3분", "90 sec") to "MM:SS". Returns undefined if unparseable. */
 function parseDurationToMMSS(duration: string): string | undefined {
@@ -1702,20 +1703,21 @@ export default function WebnovelStoryboardGenerator() {
                 </div>
                 {/* Action Script — read-only continuous action-line prose (Pass A).
                     Rendered per scene, hidden on legacy scenes lacking the field. */}
-                {adaptedScenesArr.some((scene) => scene.actionScript && scene.actionScript.trim()) && (
+                {adaptedScenesArr.some((scene) => joinActionScript(scene.actionScript).trim()) && (
                   <div className="mt-2 space-y-1.5 border-t border-green-200 pt-2 dark:border-green-800">
-                    {adaptedScenesArr.map((scene, i) =>
-                      scene.actionScript && scene.actionScript.trim() ? (
+                    {adaptedScenesArr.map((scene, i) => {
+                      const actionScript = joinActionScript(scene.actionScript);
+                      return actionScript.trim() ? (
                         <details key={i} className="rounded border border-green-200 bg-white px-2.5 py-1.5 dark:border-green-800 dark:bg-green-950/40">
                           <summary className="cursor-pointer text-xs font-semibold text-green-700 dark:text-green-300">
                             {i + 1}. {scene.sceneTitle} — Action Script
                           </summary>
                           <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-green-800 dark:text-green-200">
-                            {scene.actionScript}
+                            {actionScript}
                           </p>
                         </details>
-                      ) : null,
-                    )}
+                      ) : null;
+                    })}
                   </div>
                 )}
               </div>

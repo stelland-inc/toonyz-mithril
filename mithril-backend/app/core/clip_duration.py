@@ -184,12 +184,31 @@ def _increase_index(
     return None
 
 
+def _budget_info(
+    total: int, target_seconds: int | None, durations: list[int], split_flags: list[bool] | None,
+) -> dict:
+    """#708 (C.6): target_duration is advisory, not a guarantee — split clips are
+    pinned at the grid floor and excluded from rebalancing in both directions, so
+    a split-heavy episode can leave the sequence over target with no lever left
+    to pull. This is what lets the caller record and WARN on that honestly
+    instead of the job completing silently over budget.
+    """
+    pinned = sum(d for d, is_split in zip(durations, split_flags or []) if is_split)
+    return {
+        "targetDurationSeconds": target_seconds,
+        "totalDurationSeconds": total,
+        "budgetOvershoot": max(0, total - target_seconds) if target_seconds is not None else 0,
+        "pinnedDurationSeconds": pinned,
+        "converged": target_seconds is None or total <= target_seconds,
+    }
+
+
 def rebalance_to_budget(
     durations: list[int],
     tiers: list[str],
     target_seconds: int | None,
     split_flags: list[bool] | None = None,
-) -> list[int]:
+) -> tuple[list[int], dict]:
     """Adjust grid-snapped durations toward ``target_seconds``.
 
     Overshoot: step down 10->8 across the sequence, then 8->5, lowest tier
@@ -205,9 +224,15 @@ def rebalance_to_budget(
     at 5s (the grid floor) precisely because their beat is short, so they must
     never be a reduction OR increase candidate. Overshoot/undershoot correction
     comes entirely from non-split clips.
+
+    Returns ``(durations, budget_info)`` (#708) — ``budget_info`` records
+    ``targetDurationSeconds``/``totalDurationSeconds``/``budgetOvershoot`` and
+    whether the pass converged, so a run that finishes over budget (all
+    non-split clips exhausted while split clips hold the rest pinned) is
+    visible to the caller rather than completing silently.
     """
     if target_seconds is None or not durations:
-        return list(durations)
+        return list(durations), _budget_info(sum(durations), target_seconds, durations, split_flags)
 
     d = list(durations)
     total = sum(d)
@@ -228,24 +253,27 @@ def rebalance_to_budget(
                 total += step_to - d[idx]
                 d[idx] = step_to
 
-    return d
+    return d, _budget_info(total, target_seconds, d, split_flags)
 
 
 def apply_clip_durations(
     adapted_scenes: list[dict],
     target_duration: str | None,
-) -> list[dict]:
+) -> dict:
     """Assign every clip a Seedance-grid duration, then rebalance to budget.
 
-    Mutates each clip's `estimatedDurationSeconds` in place and returns the same
-    ``adapted_scenes`` list. sceneTier is read from the scene (already derived by
-    `_derive_scene_tier`). Fail-soft: scenes/clips without a tier default to
-    "standard".
+    Mutates each clip's `estimatedDurationSeconds` in place. sceneTier is read
+    from the scene (already derived by `_derive_scene_tier`). Fail-soft: scenes/
+    clips without a tier default to "standard".
 
     Clips carrying `clipSplit` (#687 — produced by a subject-change split, see
     `app/core/clip_splitting.py`) skip the tier/raw heuristic entirely and are
     pinned at the grid floor (5s) — the split exists because the beat is short,
     so it must survive `rebalance_to_budget` untouched in either direction.
+
+    Returns the budget-convergence dict from `rebalance_to_budget` (#708) —
+    ``{"targetDurationSeconds": None, "totalDurationSeconds": 0, "budgetOvershoot": 0,
+    "pinnedDurationSeconds": 0, "converged": True}`` when there are no clips.
     """
     durations: list[int] = []
     tiers: list[str] = []
@@ -268,11 +296,11 @@ def apply_clip_durations(
             clips_ref.append(clip)
 
     if not clips_ref:
-        return adapted_scenes
+        return _budget_info(0, parse_target_seconds(target_duration), [], [])
 
     target = parse_target_seconds(target_duration)
-    balanced = rebalance_to_budget(durations, tiers, target, split_flags)
+    balanced, budget_info = rebalance_to_budget(durations, tiers, target, split_flags)
     for clip, dur in zip(clips_ref, balanced):
         clip["estimatedDurationSeconds"] = dur
 
-    return adapted_scenes
+    return budget_info

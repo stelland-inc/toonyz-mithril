@@ -191,9 +191,15 @@ def _apply_action_script(scenes: list[dict], items: list[dict]) -> None:
             continue
         if not (0 <= scene_index < len(scenes)):
             continue
+        # #704: action_script is a beat array. Tolerate a model that ignores the schema
+        # and returns a bare string — wrap it as a single beat rather than dropping it.
         action_script = item.get("action_script")
-        if isinstance(action_script, str) and action_script.strip():
-            scenes[scene_index]["actionScript"] = action_script
+        if isinstance(action_script, list):
+            beats = [b.strip() for b in action_script if isinstance(b, str) and b.strip()]
+            if beats:
+                scenes[scene_index]["actionScript"] = beats
+        elif isinstance(action_script, str) and action_script.strip():
+            scenes[scene_index]["actionScript"] = [action_script.strip()]
 
         # Per-clip causal narrative (clipNarrative). Defensive index match by
         # clip_index — on miss, skip that clip's narrative rather than raising.

@@ -36,6 +36,7 @@ from app.core.storyboard_qa import build_storyboard_qa_report, repair_clip_durat
 from app.core.validators import validate_storyboard_output
 from app.models.job import JobDocument, JobStatus
 from app.prompts.scene_redirection import detect_hard_categories
+from app.prompts.series_video_guide import build_storyboard_series_guide_block
 from app.prompts.storyboard import (
     ACTIVE_STORYBOARD_FREE_FORM_PROMPT,
     ACTIVE_STORYBOARD_TRAILER_PROMPT,
@@ -45,6 +46,7 @@ from app.prompts.storyboard import (
 from app.prompts.storyboard_derive import CLIP_DERIVE_SCHEMA, build_derive_prompt
 from app.services.examples import query_storyboard_examples
 from app.services.firestore import get_job_queue_service
+from app.workers.handlers.series_video_guide import load_series_video_guide
 from app.providers.llm import Usage, get_llm_provider
 from app.services.gemini import _is_transient_gemini_error
 
@@ -408,7 +410,11 @@ def _has_v2_clips(adapted_scenes: list[dict]) -> bool:
     return any(bool(scene.get("clips")) for scene in adapted_scenes)
 
 
-def _build_clip_spec_block(adapted_scenes: list[dict], global_ctx: dict | None = None) -> str:
+def _build_clip_spec_block(
+    adapted_scenes: list[dict],
+    global_ctx: dict | None = None,
+    series_guide: dict | None = None,
+) -> str:
     """
     Build a CLIP SPECIFICATIONS block for V2 (clip-level) adapted scenes.
 
@@ -436,7 +442,7 @@ def _build_clip_spec_block(adapted_scenes: list[dict], global_ctx: dict | None =
         # already emit as their own canonical lines above/below, so only this one is
         # surfaced here.
         if clips:
-            _scene_ctx = build_production_context(clips[0], scene, global_ctx)
+            _scene_ctx = build_production_context(clips[0], scene, global_ctx, series_guide)
             lines.append(f"  Pacing: {_scene_ctx['sceneFlow']['pacing']}")
 
         for clip_idx, clip in enumerate(clips, 1):
@@ -447,7 +453,8 @@ def _build_clip_spec_block(adapted_scenes: list[dict], global_ctx: dict | None =
             # per-clip snapshot. Debug-level — off in normal runs, on when diagnosing clip drift.
             logger.debug(
                 "[STORYBOARD] production_context scene=%s clip=%s: %s",
-                scene_idx, clip_idx, build_production_context(clip, scene, global_ctx),
+                scene_idx, clip_idx,
+                build_production_context(clip, scene, global_ctx, series_guide),
             )
 
             action = clip.get("action") or ""
@@ -1654,6 +1661,13 @@ async def process_storyboard(
         # never fail or gate the storyboard job.
         qa_report = None
         try:
+            # #703 Part 2 step 1: re-read the guide so the prohibitions linter can
+            # check the generated clips against what the guide actually banned. Own
+            # try/except-free — `load_series_video_guide` is already fail-open, and
+            # the surrounding block keeps QA non-blocking regardless.
+            qa_series_guide = await load_series_video_guide(
+                getattr(job, "series_id", None), f"[STORYBOARD-QA] {job_id}"
+            )
             qa_report = build_storyboard_qa_report(
                 job_id,
                 result,
@@ -1664,6 +1678,7 @@ async def process_storyboard(
                 selected_trailer_script=job.selected_trailer_script,
                 source_text=job.source_text,
                 repaired=repaired_records,
+                series_guide=qa_series_guide,
             )
             qa_items = qa_report.get("items", [])
             failed_items = [item["item"] for item in qa_items if item.get("status") == "fail"]
@@ -2052,6 +2067,15 @@ async def _generate_storyboard_with_gemini(
 
     adapted_mode = bool(adapted_scenes_list)
 
+    # Series Video Guide (#703 Part 1, injection site 1 of 2). Loaded once per job
+    # and threaded to both the prompt block and the production-context resolver, so
+    # the guide reaches the storyboard through exactly one read. Fail-open: a None
+    # guide renders "" and this prompt is byte-identical to today's.
+    series_guide = await load_series_video_guide(
+        getattr(job, "series_id", None), f"[STORYBOARD] {job.id}"
+    )
+    series_guide_block = build_storyboard_series_guide_block(series_guide)
+
     # V2: build clip-spec block and translation instructions; V1: use existing adapted_scenes_block
     if is_v2:
         _adaptation_result = getattr(job, "story_adaptation_result", None) or {}
@@ -2060,7 +2084,7 @@ async def _generate_storyboard_with_gemini(
             "techLevel": _adaptation_result.get("techLevel"),
             "visualTheme": _adaptation_result.get("visualTheme"),
         }
-        clip_spec_block = _build_clip_spec_block(adapted_scenes_list, _global_ctx)
+        clip_spec_block = _build_clip_spec_block(adapted_scenes_list, _global_ctx, series_guide)
         translation_mode_instructions = _build_translation_mode_instructions()
         adapted_scenes_block = ""
         logger.info(
@@ -2118,6 +2142,7 @@ async def _generate_storyboard_with_gemini(
         character_appearances_block=character_appearances_block,
         direction_pattern_block=direction_pattern_block,
         two_stage_derive=two_stage_derive,
+        series_guide_block=series_guide_block,
     )
     result, usage_metadata = await provider.generate_structured(
         settings.storyboard_llm_model,

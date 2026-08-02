@@ -16,6 +16,9 @@ interface StorySplitterSubmitRequest {
   // numParts is ignored. seriesId continues episode numbering across jobs.
   autoEpisodes?: boolean;
   seriesId?: string;
+  // #702: forwarded to the Series Video Guide generated off the first split of a
+  // series. Does not affect the split itself.
+  genreHint?: string;
   episodeMinChars?: number;
   episodeMaxChars?: number;
 }
@@ -42,6 +45,7 @@ export async function POST(request: NextRequest) {
       api_key: body.apiKey,
       auto_episodes: body.autoEpisodes ?? false,
       series_id: body.seriesId,
+      genre_hint: body.genreHint,
       episode_min_chars: body.episodeMinChars,
       episode_max_chars: body.episodeMaxChars,
     };

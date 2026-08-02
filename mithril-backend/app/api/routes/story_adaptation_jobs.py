@@ -16,6 +16,7 @@ from app.models.job import (
     StoryAdaptationJobStatusResponse,
     StoryAdaptationResult,
 )
+from app.core.episode_video_script import build_episode_video_script
 from app.services.firestore import get_job_queue_service
 from app.workers.tasks import process_story_adaptation_job
 
@@ -92,13 +93,24 @@ async def get_story_adaptation_job_status(
     result = None
     if job.status == JobStatus.COMPLETED and job.story_adaptation_result:
         raw = job.story_adaptation_result
+        adapted_scenes = raw.get("adaptedScenes", [])
+        episode_goal = raw.get("episodeGoal")
+        emotion_curve = raw.get("emotionCurve")
         result = StoryAdaptationResult(
-            adapted_scenes=[AdaptedScene(**s) for s in raw.get("adaptedScenes", [])],
+            adapted_scenes=[AdaptedScene(**s) for s in adapted_scenes],
             genre=raw.get("genre", ""),
             adaptation_notes=raw.get("adaptationNotes", ""),
             estimated_total_duration=raw.get("estimatedTotalDuration", ""),
             character_summary=raw.get("characterSummary", []),
             total_clip_count=raw.get("totalClipCount"),
+            episode_goal=episode_goal,
+            emotion_curve=emotion_curve,
+            episode_video_script=build_episode_video_script(
+                adapted_scenes,
+                part_index=job.part_index,
+                episode_goal=episode_goal,
+                emotion_curve=emotion_curve,
+            ),
         )
 
     return StoryAdaptationJobStatusResponse(

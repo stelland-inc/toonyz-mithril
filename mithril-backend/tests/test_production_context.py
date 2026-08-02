@@ -183,3 +183,51 @@ def test_build_context_camera_movement_uses_effective_resolver() -> None:
     scene = _scene(movement="dolly", clips=[{}])
     ctx = build_production_context({}, scene, {})
     assert ctx["visualHints"]["cameraFocus"]["cameraMovement"] == "dolly"
+
+
+# ---------------------------------------------------------------------------
+# Series tier (#703 Part 1) — the guide merged in through the one resolver
+# ---------------------------------------------------------------------------
+
+
+def test_series_tier_defaults_to_empty_when_no_guide():
+    # Same never-invent rule as `global`: absent guide -> empty, never a value.
+    ctx = build_production_context({}, {})
+    assert ctx["series"] == {
+        "directingPhilosophy": None,
+        "worldTone": None,
+        "recurringVisualMotifs": [],
+        "characterDirectingNotes": {},
+        "prohibitions": [],
+    }
+
+
+def test_series_tier_exposes_the_frozen_guide():
+    guide = {
+        "directingPhilosophy": "Long restrained holds.",
+        "worldTone": "Cold and gilded.",
+        "recurringVisualMotifs": ["crowns tied to loss"],
+        "characterDirectingNotes": {"LEON_PRESENT": "off-center"},
+        "prohibitions": ["no unmotivated slow motion"],
+    }
+    ctx = build_production_context({}, {}, None, guide)
+    assert ctx["series"]["directingPhilosophy"] == "Long restrained holds."
+    assert ctx["series"]["prohibitions"] == ["no unmotivated slow motion"]
+    assert ctx["series"]["characterDirectingNotes"] == {"LEON_PRESENT": "off-center"}
+
+
+def test_tone_mood_prefers_the_authored_scene_field_over_the_series_tone():
+    # §6 absorption is INHERITANCE, not retirement: Pass B still authors
+    # directionStyleMood and it must keep winning where it exists.
+    guide = {"worldTone": "Cold and gilded."}
+    scene = {"directionStyleMood": "claustrophobic, close"}
+    assert build_production_context({}, scene, None, guide)["sceneFlow"]["toneMood"] == (
+        "claustrophobic, close"
+    )
+
+
+def test_tone_mood_inherits_series_world_tone_when_scene_authored_none():
+    guide = {"worldTone": "Cold and gilded."}
+    assert build_production_context({}, {}, None, guide)["sceneFlow"]["toneMood"] == (
+        "Cold and gilded."
+    )

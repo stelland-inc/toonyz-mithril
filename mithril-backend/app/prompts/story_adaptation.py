@@ -97,6 +97,10 @@ STORY_ADAPTATION_SCHEMA = {
                                 # deterministic in the handler, not a second model judgment.
                                 "shots": {
                                     "type": "ARRAY",
+                                    # #707 (epic #686): bounds the blast radius of relaxing the
+                                    # 2-shot prompt ceiling to 5 — the absent bound was why the
+                                    # defensive clamp in clip_splitting.cap_shots existed.
+                                    "maxItems": 5,
                                     "items": {
                                         "type": "OBJECT",
                                         "properties": {
@@ -251,13 +255,20 @@ CLIP_EMOTION_PROGRESSION_SCHEMA = {
 ACTION_SCRIPT_SCHEMA = {
     "type": "OBJECT",
     "properties": {
+        # Episode-level (#704, spec Part B §5.1). Optional — the whole action-script
+        # pass is fail-open, so a miss here just leaves the EVS projection without
+        # episodeGoal/emotionCurve rather than failing the job.
+        "episode_goal": {"type": "STRING"},
+        "emotion_curve": {"type": "STRING"},
         "scenes": {
             "type": "ARRAY",
             "items": {
                 "type": "OBJECT",
                 "properties": {
                     "scene_index": {"type": "INTEGER"},
-                    "action_script": {"type": "STRING"},
+                    # #704 (spec §5.2): array of beats, not one continuous string —
+                    # Part C's shot breakdown consumes this per beat.
+                    "action_script": {"type": "ARRAY", "items": {"type": "STRING"}},
                     "clips": {
                         "type": "ARRAY",
                         "items": {
@@ -449,8 +460,8 @@ def _example_to_ref(ex: dict) -> dict:
 # shot_count instruction: the model no longer decides split-vs-multi-shot itself, it only
 # declares each shot's subject, and the handler branches deterministically on whether the
 # subjects match.
-_SHOTS_INSTRUCTION = """- shots (선택, 기본값 없음 = 이 클립은 단일 shot): 이 클립 안에 뚜렷이 구분되는 두 번째 시각적
-  순간이 있을 때만 2개의 shot 객체 배열로 작성하세요. 3개 이상은 아직 지원되지 않으니 사용하지 마세요.
+_SHOTS_INSTRUCTION = """- shots (선택, 기본값 없음 = 이 클립은 단일 shot): 이 클립 안에 뚜렷이 구분되는 시각적
+  순간이 여러 개 있을 때만 2~5개의 shot 객체 배열로 작성하세요.
   각 shot은 {{subject, size, content, transitionOut}}을 가집니다 — subject는 그 shot에서 화면을
   실제로 채우는 인물/사물(예: "용", "루안", "왕관"), size는 샷 사이즈(예: "Extreme Close-up"),
   content는 그 shot에서 벌어지는 내용, transitionOut은 그 shot이 끝나는 방식입니다.
@@ -786,7 +797,7 @@ def _build_emotion_progression_prompt(qualifying_scenes: list[tuple[int, dict]])
 각 씬(scene_index)과 클립(clip_index)에 대해 다시 작성된 emotional_beat를 JSON으로 출력하세요."""
 
 
-def _build_action_script_prompt(scenes: list[dict]) -> str:
+def _build_action_script_prompt(scenes: list[dict], cliffhanger_sentence: str | None = None) -> str:
     blocks = []
     for scene_index, scene in enumerate(scenes):
         clips = scene.get("clips", [])
@@ -816,14 +827,21 @@ def _build_action_script_prompt(scenes: list[dict]) -> str:
             )
         blocks.append(f"씬 {scene_index}:\n" + "\n".join(clip_lines))
     scenes_block = "\n\n".join(blocks)
-    return f"""각 씬의 순서대로 정렬된 클립들을 엮어, 그 씬을 관통하는 연속적인 액션 라인 산문 대본
-(action_script)을 작성하세요. 다음 규칙을 반드시 지키세요:
+    cliffhanger_rule = (
+        f'- emotion_curve는 반드시 이 에피소드의 클리프행어 문장에서 끝나야 합니다: "{cliffhanger_sentence}"\n'
+        if cliffhanger_sentence
+        else "- emotion_curve는 이 에피소드가 도달하는 감정적 종착점으로 마무리하세요.\n"
+    )
+    return f"""각 씬의 순서대로 정렬된 클립들을 엮어, 그 씬을 관통하는 액션 라인 대본(action_script)을
+비트(beat) 단위 배열로 작성하세요. 다음 규칙을 반드시 지키세요:
 
-- 현재 시제(present tense)와 짧은 문장을 사용하세요.
+- action_script는 문자열 하나가 아니라, 비트마다 하나씩 담은 문자열 배열입니다. 각 원소는
+  현재 시제(present tense)의 짧은 문장 1~2개로, 대체로 클립 하나 또는 인접한 소수의 클립과 대응합니다.
 - 캐릭터의 이름(NAME)을 문장의 주어로 사용하세요.
-- 클립 순서를 존중하고, "Suddenly / Then / As" 같은 연결어로 클립들을 매끄럽게 이으세요.
-- transition_out이 smash_cut 또는 whip_pan인 경우, 급격하고 갑작스러운 연결어를 사용하세요.
-- 대사(dialogue)는 그 감정 톤과 함께 자연스럽게 산문에 녹여 넣으세요.
+- 클립 순서를 존중하고, 배열 순서 자체가 흐름을 나타내므로 "Suddenly / Then / As" 같은 연결어는
+  각 비트 내부에서만 필요할 때 사용하세요.
+- transition_out이 smash_cut 또는 whip_pan인 경우, 그 비트는 급격하고 갑작스러운 어조로 쓰세요.
+- 대사(dialogue)는 그 감정 톤과 함께 자연스럽게 비트 문장에 녹여 넣으세요.
 - 카메라 용어(ECU, push-in, pan 등)는 절대 사용하지 마세요 — 오직 액션 / 표정 / 대사만 서술하세요.
 - 클립에 없는 사건을 새로 지어내지 마세요.
 - action_script는 클립의 action/dialogue 텍스트와 반드시 같은 언어로 작성하세요 — 번역하지 마세요.
@@ -837,10 +855,16 @@ def _build_action_script_prompt(scenes: list[dict]) -> str:
 - clip_narrative는 클립의 action/dialogue 텍스트와 반드시 같은 언어로 작성하세요 — 번역하지 마세요.
 - 씬의 모든 클립(clip_index)에 대해 빠짐없이 clip_narrative를 작성하세요.
 
+마지막으로, 전체 에피소드에 대해 딱 한 번씩 다음 두 필드를 작성하세요 (씬 단위가 아닌 최상위 필드):
+- episode_goal: 이 에피소드가 서사적으로 무엇을 성취하는지 1~2문장으로.
+- emotion_curve: 에피소드 전체를 관통하는 감정적 궤적을 화살표로 연결해 작성하세요
+  (예: "호기심 → 긴장 → 공포 → 카타르시스").
+{cliffhanger_rule}
 씬 목록:
 {scenes_block}
 
-각 씬(scene_index)마다 하나의 {{scene_index, action_script, clips: [{{clip_index, clip_narrative}}, ...]}}를
+최상위에 {{episode_goal, emotion_curve, scenes: [...]}}를, 각 씬(scene_index)마다 하나의
+{{scene_index, action_script: [...], clips: [{{clip_index, clip_narrative}}, ...]}}를
 JSON으로 출력하세요."""
 
 

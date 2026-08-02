@@ -303,7 +303,13 @@ def evaluate_no_camera_terms_qa(scenes: list[dict]) -> QARubricItem:
     violations: list[dict] = []
 
     for scene_index, scene in enumerate(scenes):
-        action_script = str(scene.get("actionScript") or "")
+        # #704: actionScript is a beat array; joining avoids matching against the
+        # Python repr (brackets/quotes) of a bare `str(list)` call.
+        raw_action_script = scene.get("actionScript")
+        if isinstance(raw_action_script, list):
+            action_script = " ".join(b for b in raw_action_script if isinstance(b, str))
+        else:
+            action_script = str(raw_action_script or "")
         for match in _CAMERA_TERM_RE.finditer(action_script):
             violations.append({
                 "scene_index": scene_index, "field": "actionScript", "term": match.group(0),

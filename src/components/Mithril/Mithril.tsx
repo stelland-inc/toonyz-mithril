@@ -41,6 +41,7 @@ import WebnovelTrailer from "./WebnovelTrailer";
 import WebnovelTrailerStoryboardGenerator from "./WebnovelTrailerStoryboardGenerator";
 import WebnovelStoryboardGenerator from "./WebnovelStoryboardGenerator";
 import StoryAdaptation from "./StoryAdaptation";
+import VideoScript from "./VideoScript";
 import DirectionAnalysis from "./DirectionAnalysis";
 import WebnovelTrailerBgSheetGenerator from "./WebnovelTrailerBgSheetGenerator";
 import WebnovelTrailerImageGeneratorWrapper from "./WebnovelTrailerImageGenerator/ImageGeneratorWrapper";
@@ -86,6 +87,7 @@ const STAGE_COMPONENTS: Record<string, ComponentType> = {
   'WebnovelTrailerStoryboardGenerator': WebnovelTrailerStoryboardGenerator,
   'WebnovelStoryboardGenerator': WebnovelStoryboardGenerator,
   'StoryAdaptation': StoryAdaptation,
+  'VideoScript': VideoScript,
   'DirectionAnalysis': DirectionAnalysis,
   'WebnovelTrailerBgSheetGenerator': WebnovelTrailerBgSheetGenerator,
   'WebnovelTrailerImageGenerator': WebnovelTrailerImageGeneratorWrapper,
