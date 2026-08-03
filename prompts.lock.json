@@ -1,27 +1,27 @@
 {
   "bg-analyze-consistency-v1": {
     "version": "1.0.0",
-    "hash": "f6ca1fa53f9b"
+    "hash": "6673d89a871e"
   },
   "bg-analyze-reference-v1": {
     "version": "1.0.0",
-    "hash": "fa8b09296c56"
+    "hash": "db10275bec10"
   },
   "bg-analyze-v1": {
     "version": "1.0.0",
-    "hash": "9cbfa6a994a3"
+    "hash": "25899d40d24a"
   },
   "bg-from-sketch-v1": {
     "version": "1.0.0",
-    "hash": "1fb29e6057f5"
+    "hash": "189055b5e0dd"
   },
   "bg-generate-image-negative-v1": {
     "version": "1.0.0",
-    "hash": "84b13b9425f9"
+    "hash": "0bd737430988"
   },
   "bg-plan-prompts-v1": {
     "version": "1.0.0",
-    "hash": "12913cdbce77"
+    "hash": "2d9feacd1740"
   },
   "character-analyze-v1": {
     "version": "1.0.0",
@@ -49,7 +49,7 @@
   },
   "manga-analyze-storyboard-v1": {
     "version": "1.0.0",
-    "hash": "dc79361266fe"
+    "hash": "20388ce6fe77"
   },
   "manga-character-sheet-v1": {
     "version": "1.0.0",
@@ -57,23 +57,23 @@
   },
   "manga-detect-character-bbox-v1": {
     "version": "1.0.0",
-    "hash": "2c8210f45d82"
+    "hash": "c36efbd4cca4"
   },
   "manga-extract-characters-v1": {
     "version": "1.0.0",
-    "hash": "4a219168285f"
+    "hash": "9ac5a1393b60"
   },
   "manga-generate-storyboard-v1": {
     "version": "1.0.0",
-    "hash": "ae79950fe14f"
+    "hash": "07b50fd1ebf4"
   },
   "manga-split-start-end-v1": {
     "version": "1.0.0",
-    "hash": "62797d7f87cd"
+    "hash": "48944596f1e2"
   },
   "manga-suggest-palette-v1": {
     "version": "1.0.0",
-    "hash": "529017779fe3"
+    "hash": "e85005ff3279"
   },
   "master-prompt-by-genre-v1": {
     "version": "1.0.0",
@@ -89,15 +89,15 @@
   },
   "nsfw-revise-prompt-system-v1": {
     "version": "1.0.0",
-    "hash": "9baf107a7a4d"
+    "hash": "0c820df1c2b7"
   },
   "nsfw-revise-prompt-user-v1": {
     "version": "1.0.0",
-    "hash": "587970b8b562"
+    "hash": "684d3ef27e28"
   },
   "split-start-end-frames-v1": {
     "version": "1.0.0",
-    "hash": "b12f10681845"
+    "hash": "f52d1f0e1e60"
   },
   "story-splitter-system-v1": {
     "version": "1.0.0",
@@ -113,7 +113,7 @@
   },
   "thumbnail-generate-v1": {
     "version": "1.0.0",
-    "hash": "ddeccf064b81"
+    "hash": "612c2f942c8d"
   },
   "trailer-anime-a-v1": {
     "version": "1.0.0",
