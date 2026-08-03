@@ -54,17 +54,24 @@ const PASSTHROUGH_ROUTES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Routes whose prompt is still inline, deliberately deferred: each has a
- * genuine backend twin and #718 may resolve the pair by deleting the frontend
- * side, which would waste the migration. Shrinks to empty as #718/#719 land.
+ * Routes whose prompt is still inline, deliberately deferred. Shrinks to empty
+ * as #718/#719 land.
  *
- * `manga/split-panels` is NOT here — it imports `@google/genai` directly, so
- * check 1 cannot see it. It is carried by `BYPASSING_ROUTES` instead.
+ * The #719 step-2 scan resolved the rest of this list by deletion rather than
+ * migration — `storyboard-editor/generate-image` and `manga/split-panels` were
+ * byte-identical twins of backend prompts with no reachable caller, and are
+ * gone.
  */
 const PENDING_MIGRATION: ReadonlySet<string> = new Set([
-  'id-converter/convert-chunk/route.ts', // #718 — twin: id_converter_generation.py
-  'storyboard-editor/generate-image/route.ts', // #718 — twin: storyboard_editor_generation.py
-  'storyboard-editor/remix-image/route.ts', // #718 — twin: storyboard_editor_generation.py
+  // #718 — byte-identical twin of ACTIVE_STORYBOARD_EDITOR_REMIX_PROMPT, but
+  // its live callers are PanelEditor and ModelsLabStyleConverter, neither of
+  // which has a backend job type. Resolution is keep-both + parity test, so
+  // this one does get migrated.
+  'storyboard-editor/remix-image/route.ts',
+  // #718 — no frontend caller, but the dead prompt carries localization rules
+  // the live backend one lacks. Those get ported before the route is deleted,
+  // which is a wording change needing its own eval run.
+  'id-converter/convert-chunk/route.ts',
 ]);
 
 /**
@@ -80,7 +87,6 @@ const BYPASSING_ROUTES: ReadonlySet<string> = new Set([
   // prompt already migrated (mangaGenerateStoryboardV1) but the call still
   // bypasses the wrapper, so no promptVersion reaches the logger
   'manga/generate-storyboard/route.ts',
-  'manga/split-panels/route.ts', // #719 — own PR, behaviour change not a pure move
   'nano_banana/route.ts', // passthrough prompt; imports both paths
 ]);
 
@@ -296,7 +302,6 @@ describe('frontend prompt version guard', () => {
     // Guards against the list being used as a dumping ground for new work.
     expect([...PENDING_MIGRATION].sort()).toEqual([
       'id-converter/convert-chunk/route.ts',
-      'storyboard-editor/generate-image/route.ts',
       'storyboard-editor/remix-image/route.ts',
     ]);
   });
