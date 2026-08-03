@@ -43,6 +43,10 @@
     "version": "2.0.0",
     "hash": "6ecf5fc8c8cb"
   },
+  "character-mode-v1": {
+    "version": "1.0.0",
+    "hash": "de44f7a96728"
+  },
   "manga-analyze-storyboard-v1": {
     "version": "1.0.0",
     "hash": "dc79361266fe"
