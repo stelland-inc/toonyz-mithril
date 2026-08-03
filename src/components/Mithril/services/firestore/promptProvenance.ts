@@ -68,9 +68,18 @@ const provenanceDocId = (promptStamp: string) => promptStamp.replace(/\//g, '_')
  */
 export async function recordPromptProvenance(
   projectId: string,
-  provenance: PromptProvenance | undefined | null,
+  provenance: PromptProvenance | PromptProvenance[] | undefined | null,
 ): Promise<void> {
   if (!projectId || !provenance) return;
+
+  // Some routes render two templates into one call (a system and a user
+  // prompt). Both ran, so both get an entry — attributing the output to only
+  // one of them would make the ledger wrong in exactly the way it exists to
+  // prevent.
+  if (Array.isArray(provenance)) {
+    await Promise.all(provenance.map((entry) => recordPromptProvenance(projectId, entry)));
+    return;
+  }
 
   try {
     await setDoc(

@@ -2,6 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import { fetchImageAsBase64 } from "@/utils/fetchImage";
 import { nsfwRevisePromptSystemV1, nsfwRevisePromptUserV1 } from '@/lib/ai/prompts/misc';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-3.5-flash";
+const STAGE = "nsfw-revise-prompt";
+
+// Two templates are rendered into one call (system + user). Both ran, so
+// both are recorded — attributing the output to one of them would make the
+// ledger wrong in the way it exists to prevent (#712).
+const PROMPT_PROVENANCE = [
+  buildPromptProvenance(nsfwRevisePromptSystemV1, MODEL, STAGE),
+  buildPromptProvenance(nsfwRevisePromptUserV1, MODEL, STAGE),
+];
 
 interface RequestBody {
   imageUrl: string;       // S3 URL of the finalized image
@@ -31,7 +45,7 @@ export async function POST(req: NextRequest) {
     const response = await callGeminiText({
       apiKey,
       params: {
-        model: "gemini-3.5-flash",
+        model: MODEL,
         config: { systemInstruction },
         contents: [
           {
@@ -46,7 +60,7 @@ export async function POST(req: NextRequest) {
         ],
       },
       meta: {
-        stage: 'nsfw-revise-prompt',
+        stage: STAGE,
         routeKind: 'direct',
         promptVersion: nsfwRevisePromptSystemV1.version,
       },
@@ -57,7 +71,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No revised prompt returned" }, { status: 500 });
     }
 
-    return NextResponse.json({ revisedPrompt: revised });
+    return NextResponse.json({
+      revisedPrompt: revised,
+      promptProvenance: PROMPT_PROVENANCE,
+    });
   } catch (err: unknown) {
     console.error("[revise-prompt]", err);
     return NextResponse.json({ error: normalizeGeminiError(err) }, { status: 500 });

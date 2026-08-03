@@ -1471,6 +1471,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "API request failed");
 
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
+
       // Update Firestore with new imagePrompt and imagePromptEnd values
       if (currentProjectId) {
         for (let sceneIndex = 0; sceneIndex < data.scenes.length; sceneIndex++) {

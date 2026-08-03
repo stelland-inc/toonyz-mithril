@@ -4,6 +4,12 @@ import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
 import { validateImageOutput } from '@/lib/ai/validators/image';
 import { AIOutputError } from '@/lib/ai/errors';
 import { thumbnailGenerateV1 } from '@/lib/ai/prompts/misc';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-2.5-flash-image";
+const STAGE = "thumbnail-generate";
 
 interface RequestBody {
   sceneContext: string;
@@ -83,7 +89,7 @@ export async function POST(request: NextRequest) {
     const response = await callGeminiImage({
       apiKey,
       params: {
-        model: "gemini-2.5-flash-image",
+        model: MODEL,
         contents: { parts },
         config: {
           imageConfig: {
@@ -91,7 +97,7 @@ export async function POST(request: NextRequest) {
           },
         },
       },
-      meta: { stage: 'thumbnail-generate', routeKind: 'direct', promptVersion: thumbnailGenerateV1.version },
+      meta: { stage: STAGE, routeKind: 'direct', promptVersion: thumbnailGenerateV1.version },
     });
 
     const candidate = response.candidates?.[0];
@@ -110,7 +116,10 @@ export async function POST(request: NextRequest) {
             }
             throw err;
           }
-          return NextResponse.json({ imageBase64 });
+          return NextResponse.json({
+            imageBase64,
+            promptProvenance: buildPromptProvenance(thumbnailGenerateV1, MODEL, STAGE),
+          });
         }
       }
     }

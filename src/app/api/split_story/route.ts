@@ -4,6 +4,12 @@ import { callGeminiText, isRetryableGeminiError } from '@/lib/ai/gemini';
 import { validateStorySplitterOutput } from '@/lib/ai/validators/storySplitter';
 import { AIOutputError } from '@/lib/ai/errors';
 import { ACTIVE_STORYBOARD_PROMPT } from '@/lib/ai/prompts/storyboard';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-2.5-pro";
+const STAGE = "split-story";
 
 interface StorySpitterRequest {
   text: string;
@@ -51,7 +57,7 @@ async function splitTextWithCliffhangers(
     const response = await callGeminiText({
       apiKey,
       params: {
-        model: "gemini-2.5-pro",
+        model: MODEL,
         contents: `다음 전체 스크립트를 ${numParts}개의 파트로 나누고, 각 파트의 클리프행어를 분석해주세요:\n\n---\n${text}\n---`,
         config: {
           systemInstruction,
@@ -97,7 +103,7 @@ async function splitTextWithCliffhangers(
           },
         },
       },
-      meta: { stage: 'split-story', routeKind: 'direct', promptVersion: ACTIVE_STORYBOARD_PROMPT.version },
+      meta: { stage: STAGE, routeKind: 'direct', promptVersion: ACTIVE_STORYBOARD_PROMPT.version },
     });
 
     const responseText = response.text?.trim();
@@ -222,7 +228,10 @@ export async function POST(request: NextRequest) {
       numParts
     );
 
-    return NextResponse.json({ parts });
+    return NextResponse.json({
+      parts,
+      promptProvenance: buildPromptProvenance(ACTIVE_STORYBOARD_PROMPT, MODEL, STAGE),
+    });
   } catch (error: unknown) {
     console.error("Error in story-splitter API:", error);
 

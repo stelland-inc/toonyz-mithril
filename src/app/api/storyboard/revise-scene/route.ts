@@ -2,6 +2,20 @@ import { NextRequest, NextResponse } from "next/server";
 import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
 import type { Scene, Continuity } from "@/components/Mithril/StoryboardGenerator/types";
 import { storyboardReviseSceneSystemV1, storyboardReviseSceneUserV1 } from '@/lib/ai/prompts/storyboard';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-2.5-flash";
+const STAGE = "storyboard-revise-scene";
+
+// Two templates are rendered into one call (system + user). Both ran, so
+// both are recorded — attributing the output to one of them would make the
+// ledger wrong in the way it exists to prevent (#712).
+const PROMPT_PROVENANCE = [
+  buildPromptProvenance(storyboardReviseSceneSystemV1, MODEL, STAGE),
+  buildPromptProvenance(storyboardReviseSceneUserV1, MODEL, STAGE),
+];
 
 export const maxDuration = 60;
 
@@ -85,14 +99,14 @@ export async function POST(request: NextRequest) {
     const response = await callGeminiText({
       apiKey,
       params: {
-        model: "gemini-2.5-flash",
+        model: MODEL,
         contents: [{ role: "user", parts: [{ text: userPrompt }] }],
         config: {
           systemInstruction: { parts: [{ text: systemPrompt }] },
         },
       },
       meta: {
-        stage: "storyboard-revise-scene",
+        stage: STAGE,
         routeKind: "direct",
         promptVersion: storyboardReviseSceneSystemV1.version,
       },
@@ -134,7 +148,10 @@ export async function POST(request: NextRequest) {
       clips: revisedClips,
     };
 
-    return NextResponse.json({ revisedScene });
+    return NextResponse.json({
+      revisedScene,
+      promptProvenance: PROMPT_PROVENANCE,
+    });
   } catch (error: unknown) {
     console.error("[storyboard/revise-scene] Error:", error);
     return NextResponse.json(

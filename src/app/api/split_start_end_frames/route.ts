@@ -3,6 +3,12 @@ import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import type { Scene } from "@/components/Mithril/StoryboardGenerator/types";
 import { splitStartEndFramesV1 } from '@/lib/ai/prompts/misc';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-2.5-flash";
+const STAGE = "split-start-end-frames";
 
 interface SplitRequest {
   scenes: Scene[];
@@ -84,7 +90,7 @@ async function splitStartEndFramesWithRetry(
       const response = await callGeminiText({
         apiKey,
         params: {
-          model: "gemini-2.5-flash",
+          model: MODEL,
           contents: `${masterPrompt}\n\n**콘티 데이터 (index와 prompt 쌍):**\n${JSON.stringify(promptData)}\n\n각 항목의 index를 결과에 그대로 포함시켜 주세요.`,
           config: {
             responseMimeType: "application/json",
@@ -92,7 +98,7 @@ async function splitStartEndFramesWithRetry(
           },
         },
         meta: {
-          stage: 'split-start-end-frames',
+          stage: STAGE,
           routeKind: 'direct',
           promptVersion: splitStartEndFramesV1.version,
         },
@@ -173,7 +179,10 @@ export async function POST(request: NextRequest) {
 
     const result = await splitStartEndFramesWithRetry(scenes, apiKey);
 
-    return NextResponse.json({ scenes: result });
+    return NextResponse.json({
+      scenes: result,
+      promptProvenance: buildPromptProvenance(splitStartEndFramesV1, MODEL, STAGE),
+    });
   } catch (error: unknown) {
     console.error("Error in split_start_end_frames API:", error);
     return NextResponse.json(
