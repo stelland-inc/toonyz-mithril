@@ -54,8 +54,14 @@ jobs:
         with:
           python-version: '3.11'
 
+      # The guard tests themselves need only pytest — `app/prompts/` is pure
+      # stdlib and `test_prompt_version_guard.py` is an AST scan. pydantic is
+      # for `tests/conftest.py`, which pytest auto-loads regardless of which
+      # test files are selected and which imports `app.models.job`.
+      # Deliberately not installing requirements.txt: it pulls numba, opencv,
+      # chromadb and pyrender for a job that reads source files.
       - name: Install test dependencies
-        run: pip install pytest
+        run: pip install pytest pydantic
 
       # test_prompt_version_guard.py (#717, tightened in #720) ran nowhere in CI
       # until now — only the lockfile test was wired up.
