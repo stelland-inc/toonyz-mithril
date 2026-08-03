@@ -63,11 +63,6 @@ const PASSTHROUGH_ROUTES: ReadonlySet<string> = new Set([
  * gone.
  */
 const PENDING_MIGRATION: ReadonlySet<string> = new Set([
-  // #718 — byte-identical twin of ACTIVE_STORYBOARD_EDITOR_REMIX_PROMPT, but
-  // its live callers are PanelEditor and ModelsLabStyleConverter, neither of
-  // which has a backend job type. Resolution is keep-both + parity test, so
-  // this one does get migrated.
-  'storyboard-editor/remix-image/route.ts',
   // #718 — no frontend caller, but the dead prompt carries localization rules
   // the live backend one lacks. Those get ported before the route is deleted,
   // which is a wording change needing its own eval run.
@@ -300,10 +295,7 @@ describe('frontend prompt version guard', () => {
 
   it('the deferred-migration list only holds routes gated on #718', () => {
     // Guards against the list being used as a dumping ground for new work.
-    expect([...PENDING_MIGRATION].sort()).toEqual([
-      'id-converter/convert-chunk/route.ts',
-      'storyboard-editor/remix-image/route.ts',
-    ]);
+    expect([...PENDING_MIGRATION].sort()).toEqual(['id-converter/convert-chunk/route.ts']);
   });
 });
 

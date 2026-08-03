@@ -103,6 +103,10 @@
     "version": "1.0.0",
     "hash": "ecaaf5535ebb"
   },
+  "storyboard-editor-remix-v1": {
+    "version": "1.0.0",
+    "hash": "df6dad58c488"
+  },
   "storyboard-revise-scene-system-v1": {
     "version": "1.0.0",
     "hash": "105139642a5d"
