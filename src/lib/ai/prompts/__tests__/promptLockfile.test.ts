@@ -8,6 +8,7 @@
  *   npm run prompts:lock
  */
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { describe, expect, it } from 'vitest';
 
@@ -53,7 +54,9 @@ describe('prompt lockfile guard', () => {
     if (versionMatches && !hashMatches) {
       throw new Error(
         `Prompt '${entry.id}' source changed but version is still '${entry.version}'. ` +
-          `Either bump the version, or if intentional, run: npm run prompts:lock`,
+          `Bump the template's version, then run: npm run prompts:lock. ` +
+          `Relocking without a bump records the new text under the old version — ` +
+          `the exact lie this guard exists to catch.`,
       );
     }
 
@@ -91,5 +94,27 @@ describe('prompt hash stability across builds', () => {
       value: original,
       configurable: true,
     });
+  });
+
+  // Regression: the hash was line-ending sensitive, so a lockfile written on a
+  // CRLF checkout (`core.autocrlf=true`, no `.gitattributes`) failed on Linux
+  // CI for *every* template, reported as "source changed but version is still
+  // ...". Nothing had changed. Hashes must be LF-canonical on every platform.
+  it('hash is unaffected by CRLF vs LF line endings', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prompt-eol-'));
+
+    try {
+      const hashesFor = (eol: '\n' | '\r\n') =>
+        PROMPT_MODULE_FILES.map((file) => {
+          const lf = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+          const target = path.join(tmpDir, path.basename(file));
+          fs.writeFileSync(target, eol === '\n' ? lf : lf.replace(/\n/g, '\r\n'));
+          return hashPromptModule(target);
+        }).flat();
+
+      expect(hashesFor('\r\n')).toEqual(hashesFor('\n'));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

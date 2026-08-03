@@ -53,7 +53,9 @@ function cmdCheck(): number {
     if (locked.hash !== entry.hash && locked.version === entry.version) {
       failures.push(
         `'${id}' prompt text changed but version is still '${entry.version}'. ` +
-          `Either bump the version, or if intentional, run: npm run prompts:lock`,
+          `Bump the template's version, then run: npm run prompts:lock. ` +
+          `Relocking without a bump records the new text under the old version — ` +
+          `the exact lie this guard exists to catch.`,
       );
     } else if (locked.version !== entry.version || locked.hash !== entry.hash) {
       failures.push(`'${id}' lockfile entry is stale. Run: npm run prompts:lock`);

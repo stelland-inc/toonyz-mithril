@@ -1,103 +1,103 @@
 {
   "bg-analyze-consistency-v1": {
     "version": "1.0.0",
-    "hash": "6673d89a871e"
+    "hash": "f6ca1fa53f9b"
   },
   "bg-analyze-reference-v1": {
     "version": "1.0.0",
-    "hash": "db10275bec10"
+    "hash": "fa8b09296c56"
   },
   "bg-analyze-v1": {
     "version": "1.0.0",
-    "hash": "25899d40d24a"
+    "hash": "9cbfa6a994a3"
   },
   "bg-from-sketch-v1": {
     "version": "1.0.0",
-    "hash": "189055b5e0dd"
+    "hash": "1fb29e6057f5"
   },
   "bg-generate-image-negative-v1": {
     "version": "1.0.0",
-    "hash": "0bd737430988"
+    "hash": "84b13b9425f9"
   },
   "bg-plan-prompts-v1": {
     "version": "1.0.0",
-    "hash": "2d9feacd1740"
+    "hash": "12913cdbce77"
   },
   "character-analyze-v1": {
     "version": "1.0.0",
-    "hash": "7cce7ece48fa"
+    "hash": "65f4c22d45b5"
   },
   "character-detect-modes-v1": {
     "version": "1.0.0",
-    "hash": "405a6117a9fe"
+    "hash": "d467d4f83d93"
   },
   "character-edit-profile-v1": {
     "version": "1.0.0",
-    "hash": "ac0636122423"
+    "hash": "02cb475368d9"
   },
   "character-from-sketch-v1": {
     "version": "1.0.0",
-    "hash": "189055b5e0dd"
+    "hash": "1fb29e6057f5"
   },
   "character-master-sheet-v1": {
     "version": "2.0.0",
-    "hash": "6ecf5fc8c8cb"
+    "hash": "53073ad07489"
   },
   "character-mode-v1": {
     "version": "1.0.0",
-    "hash": "de44f7a96728"
+    "hash": "7e782d2e6d56"
   },
   "manga-analyze-storyboard-v1": {
     "version": "1.0.0",
-    "hash": "20388ce6fe77"
+    "hash": "dc79361266fe"
   },
   "manga-character-sheet-v1": {
     "version": "1.0.0",
-    "hash": "b49f7aedfb55"
+    "hash": "061af07f6b88"
   },
   "manga-detect-character-bbox-v1": {
     "version": "1.0.0",
-    "hash": "c36efbd4cca4"
+    "hash": "2c8210f45d82"
   },
   "manga-extract-characters-v1": {
     "version": "1.0.0",
-    "hash": "9ac5a1393b60"
+    "hash": "4a219168285f"
   },
   "manga-generate-storyboard-v1": {
     "version": "1.0.0",
-    "hash": "07b50fd1ebf4"
+    "hash": "ae79950fe14f"
   },
   "manga-split-start-end-v1": {
     "version": "1.0.0",
-    "hash": "48944596f1e2"
+    "hash": "62797d7f87cd"
   },
   "manga-suggest-palette-v1": {
     "version": "1.0.0",
-    "hash": "e85005ff3279"
+    "hash": "529017779fe3"
   },
   "master-prompt-by-genre-v1": {
     "version": "1.0.0",
-    "hash": "1c458dd494c8"
+    "hash": "885c683b501c"
   },
   "master-prompt-short-v1": {
     "version": "1.0.0",
-    "hash": "7de5c1fda871"
+    "hash": "b7ab762cdb1c"
   },
   "master-prompt-v1": {
     "version": "1.0.0",
-    "hash": "a3aa05704bba"
+    "hash": "3ffc65a8a0db"
   },
   "nsfw-revise-prompt-system-v1": {
     "version": "1.0.0",
-    "hash": "0c820df1c2b7"
+    "hash": "9baf107a7a4d"
   },
   "nsfw-revise-prompt-user-v1": {
     "version": "1.0.0",
-    "hash": "684d3ef27e28"
+    "hash": "587970b8b562"
   },
   "split-start-end-frames-v1": {
     "version": "1.0.0",
-    "hash": "f52d1f0e1e60"
+    "hash": "b12f10681845"
   },
   "storyboard-editor-remix-v1": {
     "version": "1.0.0",
@@ -113,18 +113,18 @@
   },
   "thumbnail-generate-v1": {
     "version": "1.0.0",
-    "hash": "612c2f942c8d"
+    "hash": "ddeccf064b81"
   },
   "trailer-anime-a-v1": {
     "version": "1.0.0",
-    "hash": "9354752a6245"
+    "hash": "c29a90b6ec6b"
   },
   "trailer-cinematic-a-v1": {
     "version": "1.0.0",
-    "hash": "8774ff51eb88"
+    "hash": "83dd137fee29"
   },
   "trailer-cinematic-b-v1": {
     "version": "1.0.0",
-    "hash": "a96106a96df7"
+    "hash": "f7a887c67ce7"
   }
 }

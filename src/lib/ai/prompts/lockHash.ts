@@ -29,7 +29,14 @@ function isExported(node: ts.VariableStatement): boolean {
  * SOME_CONSTANT (this is the case for trailer.ts's cinematic/anime prompts).
  */
 export function hashPromptModule(filePath: string): PromptHashEntry[] {
-  const source = fs.readFileSync(filePath, 'utf8');
+  // Normalize line endings before hashing. `node.getText()` returns raw source,
+  // so a CRLF checkout hashes differently from an LF one — every template, not
+  // just edited ones. With `core.autocrlf=true` and no `.gitattributes`, that
+  // means a lockfile written on Windows fails on Linux CI and vice versa, with
+  // the guard reporting it as "source changed but version is still ...".
+  // Hashes are LF-canonical on every platform. (The Python side gets this for
+  // free: `inspect.getsource` reads with universal newlines.)
+  const source = fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n');
   const sourceFile = ts.createSourceFile(filePath, source, ts.ScriptTarget.Latest, true);
 
   const topLevelConsts = new Map<string, string>();

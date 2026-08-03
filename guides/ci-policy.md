@@ -8,6 +8,7 @@ Three test layers protect the codebase:
 |---|---|---|
 | Contract tests | `src/test/routes/*.test.ts` | Yes |
 | Workflow / harness tests | `src/test/workflows/*.test.ts` | Yes |
+| Prompt guards | `src/lib/ai/prompts/__tests__/`, `mithril-backend/tests/test_prompt_*.py` | Yes |
 | Eval regression | `evals/` | No (informational) |
 
 ---
@@ -17,9 +18,12 @@ Three test layers protect the codebase:
 Triggered by every pull request targeting `main` (see `.github/workflows/ci.yml`).
 
 1. **Lint** — `npm run lint` (ESLint, must pass to proceed)
-2. **Unit + contract + workflow tests** — `npm test` (runs all vitest tests: route contracts, workflow harnesses, AI validators)
+2. **Unit + contract + workflow tests** — `npm test` (runs all vitest tests: route contracts, workflow harnesses, AI validators, and the frontend prompt lockfile + version guards)
+3. **Prompt guards (backend)** — job `prompt-guards` runs `pytest tests/test_prompt_lockfile.py tests/test_prompt_version_guard.py`
 
 All steps are blocking. A PR cannot merge while any of these fail.
+
+A failing prompt guard usually means a prompt's text was edited without bumping its `version`. See [prompt-management.md](prompt-management.md) for the edit workflow — regenerating the lockfile alone is the wrong fix.
 
 ---
 
@@ -48,8 +52,12 @@ The job is marked `continue-on-error: true`. Failures appear in the checks panel
 # Lint
 npm run lint
 
-# All vitest tests (contract + workflow + validators)
+# All vitest tests (contract + workflow + validators + prompt guards)
 npm test
+
+# Prompt lockfiles (see prompt-management.md)
+npm run prompts:lock:check
+cd mithril-backend && python -m pytest tests/test_prompt_lockfile.py tests/test_prompt_version_guard.py -q
 
 # Prompt eval (golden fixtures, no network calls)
 npm run eval
