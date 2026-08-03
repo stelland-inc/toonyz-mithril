@@ -4,6 +4,12 @@ import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import { recordTextCredit } from '@/lib/ai/recordCredit';
 import { findPersonAssoc, personAssocMessage } from '@/lib/ai/personExclusion';
 import { bgPlanPromptsV1 } from '@/lib/ai/prompts/bg-sheet';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-2.5-flash";
+const STAGE = "bg-plan-prompts";
 
 const MAX_PLAN_ATTEMPTS = 3;
 
@@ -62,7 +68,7 @@ export async function POST(request: NextRequest) {
       const response = await callGeminiText({
         apiKey,
         params: {
-          model: "gemini-2.5-flash",
+          model: MODEL,
           contents: [
             {
               inlineData: {
@@ -78,14 +84,14 @@ export async function POST(request: NextRequest) {
           },
         },
         meta: {
-          stage: 'bg-plan-prompts',
+          stage: STAGE,
           routeKind: 'direct',
           promptVersion: bgPlanPromptsV1.version,
         },
       });
 
       await recordTextCredit({
-        model: "gemini-2.5-flash",
+        model: MODEL,
         usageMetadata: response.usageMetadata,
         jobType: "bg_plan_prompts",
       });
@@ -122,7 +128,10 @@ export async function POST(request: NextRequest) {
       throw new Error(personAssocMessage(lastViolation ?? "person"));
     }
 
-    return NextResponse.json({ prompts });
+    return NextResponse.json({
+      prompts,
+      promptProvenance: buildPromptProvenance(bgPlanPromptsV1, MODEL, STAGE),
+    });
   } catch (error: unknown) {
     console.error("Error in generate_bg_sheet/plan-prompts API:", error);
     return NextResponse.json(

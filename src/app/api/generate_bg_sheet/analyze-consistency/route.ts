@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import { bgAnalyzeConsistencyV1 } from '@/lib/ai/prompts/bg-sheet';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-2.5-flash";
+const STAGE = "bg-analyze-consistency";
 
 interface AnalyzeConsistencyRequest {
   imageBase64: string;
@@ -31,7 +37,7 @@ export async function POST(request: NextRequest) {
     const response = await callGeminiText({
       apiKey,
       params: {
-        model: "gemini-2.5-flash",
+        model: MODEL,
         contents: [
           {
             inlineData: {
@@ -43,7 +49,7 @@ export async function POST(request: NextRequest) {
         ],
       },
       meta: {
-        stage: 'bg-analyze-consistency',
+        stage: STAGE,
         routeKind: 'direct',
         promptVersion: bgAnalyzeConsistencyV1.version,
       },
@@ -51,7 +57,10 @@ export async function POST(request: NextRequest) {
 
     const analysis = response.text || "";
 
-    return NextResponse.json({ analysis });
+    return NextResponse.json({
+      analysis,
+      promptProvenance: buildPromptProvenance(bgAnalyzeConsistencyV1, MODEL, STAGE),
+    });
   } catch (error: unknown) {
     console.error(
       "Error in generate_bg_sheet/analyze-consistency API:",

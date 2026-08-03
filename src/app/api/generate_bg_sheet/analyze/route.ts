@@ -3,6 +3,12 @@ import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import { recordTextCredit } from '@/lib/ai/recordCredit';
 import { bgAnalyzeV1 } from '@/lib/ai/prompts/bg-sheet';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-2.5-flash";
+const STAGE = "bg-analyze";
 
 // One canonical location the model can match against.
 // id = L_ prefixed variant id from the Stage-01 ID glossary.
@@ -76,18 +82,18 @@ export async function POST(request: NextRequest) {
     const response = await callGeminiText({
       apiKey,
       params: {
-        model: "gemini-2.5-flash",
+        model: MODEL,
         contents: prompt,
         config: {
           responseMimeType: "application/json",
           responseSchema: analysisSchema,
         },
       },
-      meta: { stage: 'bg-analyze', routeKind: 'direct', promptVersion: bgAnalyzeV1.version },
+      meta: { stage: STAGE, routeKind: 'direct', promptVersion: bgAnalyzeV1.version },
     });
 
     await recordTextCredit({
-      model: "gemini-2.5-flash",
+      model: MODEL,
       usageMetadata: response.usageMetadata,
       jobType: "bg_analyze",
     });
@@ -101,7 +107,10 @@ export async function POST(request: NextRequest) {
     const jsonText = responseText.replace(/```json|```/g, "").trim();
     const result = JSON.parse(jsonText);
 
-    return NextResponse.json(result);
+    return NextResponse.json({
+      ...result,
+      promptProvenance: buildPromptProvenance(bgAnalyzeV1, MODEL, STAGE),
+    });
   } catch (error: unknown) {
     console.error("Error in generate_bg_sheet/analyze API:", error);
     return NextResponse.json(

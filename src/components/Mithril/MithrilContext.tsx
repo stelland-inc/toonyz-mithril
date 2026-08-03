@@ -1840,6 +1840,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       });
 
       const data = await response.json();
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
+
       if (!response.ok) throw new Error(data.error || "API request failed");
 
       const analyzedBackgrounds: {

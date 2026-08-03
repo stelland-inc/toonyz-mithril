@@ -2,7 +2,7 @@
  * Per-project prompt provenance ledger — #712, frontend half of #716.
  *
  * Direct routes (`src/app/api/*`) render a `PromptTemplate` and return a
- * `promptProvenance` entry alongside their payload. This appends that entry to
+ * `promptProvenance` entry alongside their payload. This upserts that entry into
  * `projects/{projectId}/promptProvenance`, which is the only durable record of
  * what prompt version produced a direct-route artifact — `logAICall` is a
  * no-op in production under the #166 policy.
@@ -22,20 +22,41 @@
  * got the bad version", not "which frame is poisoned". Per-artifact stamping is
  * a separate, larger slice of #712.
  */
-import { Timestamp, addDoc, collection, getDocs, orderBy, query, where } from 'firebase/firestore';
+import {
+  Timestamp,
+  collection,
+  doc,
+  getDocs,
+  increment,
+  orderBy,
+  query,
+  setDoc,
+  where,
+} from 'firebase/firestore';
 
 import { db } from '@/lib/firestore';
 import type { PromptProvenance } from '@/lib/ai/prompts/provenance';
 
 export interface PromptProvenanceDocument extends PromptProvenance {
-  createdAt: Timestamp;
+  /** Number of calls recorded against this prompt version for this project. */
+  callCount: number;
+  updatedAt: Timestamp;
 }
 
 const getProvenanceCollection = (projectId: string) =>
   collection(db, 'projects', projectId, 'promptProvenance');
 
 /**
- * Appends one LLM call's provenance to the project ledger.
+ * One doc per (project, prompt version). Several call sites fire inside
+ * per-image loops, so append-per-call would put hundreds of near-identical
+ * docs under a project to answer a question that only needs one. Firestore
+ * document IDs may not contain `/`; `@` and the rest of a prompt stamp are
+ * fine.
+ */
+const provenanceDocId = (promptStamp: string) => promptStamp.replace(/\//g, '_');
+
+/**
+ * Records one LLM call's provenance on the project ledger.
  *
  * Best-effort by design, matching the backend's per-stamp try/except: a
  * Firestore hiccup must never fail a generation the user already paid for.
@@ -52,10 +73,18 @@ export async function recordPromptProvenance(
   if (!projectId || !provenance) return;
 
   try {
-    await addDoc(getProvenanceCollection(projectId), {
-      ...provenance,
-      createdAt: Timestamp.now(),
-    });
+    await setDoc(
+      doc(getProvenanceCollection(projectId), provenanceDocId(provenance.promptStamp)),
+      {
+        ...provenance,
+        // No `createdAt`: a merge write cannot express "set only if absent", so
+        // it would be overwritten on every call and mean nothing. `updatedAt`
+        // (last use) plus `callCount` is what the ledger is actually asked.
+        updatedAt: Timestamp.now(),
+        callCount: increment(1),
+      },
+      { merge: true },
+    );
   } catch (error) {
     console.error('[promptProvenance] failed to record prompt provenance', {
       projectId,
@@ -66,7 +95,7 @@ export async function recordPromptProvenance(
 }
 
 /**
- * Reads a project's ledger, newest first. Intended for debugging and for the
+ * Reads a project's ledger, most recently used first. Intended for debugging and for the
  * "what produced this project" question — not on any render path.
  */
 export async function getPromptProvenance(
@@ -75,8 +104,8 @@ export async function getPromptProvenance(
 ): Promise<PromptProvenanceDocument[]> {
   const base = getProvenanceCollection(projectId);
   const q = promptStamp
-    ? query(base, where('promptStamp', '==', promptStamp), orderBy('createdAt', 'desc'))
-    : query(base, orderBy('createdAt', 'desc'));
+    ? query(base, where('promptStamp', '==', promptStamp), orderBy('updatedAt', 'desc'))
+    : query(base, orderBy('updatedAt', 'desc'));
 
   const snap = await getDocs(q);
   return snap.docs.map((d) => d.data() as PromptProvenanceDocument);
