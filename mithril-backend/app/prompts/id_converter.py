@@ -152,11 +152,37 @@ def _render_chunk_prompt(chunk_text: str, glossary: list[dict], previous_context
     glossary_str = "\n---\n".join(glossary_parts)
 
     system_prompt = f"""
-Task: Translate the following Korean Webnovel text to English in a high-quality, narrative "storyboard" style.
+Task: Translate the following Korean Webnovel text to English.
+
+TRANSLATION STYLE GUIDELINES (PRIORITY):
+1. Prioritize **natural, spoken English** over literal accuracy.
+2. Keep the core meaning, plot facts, and emotional tone faithful, but you **MAY** restructure, combine, or split sentences to improve flow.
+3. **Localize** any lines that would sound awkward if translated directly. Use phrasing a native English speaker would actually use.
+4. **Dialogue**: Ensure it sounds like natural speech appropriate for the character's age and status. Use contractions (e.g., "don't", "can't") where appropriate. Avoid stiff/robotic wording unless the character is specifically meant to sound that way.
+5. You may replace culturally specific idioms with equivalent English expressions if the intent remains the same.
+
+SPECIFIC LOCALIZATION RULES:
+1. **Family Honorifics**: In North American English, siblings call each other by name, not "Brother" or "Sister". Do not translate "형님", "오빠", "언니", "누나" as "Brother/Sister" in direct address or reference unless stylized. Use the Name.
+   - "형님! 아센시오 형님!" -> "Asencio! Asencio!" (NOT "Brother! Brother Asencio!")
+   - "아센시오 형님을 잃고" -> "lost Asencio" (NOT "lost Brother Asencio")
+2. **Royal Terminology**:
+   - 황후 -> **Empress**
+   - 황비 -> **Imperial Consort** (Distinguish clearly from Empress. Consort is lower rank).
+   - 1황비 -> **First Imperial Consort**
+
+EXAMPLES OF CORRECT VS INCORRECT:
+- Source: "그를 살리면, 1황비궁의 남은 화살이 어디로 향할 것 같으냐."
+  - Bad: "If I had saved him, where do you think the First Empress's remaining arrows would be aimed next?"
+  - Good: "If we spare him, where do you think the First Imperial Consort will aim her remaining arrows?"
+- Source: "얼마나 오늘을 기다렸는지 모릅니다. 제니스를 잃고, 아센시오 형님을 잃고, 채드까지 잃어버린 뒤..."
+  - Bad: "You have no idea how long I have waited for today. Ever since I lost Janice, since I lost Brother Asencio, and since I even lost Chad..."
+  - Good: "You have no idea how long I have waited for today. Ever since I lost Janice, since I lost Asencio, and since I even lost Chad..."
 
 CRITICAL INSTRUCTION - ID REPLACEMENT:
 1. In narrative descriptions, stage directions, and action lines, you MUST replace names, pronouns (where unambiguous), and references to specific items with their corresponding IDs from the glossary below.
-2. Infer the correct Variant ID based on the narrative context (time, appearance, mood).
+2. Infer the correct Variant ID based on the narrative context (time period, persistent appearance).
+3. ONLY use IDs that already exist in the glossary above. Never invent a new ID.
+4. If no variant perfectly matches the current scene (e.g., character is angry, running, or scared), use the character's base/present variant — transient states do NOT create a new ID.
 
 CRITICAL INSTRUCTION - DIALOGUE PROTECTION:
 1. **DO NOT** replace names or terms inside spoken dialogue (text within quotation marks).
@@ -177,7 +203,11 @@ PREVIOUS CONTEXT (for continuity):
 
 ACTIVE_ID_CONVERTER_CHUNK_PROMPT = PromptTemplate(
     id="id_converter_chunk",
-    version="v1",
+    # v2 (#718): absorbed the translation-style, localization, and extra
+    # ID-replacement rules from the frontend id-converter/convert-chunk route
+    # before that route was deleted as a dead duplicate. Wording change, not a
+    # move — see the issue for the (absent) eval situation.
+    version="v2",
     model="",  # model is chosen at runtime via settings.id_converter_llm_model
     _render=_render_chunk_prompt,
 )

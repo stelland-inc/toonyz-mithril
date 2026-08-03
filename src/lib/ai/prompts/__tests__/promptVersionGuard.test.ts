@@ -54,20 +54,16 @@ const PASSTHROUGH_ROUTES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Routes whose prompt is still inline, deliberately deferred. Shrinks to empty
- * as #718/#719 land.
+ * Routes whose prompt is still inline, deliberately deferred.
  *
- * The #719 step-2 scan resolved the rest of this list by deletion rather than
- * migration — `storyboard-editor/generate-image` and `manga/split-panels` were
- * byte-identical twins of backend prompts with no reachable caller, and are
- * gone.
+ * Empty: the #719 step-2 scan resolved every entry by deletion rather than
+ * migration. Each was a duplicate of a backend prompt with no reachable
+ * frontend caller (#718).
+ *
+ * Keep it empty. A new inline-prompt route should render from
+ * `src/lib/ai/prompts/` instead of being parked here.
  */
-const PENDING_MIGRATION: ReadonlySet<string> = new Set([
-  // #718 — no frontend caller, but the dead prompt carries localization rules
-  // the live backend one lacks. Those get ported before the route is deleted,
-  // which is a wording change needing its own eval run.
-  'id-converter/convert-chunk/route.ts',
-]);
+const PENDING_MIGRATION: ReadonlySet<string> = new Set([]);
 
 /**
  * Routes that construct `new GoogleGenAI` instead of calling the wrapper.
@@ -293,9 +289,10 @@ describe('frontend prompt version guard', () => {
     ).toEqual([]);
   });
 
-  it('the deferred-migration list only holds routes gated on #718', () => {
-    // Guards against the list being used as a dumping ground for new work.
-    expect([...PENDING_MIGRATION].sort()).toEqual(['id-converter/convert-chunk/route.ts']);
+  it('the deferred-migration list is empty', () => {
+    // #718 cleared it. Guards against the list being revived as a dumping
+    // ground rather than a route rendering from the registry.
+    expect([...PENDING_MIGRATION]).toEqual([]);
   });
 });
 
