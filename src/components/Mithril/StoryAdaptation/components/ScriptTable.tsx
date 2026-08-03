@@ -1,0 +1,222 @@
+"use client";
+
+import { ChevronDown, ChevronRight, ArrowUp, ArrowDown } from "lucide-react";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { phrase } from "@/utils/phrases";
+import { SceneDetailPanel } from "./SceneDetailPanel";
+import { HookTypeBadge } from "./HookTypeBadge";
+import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
+import { DirectionGoalPatternControl } from "./DirectionGoalPatternControl";
+import type {
+  AdaptedScene,
+  AdaptedClip,
+  DirectionValidationMessage,
+  RagReference,
+} from "../../services/firestore/types";
+import type { DirectionGoal } from "../../config/directionGrammar";
+
+/** Normalize a hook label for taxonomy matching: lowercase, trim,
+ *  and treat spaces/hyphens as underscores. */
+function normalizeHook(s: string | undefined | null): string {
+  return (s ?? "").toLowerCase().trim().replace(/[\s-]+/g, "_");
+}
+
+interface ScriptTableProps {
+  scenes: AdaptedScene[];
+  /** Scene whose detail panel is open, or null when every scene shows its clips. */
+  openSceneIndex: number | null;
+  onToggleScene: (index: number) => void;
+  onSaveSceneClips: (index: number, clips: AdaptedClip[]) => void | Promise<void>;
+  onUpdateScene?: (index: number, patch: Partial<AdaptedScene>) => void;
+  onReorderScene?: (fromIndex: number, toIndex: number) => void;
+  directionValidation?: DirectionValidationMessage[];
+  /** Approved-hook taxonomy; a match marks the badge as conformant. */
+  references?: RagReference[];
+}
+
+/**
+ * 스크립트 table (#594 STEP2): 클립 / 스토리 / 대사 columns with a header row per
+ * scene. Clicking a scene header swaps that scene's clip rows for the
+ * scene-detail editor; the other scenes stay as they are.
+ *
+ * This is the only script surface on the stage — the per-clip editor it
+ * replaced rendered the same scenes and clips a second time.
+ */
+export function ScriptTable({
+  scenes,
+  openSceneIndex,
+  onToggleScene,
+  onSaveSceneClips,
+  onUpdateScene,
+  onReorderScene,
+  directionValidation,
+  references,
+}: ScriptTableProps) {
+  const { language, dictionary } = useLanguage();
+  const t = (key: string, fallback: string) => phrase(dictionary, key, language) || fallback;
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-gray-800">
+      {/* Column header */}
+      <div className="flex bg-gray-100 text-sm font-medium text-gray-700 dark:bg-gray-900/60 dark:text-gray-300">
+        <div className="w-16 shrink-0 border-r border-gray-200 px-2 py-2 text-center dark:border-gray-800">
+          {t("story_adaptation_col_clip", "클립")}
+        </div>
+        <div className="flex-1 border-r border-gray-200 px-3 py-2 text-center dark:border-gray-800">
+          {t("story_adaptation_col_story", "스토리")}
+        </div>
+        <div className="flex-1 px-3 py-2 text-center">
+          {t("story_adaptation_col_dialogue", "대사")}
+        </div>
+      </div>
+
+      {scenes.map((scene, sceneIndex) => {
+        const isOpen = openSceneIndex === sceneIndex;
+        const clips = scene.clips ?? [];
+        const sceneMessages = (directionValidation ?? []).filter((m) => m.sceneIndex === sceneIndex);
+
+        // Tier 2 — conformance: match this scene's hookType to an approved
+        // taxonomy reference by its normalized hookTypeEn.
+        const matchedRef = references?.find(
+          (ref) => normalizeHook(ref.hookTypeEn) === normalizeHook(scene.hookType),
+        );
+        const hookDefinition = matchedRef?.hookDefinition || undefined;
+
+        return (
+          <div key={sceneIndex} className="border-t border-gray-200 dark:border-gray-800">
+            {/* Scene header */}
+            <div
+              role="button"
+              tabIndex={0}
+              aria-expanded={isOpen}
+              className="flex cursor-pointer items-center gap-2 bg-gray-50 px-3 py-2.5 transition-colors hover:bg-gray-100 dark:bg-gray-900/40 dark:hover:bg-gray-900/70"
+              onClick={() => onToggleScene(sceneIndex)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onToggleScene(sceneIndex);
+                }
+              }}
+            >
+              {onReorderScene && (
+                <div className="-my-1 flex shrink-0 flex-col">
+                  <button
+                    type="button"
+                    aria-label="Move scene up"
+                    className="text-gray-400 hover:text-[#619CD1] disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
+                    disabled={sceneIndex === 0}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onReorderScene(sceneIndex, sceneIndex - 1);
+                    }}
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Move scene down"
+                    className="text-gray-400 hover:text-[#619CD1] disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
+                    disabled={sceneIndex === scenes.length - 1}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onReorderScene(sceneIndex, sceneIndex + 1);
+                    }}
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <span className="shrink-0 text-gray-500 dark:text-gray-400">
+                {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+              </span>
+
+              <span className="flex-1 truncate text-sm font-bold text-gray-900 dark:text-gray-100">
+                {t("story_adaptation_scene", "장면")} {sceneIndex + 1}: {scene.sceneTitle}
+              </span>
+
+              <div className="flex shrink-0 items-center gap-2">
+                <HookTypeBadge
+                  hookType={scene.hookType}
+                  conformant={Boolean(hookDefinition)}
+                  title={hookDefinition}
+                />
+                {scene.directionArchetype && (
+                  <DirectionArchetypeBadge archetype={scene.directionArchetype} />
+                )}
+                {(scene.directionGoal || onUpdateScene) && (
+                  <DirectionGoalPatternControl
+                    goal={scene.directionGoal}
+                    patternId={scene.directionPatternId}
+                    onChange={
+                      onUpdateScene
+                        ? (goal: DirectionGoal, patternId: string) =>
+                            onUpdateScene(sceneIndex, { directionGoal: goal, directionPatternId: patternId })
+                        : undefined
+                    }
+                  />
+                )}
+                <span className="rounded-full bg-[#619CD1]/15 px-2 py-0.5 text-[10px] font-semibold text-[#619CD1]">
+                  {clips.length} {clips.length === 1 ? "clip" : "clips"}
+                </span>
+                {sceneMessages.map((msg, i) => (
+                  <span
+                    key={i}
+                    title={msg.message}
+                    className={`cursor-help rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      msg.severity === "HARD"
+                        ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                        : msg.severity === "WARNING"
+                          ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
+                          : "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+                    }`}
+                  >
+                    {msg.severity === "HARD"
+                      ? language === "ko" ? "경고" : "HARD"
+                      : msg.severity === "WARNING"
+                        ? language === "ko" ? "주의" : "WARN"
+                        : "INFO"}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {isOpen ? (
+              <SceneDetailPanel
+                scene={scene}
+                sceneIndex={sceneIndex}
+                onSave={(clips) => onSaveSceneClips(sceneIndex, clips)}
+                onClose={() => onToggleScene(sceneIndex)}
+              />
+            ) : clips.length === 0 ? (
+              <p className="px-3 py-3 text-xs text-gray-400 dark:text-gray-600">
+                {t("story_adaptation_no_clips", "이 장면에는 클립이 없습니다.")}
+              </p>
+            ) : (
+              clips.map((clip, clipIndex) => (
+                <div
+                  key={clipIndex}
+                  className="flex border-t border-gray-200 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300"
+                >
+                  <div className="w-16 shrink-0 border-r border-gray-200 px-2 py-2.5 text-center font-mono text-xs text-gray-500 dark:border-gray-800 dark:text-gray-500">
+                    {sceneIndex + 1}-{clipIndex + 1}
+                  </div>
+                  <div className="flex-1 whitespace-pre-wrap break-words border-r border-gray-200 px-3 py-2.5 dark:border-gray-800">
+                    {clip.action}
+                  </div>
+                  <div className="flex-1 whitespace-pre-wrap break-words px-3 py-2.5">
+                    {clip.dialogue?.trim() || (
+                      <span className="text-gray-400 dark:text-gray-600">
+                        {t("story_adaptation_empty", "비어있음")}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

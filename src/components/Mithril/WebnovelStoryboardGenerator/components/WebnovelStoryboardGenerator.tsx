@@ -46,9 +46,10 @@ import {
   resolveForModel,
 } from "../../services/firestore";
 import { getCharacters } from "../../services/firestore/characterSheet";
-import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
+import { resolveStyle, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { useProject } from "@/contexts/ProjectContext";
-import { updateProject } from "../../services/firestore/projects";
+import { getClipCountLimits, getClipCountOptions, resolveClipCount } from "../../config/clipCount";
+import { useDirectingStyle } from "../../hooks/useDirectingStyle";
 import type { Scene, Continuity } from "../../StoryboardGenerator/types";
 import type { AdaptedScene } from "../../services/firestore/types";
 import { joinActionScript } from "../../services/firestore/types";
@@ -75,14 +76,8 @@ function parseDurationToMMSS(duration: string): string | undefined {
   return `${mm}:${ss}`;
 }
 
-// Clip count dropdown: 20-80 range, step 10. Default/max narrow per project type.
-const CLIP_COUNT_MIN = 20;
-const CLIP_COUNT_STEP = 10;
-
-function getClipCountLimits(projectType: string): { default: number; max: number } {
-  const isWebnovelTrailer = projectType === "webnovel-trailer" || projectType === "webnovel-trailer-nsfw";
-  return isWebnovelTrailer ? { default: 20, max: 40 } : { default: 70, max: 80 };
-}
+// Clip count dropdown limits moved to config/clipCount.ts (#594) — the Story
+// Adaptation stage renders the same control over the same persisted value.
 
 // Default file instruction contents (from 02_작업에 필요한 파일)
 const DEFAULT_BACKGROUND_INSTRUCTION = `Background ID Column:
@@ -326,6 +321,8 @@ export default function WebnovelStoryboardGenerator() {
     rejectDataset,
     lastStoryboardJobId,
     projectType,
+    pipelineSettings,
+    setPipelineSettings,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre, activePartIndex } = storyboardGenerator;
   const { schemaScore } = useEvalScores(lastStoryboardJobId);
@@ -333,19 +330,10 @@ export default function WebnovelStoryboardGenerator() {
   const { language, dictionary } = useLanguage();
   const { currentProjectId, currentProject } = useProject();
 
-  // Directing style local state — initialized from project root, persisted immediately on change
-  const [selectedStyleId, setSelectedStyleId] = useState<string | undefined>(currentProject?.styleId ?? undefined);
-  useEffect(() => { setSelectedStyleId(currentProject?.styleId ?? undefined); }, [currentProject?.styleId]);
-
-  const handlePresetSelect = useCallback((styleId: string) => {
-    setSelectedStyleId(styleId);
-    if (currentProjectId) void updateProject(currentProjectId, { styleId });
-  }, [currentProjectId]);
-
-  const handleClearPreset = useCallback(() => {
-    setSelectedStyleId(undefined);
-    if (currentProjectId) void updateProject(currentProjectId, { styleId: null });
-  }, [currentProjectId]);
+  // Directing style lives at the project root and is also settable from Story
+  // Adaptation (#594) — read it straight from the shared hook so the two stages
+  // can never drift apart.
+  const { styleId: selectedStyleId, setStyleId, styleLabel } = useDirectingStyle();
 
   const [datasetPreviewOpen, setDatasetPreviewOpen] = useState(false);
   const [datasetPreviewTab, setDatasetPreviewTab] = useState<"d1" | "d2">("d1");
@@ -443,15 +431,21 @@ export default function WebnovelStoryboardGenerator() {
 
   // NSFW-specific configuration state
   const clipCountLimits = useMemo(() => getClipCountLimits(projectType), [projectType]);
-  const clipCountOptions = useMemo(() => {
-    const opts: number[] = [];
-    for (let v = CLIP_COUNT_MIN; v <= clipCountLimits.max; v += CLIP_COUNT_STEP) opts.push(v);
-    return opts;
-  }, [clipCountLimits.max]);
-  const [clipCount, setClipCount] = useState(String(clipCountLimits.default));
-  useEffect(() => {
-    setClipCount(String(clipCountLimits.default));
-  }, [clipCountLimits.default]);
+  const clipCountOptions = useMemo(
+    () => getClipCountOptions(clipCountLimits.max),
+    [clipCountLimits.max]
+  );
+  // Shared with Story Adaptation's 총 컷 갯수 via PipelineSettings (#594).
+  const clipCountValue = resolveClipCount(pipelineSettings?.totalCutCount, projectType);
+  const clipCount = String(clipCountValue);
+  const handleClipCountChange = useCallback(
+    (next: string) => {
+      const parsed = parseInt(next, 10);
+      if (Number.isNaN(parsed)) return;
+      void setPipelineSettings({ totalCutCount: parsed });
+    },
+    [setPipelineSettings]
+  );
   const [customInstruction, setCustomInstruction] = useState("");
   const [backgroundInstruction, setBackgroundInstruction] = useState(DEFAULT_BACKGROUND_INSTRUCTION);
   const [negativeInstruction, setNegativeInstruction] = useState(DEFAULT_NEGATIVE_INSTRUCTION);
@@ -1405,7 +1399,7 @@ export default function WebnovelStoryboardGenerator() {
             </label>
             <select
               value={clipCount}
-              onChange={(e) => setClipCount(e.target.value)}
+              onChange={(e) => handleClipCountChange(e.target.value)}
               className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
             >
               {clipCountOptions.map((v) => (
@@ -1425,20 +1419,15 @@ export default function WebnovelStoryboardGenerator() {
           </label>
           <select
             value={selectedStyleId ?? ""}
-            onChange={(e) => (e.target.value ? handlePresetSelect(e.target.value) : handleClearPreset())}
+            onChange={(e) => setStyleId(e.target.value || undefined)}
             className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
           >
             <option value="">No style</option>
-            {ALL_STYLE_IDS.map((id) => {
-              const entry = getStyleEntry(id);
-              if (!entry) return null;
-              const label = `${entry.preset.displayName} / ${phrase(dictionary, entry.card.titleKey, language) || entry.card.filmTitle}`;
-              return (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              );
-            })}
+            {ALL_STYLE_IDS.map((id) => (
+              <option key={id} value={id}>
+                {styleLabel(id)}
+              </option>
+            ))}
           </select>
         </div>
 

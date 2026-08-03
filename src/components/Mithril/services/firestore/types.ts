@@ -95,6 +95,17 @@ export interface PipelineSettings {
   genreHint?: string;
   customInstruction?: string;
   episodeCount?: number;
+  /**
+   * 총 컷 갯수 — exact storyboard clip count, consumed by the Storyboard stage as
+   * its `clipCount` request field. Settable from either Story Adaptation's
+   * 생성 구성 (#594) or the Storyboard stage itself; this is the single store
+   * both read, so the two screens can't disagree. Absent ⇒ the per-project-type
+   * default in `config/clipCount.ts`.
+   *
+   * The directing style is deliberately NOT here — it lives at the project root
+   * as `ProjectMetadata.styleId`, where ImageGen and VideoGen already read it.
+   */
+  totalCutCount?: number;
 }
 
 export interface ChapterDocument {
