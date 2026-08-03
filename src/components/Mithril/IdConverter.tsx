@@ -27,6 +27,7 @@ import { ProcessingView, type BatchRecovery } from "./IdConverter/ProcessingView
 import { JobErrorDetails, type JobErrorDetail } from "./IdConverter/JobErrorDetails";
 import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./IdConverter/hooks/useIdConverterOrchestrator";
 import { joinConvertedText } from "./IdConverter/idConverterChunks";
+import { guidelinesForGenre } from "./StorySplitter/genrePresets";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
@@ -133,7 +134,18 @@ const INITIAL_STATE: ProjectState = {
 export default function IdConverter() {
   const { language, dictionary } = useLanguage();
   const { currentProjectId } = useProject();
-  const { customApiKey, uploadType, setUploadType, pipelineSettings, setPipelineSettings, setNextStageBlockedReason } = useMithril();
+  const {
+    customApiKey,
+    uploadType,
+    setUploadType,
+    pipelineSettings,
+    setPipelineSettings,
+    setNextStageBlockedReason,
+    startStorySplit,
+    clearStorySplit,
+    storySplitter,
+    goToNextStage,
+  } = useMithril();
 
   const [state, setState] = useState<ProjectState>(INITIAL_STATE);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
@@ -167,6 +179,12 @@ export default function IdConverter() {
   const [episodeCount, setEpisodeCount] = useState(EPISODE_COUNT_DEFAULT);
   const [customInstruction, setCustomInstruction] = useState("");
   const [settingsSaved, setSettingsSaved] = useState(false);
+  // Gate 2 (#679) is a deploy-wide mode selector, so all this component decides
+  // is which controls are worth showing. Mirrors StorySplitter's own fetch —
+  // with the flag off (every deploy today) this stays false and the classic
+  // 몇 화 control renders.
+  const [episodeModeEnabled, setEpisodeModeEnabled] = useState(false);
+  const [seriesId, setSeriesId] = useState("");
 
   // Prefill from previously saved pipeline settings, once loaded
   const pipelineSettingsAppliedRef = useRef(false);
@@ -180,7 +198,41 @@ export default function IdConverter() {
     if (pipelineSettings.customInstruction) setCustomInstruction(pipelineSettings.customInstruction);
   }, [pipelineSettings]);
 
-  const handleSaveVideoConfig = useCallback(async () => {
+  // Which split mode this deploy runs (Gate 2, #679). On failure the proxy
+  // returns episodeModeEnabled=false, i.e. the classic fixed-parts controls.
+  useEffect(() => {
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const response = await fetch("/api/story-splitter/orchestrator/config");
+        if (!response.ok) return;
+        const config = await response.json();
+        if (!cancelled) setEpisodeModeEnabled(Boolean(config.episodeModeEnabled));
+      } catch (err) {
+        console.error("[IdConverter] Error loading story splitter config:", err);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // #699: the split runs from this page, so its input has to exist first.
+  // Converted chunks only land once the batch conversion reports "completed";
+  // submitting earlier posts an empty `text` and the job fails on the backend.
+  const convertedText = joinConvertedText(state.chunks);
+  const canGenerateStoryAdaptation =
+    !isInitialLoading &&
+    !isLoading &&
+    state.currentStep === "completed" &&
+    convertedText.length > 0 &&
+    !storySplitter.isLoading;
+
+  const splitParts = storySplitter.result?.parts ?? [];
+
+  const handleGenerateStoryAdaptation = useCallback(async () => {
     // Single-chapter uploads skip Stage 2 entirely, so episodeCount is
     // meaningless there — don't persist a value the user can't see.
     await setPipelineSettings({
@@ -191,7 +243,55 @@ export default function IdConverter() {
     });
     setSettingsSaved(true);
     setTimeout(() => setSettingsSaved(false), 2000);
-  }, [setPipelineSettings, targetDuration, genreHint, episodeCount, customInstruction, uploadType]);
+
+    // Chapter uploads already have their single-part storySplits written by
+    // syncConversionOutputs, so there is nothing to split — just move on.
+    if (uploadType === 'chapter') {
+      goToNextStage();
+      return;
+    }
+
+    if (!convertedText) return;
+
+    // The panel's 장르 is not StorySplitter's genre picker; map it, never index
+    // GENRE_PRESETS with it. See guidelinesForGenre.
+    const guidelines = guidelinesForGenre(genreHint);
+
+    // Regenerate path: drop the previous split (Firestore doc included) before
+    // resubmitting, so a failed rerun can't leave the old parts on screen
+    // looking like the new ones.
+    if (storySplitter.result) await clearStorySplit();
+
+    if (episodeModeEnabled) {
+      // numParts is ignored by the backend here; the AI decides the count.
+      // autoEpisodes mirrors the backend flag rather than driving it — the
+      // backend ORs the two, so this stays correct if the flag flips mid-session.
+      await startStorySplit(convertedText, guidelines, episodeCount, {
+        autoEpisodes: true,
+        seriesId: seriesId.trim() || undefined,
+      });
+      return;
+    }
+
+    // numParts === 1 is unreachable from here on purpose: the panel input clamps
+    // to EPISODE_COUNT_MIN (2), and a genuinely single-part story is expressed
+    // by the 단일 챕터 upload type, which takes the branch above.
+    await startStorySplit(convertedText, guidelines, episodeCount);
+  }, [
+    setPipelineSettings,
+    targetDuration,
+    genreHint,
+    episodeCount,
+    customInstruction,
+    uploadType,
+    convertedText,
+    episodeModeEnabled,
+    seriesId,
+    startStorySplit,
+    clearStorySplit,
+    storySplitter.result,
+    goToNextStage,
+  ]);
 
   // Reload data from Firestore with retry for eventual consistency
   const reloadData = useCallback(async (retryCount = 0, clearLoadingOnComplete = false, expectGlossary = false) => {
@@ -908,8 +1008,19 @@ export default function IdConverter() {
       return;
     }
 
+    // #699: Stage 2 is gone from the stepper, so "Next" out of here now lands on
+    // StoryAdaptation, which reads split parts. For novel uploads those parts
+    // only exist once 스토리 각색 생성 has run, so an unsplit (or mid-split)
+    // project has to stay blocked. Chapter uploads keep the old rule: their
+    // single-part splits are written by syncConversionOutputs, not by a job.
+    const splitPending =
+      uploadType !== 'chapter' &&
+      state.currentStep === "completed" &&
+      (storySplitter.isLoading || !storySplitter.result?.parts?.length);
+
     const blocked =
       isLoading ||
+      splitPending ||
       (state.currentStep !== "upload" && state.currentStep !== "completed");
 
     setNextStageBlockedReason(
@@ -918,7 +1029,17 @@ export default function IdConverter() {
             "스토리 준비가 끝나면 다음 단계로 진행할 수 있습니다"
         : null
     );
-  }, [isInitialLoading, isLoading, state.currentStep, setNextStageBlockedReason, dictionary, language]);
+  }, [
+    isInitialLoading,
+    isLoading,
+    state.currentStep,
+    uploadType,
+    storySplitter.isLoading,
+    storySplitter.result,
+    setNextStageBlockedReason,
+    dictionary,
+    language,
+  ]);
 
   // Release the gate on unmount so it can't outlive this stage
   useEffect(() => {
@@ -1173,8 +1294,10 @@ export default function IdConverter() {
                   </div>
 
                   {/* 몇 화 -> StorySplitter numParts. Hidden for single-chapter
-                      uploads: Stage 2 is skipped there, so the field is inert. */}
-                  {uploadType !== 'chapter' && (
+                      uploads: Stage 2 is skipped there, so the field is inert.
+                      Also hidden in episode mode (#679), where the backend
+                      decides the count and numParts is ignored. */}
+                  {uploadType !== 'chapter' && !episodeModeEnabled && (
                     <div>
                       <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
                         {phrase(dictionary, "id_converter_episode_count", language) || "몇 화"}
@@ -1196,6 +1319,23 @@ export default function IdConverter() {
                       />
                     </div>
                   )}
+
+                  {/* Episode mode only: seriesId keeps episode numbering running
+                      across jobs of the same series. Without it, every split
+                      restarts at episode 1. */}
+                  {uploadType !== 'chapter' && episodeModeEnabled && (
+                    <div>
+                      <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                        {phrase(dictionary, "id_converter_series_id", language) || "시리즈 ID (선택 사항)"}
+                      </label>
+                      <input
+                        type="text"
+                        value={seriesId}
+                        onChange={(e) => setSeriesId(e.target.value)}
+                        className="w-48 p-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1210,7 +1350,17 @@ export default function IdConverter() {
                   />
                 </div>
 
+                {storySplitter.error && (
+                  <p className="text-xs text-red-600 dark:text-red-400">{storySplitter.error}</p>
+                )}
+
                 <div className="flex items-center justify-end gap-3">
+                  {!canGenerateStoryAdaptation && !storySplitter.isLoading && (
+                    <span className="text-xs text-gray-500 dark:text-gray-400">
+                      {phrase(dictionary, "id_converter_next_blocked", language) ||
+                        "스토리 준비가 끝나면 다음 단계로 진행할 수 있습니다"}
+                    </span>
+                  )}
                   {settingsSaved && (
                     <span className="text-xs text-green-600 dark:text-green-400">
                       {phrase(dictionary, "id_converter_settings_saved", language) || "Saved"}
@@ -1218,15 +1368,90 @@ export default function IdConverter() {
                   )}
                   <button
                     type="button"
-                    onClick={handleSaveVideoConfig}
-                    className="px-5 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-sm font-medium rounded-lg transition-all duration-200"
+                    onClick={handleGenerateStoryAdaptation}
+                    disabled={!canGenerateStoryAdaptation}
+                    className="flex items-center gap-2 px-5 py-2 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg transition-all duration-200"
                   >
-                    {phrase(dictionary, "id_converter_generate_story_adaptation", language) || "스토리 각색 생성"}
+                    {storySplitter.isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+                    {storySplitter.isLoading
+                      ? phrase(dictionary, "id_converter_splitting", language) || "스토리 분할 중..."
+                      : splitParts.length > 0
+                        ? phrase(dictionary, "id_converter_regenerate_split", language) || "다시 생성"
+                        : phrase(dictionary, "id_converter_generate_story_adaptation", language) || "스토리 각색 생성"}
                   </button>
                 </div>
               </div>
             )}
           </div>
+
+          {/* Split result review (#699). Deliberately does not auto-advance:
+              the episode count and its cliffhangers are the thing the user is
+              most likely to want to reroll, and once StoryAdaptation runs on
+              them a reroll is far more expensive to undo. */}
+          {splitParts.length > 0 && (
+            <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
+              <div className="flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-gray-800/50">
+                <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+                  {phrase(dictionary, "id_converter_split_result", language) || "스토리 분할 결과"}
+                  <span className="ml-2 font-normal text-gray-500 dark:text-gray-400">
+                    {splitParts.length}
+                    {phrase(dictionary, "id_converter_parts_suffix", language) || "개 파트"}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={goToNextStage}
+                  className="px-4 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-sm font-medium rounded-lg transition-all duration-200"
+                >
+                  {phrase(dictionary, "id_converter_continue", language) || "다음 단계"}
+                </button>
+              </div>
+
+              <div className="divide-y divide-gray-200 dark:divide-gray-700">
+                {splitParts.map((part, idx) => (
+                  <div key={idx} className="p-4 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-widest text-[#619CD1]">
+                        {part.episodeNumber
+                          ? `EP ${part.episodeNumber}`
+                          : `${phrase(dictionary, "id_converter_part", language) || "PART"} ${idx + 1}`}
+                      </span>
+                      <span className="text-xs text-gray-500 dark:text-gray-400">
+                        {(part.charCount ?? part.text.length).toLocaleString()}{" "}
+                        {phrase(dictionary, "chars", language) || "자"}
+                      </span>
+                    </div>
+
+                    {/* Episode mode reports one sentence; the classic path returns
+                        the full cliffhanger objects. Render whichever exists. */}
+                    {part.cliffhangerSentence && (
+                      <p className="text-sm italic text-gray-700 dark:text-gray-300 border-l-2 border-gray-300 dark:border-gray-600 pl-3">
+                        &ldquo;{part.cliffhangerSentence}&rdquo;
+                      </p>
+                    )}
+                    {!part.cliffhangerSentence &&
+                      part.cliffhangers.slice(0, 1).map((cliff, cIdx) => (
+                        <p
+                          key={cIdx}
+                          className="text-sm italic text-gray-700 dark:text-gray-300 border-l-2 border-gray-300 dark:border-gray-600 pl-3"
+                        >
+                          &ldquo;{cliff.sentence}&rdquo;
+                        </p>
+                      ))}
+
+                    <details className="group">
+                      <summary className="cursor-pointer text-xs font-medium text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
+                        {phrase(dictionary, "storysplitter_view_text", language) || "본문 보기"}
+                      </summary>
+                      <pre className="mt-2 max-h-64 overflow-y-auto scrollbar-hide text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
+                        {part.text}
+                      </pre>
+                    </details>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Divider */}
           <div className="relative" hidden>
