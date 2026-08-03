@@ -11,6 +11,12 @@ import type {
   CameraComposition,
 } from '@/components/Mithril/ImageToVideo/ImageToScriptWriter/types';
 import { mangaAnalyzeStoryboardV1 } from '@/lib/ai/prompts/manga';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-3.1-pro-preview";
+const STAGE = "manga-analyze-storyboard";
 
 interface AnalyzeStoryboardRequest {
   image: string; // base64 encoded annotated image with panel boxes
@@ -187,7 +193,7 @@ export async function POST(request: NextRequest) {
       const response = await callGeminiText({
         apiKey,
         params: {
-          model: "gemini-3.1-pro-preview",
+          model: MODEL,
           contents: {
             parts,
           },
@@ -198,14 +204,14 @@ export async function POST(request: NextRequest) {
           },
         },
         meta: {
-          stage: 'manga-analyze-storyboard',
+          stage: STAGE,
           routeKind: 'direct',
           promptVersion: mangaAnalyzeStoryboardV1.version,
         },
       });
 
       await recordTextCredit({
-        model: "gemini-3.1-pro-preview",
+        model: MODEL,
         usageMetadata: response.usageMetadata,
         jobType: "i2v_analyze_storyboard",
       });
@@ -261,6 +267,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       panels: normalizedPanels,
+      promptProvenance: buildPromptProvenance(mangaAnalyzeStoryboardV1, MODEL, STAGE),
     });
   } catch (error: unknown) {
     console.error("Error analyzing storyboard:", error);

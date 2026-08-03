@@ -37,6 +37,7 @@ import {
   getImageSplitterMeta,
   getMangaPages,
   getMangaPanels,
+  recordPromptProvenance,
 } from '../../services/firestore';
 import { uploadI2VPanelImage, uploadI2VStoryboardReferenceImage } from '../../services/s3/images';
 
@@ -728,6 +729,13 @@ export function useScriptWriter() {
       }
 
       const data = await response.json();
+
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
+
       const returnedScenes = data.scenes || [];
 
       // Apply split results back to the full scenes (preserving all original fields)

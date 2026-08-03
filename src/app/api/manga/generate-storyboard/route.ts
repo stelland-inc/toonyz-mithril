@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
 import { fetchImageAsBase64 } from "@/utils/fetchImage";
 import { mangaGenerateStoryboardV1 } from '@/lib/ai/prompts/manga';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model passed to the SDK and the model reported as
+// resolved in provenance can't drift apart (#712).
+const MODEL = "gemini-2.5-flash";
+const STAGE = "manga-generate-storyboard";
 
 interface MangaPanel {
   id: string;
@@ -252,7 +258,7 @@ export async function POST(request: NextRequest) {
       attempt++;
       try {
         const response = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
+          model: MODEL,
           contents: {
             parts: parts,
           },
@@ -278,7 +284,14 @@ export async function POST(request: NextRequest) {
           });
         });
 
-        return NextResponse.json(result);
+        return NextResponse.json({
+          ...result,
+          // This route calls @google/genai directly rather than the
+          // @/lib/ai/gemini wrapper (#719 has it queued for a move), so there
+          // is no call `meta` to carry a version. The ledger entry is the only
+          // record that this prompt ran.
+          promptProvenance: buildPromptProvenance(mangaGenerateStoryboardV1, MODEL, STAGE),
+        });
       } catch (error: unknown) {
         const errorMessage = String(error);
 

@@ -2,7 +2,8 @@
 
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import type { MangaPage, MangaPanel, ReadingDirection } from '../ImageSplitter/types';
-import { getMangaPages, getMangaPanels, saveMangaPanel } from '../../services/firestore';
+import { getMangaPages, getMangaPanels, saveMangaPanel, recordPromptProvenance } from '../../services/firestore';
+import type { PromptProvenance } from '@/lib/ai/prompts/provenance';
 import {
   CharacterRosterEntry,
   saveCharacterRoster,
@@ -224,6 +225,14 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
         const result = await response.json();
         if (!result.success) throw new Error(result.error || 'Extraction failed');
 
+        // #712 — direct routes are the pipeline's only unversioned edge
+        // (logAICall is a prod no-op). Best-effort inside the helper; the
+        // ledger is keyed on the prompt stamp, so the per-window loop here
+        // upserts one document rather than one per window.
+        if (projectId) {
+          await recordPromptProvenance(projectId, result.promptProvenance);
+        }
+
         const windowResult = result as {
           roster: RosterMember[];
           panel_assignments: { panel_id: string; character_ids: string[] }[];
@@ -296,7 +305,14 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
                     apiKey: customApiKey,
                   }),
                 });
-                const detectData = await detectRes.json() as { success: boolean; box_2d: number[] | null };
+                const detectData = await detectRes.json() as {
+                  success: boolean;
+                  box_2d: number[] | null;
+                  promptProvenance?: PromptProvenance;
+                };
+                if (projectId) {
+                  await recordPromptProvenance(projectId, detectData.promptProvenance);
+                }
 
                 // Only keep a reference when detection returns a tight single-character
                 // box. A failed detection would otherwise leave the whole panel crop
@@ -376,6 +392,9 @@ export function useCharacterDesigner({ projectId, customApiKey, toast }: UseChar
             });
             if (paletteRes.ok) {
               const paletteResult = await paletteRes.json();
+              if (projectId) {
+                await recordPromptProvenance(projectId, paletteResult.promptProvenance);
+              }
               if (paletteResult.success && Array.isArray(paletteResult.palettes)) {
                 await updateCharacterPaletteColors(
                   projectId,

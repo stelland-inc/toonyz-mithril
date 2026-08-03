@@ -3,6 +3,12 @@ import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 import { mangaExtractCharactersV1 } from '@/lib/ai/prompts/manga';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-3.1-pro-preview";
+const STAGE = "manga-extract-characters";
 
 // The client sends one window (~12 panels) per request, so each call is a single
 // vision request to Gemini. Give it headroom — vision calls can run 30-60s.
@@ -158,7 +164,7 @@ async function processWindow(
   const response = await callGeminiText({
     apiKey,
     params: {
-      model: "gemini-3.1-pro-preview",
+      model: MODEL,
       contents: { parts },
       config: {
         responseMimeType: "application/json",
@@ -167,14 +173,14 @@ async function processWindow(
       },
     },
     meta: {
-      stage: "manga-extract-characters",
+      stage: STAGE,
       routeKind: "direct",
       promptVersion: mangaExtractCharactersV1.version,
     },
   });
 
   await recordTextCredit({
-    model: "gemini-3.1-pro-preview",
+    model: MODEL,
     usageMetadata: response.usageMetadata,
     jobType: "i2v_extract_characters",
   });
@@ -269,6 +275,7 @@ export async function POST(request: NextRequest) {
       success: true,
       roster: currentRoster,
       panel_assignments: deduped,
+      promptProvenance: buildPromptProvenance(mangaExtractCharactersV1, MODEL, STAGE),
     });
   } catch (error: unknown) {
     console.error("Error extracting characters:", error);

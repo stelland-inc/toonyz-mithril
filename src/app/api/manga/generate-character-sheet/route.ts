@@ -3,6 +3,12 @@ import { callGeminiImage, normalizeGeminiError } from "@/lib/ai/gemini";
 import { validateCharacterSheetOutput } from "@/lib/ai/validators/characterSheet";
 import { AIOutputError } from "@/lib/ai/errors";
 import { mangaCharacterSheetV1 } from "@/lib/ai/prompts/character-sheet";
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-3-pro-image-preview";
+const STAGE = "manga-character-sheet";
 
 interface GenerateCharacterSheetRequest {
   referenceBase64: string;
@@ -54,7 +60,7 @@ export async function POST(request: NextRequest) {
     const response = await callGeminiImage({
       apiKey,
       params: {
-        model: "gemini-3-pro-image-preview",
+        model: MODEL,
         contents: { parts },
         config: {
           imageConfig: {
@@ -63,7 +69,7 @@ export async function POST(request: NextRequest) {
           },
         },
       },
-      meta: { stage: "manga-character-sheet", routeKind: "direct", promptVersion: mangaCharacterSheetV1.version },
+      meta: { stage: STAGE, routeKind: "direct", promptVersion: mangaCharacterSheetV1.version },
     });
 
     for (const candidate of response.candidates || []) {
@@ -79,7 +85,10 @@ export async function POST(request: NextRequest) {
             }
             throw err;
           }
-          return NextResponse.json({ imageBase64 });
+          return NextResponse.json({
+            imageBase64,
+            promptProvenance: buildPromptProvenance(mangaCharacterSheetV1, MODEL, STAGE),
+          });
         }
       }
     }
