@@ -28,13 +28,16 @@ interface ShotPlanShot {
   transitionOut: string | null;
 }
 
-// Shot plan sceneId format from app/core/clip_splitting.py: `S{index+1:02d}` (S01, S02, ...).
+// Joins on the EVS scene's own sceneId when present. Legacy docs (written before
+// sceneId landed) fall back to recomputing the shot plan's format from
+// app/core/clip_splitting.py: `S{index+1:02d}` (S01, S02, ...).
 function shotsForScene(
   shotPlan: { sceneId: string; shots: ShotPlanShot[] }[] | undefined,
-  sceneIndex: number
+  sceneIndex: number,
+  evsSceneId: string | undefined
 ): ShotPlanShot[] {
   if (!shotPlan) return [];
-  const sceneId = `S${String(sceneIndex + 1).padStart(2, "0")}`;
+  const sceneId = evsSceneId ?? `S${String(sceneIndex + 1).padStart(2, "0")}`;
   return shotPlan.find((entry) => entry.sceneId === sceneId)?.shots ?? [];
 }
 
@@ -55,6 +58,7 @@ function ScenePanel({
 }) {
   // Prefer the server-computed EVS projection; fall back to the raw scene fields
   // for legacy docs written before #704 shipped (episodeVideoScript absent).
+  const purpose = evsScene?.purpose ?? scene.scenePurpose;
   const directingIntent = evsScene?.directingIntent ?? scene.directingIntent;
   const emotion = evsScene?.emotion ?? scene.emotion;
   const rhythm = evsScene?.rhythm ?? scene.rhythm;
@@ -79,9 +83,9 @@ function ScenePanel({
             {sceneIndex + 1}. {scene.sceneTitle}
           </span>
         </div>
-        {scene.scenePurpose && (
+        {purpose && (
           <span className="shrink-0 rounded-full bg-purple-50 px-2 py-0.5 text-[11px] font-medium text-purple-700 dark:bg-purple-950 dark:text-purple-300">
-            {scene.scenePurpose}
+            {purpose}
           </span>
         )}
       </button>
@@ -301,7 +305,7 @@ export default function VideoScript() {
               scene={scene}
               evsScene={evs?.scenes[i]}
               sceneIndex={i}
-              shots={shotsForScene(part?.shotPlan, i)}
+              shots={shotsForScene(part?.shotPlan, i, evs?.scenes[i]?.sceneId)}
               isExpanded={expandedScenes.has(i)}
               onToggle={() => toggleScene(i)}
             />

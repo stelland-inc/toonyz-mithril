@@ -366,7 +366,12 @@ export interface AdaptedScene {
  *  not a separately-generated document. Rebuilt server-side on every write; never
  *  edit it directly. */
 export interface EpisodeVideoScriptScene {
+  /** `S01`-style, keyed on position in adaptedScenes — the same id `shotPlan[].sceneId`
+   *  uses, so the two join by it. Absent on docs written before this field landed. */
+  sceneId?: string;
   sceneTitle?: string;
+  /** §5.2 — Pass A's optional scenePurpose enum tag (betrayal/danger/reveal/...). */
+  purpose?: string | null;
   directingIntent?: string;
   emotion?: string;
   rhythm?: string;
