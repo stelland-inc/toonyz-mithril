@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import { characterDetectModesV1 } from "@/lib/ai/prompts/character-sheet";
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-2.5-flash";
+const STAGE = "character-detect-modes";
 
 interface DetectModesRequest {
   text: string;
@@ -85,14 +91,14 @@ export async function POST(request: NextRequest) {
     const response = await callGeminiText({
       apiKey,
       params: {
-        model: "gemini-2.5-flash",
+        model: MODEL,
         contents: prompt,
         config: {
           responseMimeType: "application/json",
           responseSchema: modesSchema,
         },
       },
-      meta: { stage: 'character-detect-modes', routeKind: 'direct', promptVersion: characterDetectModesV1.version },
+      meta: { stage: STAGE, routeKind: 'direct', promptVersion: characterDetectModesV1.version },
     });
 
     const responseText = response.text?.trim();
@@ -104,7 +110,10 @@ export async function POST(request: NextRequest) {
     const jsonText = responseText.replace(/```json|```/g, "").trim();
     const result = JSON.parse(jsonText);
 
-    return NextResponse.json(result);
+    return NextResponse.json({
+      ...result,
+      promptProvenance: buildPromptProvenance(characterDetectModesV1, MODEL, STAGE),
+    });
   } catch (error: unknown) {
     console.error("Error in generate_character_sheet/detect-modes API:", error);
     return NextResponse.json(

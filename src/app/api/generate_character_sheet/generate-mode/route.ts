@@ -3,6 +3,12 @@ import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
 import { characterModeV1 } from '@/lib/ai/prompts/character-sheet';
 import { validateCharacterSheetOutput } from '@/lib/ai/validators/characterSheet';
 import { AIOutputError } from '@/lib/ai/errors';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-3-pro-image-preview";
+const STAGE = "character-generate-mode";
 
 interface GenerateModeRequest {
   prompt: string;
@@ -118,7 +124,7 @@ export async function POST(request: NextRequest) {
     const response = await callGeminiImage({
       apiKey,
       params: {
-        model: "gemini-3-pro-image-preview",
+        model: MODEL,
         contents: { parts },
         config: {
           imageConfig: {
@@ -127,7 +133,7 @@ export async function POST(request: NextRequest) {
           },
         },
       },
-      meta: { stage: 'character-generate-mode', routeKind: 'direct', promptVersion: characterModeV1.version },
+      meta: { stage: STAGE, routeKind: 'direct', promptVersion: characterModeV1.version },
     });
 
     // Extract image from response
@@ -147,7 +153,10 @@ export async function POST(request: NextRequest) {
             }
             throw err;
           }
-          return NextResponse.json({ imageBase64 });
+          return NextResponse.json({
+            imageBase64,
+            promptProvenance: buildPromptProvenance(characterModeV1, MODEL, STAGE),
+          });
         }
       }
     }

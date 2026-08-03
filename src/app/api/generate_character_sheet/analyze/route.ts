@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import { ACTIVE_CHARACTER_SHEET_PROMPT } from "@/lib/ai/prompts/character-sheet";
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-2.5-flash";
+const STAGE = "character-analyze";
 
 interface AnalyzeRequest {
   text: string;
@@ -106,14 +112,14 @@ export async function POST(request: NextRequest) {
     const response = await callGeminiText({
       apiKey,
       params: {
-        model: "gemini-2.5-flash",
+        model: MODEL,
         contents: prompt,
         config: {
           responseMimeType: "application/json",
           responseSchema: analysisSchema,
         },
       },
-      meta: { stage: 'character-analyze', routeKind: 'direct', promptVersion: ACTIVE_CHARACTER_SHEET_PROMPT.version },
+      meta: { stage: STAGE, routeKind: 'direct', promptVersion: ACTIVE_CHARACTER_SHEET_PROMPT.version },
     });
 
     const responseText = response.text?.trim();
@@ -125,7 +131,10 @@ export async function POST(request: NextRequest) {
     const jsonText = responseText.replace(/```json|```/g, "").trim();
     const result = JSON.parse(jsonText);
 
-    return NextResponse.json(result);
+    return NextResponse.json({
+      ...result,
+      promptProvenance: buildPromptProvenance(ACTIVE_CHARACTER_SHEET_PROMPT, MODEL, STAGE),
+    });
   } catch (error: unknown) {
     console.error("Error in generate_character_sheet/analyze API:", error);
     return NextResponse.json(

@@ -3,6 +3,12 @@ import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
 import { validateCharacterSheetOutput } from '@/lib/ai/validators/characterSheet';
 import { AIOutputError } from '@/lib/ai/errors';
 import { characterFromSketchV1 } from "@/lib/ai/prompts/character-sheet";
+import { buildPromptProvenance, type PromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-3-pro-image-preview";
+const STAGE = "character-generate-from-sketch";
 
 interface GenerateFromSketchRequest {
   sketchBase64: string;
@@ -53,6 +59,10 @@ export async function POST(request: NextRequest) {
 
     let finalPrompt = prompt;
     let promptVersion: string | undefined;
+    // Stays undefined when no style reference was supplied — that path passes
+    // the caller's prompt straight through, so there is no authored template to
+    // attribute the output to (#712).
+    let provenance: PromptProvenance | undefined;
 
     if (styleReferenceBase64) {
       // Add style reference as second image
@@ -66,6 +76,7 @@ export async function POST(request: NextRequest) {
       // Strict prompt engineering for style transfer
       finalPrompt = characterFromSketchV1.render({ prompt });
       promptVersion = characterFromSketchV1.version;
+      provenance = buildPromptProvenance(characterFromSketchV1, MODEL, STAGE);
     }
 
     parts.push({ text: finalPrompt });
@@ -73,7 +84,7 @@ export async function POST(request: NextRequest) {
     const response = await callGeminiImage({
       apiKey,
       params: {
-        model: "gemini-3-pro-image-preview",
+        model: MODEL,
         contents: {
           parts: parts,
         },
@@ -84,7 +95,7 @@ export async function POST(request: NextRequest) {
           },
         },
       },
-      meta: { stage: 'character-generate-from-sketch', routeKind: 'direct', promptVersion },
+      meta: { stage: STAGE, routeKind: 'direct', promptVersion },
     });
 
     // Extract image from response
@@ -104,7 +115,7 @@ export async function POST(request: NextRequest) {
             }
             throw err;
           }
-          return NextResponse.json({ imageBase64 });
+          return NextResponse.json({ imageBase64, promptProvenance: provenance });
         }
       }
     }

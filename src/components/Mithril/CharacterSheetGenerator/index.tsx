@@ -18,6 +18,7 @@ import {
   updateModeImage,
   deleteMode as deleteFirestoreMode,
   saveStyleSlots as saveFirestoreStyleSlots,
+  recordPromptProvenance,
   getMasterCharacters,
   getIdentitySheet,
   promoteSheetToMaster,
@@ -800,6 +801,12 @@ Style: ${styleKeyword}`;
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
 
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
+
       const newImageBase64 = data.imageBase64;
 
       setCharacters((prev) =>
@@ -994,6 +1001,12 @@ Style: ${styleKeyword}`;
 
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
+
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
 
       const newImageBase64 = data.imageBase64;
 
@@ -1221,6 +1234,12 @@ Style: ${styleKeyword}`;
 
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
+
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
 
       // Add detected modes
       const detectedModes: Mode[] = (data.modes || []).map((m: { name: string; description: string; prompt: string }) => ({
