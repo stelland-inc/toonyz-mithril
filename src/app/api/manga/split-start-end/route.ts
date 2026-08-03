@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import { recordTextCredit } from '@/lib/ai/recordCredit';
+import { mangaSplitStartEndV1 } from '@/lib/ai/prompts/manga';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-3-flash-preview";
+const STAGE = "manga-split-start-end";
 
 interface Clip {
   story: string;
@@ -88,21 +95,7 @@ export async function POST(request: NextRequest) {
     const promptList = allClips.map((c) => c.imagePrompt);
 
     // Build the master prompt (Korean)
-    const masterPrompt = `
-[마스터 프롬프트]
-다음 애니메이션 콘티의 이미지 프롬프트를 Vidu 영상 AI용 Start Frame과 End Frame으로 분리 및 재구성해줘.
-
-시간 흐름이 있는 장면을 감지해서 분리하고, 정적인 장면은 원래 프롬프트를 유지해.
-
-**[핵심 분리 및 연결 규칙]**
-1. 주어로 언급된 캐릭터 ID(대문자_언더바 형식)는 유지하되 외적 묘사(의상/색상)는 삭제.
-2. Start와 End의 구도는 반드시 동일해야 함.
-3. 캐릭터/아이템 ID 일관성 유지.
-4. 동작이 있는 장면: Start는 동작 시작, End는 동작 완료 상태.
-5. 정적인 장면: endPrompt는 null로 반환.
-
-출력 형식: JSON 배열 (originalPrompt, startPrompt, endPrompt)
-`;
+    const masterPrompt = mangaSplitStartEndV1.render();
 
     const responseSchema = {
       type: Type.ARRAY,
@@ -125,18 +118,22 @@ export async function POST(request: NextRequest) {
         const response = await callGeminiText({
           apiKey,
           params: {
-            model: "gemini-3-flash-preview",
+            model: MODEL,
             contents: `${masterPrompt}\n\n**콘티 데이터:**\n${JSON.stringify(promptList)}`,
             config: {
               responseMimeType: "application/json",
               responseSchema: responseSchema,
             },
           },
-          meta: { stage: 'manga-split-start-end', routeKind: 'direct' },
+          meta: {
+            stage: STAGE,
+            routeKind: 'direct',
+            promptVersion: mangaSplitStartEndV1.version,
+          },
         });
 
         await recordTextCredit({
-          model: "gemini-3-flash-preview",
+          model: MODEL,
           usageMetadata: response.usageMetadata,
           jobType: "i2v_split_start_end",
         });
@@ -175,7 +172,10 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        return NextResponse.json({ scenes: updatedScenes });
+        return NextResponse.json({
+          scenes: updatedScenes,
+          promptProvenance: buildPromptProvenance(mangaSplitStartEndV1, MODEL, STAGE),
+        });
       } catch (error: unknown) {
         const errorMessage = String(error);
 

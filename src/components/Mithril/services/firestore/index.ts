@@ -33,6 +33,9 @@ export * from './idConverter';
 // Stage 2: Story Splitter
 export * from './storySplitter';
 
+// Prompt provenance ledger (#712)
+export * from './promptProvenance';
+
 // Stage 3: Character Sheet
 export * from './characterSheet';
 

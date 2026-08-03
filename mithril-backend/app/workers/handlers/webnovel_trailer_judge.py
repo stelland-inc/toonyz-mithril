@@ -49,6 +49,11 @@ from typing import Any
 
 from app.config import get_settings
 from app.core.camera_choreography import CAMERA_TECHNIQUES
+from app.prompts.webnovel_trailer_judge import (
+    ACTIVE_WEBNOVEL_TRAILER_JUDGE_FRAMES_INTRO_PROMPT,
+    ACTIVE_WEBNOVEL_TRAILER_JUDGE_INSTRUCTION_PROMPT,
+)
+from app.providers.llm.gemini import log_ai_call
 from app.workers.handlers.judge_qa import run_judge_gate
 
 logger = logging.getLogger(__name__)
@@ -206,22 +211,19 @@ async def _score(frames: list[bytes], technique: str, api_key: str) -> dict[str,
     client = genai.Client(api_key=api_key)
 
     parts: list[types.Part] = [
-        types.Part.from_text(text=(
-            f"These {len(frames)} images are ordered frames sampled at regular intervals "
-            "from a single video clip, in chronological order."
+        types.Part.from_text(text=ACTIVE_WEBNOVEL_TRAILER_JUDGE_FRAMES_INTRO_PROMPT.render(
+            frame_count=len(frames)
         ))
     ]
     for frame_bytes in frames:
         parts.append(types.Part.from_bytes(data=frame_bytes, mime_type="image/jpeg"))
 
-    parts.append(types.Part.from_text(text=(
-        f'The clip was instructed to use a "{technique}" camera movement '
-        f'({_technique_description(technique)}). Judge whether that camera movement is '
-        "actually visible across the frame sequence (change in framing/distance/tracking "
-        "consistent with the instruction), not just present in one frame. "
-        'Return JSON only: {"observed": <bool>, "reason": "<one short phrase>"}'
+    parts.append(types.Part.from_text(text=ACTIVE_WEBNOVEL_TRAILER_JUDGE_INSTRUCTION_PROMPT.render(
+        technique=technique, technique_description=_technique_description(technique)
     )))
 
+    import time as _time
+    _started = _time.monotonic()
     async with distributed_rate_limit("gemini"):
         response = await asyncio.to_thread(
             client.models.generate_content,
@@ -229,6 +231,15 @@ async def _score(frames: list[bytes], technique: str, api_key: str) -> dict[str,
             contents=parts,
             config=types.GenerateContentConfig(response_mime_type="application/json"),
         )
+    # #717 — prompt_version reaches a structured log line, same convention as
+    # app/providers/image/gemini.py.
+    log_ai_call(
+        stage=ACTIVE_WEBNOVEL_TRAILER_JUDGE_INSTRUCTION_PROMPT.id,
+        prompt_version=ACTIVE_WEBNOVEL_TRAILER_JUDGE_INSTRUCTION_PROMPT.version,
+        model=_SCORING_MODEL,
+        latency_ms=(_time.monotonic() - _started) * 1000,
+        status="success",
+    )
 
     data = json.loads(response.text)
     return {

@@ -2,6 +2,8 @@
 
 import { useState, useCallback } from "react";
 import type { Scene } from "../../StoryboardGenerator/types";
+import { recordPromptProvenance } from "../../services/firestore/promptProvenance";
+import type { PromptProvenance } from "@/lib/ai/prompts/provenance";
 
 export interface UseSceneRevisionReturn {
   revisingSceneIndex: number | null;
@@ -70,7 +72,14 @@ export function useSceneRevision({
         const data = (await res.json()) as {
           revisedScene?: Scene;
           error?: string;
+          promptProvenance?: PromptProvenance[];
         };
+
+        // #712 — direct routes are the pipeline's only unversioned edge
+        // (logAICall is a prod no-op). Best-effort inside the helper.
+        if (projectId) {
+          await recordPromptProvenance(projectId, data.promptProvenance);
+        }
 
         if (!res.ok || !data.revisedScene) {
           setError(data.error ?? "Revision failed. Please try again.");

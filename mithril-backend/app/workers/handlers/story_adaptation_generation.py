@@ -36,6 +36,12 @@ from app.core.story_reasoning import (
 from app.models.job import JobDocument, JobStatus
 from app.prompts.story_adaptation import (
     ACTION_SCRIPT_SCHEMA,
+    ACTIVE_STORY_ADAPTATION_PROMPT,
+    ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT,
+    ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT,
+    ACTIVE_STORY_ADAPTATION_EMOTION_PROGRESSION_PROMPT,
+    ACTIVE_STORY_ADAPTATION_GLOBAL_CONTEXT_PROMPT,
+    ACTIVE_STORY_ADAPTATION_REASONING_PROMPT,
     CLIP_EMOTION_PROGRESSION_SCHEMA,
     DIRECTION_PASS_SCHEMA,
     GLOBAL_CONTEXT_SCHEMA,
@@ -57,6 +63,7 @@ from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.examples import query_examples
 from app.services.firestore import get_job_queue_service
+from app.services.prompt_provenance import record_prompt_call
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -84,13 +91,19 @@ async def _generate_scene_reasoning(job_id: str, job: JobDocument, api_key: str,
             api_key=api_key,
             temperature=0.4,
             max_retries=1,
-            meta={"stage": "story_adaptation_reasoning", "prompt_version": "v1"},
+            meta={"stage": "story_adaptation_reasoning", "prompt_version": ACTIVE_STORY_ADAPTATION_REASONING_PROMPT.version},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
             job_type=job.type.value, provider_id="gemini_text",
             cost_usd=get_text_cost_from_usage(model, _u),
         )
+        try:
+            await record_prompt_call(
+                get_job_queue_service(), job_id, ACTIVE_STORY_ADAPTATION_REASONING_PROMPT, model
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
         reasoning_items = raw_data.get("scenes", [])
         if isinstance(reasoning_items, list):
             _apply_scene_reasoning(scenes, reasoning_items)
@@ -113,13 +126,20 @@ async def _generate_clip_emotion_progression(job_id: str, job: JobDocument, api_
             api_key=api_key,
             temperature=0.4,
             max_retries=1,
-            meta={"stage": "story_adaptation_emotion_progression", "prompt_version": "v1"},
+            meta={"stage": "story_adaptation_emotion_progression", "prompt_version": ACTIVE_STORY_ADAPTATION_EMOTION_PROGRESSION_PROMPT.version},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
             job_type=job.type.value, provider_id="gemini_text",
             cost_usd=get_text_cost_from_usage(model, _u),
         )
+        try:
+            await record_prompt_call(
+                get_job_queue_service(), job_id,
+                ACTIVE_STORY_ADAPTATION_EMOTION_PROGRESSION_PROMPT, model,
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
         revised_scenes = raw_data.get("scenes", [])
         if isinstance(revised_scenes, list):
             _apply_emotion_progression(scenes, revised_scenes)
@@ -147,13 +167,19 @@ async def _generate_action_script(
             api_key=api_key,
             temperature=0.4,
             max_retries=1,
-            meta={"stage": "story_adaptation_action_script", "prompt_version": "v2"},
+            meta={"stage": "story_adaptation_action_script", "prompt_version": ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT.version},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
             job_type=job.type.value, provider_id="gemini_text",
             cost_usd=get_text_cost_from_usage(model, _u),
         )
+        try:
+            await record_prompt_call(
+                get_job_queue_service(), job_id, ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT, model
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
         items = raw_data.get("scenes", [])
         if isinstance(items, list):
             _apply_action_script(scenes, items)
@@ -185,13 +211,19 @@ async def _generate_direction(job_id: str, job: JobDocument, api_key: str, scene
             api_key=api_key,
             temperature=0.7,
             max_retries=1,
-            meta={"stage": "story_adaptation_direction", "prompt_version": "v1"},
+            meta={"stage": "story_adaptation_direction", "prompt_version": ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT.version},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
             job_type=job.type.value, provider_id="gemini_text",
             cost_usd=get_text_cost_from_usage(model, _u),
         )
+        try:
+            await record_prompt_call(
+                get_job_queue_service(), job_id, ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT, model
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
         items = raw_data.get("scenes", [])
         if isinstance(items, list):
             _apply_direction(scenes, items)
@@ -234,13 +266,19 @@ async def _generate_global_context(job_id: str, job: JobDocument, api_key: str, 
             api_key=api_key,
             temperature=0.2,
             max_retries=1,
-            meta={"stage": "story_adaptation_global_context", "prompt_version": "v1"},
+            meta={"stage": "story_adaptation_global_context", "prompt_version": ACTIVE_STORY_ADAPTATION_GLOBAL_CONTEXT_PROMPT.version},
         )
         await get_credits_service().record_credit(
             user_id=job.user_id, project_id=job.project_id, job_id=job_id,
             job_type=job.type.value, provider_id="gemini_text",
             cost_usd=get_text_cost_from_usage(model, _u),
         )
+        try:
+            await record_prompt_call(
+                get_job_queue_service(), job_id, ACTIVE_STORY_ADAPTATION_GLOBAL_CONTEXT_PROMPT, model
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
         genre = raw_data.get("genre") or fallback["genre"]
         tech_level = raw_data.get("tech_level")
         if tech_level not in ("low_tech", "modern", "sci_fi_advanced"):
@@ -730,13 +768,19 @@ async def process_story_adaptation(
                     api_key=api_key,
                     temperature=1.0,
                     max_retries=1,
-                    meta={"stage": "story_adaptation", "prompt_version": "v1"},
+                    meta={"stage": "story_adaptation", "prompt_version": ACTIVE_STORY_ADAPTATION_PROMPT.version},
                 )
                 await get_credits_service().record_credit(
                     user_id=job.user_id, project_id=job.project_id, job_id=job_id,
                     job_type=job.type.value, provider_id="gemini_text",
                     cost_usd=get_text_cost_from_usage(model, _u),
                 )
+                try:
+                    await record_prompt_call(
+                        job_queue_service, job_id, ACTIVE_STORY_ADAPTATION_PROMPT, model
+                    )
+                except Exception:
+                    logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
                 result = _to_camel_case_result(raw_data, num_references=len(examples))
                 result["ragReferences"] = [_example_to_ref(ex) for ex in examples]
                 result["ragSkipped"] = rag_skipped

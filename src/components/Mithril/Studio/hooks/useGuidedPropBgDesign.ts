@@ -21,6 +21,8 @@ import {
   uploadBackgroundImage,
 } from "../../services/s3";
 import { resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
+import { recordPromptProvenance } from "../../services/firestore";
+import type { PromptProvenance } from "@/lib/ai/prompts/provenance";
 
 export type GuidedPropBgPhase =
   | "idle"
@@ -290,8 +292,16 @@ export function useGuidedPropBgDesign(): UseGuidedPropBgDesign {
             negativePrompt: bgNegativePrompt || undefined,
           }),
         });
-        const data = await res.json() as { error?: string; imageBase64?: string };
+        const data = await res.json() as {
+          error?: string;
+          imageBase64?: string;
+          promptProvenance?: PromptProvenance;
+        };
         if (!res.ok) throw new Error(data?.error || "Background image generation failed.");
+
+        // #712 — direct routes are the pipeline's only unversioned edge
+        // (logAICall is a prod no-op). Best-effort inside the helper.
+        await recordPromptProvenance(projectId, data.promptProvenance);
         if (!data.imageBase64) throw new Error("No image was generated.");
         const url = await uploadBackgroundImage(
           projectId,

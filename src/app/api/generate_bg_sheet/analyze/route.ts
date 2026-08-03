@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
 import { recordTextCredit } from '@/lib/ai/recordCredit';
+import { bgAnalyzeV1 } from '@/lib/ai/prompts/bg-sheet';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-2.5-flash";
+const STAGE = "bg-analyze";
 
 // One canonical location the model can match against.
 // id = L_ prefixed variant id from the Stage-01 ID glossary.
@@ -50,18 +57,6 @@ const analysisSchema = {
   },
 };
 
-function renderGlossary(locations: GlossaryLocation[]): string {
-  if (!locations.length) {
-    return "(empty — no locations known yet; treat every background as new)";
-  }
-  return locations
-    .map(
-      (l) =>
-        `- ${l.id} | ${l.name}${l.description ? ` | ${l.description}` : ""}`
-    )
-    .join("\n");
-}
-
 export async function POST(request: NextRequest) {
   try {
     const body: AnalyzeRequest = await request.json();
@@ -82,53 +77,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const glossaryHasEntries = locationGlossary.length > 0;
-
-    const prompt = `
-      You are a story analyst for a creative studio. Your task is to read the following novel text and extract structured information about settings for design purposes.
-
-      [EXISTING LOCATION GLOSSARY — check every background against this before treating it as new]
-      ${renderGlossary(locationGlossary)}
-
-      Rules:
-      1. Identify every distinct background where scenes, dialogues, or actions take place. Cover the specific, physical spaces the characters occupy — indoor rooms as well as outdoor and exterior settings (streets, forests, courtyards, battlefields).
-      2. Be highly granular. If characters move between rooms or areas within a larger building (e.g., from a throne room to a corridor), each space must be a separate background entry.
-      3. Instead of broad locations like 'a castle', identify specific rooms like 'The King's Study', 'The Grand Hall', or 'Arel's Nursery'.
-      4. If a location is not explicitly described, **infer its appearance based on the context of the scene, the characters present, their social status, and the overall world-building.** Provide a rich, detailed description for each inferred or described location.
-      5. Use one canonical name per physical space. If the same space recurs later in the text, reuse the exact same name — never emit two entries for the same physical space.
-      6. For each background, check whether it matches an entry in the EXISTING LOCATION GLOSSARY above — the same physical space, even if described with different words.
-         - If it matches, set "matchedLocationId" to that entry's L_ id and set "isNewLocation" to false.
-         - If it is genuinely new (not in the glossary), set "isNewLocation" to true and set "matchedLocationId" to an empty string.
-         - The glossary is at a coarser granularity than backgrounds: a glossary "Castle" legitimately splits into several new backgrounds (throne room, corridor). Match only when the physical space is the same; otherwise it is new.
-         - When uncertain, prefer matching to an existing id over creating a duplicate.${
-           glossaryHasEntries
-             ? ""
-             : "\n         - The glossary is empty, so set isNewLocation to true and matchedLocationId to an empty string for every background."
-         }
-      7. Output the result in the specified JSON format. Do not include any text outside of the JSON structure.
-
-      Novel Text:
-      ---
-      ${text.substring(0, 30000)}
-      ---
-      (Text truncated if too long)
-    `;
+    const prompt = bgAnalyzeV1.render({ text, locationGlossary });
 
     const response = await callGeminiText({
       apiKey,
       params: {
-        model: "gemini-2.5-flash",
+        model: MODEL,
         contents: prompt,
         config: {
           responseMimeType: "application/json",
           responseSchema: analysisSchema,
         },
       },
-      meta: { stage: 'bg-analyze', routeKind: 'direct' },
+      meta: { stage: STAGE, routeKind: 'direct', promptVersion: bgAnalyzeV1.version },
     });
 
     await recordTextCredit({
-      model: "gemini-2.5-flash",
+      model: MODEL,
       usageMetadata: response.usageMetadata,
       jobType: "bg_analyze",
     });
@@ -142,7 +107,10 @@ export async function POST(request: NextRequest) {
     const jsonText = responseText.replace(/```json|```/g, "").trim();
     const result = JSON.parse(jsonText);
 
-    return NextResponse.json(result);
+    return NextResponse.json({
+      ...result,
+      promptProvenance: buildPromptProvenance(bgAnalyzeV1, MODEL, STAGE),
+    });
   } catch (error: unknown) {
     console.error("Error in generate_bg_sheet/analyze API:", error);
     return NextResponse.json(

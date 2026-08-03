@@ -21,6 +21,7 @@ import {
   saveMangaPanel,
   saveImageSplitterMeta,
   updateMangaPagePanelCount,
+  recordPromptProvenance,
 } from '../../services/firestore';
 import {
   deleteI2VPageImage,
@@ -1885,6 +1886,14 @@ export function useImageSplitter() {
 
         const result = await response.json();
 
+        // #712 — direct routes are the pipeline's only unversioned edge
+        // (logAICall is a prod no-op). Best-effort inside the helper; the
+        // ledger is keyed on the prompt stamp, so this per-page loop upserts
+        // one document rather than one per page.
+        if (currentProjectId) {
+          await recordPromptProvenance(currentProjectId, result.promptProvenance);
+        }
+
         // Update panels with storyboard data
         if (result.success && result.panels) {
           const storyboardMap: Record<string, { script: string; cameraComposition?: CameraComposition }> = {};
@@ -2029,6 +2038,9 @@ export function useImageSplitter() {
       }
 
       const result = await response.json();
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, result.promptProvenance);
+      }
       if (!result.success || !result.panels) {
         throw new Error('Storyboard analysis returned no panels');
       }
