@@ -14,6 +14,12 @@ export interface CharacterMasterSheetVars {
   characterDetails: string;
 }
 
+export interface CharacterModeVars {
+  modeName: string;
+  modeDescription: string;
+  characterDetails: string;
+}
+
 export interface CharacterEditProfileVars {
   editPrompt: string;
   hasStyleReference: boolean;
@@ -137,6 +143,27 @@ CRITICAL REQUIREMENTS:
 - High detail on facial features in the expression panels
 
 Character details: ${characterDetails}`,
+};
+
+export const characterModeV1: PromptTemplate<CharacterModeVars> = {
+  id: 'character-mode-v1',
+  version: '1.0.0',
+  model: 'gemini-3-pro-image-preview',
+  render: ({ modeName, modeDescription, characterDetails }) => `
+Create an alternate character design sheet for mode: "${modeName}"
+
+Mode Description: ${modeDescription}
+
+REQUIREMENTS:
+1. MAINTAIN the character's facial features from the reference (hair, eyes, face shape)
+2. Show the character in this new mode/outfit/situation
+3. Include: Full body view + Close-up view
+4. White or clean neutral background
+
+Character Details: ${characterDetails}
+
+This is a variation of the character, NOT a different character. The face must be recognizably the same person.
+    `.trim(),
 };
 
 export interface MangaCharacterSheetVars {

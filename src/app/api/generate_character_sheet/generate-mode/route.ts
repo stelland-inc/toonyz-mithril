@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
+import { characterModeV1 } from '@/lib/ai/prompts/character-sheet';
 import { validateCharacterSheetOutput } from '@/lib/ai/validators/characterSheet';
 import { AIOutputError } from '@/lib/ai/errors';
 
@@ -105,23 +106,13 @@ export async function POST(request: NextRequest) {
     }
 
     // Build the mode prompt
-    const modePrompt = `
-Create an alternate character design sheet for mode: "${modeName}"
-
-Mode Description: ${modeDescription}
-
-REQUIREMENTS:
-1. MAINTAIN the character's facial features from the reference (hair, eyes, face shape)
-2. Show the character in this new mode/outfit/situation
-3. Include: Full body view + Close-up view
-4. White or clean neutral background
-
-Character Details: ${prompt}
-
-This is a variation of the character, NOT a different character. The face must be recognizably the same person.
-    `.trim();
-
-    parts.push({ text: modePrompt });
+    parts.push({
+      text: characterModeV1.render({
+        modeName,
+        modeDescription,
+        characterDetails: prompt,
+      }),
+    });
 
 
     const response = await callGeminiImage({
@@ -136,7 +127,7 @@ This is a variation of the character, NOT a different character. The face must b
           },
         },
       },
-      meta: { stage: 'character-generate-mode', routeKind: 'direct' },
+      meta: { stage: 'character-generate-mode', routeKind: 'direct', promptVersion: characterModeV1.version },
     });
 
     // Extract image from response
