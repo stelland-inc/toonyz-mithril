@@ -18,6 +18,9 @@ interface StoryAdaptationSubmitRequest {
   apiKey?: string;
   skipRag?: boolean;
   persistResult?: boolean;
+  // #702: series this episode belongs to. Only used to look up the frozen
+  // Series Video Guide; omitting it adapts exactly as before.
+  seriesId?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -45,6 +48,7 @@ export async function POST(request: NextRequest) {
       api_key: body.apiKey,
       skip_rag: body.skipRag ?? false,
       persist_result: body.persistResult ?? true,
+      series_id: body.seriesId,
     };
 
     const response = await fetch(endpoint, {

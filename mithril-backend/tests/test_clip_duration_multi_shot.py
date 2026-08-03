@@ -26,7 +26,7 @@ def test_rebalance_never_touches_multi_shot_clip():
     # step the 10s clip down, never the pinned 12s one.
     durations = [12, 10, 10]
     tiers = ["standard", "core", "core"]
-    result = rebalance_to_budget(durations, tiers, target_seconds=20)
+    result, _budget_info = rebalance_to_budget(durations, tiers, target_seconds=20)
     assert result[0] == 12
 
 

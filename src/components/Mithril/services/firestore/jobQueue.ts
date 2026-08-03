@@ -2355,6 +2355,11 @@ export interface StoryAdaptationJobUpdate {
     ragReferences?: RagReference[];
     ragSkipped?: boolean;
     directionValidation?: Array<{ ruleId: string; severity: 'HARD' | 'WARNING' | 'INFO'; message: string; sceneIndex: number }>;
+    /** #708: target_duration is advisory — split clips are pinned and excluded from
+     * rebalancing, so the sequence can land over target with no lever left to pull. */
+    targetDurationSeconds?: number | null;
+    totalDurationSeconds?: number | null;
+    budgetOvershoot?: number | null;
   };
   error?: string;
 }

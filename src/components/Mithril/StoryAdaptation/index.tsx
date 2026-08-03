@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Sparkles, X, ChevronRight, ChevronDown, Trash2, Loader2, Upload, Download, GitCompare } from "lucide-react";
+import { Sparkles, X, ChevronRight, ChevronDown, Trash2, Loader2, Upload, Download, GitCompare, FileText } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useEvalScores } from "../shared/useEvalScores";
 import { EvalBadge } from "../shared/EvalBadge";
@@ -15,6 +15,7 @@ import { RagProvenancePanel } from "./components/RagProvenancePanel";
 import { AdaptationComparisonView } from "./components/AdaptationComparisonView";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import type { AdaptedScene, AdaptedClip } from "../services/firestore/types";
+import { getStageIdByKey } from "../config/projectTypes";
 import type { DirectionGoal } from "../config/directionGrammar";
 import type { StoryAdaptationJobUpdate, StoryAdaptationJobStatus } from "./hooks/useStoryAdaptationOrchestrator";
 
@@ -32,7 +33,13 @@ export default function StoryAdaptation() {
     customApiKey,
     projectType,
     pipelineSettings,
+    setCurrentStage,
   } = useMithril();
+
+  // #709: the Video Script reader is a `visibility: 'tool'` stage, so it is absent
+  // from the stepper and only reachable from here — the stage that produces the
+  // document it renders. Undefined on project types without a story-adaptation stage.
+  const videoScriptStageId = getStageIdByKey(projectType, 'video-script');
 
   const adaptationMode: "animation" | "trailer" =
     projectType === "webnovel-trailer" || projectType === "webnovel-trailer-nsfw"
@@ -131,6 +138,9 @@ export default function StoryAdaptation() {
         ragReferences: update.result.ragReferences,
         ragSkipped: update.result.ragSkipped,
         directionValidation: update.result.directionValidation,
+        targetDurationSeconds: update.result.targetDurationSeconds,
+        totalDurationSeconds: update.result.totalDurationSeconds,
+        budgetOvershoot: update.result.budgetOvershoot,
         jobId: update.jobId,
       });
     } else if (update.status === "failed") {
@@ -199,6 +209,9 @@ export default function StoryAdaptation() {
       ragReferences: withUpdate.result.ragReferences,
       ragSkipped: withUpdate.result.ragSkipped,
       directionValidation: withUpdate.result.directionValidation,
+      targetDurationSeconds: withUpdate.result.targetDurationSeconds,
+      totalDurationSeconds: withUpdate.result.totalDurationSeconds,
+      budgetOvershoot: withUpdate.result.budgetOvershoot,
       jobId: comparisonRun.withId,
     });
   }, [comparisonRun, withUpdate, saveStoryAdaptationResult]);
@@ -586,7 +599,7 @@ export default function StoryAdaptation() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Target Duration</label>
+            <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">Target Duration (approximate)</label>
             <div className="flex flex-wrap gap-2">
               {durationOptions.map((option) => (
                 <button
@@ -772,6 +785,16 @@ export default function StoryAdaptation() {
             <div className="flex items-center gap-2">
               <h3 className="font-semibold text-gray-800 dark:text-gray-200">Adaptation Result</h3>
               <EvalBadge schemaScore={schemaScore} />
+              {videoScriptStageId !== undefined && (
+                <button
+                  onClick={() => setCurrentStage(videoScriptStageId)}
+                  className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 rounded text-sm font-bold transition-colors flex items-center gap-2 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-300 dark:border-gray-600"
+                  title="Read this episode's Video Script — directing intent, action script and dialogue per scene"
+                >
+                  <FileText className="w-4 h-4" />
+                  Video Script
+                </button>
+              )}
             </div>
             <div className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400">
               <span>Genre: <strong className="text-gray-900 dark:text-gray-100">{result.genre}</strong></span>
@@ -785,6 +808,14 @@ export default function StoryAdaptation() {
               <span>Est. Clip Duration: <strong className="text-gray-900 dark:text-gray-100">{formatDuration(estimatedTotalDurationSeconds)}</strong></span>
             </div>
           </div>
+
+          {!!result.budgetOvershoot && (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+              Over target by {formatDuration(result.budgetOvershoot ?? 0)} — {formatDuration(result.totalDurationSeconds ?? 0)} actual vs.
+              {" "}{formatDuration(result.targetDurationSeconds ?? 0)} target. Split clips are pinned at the grid floor and can&apos;t be
+              shortened further to close the gap.
+            </p>
+          )}
 
           {result.adaptationNotes && (
             <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-700 dark:bg-gray-800 dark:text-gray-300">

@@ -8,9 +8,10 @@ docs/global-production-context-spec.md.
 
 Provenance per field (mirror of the TS `ProductionContext` in
 src/components/Mithril/services/production/productionContext.ts — keep in lockstep):
+  series.*            <- frozen Series Video Guide (#702/#703), per-series, above global
   global.*            <- global tier dict (genre / techLevel / visualTheme), frozen pass-0
   sceneFlow.pacing    <- scene.rhythm if authored, else DERIVED via derive_pacing() (#686/#690)
-  sceneFlow.toneMood  <- REUSE scene.directionStyleMood (free-text passthrough)
+  sceneFlow.toneMood  <- REUSE scene.directionStyleMood, else series worldTone (#703 §6)
   sceneFlow.scenePurpose        <- scene.scenePurpose (canonical enum)
   sceneFlow.timeAndSpace.*      <- clip.location / timeOfDay / weather, else scene.environment (#643)
   subjectAction.actionStyle     <- REUSE scene.directionArchetype (canonical)
@@ -99,15 +100,35 @@ def build_production_context(
     clip: dict,
     scene: dict,
     global_ctx: dict | None = None,
+    series_guide: dict | None = None,
 ) -> dict:
     """Compose the production-context view for ONE clip. Pure; reads canonical fields only.
 
     `global_ctx` is the frozen global tier {genre, techLevel, visualTheme} (a narrow slice
     of the StoryAdaptationDocument, not the whole doc). Missing keys degrade to None — the
     view never invents values.
+
+    `series_guide` is the frozen Series Video Guide (#702), merged here so every downstream
+    stage reads it through this one resolver rather than each fetching it (#703 Part 1).
+    It sits ABOVE `global`: the global tier is per-adaptation, the series tier is per-series
+    and every episode inherits it. Absent guide -> all-None `series` block, same
+    never-invent rule as `global`.
+
+    §6 absorption (#703): `sceneFlow.toneMood` still comes from `scene.directionStyleMood`
+    and falls back to the series `worldTone` only when the scene did not author one. Pass B
+    keeps authoring the scene field — inheritance, NOT retirement, because retiring Pass B
+    would mean rebuilding those fields elsewhere for identical output.
     """
     g = global_ctx or {}
+    sg = series_guide or {}
     return {
+        "series": {
+            "directingPhilosophy": sg.get("directingPhilosophy") or None,
+            "worldTone": sg.get("worldTone") or None,
+            "recurringVisualMotifs": sg.get("recurringVisualMotifs") or [],
+            "characterDirectingNotes": sg.get("characterDirectingNotes") or {},
+            "prohibitions": sg.get("prohibitions") or [],
+        },
         "global": {
             "genre": g.get("genre"),
             "techLevel": g.get("techLevel"),
@@ -115,7 +136,7 @@ def build_production_context(
         },
         "sceneFlow": {
             "pacing": effective_rhythm(scene),
-            "toneMood": scene.get("directionStyleMood"),
+            "toneMood": scene.get("directionStyleMood") or sg.get("worldTone") or None,
             "scenePurpose": scene.get("scenePurpose"),
             "timeAndSpace": effective_environment(clip, scene),
         },
