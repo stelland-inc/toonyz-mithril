@@ -89,6 +89,15 @@ def expand_clip_shots(base_clip: dict, shots: list[dict]) -> list[dict]:
     return out
 
 
+def scene_id(scene_index: int) -> str:
+    """`S01`-style scene id, keyed on position in `adaptedScenes`.
+
+    Shared with the Episode Video Script projection (`app.core.episode_video_script`),
+    which joins to shot-plan entries by this exact string — keep it single-sourced here.
+    """
+    return f"S{scene_index + 1:02d}"
+
+
 def build_shot_plan(scenes: list[dict]) -> list[dict]:
     """#705 (C.1): persist the shot structure `expand_clip_shots` otherwise discards.
 
@@ -106,10 +115,10 @@ def build_shot_plan(scenes: list[dict]) -> list[dict]:
         split_clips = [c for c in (scene.get("clips") or []) if c.get("clipSplit")]
         if not split_clips:
             continue
-        scene_id = f"S{scene_idx + 1:02d}"
+        sid = scene_id(scene_idx)
         shots = [
             {
-                "shotId": f"{scene_id}-{i + 1:02d}",
+                "shotId": f"{sid}-{i + 1:02d}",
                 "size": clip.get("shotType"),
                 "durationSec": clip.get("estimatedDurationSeconds"),
                 "content": clip.get("action"),
@@ -117,7 +126,7 @@ def build_shot_plan(scenes: list[dict]) -> list[dict]:
             }
             for i, clip in enumerate(split_clips)
         ]
-        plan.append({"sceneId": scene_id, "shots": shots})
+        plan.append({"sceneId": sid, "shots": shots})
     return plan
 
 

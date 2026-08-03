@@ -7,6 +7,8 @@ AdaptedScene/AdaptedClip plus the Pass A `episodeGoal`/`emotionCurve`. It never 
 its inputs and never calls a model.
 """
 
+from app.core.clip_splitting import scene_id as _scene_id
+
 
 def _normalize_action_script(value) -> list[str]:
     """§5.2 wants string[]; tolerate legacy docs where actionScript is a bare string
@@ -47,9 +49,14 @@ def _project_dialogue(clips: list[dict]) -> list[dict]:
     return lines
 
 
-def _project_scene(scene: dict) -> dict:
+def _project_scene(scene: dict, scene_index: int) -> dict:
     return {
+        "sceneId": _scene_id(scene_index),
         "sceneTitle": scene.get("sceneTitle"),
+        # §5.2 purpose — Pass A's scenePurpose enum tag (betrayal/danger/reveal/...),
+        # promoted under the document's name. Optional in the Pass A prompt, so it is
+        # routinely absent; no fallback, an unset purpose stays unset.
+        "purpose": scene.get("scenePurpose"),
         "directingIntent": scene.get("directingIntent"),
         "emotion": scene.get("emotion"),
         "rhythm": scene.get("rhythm"),
@@ -79,5 +86,5 @@ def build_episode_video_script(
         "episodeId": episode_id,
         "episodeGoal": episode_goal,
         "emotionCurve": emotion_curve,
-        "scenes": [_project_scene(scene) for scene in scenes],
+        "scenes": [_project_scene(scene, i) for i, scene in enumerate(scenes)],
     }

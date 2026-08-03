@@ -81,6 +81,27 @@ class TestDialogueProjection:
         assert evs["scenes"][0]["dialogue"] == []
 
 
+class TestSceneIdAndPurpose:
+    def test_scene_id_is_positional_and_one_based(self):
+        evs = build_episode_video_script([_scene(), _scene()], part_index=0)
+        assert [s["sceneId"] for s in evs["scenes"]] == ["S01", "S02"]
+
+    def test_scene_id_matches_shot_plan_key(self):
+        from app.core.clip_splitting import build_shot_plan
+
+        scenes = [_scene(clips=[{"clipSplit": True, "shotType": "Wide"}])]
+        evs = build_episode_video_script(scenes, part_index=0)
+        assert evs["scenes"][0]["sceneId"] == build_shot_plan(scenes)[0]["sceneId"]
+
+    def test_purpose_promoted_from_scene_purpose(self):
+        evs = build_episode_video_script([_scene(scenePurpose="betrayal")], part_index=0)
+        assert evs["scenes"][0]["purpose"] == "betrayal"
+
+    def test_purpose_is_none_when_pass_a_omitted_it(self):
+        evs = build_episode_video_script([_scene()], part_index=0)
+        assert evs["scenes"][0]["purpose"] is None
+
+
 class TestEpisodeId:
     def test_keyed_on_part_index_when_no_episode_number(self):
         evs = build_episode_video_script([], part_index=2)
