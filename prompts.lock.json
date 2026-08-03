@@ -99,21 +99,17 @@
     "version": "1.0.0",
     "hash": "f52d1f0e1e60"
   },
-  "story-splitter-system-v1": {
-    "version": "1.0.0",
-    "hash": "ecaaf5535ebb"
-  },
   "storyboard-editor-remix-v1": {
     "version": "1.0.0",
     "hash": "df6dad58c488"
   },
   "storyboard-revise-scene-system-v1": {
     "version": "1.0.0",
-    "hash": "105139642a5d"
+    "hash": "8f5dc5d341f6"
   },
   "storyboard-revise-scene-user-v1": {
     "version": "1.0.0",
-    "hash": "0068f8d7acec"
+    "hash": "81f5e32dd8b8"
   },
   "thumbnail-generate-v1": {
     "version": "1.0.0",
