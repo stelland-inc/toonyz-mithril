@@ -14,17 +14,11 @@ import {
   ChevronUp,
   Sparkles,
   Trash2,
-  FileJson,
   FileSpreadsheet,
-  SplitSquareHorizontal,
   Upload,
   Ban,
-  Video,
   BookOpen,
   CheckCircle,
-  Image,
-  Search,
-  Link2,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -32,8 +26,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/shadcnUI/DropdownMenu";
-import StoryboardTable from "../../StoryboardGenerator/components/StoryboardTable";
-import DriveSettings from "../../StoryboardGenerator/components/DriveSettings";
 import { useEvalScores } from "../../shared/useEvalScores";
 import { EvalBadge } from "../../shared/EvalBadge";
 import {
@@ -140,7 +132,6 @@ export default function WebnovelStoryboardGenerator() {
     storyboardGenerator,
     startStoryboardGeneration,
     cancelStoryboardGeneration,
-    splitStartEndFrames,
     importStoryboard,
     clearStoryboardGeneration,
     setActiveStoryboardPartIndex,
@@ -157,7 +148,7 @@ export default function WebnovelStoryboardGenerator() {
     projectType,
     pipelineSettings,
   } = useMithril();
-  const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre, activePartIndex } = storyboardGenerator;
+  const { isGenerating, error, scenes, characterIdSummary, genre, activePartIndex } = storyboardGenerator;
   const { schemaScore } = useEvalScores(lastStoryboardJobId);
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
@@ -199,16 +190,11 @@ export default function WebnovelStoryboardGenerator() {
   ) ?? pendingDataset;
 
   // File input refs for imports
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const csvFileInputRef = useRef<HTMLInputElement>(null);
   const adaptationFileInputRef = useRef<HTMLInputElement>(null);
 
   // Image Prompt QA Package
   const [imagePromptQA, setImagePromptQA] = useState(STORYBOARD_INSTRUCTIONS.imagePromptQA);
-
-  // Find & Replace
-  const [findText, setFindText] = useState("");
-  const [replaceText, setReplaceText] = useState("");
 
   // State from Stage 2 (StorySplitter)
   const [splitParts, setSplitParts] = useState<string[]>([]);
@@ -235,7 +221,6 @@ export default function WebnovelStoryboardGenerator() {
   const [skipRag, setSkipRag] = useState(false);
 
   // UI state
-  const [showDriveSettings, setShowDriveSettings] = useState(false);
   const [advancedSettingsOpen, setAdvancedSettingsOpen] = useState(false);
 
   // Load split parts from context on mount
@@ -654,112 +639,6 @@ export default function WebnovelStoryboardGenerator() {
     XLSX.writeFile(wb, `storyboard_nsfw_part${activePartIndex + 1}.xlsx`);
   }, [scenes, activePartIndex, characterIdSummary, genre]);
 
-  const handleDownloadJSON = useCallback(() => {
-    if (scenes.length === 0) return;
-
-    const exportData = {
-      scenes,
-      voicePrompts,
-      characterIdSummary,
-      genre,
-      metadata: {
-        exportedAt: new Date().toISOString(),
-        partIndex: activePartIndex + 1,
-        totalScenes: scenes.length,
-        totalClips: scenes.reduce((acc, s) => acc + s.clips.length, 0),
-      },
-      conditions: {
-        storyCondition,
-        imageCondition,
-        videoCondition,
-        soundCondition,
-        imageGuide,
-      },
-      trailerData: {
-        imagePromptQA: imagePromptQA || "",
-      },
-    };
-
-    const jsonContent = JSON.stringify(exportData, null, 2);
-    const blob = new Blob([jsonContent], { type: "application/json;charset=utf-8;" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = `storyboard_nsfw_part${activePartIndex + 1}.json`;
-    link.click();
-
-    toast({
-      variant: "success",
-      title: phrase(dictionary, "storyboard_toast_json_downloaded", language),
-      description: `${scenes.length} ${phrase(dictionary, "storyboard_scenes", language)}, ${scenes.reduce((acc, s) => acc + s.clips.length, 0)} ${phrase(dictionary, "storyboard_clips", language)}`,
-    });
-  }, [
-    scenes,
-    voicePrompts,
-    activePartIndex,
-    storyCondition,
-    imageCondition,
-    videoCondition,
-    soundCondition,
-    imageGuide,
-    imagePromptQA,
-    characterIdSummary,
-    genre,
-    toast,
-    dictionary,
-    language,
-  ]);
-
-  const handleImportJSON = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = async (e) => {
-      try {
-        const content = e.target?.result as string;
-        const data = JSON.parse(content);
-
-        if (!data.scenes || !Array.isArray(data.scenes) || data.scenes.length === 0) {
-          toast({
-            variant: "destructive",
-            title: phrase(dictionary, "storysplitter_error", language).replace(":", ""),
-            description: phrase(dictionary, "storyboard_import_invalid", language),
-          });
-          return;
-        }
-
-        await importStoryboard(data.scenes, data.voicePrompts || [], data.characterIdSummary || [], data.genre, activePartIndex);
-
-        if (data.conditions) {
-          if (data.conditions.storyCondition) setStoryCondition(data.conditions.storyCondition);
-          if (data.conditions.imageCondition) setImageCondition(data.conditions.imageCondition);
-          if (data.conditions.videoCondition) setVideoCondition(data.conditions.videoCondition);
-          if (data.conditions.soundCondition) setSoundCondition(data.conditions.soundCondition);
-          if (data.conditions.imageGuide) setImageGuide(data.conditions.imageGuide);
-        }
-
-        if (data.trailerData) {
-          if (data.trailerData.imagePromptQA) setImagePromptQA(data.trailerData.imagePromptQA);
-        }
-
-        toast({
-          variant: "success",
-          title: phrase(dictionary, "storyboard_import_success", language),
-          description: `${data.scenes.length} ${phrase(dictionary, "storyboard_scenes", language)}, ${data.scenes.reduce((acc: number, s: { clips: unknown[] }) => acc + s.clips.length, 0)} ${phrase(dictionary, "storyboard_clips", language)}`,
-        });
-      } catch {
-        toast({
-          variant: "destructive",
-          title: phrase(dictionary, "storysplitter_error", language).replace(":", ""),
-          description: phrase(dictionary, "storyboard_import_failed", language),
-        });
-      }
-    };
-
-    reader.readAsText(file);
-    event.target.value = "";
-  }, [importStoryboard, toast, dictionary, language, activePartIndex]);
-
   const handleCSVImport = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -927,32 +806,6 @@ export default function WebnovelStoryboardGenerator() {
     reader.readAsText(file);
     event.target.value = "";
   }, [importStoryboard, toast, dictionary, language, activePartIndex]);
-
-  const handleFindAndReplace = useCallback(() => {
-    if (!findText || scenes.length === 0) return;
-    const replace = (s: string) => s.replaceAll(findText, replaceText);
-    const modifiedScenes = scenes.map((scene) => ({
-      ...scene,
-      sceneTitle: replace(scene.sceneTitle),
-      clips: scene.clips.map((clip) => {
-        const updated: Continuity = { ...clip };
-        const stringKeys = Object.keys(updated) as (keyof Continuity)[];
-        for (const key of stringKeys) {
-          const val = updated[key];
-          if (typeof val === "string") {
-            (updated as unknown as Record<string, unknown>)[key] = replace(val);
-          }
-        }
-        return updated;
-      }),
-    }));
-    importStoryboard(modifiedScenes, voicePrompts, characterIdSummary, genre, activePartIndex);
-    toast({
-      variant: "success",
-      title: "Find & Replace 완료",
-      description: `"${findText}" → "${replaceText}"`,
-    });
-  }, [findText, replaceText, scenes, voicePrompts, characterIdSummary, genre, importStoryboard, toast, activePartIndex]);
 
   return (
     <div className="space-y-6">
@@ -1238,22 +1091,6 @@ export default function WebnovelStoryboardGenerator() {
 
         <input
           type="file"
-          ref={fileInputRef}
-          accept=".json"
-          onChange={handleImportJSON}
-          className="hidden"
-        />
-        <button
-          onClick={() => fileInputRef.current?.click()}
-          disabled={isGenerating}
-          className="hidden items-center gap-2 px-4 py-3 bg-green-600 hover:bg-green-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <FileJson className="w-5 h-5" />
-          {phrase(dictionary, "storyboard_json_import", language)}
-        </button>
-
-        <input
-          type="file"
           ref={csvFileInputRef}
           accept=".csv"
           onChange={handleCSVImport}
@@ -1268,11 +1105,6 @@ export default function WebnovelStoryboardGenerator() {
           {phrase(dictionary, "storyboard_csv_import", language)}
         </button>
       </div>
-
-      {/* Drive Settings Panel */}
-      {showDriveSettings && (
-        <DriveSettings onClose={() => setShowDriveSettings(false)} />
-      )}
 
       {/* Error Display */}
       {error && (
@@ -1318,10 +1150,6 @@ export default function WebnovelStoryboardGenerator() {
                     <FileSpreadsheet className="w-4 h-4 mr-2" />
                     {phrase(dictionary, "storyboard_xlsx_download", language) || "XLSX"}
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleDownloadJSON}>
-                    <FileJson className="w-4 h-4 mr-2" />
-                    {phrase(dictionary, "storyboard_json_download", language) || "JSON"}
-                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
               <button
@@ -1343,41 +1171,6 @@ export default function WebnovelStoryboardGenerator() {
               )}
             </div>
           </div>
-
-          {/* Find & Replace Bar (hidden) */}
-          <div className="hidden items-center gap-2 p-3 bg-[#211F21] border border-[#272727] rounded-lg">
-            <Search className="w-4 h-4 text-gray-400 shrink-0" />
-            <input
-              type="text"
-              value={findText}
-              onChange={(e) => setFindText(e.target.value)}
-              placeholder="찾기..."
-              className="flex-1 px-3 py-1.5 text-sm bg-[#0F0F0F] border border-[#272727] rounded-lg text-[#E8E8E8] focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
-            />
-            <span className="text-gray-500 text-sm shrink-0">→</span>
-            <input
-              type="text"
-              value={replaceText}
-              onChange={(e) => setReplaceText(e.target.value)}
-              placeholder="바꾸기..."
-              className="flex-1 px-3 py-1.5 text-sm bg-[#0F0F0F] border border-[#272727] rounded-lg text-[#E8E8E8] focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
-            />
-            <button
-              onClick={handleFindAndReplace}
-              disabled={!findText}
-              className="px-3 py-1.5 text-sm bg-[#619CD1] hover:bg-[#4A84BA] text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-            >
-              모두 바꾸기
-            </button>
-          </div>
-
-          <StoryboardTable
-            data={scenes}
-            voicePrompts={voicePrompts}
-            characterIdSummary={characterIdSummary}
-            genre={genre}
-            showTrailerColumns={false}
-          />
 
         </div>
       )}
