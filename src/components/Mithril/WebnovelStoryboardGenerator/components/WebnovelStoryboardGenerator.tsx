@@ -193,20 +193,22 @@ export default function WebnovelStoryboardGenerator() {
   const csvFileInputRef = useRef<HTMLInputElement>(null);
   const adaptationFileInputRef = useRef<HTMLInputElement>(null);
 
-  // Image Prompt QA Package
-  const [imagePromptQA, setImagePromptQA] = useState(STORYBOARD_INSTRUCTIONS.imagePromptQA);
+  // Image Prompt QA Package — frozen default (#728), not user-editable
+  const imagePromptQA = STORYBOARD_INSTRUCTIONS.imagePromptQA;
 
   // State from Stage 2 (StorySplitter)
   const [splitParts, setSplitParts] = useState<string[]>([]);
   const [selectedSourcePartIndex, setSelectedSourcePartIndex] = useState<number>(0);
   const selectedStoryAdaptation = storyAdaptation.parts[selectedSourcePartIndex] ?? null;
 
-  // Conditions state — frozen defaults (#728), no longer user-editable
-  const [storyCondition, setStoryCondition] = useState(STORYBOARD_CONDITIONS.story);
-  const [imageCondition, setImageCondition] = useState(STORYBOARD_CONDITIONS.image);
-  const [videoCondition, setVideoCondition] = useState(STORYBOARD_CONDITIONS.video);
-  const [soundCondition, setSoundCondition] = useState(STORYBOARD_CONDITIONS.sound);
-  const [imageGuide, setImageGuide] = useState(STORYBOARD_IMAGE_GUIDE);
+  // Conditions — frozen defaults (#728), no longer user-editable. Constants, not
+  // state: 410 production jobs showed zero user overrides, and keeping setters
+  // around invited the editable surface back in.
+  const storyCondition = STORYBOARD_CONDITIONS.story;
+  const imageCondition = STORYBOARD_CONDITIONS.image;
+  const videoCondition = STORYBOARD_CONDITIONS.video;
+  const soundCondition = STORYBOARD_CONDITIONS.sound;
+  const imageGuide = STORYBOARD_IMAGE_GUIDE;
 
   // NSFW-specific configuration state
   // Shared with Story Adaptation's 총 컷 갯수 via PipelineSettings (#594) —

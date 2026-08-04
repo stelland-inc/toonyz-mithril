@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Sparkles, X, ChevronRight, ChevronDown, Trash2, Loader2, Upload, Download, GitCompare, FileText } from "lucide-react";
+import { Sparkles, X, ChevronRight, Trash2, Loader2, Upload, Download, GitCompare, FileText, CheckCircle } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useEvalScores } from "../shared/useEvalScores";
 import { EvalBadge } from "../shared/EvalBadge";
@@ -56,15 +56,13 @@ export default function StoryAdaptation() {
     storyboardGenerator,
     startStoryboardGeneration,
     cancelStoryboardGeneration,
+    getScenesForPart,
   } = useMithril();
 
   // #709: the Video Script reader is a `visibility: 'tool'` stage, so it is absent
   // from the stepper and only reachable from here — the stage that produces the
   // document it renders. Undefined on project types without a story-adaptation stage.
   const videoScriptStageId = getStageIdByKey(projectType, 'video-script');
-  // #731: Storyboard is a `visibility: 'tool'` stage since Phase 4 — same pattern
-  // as Video Script above, reachable only from here.
-  const storyboardStageId = getStageIdByKey(projectType, 'storyboard');
 
   const adaptationMode: "animation" | "trailer" =
     projectType === "webnovel-trailer" || projectType === "webnovel-trailer-nsfw"
@@ -552,7 +550,30 @@ export default function StoryAdaptation() {
   const handleGenerateStoryboard = useCallback(async () => {
     if (!resultForPart) return;
 
-    const sourceText = splitParts[selectedPartIndex];
+    // `splitParts` is session state — an adaptation loaded back from Firestore can
+    // be on screen while nothing ever filled it (StorySplitter is a tool stage
+    // since #699, so its result is often absent). Without this the job dies on
+    // MithrilContext's empty-sourceText guard. Chapter text is only a safe stand-in
+    // when no parts loaded at all; with parts present, a missing index is a real
+    // mismatch and must not silently take the whole chapter.
+    let sourceText = splitParts[selectedPartIndex];
+    if (!sourceText?.trim() && splitParts.length === 0 && currentProjectId) {
+      try {
+        const chapter = await getChapter(currentProjectId);
+        if (chapter?.content?.trim()) sourceText = chapter.content;
+      } catch {
+        // Non-fatal — handled by the guard below.
+      }
+    }
+
+    if (!sourceText?.trim()) {
+      toast({
+        variant: "destructive",
+        title: "No source text",
+        description: "Upload story text first or complete Stage 2 splitting.",
+      });
+      return;
+    }
 
     // Reuse canonical location entities from ID Converter so the backend can
     // keep the same physical place under a stable background ID.
@@ -670,6 +691,19 @@ export default function StoryAdaptation() {
     startStoryboardGeneration,
     toast,
   ]);
+
+  /**
+   * Storyboard job feedback for the part on screen (#731 follow-up). The Storyboard
+   * stage is `visibility: 'tool'` now, so this page is the only surface a normal
+   * user sees — without this a failed job is silent and a finished one invisible.
+   * Scenes are read per part, not from the convenience accessor, because the
+   * accessor tracks `activePartIndex` which the Storyboard screen also moves.
+   */
+  const storyboardScenesForPart = getScenesForPart(selectedPartIndex);
+  const storyboardClipCount = storyboardScenesForPart.reduce(
+    (acc, scene) => acc + scene.clips.length,
+    0
+  );
 
   const handleCancelStoryboard = useCallback(async () => {
     try {
@@ -933,8 +967,8 @@ export default function StoryAdaptation() {
               >
                 <Sparkles className="h-4 w-4" />
                 {resultForPart
-                  ? t("story_adaptation_regenerate_script", "스크립트 재생성")
-                  : t("story_adaptation_generate_script", "스크립트 생성")}
+                  ? t("story_adaptation_regenerate_script", "스토리 각색 재생성")
+                  : t("story_adaptation_generate_script", "스토리 각색 생성")}
               </button>
             )}
 
@@ -956,33 +990,6 @@ export default function StoryAdaptation() {
           </div>
         </div>
       )}
-
-      {/* Generate Storyboard (#729) — a second, independent trigger for the same
-          background storyboard job the Storyboard stage screen submits. Kept
-          visible outside the `showConfig` gate above (unlike 스크립트 생성/재생성)
-          so it stays reachable once a script exists and the config bars have
-          auto-collapsed after a successful adaptation. */}
-      <div className="flex items-center justify-center gap-3">
-        {storyboardGenerator.isGenerating ? (
-          <button
-            className="inline-flex items-center gap-1.5 rounded-md bg-[#B4514F] px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-[#9C4341]"
-            onClick={handleCancelStoryboard}
-          >
-            <X className="h-4 w-4" />
-            {t("story_adaptation_cancel_storyboard", "스토리보드 생성 취소")}
-          </button>
-        ) : (
-          <button
-            className="inline-flex items-center gap-2 rounded-full border border-[#619CD1] bg-white px-8 py-2.5 text-sm font-semibold text-[#619CD1] transition-colors hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-900 dark:hover:bg-gray-800"
-            onClick={handleGenerateStoryboard}
-            disabled={!resultForPart || isGenerating}
-            title={!resultForPart ? "Generate a script above first" : isGenerating ? "Script is regenerating" : undefined}
-          >
-            <Sparkles className="h-4 w-4" />
-            {t("storyboard_generate", "Generate Storyboard")}
-          </button>
-        )}
-      </div>
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
@@ -1033,16 +1040,6 @@ export default function StoryAdaptation() {
                 >
                   <FileText className="w-4 h-4" />
                   Video Script
-                </button>
-              )}
-              {storyboardStageId !== undefined && (
-                <button
-                  onClick={() => setCurrentStage(storyboardStageId)}
-                  className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 rounded text-sm font-bold transition-colors flex items-center gap-2 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-300 dark:border-gray-600"
-                  title="Generate this episode's Storyboard — dataset approval and CSV round-trip"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  Storyboard
                 </button>
               )}
             </div>
@@ -1120,6 +1117,62 @@ export default function StoryAdaptation() {
           />
         </div>
       )}
+
+      {/* Generate Storyboard (#729) — a second, independent trigger for the same
+          background storyboard job the Storyboard stage screen submits. Sits below
+          the 스크립트 table: the script is what the operator reviews before firing
+          the storyboard job, so the trigger reads as the step after that review. */}
+      <div className="flex items-center justify-center gap-3">
+        {storyboardGenerator.isGenerating ? (
+          <button
+            className="inline-flex items-center gap-1.5 rounded-md bg-[#B4514F] px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-[#9C4341]"
+            onClick={handleCancelStoryboard}
+          >
+            <X className="h-4 w-4" />
+            {t("story_adaptation_cancel_storyboard", "스크립트 생성 취소")}
+          </button>
+        ) : (
+          <button
+            className="inline-flex items-center gap-2 rounded-full border border-[#619CD1] bg-white px-8 py-2.5 text-sm font-semibold text-[#619CD1] transition-colors hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-900 dark:hover:bg-gray-800"
+            onClick={handleGenerateStoryboard}
+            disabled={!resultForPart || isGenerating}
+            title={!resultForPart ? "Generate a script above first" : isGenerating ? "Script is regenerating" : undefined}
+          >
+            <Sparkles className="h-4 w-4" />
+            {t("storyboard_generate", "Generate Script")}
+          </button>
+        )}
+      </div>
+
+      {/* Storyboard job status — running / failed / done for the selected part. */}
+      {storyboardGenerator.isGenerating && (
+        <div className="flex items-center justify-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+          <Loader2 className="h-4 w-4 animate-spin text-[#619CD1]" />
+          <span>{t("storyboard_generating", "스크립트 생성 중")}</span>
+        </div>
+      )}
+
+      {!storyboardGenerator.isGenerating && storyboardGenerator.error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
+          <strong className="font-semibold">
+            {t("storyboard_failed", "스크립트 생성 실패")}:{" "}
+          </strong>
+          <span>{storyboardGenerator.error}</span>
+        </div>
+      )}
+
+      {!storyboardGenerator.isGenerating &&
+        !storyboardGenerator.error &&
+        storyboardScenesForPart.length > 0 && (
+          <div className="flex flex-wrap items-center justify-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200">
+            <CheckCircle className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
+            <span>
+              {t("storyboard_generated", "스크립트 생성 완료")} —{" "}
+              {storyboardScenesForPart.length} {t("story_adaptation_scenes_suffix", "장면")},{" "}
+              {storyboardClipCount} {t("story_adaptation_clips_suffix", "클립")}
+            </span>
+          </div>
+        )}
     </div>
   );
 }
