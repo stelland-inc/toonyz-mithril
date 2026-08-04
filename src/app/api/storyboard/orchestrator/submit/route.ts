@@ -27,7 +27,6 @@ interface StoryboardSubmitRequest {
   soundCondition?: string;
   // Guides
   imageGuide?: string;
-  videoGuide?: string;
   // New configuration
   targetTime?: string;
   clipCount?: number;
@@ -109,7 +108,6 @@ export async function POST(request: NextRequest) {
       sound_condition: body.soundCondition || "",
       // Guides
       image_guide: body.imageGuide || "",
-      video_guide: body.videoGuide || "",
       // New configuration
       target_time: body.targetTime || "03:00",
       clip_count: body.clipCount ?? null,

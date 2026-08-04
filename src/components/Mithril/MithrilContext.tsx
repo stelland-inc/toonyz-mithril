@@ -215,7 +215,6 @@ interface GenerateStoryboardParams {
   videoCondition: string;
   soundCondition: string;
   imageGuide: string;
-  videoGuide: string;
   // New configuration parameters (from reference)
   targetTime?: string;
   customInstruction?: string;
@@ -1341,7 +1340,6 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           soundCondition: params.soundCondition,
           // Guides
           imageGuide: params.imageGuide,
-          videoGuide: params.videoGuide,
           // New configuration
           targetTime: params.targetTime,
           customInstruction: [

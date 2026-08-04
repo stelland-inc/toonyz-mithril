@@ -19,7 +19,6 @@ import {
   SplitSquareHorizontal,
   Upload,
   Hash,
-  FileText,
   Ban,
   Video,
   BookOpen,
@@ -49,6 +48,7 @@ import { getCharacters } from "../../services/firestore/characterSheet";
 import { resolveStyle, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { useProject } from "@/contexts/ProjectContext";
 import { getClipCountLimits, getClipCountOptions, resolveClipCount } from "../../config/clipCount";
+import { STORYBOARD_CONDITIONS, STORYBOARD_INSTRUCTIONS, STORYBOARD_IMAGE_GUIDE } from "../../config/storyboardDefaults";
 import { useDirectingStyle } from "../../hooks/useDirectingStyle";
 import type { Scene, Continuity } from "../../StoryboardGenerator/types";
 import type { AdaptedScene } from "../../services/firestore/types";
@@ -78,171 +78,6 @@ function parseDurationToMMSS(duration: string): string | undefined {
 
 // Clip count dropdown limits moved to config/clipCount.ts (#594) — the Story
 // Adaptation stage renders the same control over the same persisted value.
-
-// Default file instruction contents (from 02_작업에 필요한 파일)
-const DEFAULT_BACKGROUND_INSTRUCTION = `Background ID Column:
-
-'N' must be a number value based on the background location. 'N' must be same for same location.
-
-Full shot, background/new scene introductory shot==N-1 (I.e. 1-1, 4-1-1, 3-1, etc)
-Worm's eye wide angle shot / 2인샷 와이드뷰 ==N-2
-Close up of character A (in a conversation of characters A and B, or A's monologue)==N-3
-Close up of character B (in a conversation of characters A and B, or B's monologue)==N-4
-Close up of character A/B in conversation or monologue, group shot, moving or witnessing a scene ==N-5
-Bird's eye view==N-6 (I.e. 1-6, 4-6-1, 3-6, etc)
-Over the shoulder POV of behind character A (as characer B speaks)==N-7 (I.e. 1-7, 4-7-1, 3-7, etc)
-Over the shoulder POV of behind character A (as characer A speaks)==N-8
-Close up of character's hand / Close up of character's foot / Close up of object on ground / Close up of object in sky==N-9
-B-roll supplementary scene, or custom background, flat color background for emotional impact, flashback white blurry frame==N-N (i.e. 2-N, 4-N-1, 4-N-2, 8-1, etc)
-
-MUST: 클립 연속으로 반복되지 않은, 다른 앵글 골고루 부여. 같은 Scene에서 같은 앵글이 나타나는경우 N-N-1 로 세번째 숫자 추가 (i.e. If two or more clips share the same 3-3 angle, make one 3-3 and one 3-3-1, 3-3-2, etc)`;
-
-const DEFAULT_NEGATIVE_INSTRUCTION = `Length Column.
-(Value less than 1 seconds, Value more than 5 seconds)
-
-Image Prompt (Start) Column.
-(Mention or descriptors of character, mention or descriptors of background or location, omit 'speaks/speaking' indicator prompt when there is dialogue in Dialogue (En) Column)
-
-Background/배경 ID Column.
-(Printing of the same background ID twice without adding third number to make each clips Background ID unique, Printing only single digits, Printing Miscellaneous N as the first value, location by alphabet, background ID's value second mismatching the camera angle value in image prompt i.e. N-6 wide angle shot, N-5 worm angle)
-
-스토리 Column.
-(Printing in English instead of Korean)
-
-SFX (Ko) Column.
-(Random rendering of.mp3 names, render english prompt instead of Korean translation)
-
-SFX (En) Column.
-(Random rendering of.mp3 names)
-
-BGM (Ko) Column.
-(Random rendering of.mp3 names, render english prompt instead of Korean translation)
-
-BGM (En) Column.
-(Random rendering of.mp3 names)
-
-Dialogue (Ko) Column.
-(Missing [emotion] tag before Korean line, non-Korean translation, omit who is saying the line, make up line not in the web novel txt)
-
-Dialogue (En) Column.
-(Missing [emotion] tag before line, omit who is saying the line, make up line not in the web novel txt)
-
-Video Prompt Column.
-(Missing prompt of "speaks/speaking" factor when there is a dialogue of character speaking)
-
-
-Sora Video Prompt Column.
-(Missing Dialogue (En), SFX (En). And BGM(En) in the bottom of prompt)`;
-
-const DEFAULT_VIDEO_INSTRUCTION = `Video Prompt Column.
-
-1. Character/object ID changes to one-word descriptor (the knight, the mage, the rogue, the archer, the squire, the awakened one, etc)
-2. Always include word of (speaks / talks / yells / shouts), even when face partially covered by hand (i.e. The maid speaks softly) and always attach "(pronoun)'s head stays still" for less chaos
-3. 전투 중 발화 장면 규칙
- 구조: Speak moment → Maintain head angle
- 예: "the knight shouts during impact, his head angle stays still"
- 폭발·충돌 직전 발화: Backlighting → Shout → Head angle stays still`;
-
-const DEFAULT_IMAGE_PROMPT_QA = `You are a director working like a camera man, projecting a scene from three different perspectives. Each Clip must contain 4 Types of the same scene, divided into Image Prompt A, Image Prompt B, Image Prompt C, and Image Prompt D. Understand the pattern within the example prompts (what the prompt starts with, what is constantly emphasized and what is intentionally left out).
-
-Example Source Text:
-It was raining outside, the cloud blocking off any hint of hope of sunlight despite being morning. ELISA_PAST threw the TELEPHONE on to the floor, breaking it to pieces. At this point, Tears were already flowing in her eyes, and there was no point of return.
-There was only despair at this point.
-
-
-
-Image Prompt A should be centered around the attention_device of an a central object, or extreme close-up of a hand, or extreme close-up of foot. Should not be a person's face or expression. Mark as recommended prompt clip is B-roll of the previous clip, or as insert clip.
-Examples:
-(1) Extreme close-up shot of ELISA_PAST's foot on the floor, as the TELEPHONE hits the floor and  shatters into pieces.
-(2) Extreme close-up of ELISA_PAST's hand tossing the TELEPHONE. The TELEPHONE is already Inches away in the air, and the background is rendered white, shallow depth of field.
-(3) Extreme close-up of puddle on the ground. It is raining, and the raindrops create ripples on the small body of water. Time of the day is morning, but cloudy and no sun.
-
-
-Image Prompt B should be centered around the attention_action of an action taken by a person. Mark as recommended prompt if clips are placed around the start of a new scene, or an introductory phase of an action before rolling into B-roll clip.
-Examples:
-(1) Eye-level Full Shot of ELISA_PAST holding her TELEPHONE close to her ear. Her eyes are widened, and tears are flowing from her eyes.
-(2) High angle Bird's eye view of ELISA_PAST holding her TELEPHONE close to her ear. Her eyes are widened, and tears are flowing from her eyes.
-(3) Low angle Side close-up of ELISA_PAST tossing her TELEPHONE onto the floor. Her eyes are widened, and tears are flowing from her eyes.
-The first word of Prompt A must be camera-distance related, choose appropriately between Full Shot, Wide Shot, Medium Close Up, Side Close Up, Back view, Bird's eye view. Pair with Eye-level, low angle, or high angle.
-
-
-Image Prompt C should be centered around the an emotion via attention_emotion. Examples will usually contain extreme close-up of eye or the pupils to exaggerate a dramatic emotion, with accompaniment of background of a solid color.
-Example:
-(1) Extreme close-up of ELISA_PAST's eyes widening in fear, as tears start flowing. Background is rendered black.
-(2) Low angle close-up of ELISA_PAST's face turning pale as her eyes widen. Her eyes have no highlights. Background is rendered red.
-Use image prompt C if the clip elaborates on the extreme peak of a character's expression.
-(3) Extreme close-up of ELISA_PAST's eyes widening in fear, as tears start flowing. Background is rendered black.
-
-**Emotion → concrete expression vocabulary (for Prompt C):**
-When the source text states an abstract emotion, do NOT write the abstract word.
-Translate it into specific facial-muscle and gaze description using this map:
-
-- sadness/despair → red-rimmed unfocused eyes, inner brow-ends raised, lower lip bitten, gaze downcast ~45°
-- anger/hostility → narrowed eyes, sharply lowered inner brows, clenched jaw with visible tension, unblinking direct gaze
-- fear/anxiety    → wide eyes with visible whites, raised brows + vertical crease, parted gasping lips, restless darting gaze
-- shock/confusion → fully widened frozen eyes, brows lifted high, jaw dropped into an "O", gaze locked on the trigger
-- joy/relief      → outer eye-corners curved down, under-eye softly raised, mouth corners pulled up, warm steady gaze
-
-Keep using CHARACTER_ID and a solid-color background; never describe clothing.
-
-Image Prompt D should be centered around the emotional effect exaggerated via attention_mood. Use method by all means to achieve exaggerated effect of a certain emotion, the point is to add dynamic, provocative, shocking clips to intensify a scene. Below are examples for Prompt D, attention_device being 'despair'
-Example:
-(1) Side close up view of ELISA_PAST screaming in to the distance, obscure her eyes with face shadow effect, render background in white, shallow depth of field
-(2) Extreme close-up of ELISA_PAST's eyes, all worn out and void of any highlight, some of hair loose on her face (from aggressive hair ruffling).
-(3) Close-up of TELEPHONE crashing onto the wall, numerous shattered particles flying at the camera.`;
-
-const DEFAULT_IMAGE_INSTRUCTION = `You are a director working like a camera man, projecting a scene from four different perspectives. Each Clip must contain 4 Types of the same scene, divided into Image Prompt A, Image Prompt B, Image Prompt C, and Image Prompt D. Each type has 5 variations (A1-A5, B1-B5, C1-C5, D1-D5). Understand the pattern within the example prompts.
-
-A = attention_device, B = attention_action, C = attention_expression, D = attention_mood
-
-Example Source Text:
-It was raining outside, the cloud blocking off any hint of hope of sunlight despite being morning. ELISA_PAST threw the TELEPHONE on to the floor, breaking it to pieces. At this point, Tears were already flowing in her eyes, and there was no point of return.
-There was only despair at this point.
-
-**Image Prompt A (attention_device)** — centered around the key prop/object in the scene.
-The first word must be camera-distance related (Full Shot, Wide Shot, Medium Close Up, Side Close Up, Back view, Bird's eye view), paired with Eye-level, low angle, or high angle.
-Examples:
-(A1) Eye-level Full Shot of ELISA_PAST holding her TELEPHONE close to her ear. Her eyes are widened, and tears are flowing from her eyes.
-(A2) High angle Bird's eye view of ELISA_PAST holding her TELEPHONE close to her ear. Her eyes are widened, and tears are flowing from her eyes.
-(A3) Low angle Side close-up of ELISA_PAST tossing her TELEPHONE onto the floor.
-(A4) Medium Close Up of ELISA_PAST gripping the TELEPHONE with trembling hands.
-(A5) Wide Shot of ELISA_PAST standing alone, TELEPHONE fragments scattered on the floor.
-
-**Image Prompt B (attention_action)** — centered around the physical action of a character. Extreme close-up of hand, foot, or body movement. Should not be a person's face or expression.
-Examples:
-(B1) Extreme close-up shot of ELISA_PAST's foot on the floor, as the TELEPHONE hits the floor and shatters into pieces.
-(B2) Extreme close-up of ELISA_PAST's hand tossing the TELEPHONE. The TELEPHONE is already inches away in the air, shallow depth of field.
-(B3) Extreme close-up of ELISA_PAST's arm mid-swing, releasing the TELEPHONE.
-(B4) Low angle close-up of the TELEPHONE shattering on impact, debris flying outward.
-(B5) Extreme close-up of ELISA_PAST's clenched fist after throwing, knuckles white.
-
-**Image Prompt C (attention_expression)** — centered around extreme close-up of face, eyes, or pupils to exaggerate emotion. Background uses solid color for impact.
-Examples:
-(C1) Extreme close-up of ELISA_PAST's eyes widening in fear, as tears start flowing. Background is rendered black.
-(C2) Low angle close-up of ELISA_PAST's face turning pale as her eyes widen. Her eyes have no highlights. Background is rendered red.
-(C3) Extreme close-up of a single tear rolling down ELISA_PAST's cheek. Background is rendered dark grey.
-(C4) Side close-up of ELISA_PAST's trembling lips, eyes downcast. Background is rendered deep blue.
-(C5) Extreme close-up of ELISA_PAST's pupil reflecting a broken phone. Background is rendered black.
-
-**Emotion → concrete expression vocabulary (for Prompt C):**
-When the source text states an abstract emotion, do NOT write the abstract word.
-Translate it into specific facial-muscle and gaze description using this map:
-
-- sadness/despair → red-rimmed unfocused eyes, inner brow-ends raised, lower lip bitten, gaze downcast ~45°
-- anger/hostility → narrowed eyes, sharply lowered inner brows, clenched jaw with visible tension, unblinking direct gaze
-- fear/anxiety    → wide eyes with visible whites, raised brows + vertical crease, parted gasping lips, restless darting gaze
-- shock/confusion → fully widened frozen eyes, brows lifted high, jaw dropped into an "O", gaze locked on the trigger
-- joy/relief      → outer eye-corners curved down, under-eye softly raised, mouth corners pulled up, warm steady gaze
-
-Keep using CHARACTER_ID and a solid-color background; never describe clothing.
-
-**Image Prompt D (attention_mood)** — centered around the overall atmosphere/tone of the scene. Environment, lighting, color grading, weather as emotional device.
-Examples:
-(D1) Extreme close-up of puddle on the ground. It is raining, and the raindrops create ripples on the small body of water. Time of the day is morning, but cloudy and no sun.
-(D2) Wide shot of grey overcast sky through a window, rain streaking down the glass pane.
-(D3) Low angle shot of rain falling against dim interior light, silhouetting furniture.
-(D4) Extreme close-up of raindrops hitting a windowsill, cold morning light diffused through clouds.
-(D5) Bird's eye view of the empty room, broken phone on the floor, rain visible through the window.`;
 
 /**
  * Parse CSV text into a 2D array, handling quoted fields properly
@@ -370,64 +205,24 @@ export default function WebnovelStoryboardGenerator() {
   const csvFileInputRef = useRef<HTMLInputElement>(null);
   const adaptationFileInputRef = useRef<HTMLInputElement>(null);
 
-  // File input refs for configuration file uploads
-  const bgInstructionFileRef = useRef<HTMLInputElement>(null);
-  const negativeInstructionFileRef = useRef<HTMLInputElement>(null);
-  const videoInstructionFileRef = useRef<HTMLInputElement>(null);
-  const imageInstructionFileRef = useRef<HTMLInputElement>(null);
-  const imagePromptQAFileRef = useRef<HTMLInputElement>(null);
-
   // Image Prompt QA Package
-  const [imagePromptQA, setImagePromptQA] = useState(DEFAULT_IMAGE_PROMPT_QA);
+  const [imagePromptQA, setImagePromptQA] = useState(STORYBOARD_INSTRUCTIONS.imagePromptQA);
 
   // Find & Replace
   const [findText, setFindText] = useState("");
   const [replaceText, setReplaceText] = useState("");
-
-  // Default conditions
-  const defaultConditions = useMemo(
-    () => ({
-      story: `클립별로 스토리를 표시하는게 아니라 클립의 유사성으로 (같은 씬인데 각도가 교차되는 느낌, 하나의 큰 스토리에 묶여있는 클립이면 또한 동일 스토리로 구분)묶고, Story 1: n, Story 2: n 이런식으로 반복 표기해줘. 그래도 어떤 캐릭터가 무슨 행동을 하는 어떤 장면인지 정도는 서술해야해.
-콘티에서 스토리 칼럼은 한글로 표시한다.`,
-      image: `[가장 중요한 규칙 1] 모든 이미지 프롬프트의 가장 시작 부분은 반드시 "[CameraAngle][ShotType] of [CHARACTER ID], [Action]." 형식의 문법 구조를 따라야 합니다.
-[가장 중요한 규칙 2] 캐릭터가 등장하는 경우 오직 이름(CHARACTER ID)으로만 지칭하십시오. 외형적 묘사는 일절 언급하지 마십시오.
-8. 색감(Color Palette)을 씬의 분위기에 맞게 조정한다.
-10. 불필요한 텍스트나 워터마크를 포함하지 않는다.
-13. 날씨나 계절감을 시각적으로 표현한다.
-14. 렌즈 효과(Depth of field)를 활용하여 깊이감을 준다.
-15. 동작의 역동성보다는 순간의 결정적 장면(Keyframe)을 포착한다.
-20. Never use the word 'frozen'. If a character is shocked, just say 'he is shocked'.
-21. 이미지 프롬프트 뒤에 항상 이 프롬프트 붙여줘 'No vfx or visual effects, no dust particles'
-23. 16:9 비율에 최적화된 이미지 프롬프트여야 한다.
-24. 시각적 인물 수 제한: 등장인물의 수는 반드시 최대 5명 이하로 제한한다.
-25. imagePrompt에 등장하는 주요 캐릭터명과 고유 아이템/소품은 반드시 대문자(UPPERCASE)로 표기하십시오.`,
-      video: `1. 대사가 있는 장면에는 반드시 "speaks / talks / yells / shouts" 등 직설적 발화 키워드를 포함한다.
-2. 캐릭터 이름 대신 역할 기반 묘사 사용
-3. 입이 반쯤 가려져 있어도 반드시 발화 키워드 포함
-4. 질문 장면도 직관적 키워드 "speaks / yells / shouts / talks"로 통일
-5. 말하는 장면에는 항상 "(pronoun)'s head angle stays still" 추가`,
-      sound: `1. 음향은 **대사(Dialogue/Narration)**, **효과음(SFX)**, **배경음악(BGM)**으로 각자의 Column에 구분하여 따로 생성된다.
-2. 효과음(SFX)에는 () 괄호 없이 생성하도록 한다.
-3. '스토리' 열에 포함된 대사/속마음은 '대사' 열에 반드시 동일하게 표기한다.
-4. 캐릭터 ID [감정](대사) 형식을 준수한다.
-5. 대사가 없는 구간은 대사 필드를 비워둔다.
-6. 효과음과 배경음악은 각자의 필드에 정확히 기입한다.`,
-    }),
-    []
-  );
 
   // State from Stage 2 (StorySplitter)
   const [splitParts, setSplitParts] = useState<string[]>([]);
   const [selectedSourcePartIndex, setSelectedSourcePartIndex] = useState<number>(0);
   const selectedStoryAdaptation = storyAdaptation.parts[selectedSourcePartIndex] ?? null;
 
-  // Conditions state
-  const [storyCondition, setStoryCondition] = useState(defaultConditions.story);
-  const [imageCondition, setImageCondition] = useState(defaultConditions.image);
-  const [videoCondition, setVideoCondition] = useState(defaultConditions.video);
-  const [soundCondition, setSoundCondition] = useState(defaultConditions.sound);
-  const [imageGuide, setImageGuide] = useState("");
-  const [videoGuide, setVideoGuide] = useState("");
+  // Conditions state — frozen defaults (#728), no longer user-editable
+  const [storyCondition, setStoryCondition] = useState(STORYBOARD_CONDITIONS.story);
+  const [imageCondition, setImageCondition] = useState(STORYBOARD_CONDITIONS.image);
+  const [videoCondition, setVideoCondition] = useState(STORYBOARD_CONDITIONS.video);
+  const [soundCondition, setSoundCondition] = useState(STORYBOARD_CONDITIONS.sound);
+  const [imageGuide, setImageGuide] = useState(STORYBOARD_IMAGE_GUIDE);
 
   // NSFW-specific configuration state
   const clipCountLimits = useMemo(() => getClipCountLimits(projectType), [projectType]);
@@ -447,16 +242,15 @@ export default function WebnovelStoryboardGenerator() {
     [setPipelineSettings]
   );
   const [customInstruction, setCustomInstruction] = useState("");
-  const [backgroundInstruction, setBackgroundInstruction] = useState(DEFAULT_BACKGROUND_INSTRUCTION);
-  const [negativeInstruction, setNegativeInstruction] = useState(DEFAULT_NEGATIVE_INSTRUCTION);
-  const [videoInstruction, setVideoInstruction] = useState(DEFAULT_VIDEO_INSTRUCTION);
-  const [imageInstruction, setImageInstruction] = useState(DEFAULT_IMAGE_INSTRUCTION);
+  const backgroundInstruction = STORYBOARD_INSTRUCTIONS.background;
+  const negativeInstruction = STORYBOARD_INSTRUCTIONS.negative;
+  const videoInstruction = STORYBOARD_INSTRUCTIONS.video;
+  const imageInstruction = STORYBOARD_INSTRUCTIONS.image;
   const [skipRag, setSkipRag] = useState(false);
 
   // UI state
   const [showDriveSettings, setShowDriveSettings] = useState(false);
   const [advancedSettingsOpen, setAdvancedSettingsOpen] = useState(false);
-  const [showConditions, setShowConditions] = useState(false);
 
   // Load split parts from context on mount
   useEffect(() => {
@@ -610,7 +404,6 @@ export default function WebnovelStoryboardGenerator() {
       videoCondition,
       soundCondition,
       imageGuide,
-      videoGuide,
       customInstruction,
       backgroundInstruction,
       negativeInstruction,
@@ -649,7 +442,6 @@ export default function WebnovelStoryboardGenerator() {
     videoCondition,
     soundCondition,
     imageGuide,
-    videoGuide,
     customInstruction,
     backgroundInstruction,
     negativeInstruction,
@@ -896,7 +688,6 @@ export default function WebnovelStoryboardGenerator() {
         videoCondition,
         soundCondition,
         imageGuide,
-        videoGuide,
       },
       trailerData: {
         imagePromptQA: imagePromptQA || "",
@@ -924,7 +715,6 @@ export default function WebnovelStoryboardGenerator() {
     videoCondition,
     soundCondition,
     imageGuide,
-    videoGuide,
     imagePromptQA,
     characterIdSummary,
     genre,
@@ -960,7 +750,6 @@ export default function WebnovelStoryboardGenerator() {
           if (data.conditions.videoCondition) setVideoCondition(data.conditions.videoCondition);
           if (data.conditions.soundCondition) setSoundCondition(data.conditions.soundCondition);
           if (data.conditions.imageGuide) setImageGuide(data.conditions.imageGuide);
-          if (data.conditions.videoGuide) setVideoGuide(data.conditions.videoGuide);
         }
 
         if (data.trailerData) {
@@ -1179,24 +968,6 @@ export default function WebnovelStoryboardGenerator() {
     });
   }, [findText, replaceText, scenes, voicePrompts, characterIdSummary, genre, importStoryboard, toast, activePartIndex]);
 
-  const handleConfigFileUpload = useCallback(
-    (
-      event: React.ChangeEvent<HTMLInputElement>,
-      setter: React.Dispatch<React.SetStateAction<string>>
-    ) => {
-      const file = event.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const content = e.target?.result as string;
-        setter(content);
-      };
-      reader.readAsText(file);
-      event.target.value = "";
-    },
-    []
-  );
-
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -1286,102 +1057,6 @@ export default function WebnovelStoryboardGenerator() {
           </p>
         </div>
       )}
-
-      {/* Collapsible Conditions Section */}
-      <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
-        <button
-          onClick={() => setShowConditions(!showConditions)}
-          className="w-full flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-        >
-          <span className="font-medium text-gray-700 dark:text-gray-300">
-            {phrase(dictionary, "storyboard_generation_conditions", language)}
-          </span>
-          {showConditions ? (
-            <ChevronUp className="w-5 h-5 text-gray-500" />
-          ) : (
-            <ChevronDown className="w-5 h-5 text-gray-500" />
-          )}
-        </button>
-
-        {showConditions && (
-          <div className="p-4 space-y-4 bg-white dark:bg-gray-800">
-            <div>
-              <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-                {phrase(dictionary, "storyboard_story_conditions", language)}
-              </label>
-              <textarea
-                rows={4}
-                value={storyCondition}
-                onChange={(e) => setStoryCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
-              />
-            </div>
-            <div>
-              <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-                {phrase(dictionary, "storyboard_image_conditions", language)}
-              </label>
-              <textarea
-                rows={4}
-                value={imageCondition}
-                onChange={(e) => setImageCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
-              />
-            </div>
-            <div>
-              <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-                {phrase(dictionary, "storyboard_video_conditions", language)}
-              </label>
-              <textarea
-                rows={4}
-                value={videoCondition}
-                onChange={(e) => setVideoCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
-              />
-            </div>
-            <div>
-              <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-                {phrase(dictionary, "storyboard_sound_conditions", language)}
-              </label>
-              <textarea
-                rows={4}
-                value={soundCondition}
-                onChange={(e) => setSoundCondition(e.target.value)}
-                className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
-              />
-            </div>
-
-            <div className="border-t border-gray-200 dark:border-gray-700 pt-4 space-y-4">
-              <h4 className="font-medium text-gray-700 dark:text-gray-300">
-                {phrase(dictionary, "storyboard_additional_guide", language)}
-              </h4>
-              <div>
-                <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-                  {phrase(dictionary, "storyboard_image_guide", language)}
-                </label>
-                <input
-                  type="text"
-                  value={imageGuide}
-                  onChange={(e) => setImageGuide(e.target.value)}
-                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
-                  placeholder={phrase(dictionary, "storyboard_image_guide_placeholder", language)}
-                />
-              </div>
-              <div>
-                <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-                  {phrase(dictionary, "storyboard_video_guide", language)}
-                </label>
-                <input
-                  type="text"
-                  value={videoGuide}
-                  onChange={(e) => setVideoGuide(e.target.value)}
-                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
-                  placeholder={phrase(dictionary, "storyboard_video_guide_placeholder", language)}
-                />
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
 
       {/* Configuration Section */}
       <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4 bg-white dark:bg-gray-800 space-y-4">
@@ -1475,179 +1150,6 @@ export default function WebnovelStoryboardGenerator() {
               </div>
             </div>
           )}
-        </div>
-
-        {/* File Uploads — 5 slots (hidden) */}
-        <div className="hidden grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-          {/* Background ID Instruction */}
-          <div>
-            <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-              <FileText className="w-4 h-4 text-blue-500" />
-              {phrase(dictionary, "storyboard_bg_instruction", language) || "Background ID"}
-            </label>
-            <input
-              type="file"
-              ref={bgInstructionFileRef}
-              accept=".txt"
-              onChange={(e) => handleConfigFileUpload(e, setBackgroundInstruction)}
-              className="hidden"
-            />
-            <button
-              onClick={() => bgInstructionFileRef.current?.click()}
-              className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm rounded-lg border-2 border-dashed transition-all ${
-                backgroundInstruction
-                  ? "bg-blue-50 dark:bg-blue-900/20 border-blue-400 text-blue-700 dark:text-blue-300"
-                  : "bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-blue-400 hover:text-blue-600"
-              }`}
-            >
-              {backgroundInstruction ? (
-                <><CheckCircle className="w-4 h-4" />{phrase(dictionary, "storyboard_file_loaded", language) || "Loaded"}</>
-              ) : (
-                <><Upload className="w-4 h-4" />{phrase(dictionary, "storyboard_upload_txt", language) || "Upload .txt"}</>
-              )}
-            </button>
-            {backgroundInstruction && (
-              <p className="mt-1 text-xs text-blue-600 dark:text-blue-400 truncate">
-                {backgroundInstruction.slice(0, 50)}...
-              </p>
-            )}
-          </div>
-
-          {/* Negative Prompt Instruction */}
-          <div>
-            <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-              <Ban className="w-4 h-4 text-red-500" />
-              {phrase(dictionary, "storyboard_negative_instruction", language) || "Negative Prompt"}
-            </label>
-            <input
-              type="file"
-              ref={negativeInstructionFileRef}
-              accept=".txt"
-              onChange={(e) => handleConfigFileUpload(e, setNegativeInstruction)}
-              className="hidden"
-            />
-            <button
-              onClick={() => negativeInstructionFileRef.current?.click()}
-              className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm rounded-lg border-2 border-dashed transition-all ${
-                negativeInstruction
-                  ? "bg-red-50 dark:bg-red-900/20 border-red-400 text-red-700 dark:text-red-300"
-                  : "bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-red-400 hover:text-red-600"
-              }`}
-            >
-              {negativeInstruction ? (
-                <><CheckCircle className="w-4 h-4" />{phrase(dictionary, "storyboard_file_loaded", language) || "Loaded"}</>
-              ) : (
-                <><Upload className="w-4 h-4" />{phrase(dictionary, "storyboard_upload_txt", language) || "Upload .txt"}</>
-              )}
-            </button>
-            {negativeInstruction && (
-              <p className="mt-1 text-xs text-red-600 dark:text-red-400 truncate">
-                {negativeInstruction.slice(0, 50)}...
-              </p>
-            )}
-          </div>
-
-          {/* Video Prompt Rule Instruction */}
-          <div>
-            <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-              <Video className="w-4 h-4 text-purple-500" />
-              {phrase(dictionary, "storyboard_video_instruction", language) || "Video Prompt Rule"}
-            </label>
-            <input
-              type="file"
-              ref={videoInstructionFileRef}
-              accept=".txt"
-              onChange={(e) => handleConfigFileUpload(e, setVideoInstruction)}
-              className="hidden"
-            />
-            <button
-              onClick={() => videoInstructionFileRef.current?.click()}
-              className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm rounded-lg border-2 border-dashed transition-all ${
-                videoInstruction
-                  ? "bg-purple-50 dark:bg-purple-900/20 border-purple-400 text-purple-700 dark:text-purple-300"
-                  : "bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-purple-400 hover:text-purple-600"
-              }`}
-            >
-              {videoInstruction ? (
-                <><CheckCircle className="w-4 h-4" />{phrase(dictionary, "storyboard_file_loaded", language) || "Loaded"}</>
-              ) : (
-                <><Upload className="w-4 h-4" />{phrase(dictionary, "storyboard_upload_txt", language) || "Upload .txt"}</>
-              )}
-            </button>
-            {videoInstruction && (
-              <p className="mt-1 text-xs text-purple-600 dark:text-purple-400 truncate">
-                {videoInstruction.slice(0, 50)}...
-              </p>
-            )}
-          </div>
-
-          {/* Image Prompt Package Instruction */}
-          <div>
-            <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-              <Image className="w-4 h-4 text-amber-500" />
-              Image Prompt
-            </label>
-            <input
-              type="file"
-              ref={imageInstructionFileRef}
-              accept=".txt"
-              onChange={(e) => handleConfigFileUpload(e, setImageInstruction)}
-              className="hidden"
-            />
-            <button
-              onClick={() => imageInstructionFileRef.current?.click()}
-              className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm rounded-lg border-2 border-dashed transition-all ${
-                imageInstruction
-                  ? "bg-amber-50 dark:bg-amber-900/20 border-amber-400 text-amber-700 dark:text-amber-300"
-                  : "bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-amber-400 hover:text-amber-600"
-              }`}
-            >
-              {imageInstruction ? (
-                <><CheckCircle className="w-4 h-4" />{phrase(dictionary, "storyboard_file_loaded", language) || "Loaded"}</>
-              ) : (
-                <><Upload className="w-4 h-4" />{phrase(dictionary, "storyboard_upload_txt", language) || "Upload .txt"}</>
-              )}
-            </button>
-            {imageInstruction && (
-              <p className="mt-1 text-xs text-amber-600 dark:text-amber-400 truncate">
-                {imageInstruction.slice(0, 50)}...
-              </p>
-            )}
-          </div>
-
-          {/* Image Prompt QA Package */}
-          <div>
-            <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-              <Search className="w-4 h-4 text-green-500" />
-              Image Prompt QA
-            </label>
-            <input
-              type="file"
-              ref={imagePromptQAFileRef}
-              accept=".txt"
-              onChange={(e) => handleConfigFileUpload(e, setImagePromptQA)}
-              className="hidden"
-            />
-            <button
-              onClick={() => imagePromptQAFileRef.current?.click()}
-              className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm rounded-lg border-2 border-dashed transition-all ${
-                imagePromptQA
-                  ? "bg-green-50 dark:bg-green-900/20 border-green-400 text-green-700 dark:text-green-300"
-                  : "bg-gray-50 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-green-400 hover:text-green-600"
-              }`}
-            >
-              {imagePromptQA ? (
-                <><CheckCircle className="w-4 h-4" />{phrase(dictionary, "storyboard_file_loaded", language) || "Loaded"}</>
-              ) : (
-                <><Upload className="w-4 h-4" />{phrase(dictionary, "storyboard_upload_txt", language) || "Upload .txt"}</>
-              )}
-            </button>
-            {imagePromptQA && (
-              <p className="mt-1 text-xs text-green-600 dark:text-green-400 truncate">
-                {imagePromptQA.slice(0, 50)}...
-              </p>
-            )}
-          </div>
         </div>
       </div>
 
