@@ -62,6 +62,9 @@ export default function StoryAdaptation() {
   // from the stepper and only reachable from here — the stage that produces the
   // document it renders. Undefined on project types without a story-adaptation stage.
   const videoScriptStageId = getStageIdByKey(projectType, 'video-script');
+  // #731: Storyboard is a `visibility: 'tool'` stage since Phase 4 — same pattern
+  // as Video Script above, reachable only from here.
+  const storyboardStageId = getStageIdByKey(projectType, 'storyboard');
 
   const adaptationMode: "animation" | "trailer" =
     projectType === "webnovel-trailer" || projectType === "webnovel-trailer-nsfw"
@@ -1030,6 +1033,16 @@ export default function StoryAdaptation() {
                 >
                   <FileText className="w-4 h-4" />
                   Video Script
+                </button>
+              )}
+              {storyboardStageId !== undefined && (
+                <button
+                  onClick={() => setCurrentStage(storyboardStageId)}
+                  className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 rounded text-sm font-bold transition-colors flex items-center gap-2 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-300 dark:border-gray-600"
+                  title="Generate this episode's Storyboard — dataset approval and CSV round-trip"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  Storyboard
                 </button>
               )}
             </div>
