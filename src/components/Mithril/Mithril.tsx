@@ -35,10 +35,8 @@ import StyleConverter from "./StyleConverter";
 import KreaStyleConverter from "./KreaStyleConverter";
 import ModelsLabStyleConverter from "./ModelsLabStyleConverter";
 import AnimeBgStudio from "./AnimeBgStudio";
-import NsfwStoryboardGenerator from "./NsfwStoryboardGenerator";
 import NsfwTextToVideoGenerator from "./NsfwTextToVideoGenerator";
 import WebnovelTrailer from "./WebnovelTrailer";
-import WebnovelTrailerStoryboardGenerator from "./WebnovelTrailerStoryboardGenerator";
 import WebnovelStoryboardGenerator from "./WebnovelStoryboardGenerator";
 import StoryAdaptation from "./StoryAdaptation";
 import VideoScript from "./VideoScript";
@@ -81,10 +79,8 @@ const STAGE_COMPONENTS: Record<string, ComponentType> = {
   'KreaStyleConverter': KreaStyleConverter,
   'ModelsLabStyleConverter': ModelsLabStyleConverter,
   'AnimeBgStudio': AnimeBgStudio,
-  'NsfwStoryboardGenerator': NsfwStoryboardGenerator,
   'NsfwTextToVideoGenerator': NsfwTextToVideoGenerator,
   'WebnovelTrailer': WebnovelTrailer,
-  'WebnovelTrailerStoryboardGenerator': WebnovelTrailerStoryboardGenerator,
   'WebnovelStoryboardGenerator': WebnovelStoryboardGenerator,
   'StoryAdaptation': StoryAdaptation,
   'VideoScript': VideoScript,
