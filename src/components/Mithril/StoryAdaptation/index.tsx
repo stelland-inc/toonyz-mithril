@@ -6,7 +6,14 @@ import { useMithril } from "../MithrilContext";
 import { useEvalScores } from "../shared/useEvalScores";
 import { EvalBadge } from "../shared/EvalBadge";
 import { useProject } from "@/contexts/ProjectContext";
-import { getChapter } from "../services/firestore";
+import {
+  getChapter,
+  getEpisodeOverrides,
+  getIdConverter,
+  getMasterCharacters,
+  resolveForModel,
+} from "../services/firestore";
+import { getCharacters } from "../services/firestore/characterSheet";
 import { useToast } from "@/hooks/use-toast";
 import { useStoryAdaptationOrchestrator } from "./hooks/useStoryAdaptationOrchestrator";
 import { useAdaptationComparison } from "./hooks/useAdaptationComparison";
@@ -16,9 +23,15 @@ import { CollapsibleBar } from "./components/CollapsibleBar";
 import { ScriptTable } from "./components/ScriptTable";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
-import { ALL_STYLE_IDS } from "@/lib/ai/directing-style";
+import { ALL_STYLE_IDS, resolveStyle } from "@/lib/ai/directing-style";
 import { useDirectingStyle } from "../hooks/useDirectingStyle";
 import { getClipCountLimits, getClipCountOptions, resolveClipCount } from "../config/clipCount";
+import {
+  STORYBOARD_CONDITIONS,
+  STORYBOARD_INSTRUCTIONS,
+  STORYBOARD_IMAGE_GUIDE,
+} from "../config/storyboardDefaults";
+import { parseDurationToMMSS } from "../WebnovelStoryboardGenerator/components/WebnovelStoryboardGenerator";
 import type { AdaptedScene, AdaptedClip } from "../services/firestore/types";
 import { getStageIdByKey } from "../config/projectTypes";
 import type { DirectionGoal } from "../config/directionGrammar";
@@ -40,6 +53,9 @@ export default function StoryAdaptation() {
     pipelineSettings,
     setPipelineSettings,
     setCurrentStage,
+    storyboardGenerator,
+    startStoryboardGeneration,
+    cancelStoryboardGeneration,
   } = useMithril();
 
   // #709: the Video Script reader is a `visibility: 'tool'` stage, so it is absent
@@ -52,7 +68,7 @@ export default function StoryAdaptation() {
       ? "trailer"
       : "animation";
 
-  const { currentProjectId } = useProject();
+  const { currentProjectId, currentProject } = useProject();
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
   const t = useCallback(
@@ -524,6 +540,147 @@ export default function StoryAdaptation() {
   // 생성 취소 stays reachable even when a previous result is on screen.
   const showConfig = isGenerating || !resultForPart || configRevealed;
 
+  /**
+   * Second, independent trigger for storyboard generation (#729) — reuses the
+   * same background `startStoryboardGeneration` fire-and-forget flow the
+   * (soon-to-be-retired) Storyboard stage screen calls. Payload assembly is
+   * ported from `WebnovelStoryboardGenerator.tsx`'s `handleGenerate`.
+   */
+  const handleGenerateStoryboard = useCallback(async () => {
+    if (!resultForPart) return;
+
+    const sourceText = splitParts[selectedPartIndex];
+
+    // Reuse canonical location entities from ID Converter so the backend can
+    // keep the same physical place under a stable background ID.
+    let detectedLocations: Array<{ id: string; name: string; description: string }> | undefined;
+    if (currentProjectId) {
+      try {
+        const idConverterDoc = await getIdConverter(currentProjectId);
+        if (idConverterDoc?.glossary) {
+          detectedLocations = idConverterDoc.glossary
+            .filter((entity) => entity.type === "LOCATION")
+            .flatMap((entity) =>
+              entity.variants.map((variant) => ({
+                id: variant.id,
+                name: entity.name,
+                description: variant.description,
+              }))
+            );
+        }
+      } catch {
+        // Non-fatal: continue without location data if ID Converter data is unavailable.
+      }
+    }
+
+    // Detect V2: any scene has a non-empty clips array
+    const isV2 = resultForPart.adaptedScenes?.some((scene) => scene.clips && scene.clips.length > 0) ?? false;
+
+    let characterAppearances: Record<string, string> | undefined;
+    if (currentProjectId) {
+      try {
+        const characters = await getCharacters(currentProjectId);
+        if (characters.length > 0) {
+          characterAppearances = Object.fromEntries(
+            characters
+              .filter((c) => c.id && c.appearance)
+              .map((c) => [c.id, c.appearance])
+          );
+        }
+      } catch {
+        // non-fatal: continue without character appearance data
+      }
+    }
+
+    if (currentProjectId && currentProject?.seriesId) {
+      try {
+        const [masters, overrides] = await Promise.all([
+          getMasterCharacters(currentProject.seriesId),
+          getEpisodeOverrides(currentProject.seriesId, currentProjectId),
+        ]);
+        const overridesByCharacterId = new Map(overrides.map((override) => [override.characterId, override]));
+        const masterAppearances = Object.fromEntries(
+          masters.map((master) => [
+            master.id,
+            resolveForModel(master, overridesByCharacterId.get(master.id), [], 'image').prompt,
+          ])
+        );
+        characterAppearances = {
+          ...characterAppearances,
+          ...masterAppearances,
+        };
+      } catch (err) {
+        console.warn("Failed to load character master prompts for storyboard generation:", err);
+      }
+    }
+
+    // Resolve directing-style hint from project-root styleId (non-fatal, additive only)
+    let styleHint: string | undefined;
+    if (directingStyleId) {
+      const resolved = resolveStyle(directingStyleId, { projectFormat: "landscape" });
+      if (resolved.storyboardHint) styleHint = resolved.storyboardHint;
+    }
+
+    await startStoryboardGeneration({
+      sourceText,
+      storyCondition: STORYBOARD_CONDITIONS.story,
+      imageCondition: STORYBOARD_CONDITIONS.image,
+      videoCondition: STORYBOARD_CONDITIONS.video,
+      soundCondition: STORYBOARD_CONDITIONS.sound,
+      imageGuide: STORYBOARD_IMAGE_GUIDE,
+      customInstruction,
+      backgroundInstruction: STORYBOARD_INSTRUCTIONS.background,
+      negativeInstruction: STORYBOARD_INSTRUCTIONS.negative,
+      videoInstruction: STORYBOARD_INSTRUCTIONS.video,
+      imageInstruction: STORYBOARD_INSTRUCTIONS.image,
+      clipCount: String(totalCutCount),
+      imagePromptQA: STORYBOARD_INSTRUCTIONS.imagePromptQA,
+      selectedTrailerScript: "",
+      isTrailerMode: false,
+      detectedLocations,
+      adaptedScenes: resultForPart.adaptedScenes ?? undefined,
+      genre: resultForPart.genre ?? undefined,
+      targetTime: resultForPart.estimatedTotalDuration
+        ? parseDurationToMMSS(resultForPart.estimatedTotalDuration)
+        : undefined,
+      skipRag,
+      adaptationVersion: isV2 ? 'v2' : undefined,
+      characterAppearances,
+      styleHint,
+    }, selectedPartIndex);
+
+    toast({
+      variant: "success",
+      title: "Storyboard generation started",
+      description: "You'll see progress once the job completes.",
+    });
+  }, [
+    resultForPart,
+    splitParts,
+    selectedPartIndex,
+    currentProjectId,
+    currentProject,
+    directingStyleId,
+    customInstruction,
+    totalCutCount,
+    skipRag,
+    startStoryboardGeneration,
+    toast,
+  ]);
+
+  const handleCancelStoryboard = useCallback(async () => {
+    try {
+      await cancelStoryboardGeneration();
+      toast({ variant: "success", title: "Storyboard generation cancelled" });
+    } catch (err: unknown) {
+      toast({
+        variant: "destructive",
+        title: "Failed to cancel storyboard generation",
+        description: err instanceof Error ? err.message : "An unknown error occurred.",
+      });
+    }
+  }, [cancelStoryboardGeneration, toast]);
+
   return (
     <div className="space-y-6">
       {/* Shortcut tip — always visible */}
@@ -796,6 +953,33 @@ export default function StoryAdaptation() {
           </div>
         </div>
       )}
+
+      {/* Generate Storyboard (#729) — a second, independent trigger for the same
+          background storyboard job the Storyboard stage screen submits. Kept
+          visible outside the `showConfig` gate above (unlike 스크립트 생성/재생성)
+          so it stays reachable once a script exists and the config bars have
+          auto-collapsed after a successful adaptation. */}
+      <div className="flex items-center justify-center gap-3">
+        {storyboardGenerator.isGenerating ? (
+          <button
+            className="inline-flex items-center gap-1.5 rounded-md bg-[#B4514F] px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-[#9C4341]"
+            onClick={handleCancelStoryboard}
+          >
+            <X className="h-4 w-4" />
+            {t("story_adaptation_cancel_storyboard", "스토리보드 생성 취소")}
+          </button>
+        ) : (
+          <button
+            className="inline-flex items-center gap-2 rounded-full border border-[#619CD1] bg-white px-8 py-2.5 text-sm font-semibold text-[#619CD1] transition-colors hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-900 dark:hover:bg-gray-800"
+            onClick={handleGenerateStoryboard}
+            disabled={!resultForPart || isGenerating}
+            title={!resultForPart ? "Generate a script above first" : isGenerating ? "Script is regenerating" : undefined}
+          >
+            <Sparkles className="h-4 w-4" />
+            {t("storyboard_generate", "Generate Storyboard")}
+          </button>
+        )}
+      </div>
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">

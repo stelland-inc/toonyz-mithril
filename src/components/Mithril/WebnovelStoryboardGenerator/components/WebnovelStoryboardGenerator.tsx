@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import * as XLSX from "xlsx";
 import { useMithril } from "../../MithrilContext";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -18,7 +18,6 @@ import {
   FileSpreadsheet,
   SplitSquareHorizontal,
   Upload,
-  Hash,
   Ban,
   Video,
   BookOpen,
@@ -45,9 +44,9 @@ import {
   resolveForModel,
 } from "../../services/firestore";
 import { getCharacters } from "../../services/firestore/characterSheet";
-import { resolveStyle, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
+import { resolveStyle } from "@/lib/ai/directing-style";
 import { useProject } from "@/contexts/ProjectContext";
-import { getClipCountLimits, getClipCountOptions, resolveClipCount } from "../../config/clipCount";
+import { resolveClipCount } from "../../config/clipCount";
 import { STORYBOARD_CONDITIONS, STORYBOARD_INSTRUCTIONS, STORYBOARD_IMAGE_GUIDE } from "../../config/storyboardDefaults";
 import { useDirectingStyle } from "../../hooks/useDirectingStyle";
 import type { Scene, Continuity } from "../../StoryboardGenerator/types";
@@ -55,7 +54,7 @@ import type { AdaptedScene } from "../../services/firestore/types";
 import { joinActionScript } from "../../services/firestore/types";
 
 /** Convert natural-language duration (e.g. "5 min", "약 3분", "90 sec") to "MM:SS". Returns undefined if unparseable. */
-function parseDurationToMMSS(duration: string): string | undefined {
+export function parseDurationToMMSS(duration: string): string | undefined {
   if (!duration) return undefined;
   const lower = duration.toLowerCase().replace(/[,\s]+/g, " ").trim();
 
@@ -157,7 +156,6 @@ export default function WebnovelStoryboardGenerator() {
     lastStoryboardJobId,
     projectType,
     pipelineSettings,
-    setPipelineSettings,
   } = useMithril();
   const { isGenerating, error, scenes, voicePrompts, characterIdSummary, genre, activePartIndex } = storyboardGenerator;
   const { schemaScore } = useEvalScores(lastStoryboardJobId);
@@ -168,7 +166,7 @@ export default function WebnovelStoryboardGenerator() {
   // Directing style lives at the project root and is also settable from Story
   // Adaptation (#594) — read it straight from the shared hook so the two stages
   // can never drift apart.
-  const { styleId: selectedStyleId, setStyleId, styleLabel } = useDirectingStyle();
+  const { styleId: selectedStyleId } = useDirectingStyle();
 
   const [datasetPreviewOpen, setDatasetPreviewOpen] = useState(false);
   const [datasetPreviewTab, setDatasetPreviewTab] = useState<"d1" | "d2">("d1");
@@ -225,22 +223,10 @@ export default function WebnovelStoryboardGenerator() {
   const [imageGuide, setImageGuide] = useState(STORYBOARD_IMAGE_GUIDE);
 
   // NSFW-specific configuration state
-  const clipCountLimits = useMemo(() => getClipCountLimits(projectType), [projectType]);
-  const clipCountOptions = useMemo(
-    () => getClipCountOptions(clipCountLimits.max),
-    [clipCountLimits.max]
-  );
-  // Shared with Story Adaptation's 총 컷 갯수 via PipelineSettings (#594).
+  // Shared with Story Adaptation's 총 컷 갯수 via PipelineSettings (#594) —
+  // the selector itself now renders only on Story Adaptation (#729).
   const clipCountValue = resolveClipCount(pipelineSettings?.totalCutCount, projectType);
   const clipCount = String(clipCountValue);
-  const handleClipCountChange = useCallback(
-    (next: string) => {
-      const parsed = parseInt(next, 10);
-      if (Number.isNaN(parsed)) return;
-      void setPipelineSettings({ totalCutCount: parsed });
-    },
-    [setPipelineSettings]
-  );
   const [customInstruction, setCustomInstruction] = useState("");
   const backgroundInstruction = STORYBOARD_INSTRUCTIONS.background;
   const negativeInstruction = STORYBOARD_INSTRUCTIONS.negative;
@@ -1065,46 +1051,9 @@ export default function WebnovelStoryboardGenerator() {
           {phrase(dictionary, "storyboard_config_title", language) || "Generation Configuration"}
         </h3>
 
-        {/* Clip Count */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-              <Hash className="w-4 h-4 text-[#619CD1]" />
-              총 컷 갯수
-            </label>
-            <select
-              value={clipCount}
-              onChange={(e) => handleClipCountChange(e.target.value)}
-              className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
-            >
-              {clipCountOptions.map((v) => (
-                <option key={v} value={v}>{v}</option>
-              ))}
-            </select>
-            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              누적 시간에 관계없이 정확히 이 수만큼 클립을 생성합니다
-            </p>
-          </div>
-        </div>
-
-        {/* Directing Style */}
-        <div className="border-t border-dashed border-gray-200 dark:border-gray-700 pt-3 space-y-2">
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-            Directing Style <span className="text-xs font-normal text-gray-400 dark:text-gray-500">(storyboard hint)</span>
-          </label>
-          <select
-            value={selectedStyleId ?? ""}
-            onChange={(e) => setStyleId(e.target.value || undefined)}
-            className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
-          >
-            <option value="">No style</option>
-            {ALL_STYLE_IDS.map((id) => (
-              <option key={id} value={id}>
-                {styleLabel(id)}
-              </option>
-            ))}
-          </select>
-        </div>
+        {/* Clip count and Directing Style selectors moved to Story Adaptation
+            (#729) — both are shared state (PipelineSettings / project-root
+            styleId, #594) and now render exclusively on that screen. */}
 
         {/* Advanced Settings */}
         <div className="border-t border-dashed border-gray-200 dark:border-gray-700 pt-3">
