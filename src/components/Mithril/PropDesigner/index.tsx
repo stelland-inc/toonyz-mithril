@@ -187,8 +187,7 @@ export default function PropDesigner() {
   const [isAnalyzingCharacters, setIsAnalyzingCharacters] = useState(false);
   const [isAnalyzingObjects, setIsAnalyzingObjects] = useState(false);
   const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
-  // DetectionPanel is hidden from users but kept wired for debugging / re-enable.
-  const showDetectionPanel = false;
+  const [isIdSidebarCollapsed, setIsIdSidebarCollapsed] = useState(false);
   // Manual ID input (Advanced Settings) — mirrors DetectionPanel's add-ID control
   const [newIdInput, setNewIdInput] = useState("");
   const [newIdCategory, setNewIdCategory] = useState<"character" | "object">("character");
@@ -2181,21 +2180,6 @@ export default function PropDesigner() {
             </button>
           </div>
 
-          {/* Detection Panel */}
-          {showDetectionPanel && (
-            <DetectionPanel
-              detectedIds={detectedIds}
-              onToggleCategory={handleToggleCategory}
-              onRemoveId={handleRemoveId}
-              onDetectCharacters={handleDetectCharacters}
-              onDetectObjects={handleDetectObjects}
-              onAddId={handleAddManualId}
-              isAnalyzingCharacters={isAnalyzingCharacters}
-              isAnalyzingObjects={isAnalyzingObjects}
-              totalClips={totalClips}
-            />
-          )}
-
           {/* Storyboard Table (hidden) */}
           {false && (
             <StoryboardTable
@@ -2206,7 +2190,26 @@ export default function PropDesigner() {
             />
           )}
 
+          {/* Sheet region: the expanded detected-ID sidebar overlays the sheet (#595),
+              so the two share a positioning context. Collapsed, the rail must not cover
+              the sheet, so the sheet reserves its width instead. */}
+          <div className="relative">
+          <DetectionPanel
+            detectedIds={detectedIds}
+            onToggleCategory={handleToggleCategory}
+            onRemoveId={handleRemoveId}
+            onDetectCharacters={handleDetectCharacters}
+            onDetectObjects={handleDetectObjects}
+            onAddId={handleAddManualId}
+            isAnalyzingCharacters={isAnalyzingCharacters}
+            isAnalyzingObjects={isAnalyzingObjects}
+            totalClips={totalClips}
+            isCollapsed={isIdSidebarCollapsed}
+            onToggleCollapse={setIsIdSidebarCollapsed}
+          />
+
           {/* Character & item sheet — inline in the page body (#732) */}
+          <div className={isIdSidebarCollapsed ? "pl-12" : ""}>
           <PropListView
             props={allProps}
             genre={genre}
@@ -2231,6 +2234,8 @@ export default function PropDesigner() {
               handleLinkMasterCharacter(sessionIdByPropId.get(propId)!, propId, masterCharacterId)
             }
           />
+          </div>
+          </div>
         </>
       )}
     </div>

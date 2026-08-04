@@ -5,7 +5,7 @@ import { Prop, getEasyModeCharacterPrompt, getObjectDesignSheetPrompt, getCharac
 import { usePropImageOrchestrator, PropJobStatus, PropUpdate } from "./usePropImageOrchestrator";
 import PropStyleDebugPanel from "./PropStyleDebugPanel";
 import { updatePropDesignSheetImage } from "../services/firestore";
-import MannequinTemplatesPanel from "./MannequinTemplatesPanel";
+import TemplateImageModal from "./TemplateImageModal";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
 import { getSuggestedTemplates } from "./characterTemplates";
 import type { MasterCharacterDocument } from "../services/firestore/types";
@@ -182,6 +182,11 @@ export default function PropListView({
 
   // Active prop for mannequin template panel
   const [activePropId, setActivePropId] = useState<string | null>(null);
+  const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
+  const activeProp = useMemo(
+    () => props.find((p) => p.id === activePropId),
+    [props, activePropId],
+  );
   const [dismissedAutoReferences, setDismissedAutoReferences] = useState<Record<string, string[]>>({});
 
   // Per-prop toggle for the Advanced Settings section (Character Master, Starting Ref, Save Template)
@@ -196,7 +201,7 @@ export default function PropListView({
   };
 
   // Per-prop selected template paths (for mannequin panel)
-  // Pre-populate with top 2 suggestions; user can adjust via MannequinTemplatesPanel
+  // Pre-populate with top 2 suggestions; user can adjust via TemplateImageModal
   const [startingImages, setStartingImages] = useState<Record<string, string[]>>(() => {
     if (!suggestedStartingImages) return {};
     const initial: Record<string, string[]> = {};
@@ -917,20 +922,6 @@ export default function PropListView({
   return (
     <div className="w-full">
       <div className="flex gap-3 w-full items-start">
-        {/* Mannequin Templates side panel — only visible in Easy Mode */}
-        {isEasyMode && (
-          <div className="sticky top-4 h-[80vh] shrink-0">
-            <MannequinTemplatesPanel
-              activePropName={sortedProps.find((p) => p.id === activePropId)?.name}
-              selectedPaths={startingImages[activePropId || ""] || []}
-              onSelectionChange={(paths) =>
-                setStartingImages((prev) => ({ ...prev, [activePropId!]: paths }))
-              }
-              customTemplates={customTemplates}
-              onDeleteCustomTemplate={onDeleteCustomTemplate}
-            />
-          </div>
-        )}
       <div className="bg-gray-800 border border-gray-700 rounded-xl shadow-lg flex-1 flex flex-col overflow-hidden min-w-0">
         {/* Section Header */}
         <div className="p-4 border-b border-gray-700 flex justify-between items-center bg-gray-800/50">
@@ -1151,24 +1142,64 @@ export default function PropListView({
                   </div>
                 </div>
 
-                {/* Easy Mode Metadata Display (for characters with metadata) (hidden) */}
-                {false && isCharacter && prop.role && (
-                  <div className="flex flex-wrap gap-x-2 gap-y-1 text-[9px] text-gray-500 font-mono border-b border-gray-700/30 pb-1 mb-1">
+                {/* Character attribute chips */}
+                {isCharacter && prop.role && (
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 bg-black/40 rounded px-3 py-2 text-[10px] text-gray-400">
                     <span>
-                      Role: <b className="text-gray-300">{prop.role}</b>
+                      Role: <b className="text-gray-200">{prop.role}</b>
                     </span>
-                    <span className="text-gray-700">|</span>
                     <span>
-                      Age: <b className="text-gray-300">{prop.age}</b>
+                      Age: <b className="text-gray-200">{prop.age}</b>
                     </span>
-                    <span className="text-gray-700">|</span>
                     <span>
-                      Gender: <b className="text-gray-300">{prop.gender}</b>
+                      Gender: <b className="text-gray-200">{prop.gender}</b>
                     </span>
-                    <span className="text-gray-700">|</span>
                     <span>
-                      Personality: <b className="text-gray-300">{prop.personality}</b>
+                      Personality: <b className="text-gray-200">{prop.personality}</b>
                     </span>
+                  </div>
+                )}
+
+                {/* Template Reference (#595). Checked state is derived from whether this
+                    character has templates picked — suggestions pre-seed two, so it starts
+                    checked. Clicking opens the picker; unchecking clears the selection. */}
+                {isCharacter && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const hasTemplates = (startingImages[prop.id] || []).length > 0;
+                        if (hasTemplates) {
+                          setStartingImages((prev) => ({ ...prev, [prop.id]: [] }));
+                        } else {
+                          setActivePropId(prop.id);
+                          setIsTemplateModalOpen(true);
+                        }
+                      }}
+                      className="flex items-center gap-2 px-2 py-1 rounded hover:bg-gray-700/40 transition-colors"
+                      title="Use template images as a reference for this character"
+                    >
+                      <span
+                        className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center transition-colors ${
+                          (startingImages[prop.id] || []).length > 0
+                            ? "bg-gray-200 border-gray-200"
+                            : "bg-transparent border-gray-500"
+                        }`}
+                      />
+                      <span className="text-[11px] font-bold text-gray-200">Template Reference</span>
+                    </button>
+                    {(startingImages[prop.id] || []).length > 0 && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActivePropId(prop.id);
+                          setIsTemplateModalOpen(true);
+                        }}
+                        className="text-[10px] text-gray-400 hover:text-gray-200 transition-colors"
+                      >
+                        ({(startingImages[prop.id] || []).length}/2 — change)
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -1694,7 +1725,7 @@ export default function PropListView({
         })}
         </div>
 
-        {/* Modal Footer */}
+        {/* Section Footer */}
         <div className="p-3 bg-gray-900 border-t border-gray-700 flex justify-between items-center">
           <div className="text-[10px] text-gray-500">
             {props.length} items | Genre: {genre}
@@ -1702,6 +1733,34 @@ export default function PropListView({
         </div>
       </div>
       </div>
+
+      {/* Template Images dialog (#595) */}
+      <TemplateImageModal
+        isOpen={isTemplateModalOpen}
+        onClose={() => setIsTemplateModalOpen(false)}
+        prop={activeProp}
+        imageUrl={activeProp ? getImageUrl(activeProp) : null}
+        selectedPaths={startingImages[activePropId || ""] || []}
+        onSelectionChange={(paths) =>
+          setStartingImages((prev) => ({ ...prev, [activePropId!]: paths }))
+        }
+        customTemplates={customTemplates}
+        onDeleteCustomTemplate={onDeleteCustomTemplate}
+        promptValue={activeProp ? editablePrompts[activeProp.id] ?? "" : ""}
+        onPromptChange={(value) =>
+          activePropId && setEditablePrompts((prev) => ({ ...prev, [activePropId]: value }))
+        }
+        onGenerate={() => {
+          if (activePropId) handleGenerate(activePropId);
+        }}
+        isGenerating={Boolean(
+          activeProp &&
+            (activeLoadingId === activeProp.id ||
+              activeProp.isGenerating ||
+              (jobStatuses[activeProp.id] &&
+                !["completed", "failed", "cancelled"].includes(jobStatuses[activeProp.id]))),
+        )}
+      />
     </div>
   );
 }

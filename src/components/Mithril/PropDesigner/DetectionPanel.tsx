@@ -13,6 +13,9 @@ interface DetectionPanelProps {
   isAnalyzingCharacters: boolean;
   isAnalyzingObjects: boolean;
   totalClips: number;
+  /** Controlled by the parent so the sheet can reserve space for the collapsed rail. */
+  isCollapsed: boolean;
+  onToggleCollapse: (collapsed: boolean) => void;
 }
 
 export default function DetectionPanel({
@@ -25,10 +28,13 @@ export default function DetectionPanel({
   isAnalyzingCharacters,
   isAnalyzingObjects,
   totalClips,
+  isCollapsed,
+  onToggleCollapse,
 }: DetectionPanelProps) {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [newIdInput, setNewIdInput] = useState("");
   const [newIdCategory, setNewIdCategory] = useState<"character" | "object">("character");
+  const [isAddingId, setIsAddingId] = useState(false);
 
   const toggleSelect = useCallback((id: string) => {
     setSelectedIds(prev => {
@@ -41,6 +47,17 @@ export default function DetectionPanel({
 
   const characters = detectedIds.filter((d) => d.category === "character");
   const objects = detectedIds.filter((d) => d.category === "object");
+
+  // "Select all" per section: selects every id in the section, or clears them if
+  // they are already all selected.
+  const toggleSelectAll = useCallback((ids: string[]) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      const allSelected = ids.length > 0 && ids.every(id => next.has(id));
+      ids.forEach(id => (allSelected ? next.delete(id) : next.add(id)));
+      return next;
+    });
+  }, []);
 
   const selectedCharacters = characters.filter(d => selectedIds.has(d.id));
   const selectedObjects = objects.filter(d => selectedIds.has(d.id));
@@ -67,194 +84,151 @@ export default function DetectionPanel({
     setNewIdInput("");
   };
 
+  // Collapsed: narrow rail over the left edge of the sheet. The track spans the sheet
+  // so the rail can stick while scrolling; `h-fit` keeps the rail itself at content
+  // height so it never stretches to the sheet's bottom.
+  if (isCollapsed) {
+    return (
+      <div className="absolute left-0 top-0 bottom-0 z-40 w-10 pointer-events-none">
+      <div className="sticky top-4 h-fit pointer-events-auto w-10 bg-gray-800 border border-gray-700 rounded-r-lg shadow-2xl flex flex-col items-center py-3">
+        <button
+          onClick={() => onToggleCollapse(false)}
+          className="w-7 h-7 flex items-center justify-center rounded border border-gray-700 hover:bg-gray-800 text-gray-300"
+          title="Expand detected IDs"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
+            <path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
+          </svg>
+        </button>
+        <span className="mt-3 text-[9px] font-black text-gray-400 uppercase tracking-widest [writing-mode:vertical-rl]">
+          Detected IDs
+        </span>
+      </div>
+      </div>
+    );
+  }
+
+  // Expanded: overlays the page body rather than displacing it (#595). The track spans
+  // the sheet so the panel can stick while scrolling; `h-fit` keeps the panel at content
+  // height so it never stretches to the sheet's bottom. Overall height is bounded by the
+  // capped ID list below.
   return (
-    <div className="bg-gray-800/50 border border-gray-700 rounded-lg p-4 space-y-4">
+    <div className="absolute left-0 top-0 bottom-0 z-40 w-96 pointer-events-none">
+    <div className="sticky top-4 h-fit pointer-events-auto w-96 bg-gray-800 border border-gray-700 rounded-r-lg shadow-2xl flex flex-col">
       {/* Header */}
-      <div className="flex justify-between items-center">
-        <div>
-          <h3 className="text-lg font-bold text-gray-200">Detected IDs</h3>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Found {detectedIds.length} IDs across {totalClips} clips. Check to select, click name to toggle category, &times; to remove.
+      <div className="px-4 pt-4 flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-lg font-bold text-gray-100">Detected Character IDs</h3>
+          <p className="text-[10px] text-gray-500 mt-0.5">
+            {detectedIds.length} IDs across {totalClips} clips
           </p>
         </div>
+        <button
+          onClick={() => onToggleCollapse(true)}
+          className="shrink-0 w-7 h-7 flex items-center justify-center rounded border border-gray-700 hover:bg-gray-800 text-gray-300"
+          title="Collapse"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
+            <path strokeLinecap="round" strokeLinejoin="round" d="m15.75 19.5-7.5-7.5 7.5-7.5" />
+          </svg>
+        </button>
       </div>
 
+      {/* + NEW ID */}
+      <div className="px-4 pt-3 flex justify-end">
+        <button
+          onClick={() => setIsAddingId((v) => !v)}
+          className="px-3 py-1 rounded-full bg-[#8FA9D8] hover:bg-[#7E9BD0] text-[11px] font-black text-gray-900 transition-colors"
+        >
+          + NEW ID
+        </button>
+      </div>
+
+      {/* Capped rather than flex-1: the panel must stay short enough to be fully visible
+          from wherever it starts, so the ID list scrolls internally instead of pushing
+          the detect buttons below the fold. */}
+      <div className="max-h-[40vh] overflow-y-auto px-4 py-3 space-y-5">
       {/* Character IDs */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-black text-[#619CD1] uppercase tracking-widest">
+          <span className="text-sm font-bold text-gray-100">
             Characters ({characters.length})
           </span>
           <button
-            onClick={handleDetectCharacters}
-            disabled={isAnalyzingCharacters || isAnalyzingObjects || characters.length === 0}
-            className="px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center gap-1.5"
+            onClick={() => toggleSelectAll(characters.map((d) => d.id))}
+            disabled={characters.length === 0}
+            className="text-[10px] text-gray-400 hover:text-gray-200 disabled:opacity-40 transition-colors"
           >
-            {isAnalyzingCharacters ? (
-              <>
-                <svg className="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                </svg>
-                Analyzing...
-              </>
-            ) : (
-              <>
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" />
-                </svg>
-                {selectedCharacters.length > 0
-                  ? `Detect Selected (${selectedCharacters.length})`
-                  : `Detect All (${characters.length})`}
-              </>
-            )}
+            Select All
           </button>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="space-y-2">
           {characters.length === 0 ? (
             <span className="text-xs text-gray-600 italic">No character IDs detected</span>
           ) : (
-            characters.map((d) => {
-              const isSelected = selectedIds.has(d.id);
-              return (
-                <div
-                  key={d.id}
-                  className={`flex items-center rounded overflow-hidden border transition-colors ${
-                    isSelected
-                      ? "bg-blue-700/50 border-blue-500"
-                      : "bg-blue-900/30 border-blue-700/50"
-                  }`}
-                >
-                  <button
-                    onClick={() => toggleSelect(d.id)}
-                    className="pl-1.5 pr-1 py-0.5 flex items-center"
-                    title={isSelected ? "Deselect" : "Select for detection"}
-                  >
-                    <span className={`w-3 h-3 rounded-sm border flex items-center justify-center transition-colors ${
-                      isSelected ? "bg-blue-500 border-blue-400" : "border-blue-500 bg-transparent"
-                    }`}>
-                      {isSelected && (
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-2.5 h-2.5 text-white">
-                          <path fillRule="evenodd" d="M19.916 4.626a.75.75 0 0 1 .208 1.04l-9 13.5a.75.75 0 0 1-1.154.114l-6-6a.75.75 0 0 1 1.06-1.06l5.353 5.353 8.493-12.74a.75.75 0 0 1 1.04-.207Z" clipRule="evenodd" />
-                        </svg>
-                      )}
-                    </span>
-                  </button>
-                  <button
-                    onClick={() => onToggleCategory(d.id)}
-                    className="text-[10px] text-blue-300 font-mono italic px-1.5 py-0.5 hover:bg-blue-700/50 transition-colors"
-                    title={`Appears in ${d.occurrences} clip(s). Click to move to Objects.`}
-                  >
-                    {d.id}
-                    <span className="ml-1 text-[8px] text-blue-500">({d.occurrences})</span>
-                  </button>
-                  <button
-                    onClick={() => handleRemove(d.id)}
-                    className="px-1 border-l border-blue-700/50 hover:bg-red-900/50 text-blue-500 text-[10px] font-black transition-colors"
-                    title="Remove from detection"
-                  >
-                    &times;
-                  </button>
-                </div>
-              );
-            })
+            characters.map((d) => (
+              <IdRow
+                key={d.id}
+                id={d.id}
+                occurrences={d.occurrences}
+                isSelected={selectedIds.has(d.id)}
+                onToggleSelect={() => toggleSelect(d.id)}
+                onToggleCategory={() => onToggleCategory(d.id)}
+                onRemove={() => handleRemove(d.id)}
+                categoryHint="Click to move to Items."
+              />
+            ))
           )}
         </div>
       </div>
 
-      {/* Object IDs */}
+      {/* Item IDs */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-black text-teal-500 uppercase tracking-widest">
-            Objects ({objects.length})
+          <span className="text-sm font-bold text-gray-100">
+            Items ({objects.length})
           </span>
           <button
-            onClick={handleDetectObjects}
-            disabled={isAnalyzingCharacters || isAnalyzingObjects || objects.length === 0}
-            className="px-3 py-1.5 bg-teal-700 hover:bg-teal-600 disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center gap-1.5"
+            onClick={() => toggleSelectAll(objects.map((d) => d.id))}
+            disabled={objects.length === 0}
+            className="text-[10px] text-gray-400 hover:text-gray-200 disabled:opacity-40 transition-colors"
           >
-            {isAnalyzingObjects ? (
-              <>
-                <svg className="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                </svg>
-                Analyzing...
-              </>
-            ) : (
-              <>
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="m21 7.5-9-5.25L3 7.5m18 0-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" />
-                </svg>
-                {selectedObjects.length > 0
-                  ? `Detect Selected (${selectedObjects.length})`
-                  : `Detect All (${objects.length})`}
-              </>
-            )}
+            Select All
           </button>
         </div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="space-y-2">
           {objects.length === 0 ? (
-            <span className="text-xs text-gray-600 italic">No object IDs detected</span>
+            <span className="text-xs text-gray-600 italic">No item IDs detected</span>
           ) : (
-            objects.map((d) => {
-              const isSelected = selectedIds.has(d.id);
-              return (
-                <div
-                  key={d.id}
-                  className={`flex items-center rounded overflow-hidden border transition-colors ${
-                    isSelected
-                      ? "bg-teal-800/50 border-teal-500"
-                      : "bg-teal-900/30 border-teal-800/50"
-                  }`}
-                >
-                  <button
-                    onClick={() => toggleSelect(d.id)}
-                    className="pl-1.5 pr-1 py-0.5 flex items-center"
-                    title={isSelected ? "Deselect" : "Select for detection"}
-                  >
-                    <span className={`w-3 h-3 rounded-sm border flex items-center justify-center transition-colors ${
-                      isSelected ? "bg-teal-500 border-teal-400" : "border-teal-600 bg-transparent"
-                    }`}>
-                      {isSelected && (
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-2.5 h-2.5 text-white">
-                          <path fillRule="evenodd" d="M19.916 4.626a.75.75 0 0 1 .208 1.04l-9 13.5a.75.75 0 0 1-1.154.114l-6-6a.75.75 0 0 1 1.06-1.06l5.353 5.353 8.493-12.74a.75.75 0 0 1 1.04-.207Z" clipRule="evenodd" />
-                        </svg>
-                      )}
-                    </span>
-                  </button>
-                  <button
-                    onClick={() => onToggleCategory(d.id)}
-                    className="text-[10px] text-teal-300 font-mono italic px-1.5 py-0.5 hover:bg-teal-800/50 transition-colors"
-                    title={`Appears in ${d.occurrences} clip(s). Click to move to Characters.`}
-                  >
-                    {d.id}
-                    <span className="ml-1 text-[8px] text-teal-500">({d.occurrences})</span>
-                  </button>
-                  <button
-                    onClick={() => handleRemove(d.id)}
-                    className="px-1 border-l border-teal-800/50 hover:bg-red-900/50 text-teal-500 text-[10px] font-black transition-colors"
-                    title="Remove from detection"
-                  >
-                    &times;
-                  </button>
-                </div>
-              );
-            })
+            objects.map((d) => (
+              <IdRow
+                key={d.id}
+                id={d.id}
+                occurrences={d.occurrences}
+                isSelected={selectedIds.has(d.id)}
+                onToggleSelect={() => toggleSelect(d.id)}
+                onToggleCategory={() => onToggleCategory(d.id)}
+                onRemove={() => handleRemove(d.id)}
+                categoryHint="Click to move to Characters."
+              />
+            ))
           )}
         </div>
+      </div>
       </div>
 
       {/* Add manual ID */}
-      <div className="flex items-center gap-2 pt-2 border-t border-gray-700">
+      {isAddingId && (
+      <div className="px-4 py-3 border-t border-gray-700 space-y-2">
         <input
           type="text"
           value={newIdInput}
           onChange={(e) => setNewIdInput(e.target.value.toUpperCase())}
           onKeyDown={(e) => e.key === "Enter" && handleAddId()}
           placeholder="ADD_NEW_ID"
-          className="flex-1 bg-gray-900 border border-gray-700 rounded px-2 py-1 text-xs font-mono text-gray-300 placeholder-gray-600 focus:ring-1 focus:ring-teal-500 outline-none"
+          className="w-full bg-gray-900/60 border border-gray-600 rounded px-2 py-1.5 text-xs font-mono text-gray-300 placeholder-gray-600 focus:ring-1 focus:ring-teal-500 outline-none"
         />
+        <div className="flex items-center gap-2">
         <button
           onClick={() => setNewIdCategory((c) => (c === "character" ? "object" : "character"))}
           className={`px-2 py-1 rounded text-[10px] font-bold border transition-colors ${
@@ -264,21 +238,113 @@ export default function DetectionPanel({
           }`}
           title="Toggle category"
         >
-          {newIdCategory === "character" ? "Character" : "Object"}
+          {newIdCategory === "character" ? "Character" : "Item"}
         </button>
         <button
           onClick={handleAddId}
           disabled={!newIdInput.trim()}
-          className="px-2 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-300 rounded text-xs font-bold transition-colors"
+          className="ml-auto px-3 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-300 rounded text-xs font-bold transition-colors"
         >
           + Add
         </button>
+        </div>
       </div>
+      )}
 
-      {/* Help text */}
-      <div className="text-[9px] text-gray-600 bg-gray-900/50 rounded p-2">
-        <strong>Tip:</strong> Check IDs to detect only those items. With none checked, all are detected. Click an ID name to switch between Character/Object. Use &ldquo;+ Add&rdquo; to manually add IDs missing from the IDConverter.
+      {/* Detect actions. Checked IDs scope the run; with none checked, all run. */}
+      <div className="px-4 py-3 border-t border-gray-700 space-y-2">
+        <button
+          onClick={handleDetectCharacters}
+          disabled={isAnalyzingCharacters || isAnalyzingObjects || characters.length === 0}
+          className="w-full px-3 py-2 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+        >
+          {isAnalyzingCharacters ? (
+            <>
+              <svg className="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+              </svg>
+              Analyzing...
+            </>
+          ) : (
+            selectedCharacters.length > 0
+              ? `Detect Selected Characters (${selectedCharacters.length})`
+              : `Detect All Characters (${characters.length})`
+          )}
+        </button>
+        <button
+          onClick={handleDetectObjects}
+          disabled={isAnalyzingCharacters || isAnalyzingObjects || objects.length === 0}
+          className="w-full px-3 py-2 bg-teal-700 hover:bg-teal-600 disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
+        >
+          {isAnalyzingObjects ? (
+            <>
+              <svg className="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+              </svg>
+              Analyzing...
+            </>
+          ) : (
+            selectedObjects.length > 0
+              ? `Detect Selected Items (${selectedObjects.length})`
+              : `Detect All Items (${objects.length})`
+          )}
+        </button>
       </div>
+    </div>
+    </div>
+  );
+}
+
+// One checkbox row in the detected-ID sidebar. Clicking the name toggles the ID
+// between the Characters and Items sections; the trailing x removes it.
+function IdRow({
+  id,
+  occurrences,
+  isSelected,
+  onToggleSelect,
+  onToggleCategory,
+  onRemove,
+  categoryHint,
+}: {
+  id: string;
+  occurrences: number;
+  isSelected: boolean;
+  onToggleSelect: () => void;
+  onToggleCategory: () => void;
+  onRemove: () => void;
+  categoryHint: string;
+}) {
+  return (
+    <div className="group flex items-center gap-2 rounded-full bg-[#DCE9F8] hover:bg-[#CFE0F5] pl-2 pr-1 py-1.5 transition-colors">
+      <button onClick={onToggleSelect} className="shrink-0 flex items-center" title={isSelected ? "Deselect" : "Select for detection"}>
+        <span
+          className={`w-4 h-4 rounded-sm border-2 flex items-center justify-center transition-colors ${
+            isSelected ? "bg-[#3B6FB5] border-[#3B6FB5]" : "bg-white border-gray-400"
+          }`}
+        >
+          {isSelected && (
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-3 h-3 text-white">
+              <path fillRule="evenodd" d="M19.916 4.626a.75.75 0 0 1 .208 1.04l-9 13.5a.75.75 0 0 1-1.154.114l-6-6a.75.75 0 0 1 1.06-1.06l5.353 5.353 8.493-12.74a.75.75 0 0 1 1.04-.207Z" clipRule="evenodd" />
+            </svg>
+          )}
+        </span>
+      </button>
+      <button
+        onClick={onToggleCategory}
+        className="flex-1 min-w-0 text-center text-[11px] font-bold text-gray-800 truncate"
+        title={`Appears in ${occurrences} clip(s). ${categoryHint}`}
+      >
+        {id}
+      </button>
+      <button
+        onClick={onRemove}
+        className="shrink-0 w-5 h-5 rounded-full opacity-0 group-hover:opacity-100 hover:bg-red-500/20 text-gray-600 hover:text-red-700 text-[11px] font-black transition-all"
+        title="Remove from detection"
+      >
+        &times;
+      </button>
     </div>
   );
 }
