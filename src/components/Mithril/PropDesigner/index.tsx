@@ -247,6 +247,28 @@ export default function PropDesigner() {
     return map;
   }, [sessions]);
 
+  // The sheet renders as one flat list in the page body (#732), but every mutation
+  // handler is still keyed by session. Resolve a prop back to its owning session so
+  // the flat list can call them without a per-session component instance.
+  const sessionIdByPropId = useMemo(() => {
+    const map = new Map<string, string>();
+    sessions.forEach((session) => {
+      session.props.forEach((prop) => map.set(prop.id, session.id));
+    });
+    return map;
+  }, [sessions]);
+
+  // Same suggestions, flattened to propId → paths for the single flat list.
+  const flatSuggestedStartingImages = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    Object.values(suggestedStartingImages).forEach((perProp) => {
+      Object.entries(perProp).forEach(([propId, paths]) => {
+        map[propId] = paths;
+      });
+    });
+    return map;
+  }, [suggestedStartingImages]);
+
   // IDs manually added by the user (supplement IDConverter glossary)
   const [manualIds, setManualIds] = useState<Array<{id: string; category: "character" | "object"}>>([]);
 
@@ -1592,22 +1614,6 @@ export default function PropDesigner() {
     [syncToContext, currentProjectId]
   );
 
-  // Close a session (remove it)
-  const handleCloseSession = useCallback((sessionId: string) => {
-    setSessions(prev => {
-      const updated = prev.filter(s => s.id !== sessionId);
-      setTimeout(() => syncToContext(updated), 0);
-      return updated;
-    });
-  }, [syncToContext]);
-
-  // Toggle session minimize/restore
-  const handleToggleMinimize = useCallback((sessionId: string) => {
-    setSessions(prev => prev.map(s =>
-      s.id === sessionId ? { ...s, isMinimized: !s.isMinimized } : s
-    ));
-  }, []);
-
   // Clear all sessions (local state + context + Firestore)
   const handleClearAll = useCallback(async (sessionId?: string) => {
     if (process.env.NODE_ENV !== "production") {
@@ -2200,39 +2206,31 @@ export default function PropDesigner() {
             />
           )}
 
-          {/* Session Modals */}
-          {sessions.map((session, idx) => (
-            <PropListView
-              key={session.id}
-              props={session.props}
-              genre={genre}
-              styleKeyword={styleKeyword}
-              projectId={currentProjectId || undefined}
-              customApiKey={customApiKey || undefined}
-              onGenerateImage={(propId, prompt, refs) => handleGenerateImage(session.id, propId, prompt, refs)}
-              onSetReferenceImages={(propId, images) => handleSetReferenceImages(session.id, propId, images)}
-              onUpdateProp={(propId, updates) => handleUpdateProp(session.id, propId, updates)}
-              onSaveName={(propId, newName) => handleRenameProp(session.id, propId, newName)}
-              onClose={() => handleCloseSession(session.id)}
-              onToggleMinimize={() => handleToggleMinimize(session.id)}
-              title={session.name}
-              accentColor={session.type === "character" ? "purple" : "cyan"}
-              initialMinimized={session.isMinimized}
-              sessionId={session.id}
-              minimizedIndex={idx}
-              isEasyMode={isEasyMode}
-              onToggleEasyMode={setIsEasyMode}
-              suggestedStartingImages={suggestedStartingImages[session.id] || {}}
-              customTemplates={customTemplates}
-              onAddToTemplates={handleAddToTemplates}
-              onDeleteCustomTemplate={handleDeleteCustomTemplate}
-              onDeleteProp={(propId) => handleDeleteProp(session.id, propId)}
-              masterCharacters={masterCharacters}
-              onLinkMasterCharacter={(propId, masterCharacterId) =>
-                handleLinkMasterCharacter(session.id, propId, masterCharacterId)
-              }
-            />
-          ))}
+          {/* Character & item sheet — inline in the page body (#732) */}
+          <PropListView
+            props={allProps}
+            genre={genre}
+            styleKeyword={styleKeyword}
+            projectId={currentProjectId || undefined}
+            customApiKey={customApiKey || undefined}
+            onGenerateImage={(propId, prompt, refs) => handleGenerateImage(sessionIdByPropId.get(propId)!, propId, prompt, refs)}
+            onSetReferenceImages={(propId, images) => handleSetReferenceImages(sessionIdByPropId.get(propId)!, propId, images)}
+            onUpdateProp={(propId, updates) => handleUpdateProp(sessionIdByPropId.get(propId)!, propId, updates)}
+            onSaveName={(propId, newName) => handleRenameProp(sessionIdByPropId.get(propId)!, propId, newName)}
+            title="캐릭터 & 아이템"
+            accentColor="purple"
+            isEasyMode={isEasyMode}
+            onToggleEasyMode={setIsEasyMode}
+            suggestedStartingImages={flatSuggestedStartingImages}
+            customTemplates={customTemplates}
+            onAddToTemplates={handleAddToTemplates}
+            onDeleteCustomTemplate={handleDeleteCustomTemplate}
+            onDeleteProp={(propId) => handleDeleteProp(sessionIdByPropId.get(propId)!, propId)}
+            masterCharacters={masterCharacters}
+            onLinkMasterCharacter={(propId, masterCharacterId) =>
+              handleLinkMasterCharacter(sessionIdByPropId.get(propId)!, propId, masterCharacterId)
+            }
+          />
         </>
       )}
     </div>

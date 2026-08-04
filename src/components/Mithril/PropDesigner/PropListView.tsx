@@ -97,13 +97,9 @@ interface PropListViewProps {
   onSetReferenceImages: (propId: string, images: string[]) => void;
   onUpdateProp: (propId: string, updates: Partial<Prop>) => void;
   onSaveName: (propId: string, newName: string) => Promise<void>;
-  onClose: () => void;
-  onToggleMinimize?: () => void; // Toggle minimize from parent
   title?: string;
   accentColor?: "purple" | "cyan";
-  initialMinimized?: boolean; // Start minimized (as floating button)
   sessionId?: string; // Session identifier
-  minimizedIndex?: number; // Position offset for stacking minimized buttons
   isEasyMode?: boolean; // Controlled from parent (shared with DetectionPanel)
   onToggleEasyMode?: (enabled: boolean) => void;
   suggestedStartingImages?: Record<string, string[]>; // propId → suggested template paths
@@ -145,13 +141,9 @@ export default function PropListView({
   onSetReferenceImages,
   onUpdateProp,
   onSaveName,
-  onClose,
-  onToggleMinimize,
   title = "Design Sheet Generator",
   accentColor = "cyan",
-  initialMinimized = false,
   sessionId,
-  minimizedIndex = 0,
   isEasyMode: isEasyModeProp,
   onToggleEasyMode,
   suggestedStartingImages,
@@ -184,16 +176,6 @@ export default function PropListView({
     return map;
   }, [props]);
 
-  // Minimized state - controlled by parent via onToggleMinimize if provided
-  const [isMinimizedLocal, setIsMinimizedLocal] = useState(initialMinimized);
-  const isMinimized = onToggleMinimize ? initialMinimized : isMinimizedLocal;
-  const toggleMinimize = useCallback(() => {
-    if (onToggleMinimize) {
-      onToggleMinimize();
-    } else {
-      setIsMinimizedLocal(prev => !prev);
-    }
-  }, [onToggleMinimize]);
   // Easy Mode state — controlled by parent if isEasyModeProp is provided
   const [isEasyModeLocal, setIsEasyModeLocal] = useState(true);
   const isEasyMode = isEasyModeProp !== undefined ? isEasyModeProp : isEasyModeLocal;
@@ -932,68 +914,25 @@ export default function PropListView({
     return null;
   }
 
-  // Minimized view - just a small floating button
-  if (isMinimized) {
-    return (
-      <div className="fixed z-[100] right-4" style={{ bottom: `${16 + minimizedIndex * 48}px` }}>
-        <button
-          onClick={() => toggleMinimize()}
-          className={`px-4 py-2 ${accentColor === "purple" ? "bg-[#619CD1] hover:bg-[#4A84BA]" : "bg-cyan-700 hover:bg-cyan-600"} text-white rounded-lg shadow-lg flex items-center gap-2 text-sm font-bold transition-colors`}
-        >
-          {accentColor === "purple" ? (
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth={2}
-              stroke="currentColor"
-              className="w-4 h-4"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"
-              />
-            </svg>
-          ) : (
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth={2}
-              stroke="currentColor"
-              className="w-4 h-4"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="m21 7.5-9-5.25L3 7.5m18 0-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9"
-              />
-            </svg>
-          )}
-          {title} ({props.length})
-        </button>
-      </div>
-    );
-  }
-
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
-      <div className={`flex gap-3 h-[90vh] w-full ${isEasyMode ? "max-w-[72rem]" : "max-w-6xl"}`}>
+    <div className="w-full">
+      <div className="flex gap-3 w-full items-start">
         {/* Mannequin Templates side panel — only visible in Easy Mode */}
         {isEasyMode && (
-          <MannequinTemplatesPanel
-            activePropName={sortedProps.find((p) => p.id === activePropId)?.name}
-            selectedPaths={startingImages[activePropId || ""] || []}
-            onSelectionChange={(paths) =>
-              setStartingImages((prev) => ({ ...prev, [activePropId!]: paths }))
-            }
-            customTemplates={customTemplates}
-            onDeleteCustomTemplate={onDeleteCustomTemplate}
-          />
+          <div className="sticky top-4 h-[80vh] shrink-0">
+            <MannequinTemplatesPanel
+              activePropName={sortedProps.find((p) => p.id === activePropId)?.name}
+              selectedPaths={startingImages[activePropId || ""] || []}
+              onSelectionChange={(paths) =>
+                setStartingImages((prev) => ({ ...prev, [activePropId!]: paths }))
+              }
+              customTemplates={customTemplates}
+              onDeleteCustomTemplate={onDeleteCustomTemplate}
+            />
+          </div>
         )}
-      <div className="bg-gray-800 border border-gray-700 rounded-xl shadow-2xl flex-1 h-full flex flex-col overflow-hidden min-w-0">
-        {/* Modal Header */}
+      <div className="bg-gray-800 border border-gray-700 rounded-xl shadow-lg flex-1 flex flex-col overflow-hidden min-w-0">
+        {/* Section Header */}
         <div className="p-4 border-b border-gray-700 flex justify-between items-center bg-gray-800/50">
           <div>
             <h2 className={`text-xl font-bold ${accentColor === "purple" ? "text-[#619CD1]" : "text-cyan-400"}`}>
@@ -1089,50 +1028,11 @@ export default function PropListView({
               </button>
             )}
 
-            {/* Window Controls */}
-            <div className="flex items-center gap-2 border-l border-gray-700 pl-4">
-              <button
-                onClick={() => toggleMinimize()}
-                className="p-1.5 hover:bg-gray-700 rounded text-gray-400 hover:text-cyan-400 transition-colors"
-                title="Minimize (Fold)"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth={2}
-                  stroke="currentColor"
-                  className="w-5 h-5"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 12h-15" />
-                </svg>
-              </button>
-              <button
-                onClick={onClose}
-                className="p-1.5 hover:bg-gray-700 rounded text-gray-400 hover:text-red-400 transition-colors"
-                title="Close"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth={2}
-                  stroke="currentColor"
-                  className="w-5 h-5"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M6 18 18 6M6 6l12 12"
-                  />
-                </svg>
-              </button>
-            </div>
           </div>
         </div>
 
-        {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gray-900/20">
+        {/* Content */}
+        <div className="p-4 space-y-4 bg-gray-900/20">
         {sortedProps.map((prop) => {
           const isItemLoading = activeLoadingId === prop.id;
           const imageUrl = getImageUrl(prop);
