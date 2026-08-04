@@ -849,11 +849,16 @@ export default function IdConverter() {
    * single-chapter uploads, the one-part storySplits that let Stage 2 be skipped.
    *
    * `destructive` separates the two callers:
-   * - true  — a live conversion just finished, so stale splits from a previous
-   *           run are cleared for novel uploads.
+   * - true  — a live conversion just finished, so splits left over from a
+   *           *previous* conversion are cleared for novel uploads.
    * - false — reconcile on load (see the effect below). Never deletes: the user
    *           may have run Stage 2 for real since, and wiping that would lose
    *           work. Writes only what is missing or stale.
+   *
+   * `destructive` on its own is not licence to delete. This runs on every
+   * completion, not only on a re-conversion, so it must also see that the text
+   * actually moved — otherwise it destroys splits the user made after the last
+   * conversion.
    */
   const syncConversionOutputs = useCallback(
     async (opts: { destructive: boolean }) => {
@@ -879,19 +884,23 @@ export default function IdConverter() {
           });
         }
 
-        if (effectiveUploadType === 'chapter') {
-          // Auto-create single-part storySplits so Stage 2 can be skipped
-          const existingSplits = opts.destructive
-            ? null
-            : await getStorySplits(currentProjectId);
+        // Existing splits were cut from the previous chapter content, so
+        // `chapterStale` — already computed above — is exactly the signal for
+        // whether they still describe the current text.
+        const splitsStale = opts.destructive && chapterStale;
+        const existingSplits = await getStorySplits(currentProjectId);
+        const hasSplits = (existingSplits?.parts?.length ?? 0) > 0;
 
-          if (opts.destructive || !existingSplits?.parts?.length) {
+        if (effectiveUploadType === 'chapter') {
+          // Auto-create single-part storySplits so Stage 2 can be skipped. Writing
+          // unconditionally would flatten real multi-part splits down to one part.
+          if (!hasSplits || splitsStale) {
             await saveStorySplits(currentProjectId, {
               guidelines: '',
               parts: [{ text: convertedText, cliffhangers: [] }],
             });
           }
-        } else if (opts.destructive) {
+        } else if (splitsStale) {
           // Clear splits left over from a previous conversion (novel type)
           await deleteStorySplits(currentProjectId);
         }
