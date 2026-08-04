@@ -2,14 +2,25 @@
 
 import React from "react";
 import { ALL_TEMPLATES } from "./characterTemplates";
-import type { Prop } from "./types";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
+
+/**
+ * Everything this dialog reads off its subject. Structural so both PropDesigner's
+ * `Prop` and CharacterSheetGenerator's `Character` satisfy it.
+ */
+export interface TemplateSubject {
+  name: string;
+  role?: string;
+  age?: string;
+  gender?: string;
+  personality?: string;
+}
 
 interface TemplateImageModalProps {
   isOpen: boolean;
   onClose: () => void;
   /** The character the picked templates apply to. */
-  prop?: Prop;
+  prop?: TemplateSubject;
   imageUrl?: string | null;
   selectedPaths: string[];
   onSelectionChange: (paths: string[]) => void;

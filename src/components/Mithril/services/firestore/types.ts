@@ -534,6 +534,12 @@ export interface CharacterDocument {
   // the ID form instead of the human name.
   canonicalIds?: string[];
 
+  // Reference stack for master sheet generation — S3/CloudFront URLs only
+  // (base64 uploads are session-local, same rule as PropDesigner).
+  referenceImageRefs?: string[];
+  // Mannequin template paths picked in the Template Images dialog.
+  templateImages?: string[];
+
   // Series linking (#551) — id into characterMasters/{seriesId}/characters/{id}
   masterCharacterId?: string;
   // Where the current masterSheetImageRef came from: the series master's
@@ -1157,6 +1163,10 @@ export interface SaveCharacterInput {
   imageRef?: string;
   imagePrompt?: string;
 
+  // Reference stack (URLs only) + picked mannequin template paths
+  referenceImageRefs?: string[];
+  templateImages?: string[];
+
   // Series linking (#551)
   masterCharacterId?: string;
   identitySheetSource?: 'series' | 'local';
@@ -1192,6 +1202,10 @@ export interface UpdateCharacterInput {
 
   // Guided-flow: canonical IDs from IDConverter glossary variants
   canonicalIds?: string[];
+
+  // Reference stack (URLs only) + picked mannequin template paths
+  referenceImageRefs?: string[];
+  templateImages?: string[];
 
   // Series linking (#551)
   masterCharacterId?: string;
