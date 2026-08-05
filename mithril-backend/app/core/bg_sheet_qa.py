@@ -74,7 +74,7 @@ ANGLE_PAIR_N7_N8: tuple[str, str] = ("Over-Shoulder A", "Over-Shoulder B")
 
 # Single words matched with \b...\b; multi-word phrases matched as substrings.
 _BANNED_SINGLE_WORDS: tuple[str, ...] = (
-    "people", "person", "human", "man", "woman", "child",
+    "people", "person", "human", "man", "woman", "child", "nobles",
     "face", "body", "figure", "silhouette",
     "text", "caption", "captions", "watermark", "watermarks",
     "border", "borders", "letterbox",
