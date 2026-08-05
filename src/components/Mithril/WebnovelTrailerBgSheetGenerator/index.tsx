@@ -25,10 +25,13 @@ import {
   FileJson,
   Shuffle,
   Loader2,
+  ChevronDown,
 } from "lucide-react";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
 import BgSheetImageEditor from "./BgSheetImageEditor";
+import BgDetectionPanel from "./BgDetectionPanel";
+import BgViewPromptModal from "./BgViewPromptModal";
 import { useBgOrchestrator, type AngleUpdate } from "./useBgOrchestrator";
 import { getActiveProjectBgJobs, mapBgJobToAngleUpdate } from "../services/firestore/jobQueue";
 import type { Background, BgSheetResultMetadata, ReferenceAnalysis } from "./types";
@@ -124,23 +127,54 @@ const EditableField = ({
   label,
   value,
   onChange,
+  collapsible,
+  defaultCollapsed,
 }: {
   label: string;
   value: string;
   onChange: (newValue: string) => void;
-}) => (
-  <div>
-    <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-      {label}
-    </label>
-    <textarea
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none transition duration-150 text-sm resize-none"
-      rows={value.split("\n").length > 1 ? 3 : 2}
-    />
-  </div>
-);
+  collapsible?: boolean;
+  defaultCollapsed?: boolean;
+}) => {
+  const [collapsed, setCollapsed] = useState(!!defaultCollapsed);
+
+  if (!collapsible) {
+    return (
+      <div>
+        <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
+          {label}
+        </label>
+        <textarea
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none transition duration-150 text-sm resize-none"
+          rows={value.split("\n").length > 1 ? 3 : 2}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setCollapsed((c) => !c)}
+        className="flex items-center gap-1 text-sm font-medium text-gray-500 dark:text-gray-400 mb-1 hover:text-gray-700 dark:hover:text-gray-300"
+      >
+        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${collapsed ? "-rotate-90" : ""}`} />
+        {label}
+      </button>
+      {!collapsed && (
+        <textarea
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none transition duration-150 text-sm resize-none"
+          rows={value.split("\n").length > 1 ? 3 : 2}
+        />
+      )}
+    </div>
+  );
+};
 
 // CSV Export utility
 const escapeCsvField = (field: string | null | undefined): string => {
@@ -367,8 +401,6 @@ interface BgSheetProjectExport {
       angle: string;
       prompt: string;
       isActive: boolean;
-      isFinalized: boolean;
-      characterPrompt?: string;
       csvContext?: string;
       hasImage: boolean;
     }>;
@@ -415,6 +447,15 @@ export default function BgSheetGenerator() {
     "2D anime background art, clean linework, soft cel shading with gradients, bright and vibrant colors, clean anime aesthetic."
   );
   const [referenceImageName, setReferenceImageName] = useState<string>("");
+  // Detected-background sidebar (#596): overlays the sheet and scopes generation.
+  const [isBgSidebarCollapsed, setIsBgSidebarCollapsed] = useState(false);
+
+  // Reference-view prompt popup (#596): opened by clicking a reference-view image.
+  const [promptModalTarget, setPromptModalTarget] = useState<{
+    bgId: string;
+    imageIndex: number;
+  } | null>(null);
+
   const [selectedPartIndex, setSelectedPartIndex] = useState<number>(0);
 
   // Refs to avoid stale closures in async callbacks
@@ -455,10 +496,6 @@ export default function BgSheetGenerator() {
 
   // Batch prompt planning state (per background)
   const [isPlanningPrompts, setIsPlanningPrompts] = useState<Record<string, boolean>>({});
-
-  // Auto pilot state
-  const [isAutoPiloting, setIsAutoPiloting] = useState(false);
-  const autoPilotAbortRef = useRef(false);
 
   // Sequential generation stop control (per background)
   const stopGenerationRef = useRef<Record<string, boolean>>({});
@@ -1176,13 +1213,60 @@ export default function BgSheetGenerator() {
     setIsSaved(false);
   };
 
-  const handleGenerateAll = async () => {
-    for (const bg of backgrounds) {
-      // Check if images array exists and if any image needs generation
+  // Generates every background, or only the ids passed in — the detected-background
+  // sidebar scopes the run to its checked items (#596).
+  const handleGenerateAll = async (scopedIds?: string[]) => {
+    const targets = scopedIds && scopedIds.length > 0
+      ? backgrounds.filter((bg) => scopedIds.includes(bg.id))
+      : backgrounds;
+    for (const bg of targets) {
+      const isScoped = !!scopedIds && scopedIds.includes(bg.id);
       const needsGeneration = !bg.images || bg.images.length === 0 ||
         bg.images.some((img) => !img.imageBase64 && !img.imageUrl);
-      if (needsGeneration) {
-        await handleGenerateBackgroundSheet(bg.id);
+
+      // Everything goes through the sequential path so the planned prompts are used
+      // (#596). An explicitly scoped background whose slots are all filled is a
+      // regeneration request, so force those slots rather than skipping them.
+      if (isScoped && !needsGeneration) {
+        await handleGenerateBackgroundsSequential(bg.id, true);
+      } else if (needsGeneration) {
+        await handleGenerateBackgroundsSequential(bg.id);
+      }
+    }
+  };
+
+  // Adds a background by name from the detected-background sidebar (#596).
+  const handleAddBackground = (name: string) => {
+    setBackgrounds((prev) => [
+      ...prev,
+      {
+        id: `bg-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        name,
+        description: "",
+        partIndex: selectedPartIndex,
+        images: BACKGROUND_ANGLES.map((angle) => ({
+          angle,
+          prompt: "",
+          imageBase64: "",
+          imageUrl: undefined,
+          isGenerating: false,
+          isActive: true,
+          isPromptOpen: false,
+        })),
+      },
+    ]);
+    setIsSaved(false);
+  };
+
+  // Removes a background from the sheet and, when persisted, from Firestore (#596).
+  const handleRemoveBackground = async (bgId: string) => {
+    setBackgrounds((prev) => prev.filter((bg) => bg.id !== bgId));
+    setIsSaved(false);
+    if (currentProjectId) {
+      try {
+        await deleteBackground(currentProjectId, bgId);
+      } catch (err) {
+        console.error("[BgSheet] failed to delete background", bgId, err);
       }
     }
   };
@@ -1487,6 +1571,15 @@ export default function BgSheetGenerator() {
         title: phrase(dictionary, "bgsheet_toast_ref_generated", language) || "Reference Generated",
         description: bg.name,
       });
+
+      // The reference is what planning needs, so plan the 9 per-angle prompts right
+      // here and paste them onto the slots (#596). Both used to be manual buttons.
+      // The base64 is passed explicitly — handleSetReferenceImage's state update has
+      // not landed yet, so planning would otherwise see no reference and bail.
+      const planned = await handlePlanPrompts(bgId, data.imageBase64);
+      if (planned && planned.length > 0) {
+        handleApplyPlannedPrompts(bgId, planned);
+      }
     } catch (e: unknown) {
       const errorMessage = e instanceof Error ? e.message : "Unknown error occurred";
       toast({
@@ -1661,15 +1754,20 @@ export default function BgSheetGenerator() {
   // === Batch Prompt Planning Handlers ===
 
   // Plan prompts for all 9 angles based on reference image
-  const handlePlanPrompts = async (bgId: string) => {
-    const bg = backgrounds.find(b => b.id === bgId);
-    if (!bg || (!bg.referenceImageBase64 && !bg.referenceImageUrl) || isPlanningPrompts[bgId]) return;
+  // Returns the planned prompts so callers can use them without waiting for the
+  // state update to land (#596). `referenceBase64` exists for the same reason on the
+  // way in: a caller that has just generated the reference would otherwise be blocked
+  // by the guard below, since its setBackgrounds has not reached this closure yet.
+  const handlePlanPrompts = async (bgId: string, referenceBase64?: string): Promise<string[] | undefined> => {
+    const bg = backgroundsRef.current.find(b => b.id === bgId) ?? backgrounds.find(b => b.id === bgId);
+    if (!bg || isPlanningPrompts[bgId]) return;
+    if (!referenceBase64 && !bg.referenceImageBase64 && !bg.referenceImageUrl) return;
 
     setIsPlanningPrompts(prev => ({ ...prev, [bgId]: true }));
 
     try {
-      // Get base64 image - either from memory or fetch from URL
-      let imageBase64 = bg.referenceImageBase64;
+      // Get base64 image - passed in, already in memory, or fetched from URL
+      let imageBase64 = referenceBase64 || bg.referenceImageBase64;
       if (!imageBase64 && bg.referenceImageUrl) {
         // Fetch from URL via proxy and convert to base64
         const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(bg.referenceImageUrl.split("?")[0])}`;
@@ -1731,6 +1829,8 @@ export default function BgSheetGenerator() {
           title: phrase(dictionary, "bgsheet_toast_prompts_planned", language) || "Prompts Planned",
           description: `${bg.name}: 9 ${phrase(dictionary, "bgsheet_prompts_ready", language) || "prompts ready"}`,
         });
+
+        return data.prompts as string[];
       }
     } catch (e: unknown) {
       const errorMessage = e instanceof Error ? e.message : "Unknown error occurred";
@@ -1744,49 +1844,20 @@ export default function BgSheetGenerator() {
     }
   };
 
-  // Update a single planned prompt - REAL-TIME SYNC to storyboard cards with matching suffix
-  const handleUpdatePlannedPrompt = (bgId: string, index: number, newPrompt: string) => {
-    setBackgrounds(bgs => bgs.map(bg => {
-      if (bg.id !== bgId) return bg;
-
-      // Update the planned prompts list
-      const newPrompts = bg.plannedPrompts ? [...bg.plannedPrompts] : Array(9).fill("");
-      newPrompts[index] = newPrompt;
-
-      // Propagate to all storyboard shots of this angle suffix in this location
-      // index is 0-based, so suffix is index + 1
-      const targetSuffix = String(index + 1);
-      const newImages = bg.images.map(img => {
-        if (getShotSuffix(img.angle) === targetSuffix) {
-          return { ...img, prompt: newPrompt };
-        }
-        return img;
-      });
-
-      return { ...bg, plannedPrompts: newPrompts, images: newImages };
-    }));
-    setIsSaved(false);
-  };
-
-  // Clear planned prompts
-  const handleClearPlannedPrompts = (bgId: string) => {
-    setBackgrounds(bgs => bgs.map(bg =>
-      bg.id === bgId ? { ...bg, plannedPrompts: undefined } : bg
-    ));
-    setIsSaved(false);
-  };
-
   // Apply planned prompts to all image cards (Plan Text button)
   // Also opens the prompt textbox for each card
-  const handleApplyPlannedPrompts = (bgId: string) => {
-    const background = backgroundsRef.current.find(b => b.id === bgId);
-    if (!background || !background.plannedPrompts) return;
-
+  // Copies the planned prompts onto the image slots. `prompts` lets a caller pass an
+  // array that has not reached state yet; slots that already carry a prompt are left
+  // alone, so an automatic run never overwrites a hand-edited prompt (#596).
+  const handleApplyPlannedPrompts = (bgId: string, prompts?: string[]) => {
     setBackgrounds(bgs => bgs.map(bg => {
-      if (bg.id !== bgId || !bg.plannedPrompts) return bg;
+      if (bg.id !== bgId) return bg;
+      const planned = prompts ?? bg.plannedPrompts;
+      if (!planned || planned.length === 0) return bg;
       return {
         ...bg,
-        images: bg.images.map((img, idx) => {
+        plannedPrompts: planned,
+        images: bg.images.map((img) => {
           // Get the angle suffix/index to map to planned prompt
           // First try standard angle names (Front View, etc.)
           let angleIndex = BACKGROUND_ANGLES.indexOf(img.angle);
@@ -1802,72 +1873,16 @@ export default function BgSheetGenerator() {
             }
           }
 
-          const plannedPrompt = angleIndex >= 0 && angleIndex < bg.plannedPrompts!.length
-            ? bg.plannedPrompts![angleIndex]
+          const plannedPrompt = angleIndex >= 0 && angleIndex < planned.length
+            ? planned[angleIndex]
             : "";
 
-          // Paste the planned prompt (prompt is always visible when it has content)
-          return { ...img, prompt: plannedPrompt || img.prompt };
+          // An existing prompt wins — this runs automatically now.
+          return { ...img, prompt: img.prompt || plannedPrompt };
         })
       };
     }));
     setIsSaved(false);
-    toast({
-      variant: "success",
-      title: phrase(dictionary, "bgsheet_prompts_applied", language) || "Prompts Applied",
-      description: phrase(dictionary, "bgsheet_planned_prompts_copied", language) || "Planned prompts copied to all image cards",
-    });
-  };
-
-  // Auto pilot: plan prompts → apply → generate for each eligible background
-  const handleAutoPilot = async () => {
-    const eligibleBgs = backgrounds.filter(
-      bg => bg.referenceImageBase64 || bg.referenceImageUrl
-    );
-    if (eligibleBgs.length === 0) {
-      toast({
-        variant: "destructive",
-        title: "No reference images found",
-        description: "Add a reference image to at least one background first.",
-      });
-      return;
-    }
-
-    setIsAutoPiloting(true);
-    autoPilotAbortRef.current = false;
-
-    for (const bg of eligibleBgs) {
-      if (autoPilotAbortRef.current) break;
-
-      // Step 1: Plan prompts (skip if already planned)
-      if (!bg.plannedPrompts || bg.plannedPrompts.length === 0) {
-        await handlePlanPrompts(bg.id);
-      }
-
-      if (autoPilotAbortRef.current) break;
-
-      // Step 2: Apply planned prompts using fresh state from ref
-      const freshBg = backgroundsRef.current.find(b => b.id === bg.id);
-      if (freshBg?.plannedPrompts && freshBg.plannedPrompts.length > 0) {
-        handleApplyPlannedPrompts(bg.id);
-      }
-
-      if (autoPilotAbortRef.current) break;
-
-      // Step 3: Generate all views
-      await handleGenerateBackgroundsSequential(bg.id);
-    }
-
-    if (!autoPilotAbortRef.current) setIsAutoPiloting(false);
-  };
-
-  const handleCancelAutoPilot = () => {
-    autoPilotAbortRef.current = true;
-    setIsAutoPiloting(false);
-    // Also stop any in-progress sequential generation triggered by auto-pilot
-    backgrounds.forEach(bg => {
-      stopGenerationRef.current[bg.id] = true;
-    });
   };
 
   // Clear all generated images in a single panel
@@ -1883,7 +1898,6 @@ export default function BgSheetGenerator() {
           imageBase64: "",
           imageUrl: undefined,
           isGenerating: false,
-          isFinalized: false,
         }))
       }
     ));
@@ -1922,15 +1936,6 @@ export default function BgSheetGenerator() {
     );
   };
 
-  // Toggle prompt textbox visibility for an image card
-  const handleTogglePrompt = (bgId: string, index: number) => {
-    setBackgrounds(bgs => bgs.map(bg =>
-      bg.id === bgId
-        ? { ...bg, images: bg.images.map((img, i) => i === index ? { ...img, isPromptOpen: !img.isPromptOpen } : img) }
-        : bg
-    ));
-  };
-
   // Update prompt for an image card - REAL-TIME SYNC to planned prompts and other cards with same suffix
   const handleUpdatePrompt = (bgId: string, index: number, newPrompt: string) => {
     setBackgrounds(bgs => bgs.map(bg => {
@@ -1963,23 +1968,6 @@ export default function BgSheetGenerator() {
   // === Frame Management (Phase 4) ===
 
   // Frame numbering: creates global frame numbers, skipping inactive frames
-  const frameNumbers = useMemo(() => {
-    const map: Record<string, string> = {};
-    let currentCount = 1;
-    backgrounds.forEach(bg => {
-      bg.images.forEach((img, idx) => {
-        const key = `${bg.id}-${idx}`;
-        if (img.isActive === false) {
-          map[key] = "---";
-          return;
-        }
-        map[key] = String(currentCount).padStart(3, "0");
-        currentCount++;
-      });
-    });
-    return map;
-  }, [backgrounds]);
-
   // Total active frames count
   const totalActiveFrames = useMemo(() => {
     return displayedBackgrounds.reduce((acc, bg) => {
@@ -2007,50 +1995,12 @@ export default function BgSheetGenerator() {
     setIsSaved(false);
   };
 
-  // Finalize/unfinalize a frame
-  const handleFinalizeFrame = (bgId: string, index: number) => {
-    setBackgrounds(prev => prev.map(bg => {
-      if (bg.id !== bgId) return bg;
-      const targetImg = bg.images[index];
-      const newImages = [...bg.images];
-      newImages[index] = {
-        ...targetImg,
-        isFinalized: !targetImg.isFinalized,
-        characterPrompt: !targetImg.isFinalized && !targetImg.characterPrompt
-          ? targetImg.csvContext
-          : targetImg.characterPrompt
-      };
-      return { ...bg, images: newImages };
-    }));
-    setIsSaved(false);
-  };
-
-  // Update character prompt (notes for finalized frames)
-  const handleUpdateCharacterPrompt = (bgId: string, index: number, newPrompt: string) => {
-    setBackgrounds(bgs => bgs.map(bg =>
-      bg.id === bgId
-        ? {
-            ...bg,
-            images: bg.images.map((img, i) =>
-              i === index ? { ...img, characterPrompt: newPrompt } : img
-            )
-          }
-        : bg
-    ));
-    setIsSaved(false);
-  };
-
   // === Generation Controls (Phase 5) ===
 
-  // Update generation range for a background
-  const handleUpdateGenerationRange = (bgId: string, range: string) => {
-    setBackgrounds(bgs => bgs.map(bg =>
-      bg.id === bgId ? { ...bg, generationRange: range } : bg
-    ));
-  };
-
   // Generate a single view image
-  const handleGenerateSingleView = async (bgId: string, index: number, forceRegenerate: boolean = false) => {
+  // `overridePrompt` lets a caller supply a prompt that has not reached state yet —
+  // the reference-view popup edits and regenerates in one click (#596).
+  const handleGenerateSingleView = async (bgId: string, index: number, forceRegenerate: boolean = false, overridePrompt?: string) => {
     const background = backgroundsRef.current.find(b => b.id === bgId);
     if (!background || !background.images || index >= background.images.length) return;
 
@@ -2125,7 +2075,9 @@ export default function BgSheetGenerator() {
 
     // Determine final prompt - priority: existing prompt > planned prompt > csvContext-enhanced > auto-generated
     let prompt: string;
-    if (imageInfo.prompt) {
+    if (overridePrompt?.trim()) {
+      prompt = overridePrompt;
+    } else if (imageInfo.prompt) {
       prompt = imageInfo.prompt;
     } else if (plannedPrompt) {
       prompt = plannedPrompt;
@@ -2269,9 +2221,22 @@ export default function BgSheetGenerator() {
   };
 
   // Sequential generation with range support
-  const handleGenerateBackgroundsSequential = async (bgId: string) => {
-    const background = backgrounds.find(b => b.id === bgId);
+  const handleGenerateBackgroundsSequential = async (bgId: string, forceRegenerate = false) => {
+    let background = backgrounds.find(b => b.id === bgId);
     if (!background || !background.images) return;
+
+    // Plan and apply the per-angle prompts up front (#596) — these were two manual
+    // buttons before. Planning needs a master reference; without one the cards keep
+    // falling back to the generic prompt built in handleGenerateSingleView.
+    let planned = background.plannedPrompts;
+    const hasReference = !!(background.referenceImageBase64 || background.referenceImageUrl);
+    if (hasReference && (!planned || planned.length === 0)) {
+      planned = await handlePlanPrompts(bgId);
+    }
+    if (planned && planned.length > 0) {
+      handleApplyPlannedPrompts(bgId, planned);
+      background = backgroundsRef.current.find(b => b.id === bgId) ?? background;
+    }
 
     // Reset stop flag and set sequential generation state
     stopGenerationRef.current[bgId] = false;
@@ -2279,48 +2244,16 @@ export default function BgSheetGenerator() {
       b.id === bgId ? { ...b, isSequentiallyGenerating: true } : b
     ));
 
-    // Parse range string (e.g., "All", "1-5", "1,3,5", "1-3,7,9")
-    const rangeStr = background.generationRange || "All";
-    let targetFrameNumbers: Set<number> | null = null;
-
-    if (rangeStr.toLowerCase() !== "all") {
-      targetFrameNumbers = new Set<number>();
-      const parts = rangeStr.split(",").map(p => p.trim());
-      for (const part of parts) {
-        if (part.includes("-")) {
-          const [startStr, endStr] = part.split("-").map(s => s.trim());
-          const start = parseInt(startStr, 10);
-          const end = parseInt(endStr, 10);
-          if (!isNaN(start) && !isNaN(end)) {
-            for (let i = start; i <= end; i++) {
-              targetFrameNumbers.add(i);
-            }
-          }
-        } else {
-          const num = parseInt(part, 10);
-          if (!isNaN(num)) {
-            targetFrameNumbers.add(num);
-          }
-        }
-      }
-    }
-
-    // Get indices to generate based on frame numbers
+    // Every active slot that still needs an image
     const indicesToGenerate: number[] = [];
     background.images.forEach((img, idx) => {
-      const key = `${bgId}-${idx}`;
-      const frameNum = parseInt(frameNumbers[key], 10);
+      // Skip deactivated frames
+      if (img.isActive === false) return;
 
-      // Skip inactive frames (frameNum is NaN for "---")
-      if (isNaN(frameNum)) return;
+      // Skip if already has image, unless this is an explicit regeneration
+      if (!forceRegenerate && (img.imageBase64 || img.imageUrl)) return;
 
-      // Skip if already has image
-      if (img.imageBase64 || img.imageUrl) return;
-
-      // Check if in target range (or all)
-      if (targetFrameNumbers === null || targetFrameNumbers.has(frameNum)) {
-        indicesToGenerate.push(idx);
-      }
+      indicesToGenerate.push(idx);
     });
 
     // Generate images with max 3 concurrent in-flight jobs
@@ -2341,7 +2274,13 @@ export default function BgSheetGenerator() {
       const angleKey = `${bgId}-${imageInfo.angle}`;
       const p: Promise<void> = new Promise<void>((resolve) => {
         jobCompletionResolversRef.current.set(angleKey, resolve);
-        handleGenerateSingleView(bgId, idx);
+        // The prompt is passed through: handleApplyPlannedPrompts' state update has
+        // not landed yet, so the slot this reads would still look empty (#596).
+        const suffix = parseInt(getShotSuffix(imageInfo.angle), 10);
+        const plannedForSlot = planned && suffix >= 1 && suffix <= planned.length
+          ? planned[suffix - 1]
+          : undefined;
+        handleGenerateSingleView(bgId, idx, forceRegenerate, imageInfo.prompt || plannedForSlot);
       });
       inFlight.add(p);
       p.finally(() => inFlight.delete(p));
@@ -2456,8 +2395,6 @@ export default function BgSheetGenerator() {
               imageUrl: undefined,
               isGenerating: false,
               isActive: true,
-              isFinalized: false,
-              characterPrompt: "",
             })),
           };
           updatedBackgrounds.push(newBg);
@@ -2591,8 +2528,6 @@ export default function BgSheetGenerator() {
           imageUrl: undefined,
           isGenerating: false,
           isActive: true,
-          isFinalized: false,
-          characterPrompt: "",
         })),
       };
     });
@@ -2680,8 +2615,6 @@ export default function BgSheetGenerator() {
           angle: img.angle,
           prompt: img.prompt,
           isActive: img.isActive !== false,
-          isFinalized: img.isFinalized === true,
-          characterPrompt: img.characterPrompt,
           csvContext: img.csvContext,
           hasImage: !!(img.imageBase64 || img.imageUrl),
         })),
@@ -2740,8 +2673,6 @@ export default function BgSheetGenerator() {
             imageUrl: undefined,
             isGenerating: false,
             isActive: img.isActive !== false,
-            isFinalized: img.isFinalized === true,
-            characterPrompt: img.characterPrompt,
             csvContext: img.csvContext,
           })),
         }));
@@ -2768,6 +2699,50 @@ export default function BgSheetGenerator() {
   }, [toast, dictionary, language]);
 
   // ZIP Download handler - downloads all images as ZIP
+  // Per-card download (#596): zips one background's master reference plus every
+  // generated view, mirroring the download icon in the STEP4 card header.
+  const handleDownloadBackground = useCallback(async (bg: Background) => {
+    const zip = new JSZip();
+    const safeName = bg.name.replace(/[^a-z0-9-]/gi, "_").toLowerCase();
+    let fileCount = 0;
+
+    const addImage = async (filename: string, base64?: string, url?: string) => {
+      if (base64) {
+        zip.file(filename, base64, { base64: true });
+        fileCount += 1;
+        return;
+      }
+      if (!url) return;
+      try {
+        const proxyUrl = `/api/mithril/s3/proxy?url=${encodeURIComponent(url.split("?")[0])}`;
+        const response = await fetch(proxyUrl);
+        if (!response.ok) return;
+        zip.file(filename, await response.blob());
+        fileCount += 1;
+      } catch (err) {
+        console.error("[BgSheet] failed to fetch image for zip", filename, err);
+      }
+    };
+
+    await addImage(`${safeName}_ref.jpg`, bg.referenceImageBase64, bg.referenceImageUrl);
+    for (let idx = 0; idx < (bg.images?.length ?? 0); idx += 1) {
+      const img = bg.images[idx];
+      if (!img.imageBase64 && !img.imageUrl) continue;
+      await addImage(`${safeName}_${idx + 1}.jpg`, img.imageBase64, img.imageUrl);
+    }
+
+    if (fileCount === 0) {
+      toast({
+        variant: "destructive",
+        title: phrase(dictionary, "bgsheet_no_images", language) || "No images to download",
+      });
+      return;
+    }
+
+    const content = await zip.generateAsync({ type: "blob" });
+    saveAs(content, `${safeName}.zip`);
+  }, [toast, dictionary, language]);
+
   const handleZipDownload = useCallback(async () => {
     setIsZipping(true);
     try {
@@ -3029,7 +3004,27 @@ export default function BgSheetGenerator() {
 
       {/* Results */}
       {!isLoadingData && displayedBackgrounds.length > 0 && !isAnalyzing && (
-        <div className="space-y-4">
+        <div className="space-y-4 relative">
+          {/* Detected-background sidebar (#596). Expanded it overlays the sheet, so the
+              two share a positioning context; collapsed, the sheet reserves the rail's
+              width instead. */}
+          <BgDetectionPanel
+            backgrounds={displayedBackgrounds.map((bg) => ({
+              id: bg.id,
+              name: bg.name,
+              generatedCount: bg.images?.filter((img) => img.imageBase64 || img.imageUrl).length ?? 0,
+              totalCount: bg.images?.length || BACKGROUND_ANGLES.length,
+              hasReference: !!(bg.referenceImageBase64 || bg.referenceImageUrl),
+            }))}
+            onGenerateSelected={(ids) => handleGenerateAll(ids)}
+            onAddBackground={handleAddBackground}
+            onRemoveBackground={handleRemoveBackground}
+            isGenerating={displayedBackgrounds.some((bg) => bg.isSequentiallyGenerating)}
+            isCollapsed={isBgSidebarCollapsed}
+            onToggleCollapse={setIsBgSidebarCollapsed}
+          />
+
+          <div className={`space-y-4 ${isBgSidebarCollapsed ? "pl-12" : ""}`}>
           {/* Results Header */}
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
             <div className="flex items-center gap-3">
@@ -3061,31 +3056,13 @@ export default function BgSheetGenerator() {
                 <span>{isSaving ? phrase(dictionary, "bgsheet_saving", language) : isSaved ? phrase(dictionary, "bgsheet_saved", language) : phrase(dictionary, "bgsheet_save", language)}</span>
               </button>
               <button
-                onClick={handleGenerateAll}
+                onClick={() => handleGenerateAll()}
                 disabled={isAnalyzing}
                 className="flex items-center gap-2 px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-colors text-sm disabled:opacity-50"
               >
                 <Sparkles className="w-4 h-4" />
                 <span>{phrase(dictionary, "bgsheet_generate_all", language)}</span>
               </button>
-              {isAutoPiloting ? (
-                <button
-                  onClick={handleCancelAutoPilot}
-                  className="flex items-center gap-2 px-3 py-1.5 bg-[#211F21] border border-[#272727] text-[#E8E8E8] font-medium rounded-lg transition-colors text-sm hover:bg-[#272727]"
-                >
-                  <span className="animate-pulse text-[#619CD1]">●</span>
-                  <span>Auto Pilot</span>
-                  <span className="text-gray-500 text-xs">Cancel</span>
-                </button>
-              ) : (
-                <button
-                  onClick={handleAutoPilot}
-                  className="flex items-center gap-2 px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-colors text-sm"
-                >
-                  <span>▶</span>
-                  <span>Auto Pilot</span>
-                </button>
-              )}
               <button
                 onClick={() => exportToCSV(backgrounds)}
                 className="flex items-center gap-2 bg-gray-600 hover:bg-gray-700 text-white font-medium px-3 py-1.5 rounded-lg transition-colors text-sm"
@@ -3132,19 +3109,48 @@ export default function BgSheetGenerator() {
                 key={bg.id}
                 className="bg-gray-100 dark:bg-gray-700 rounded-lg p-4 space-y-4"
               >
-                {/* Editable Fields */}
-                <div className="grid grid-cols-1 gap-3">
-                  <EditableField
-                    label={phrase(dictionary, "bgsheet_location_name", language)}
-                    value={bg.name}
-                    onChange={(v) => updateBackground(bg.id, "name", v)}
-                  />
-                  <EditableField
-                    label={phrase(dictionary, "bgsheet_visual_description", language)}
-                    value={bg.description}
-                    onChange={(v) => updateBackground(bg.id, "description", v)}
-                  />
+                {/* Card header (#596): name, the collapsible 시각적 설명 field, and the
+                    card's own download / delete actions, per the STEP4 mockup. */}
+                <div className="flex items-start gap-3">
+                  <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                    <span className="text-[#619CD1] text-sm leading-none">★</span>
+                    <input
+                      type="text"
+                      value={bg.name}
+                      onChange={(e) => updateBackground(bg.id, "name", e.target.value)}
+                      className="w-40 bg-transparent px-1 py-0.5 text-base font-bold text-gray-900 dark:text-gray-100 rounded focus:outline-none focus:ring-1 focus:ring-[#619CD1]"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <EditableField
+                      label={phrase(dictionary, "bgsheet_visual_description", language) || "시각적 설명"}
+                      value={bg.description}
+                      onChange={(v) => updateBackground(bg.id, "description", v)}
+                      collapsible
+                      defaultCollapsed
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => handleDownloadBackground(bg)}
+                      className="flex items-center justify-center w-9 h-8 rounded-lg bg-gray-200 dark:bg-gray-600 hover:bg-gray-300 dark:hover:bg-gray-500 text-gray-600 dark:text-gray-200 transition-colors"
+                      title="Download this background"
+                    >
+                      <Download className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => handleRemoveBackground(bg.id)}
+                      className="flex items-center justify-center w-9 h-8 rounded-lg bg-red-600 hover:bg-red-700 text-white transition-colors"
+                      title="Delete this background"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
+
+                {/* Two-column body: master reference on the left, 참조 뷰 grid on the
+                    right (#596). */}
+                <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,34%)_minmax(0,1fr)] gap-4 items-start">
 
                 {/* Master Reference Panel */}
                 <div className="bg-white dark:bg-gray-800 rounded-lg p-3 border border-gray-200 dark:border-gray-600">
@@ -3182,8 +3188,8 @@ export default function BgSheetGenerator() {
                   </div>
 
                   {(bg.referenceImageBase64 || bg.referenceImageUrl) ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Left Column: Image */}
+                    <div className="flex flex-col gap-4">
+                      {/* Reference image. The remix row moved to the card footer (#596). */}
                       <div className="flex flex-col gap-2">
                         <div className="relative aspect-video rounded-lg overflow-hidden border border-gray-200 dark:border-gray-600">
                           <img
@@ -3192,155 +3198,33 @@ export default function BgSheetGenerator() {
                             className="w-full h-full object-cover"
                           />
                         </div>
-                        {/* Remix prompt input */}
-                        <input
-                          type="text"
-                          value={remixPrompts[bg.id] || ""}
-                          onChange={(e) => setRemixPrompts(prev => ({ ...prev, [bg.id]: e.target.value }))}
-                          onKeyDown={(e) => { if (e.key === "Enter") handleRemixMasterRef(bg.id); }}
-                          placeholder="Remix instruction (e.g. make it night time)…"
-                          className="w-full px-2 py-1.5 text-xs bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-purple-500"
-                        />
-                        {/* Replace reference buttons */}
-                        <div className="flex gap-2">
-                          <label className="flex-1 cursor-pointer">
-                            <div className="flex items-center justify-center gap-1.5 px-2 py-1.5 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg border border-dashed border-gray-300 dark:border-gray-500 transition-colors">
-                              <Upload className="w-3 h-3 text-gray-500 dark:text-gray-400" />
-                              <span className="text-xs text-gray-600 dark:text-gray-400">
-                                {phrase(dictionary, "bgsheet_upload_reference", language) || "Upload"}
-                              </span>
-                            </div>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={(e) => handleUploadReference(bg.id, e)}
-                              className="hidden"
-                            />
-                          </label>
-                          <button
-                            onClick={() => handleRemixMasterRef(bg.id)}
-                            disabled={isRemixingMaster[bg.id] || isGeneratingMaster[bg.id]}
-                            className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 bg-purple-500/10 hover:bg-purple-500/20 text-purple-500 rounded-lg border border-purple-500/20 transition-colors disabled:opacity-50"
-                            title="Remix reference with Gemini"
-                          >
-                            {isRemixingMaster[bg.id] ? (
-                              <div className="w-3 h-3 border-2 border-purple-500/30 border-t-purple-500 rounded-full animate-spin" />
-                            ) : (
-                              <Shuffle className="w-3 h-3" />
-                            )}
-                            <span className="text-xs">Remix</span>
-                          </button>
-                          <button
-                            onClick={() => handleGenerateMasterRef(bg.id)}
-                            disabled={isGeneratingMaster[bg.id] || isRemixingMaster[bg.id]}
-                            className="flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 bg-[#619CD1]/10 hover:bg-[#619CD1]/20 text-[#619CD1] rounded-lg border border-[#619CD1]/20 transition-colors disabled:opacity-50"
-                          >
-                            {isGeneratingMaster[bg.id] ? (
-                              <div className="w-3 h-3 border-2 border-[#619CD1]/30 border-t-[#619CD1] rounded-full animate-spin" />
-                            ) : (
-                              <Sparkles className="w-3 h-3" />
-                            )}
-                            <span className="text-xs">
-                              {phrase(dictionary, "bgsheet_generate_reference", language) || "Regenerate"}
-                            </span>
-                          </button>
-                        </div>
+                        <button
+                          onClick={() => handleGenerateMasterRef(bg.id)}
+                          disabled={isGeneratingMaster[bg.id] || isRemixingMaster[bg.id]}
+                          className="w-full flex items-center justify-center gap-1.5 px-2 py-2 bg-[#619CD1]/10 hover:bg-[#619CD1]/20 text-[#619CD1] rounded-lg border border-[#619CD1]/20 transition-colors disabled:opacity-50"
+                        >
+                          {isGeneratingMaster[bg.id] ? (
+                            <div className="w-3 h-3 border-2 border-[#619CD1]/30 border-t-[#619CD1] rounded-full animate-spin" />
+                          ) : (
+                            <Sparkles className="w-3 h-3" />
+                          )}
+                          <span className="text-xs font-medium">
+                            {/* A master reference exists, so this run replaces it (#596). */}
+                            {phrase(dictionary, "bgsheet_regenerate_reference", language) || "마스터 레퍼런스 재생성"}
+                          </span>
+                        </button>
                       </div>
 
-                      {/* Right Column: Planned Prompts */}
-                      <div className="flex flex-col h-full">
-                        {!bg.plannedPrompts ? (
-                          <div className="flex flex-col gap-2">
-                            <button
-                              onClick={() => handlePlanPrompts(bg.id)}
-                              disabled={isPlanningPrompts[bg.id]}
-                              className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 rounded-lg border border-blue-500/20 transition-colors disabled:opacity-50"
-                            >
-                              {isPlanningPrompts[bg.id] ? (
-                                <div className="w-4 h-4 border-2 border-blue-500/30 border-t-blue-500 rounded-full animate-spin" />
-                              ) : (
-                                <Sparkles className="w-4 h-4" />
-                              )}
-                              <span className="text-xs font-medium">
-                                {phrase(dictionary, "bgsheet_plan_prompts", language) || "Generate Prompts (N-1 ~ N-9)"}
-                              </span>
-                            </button>
-                            {bg.referenceAnalysis && (
-                              <p className="text-[10px] text-gray-400 dark:text-gray-500 text-center">
-                                Reference analyzed
-                              </p>
-                            )}
-                          </div>
-                        ) : (
-                          <div className="flex flex-col flex-1">
-                            <div className="flex items-center justify-between mb-2">
-                              <p className="text-xs font-medium text-gray-700 dark:text-gray-300">
-                                {phrase(dictionary, "bgsheet_planned_prompts", language) || "Planned Prompts"} ({bg.plannedPrompts.length})
-                              </p>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  onClick={() => handlePlanPrompts(bg.id)}
-                                  disabled={isPlanningPrompts[bg.id]}
-                                  className="text-xs text-blue-500 hover:text-blue-600 disabled:opacity-50"
-                                  title="Regenerate prompts"
-                                >
-                                  {isPlanningPrompts[bg.id] ? (
-                                    <div className="w-3 h-3 border-2 border-blue-500/30 border-t-blue-500 rounded-full animate-spin" />
-                                  ) : (
-                                    <Sparkles className="w-3 h-3" />
-                                  )}
-                                </button>
-                                <button
-                                  onClick={() => handleClearPlannedPrompts(bg.id)}
-                                  className="text-xs text-red-500 hover:text-red-600"
-                                >
-                                  {phrase(dictionary, "bgsheet_clear_prompts", language) || "Clear"}
-                                </button>
-                              </div>
-                            </div>
-                            <div className="flex-1 overflow-y-auto space-y-1.5" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none', maxHeight: '300px' }}>
-                              {bg.plannedPrompts.map((prompt, idx) => (
-                                <div key={idx} className="flex gap-1.5 items-start group/prompt">
-                                  <span className="text-[10px] font-bold text-gray-400 dark:text-gray-500 w-7 shrink-0 pt-1">
-                                    N-{idx + 1}
-                                  </span>
-                                  <textarea
-                                    value={prompt}
-                                    onChange={(e) => handleUpdatePlannedPrompt(bg.id, idx, e.target.value)}
-                                    className="flex-1 text-[10px] bg-gray-50 dark:bg-gray-600 border border-gray-200 dark:border-gray-500 rounded px-2 py-1 text-gray-600 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-[#619CD1] resize-none"
-                                    rows={2}
-                                    style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-                                  />
-                                  <button
-                                    onClick={() => navigator.clipboard.writeText(prompt)}
-                                    className="p-1 text-gray-300 dark:text-gray-600 hover:text-[#619CD1] dark:hover:text-[#619CD1] opacity-0 group-hover/prompt:opacity-100 transition-opacity shrink-0"
-                                    title="Copy prompt"
-                                  >
-                                    <FileDown className="w-3 h-3" />
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                            {/* Confirm: Apply prompts to image cards */}
-                            <button
-                              onClick={() => handleApplyPlannedPrompts(bg.id)}
-                              className="mt-2 w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white text-xs font-medium rounded-lg transition-colors"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              <span>Confirm &amp; Apply to Cards</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
                     </div>
                   ) : (
-                    <div className="flex gap-2">
-                      {/* Upload Reference Button */}
-                      <label className="flex-1 cursor-pointer">
-                        <div className="flex items-center justify-center gap-2 px-3 py-2 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 rounded-lg border border-dashed border-gray-300 dark:border-gray-500 transition-colors">
-                          <Upload className="w-4 h-4 text-gray-500 dark:text-gray-400" />
+                    /* Empty state: a click-to-upload dropzone above the generate
+                       button, per the STEP4 mockup (#596). */
+                    <div className="flex flex-col gap-2">
+                      <label className="cursor-pointer">
+                        <div className="flex flex-col items-center justify-center gap-2 aspect-video rounded-lg border border-dashed border-gray-300 dark:border-gray-500 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors">
+                          <Upload className="w-8 h-8 text-gray-400 dark:text-gray-500" />
                           <span className="text-xs text-gray-600 dark:text-gray-400">
-                            {phrase(dictionary, "bgsheet_upload_reference", language) || "Upload"}
+                            {phrase(dictionary, "bgsheet_upload_reference", language) || "클릭하여 파일 업로드"}
                           </span>
                         </div>
                         <input
@@ -3355,45 +3239,41 @@ export default function BgSheetGenerator() {
                       <button
                         onClick={() => handleGenerateMasterRef(bg.id)}
                         disabled={isGeneratingMaster[bg.id]}
-                        className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-[#619CD1]/10 hover:bg-[#619CD1]/20 text-[#619CD1] rounded-lg border border-[#619CD1]/20 transition-colors disabled:opacity-50"
+                        className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-[#619CD1]/10 hover:bg-[#619CD1]/20 text-[#619CD1] rounded-lg border border-[#619CD1]/20 transition-colors disabled:opacity-50"
                       >
                         {isGeneratingMaster[bg.id] ? (
                           <div className="w-4 h-4 border-2 border-[#619CD1]/30 border-t-[#619CD1] rounded-full animate-spin" />
                         ) : (
                           <Sparkles className="w-4 h-4" />
                         )}
-                        <span className="text-xs">
-                          {phrase(dictionary, "bgsheet_generate_reference", language) || "Generate"}
+                        <span className="text-xs font-medium">
+                          {phrase(dictionary, "bgsheet_generate_reference", language) || "마스터 레퍼런스 생성"}
                         </span>
                       </button>
                     </div>
                   )}
                 </div>
 
+                {/* Right column: 참조 뷰 header, its controls, and the view grid (#596) */}
+                <div className="space-y-3">
+
                 {/* Generation Controls */}
                 <div className="flex items-center justify-between flex-wrap gap-2">
-                  <h4 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                    {phrase(dictionary, "bgsheet_reference_views", language)}
-                  </h4>
                   <div className="flex items-center gap-2">
-                    {/* Range Input */}
-                    <input
-                      type="text"
-                      value={bg.generationRange || "All"}
-                      onChange={(e) => handleUpdateGenerationRange(bg.id, e.target.value)}
-                      placeholder="All"
-                      className="bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded px-2 py-1 text-xs w-16 focus:outline-none focus:ring-1 focus:ring-[#619CD1]"
-                      title="Range: All, 1-5, 1,3,5"
-                    />
-                    {/* Plan Text Button - Apply planned prompts to image cards */}
-                    {bg.plannedPrompts && bg.plannedPrompts.length > 0 && (
+                    <h4 className="text-sm font-bold text-gray-700 dark:text-gray-200">
+                      {phrase(dictionary, "bgsheet_reference_views", language) || "참조 뷰"}
+                    </h4>
+                    {/* 전체 생성 — the mockup's primary per-card action (#596) */}
+                    {!bg.isSequentiallyGenerating && (
                       <button
-                        onClick={() => handleApplyPlannedPrompts(bg.id)}
-                        className="text-xs bg-purple-500/10 text-purple-400 px-3 py-1 rounded-full border border-purple-500/20 font-bold hover:bg-purple-500/20 transition-colors"
+                        onClick={() => handleGenerateBackgroundsSequential(bg.id)}
+                        className="text-[11px] bg-[#619CD1] hover:bg-[#4A84BA] text-white px-3 py-1 rounded-md font-medium transition-colors"
                       >
-                        {phrase(dictionary, "bgsheet_plan_text", language) || "Plan Text"}
+                        {phrase(dictionary, "bgsheet_generate_all_views", language) || "전체 생성"}
                       </button>
                     )}
+                  </div>
+                  <div className="flex items-center gap-2">
                     {/* Clear Images Button */}
                     {bg.images.some(img => img.imageBase64 || img.imageUrl) && (
                       <button
@@ -3404,20 +3284,14 @@ export default function BgSheetGenerator() {
                         Clear Images
                       </button>
                     )}
-                    {/* Sequential Render / Stop Button */}
-                    {bg.isSequentiallyGenerating ? (
+                    {/* Stop — the start half of this pair is now the 전체 생성 button
+                        next to the 참조 뷰 heading (#596). */}
+                    {bg.isSequentiallyGenerating && (
                       <button
                         onClick={() => handleStopGeneration(bg.id)}
                         className="text-xs bg-red-600 text-white px-3 py-1 rounded-full font-bold animate-pulse"
                       >
                         {phrase(dictionary, "bgsheet_stop", language) || "Stop"}
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => handleGenerateBackgroundsSequential(bg.id)}
-                        className="text-xs bg-teal-600 hover:bg-teal-500 text-white px-3 py-1 rounded-full transition-colors"
-                      >
-                        {phrase(dictionary, "bgsheet_render_images", language) || "Render Images"}
                       </button>
                     )}
                     {/* Legacy generate all views button */}
@@ -3430,8 +3304,9 @@ export default function BgSheetGenerator() {
                   </div>
                 </div>
 
-                {/* Image Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {/* Image Grid — 5 across, so the 9 angles land as 5 + 4 like the
+                    STEP4 mockup (#596). */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
                   {(bg.images && bg.images.length > 0 ? bg.images : BACKGROUND_ANGLES.map((angle) => ({
                     angle,
                     prompt: "",
@@ -3439,9 +3314,7 @@ export default function BgSheetGenerator() {
                     imageUrl: undefined,
                     isGenerating: false,
                     isActive: true,
-                    isFinalized: false,
                     isPromptOpen: false,
-                    characterPrompt: "",
                     csvContext: "",
                   }))).map((img, idx) => {
                     const hasImage = img.imageBase64 || img.imageUrl;
@@ -3449,8 +3322,6 @@ export default function BgSheetGenerator() {
                       ? `data:image/jpeg;base64,${img.imageBase64}`
                       : img.imageUrl;
                     const isActive = img.isActive !== false;
-                    const isFinalized = img.isFinalized === true;
-                    const globalFrameNum = frameNumbers[`${bg.id}-${idx}`];
                     const standardAngleIndex = BACKGROUND_ANGLES.indexOf(img.angle);
                     const slotLabel = standardAngleIndex >= 0
                       ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
@@ -3467,13 +3338,17 @@ export default function BgSheetGenerator() {
                         >
                           {hasImage ? (
                             <>
+                              {/* Clicking the image opens the prompt popup for this
+                                  slot (#596). The hover overlay sits above it, so its
+                                  own buttons still win the click. */}
                               <img
                                 src={imageSrc}
                                 alt={img.angle}
-                                className="w-full h-full object-cover"
+                                onClick={() => setPromptModalTarget({ bgId: bg.id, imageIndex: idx })}
+                                className="w-full h-full object-cover cursor-pointer"
                               />
                               {/* Hover overlay for edit/download/set-as-ref */}
-                              {!img.isGenerating && !isFinalized && (
+                              {!img.isGenerating && (
                                 <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 backdrop-blur-sm">
                                   {(img.imageBase64 || img.imageUrl) && (
                                     <button
@@ -3545,82 +3420,36 @@ export default function BgSheetGenerator() {
                               <span className="group-hover:text-[#619CD1] transition-colors">
                                 {phrase(dictionary, "bgsheet_click_to_generate", language) || "Click to generate"}
                               </span>
-                              <span className="text-[10px] mt-1 opacity-60">{slotLabel}</span>
                             </button>
                           )}
-                          <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-1.5 pointer-events-none">
-                            <span className="text-[10px] font-medium text-white">
-                              {slotLabel}
-                            </span>
-                          </div>
                         </div>
 
-                        {/* Frame Info Bar */}
-                        <div className="flex items-center justify-between px-1">
-                          <div className="flex items-center gap-1 min-w-0">
-                            {/* Frame Number (clickable to toggle active) */}
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleToggleActive(bg.id, idx);
-                              }}
-                              className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded transition-colors ${
-                                isActive
-                                  ? "text-teal-600 dark:text-teal-400 bg-teal-100 dark:bg-teal-900/30 border border-teal-500/20"
-                                  : "text-gray-400 bg-gray-200 dark:bg-gray-700"
-                              }`}
-                              title={isActive ? "Click to deactivate" : "Click to activate"}
-                            >
-                              {globalFrameNum}
-                            </button>
-                            {/* Angle Label */}
-                            <span className="text-[10px] text-gray-400 dark:text-gray-500 bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 rounded truncate border border-gray-200 dark:border-gray-600">
-                              {slotLabel}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-1">
-                            {/* Toggle Prompt Button */}
-                            {!isFinalized && (
-                              <button
-                                onClick={() => handleTogglePrompt(bg.id, idx)}
-                                className={`p-1 rounded transition-colors ${
-                                  img.isPromptOpen
-                                    ? "text-purple-600 dark:text-purple-400 bg-purple-100 dark:bg-purple-900/30"
-                                    : "text-gray-400 hover:text-purple-500 dark:hover:text-purple-400"
-                                }`}
-                                title={img.isPromptOpen ? "Hide prompt" : "Show prompt"}
-                              >
-                                <Pencil className="w-3 h-3" />
-                              </button>
-                            )}
-                            {/* Finalize Button */}
-                            <button
-                              onClick={() => handleFinalizeFrame(bg.id, idx)}
-                              className={`text-[10px] px-1.5 py-0.5 rounded flex items-center gap-0.5 font-bold transition-colors ${
-                                isFinalized
-                                  ? "text-yellow-600 dark:text-yellow-500 bg-yellow-100 dark:bg-yellow-900/30 border border-yellow-500/20"
-                                  : "text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-                              }`}
-                            >
-                              {isFinalized && <Check className="w-2 h-2" />}
-                              {isFinalized ? "Done" : "Finalize"}
-                            </button>
-                          </div>
+                        {/* Frame Info Bar — the 1-1 slot label and the 프롬프트 pill
+                            that opens the prompt popup, per the STEP4 mockup (#596).
+                            The label doubles as the active toggle: deactivated slots
+                            are skipped by 전체 생성 and left out of the ZIP. */}
+                        <div className="flex items-center gap-1.5 px-1">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleActive(bg.id, idx);
+                            }}
+                            className={`shrink-0 text-[10px] font-mono rounded px-1 py-0.5 transition-colors ${
+                              isActive
+                                ? "text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700"
+                                : "text-gray-400 line-through hover:bg-gray-200 dark:hover:bg-gray-700"
+                            }`}
+                            title={`${img.angle} — ${isActive ? "click to deactivate" : "click to activate"}`}
+                          >
+                            {slotLabel}
+                          </button>
+                          <button
+                            onClick={() => setPromptModalTarget({ bgId: bg.id, imageIndex: idx })}
+                            className="flex-1 min-w-0 text-[10px] font-medium px-2 py-0.5 rounded bg-gray-300 dark:bg-gray-600 hover:bg-gray-400 dark:hover:bg-gray-500 text-gray-700 dark:text-gray-200 transition-colors"
+                          >
+                            {phrase(dictionary, "bgsheet_prompt", language) || "프롬프트"}
+                          </button>
                         </div>
-
-                        {/* Character Prompt (shown when finalized) */}
-                        {isFinalized && (
-                          <div className="px-1">
-                            <textarea
-                              value={img.characterPrompt || ""}
-                              onChange={(e) => handleUpdateCharacterPrompt(bg.id, idx, e.target.value)}
-                              className="w-full bg-gray-50 dark:bg-gray-600 border border-yellow-500/20 rounded p-1.5 text-[10px] text-yellow-700 dark:text-yellow-200 min-h-[40px] focus:outline-none focus:border-yellow-500/50 resize-none"
-                              style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-                              placeholder={phrase(dictionary, "bgsheet_scene_notes", language) || "Scene details..."}
-                            />
-                          </div>
-                        )}
 
                         {/* Storyboard Context (csvContext) - always visible when available */}
                         {img.csvContext && (
@@ -3630,51 +3459,59 @@ export default function BgSheetGenerator() {
                             </p>
                           </div>
                         )}
-
-                        {/* Planned Prompt (always visible when prompt exists, editable with real-time sync) */}
-                        {!isFinalized && img.prompt && (
-                          <div className="bg-gray-100 dark:bg-gray-700 p-2 rounded border border-purple-300/30 dark:border-purple-500/20 mx-1 mt-1">
-                            <textarea
-                              value={img.prompt}
-                              onChange={(e) => handleUpdatePrompt(bg.id, idx, e.target.value)}
-                              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded p-1.5 text-[10px] text-gray-700 dark:text-gray-300 min-h-[40px] focus:outline-none focus:ring-1 focus:ring-[#619CD1] resize-none"
-                              style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-                            />
-                            <button
-                              onClick={() => handleGenerateSingleView(bg.id, idx, hasImage ? true : false)}
-                              disabled={img.isGenerating}
-                              className="w-full mt-1.5 py-1.5 bg-[#619CD1] text-white text-[10px] font-bold rounded hover:bg-[#619CD1]/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                            >
-                              {img.isGenerating ? "Generating..." : (hasImage ? "Regenerate" : "Generate")}
-                            </button>
-                          </div>
-                        )}
-
-                        {/* Empty Prompt Editor (shown when isPromptOpen, no prompt yet, and not finalized) */}
-                        {img.isPromptOpen && !img.prompt && !isFinalized && (
-                          <div className="bg-gray-100 dark:bg-gray-700 p-2 rounded border border-gray-200 dark:border-gray-600 mx-1 mt-1">
-                            <textarea
-                              value=""
-                              onChange={(e) => handleUpdatePrompt(bg.id, idx, e.target.value)}
-                              className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded p-1.5 text-[10px] text-gray-700 dark:text-gray-300 min-h-[50px] focus:outline-none focus:ring-1 focus:ring-[#619CD1] resize-none"
-                              style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-                              placeholder={phrase(dictionary, "bgsheet_prompt_placeholder", language) || "Enter prompt..."}
-                            />
-                            <button
-                              onClick={() => handleGenerateSingleView(bg.id, idx, hasImage ? true : false)}
-                              disabled={img.isGenerating}
-                              className="w-full mt-1.5 py-1.5 bg-[#619CD1] text-white text-[10px] font-bold rounded hover:bg-[#619CD1]/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                            >
-                              {img.isGenerating ? "Generating..." : (hasImage ? "Regenerate" : "Generate")}
-                            </button>
-                          </div>
-                        )}
                       </div>
                     );
                   })}
                 </div>
+                </div>
+                </div>
+
+                {/* Card footer (#596): the remix instruction bar spanning the card,
+                    with Upload / 수정 on the right. The mockup's 저장 sits here too, but
+                    saving is sheet-wide — it stays in the results toolbar instead. */}
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 min-w-0 flex items-center gap-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-600 rounded-lg px-3 py-2">
+                    <Pencil className="w-4 h-4 shrink-0 text-gray-400 dark:text-gray-500" />
+                    <input
+                      type="text"
+                      value={remixPrompts[bg.id] || ""}
+                      onChange={(e) => setRemixPrompts(prev => ({ ...prev, [bg.id]: e.target.value }))}
+                      onKeyDown={(e) => { if (e.key === "Enter") handleRemixMasterRef(bg.id); }}
+                      placeholder={phrase(dictionary, "bgsheet_remix_placeholder", language) || "예시) 밤 시간대로 설정해줘."}
+                      className="flex-1 min-w-0 bg-transparent text-sm text-gray-700 dark:text-gray-300 placeholder-gray-400 focus:outline-none"
+                    />
+                  </div>
+                  <label className="cursor-pointer shrink-0">
+                    <div className="flex items-center gap-1.5 px-3 py-2 bg-gray-200 dark:bg-gray-600 hover:bg-gray-300 dark:hover:bg-gray-500 rounded-lg text-gray-700 dark:text-gray-200 transition-colors">
+                      <Upload className="w-4 h-4" />
+                      <span className="text-xs font-medium">
+                        {phrase(dictionary, "bgsheet_upload_reference", language) || "Upload"}
+                      </span>
+                    </div>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => handleUploadReference(bg.id, e)}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    onClick={() => handleRemixMasterRef(bg.id)}
+                    disabled={isRemixingMaster[bg.id] || isGeneratingMaster[bg.id]}
+                    className="shrink-0 flex items-center gap-1.5 px-4 py-2 bg-[#DCE9F8] hover:bg-[#CFE0F5] disabled:opacity-50 text-gray-900 rounded-lg text-xs font-bold transition-colors"
+                    title="Remix reference with Gemini"
+                  >
+                    {isRemixingMaster[bg.id] ? (
+                      <div className="w-3 h-3 border-2 border-gray-500/30 border-t-gray-700 rounded-full animate-spin" />
+                    ) : (
+                      <Shuffle className="w-3 h-3" />
+                    )}
+                    <span>{phrase(dictionary, "bgsheet_remix", language) || "수정"}</span>
+                  </button>
+                </div>
               </div>
             ))}
+          </div>
           </div>
         </div>
       )}
@@ -3793,6 +3630,42 @@ export default function BgSheetGenerator() {
           </div>
         </div>
       )}
+
+      {/* Reference-view prompt popup (#596) */}
+      {(() => {
+        if (!promptModalTarget) return null;
+        const modalBg = backgrounds.find((b) => b.id === promptModalTarget.bgId);
+        const modalImg = modalBg?.images?.[promptModalTarget.imageIndex];
+        if (!modalBg || !modalImg) return null;
+        const standardAngleIndex = BACKGROUND_ANGLES.indexOf(modalImg.angle);
+        const sortedIndex = [...displayedBackgrounds]
+          .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+          .findIndex((b) => b.id === modalBg.id);
+        const modalSlotLabel = standardAngleIndex >= 0
+          ? `${getBackgroundLocationNumber(modalBg.name, Math.max(sortedIndex, 0))}-${standardAngleIndex + 1}`
+          : modalImg.angle;
+        return (
+          <BgViewPromptModal
+            isOpen
+            onClose={() => setPromptModalTarget(null)}
+            slotLabel={modalSlotLabel}
+            backgroundName={modalBg.name}
+            imageSrc={
+              modalImg.imageBase64
+                ? `data:image/jpeg;base64,${modalImg.imageBase64}`
+                : modalImg.imageUrl || null
+            }
+            prompt={modalImg.prompt || ""}
+            onPromptChange={(value) =>
+              handleUpdatePrompt(promptModalTarget.bgId, promptModalTarget.imageIndex, value)
+            }
+            onRegenerate={(value) =>
+              handleGenerateSingleView(promptModalTarget.bgId, promptModalTarget.imageIndex, true, value)
+            }
+            isGenerating={!!modalImg.isGenerating}
+          />
+        );
+      })()}
 
       {/* Image Editor Modal */}
       <BgSheetImageEditor
