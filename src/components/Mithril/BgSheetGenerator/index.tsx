@@ -6,7 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { phrase } from "@/utils/phrases";
-import { getChapter, saveBgSheetSettings, updateBackgroundAngleImage, saveBackground, saveBackgroundWithId, updateBackgroundReferenceData, getBackgrounds, clearBgSheet, clearBackgroundAngles, deleteBackground, updateBackground as updateBackgroundFirestore } from "../services/firestore";
+import { getChapter, saveBgSheetSettings, updateBackgroundAngleImage, updateBackgroundAnglePrompts, saveBackground, saveBackgroundWithId, updateBackgroundReferenceData, getBackgrounds, clearBgSheet, clearBackgroundAngles, deleteBackground, updateBackground as updateBackgroundFirestore } from "../services/firestore";
 import { uploadBackgroundImage, uploadBackgroundReferenceImage, deleteBackgroundReferenceImage, deleteBackgroundImage } from "../services/s3";
 import type { Dictionary, Language } from "@/components/Types";
 import {
@@ -54,6 +54,11 @@ const BACKGROUND_ANGLES = [
   "Over-Shoulder B",
   "Floor Close-up",
 ];
+
+// Upper bound on how long the sequential generator waits for one slot's terminal
+// Firestore status before giving the concurrency slot back. A job that dies without
+// writing a terminal status would otherwise hold its slot forever and stall the batch.
+const JOB_COMPLETION_TIMEOUT_MS = 5 * 60 * 1000;
 
 // Helper to get shot suffix (1-9) from angle string
 // Handles both standard angles like "Front View" and storyboard angles like "1-3" or "Front View (1-3)"
@@ -513,6 +518,18 @@ export default function BgSheetGenerator() {
   const backgroundsRef = useRef<Background[]>([]);
   useEffect(() => { backgroundsRef.current = backgrounds; }, [backgrounds]);
 
+  // Raised by handleAngleUpdate on a completion, flushed by the effect below once the
+  // matching state update has committed.
+  const pendingMetadataSyncRef = useRef(false);
+
+  // Releases the sequential generator's waiter for a slot that will never produce a
+  // terminal Firestore update — an early-return guard or a submit that never landed.
+  const releaseJobWaiter = useCallback((bgId: string, angle: string) => {
+    const angleKey = `${bgId}-${angle}`;
+    jobCompletionResolversRef.current.get(angleKey)?.();
+    jobCompletionResolversRef.current.delete(angleKey);
+  }, []);
+
   // Auto-correct selectedPartIndex if the selected part no longer exists
   const generatedPartIndices = getGeneratedPartIndices();
   const storyPartIndices = getStoryPartIndices();
@@ -549,6 +566,27 @@ export default function BgSheetGenerator() {
       return;
     }
 
+    // Persist before touching state. The prompt rides along on the job document, so
+    // this no longer needs to read a React snapshot — which is what used to save an
+    // empty prompt next to a valid image when the ref lagged the pending state.
+    if (update.status === "completed" && hasNewImageUrl && currentProjectId) {
+      const bgData = backgroundsRef.current.find(b => b.id === update.bgId);
+      updateBackgroundAngleImage(
+        currentProjectId,
+        update.bgId,
+        update.angle,
+        update.imageUrl!.split('?')[0],
+        update.prompt,
+        update.bgName,
+        bgData?.description,
+      ).catch(console.error);
+
+      // The metadata sync needs the post-update backgrounds, so it is deferred to an
+      // effect rather than run inside the updater below (updaters must stay pure —
+      // StrictMode double-invokes them).
+      pendingMetadataSyncRef.current = true;
+    }
+
     // Find the background and angle index
     setBackgrounds(prevBgs => {
       const bgIndex = prevBgs.findIndex(bg => bg.id === update.bgId);
@@ -577,47 +615,13 @@ export default function BgSheetGenerator() {
         isGenerating: update.status !== "completed" && update.status !== "failed",
       };
 
+      // The prompt the job actually ran with is authoritative — adopt it so the slot
+      // matches what was persisted, and so a reload replay repopulates a blank slot.
+      if (update.status === "completed" && update.prompt) {
+        updatedImages[angleIndex] = { ...updatedImages[angleIndex], prompt: update.prompt };
+      }
+
       updatedBgs[bgIndex] = { ...bg, images: updatedImages };
-
-      // Persist to Firestore when job completes so hard refresh loads images correctly
-      if (update.status === "completed" && hasNewImageUrl && currentProjectId) {
-        const baseUrl = update.imageUrl!.split('?')[0];
-        const bgData = backgroundsRef.current.find(b => b.id === update.bgId);
-        const imgData = bgData?.images.find(i => i.angle === update.angle);
-        updateBackgroundAngleImage(
-          currentProjectId,
-          update.bgId,
-          update.angle,
-          baseUrl,
-          imgData?.prompt || "",
-          update.bgName,
-          bgData?.description,
-        ).catch(console.error);
-      }
-
-      // Sync to MithrilContext when job completes successfully (so navigation preserves new image)
-      if (update.status === "completed" && hasNewImageUrl) {
-        const metadata: BgSheetResultMetadata = {
-          backgrounds: updatedBgs.map((b) => ({
-            id: b.id,
-            name: b.name,
-            description: b.description,
-            partIndex: b.partIndex ?? 0,
-            referenceImageUrl: b.referenceImageUrl,
-            referenceAnalysis: b.referenceAnalysis,
-            plannedPrompts: b.plannedPrompts,
-            images: b.images.map((img) => ({
-              angle: img.angle,
-              prompt: img.prompt,
-              imageId: img.imageUrl || "",
-            })),
-          })),
-          styleKeyword: styleKeywordRef.current,
-          backgroundBasePrompt: backgroundBasePromptRef.current,
-        };
-        setBgSheetResult(metadata);
-        setStageResult(6, metadata);
-      }
 
       return updatedBgs;
     });
@@ -637,7 +641,36 @@ export default function BgSheetGenerator() {
       jobCompletionResolversRef.current.get(angleKey)?.();
       jobCompletionResolversRef.current.delete(angleKey);
     }
-  }, [toast, setBgSheetResult, setStageResult, currentProjectId]);
+  }, [toast, currentProjectId]);
+
+  // Flush the deferred metadata sync raised by handleAngleUpdate. Runs after the
+  // completion's state update has committed, so `backgrounds` is the post-update value
+  // the sync needs — and navigating away preserves the new image.
+  useEffect(() => {
+    if (!pendingMetadataSyncRef.current) return;
+    pendingMetadataSyncRef.current = false;
+
+    const metadata: BgSheetResultMetadata = {
+      backgrounds: backgrounds.map((b) => ({
+        id: b.id,
+        name: b.name,
+        description: b.description,
+        partIndex: b.partIndex ?? 0,
+        referenceImageUrl: b.referenceImageUrl,
+        referenceAnalysis: b.referenceAnalysis,
+        plannedPrompts: b.plannedPrompts,
+        images: b.images.map((img) => ({
+          angle: img.angle,
+          prompt: img.prompt,
+          imageId: img.imageUrl || "",
+        })),
+      })),
+      styleKeyword: styleKeywordRef.current,
+      backgroundBasePrompt: backgroundBasePromptRef.current,
+    };
+    setBgSheetResult(metadata);
+    setStageResult(6, metadata);
+  }, [backgrounds, setBgSheetResult, setStageResult]);
 
   // Initialize orchestrator hook
   const { submitJob: submitBgJob, submitBatch: submitBgBatch, cancelJob: cancelBgJob, pendingUpdates: bgPendingUpdates, clearPendingUpdates: clearBgPendingUpdates } = useBgOrchestrator({
@@ -753,26 +786,32 @@ export default function BgSheetGenerator() {
           name: bgMeta.name,
           description: bgMeta.description,
           partIndex: bgMeta.partIndex ?? 0,
-          // Ensure images array is always populated with all angles
-          images: bgMeta.images && bgMeta.images.length > 0
-            ? bgMeta.images.map((imgMeta) => ({
-                angle: imgMeta.angle,
-                prompt: imgMeta.prompt,
-                imageBase64: "",  // No base64 when loading from S3
-                imageUrl: imgMeta.imageId || undefined,  // imageId contains S3 URL
-                isGenerating: false,
-                isActive: true,
-                isPromptOpen: false,
-              }))
-            : BACKGROUND_ANGLES.map((angle) => ({
+          // Overlay the persisted angles onto the full slot list rather than adopting
+          // the stored array wholesale — a document may hold only the angles that were
+          // written (a prompt-only edit, or an image that landed), and mapping it
+          // directly would render a sheet with fewer than 9 slots.
+          images: (() => {
+            const persisted = bgMeta.images ?? [];
+            // A CSV import uses its own angle ids ("1-3"), so those sheets keep their
+            // own slot list; standard sheets always get the canonical 9.
+            const isStandard = persisted.every((img) => BACKGROUND_ANGLES.includes(img.angle));
+            const slotAngles = isStandard
+              ? BACKGROUND_ANGLES
+              : persisted.map((img) => img.angle);
+
+            return slotAngles.map((angle) => {
+              const imgMeta = persisted.find((img) => img.angle === angle);
+              return {
                 angle,
-                prompt: "",
-                imageBase64: "",
-                imageUrl: undefined,
+                prompt: imgMeta?.prompt ?? "",
+                imageBase64: "",  // No base64 when loading from S3
+                imageUrl: imgMeta?.imageId || undefined,  // imageId contains S3 URL
                 isGenerating: false,
                 isActive: true,
                 isPromptOpen: false,
-              })),
+              };
+            });
+          })(),
           // Load reference data from context if available
           referenceImageUrl: bgMeta.referenceImageUrl,
           referenceAnalysis: bgMeta.referenceAnalysis,
@@ -1234,12 +1273,32 @@ export default function BgSheetGenerator() {
     setIsSaved(false);
   };
 
+  // Whether a background has something for reference-view generation to anchor to.
+  // Mirrors the fallbackReferenceUrl resolution in handleGenerateSingleView: a master
+  // reference, or — for a reused sheet (#623) — any already-saved angle image.
+  const hasGenerationAnchor = (bg: Background): boolean =>
+    !!(bg.referenceImageBase64 || bg.referenceImageUrl) ||
+    (!!bg.isReusable && bg.images.some((img) => img.imageUrl || img.imageBase64));
+
   // Generates every background, or only the ids passed in — the detected-background
-  // sidebar scopes the run to its checked items (#596).
+  // sidebar scopes the run to its checked items (#596). Backgrounds with no anchor are
+  // skipped: generation consumes a master reference and never creates one, so running
+  // them would emit 9 unanchored images.
   const handleGenerateAll = async (scopedIds?: string[]) => {
-    const targets = scopedIds && scopedIds.length > 0
+    const requested = scopedIds && scopedIds.length > 0
       ? backgrounds.filter((bg) => scopedIds.includes(bg.id))
       : backgrounds;
+    const targets = requested.filter(hasGenerationAnchor);
+    const skipped = requested.filter((bg) => !hasGenerationAnchor(bg));
+
+    if (skipped.length > 0) {
+      toast({
+        variant: "destructive",
+        title: `${skipped.length} background${skipped.length === 1 ? "" : "s"} skipped`,
+        description: `No master reference: ${skipped.map((bg) => bg.name).join(", ")}. Generate one on the card first.`,
+      });
+    }
+
     for (const bg of targets) {
       const isScoped = !!scopedIds && scopedIds.includes(bg.id);
       const needsGeneration = !bg.images || bg.images.length === 0 ||
@@ -1449,6 +1508,34 @@ export default function BgSheetGenerator() {
           await updateBackgroundFirestore(currentProjectId, bg.id, {
             matchedLocationId: bg.matchedLocationId,
           });
+        }
+      }
+
+      // 1.6. Persist every non-empty slot prompt and the planned-prompt array.
+      // updateBackgroundAngleImage above only writes a prompt next to an imageRef, so
+      // without this a prompt on an ungenerated slot lives in context state only and
+      // dies on refresh.
+      for (const bg of updatedBackgrounds) {
+        const promptEntries = bg.images
+          .filter((img) => (img.prompt || "").trim() !== "")
+          .map((img) => ({ angle: img.angle, prompt: img.prompt }));
+        if (promptEntries.length > 0) {
+          await updateBackgroundAnglePrompts(
+            currentProjectId,
+            bg.id,
+            promptEntries,
+            bg.name,
+            bg.description,
+          );
+        }
+        if (bg.plannedPrompts && bg.plannedPrompts.length > 0) {
+          await updateBackgroundReferenceData(
+            currentProjectId,
+            bg.id,
+            { plannedPrompts: bg.plannedPrompts },
+            bg.name,
+            bg.description,
+          );
         }
       }
 
@@ -1992,33 +2079,64 @@ export default function BgSheetGenerator() {
     );
   };
 
-  // Update prompt for an image card - REAL-TIME SYNC to planned prompts and other cards with same suffix
+  // Update prompt for an image card - REAL-TIME SYNC to planned prompts and other cards
+  // with same suffix. Called once per explicit Save/Regenerate from the prompt modal,
+  // not per keystroke, so it persists immediately rather than waiting for the Save
+  // button — an edit on a slot with no image yet has no other route to Firestore.
   const handleUpdatePrompt = (bgId: string, index: number, newPrompt: string) => {
-    setBackgrounds(bgs => bgs.map(bg => {
-      if (bg.id !== bgId) return bg;
+    const bg = backgroundsRef.current.find(b => b.id === bgId);
+    const targetImage = bg?.images[index];
+    if (!bg || !targetImage) return;
 
-      const targetImage = bg.images[index];
-      const suffix = getShotSuffix(targetImage.angle);
-      const suffixInt = parseInt(suffix, 10);
+    const suffix = getShotSuffix(targetImage.angle);
+    const suffixInt = parseInt(suffix, 10);
 
-      // 1. Update the master planned prompts list if suffix is valid (1-9)
-      let newPlanned = bg.plannedPrompts ? [...bg.plannedPrompts] : undefined;
-      if (newPlanned && !isNaN(suffixInt) && suffixInt >= 1 && suffixInt <= 9) {
-        newPlanned[suffixInt - 1] = newPrompt;
-      }
+    // 1. Update the master planned prompts list if suffix is valid (1-9)
+    const newPlanned = bg.plannedPrompts ? [...bg.plannedPrompts] : undefined;
+    if (newPlanned && !isNaN(suffixInt) && suffixInt >= 1 && suffixInt <= 9) {
+      newPlanned[suffixInt - 1] = newPrompt;
+    }
 
-      // 2. Update all images in this location sharing the same angle suffix
-      const newImages = bg.images.map(img => {
-        const currentSuffix = getShotSuffix(img.angle);
-        if (currentSuffix === suffix) {
-          return { ...img, prompt: newPrompt };
-        }
-        return img;
-      });
+    // 2. Every image in this location sharing the same angle suffix takes the edit
+    const touchedAngles = bg.images
+      .filter(img => getShotSuffix(img.angle) === suffix)
+      .map(img => img.angle);
 
-      return { ...bg, images: newImages, plannedPrompts: newPlanned };
+    setBackgrounds(bgs => bgs.map(b => {
+      if (b.id !== bgId) return b;
+      return {
+        ...b,
+        images: b.images.map(img =>
+          getShotSuffix(img.angle) === suffix ? { ...img, prompt: newPrompt } : img
+        ),
+        plannedPrompts: newPlanned ?? b.plannedPrompts,
+      };
     }));
     setIsSaved(false);
+
+    if (!currentProjectId) return;
+    void (async () => {
+      try {
+        await updateBackgroundAnglePrompts(
+          currentProjectId,
+          bgId,
+          touchedAngles.map(angle => ({ angle, prompt: newPrompt })),
+          bg.name,
+          bg.description,
+        );
+        if (newPlanned) {
+          await updateBackgroundReferenceData(
+            currentProjectId,
+            bgId,
+            { plannedPrompts: newPlanned },
+            bg.name,
+            bg.description,
+          );
+        }
+      } catch (error) {
+        console.error("[BgSheet] Failed to persist prompt edit:", error);
+      }
+    })();
   };
 
   // === Frame Management (Phase 4) ===
@@ -2057,13 +2175,23 @@ export default function BgSheetGenerator() {
   // `overridePrompt` lets a caller supply a prompt that has not reached state yet —
   // the reference-view popup edits and regenerates in one click (#596).
   const handleGenerateSingleView = async (bgId: string, index: number, forceRegenerate: boolean = false, overridePrompt?: string) => {
-    const background = backgrounds.find(b => b.id === bgId);
+    // Read through the ref: the sequential loop picks slots from backgroundsRef, so a
+    // stale state closure here would miss a background the caller just resolved.
+    const background = backgroundsRef.current.find(b => b.id === bgId);
     if (!background || !background.images || index >= background.images.length) return;
 
     const imageInfo = background.images[index];
-    // Block if already generating, or if image exists and not forcing regenerate
-    if (imageInfo.isGenerating) return;
-    if (!forceRegenerate && (imageInfo.imageBase64 || imageInfo.imageUrl)) return;
+    // Block if already generating, or if image exists and not forcing regenerate.
+    // Each bail-out releases the sequential waiter — no job is submitted on these
+    // paths, so no Firestore update will ever arrive to release it.
+    if (imageInfo.isGenerating) {
+      releaseJobWaiter(bgId, imageInfo.angle);
+      return;
+    }
+    if (!forceRegenerate && (imageInfo.imageBase64 || imageInfo.imageUrl)) {
+      releaseJobWaiter(bgId, imageInfo.angle);
+      return;
+    }
 
     // Set generating state
     setBackgrounds(prevBgs =>
@@ -2168,9 +2296,9 @@ export default function BgSheetGenerator() {
 
     // === Orchestrator Mode ===
     if (useOrchestrator && currentProjectId) {
+      const angleKey = `${bgId}-${imageInfo.angle}`;
       try {
         // Clean up any existing job for this angle
-        const angleKey = `${bgId}-${imageInfo.angle}`;
         const existingJobId = activeJobsRef.current.get(angleKey);
 
         if (existingJobId) {
@@ -2221,6 +2349,9 @@ export default function BgSheetGenerator() {
               : bg
           )
         );
+        // The submit never landed, so no Firestore update will ever arrive for this
+        // angle — release the waiter here instead.
+        releaseJobWaiter(bgId, imageInfo.angle);
         return;
       }
     }
@@ -2282,9 +2413,7 @@ export default function BgSheetGenerator() {
         )
       );
       // Resolve the sequential generation promise (direct mode doesn't use orchestrator callbacks)
-      const angleKey = `${bgId}-${imageInfo.angle}`;
-      jobCompletionResolversRef.current.get(angleKey)?.();
-      jobCompletionResolversRef.current.delete(angleKey);
+      releaseJobWaiter(bgId, imageInfo.angle);
     }
   };
 
@@ -2342,14 +2471,46 @@ export default function BgSheetGenerator() {
       if (!imageInfo) continue;
       const angleKey = `${bgId}-${imageInfo.angle}`;
       const p: Promise<void> = new Promise<void>((resolve) => {
-        jobCompletionResolversRef.current.set(angleKey, resolve);
+        // Backstop for a job that never reaches a terminal Firestore status (worker
+        // crash, dropped subscription). Without it the slot is held forever and the
+        // whole batch stalls at MAX_CONCURRENT.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const settle = () => {
+          if (timer !== undefined) clearTimeout(timer);
+          jobCompletionResolversRef.current.delete(angleKey);
+          resolve();
+        };
+        jobCompletionResolversRef.current.set(angleKey, settle);
+        timer = setTimeout(() => {
+          console.warn(`[BgSheet] job timed out after ${JOB_COMPLETION_TIMEOUT_MS}ms:`, angleKey);
+          setBackgrounds(prevBgs =>
+            prevBgs.map(bg =>
+              bg.id === bgId
+                ? {
+                    ...bg,
+                    images: bg.images.map((img, i) =>
+                      i === idx ? { ...img, isGenerating: false } : img
+                    ),
+                  }
+                : bg
+            )
+          );
+          settle();
+        }, JOB_COMPLETION_TIMEOUT_MS);
+
         // The prompt is passed through: handleApplyPlannedPrompts' state update has
         // not landed yet, so the slot this reads would still look empty (#596).
         const suffix = parseInt(getShotSuffix(imageInfo.angle), 10);
         const plannedForSlot = planned && suffix >= 1 && suffix <= planned.length
           ? planned[suffix - 1]
           : undefined;
-        handleGenerateSingleView(bgId, idx, forceRegenerate, imageInfo.prompt || plannedForSlot);
+        // Guards a throw before either branch's own try — that would otherwise be an
+        // unhandled rejection with the waiter still pending.
+        handleGenerateSingleView(bgId, idx, forceRegenerate, imageInfo.prompt || plannedForSlot)
+          .catch((e) => {
+            console.error(`[BgSheet] generation threw for ${angleKey}:`, e);
+            settle();
+          });
       });
       inFlight.add(p);
       p.finally(() => inFlight.delete(p));
@@ -3108,7 +3269,7 @@ export default function BgSheetGenerator() {
               name: bg.name,
               generatedCount: bg.images?.filter((img) => img.imageBase64 || img.imageUrl).length ?? 0,
               totalCount: bg.images?.length || BACKGROUND_ANGLES.length,
-              hasReference: !!(bg.referenceImageBase64 || bg.referenceImageUrl),
+              hasReference: hasGenerationAnchor(bg),
             }))}
             onGenerateSelected={(ids) => handleGenerateAll(ids)}
             onAddBackground={handleAddBackground}

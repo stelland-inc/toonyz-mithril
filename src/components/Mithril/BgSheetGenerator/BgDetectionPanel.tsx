@@ -9,7 +9,10 @@ export interface BgDetectionEntry {
   generatedCount: number;
   /** Total reference-view slots for this background. */
   totalCount: number;
-  /** Whether a master reference exists — drives the Generate/Regenerate wording. */
+  /**
+   * Whether reference-view generation has something to anchor to — a master reference,
+   * or any saved angle image on a reused sheet. False makes the row unselectable.
+   */
   hasReference: boolean;
 }
 
@@ -63,14 +66,17 @@ export default function BgDetectionPanel({
     });
   }, []);
 
-  const selected = backgrounds.filter((b) => selectedIds.has(b.id));
+  // Reference-view generation consumes the master reference for style/geometry
+  // consistency and never creates one. A background without a reference would
+  // generate 9 unanchored images, so it is not selectable — generate its master
+  // reference from the card first.
+  const eligible = backgrounds.filter((b) => b.hasReference);
+  const selected = eligible.filter((b) => selectedIds.has(b.id));
 
-  // Every checked background already carrying a master reference means this run is a
-  // regeneration, so the button says so (#596).
+  // Only a checked run forces already-filled slots to re-run; the unchecked "all" run
+  // fills gaps and skips complete backgrounds. So the wording flips on selection only.
   const isRegenerate =
-    selected.length > 0
-      ? selected.every((b) => b.hasReference)
-      : backgrounds.length > 0 && backgrounds.every((b) => b.hasReference);
+    selected.length > 0 && selected.every((b) => b.generatedCount >= b.totalCount);
 
   const handleGenerate = () => {
     onGenerateSelected(selected.length > 0 ? selected.map((b) => b.id) : undefined);
@@ -153,8 +159,8 @@ export default function BgDetectionPanel({
           <div className="flex items-center justify-between">
             <span className="text-sm font-bold text-gray-100">Backgrounds ({backgrounds.length})</span>
             <button
-              onClick={() => toggleSelectAll(backgrounds.map((b) => b.id))}
-              disabled={backgrounds.length === 0}
+              onClick={() => toggleSelectAll(eligible.map((b) => b.id))}
+              disabled={eligible.length === 0}
               className="text-[10px] text-gray-400 hover:text-gray-200 disabled:opacity-40 transition-colors"
             >
               Select All
@@ -170,7 +176,8 @@ export default function BgDetectionPanel({
                   name={b.name}
                   generatedCount={b.generatedCount}
                   totalCount={b.totalCount}
-                  isSelected={selectedIds.has(b.id)}
+                  isSelected={b.hasReference && selectedIds.has(b.id)}
+                  isDisabled={!b.hasReference}
                   onToggleSelect={() => toggleSelect(b.id)}
                   onRemove={() => handleRemove(b.id)}
                 />
@@ -204,7 +211,7 @@ export default function BgDetectionPanel({
         <div className="px-4 py-3 border-t border-gray-700">
           <button
             onClick={handleGenerate}
-            disabled={isGenerating || backgrounds.length === 0}
+            disabled={isGenerating || eligible.length === 0}
             className="w-full px-3 py-2 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center justify-center gap-1.5"
           >
             {isGenerating ? (
@@ -218,9 +225,16 @@ export default function BgDetectionPanel({
             ) : selected.length > 0 ? (
               `${isRegenerate ? "Regenerate" : "Generate"} Selected (${selected.length})`
             ) : (
-              `${isRegenerate ? "Regenerate" : "Generate"} All (${backgrounds.length})`
+              `${isRegenerate ? "Regenerate" : "Generate"} All (${eligible.length})`
             )}
           </button>
+          {eligible.length < backgrounds.length && (
+            <p className="mt-2 text-[10px] leading-snug text-amber-400/80">
+              {backgrounds.length - eligible.length} background
+              {backgrounds.length - eligible.length === 1 ? "" : "s"} skipped — generate a
+              master reference on the card first.
+            </p>
+          )}
         </div>
       </div>
     </div>
@@ -228,12 +242,14 @@ export default function BgDetectionPanel({
 }
 
 // One checkbox row in the detected-background sidebar. The trailing x removes the
-// background from the sheet.
+// background from the sheet. Disabled rows have no master reference, so reference-view
+// generation has nothing to anchor to — the row stays removable but not selectable.
 function BgRow({
   name,
   generatedCount,
   totalCount,
   isSelected,
+  isDisabled,
   onToggleSelect,
   onRemove,
 }: {
@@ -241,18 +257,32 @@ function BgRow({
   generatedCount: number;
   totalCount: number;
   isSelected: boolean;
+  isDisabled: boolean;
   onToggleSelect: () => void;
   onRemove: () => void;
 }) {
+  const disabledReason = "No master reference — generate one on the card first";
   return (
-    <div className="group flex items-center gap-2 rounded-full bg-[#DCE9F8] hover:bg-[#CFE0F5] pl-2 pr-1 py-1.5 transition-colors">
+    <div
+      className={`group flex items-center gap-2 rounded-full pl-2 pr-1 py-1.5 transition-colors ${
+        isDisabled ? "bg-[#DCE9F8]/40" : "bg-[#DCE9F8] hover:bg-[#CFE0F5]"
+      }`}
+      title={isDisabled ? disabledReason : undefined}
+    >
       <input
         type="checkbox"
         checked={isSelected}
         onChange={onToggleSelect}
-        className="shrink-0 w-4 h-4 accent-[#619CD1] cursor-pointer"
+        disabled={isDisabled}
+        title={isDisabled ? disabledReason : undefined}
+        className="shrink-0 w-4 h-4 accent-[#619CD1] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
       />
-      <span className="flex-1 min-w-0 truncate text-center text-xs font-bold text-gray-900" title={name}>
+      <span
+        className={`flex-1 min-w-0 truncate text-center text-xs font-bold ${
+          isDisabled ? "text-gray-900/45" : "text-gray-900"
+        }`}
+        title={name}
+      >
         {name}
       </span>
       <span className="shrink-0 text-[10px] font-mono text-gray-600">
