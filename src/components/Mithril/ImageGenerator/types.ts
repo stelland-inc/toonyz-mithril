@@ -179,8 +179,6 @@ export interface FrameCardProps {
   isInpainting?: boolean;
   globalIdx: number;
   characterAssets: CharacterAssetRef[];
-  /** #597: 장면 N chip shown over the image, N being the slot within the sequence */
-  slotLabel?: string;
 }
 
 /**

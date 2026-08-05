@@ -56,6 +56,9 @@ import {
   deleteImageGenFramesByPart,
 } from "../services/firestore/imageGen";
 import { getScenes, getClips } from "../services/firestore/storyboard";
+import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
+import type { AdaptedScene } from "../services/firestore/types";
+import { HookTypeBadge } from "../StoryAdaptation/components/HookTypeBadge";
 import {
   uploadImageGenReplacementAsset,
   deleteImageGenReplacementAsset,
@@ -172,6 +175,8 @@ const { language, dictionary } = useLanguage();
   const [characterAssets, setCharacterAssets] = useState<CharacterAssetRef[]>([]);
   const [backgroundAssets, setBackgroundAssets] = useState<BackgroundAssetRef[]>([]);
   const [masterCharacters, setMasterCharacters] = useState<MasterCharacterDocument[]>([]);
+  // #597: adapted scenes per part — the source of each scene's hookType label.
+  const [adaptedScenesByPart, setAdaptedScenesByPart] = useState<Record<number, AdaptedScene[]>>({});
   const [episodeOverrides, setEpisodeOverrides] = useState<EpisodeOverrideDocument[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
@@ -677,6 +682,32 @@ const { language, dictionary } = useLanguage();
     }
   }, [currentStage, loadAssets]);
 
+  // #597: load the adapted scenes so each scene header can show its hookType.
+  // The storyboard handler forbids the model from adding, deleting or merging
+  // scenes, so storyboard scene N is adapted scene N and sceneIndex maps directly.
+  useEffect(() => {
+    if (currentStage !== 7 || !currentProjectId) return;
+    let cancelled = false;
+
+    getStoryAdaptations(currentProjectId)
+      .then((parts) => {
+        if (cancelled) return;
+        const byPart: Record<number, AdaptedScene[]> = {};
+        Object.entries(parts).forEach(([partIndex, doc]) => {
+          byPart[Number(partIndex)] = doc.adaptedScenes || [];
+        });
+        setAdaptedScenesByPart(byPart);
+      })
+      .catch((err) => {
+        // Non-fatal: without it the scene header simply shows no hook label.
+        console.error("[ImageGenOrchestrator] Failed to load story adaptation:", err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentStage, currentProjectId]);
+
   // Load frames from Stage 4 storyboard
   // If partIndex is provided, loads from that specific part; otherwise falls back to getStageResult(4)
   const loadFramesFromStoryboard = useCallback((partIndex?: number) => {
@@ -1151,15 +1182,24 @@ const { language, dictionary } = useLanguage();
     );
   }, [displayedFrames, getScenesForPart, selectedPartIndex]);
 
-  // Group frames by shotGroup for display
+  // #597: group by sceneIndex so each header maps to one adapted scene, which is
+  // what carries the scene-level hookType label. Frames keep their shotGroup for
+  // ordering within the scene.
   const groupedFrames = useMemo(() => {
     const groups: Record<number, ImageGenFrame[]> = {};
     displayedFrames.forEach((frame) => {
-      const group = frame.shotGroup || 0;
+      const group = frame.sceneIndex ?? 0;
       if (!groups[group]) groups[group] = [];
       groups[group].push(frame);
     });
-    return Object.entries(groups).sort((a, b) => Number(a[0]) - Number(b[0]));
+    return Object.entries(groups)
+      .sort((a, b) => Number(a[0]) - Number(b[0]))
+      .map(([sceneIdx, sceneFrames]) => [
+        sceneIdx,
+        [...sceneFrames].sort(
+          (a, b) => (a.shotGroup - b.shotGroup) || a.frameLabel.localeCompare(b.frameLabel)
+        ),
+      ] as [string, ImageGenFrame[]]);
   }, [displayedFrames]);
 
   // Build a text description of the background to inject into the image prompt
@@ -1988,6 +2028,12 @@ const { language, dictionary } = useLanguage();
     const bgBHeader = findHeader(["Bg ID (B)", "Background ID B", "BG ID B"]);
     const bgCHeader = findHeader(["Bg ID (C)", "Background ID C", "BG ID C"]);
     const bgDHeader = findHeader(["Bg ID (D)", "Background ID D", "BG ID D"]);
+    // The storyboard CSV export writes both of these; reading them back keeps
+    // imported frames tied to their scene (so scene-level labels resolve) and
+    // fills the 스토리 box instead of leaving it blank.
+    const sceneHeader = findHeader(["Scene"]);
+    const clipHeader = findHeader(["Clip"]);
+    const storyHeader = findHeader(["Story"]);
     const hasAbcdFormat = !!(promptAHeader || promptBHeader || promptCHeader || promptDHeader);
 
     if (!hasAbcdFormat && !mainHeader) {
@@ -2024,11 +2070,26 @@ const { language, dictionary } = useLanguage();
       const bgC = bgCHeader ? row[bgCHeader]?.trim() || "" : "";
       const bgD = bgDHeader ? row[bgDHeader]?.trim() || "" : "";
 
+      // The export writes Clip as "<scene>-<clip>" (both 1-based) and Scene as
+      // "Scene <n>: <title>", so neither is a bare number. Prefer Clip since it
+      // carries the clip ordinal too; fall back to the digits in Scene, then to
+      // the row position, so a hand-made CSV still imports.
+      const clipCell = clipHeader ? row[clipHeader]?.trim() || "" : "";
+      const clipMatch = clipCell.match(/^(\d+)\s*-\s*(\d+)$/);
+      const sceneMatch = sceneHeader ? (row[sceneHeader]?.trim() || "").match(/(\d+)/) : null;
+      const sceneNumber = clipMatch
+        ? Number(clipMatch[1])
+        : sceneMatch
+          ? Number(sceneMatch[1])
+          : NaN;
+      const sceneIndex = Number.isFinite(sceneNumber) && sceneNumber > 0 ? sceneNumber - 1 : 0;
+      const clipIndex = clipMatch ? Number(clipMatch[2]) - 1 : index;
+
       const baseFrame = {
-        sceneIndex: 0,
-        clipIndex: index,
+        sceneIndex,
+        clipIndex,
         partIndex: selectedPartIndex,
-        story: "",
+        story: storyHeader ? row[storyHeader]?.trim() || "" : "",
         backgroundId: "",
         refFrame: "",
         imageUrl: null,
@@ -3246,12 +3307,20 @@ const { language, dictionary } = useLanguage();
                 key={groupId}
                 className={`p-5 rounded-2xl border-l-4 ${getShotColor(shotIdx)} shadow-xl relative`}
               >
-                {/* Sequence Badge */}
-                <div className="absolute -top-3 left-6 px-3 py-1 bg-slate-800 text-slate-400 text-[10px] font-black rounded-full border border-slate-700 shadow-xl tracking-widest uppercase">
-                  Sequence {groupId}
+                {/* Scene header: 장면 N plus the scene's hookType (Figma 171:3339) */}
+                <div className="absolute -top-3 left-6 flex items-center gap-2">
+                  <div className="px-3 py-1 bg-slate-800 text-slate-300 text-[10px] font-black rounded-full border border-slate-700 shadow-xl tracking-widest">
+                    {phrase(dictionary, "imagegen_scene", language) || "장면"} {Number(groupId) + 1}
+                  </div>
+                  {(() => {
+                    const partIndex = groupFrames[0]?.partIndex ?? 0;
+                    const hookType =
+                      adaptedScenesByPart[partIndex]?.[Number(groupId)]?.hookType;
+                    return hookType ? <HookTypeBadge hookType={hookType} /> : null;
+                  })()}
                 </div>
 
-                {/* Frames Grid — the promoted frame takes the enlarged main slot (#597) */}
+                {/* Frames Grid */}
                 {(() => {
                   const groupKey = Number(groupId);
                   const primaryId = primaryFrameByGroup[groupKey];
@@ -3299,7 +3368,6 @@ const { language, dictionary } = useLanguage();
                       isInpainting={inpaintingFrameIds.has(frame.id)}
                       globalIdx={frames.indexOf(frame)}
                       characterAssets={characterAssets}
-                      slotLabel={`${phrase(dictionary, "imagegen_scene", language) || "장면"} ${slotIdx + 1}`}
                     />
                     </div>
                   ))}

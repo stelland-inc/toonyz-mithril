@@ -45,7 +45,6 @@ export default function FrameCard({
   isInpainting,
   globalIdx,
   characterAssets,
-  slotLabel,
 }: FrameCardProps) {
   const { language, dictionary } = useLanguage();
   // #597: the prompt sits collapsed until clicked, then expands downward for editing.
@@ -105,9 +104,11 @@ export default function FrameCard({
           <ImageIcon />
         )}
 
-        {/* 장면 chip — bottom-left over the image */}
+        {/* Frame label chip — bottom-left over the image. Uses frameLabel (1A, 2C)
+            so it encodes clip + variant and does not collide with the scene
+            header's own 장면 N numbering. */}
         <span className="absolute bottom-2 left-2 px-1.5 py-px rounded bg-cyan-300/80 text-slate-900 text-[9px] leading-[14px] font-bold">
-          {slotLabel || frame.frameLabel}
+          {frame.frameLabel}
         </span>
 
         {/* 배경 chip — bottom-right over the image. Editable so the BG ID stays reachable. */}
