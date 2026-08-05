@@ -1027,6 +1027,8 @@ export interface ImageGenFrameDocument {
   frameNumber: string;
   shotGroup: number;
   prompt: string;
+  /** #597: narration/story text carried from the storyboard clip, shown in the card's 스토리 box */
+  story?: string;
   backgroundId: string;
   refFrame: string;
   attentionLabel?: string;
@@ -1051,6 +1053,7 @@ export interface SaveImageGenFrameInput {
   frameNumber: string;
   shotGroup: number;
   prompt: string;
+  story?: string;
   backgroundId: string;
   refFrame: string;
   attentionLabel?: string;
@@ -1069,6 +1072,7 @@ export interface SaveImageGenFrameInput {
 
 export interface UpdateImageGenFrameInput {
   prompt?: string;
+  story?: string;
   backgroundId?: string;
   refFrame?: string;
   imageRef?: string;

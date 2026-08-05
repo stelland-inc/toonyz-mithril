@@ -6,6 +6,13 @@ export type ImageGenAspectRatio = '1:1' | '16:9' | '9:16';
 export type ImageGenFrameStatus = 'pending' | 'generating' | 'completed' | 'failed' | 'retrying';
 
 /**
+ * Regenerate mode picked from the 재생성 dropdown (#597).
+ * - 'full'    — rebuild the whole image from the (possibly edited) prompt
+ * - 'partial' — inpaint: mask a region and rewrite only that region
+ */
+export type RegenerateMode = 'full' | 'partial';
+
+/**
  * Image variant for storing multiple generated versions
  */
 export interface ImageVariant {
@@ -29,6 +36,8 @@ export interface ImageGenFrame {
 
   // Generation prompts
   prompt: string; // Main image prompt
+  /** #597: narration/story text from the storyboard clip, shown in the card's 스토리 box */
+  story: string;
   backgroundId: string; // Reference to BgSheet background
   refFrame: string; // Reference to another frame's label
   attentionLabel?: string; // "Device" | "Action" | "Expression" | "Mood"
@@ -139,6 +148,7 @@ export interface ImageGenFrameMetadata {
   frameNumber: string;
   shotGroup: number;
   prompt: string;
+  story?: string;
   backgroundId: string;
   refFrame: string;
   attentionLabel?: string;
@@ -156,21 +166,21 @@ export interface ImageGenFrameMetadata {
 export interface FrameCardProps {
   frame: ImageGenFrame;
   onPromptChange: (id: string, value: string) => void;
-  onRemixPromptChange: (id: string, value: string) => void;
   onBgChange: (id: string, value: string) => void;
   onRefChange: (id: string, value: string) => void;
   onGenerate: (id: string) => void;
-  onRemix: (id: string) => void;
-  onUseRemix: (id: string) => void;
   onEdit: (id: string) => void;
-  onInpaint: (id: string) => void;
-  onUseInpaint: (id: string) => void;
+  /** #597: omit to hide 부분 재생성 — the legacy direct-API path has no inpaint job queue */
+  onInpaint?: (id: string) => void;
+  onUseInpaint?: (id: string) => void;
   onDownload: (id: string, isRemix?: boolean) => void;
   onOpenModal: (url: string) => void;
   isBatchRunning: boolean;
   isInpainting?: boolean;
   globalIdx: number;
   characterAssets: CharacterAssetRef[];
+  /** #597: 장면 N chip shown over the image, N being the slot within the sequence */
+  slotLabel?: string;
 }
 
 /**
