@@ -2562,7 +2562,9 @@ const { language, dictionary } = useLanguage();
         onClick={() => setIsSidebarOpen((open) => !open)}
         aria-expanded={isSidebarOpen}
         aria-label={isSidebarOpen ? "Close settings panel" : "Open settings panel"}
-        className="absolute top-2 left-0 z-40 flex items-center justify-center w-6 h-10 rounded-r-lg bg-slate-800 border border-l-0 border-slate-600 text-slate-300 hover:bg-slate-700 transition-colors"
+        className={`absolute top-2 left-0 z-40 flex items-center justify-center w-6 h-10 rounded-r-lg bg-slate-800 border border-l-0 border-slate-600 text-slate-300 hover:bg-slate-700 transition-all ${
+          isSidebarOpen ? "lg:left-80" : "lg:left-0"
+        }`}
       >
         {isSidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
       </button>

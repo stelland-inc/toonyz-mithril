@@ -150,7 +150,6 @@ export default function PropDesigner() {
     storyboardGenerator,
     getScenesForPart,
     getGeneratedPartIndices,
-    getStoryPartIndices,
     propDesignerGenerator,
     setPropDesignerResult,
     clearPropDesignerData,
@@ -290,8 +289,6 @@ export default function PropDesigner() {
   const [importVersion, setImportVersion] = useState(0);
   // CSV Genre
   const [csvGenre, setCsvGenre] = useState<string | null>(null);
-  const [selectedPartIndex, setSelectedPartIndex] = useState<number>(0);
-  const [scanAllParts, setScanAllParts] = useState(false);
 
   // Per-clip generated preview images (key: "sIdx-cIdx", value: base64 data URL)
   const [generatedClipImages, setGeneratedClipImages] = useState<Record<string, string>>({});
@@ -448,13 +445,6 @@ export default function PropDesigner() {
   }, [importedScenes]);
 
   const generatedPartIndices = getGeneratedPartIndices();
-  const storyPartIndices = getStoryPartIndices();
-  useEffect(() => {
-    if (storyPartIndices.length === 0) return;
-    if (!storyPartIndices.includes(selectedPartIndex)) {
-      setSelectedPartIndex(storyPartIndices[storyPartIndices.length - 1] ?? 0);
-    }
-  }, [storyPartIndices, selectedPartIndex]);
 
   // Load IDConverter glossary whenever the project changes
   useEffect(() => {
@@ -495,9 +485,9 @@ export default function PropDesigner() {
   }, []);
 
   // Determine active scenes (context or imported)
-  const contextScenes = getScenesForPart(selectedPartIndex);
+  // IDConverter glossary is the authoritative entity source (project-wide, not part-scoped),
+  // so PropDesigner always scans all storyboard parts rather than a single selected part.
   const contextGenre = storyboardGenerator.genre;
-  const hasContextScenes = contextScenes && contextScenes.length > 0;
   const hasImportedScenes = importedScenes.length > 0;
 
   // Use a memoized value that depends on the actual array lengths
@@ -506,19 +496,10 @@ export default function PropDesigner() {
     if (hasImportedScenes) {
       return importedScenes;
     }
-    if (hasContextScenes) {
-      return contextScenes;
-    }
-    return [];
-  }, [contextScenes, importedScenes, hasContextScenes, hasImportedScenes]);
+    return generatedPartIndices.flatMap((idx) => getScenesForPart(idx));
+  }, [importedScenes, hasImportedScenes, generatedPartIndices, getScenesForPart]);
 
-  const scenesForDetection = useMemo(() => {
-    if (hasImportedScenes) return importedScenes;
-    if (scanAllParts) {
-      return generatedPartIndices.flatMap((idx) => getScenesForPart(idx));
-    }
-    return activeScenes;
-  }, [hasImportedScenes, importedScenes, scanAllParts, generatedPartIndices, getScenesForPart, activeScenes]);
+  const scenesForDetection = activeScenes;
 
   // Load from context on mount (only if we don't have imported scenes)
   useEffect(() => {
@@ -2038,34 +2019,6 @@ export default function PropDesigner() {
         </div>
       )}
 
-      {storyPartIndices.length > 1 && (
-        <div className="space-y-2">
-          <p className="text-sm font-medium text-gray-300">Storyboard Parts</p>
-          <div className="p-1 flex gap-1 flex-wrap items-center">
-            {storyPartIndices.map((partIdx) => (
-              <button
-                key={partIdx}
-                onClick={() => {
-                  if (hasImportedScenes) {
-                    setImportedScenes([]);
-                    setCsvGenre(null);
-                    setImportVersion(0);
-                    if (csvInputRef.current) csvInputRef.current.value = "";
-                  }
-                  setSelectedPartIndex(partIdx);
-                }}
-                className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                  !hasImportedScenes && selectedPartIndex === partIdx
-                    ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
-                    : "text-gray-400 hover:text-[#E8E8E8]"
-                }`}
-              >
-                Part {partIdx + 1}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* No storyboard warning with CSV import option */}
       {!hasStoryboard && (
