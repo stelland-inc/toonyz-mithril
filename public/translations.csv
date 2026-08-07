@@ -1031,7 +1031,8 @@ upload_type_novel_desc,여러 챕터로 분할이 필요한 소설,,Novel that n
 upload_type_chapter,단일 챕터,,Single Chapter
 upload_type_chapter_desc,분할 없이 바로 사용할 챕터,,Chapter ready to use without splitting
 storysplitter_skipped_notice,단일 챕터 모드가 선택되어 스토리 분할이 필요하지 않습니다.,,Story splitting is not needed for single chapter mode.
-storysplitter_go_to_next_stage,다음 단계로 이동,,Go to Next Stagecsv_step1_title,CSV 스크립트 가져오기,,Import Script (CSV)
+storysplitter_go_to_next_stage,다음 단계로 이동,,Go to Next Stage
+csv_step1_title,CSV 스크립트 가져오기,,Import Script (CSV)
 csv_step2_title,참조 이미지 업로드,,Upload Reference Images
 csv_step3_title,스토리보드,,Storyboard
 csv_import_upload_label,CSV 파일을 클릭하여 업로드,,Click to upload CSV Script
@@ -1082,3 +1083,77 @@ project_type_image_to_video,이미지 투 비디오 (레거시),,Image to Video 
 project_type_image_to_video_desc,기존 프로젝트를 위한 레거시 파이프라인입니다. 새 프로젝트에는 사용하지 않습니다.,,Legacy pipeline kept for existing projects. Not used for new ones.
 mithril_v2v_stage1,클립 업로드,,Clip Upload
 mithril_v2v_stage2,리스타일 검토,,Restyle Review
+id_converter_error,문제가 발생했습니다. 파일을 다시 업로드해 주세요.,,Something went wrong. Please upload the file again.
+id_converter_ready,스토리 준비 완료 — 다음 단계로 진행하세요,,Story ready — continue to the next stage
+id_converter_video_config,영상 구성,,Video Configuration
+id_converter_target_duration,목표 시간,,Target Duration
+id_converter_genre,장르,,Genre
+id_converter_genre_auto,자동 감지,,Auto-detect
+id_converter_episode_count,몇 화,,Episodes
+id_converter_series_id,시리즈 ID (선택 사항),,Series ID (optional)
+id_converter_custom_instruction,맞춤형 지침 (선택 사항),,Custom Instruction (optional)
+id_converter_next_blocked,스토리 준비가 끝나면 다음 단계로 진행할 수 있습니다,,You can continue to the next stage once the story is ready
+id_converter_settings_saved,저장됨,,Saved
+id_converter_splitting,스토리 분할 중...,,Splitting story...
+id_converter_regenerate_split,다시 생성,,Regenerate
+id_converter_generate_story_adaptation,스토리 각색 생성,,Generate Story Adaptation
+id_converter_split_result,스토리 분할 결과,,Split Results
+id_converter_parts_suffix,개 파트,," parts"
+id_converter_continue,다음 단계,,Continue
+id_converter_part,파트,,PART
+id_converter_status_loading_results,결과를 불러오는 중...,,Loading results...
+id_converter_status_analyzing,등장인물과 배경을 분석하고 있습니다...,,Analyzing narrative entities...
+id_converter_status_uploading,파일 업로드 중...,,Uploading file...
+id_converter_status_submitting,분석 요청 중...,,Submitting for analysis...
+id_converter_status_loading_file,파일 불러오는 중...,,Loading file...
+id_converter_no_project,선택된 프로젝트가 없습니다. 프로젝트 목록으로 돌아가 주세요.,,No project selected. Please go back to the project list.
+id_converter_invalid_json,잘못된 JSON 파일입니다.,,Invalid JSON file
+id_converter_process_failed,파일을 처리하지 못했습니다.,,Failed to process file
+id_converter_load_failed,파일을 불러오지 못했습니다.,,Failed to load file
+id_converter_dropzone_hint,.txt (한국어 소설) 또는 .json (저장된 프로젝트),,.txt (Korean Novel) or .json (Saved Project)
+id_converter_current_file,현재 파일,,Current
+id_converter_reset_confirm,정말 초기화하시겠습니까? 저장하지 않은 진행 상황이 사라집니다.,,Are you sure? Unsaved progress will be lost.
+id_converter_save_project,프로젝트 JSON 저장,,Save Project JSON
+id_converter_reset,초기화 / 새 파일,,Reset / New File
+id_converter_processing_error,문제가 발생했습니다. 다시 시도해 주세요.,,Something went wrong. Please try again.
+id_converter_retry,다시 시도,,Retry
+id_converter_preparing,스토리를 준비하고 있습니다...,,Preparing your story...
+id_converter_error_details,세부 정보,,Details
+id_converter_invalid_file_type,.txt 또는 .json 파일만 업로드할 수 있습니다,,Please upload a .txt or .json file
+id_converter_file_too_large,파일이 너무 큽니다 (최대 10MB),,File is too large (max 10MB)
+storyboard_config_title,생성 설정,,Generation Configuration
+storyboard_story_guide,스토리 가이드,,Story Guide
+storyboard_story_guide_placeholder,"강조할 부분, 생략할 부분, 확장할 서사...",,"What to emphasize, what to omit, what narrative to extend..."
+storyboard_xlsx_download,XLSX 다운로드,,XLSX
+storyboard_advanced_settings,고급 설정,,Advanced Settings
+storyboard_skip_rag,데이터셋 컨텍스트 미사용,,No dataset context
+storyboard_skip_rag_hint,(A/B 평가 — 예시 주입 비활성화),,(A/B evaluation — disables example injection)
+storyboard_cancel_generation,생성 취소,,Cancel Generation
+storyboard_toast_cancelled,스토리보드 생성이 취소되었습니다,,Storyboard generation cancelled
+storyboard_toast_cancel_failed,스토리보드 생성을 취소하지 못했습니다,,Failed to cancel storyboard generation
+storyboard_unknown_error,알 수 없는 오류가 발생했습니다.,,An unknown error occurred.
+storyboard_export,내보내기,,Export
+storyboard_clear_part,이 파트 지우기,,Clear This Part
+storyboard_import_invalid_file,잘못된 파일,,Invalid file
+storyboard_import_no_scenes,가져온 JSON에 adaptedScenes가 없습니다.,,No adaptedScenes found in the imported JSON.
+storyboard_adaptation_imported,스토리 각색을 불러왔습니다,,Story Adaptation imported
+storyboard_import_parse_failed,JSON 파일을 해석하지 못했습니다.,,Could not parse the JSON file.
+storyboard_translation_mode,번역 모드,,Translation mode
+storyboard_adaptation_active,스토리 각색 적용됨,,Story Adaptation active
+storyboard_action_script,액션 스크립트,,Action Script
+storyboard_more_suffix,개 더,,more
+storyboard_clip_specs_missing,클립 스펙이 없습니다 — 스토리보드 AI가 클립 내용을 자유롭게 생성합니다.,,Clip specs missing — storyboard AI will generate clip content freely.
+storyboard_adaptation_required,스토리보드를 생성하려면 스토리 각색이 먼저 필요합니다.,,Story Adaptation is required before generating the storyboard.
+storyboard_go_to_adaptation,스토리 각색으로 이동,,Go to Story Adaptation
+storyboard_dataset_ready,검토 대기 중인 데이터셋,,Dataset Ready for Review
+storyboard_datasets_ready,검토 대기 중인 데이터셋,,Datasets Ready for Review
+storyboard_dataset_shots,샷,,shots
+storyboard_dataset_adaptation_entries,각색 항목,,adaptation entries
+storyboard_dataset_characters,캐릭터,,characters
+storyboard_dataset_save,데이터셋 저장,,Save Dataset
+storyboard_dataset_discard,버리기,,Discard
+storyboard_dataset_saved,데이터셋이 S3에 저장되었습니다,,Dataset saved to S3
+storyboard_dataset_save_failed,저장 실패,,Save failed
+storyboard_dataset_save_failed_desc,데이터셋을 S3에 업로드하지 못했습니다,,Could not upload dataset to S3
+storyboard_hide,숨기기,,Hide
+storyboard_preview,미리보기,,Preview

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef, useCallback } from "react";
 import { Loader2, AlertTriangle, RefreshCw } from "lucide-react";
+import { useLanguage } from "@/contexts/LanguageContext";
 import type {
   IdConverterEntity,
   IdConverterChunk,
@@ -62,6 +63,7 @@ export function ProcessingView({
   onComplete,
   apiKey,
 }: ProcessingViewProps) {
+  const { t } = useLanguage();
   const [chunks, setChunks] = useState<IdConverterChunk[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [batchJobId, setBatchJobId] = useState<string | null>(existingBatchJobId || null);
@@ -307,13 +309,13 @@ export function ProcessingView({
         <div className="flex flex-col items-center gap-3 text-center">
           <AlertTriangle className="w-8 h-8 text-amber-500" />
           <p className="text-sm text-gray-600 dark:text-gray-400">
-            문제가 발생했습니다. 다시 시도해 주세요.
+            {t("id_converter_processing_error")}
           </p>
           <button
             onClick={retryFailed}
             className="flex items-center gap-2 px-4 py-2 rounded-lg font-medium bg-[#619CD1] text-white hover:bg-[#4A84BA] transition-colors"
           >
-            <RefreshCw size={16} /> 다시 시도
+            <RefreshCw size={16} /> {t("id_converter_retry")}
           </button>
           <JobErrorDetails error={jobError} />
         </div>
@@ -321,7 +323,7 @@ export function ProcessingView({
         <>
           <Loader2 className="w-10 h-10 text-[#619CD1] animate-spin" />
           <p className="text-sm text-gray-600 dark:text-gray-400">
-            스토리를 준비하고 있습니다...
+            {t("id_converter_preparing")}
           </p>
           <div className="w-64 bg-gray-200 dark:bg-gray-800 h-2 rounded-full overflow-hidden">
             <div
