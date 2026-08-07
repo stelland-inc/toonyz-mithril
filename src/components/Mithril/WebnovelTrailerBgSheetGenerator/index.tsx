@@ -5,10 +5,9 @@ import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { phrase } from "@/utils/phrases";
 import { getChapter, saveBgSheetSettings, updateBackgroundAngleImage, saveBackground, saveBackgroundWithId, updateBackgroundReferenceData, getBackgrounds, clearBgSheet, clearBackgroundAngles, deleteBackground } from "../services/firestore";
 import { uploadBackgroundImage, uploadBackgroundReferenceImage, deleteBackgroundReferenceImage, deleteBackgroundImage } from "../services/s3";
-import type { Dictionary, Language } from "@/components/Types";
+import type { Translate } from "@/lib/i18n";
 import {
   Sparkles,
   Download,
@@ -101,23 +100,22 @@ const angleToDetailedPrompt: Record<string, string> = {
 };
 
 interface LoaderProps {
-  dictionary: Dictionary;
-  language: Language;
+  t: Translate;
   onCancel?: () => void;
 }
 
-const Loader: React.FC<LoaderProps> = ({ dictionary, language, onCancel }) => (
+const Loader: React.FC<LoaderProps> = ({ t, onCancel }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
     <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
     <p className="text-sm text-gray-500 dark:text-gray-400">
-      {phrase(dictionary, "bgsheet_ai_analyzing", language)}
+      {t("bgsheet_ai_analyzing")}
     </p>
     {onCancel && (
       <button
         onClick={onCancel}
         className="mt-2 px-4 py-1.5 text-sm rounded-lg border border-[#272727] bg-[#211F21] text-gray-400 hover:text-[#E8E8E8] hover:border-[#619CD1] transition-colors"
       >
-        Cancel
+        {t("cancel")}
       </button>
     )}
   </div>
@@ -420,7 +418,7 @@ export default function BgSheetGenerator() {
     getGeneratedPartIndices,
   } = useMithril();
   const { toast } = useToast();
-  const { language, dictionary } = useLanguage();
+  const { t } = useLanguage();
   const { currentProjectId } = useProject();
   const { isAnalyzing, error: analysisError, result: contextResult } = bgSheetGenerator;
 
@@ -616,14 +614,14 @@ export default function BgSheetGenerator() {
     } else if (update.status === "failed" && isTrackedJob) {
       toast({
         variant: "destructive",
-        title: "Generation Failed",
-        description: `${update.bgName} - ${update.angle}: ${update.error || "Unknown error"}`,
+        title: t("bgsheet_toast_generation_failed"),
+        description: `${update.bgName} - ${update.angle}: ${update.error || t("bgsheet_unknown_error")}`,
       });
       activeJobsRef.current.delete(angleKey);
       jobCompletionResolversRef.current.get(angleKey)?.();
       jobCompletionResolversRef.current.delete(angleKey);
     }
-  }, [toast, setBgSheetResult, setStageResult, currentProjectId]);
+  }, [toast, setBgSheetResult, setStageResult, currentProjectId, t]);
 
   // Initialize orchestrator hook
   const { submitJob: submitBgJob, submitBatch: submitBgBatch, cancelJob: cancelBgJob, pendingUpdates: bgPendingUpdates, clearPendingUpdates: clearBgPendingUpdates } = useBgOrchestrator({
@@ -1056,10 +1054,10 @@ export default function BgSheetGenerator() {
         // Don't log abort errors - they're expected when navigating away
         if (e instanceof Error && e.name === "AbortError") return;
         console.error(`Failed to generate base image for ${background.name}:`, e);
-        const errorMessage = e instanceof Error ? e.message : "Unknown error occurred";
+        const errorMessage = e instanceof Error ? e.message : t("bgsheet_unknown_error");
         toast({
           variant: "destructive",
-          title: phrase(dictionary, "bgsheet_toast_image_failed", language),
+          title: t("bgsheet_toast_image_failed"),
           description: `${background.name}: ${errorMessage}`,
         });
         setBackgrounds((prevBgs) =>
@@ -1188,10 +1186,10 @@ export default function BgSheetGenerator() {
         // Don't log abort errors - they're expected when navigating away
         if (e instanceof Error && e.name === "AbortError") return;
         console.error(`Failed to generate ${img.angle} for ${background.name}`, e);
-        const errorMessage = e instanceof Error ? e.message : "Unknown error occurred";
+        const errorMessage = e instanceof Error ? e.message : t("bgsheet_unknown_error");
         toast({
           variant: "destructive",
-          title: phrase(dictionary, "bgsheet_toast_image_failed", language),
+          title: t("bgsheet_toast_image_failed"),
           description: `${background.name} (${img.angle}): ${errorMessage}`,
         });
       } finally {
@@ -1386,10 +1384,10 @@ export default function BgSheetGenerator() {
             : b
         )
       );
-      const errorMessage = e instanceof Error ? e.message : "Unknown error occurred";
+      const errorMessage = e instanceof Error ? e.message : t("bgsheet_unknown_error");
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "bgsheet_toast_edit_failed", language),
+        title: t("bgsheet_toast_edit_failed"),
         description: errorMessage,
       });
     }
@@ -1450,20 +1448,20 @@ export default function BgSheetGenerator() {
       setIsSaved(true);
       toast({
         variant: "success",
-        title: phrase(dictionary, "bgsheet_toast_saved", language),
-        description: phrase(dictionary, "bgsheet_toast_saved_desc", language),
+        title: t("bgsheet_toast_saved"),
+        description: t("bgsheet_toast_saved_desc"),
       });
     } catch (error) {
       console.error("Save failed:", error);
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "bgsheet_toast_save_failed", language),
-        description: phrase(dictionary, "bgsheet_toast_save_failed_desc", language),
+        title: t("bgsheet_toast_save_failed"),
+        description: t("bgsheet_toast_save_failed_desc"),
       });
     } finally {
       setIsSaving(false);
     }
-  }, [currentProjectId, backgrounds, styleKeyword, backgroundBasePrompt, setStageResult, setBgSheetResult, toast, dictionary, language]);
+  }, [currentProjectId, backgrounds, styleKeyword, backgroundBasePrompt, setStageResult, setBgSheetResult, toast, t]);
 
   // === Master Reference Handlers ===
 
@@ -1568,7 +1566,7 @@ export default function BgSheetGenerator() {
 
       toast({
         variant: "success",
-        title: phrase(dictionary, "bgsheet_toast_ref_generated", language) || "Reference Generated",
+        title: t("bgsheet_toast_ref_generated"),
         description: bg.name,
       });
 
@@ -1581,10 +1579,10 @@ export default function BgSheetGenerator() {
         handleApplyPlannedPrompts(bgId, planned);
       }
     } catch (e: unknown) {
-      const errorMessage = e instanceof Error ? e.message : "Unknown error occurred";
+      const errorMessage = e instanceof Error ? e.message : t("bgsheet_unknown_error");
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "bgsheet_toast_image_failed", language),
+        title: t("bgsheet_toast_image_failed"),
         description: errorMessage,
       });
     } finally {
@@ -1619,7 +1617,7 @@ export default function BgSheetGenerator() {
     }
 
     if (!refBase64) {
-      toast({ variant: "destructive", title: "No reference image to remix" });
+      toast({ variant: "destructive", title: t("bgsheet_toast_no_remix_ref") });
       return;
     }
 
@@ -1644,14 +1642,14 @@ export default function BgSheetGenerator() {
 
       toast({
         variant: "success",
-        title: "Reference Remixed",
+        title: t("bgsheet_toast_ref_remixed"),
         description: bg.name,
       });
     } catch (e: unknown) {
-      const errorMessage = e instanceof Error ? e.message : "Unknown error occurred";
+      const errorMessage = e instanceof Error ? e.message : t("bgsheet_unknown_error");
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "bgsheet_toast_image_failed", language),
+        title: t("bgsheet_toast_image_failed"),
         description: errorMessage,
       });
     } finally {
@@ -1734,8 +1732,8 @@ export default function BgSheetGenerator() {
           console.error("Failed to read image blob");
           toast({
             variant: "destructive",
-            title: "Failed to set reference",
-            description: "Could not process the image",
+            title: t("bgsheet_toast_set_ref_failed"),
+            description: t("bgsheet_toast_process_image_failed"),
           });
         };
 
@@ -1744,8 +1742,8 @@ export default function BgSheetGenerator() {
         console.error("Failed to fetch image for reference:", error);
         toast({
           variant: "destructive",
-          title: "Failed to set reference",
-          description: "Could not load the image",
+          title: t("bgsheet_toast_set_ref_failed"),
+          description: t("bgsheet_toast_load_image_failed"),
         });
       }
     }
@@ -1826,17 +1824,17 @@ export default function BgSheetGenerator() {
 
         toast({
           variant: "success",
-          title: phrase(dictionary, "bgsheet_toast_prompts_planned", language) || "Prompts Planned",
-          description: `${bg.name}: 9 ${phrase(dictionary, "bgsheet_prompts_ready", language) || "prompts ready"}`,
+          title: t("bgsheet_toast_prompts_planned"),
+          description: `${bg.name}: 9 ${t("bgsheet_prompts_ready")}`,
         });
 
         return data.prompts as string[];
       }
     } catch (e: unknown) {
-      const errorMessage = e instanceof Error ? e.message : "Unknown error occurred";
+      const errorMessage = e instanceof Error ? e.message : t("bgsheet_unknown_error");
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "bgsheet_toast_planning_failed", language) || "Planning Failed",
+        title: t("bgsheet_toast_planning_failed"),
         description: errorMessage,
       });
     } finally {
@@ -2138,10 +2136,10 @@ export default function BgSheetGenerator() {
         return;
       } catch (e) {
         console.error(`[BgSheet] Failed to submit orchestrator job for ${imageInfo.angle}:`, e);
-        const errorMessage = e instanceof Error ? e.message : "Unknown error occurred";
+        const errorMessage = e instanceof Error ? e.message : t("bgsheet_unknown_error");
         toast({
           variant: "destructive",
-          title: "Failed to submit job",
+          title: t("bgsheet_toast_submit_failed"),
           description: `${background.name} (${imageInfo.angle}): ${errorMessage}`,
         });
         // Reset generating state on error
@@ -2198,10 +2196,10 @@ export default function BgSheetGenerator() {
       await autoSaveImage(bgId, imageInfo.angle, data.imageBase64, prompt);
     } catch (e) {
       console.error(`Failed to generate ${imageInfo.angle}:`, e);
-      const errorMessage = e instanceof Error ? e.message : "Unknown error occurred";
+      const errorMessage = e instanceof Error ? e.message : t("bgsheet_unknown_error");
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "bgsheet_toast_image_failed", language),
+        title: t("bgsheet_toast_image_failed"),
         description: `${background.name} (${imageInfo.angle}): ${errorMessage}`,
       });
     } finally {
@@ -2327,8 +2325,8 @@ export default function BgSheetGenerator() {
       if (rows.length <= 1) {
         toast({
           variant: "destructive",
-          title: phrase(dictionary, "bgsheet_import_failed", language) || "Import Failed",
-          description: phrase(dictionary, "bgsheet_no_data_found", language) || "No valid data found in CSV",
+          title: t("bgsheet_import_failed"),
+          description: t("bgsheet_no_data_found"),
         });
         return;
       }
@@ -2339,7 +2337,7 @@ export default function BgSheetGenerator() {
     };
     reader.readAsText(file);
     e.target.value = "";
-  }, [toast, dictionary, language]);
+  }, [toast, t]);
 
   // CSV Import confirm - actually parses and imports after column mapping
   const handleCsvImportConfirm = useCallback(async () => {
@@ -2352,8 +2350,8 @@ export default function BgSheetGenerator() {
       if (importedData.size === 0) {
         toast({
           variant: "destructive",
-          title: phrase(dictionary, "bgsheet_import_failed", language) || "Import Failed",
-          description: phrase(dictionary, "bgsheet_no_data_found", language) || "No valid data found in CSV",
+          title: t("bgsheet_import_failed"),
+          description: t("bgsheet_no_data_found"),
         });
         return;
       }
@@ -2452,12 +2450,12 @@ export default function BgSheetGenerator() {
 
       toast({
         variant: "success",
-        title: phrase(dictionary, "bgsheet_import_success", language) || "Import Successful",
-        description: `${importedData.size} ${phrase(dictionary, "bgsheet_backgrounds_imported", language) || "backgrounds imported"}`,
+        title: t("bgsheet_import_success"),
+        description: `${importedData.size} ${t("bgsheet_backgrounds_imported")}`,
       });
 
     setCsvPreviewData(null);
-  }, [toast, dictionary, language, backgrounds, currentProjectId, styleKeyword, backgroundBasePrompt, setBgSheetResult, setStageResult, csvPreviewData, csvColumnMapping, selectedPartIndex]);
+  }, [toast, t, backgrounds, currentProjectId, styleKeyword, backgroundBasePrompt, setBgSheetResult, setStageResult, csvPreviewData, csvColumnMapping, selectedPartIndex]);
 
   // Storyboard Import handler - imports backgrounds from storyboard data
   const handleImportFromStoryboard = useCallback(async () => {
@@ -2466,8 +2464,8 @@ export default function BgSheetGenerator() {
     if (!scenes || scenes.length === 0) {
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "bgsheet_import_failed", language) || "Import Failed",
-        description: phrase(dictionary, "bgsheet_no_storyboard", language) || "No storyboard data available. Please generate a storyboard first.",
+        title: t("bgsheet_import_failed"),
+        description: t("bgsheet_no_storyboard"),
       });
       return;
     }
@@ -2507,8 +2505,8 @@ export default function BgSheetGenerator() {
     if (bgMap.size === 0) {
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "bgsheet_import_failed", language) || "Import Failed",
-        description: phrase(dictionary, "bgsheet_no_backgrounds_found", language) || "No backgrounds found in storyboard",
+        title: t("bgsheet_import_failed"),
+        description: t("bgsheet_no_backgrounds_found"),
       });
       return;
     }
@@ -2593,10 +2591,10 @@ export default function BgSheetGenerator() {
 
     toast({
       variant: "success",
-      title: phrase(dictionary, "bgsheet_import_success", language) || "Import Successful",
-      description: `${newBackgrounds.length} ${phrase(dictionary, "bgsheet_backgrounds_imported", language) || "backgrounds imported from storyboard"}`,
+      title: t("bgsheet_import_success"),
+      description: `${newBackgrounds.length} ${t("bgsheet_backgrounds_imported")}`,
     });
-  }, [selectedPartScenes, toast, dictionary, language, currentProjectId, styleKeyword, backgroundBasePrompt, setBgSheetResult, setStageResult, backgrounds, selectedPartIndex]);
+  }, [selectedPartScenes, toast, t, currentProjectId, styleKeyword, backgroundBasePrompt, setBgSheetResult, setStageResult, backgrounds, selectedPartIndex]);
 
   // JSON Project Export handler
   const handleJsonExport = useCallback(() => {
@@ -2634,10 +2632,10 @@ export default function BgSheetGenerator() {
 
     toast({
       variant: "success",
-      title: phrase(dictionary, "bgsheet_export_success", language) || "Export Successful",
-      description: phrase(dictionary, "bgsheet_project_exported", language) || "Project exported as JSON",
+      title: t("bgsheet_export_success"),
+      description: t("bgsheet_project_exported"),
     });
-  }, [backgrounds, styleKeyword, backgroundBasePrompt, toast, dictionary, language]);
+  }, [backgrounds, styleKeyword, backgroundBasePrompt, toast, t]);
 
   // JSON Project Import handler
   const handleJsonImport = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2682,21 +2680,21 @@ export default function BgSheetGenerator() {
 
         toast({
           variant: "success",
-          title: phrase(dictionary, "bgsheet_import_success", language) || "Import Successful",
-          description: `${importedBackgrounds.length} ${phrase(dictionary, "bgsheet_backgrounds_imported", language) || "backgrounds imported"}`,
+          title: t("bgsheet_import_success"),
+          description: `${importedBackgrounds.length} ${t("bgsheet_backgrounds_imported")}`,
         });
       } catch (err) {
         console.error("JSON import error:", err);
         toast({
           variant: "destructive",
-          title: phrase(dictionary, "bgsheet_import_failed", language) || "Import Failed",
-          description: phrase(dictionary, "bgsheet_invalid_json", language) || "Invalid JSON file format",
+          title: t("bgsheet_import_failed"),
+          description: t("bgsheet_invalid_json"),
         });
       }
     };
     reader.readAsText(file);
     e.target.value = ""; // Reset input
-  }, [toast, dictionary, language]);
+  }, [toast, t]);
 
   // ZIP Download handler - downloads all images as ZIP
   // Per-card download (#596): zips one background's master reference plus every
@@ -2734,14 +2732,14 @@ export default function BgSheetGenerator() {
     if (fileCount === 0) {
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "bgsheet_no_images", language) || "No images to download",
+        title: t("bgsheet_no_images"),
       });
       return;
     }
 
     const content = await zip.generateAsync({ type: "blob" });
     saveAs(content, `${safeName}.zip`);
-  }, [toast, dictionary, language]);
+  }, [toast, t]);
 
   const handleZipDownload = useCallback(async () => {
     setIsZipping(true);
@@ -2787,8 +2785,8 @@ export default function BgSheetGenerator() {
     if (imageCount === 0) {
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "bgsheet_no_images", language) || "No Images",
-        description: phrase(dictionary, "bgsheet_no_images_to_download", language) || "No images available to download",
+        title: t("bgsheet_no_images"),
+        description: t("bgsheet_no_images_to_download"),
       });
       return;
     }
@@ -2799,21 +2797,21 @@ export default function BgSheetGenerator() {
 
     toast({
       variant: "success",
-      title: phrase(dictionary, "bgsheet_download_success", language) || "Download Started",
-      description: `${imageCount} ${phrase(dictionary, "bgsheet_images_in_zip", language) || "images in ZIP"}`,
+      title: t("bgsheet_download_success"),
+      description: `${imageCount} ${t("bgsheet_images_in_zip")}`,
     });
     } finally {
       setIsZipping(false);
     }
-  }, [backgrounds, toast, dictionary, language]);
+  }, [backgrounds, toast, t]);
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="text-center">
-        <h2 className="text-2xl font-bold mb-2">{phrase(dictionary, "bgsheet_title", language)}</h2>
+        <h2 className="text-2xl font-bold mb-2">{t("bgsheet_title")}</h2>
         <p className="text-gray-500 dark:text-gray-400 text-sm">
-          {phrase(dictionary, "bgsheet_subtitle", language)}
+          {t("bgsheet_subtitle")}
         </p>
       </div>
 
@@ -2822,7 +2820,7 @@ export default function BgSheetGenerator() {
         <div className="flex flex-col items-center justify-center space-y-4 py-12">
           <div className="animate-spin rounded-full h-10 w-10 border-t-4 border-b-4 border-[#619CD1]"></div>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            {phrase(dictionary, "bgsheet_loading", language)}
+            {t("bgsheet_loading")}
           </p>
         </div>
       )}
@@ -2832,12 +2830,12 @@ export default function BgSheetGenerator() {
       <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg space-y-4">
         <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 flex items-center gap-2">
           <span className="w-1 h-4 bg-[#619CD1] rounded-full"></span>
-          {phrase(dictionary, "bgsheet_global_config", language)}
+          {t("bgsheet_global_config")}
         </h3>
 
         <div>
           <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-            {phrase(dictionary, "bgsheet_base_prompt", language)}
+            {t("bgsheet_base_prompt")}
           </label>
           <textarea
             value={backgroundBasePrompt}
@@ -2847,13 +2845,13 @@ export default function BgSheetGenerator() {
             }}
             rows={2}
             className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm resize-none"
-            placeholder={phrase(dictionary, "bgsheet_base_prompt_placeholder", language)}
+            placeholder={t("bgsheet_base_prompt_placeholder")}
           />
         </div>
 
         <div>
           <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-            {phrase(dictionary, "bgsheet_style_keywords", language)}
+            {t("bgsheet_style_keywords")}
           </label>
           <input
             type="text"
@@ -2862,19 +2860,19 @@ export default function BgSheetGenerator() {
               setStyleKeyword(e.target.value);
               setIsSaved(false);
             }}
-            placeholder={phrase(dictionary, "bgsheet_style_placeholder", language)}
+            placeholder={t("bgsheet_style_placeholder")}
             className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm"
           />
         </div>
 
         <div>
           <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-            {phrase(dictionary, "bgsheet_reference_image", language)}
+            {t("bgsheet_reference_image")}
           </label>
           <label className="w-full cursor-pointer bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg p-2 flex items-center justify-center transition duration-200 group">
             <ImageIcon className="w-5 h-5 text-gray-400 group-hover:text-gray-600 dark:group-hover:text-gray-300" />
             <span className="ml-2 text-gray-500 dark:text-gray-400 group-hover:text-gray-700 dark:group-hover:text-gray-300 truncate text-sm">
-              {referenceImageName || phrase(dictionary, "bgsheet_upload_optional", language)}
+              {referenceImageName || t("bgsheet_upload_optional")}
             </span>
             <input
               type="file"
@@ -2895,7 +2893,7 @@ export default function BgSheetGenerator() {
               {fileName}
             </span>
             <span className="text-xs text-gray-500 dark:text-gray-400">
-              {originalText.length.toLocaleString()} {phrase(dictionary, "chars", language)}
+              {originalText.length.toLocaleString()} {t("chars")}
             </span>
           </div>
           <div className="max-h-24 overflow-y-auto scrollbar-hide">
@@ -2908,7 +2906,7 @@ export default function BgSheetGenerator() {
       ) : (
         <div className="p-4 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
           <p className="text-sm text-yellow-700 dark:text-yellow-400">
-            {phrase(dictionary, "storysplitter_upload_file_first", language)}
+            {t("storysplitter_upload_file_first")}
           </p>
         </div>
       ))}
@@ -2916,7 +2914,7 @@ export default function BgSheetGenerator() {
       {/* Part selector - visible when at least one storyboard part exists */}
       {!isLoadingData && generatedPartIndices.length >= 1 && (
         <div className="flex items-center gap-2">
-          <span className="text-xs text-gray-400 dark:text-gray-500">Part:</span>
+          <span className="text-xs text-gray-400 dark:text-gray-500">{t("storysplitter_part")}:</span>
           <div className="flex gap-1">
             {generatedPartIndices.map((partIdx) => (
               <button
@@ -2945,22 +2943,22 @@ export default function BgSheetGenerator() {
             className="px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
           >
             <Sparkles className="w-5 h-5" />
-            {phrase(dictionary, "bgsheet_import_storyboard", language) || "Import from Storyboard"}
+            {t("bgsheet_import_storyboard")}
           </button>
           {selectedPartScenes.length === 0 && (
             <p className="text-xs text-gray-400 dark:text-gray-500">
-              {phrase(dictionary, "bgsheet_no_storyboard_hint", language) || "Generate a storyboard first to import backgrounds"}
+              {t("bgsheet_no_storyboard_hint")}
             </p>
           )}
           <div className="flex gap-2">
             <span className="text-xs text-gray-400 dark:text-gray-500 self-center">
-              {phrase(dictionary, "bgsheet_or_import", language) || "or import:"}
+              {t("bgsheet_or_import")}
             </span>
             {/* CSV Import */}
             <label className="cursor-pointer">
               <div className="flex items-center gap-1.5 bg-gray-500 hover:bg-gray-600 text-white font-medium px-3 py-1.5 rounded-lg transition-colors text-xs">
                 <FileUp className="w-3.5 h-3.5" />
-                <span>{phrase(dictionary, "bgsheet_import_csv", language) || "CSV"}</span>
+                <span>{t("bgsheet_import_csv")}</span>
               </div>
               <input
                 ref={csvImportRef}
@@ -2974,7 +2972,7 @@ export default function BgSheetGenerator() {
             <label className="cursor-pointer">
               <div className="flex items-center gap-1.5 bg-blue-500 hover:bg-blue-600 text-white font-medium px-3 py-1.5 rounded-lg transition-colors text-xs">
                 <FileUp className="w-3.5 h-3.5" />
-                <span>{phrase(dictionary, "bgsheet_import_json", language) || "JSON"}</span>
+                <span>{t("bgsheet_import_json")}</span>
               </div>
               <input
                 ref={jsonImportRef}
@@ -2994,13 +2992,13 @@ export default function BgSheetGenerator() {
           className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 px-4 py-3 rounded-lg"
           role="alert"
         >
-          <strong className="font-bold">{phrase(dictionary, "storysplitter_error", language)} </strong>
+          <strong className="font-bold">{t("storysplitter_error")} </strong>
           <span>{error}</span>
         </div>
       )}
 
       {/* Loader */}
-      {!isLoadingData && isAnalyzing && <Loader dictionary={dictionary} language={language} onCancel={cancelBgSheetAnalysis} />}
+      {!isLoadingData && isAnalyzing && <Loader t={t} onCancel={cancelBgSheetAnalysis} />}
 
       {/* Results */}
       {!isLoadingData && displayedBackgrounds.length > 0 && !isAnalyzing && (
@@ -3030,10 +3028,10 @@ export default function BgSheetGenerator() {
             <div className="flex items-center gap-3">
               <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
                 <span className="w-1 h-5 bg-[#619CD1] rounded-full"></span>
-                {phrase(dictionary, "bgsheet_backgrounds", language)} ({displayedBackgrounds.length})
+                {t("bgsheet_backgrounds")} ({displayedBackgrounds.length})
               </h3>
               <span className="text-xs text-gray-500 dark:text-gray-400 bg-gray-200 dark:bg-gray-600 px-2 py-1 rounded">
-                {totalActiveFrames} {phrase(dictionary, "bgsheet_active_frames", language) || "active frames"}
+                {totalActiveFrames} {t("bgsheet_active_frames")}
               </span>
             </div>
             <div className="flex gap-2 flex-wrap">
@@ -3053,7 +3051,7 @@ export default function BgSheetGenerator() {
                 ) : (
                   <Save className="w-4 h-4" />
                 )}
-                <span>{isSaving ? phrase(dictionary, "bgsheet_saving", language) : isSaved ? phrase(dictionary, "bgsheet_saved", language) : phrase(dictionary, "bgsheet_save", language)}</span>
+                <span>{isSaving ? t("bgsheet_saving") : isSaved ? t("bgsheet_saved") : t("bgsheet_save")}</span>
               </button>
               <button
                 onClick={() => handleGenerateAll()}
@@ -3061,14 +3059,14 @@ export default function BgSheetGenerator() {
                 className="flex items-center gap-2 px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-colors text-sm disabled:opacity-50"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>{phrase(dictionary, "bgsheet_generate_all", language)}</span>
+                <span>{t("bgsheet_generate_all")}</span>
               </button>
               <button
                 onClick={() => exportToCSV(backgrounds)}
                 className="flex items-center gap-2 bg-gray-600 hover:bg-gray-700 text-white font-medium px-3 py-1.5 rounded-lg transition-colors text-sm"
               >
                 <FileDown className="w-4 h-4" />
-                <span>{phrase(dictionary, "bgsheet_export_csv", language)}</span>
+                <span>{t("bgsheet_export_csv")}</span>
               </button>
               {/* JSON Export */}
               <button
@@ -3076,7 +3074,7 @@ export default function BgSheetGenerator() {
                 className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-medium px-3 py-1.5 rounded-lg transition-colors text-sm"
               >
                 <FileJson className="w-4 h-4" />
-                <span>{phrase(dictionary, "bgsheet_export_json", language) || "Export JSON"}</span>
+                <span>{t("bgsheet_export_json")}</span>
               </button>
               {/* ZIP Download */}
               <button
@@ -3085,7 +3083,7 @@ export default function BgSheetGenerator() {
                 className="flex items-center gap-2 bg-purple-600 hover:bg-purple-700 text-white font-medium px-3 py-1.5 rounded-lg transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isZipping ? <Loader2 className="w-4 h-4 animate-spin" /> : <Package className="w-4 h-4" />}
-                <span>{phrase(dictionary, "bgsheet_download_zip", language) || "ZIP"}</span>
+                <span>{t("bgsheet_download_zip")}</span>
                 <span className="bg-white/20 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[20px] text-center">
                   {totalDownloadableFrames}/{totalActiveFrames}
                 </span>
@@ -3123,7 +3121,7 @@ export default function BgSheetGenerator() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <EditableField
-                      label={phrase(dictionary, "bgsheet_visual_description", language) || "시각적 설명"}
+                      label={t("bgsheet_visual_description")}
                       value={bg.description}
                       onChange={(v) => updateBackground(bg.id, "description", v)}
                       collapsible
@@ -3134,14 +3132,14 @@ export default function BgSheetGenerator() {
                     <button
                       onClick={() => handleDownloadBackground(bg)}
                       className="flex items-center justify-center w-9 h-8 rounded-lg bg-gray-200 dark:bg-gray-600 hover:bg-gray-300 dark:hover:bg-gray-500 text-gray-600 dark:text-gray-200 transition-colors"
-                      title="Download this background"
+                      title={t("bgsheet_download_background")}
                     >
                       <Download className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => handleRemoveBackground(bg.id)}
                       className="flex items-center justify-center w-9 h-8 rounded-lg bg-red-600 hover:bg-red-700 text-white transition-colors"
-                      title="Delete this background"
+                      title={t("bgsheet_delete_background")}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -3157,7 +3155,7 @@ export default function BgSheetGenerator() {
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-1.5">
                       <h4 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        {phrase(dictionary, "bgsheet_master_reference", language) || "Master Reference"}
+                        {t("bgsheet_master_reference")}
                       </h4>
                       {(bg.referenceImageBase64 || bg.referenceImageUrl) && (
                         <button
@@ -3170,7 +3168,7 @@ export default function BgSheetGenerator() {
                             }
                           }}
                           className="p-0.5 text-gray-400 hover:text-[#E8E8E8] transition-colors"
-                          title="Download reference"
+                          title={t("bgsheet_download_reference")}
                         >
                           <Download className="w-3.5 h-3.5" />
                         </button>
@@ -3180,7 +3178,7 @@ export default function BgSheetGenerator() {
                       <button
                         onClick={() => handleRemoveReference(bg.id)}
                         className="p-1 text-gray-400 hover:text-red-500 transition-colors"
-                        title="Remove reference"
+                        title={t("bgsheet_remove_reference")}
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -3194,7 +3192,7 @@ export default function BgSheetGenerator() {
                         <div className="relative aspect-video rounded-lg overflow-hidden border border-gray-200 dark:border-gray-600">
                           <img
                             src={bg.referenceImageBase64 ? `data:image/jpeg;base64,${bg.referenceImageBase64}` : bg.referenceImageUrl}
-                            alt="Master Reference"
+                            alt={t("bgsheet_master_reference")}
                             className="w-full h-full object-cover"
                           />
                         </div>
@@ -3210,7 +3208,7 @@ export default function BgSheetGenerator() {
                           )}
                           <span className="text-xs font-medium">
                             {/* A master reference exists, so this run replaces it (#596). */}
-                            {phrase(dictionary, "bgsheet_regenerate_reference", language) || "마스터 레퍼런스 재생성"}
+                            {t("bgsheet_regenerate_reference")}
                           </span>
                         </button>
                       </div>
@@ -3224,7 +3222,7 @@ export default function BgSheetGenerator() {
                         <div className="flex flex-col items-center justify-center gap-2 aspect-video rounded-lg border border-dashed border-gray-300 dark:border-gray-500 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors">
                           <Upload className="w-8 h-8 text-gray-400 dark:text-gray-500" />
                           <span className="text-xs text-gray-600 dark:text-gray-400">
-                            {phrase(dictionary, "bgsheet_upload_reference", language) || "클릭하여 파일 업로드"}
+                            {t("bgsheet_upload_reference")}
                           </span>
                         </div>
                         <input
@@ -3247,7 +3245,7 @@ export default function BgSheetGenerator() {
                           <Sparkles className="w-4 h-4" />
                         )}
                         <span className="text-xs font-medium">
-                          {phrase(dictionary, "bgsheet_generate_reference", language) || "마스터 레퍼런스 생성"}
+                          {t("bgsheet_generate_reference")}
                         </span>
                       </button>
                     </div>
@@ -3261,7 +3259,7 @@ export default function BgSheetGenerator() {
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="flex items-center gap-2">
                     <h4 className="text-sm font-bold text-gray-700 dark:text-gray-200">
-                      {phrase(dictionary, "bgsheet_reference_views", language) || "참조 뷰"}
+                      {t("bgsheet_reference_views")}
                     </h4>
                     {/* 전체 생성 — the mockup's primary per-card action (#596) */}
                     {!bg.isSequentiallyGenerating && (
@@ -3269,7 +3267,7 @@ export default function BgSheetGenerator() {
                         onClick={() => handleGenerateBackgroundsSequential(bg.id)}
                         className="text-[11px] bg-[#619CD1] hover:bg-[#4A84BA] text-white px-3 py-1 rounded-md font-medium transition-colors"
                       >
-                        {phrase(dictionary, "bgsheet_generate_all_views", language) || "전체 생성"}
+                        {t("bgsheet_generate_all_views")}
                       </button>
                     )}
                   </div>
@@ -3279,9 +3277,9 @@ export default function BgSheetGenerator() {
                       <button
                         onClick={() => handleClearPanelImages(bg.id)}
                         className="text-xs bg-gray-500/10 text-gray-400 px-3 py-1 rounded-full border border-gray-500/20 hover:bg-red-500/10 hover:text-red-400 hover:border-red-500/20 transition-colors"
-                        title="Clear all generated images in this panel"
+                        title={t("bgsheet_clear_panel_images")}
                       >
-                        Clear Images
+                        {t("bgsheet_clear_images")}
                       </button>
                     )}
                     {/* Stop — the start half of this pair is now the 전체 생성 button
@@ -3291,7 +3289,7 @@ export default function BgSheetGenerator() {
                         onClick={() => handleStopGeneration(bg.id)}
                         className="text-xs bg-red-600 text-white px-3 py-1 rounded-full font-bold animate-pulse"
                       >
-                        {phrase(dictionary, "bgsheet_stop", language) || "Stop"}
+                        {t("bgsheet_stop")}
                       </button>
                     )}
                     {/* Legacy generate all views button */}
@@ -3299,7 +3297,7 @@ export default function BgSheetGenerator() {
                       onClick={() => handleGenerateBackgroundSheet(bg.id)}
                       className="text-xs bg-[#619CD1]/10 text-[#619CD1] px-3 py-1 rounded-full hover:bg-[#619CD1]/20 border border-[#619CD1]/20 transition-colors"
                     >
-                      {phrase(dictionary, "bgsheet_generate_all_views", language)}
+                      {t("bgsheet_generate_all_views")}
                     </button> */}
                   </div>
                 </div>
@@ -3361,7 +3359,7 @@ export default function BgSheetGenerator() {
                                         }
                                       }}
                                       className="p-1.5 bg-white/10 hover:bg-white/20 rounded-full text-white"
-                                      title={phrase(dictionary, "download", language)}
+                                      title={t("download")}
                                     >
                                       <Download className="w-4 h-4" />
                                     </button>
@@ -3370,7 +3368,7 @@ export default function BgSheetGenerator() {
                                     <button
                                       onClick={() => handleSetGeneratedAsRef(bg.id, img.imageBase64, img.imageUrl)}
                                       className="p-1.5 bg-white/10 hover:bg-white/20 rounded-full text-white"
-                                      title={phrase(dictionary, "bgsheet_set_as_reference", language) || "Set as Reference"}
+                                      title={t("bgsheet_set_as_reference")}
                                     >
                                       <ImageIcon className="w-4 h-4" />
                                     </button>
@@ -3380,7 +3378,7 @@ export default function BgSheetGenerator() {
                                       handleEditImage(bg.id, idx, img.imageBase64 || img.imageUrl || "")
                                     }
                                     className="p-1.5 bg-[#619CD1] hover:bg-[#4A84BA] rounded-full text-white shadow-lg"
-                                    title={phrase(dictionary, "edit", language)}
+                                    title={t("edit")}
                                   >
                                     <Pencil className="w-3 h-3" />
                                   </button>
@@ -3390,12 +3388,12 @@ export default function BgSheetGenerator() {
                               {img.isGenerating && (
                                 <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center backdrop-blur-sm">
                                   <div className="animate-spin rounded-full h-6 w-6 border-t-2 border-b-2 border-[#619CD1]"></div>
-                                  <span className="mt-2 text-xs text-white">{phrase(dictionary, "bgsheet_generating", language)}</span>
+                                  <span className="mt-2 text-xs text-white">{t("bgsheet_generating")}</span>
                                   <button
                                     onClick={() => handleCancelImageGeneration(bg.id, img.angle)}
                                     className="mt-2 px-3 py-1 text-xs rounded border border-white/30 text-white/70 hover:text-white hover:border-white/60 transition-colors"
                                   >
-                                    Cancel
+                                    {t("cancel")}
                                   </button>
                                 </div>
                               )}
@@ -3403,12 +3401,12 @@ export default function BgSheetGenerator() {
                           ) : img.isGenerating ? (
                             <div className="absolute inset-0 flex flex-col items-center justify-center">
                               <div className="animate-spin rounded-full h-6 w-6 border-t-2 border-b-2 border-[#619CD1]"></div>
-                              <span className="mt-2 text-xs text-gray-400">{phrase(dictionary, "bgsheet_generating", language)}</span>
+                              <span className="mt-2 text-xs text-gray-400">{t("bgsheet_generating")}</span>
                               <button
                                 onClick={() => handleCancelImageGeneration(bg.id, img.angle)}
                                 className="mt-2 px-3 py-1 text-xs rounded border border-[#272727] bg-[#211F21] text-gray-400 hover:text-[#E8E8E8] hover:border-[#619CD1] transition-colors"
                               >
-                                Cancel
+                                {t("cancel")}
                               </button>
                             </div>
                           ) : (
@@ -3418,7 +3416,7 @@ export default function BgSheetGenerator() {
                             >
                               <ImageIcon className="w-6 h-6 mb-1 group-hover:text-[#619CD1] transition-colors" />
                               <span className="group-hover:text-[#619CD1] transition-colors">
-                                {phrase(dictionary, "bgsheet_click_to_generate", language) || "Click to generate"}
+                                {t("bgsheet_click_to_generate")}
                               </span>
                             </button>
                           )}
@@ -3439,7 +3437,7 @@ export default function BgSheetGenerator() {
                                 ? "text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700"
                                 : "text-gray-400 line-through hover:bg-gray-200 dark:hover:bg-gray-700"
                             }`}
-                            title={`${img.angle} — ${isActive ? "click to deactivate" : "click to activate"}`}
+                            title={`${img.angle} — ${isActive ? t("bgsheet_click_deactivate") : t("bgsheet_click_activate")}`}
                           >
                             {slotLabel}
                           </button>
@@ -3447,7 +3445,7 @@ export default function BgSheetGenerator() {
                             onClick={() => setPromptModalTarget({ bgId: bg.id, imageIndex: idx })}
                             className="flex-1 min-w-0 text-[10px] font-medium px-2 py-0.5 rounded bg-gray-300 dark:bg-gray-600 hover:bg-gray-400 dark:hover:bg-gray-500 text-gray-700 dark:text-gray-200 transition-colors"
                           >
-                            {phrase(dictionary, "bgsheet_prompt", language) || "프롬프트"}
+                            {t("bgsheet_prompt")}
                           </button>
                         </div>
 
@@ -3477,7 +3475,7 @@ export default function BgSheetGenerator() {
                       value={remixPrompts[bg.id] || ""}
                       onChange={(e) => setRemixPrompts(prev => ({ ...prev, [bg.id]: e.target.value }))}
                       onKeyDown={(e) => { if (e.key === "Enter") handleRemixMasterRef(bg.id); }}
-                      placeholder={phrase(dictionary, "bgsheet_remix_placeholder", language) || "예시) 밤 시간대로 설정해줘."}
+                      placeholder={t("bgsheet_remix_placeholder")}
                       className="flex-1 min-w-0 bg-transparent text-sm text-gray-700 dark:text-gray-300 placeholder-gray-400 focus:outline-none"
                     />
                   </div>
@@ -3485,7 +3483,7 @@ export default function BgSheetGenerator() {
                     <div className="flex items-center gap-1.5 px-3 py-2 bg-gray-200 dark:bg-gray-600 hover:bg-gray-300 dark:hover:bg-gray-500 rounded-lg text-gray-700 dark:text-gray-200 transition-colors">
                       <Upload className="w-4 h-4" />
                       <span className="text-xs font-medium">
-                        {phrase(dictionary, "bgsheet_upload_reference", language) || "Upload"}
+                        {t("bgsheet_upload")}
                       </span>
                     </div>
                     <input
@@ -3499,14 +3497,14 @@ export default function BgSheetGenerator() {
                     onClick={() => handleRemixMasterRef(bg.id)}
                     disabled={isRemixingMaster[bg.id] || isGeneratingMaster[bg.id]}
                     className="shrink-0 flex items-center gap-1.5 px-4 py-2 bg-[#DCE9F8] hover:bg-[#CFE0F5] disabled:opacity-50 text-gray-900 rounded-lg text-xs font-bold transition-colors"
-                    title="Remix reference with Gemini"
+                    title={t("bgsheet_remix_title")}
                   >
                     {isRemixingMaster[bg.id] ? (
                       <div className="w-3 h-3 border-2 border-gray-500/30 border-t-gray-700 rounded-full animate-spin" />
                     ) : (
                       <Shuffle className="w-3 h-3" />
                     )}
-                    <span>{phrase(dictionary, "bgsheet_remix", language) || "수정"}</span>
+                    <span>{t("bgsheet_remix")}</span>
                   </button>
                 </div>
               </div>
@@ -3521,7 +3519,7 @@ export default function BgSheetGenerator() {
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-3xl w-full max-h-[80vh] overflow-y-auto p-6">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-gray-900 dark:text-white">CSV Column Mapping</h3>
+              <h3 className="text-lg font-bold text-gray-900 dark:text-white">{t("bgsheet_csv_mapping_title")}</h3>
               <button
                 onClick={() => { setShowCsvMappingModal(false); setCsvPreviewData(null); }}
                 className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
@@ -3533,9 +3531,9 @@ export default function BgSheetGenerator() {
             {/* Column Mapping Selectors */}
             <div className="grid grid-cols-3 gap-4 mb-5">
               {([
-                { label: "Background ID", key: "backgroundIdCol" as const, defaultCol: 4 },
-                { label: "Background Prompt", key: "backgroundPromptCol" as const, defaultCol: 5 },
-                { label: "Image Prompt", key: "imagePromptCol" as const, defaultCol: 7 },
+                { label: t("bgsheet_csv_col_background_id"), key: "backgroundIdCol" as const, defaultCol: 4 },
+                { label: t("bgsheet_csv_col_background_prompt"), key: "backgroundPromptCol" as const, defaultCol: 5 },
+                { label: t("bgsheet_csv_col_image_prompt"), key: "imagePromptCol" as const, defaultCol: 7 },
               ]).map(({ label, key, defaultCol }) => (
                 <div key={key}>
                   <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">{label}</label>
@@ -3546,12 +3544,12 @@ export default function BgSheetGenerator() {
                   >
                     {csvPreviewData.headers.map((header, colIdx) => (
                       <option key={colIdx} value={colIdx}>
-                        {String.fromCharCode(65 + colIdx)}: {header || `Column ${colIdx + 1}`}
+                        {String.fromCharCode(65 + colIdx)}: {header || `${t("bgsheet_csv_column")} ${colIdx + 1}`}
                       </option>
                     ))}
                   </select>
                   <span className="text-[10px] text-gray-400 dark:text-gray-500">
-                    Default: Column {String.fromCharCode(65 + defaultCol)}
+                    {t("bgsheet_csv_default")}: {t("bgsheet_csv_column")} {String.fromCharCode(65 + defaultCol)}
                   </span>
                 </div>
               ))}
@@ -3559,7 +3557,7 @@ export default function BgSheetGenerator() {
 
             {/* Preview Table */}
             <div className="mb-4">
-              <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">Preview (first {csvPreviewData.rows.length} rows)</p>
+              <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-2">{t("preview")} ({csvPreviewData.rows.length} {t("bgsheet_csv_rows")})</p>
               <div className="overflow-x-auto border border-gray-200 dark:border-gray-600 rounded-lg">
                 <table className="min-w-full text-[10px]">
                   <thead>
@@ -3578,7 +3576,7 @@ export default function BgSheetGenerator() {
                             }`}
                           >
                             <span className="text-[9px] text-gray-400 mr-1">{String.fromCharCode(65 + colIdx)}</span>
-                            {header || `Col ${colIdx + 1}`}
+                            {header || `${t("bgsheet_csv_column")} ${colIdx + 1}`}
                           </th>
                         );
                       })}
@@ -3618,13 +3616,13 @@ export default function BgSheetGenerator() {
                 onClick={() => { setShowCsvMappingModal(false); setCsvPreviewData(null); }}
                 className="px-4 py-2 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 transition-colors"
               >
-                Cancel
+                {t("cancel")}
               </button>
               <button
                 onClick={handleCsvImportConfirm}
                 className="px-4 py-2 text-sm bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-colors"
               >
-                Import
+                {t("bgsheet_import")}
               </button>
             </div>
           </div>

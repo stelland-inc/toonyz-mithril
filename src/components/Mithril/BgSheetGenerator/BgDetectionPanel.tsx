@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useCallback } from "react";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 export interface BgDetectionEntry {
   id: string;
@@ -43,6 +44,7 @@ export default function BgDetectionPanel({
   isCollapsed,
   onToggleCollapse,
 }: BgDetectionPanelProps) {
+  const { t } = useLanguage();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [newIdInput, setNewIdInput] = useState("");
   const [isAddingId, setIsAddingId] = useState(false);
@@ -108,14 +110,14 @@ export default function BgDetectionPanel({
           <button
             onClick={() => onToggleCollapse(false)}
             className="w-7 h-7 flex items-center justify-center rounded border border-gray-700 hover:bg-gray-800 text-gray-300"
-            title="Expand detected backgrounds"
+            title={t("bgsheet_panel_expand")}
           >
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
               <path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
             </svg>
           </button>
           <span className="mt-3 text-[9px] font-black text-gray-400 uppercase tracking-widest [writing-mode:vertical-rl]">
-            Background IDs
+            {t("bgsheet_panel_rail_title")}
           </span>
         </div>
       </div>
@@ -129,13 +131,13 @@ export default function BgDetectionPanel({
         {/* Header */}
         <div className="px-4 pt-4 flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="text-lg font-bold text-gray-100">Detected Background IDs</h3>
-            <p className="text-[10px] text-gray-500 mt-0.5">{backgrounds.length} backgrounds</p>
+            <h3 className="text-lg font-bold text-gray-100">{t("bgsheet_panel_title")}</h3>
+            <p className="text-[10px] text-gray-500 mt-0.5">{backgrounds.length}{t("bgsheet_panel_count_suffix")}</p>
           </div>
           <button
             onClick={() => onToggleCollapse(true)}
             className="shrink-0 w-7 h-7 flex items-center justify-center rounded border border-gray-700 hover:bg-gray-800 text-gray-300"
-            title="Collapse"
+            title={t("bgsheet_panel_collapse")}
           >
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
               <path strokeLinecap="round" strokeLinejoin="round" d="m15.75 19.5-7.5-7.5 7.5-7.5" />
@@ -149,7 +151,7 @@ export default function BgDetectionPanel({
             onClick={() => setIsAddingId((v) => !v)}
             className="px-3 py-1 rounded-full bg-[#8FA9D8] hover:bg-[#7E9BD0] text-[11px] font-black text-gray-900 transition-colors"
           >
-            + NEW ID
+            {t("bgsheet_panel_new_id")}
           </button>
         </div>
 
@@ -163,12 +165,12 @@ export default function BgDetectionPanel({
               disabled={eligible.length === 0}
               className="text-[10px] text-gray-400 hover:text-gray-200 disabled:opacity-40 transition-colors"
             >
-              Select All
+              {t("bgsheet_select_all")}
             </button>
           </div>
           <div className="space-y-2">
             {backgrounds.length === 0 ? (
-              <span className="text-xs text-gray-600 italic">No backgrounds detected</span>
+              <span className="text-xs text-gray-600 italic">{t("bgsheet_none_detected")}</span>
             ) : (
               backgrounds.map((b) => (
                 <BgRow
@@ -194,7 +196,7 @@ export default function BgDetectionPanel({
               value={newIdInput}
               onChange={(e) => setNewIdInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleAddId()}
-              placeholder="Location 7"
+              placeholder={t("bgsheet_panel_new_id_placeholder")}
               className="w-full bg-gray-900/60 border border-gray-600 rounded px-2 py-1.5 text-xs text-gray-300 placeholder-gray-600 focus:ring-1 focus:ring-[#619CD1] outline-none"
             />
             <button
@@ -202,7 +204,7 @@ export default function BgDetectionPanel({
               disabled={!newIdInput.trim()}
               className="w-full px-3 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-300 rounded text-xs font-bold transition-colors"
             >
-              + Add
+              {t("bgsheet_panel_add")}
             </button>
           </div>
         )}
@@ -220,19 +222,18 @@ export default function BgDetectionPanel({
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                 </svg>
-                Generating...
+                {t("bgsheet_generating")}
               </>
             ) : selected.length > 0 ? (
-              `${isRegenerate ? "Regenerate" : "Generate"} Selected (${selected.length})`
+              `${isRegenerate ? t("bgsheet_regenerate_selected") : t("bgsheet_generate_selected")} (${selected.length})`
             ) : (
-              `${isRegenerate ? "Regenerate" : "Generate"} All (${eligible.length})`
+              `${isRegenerate ? t("bgsheet_regenerate_all") : t("bgsheet_generate_all")} (${eligible.length})`
             )}
           </button>
           {eligible.length < backgrounds.length && (
             <p className="mt-2 text-[10px] leading-snug text-amber-400/80">
-              {backgrounds.length - eligible.length} background
-              {backgrounds.length - eligible.length === 1 ? "" : "s"} skipped — generate a
-              master reference on the card first.
+              {backgrounds.length - eligible.length}
+              {t("bgsheet_skipped_suffix")} — {t("bgsheet_no_reference_note")}
             </p>
           )}
         </div>
@@ -261,7 +262,8 @@ function BgRow({
   onToggleSelect: () => void;
   onRemove: () => void;
 }) {
-  const disabledReason = "No master reference — generate one on the card first";
+  const { t } = useLanguage();
+  const disabledReason = t("bgsheet_no_reference_note");
   return (
     <div
       className={`group flex items-center gap-2 rounded-full pl-2 pr-1 py-1.5 transition-colors ${
@@ -291,7 +293,7 @@ function BgRow({
       <button
         onClick={onRemove}
         className="shrink-0 w-5 h-5 flex items-center justify-center rounded-full text-gray-500 hover:text-red-600 hover:bg-red-500/10 opacity-0 group-hover:opacity-100 transition-opacity"
-        title="Remove background"
+        title={t("bgsheet_remove_background")}
       >
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
           <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
