@@ -1423,3 +1423,198 @@ imagegen_csv_help_bg_id,배경 ID 열이 배경 레퍼런스를 지정합니다.
 imagegen_aspect_landscape,가로 (16:9),,Landscape (16:9)
 imagegen_aspect_portrait,세로 (9:16),,Portrait (9:16)
 imagegen_aspect_square,정사각 (1:1),,Square (1:1)
+charlabel_back,뒤로,,Back
+charlabel_series_id,시리즈 ID,,Series ID
+charlabel_link_to_project,프로젝트에 연결,,Link to Project
+charlabel_link_tooltip,이 시리즈 ID를 프로젝트에 저장해 프롬프트 조립 단계에서 마스터 캐릭터를 사용하도록 합니다,,Persist this Series ID onto the project so prompt-assembly stages use its master characters
+charlabel_linked_to_series,연결된 시리즈:,,Linked to series:
+charlabel_series_not_created,(아직 생성되지 않은 시리즈),,(series not created yet)
+charlabel_not_linked,프로젝트 시리즈에 연결되지 않음,,Not linked to a project series
+charlabel_link_cleared,이 프로젝트의 시리즈 연결을 해제했습니다.,,Cleared the series link for this project.
+charlabel_linked_prefix,시리즈 ,,Linked to series 
+charlabel_linked_suffix,에 연결되었습니다.,,.
+charlabel_linked_new_series,연결되었습니다. 새 시리즈 — 마스터 캐릭터가 아직 없습니다.,,Linked. New series — no master characters yet.
+charlabel_link_failed,시리즈 연결에 실패했습니다,,Failed to link series
+charlabel_episode,에피소드,,Episode
+charlabel_run,실행,,Run
+charlabel_cancel,취소,,Cancel
+charlabel_load_review_json,리뷰 JSON 불러오기,,Load Review JSON
+charlabel_load_review_json_tooltip,character-qa-xlsx-to-json.ts 리뷰 JSON을 AI 추출 작업 없이 아래 패널로 바로 불러옵니다,,"Load a character-qa-xlsx-to-json.ts review JSON directly into the panel below, skipping the AI extraction job"
+charlabel_episode_text,에피소드 텍스트,,Episode Text
+charlabel_submit_failed,캐릭터 라벨링 작업 제출에 실패했습니다,,Failed to submit character labeling job
+charlabel_cancel_failed,캐릭터 라벨링 작업 취소에 실패했습니다,,Failed to cancel character labeling job
+charlabel_status_failed,캐릭터 라벨링 작업 상태 조회에 실패했습니다,,Failed to get character labeling job status
+charlabel_error_no_project,프로젝트 ID가 없습니다,,No project ID
+charlabel_error_no_text,에피소드 텍스트 또는 S3 키가 필요합니다,,Episode text or S3 key is required
+charlabel_invalid_review_json,"캐릭터 라벨링 리뷰 JSON 형식이 아닙니다 (""proposedUpserts"" 배열이 없습니다).",,"File does not look like a character labeling review JSON (missing ""proposedUpserts"" array)."
+charlabel_load_review_failed,리뷰 JSON 불러오기에 실패했습니다,,Failed to load review JSON
+charlabel_result_approved,승인,,Approved
+charlabel_result_rejected,거부,,rejected
+charlabel_result_unresolved,미해결,,unresolved
+charlabel_promoted_prefix,캐릭터 ,,For character 
+charlabel_promoted_middle,의 ,,", promoted "
+charlabel_promoted_suffix, 항목을 마스터로 승격했습니다.,, to master.
+charlabel_review_title,캐릭터 라벨링 검토,,Character Labeling Review
+charlabel_stat_new,신규,,New
+charlabel_stat_changed,변경,,Changed
+charlabel_stat_unchanged,유지,,Unchanged
+charlabel_stat_ambiguous,모호,,Ambiguous
+charlabel_band_high,높은 신뢰도,,High confidence
+charlabel_band_review,검토 필요,,Needs review
+charlabel_band_low,낮은 신뢰도,,Low confidence
+charlabel_approve,승인,,Approve
+charlabel_reject,거부,,Reject
+charlabel_decision_required,결정이 필요합니다 — 매칭을 선택하거나 신규로 등록할 때까지 건너뜁니다.,,Decision required — will be skipped until a match is chosen or this is registered as new.
+charlabel_match,매칭,,Match
+charlabel_choose_character,캐릭터 선택,,Choose character
+charlabel_fixed_trait_conflict,고정 속성 충돌,,Fixed Trait Conflict
+charlabel_policy_episode_override,에피소드 오버라이드,,Episode override
+charlabel_policy_master_update,마스터 업데이트,,Master update
+charlabel_policy_reject,거부,,Reject
+charlabel_diff_master,마스터,,Master
+charlabel_diff_episode,에피소드,,Episode
+charlabel_match_breakdown,매칭 상세,,Match breakdown
+charlabel_approve_failed,캐릭터 라벨링 제안 승인에 실패했습니다,,Failed to approve character labeling proposals
+charlabel_character_fallback,캐릭터,,Character
+charlabel_promotion_title,마스터 승격 제안,,Master Promotion Proposals
+charlabel_promotion_desc_prefix,이 속성 값들은 ,,These attribute values repeat across 
+charlabel_promotion_desc_suffix,"개 이상의 에피소드 오버라이드에서 반복되어 마스터 레코드에 속할 수 있습니다. 커밋하면 정본으로 기록되고, 거절해도 마스터는 그대로 유지됩니다.",,+ episode overrides and may belong on the master record. Committing writes canonical; declining leaves the master untouched.
+charlabel_episodes_count_suffix,개 에피소드,, episodes
+charlabel_commit_to_master,마스터에 커밋,,Commit to master
+charlabel_decline,거절,,Decline
+charlabel_promotion_scan_failed,마스터 승격 후보 조회에 실패했습니다,,Failed to scan for master promotions
+charlabel_promotion_commit_failed,마스터 승격 커밋에 실패했습니다,,Failed to commit master promotion
+charsheet_genre_label,장르,,Genre
+charsheet_genre_fantasy,판타지,,Fantasy
+charsheet_genre_scifi,SF,,Sci-Fi
+charsheet_genre_romance,로맨스,,Romance
+charsheet_genre_action,액션,,Action
+charsheet_genre_slice_of_life,일상,,Slice of Life
+charsheet_genre_horror,호러,,Horror
+charsheet_genre_mystery,미스터리,,Mystery
+charsheet_genre_isekai,이세계,,Isekai
+charsheet_add_character,캐릭터 추가,,Add Character
+charsheet_add_character_title,캐릭터를 직접 추가합니다,,Add character manually
+charsheet_add,추가,,Add
+charsheet_add_new_character_title,새 캐릭터 추가,,Add new character
+charsheet_export,내보내기,,Export
+charsheet_export_json_title,JSON으로 내보내기,,Export to JSON
+charsheet_import,가져오기,,Import
+charsheet_import_json_title,JSON에서 가져오기,,Import from JSON
+charsheet_toast_delete_failed,삭제 실패,,Delete Failed
+charsheet_toast_unknown_error,알 수 없는 오류,,Unknown error
+charsheet_toast_unknown_error_occurred,알 수 없는 오류가 발생했습니다,,Unknown error occurred
+charsheet_toast_save_image_failed,이미지 저장에 실패했습니다,,Failed to save image
+charsheet_toast_profile_updated,프로필이 업데이트되었습니다,,Profile Updated
+charsheet_toast_profile_updated_desc,편집한 프로필이 저장되었습니다.,,Your edited profile has been saved.
+charsheet_toast_save_edited_profile_failed,편집한 프로필 저장에 실패했습니다,,Failed to save edited profile
+charsheet_toast_warning,경고,,Warning
+charsheet_toast_no_project_desc,선택된 프로젝트가 없습니다. 새로고침하면 변경사항이 유지되지 않습니다.,,No project selected. Changes will not persist after refresh.
+charsheet_toast_series_sheet,시리즈 아이덴티티 시트 사용,,Using Series Identity Sheet
+charsheet_toast_series_sheet_desc_suffix,의 시트를 시리즈 마스터에서 불러왔습니다 — 재생성하지 않았습니다.,,'s sheet was loaded from the series master — not regenerated.
+charsheet_toast_profile_required,프로필 이미지 필요,,Profile Required
+charsheet_toast_profile_required_desc,캐릭터 일관성을 위해 먼저 프로필 이미지를 생성하세요.,,Please generate a profile image first for character consistency.
+charsheet_error_profile_load_failed,프로필 이미지를 불러오지 못했습니다. 프로필을 다시 생성해 보세요.,,Failed to load profile image. Please try regenerating the profile.
+charsheet_toast_link_failed,연결 실패,,Link Failed
+charsheet_toast_link_failed_desc,연결 저장에 실패했습니다,,Failed to save the link
+charsheet_toast_promoted,시리즈 마스터로 승격됨,,Promoted to Series Master
+charsheet_toast_promoted_desc_suffix,의 시트가 이 시리즈의 공유 아이덴티티 기준이 되었습니다.,,'s sheet is now the shared identity anchor for this series.
+charsheet_toast_promote_failed,승격 실패,,Promote Failed
+charsheet_toast_promote_failed_desc,시트 승격에 실패했습니다,,Failed to promote sheet
+charsheet_toast_master_sheet_required,마스터 시트 필요,,Master Sheet Required
+charsheet_toast_master_sheet_required_desc,캐릭터 일관성을 위해 먼저 마스터 시트를 생성하세요.,,Please generate a master sheet first for character consistency.
+charsheet_error_master_sheet_load_failed,마스터 시트 이미지를 불러오지 못했습니다. 마스터 시트를 다시 생성해 보세요.,,Failed to load master sheet image. Please try regenerating the master sheet.
+charsheet_toast_character_added,캐릭터가 추가되었습니다,,Character Added
+charsheet_toast_character_added_desc,새 캐릭터 슬롯이 생성되었습니다. 아래에서 세부 정보를 입력하세요.,,New character slot created. Fill in the details below.
+charsheet_toast_add_character_failed,캐릭터 추가 실패,,Failed to Add Character
+charsheet_toast_modes_detected,모드 감지됨,,Modes Detected
+charsheet_toast_modes_found_prefix,모드 ,,Found 
+charsheet_toast_modes_found_middle,개를 찾았습니다. 캐릭터: ,, mode(s) for 
+charsheet_toast_modes_found_suffix,.,,.
+charsheet_toast_no_modes,모드 없음,,No Modes Found
+charsheet_toast_no_modes_desc_prefix,텍스트에서 ,,No specific modes/variations found for 
+charsheet_toast_no_modes_desc_suffix,의 특정 모드/변형을 찾지 못했습니다.,, in the text.
+charsheet_toast_detection_failed,감지 실패,,Detection Failed
+charsheet_toast_no_project,선택된 프로젝트가 없습니다,,No project selected
+charsheet_toast_import_success,가져오기 완료,,Import Successful
+charsheet_toast_import_desc_prefix,캐릭터 ,,Imported 
+charsheet_toast_import_desc_suffix,개를 가져왔습니다.,, character(s).
+charsheet_toast_import_failed,가져오기 실패,,Import Failed
+charsheet_error_invalid_json,잘못된 JSON: characters 배열이 없습니다,,Invalid JSON: missing characters array
+charsheet_error_invalid_json_file,잘못된 JSON 파일입니다,,Invalid JSON file
+charsheet_error_read_file_failed,파일을 읽지 못했습니다,,Failed to read file
+charsheet_no_characters,아직 추출된 캐릭터가 없습니다,,No characters extracted yet
+charsheet_no_characters_hint,스토리 텍스트를 분석해 캐릭터를 추출하세요.,,Analyze the story text to extract characters.
+charsheet_generate_sheet_first,먼저 캐릭터의 디자인 시트를 생성하세요,,Generate the character's design sheet first
+charsheet_generate_profile_first,먼저 프로필 이미지를 생성하세요 (고급 설정),,Generate a profile image first (Advanced Settings)
+charsheet_regenerate,재생성,,Regenerate
+charsheet_generate_character,캐릭터 생성,,Generate Character
+charsheet_badge_series,시리즈,,Series
+charsheet_badge_local,로컬,,Local
+charsheet_edit_name,이름 수정,,Edit name
+charsheet_download,다운로드,,Download
+charsheet_confirm_delete_mode_prefix,모드 ,,Delete mode 
+charsheet_confirm_delete_mode_suffix, 을(를) 삭제할까요?,,?
+charsheet_confirm_delete_character_prefix,캐릭터 ,,Delete 
+charsheet_confirm_delete_character_suffix, 및 모든 모드를 삭제할까요?,, and all its modes?
+charsheet_delete_mode,모드 삭제,,Delete mode
+charsheet_delete_character,캐릭터 삭제,,Delete character
+charsheet_field_role,역할,,Role
+charsheet_field_age,나이,,Age
+charsheet_field_gender,성별,,Gender
+charsheet_field_traits,"특징 (머리, 눈, 이목구비)",,"Traits (hair, eyes, features)"
+charsheet_based_on,기반 캐릭터:,,Based on:
+charsheet_sheet_linked,시트 연결됨,,sheet linked
+charsheet_no_sheet_yet,아직 디자인 시트 없음,,no design sheet yet
+charsheet_template_reference,템플릿 참조,,Template Reference
+charsheet_template_reference_title,이 캐릭터의 참조로 템플릿 이미지를 사용합니다,,Use template images as a reference for this character
+charsheet_template_change,변경,,change
+charsheet_reference_image_btn,참조 이미지,,Reference Image
+charsheet_upload_reference_title,참조 이미지 업로드,,Upload reference images
+charsheet_reference_alt,참조,,Reference
+charsheet_remove_reference,참조 제거,,Remove reference
+charsheet_profile_alt,프로필,,profile
+charsheet_mode_prompt,모드 프롬프트,,Mode Prompt
+charsheet_character_design_prompt,캐릭터 디자인 프롬프트,,Character Design Prompt
+charsheet_blocked_mode_hint,먼저 캐릭터의 디자인 시트를 생성하세요 — 모드는 이를 참조로 사용합니다.,,Generate the character's design sheet first — modes use it as their reference.
+charsheet_blocked_char_hint,디자인 시트를 생성하려면 먼저 프로필 이미지가 필요합니다 — 고급 설정을 여세요.,,Profile image required before generating the design sheet — open Advanced Settings.
+charsheet_advanced_settings,고급 설정,,Advanced Settings
+charsheet_no_profile,프로필 없음,,No profile
+charsheet_profile_image_label,프로필 이미지 (1:1),,Profile Image (1:1)
+charsheet_generating_short,생성 중...,,Generating...
+charsheet_regenerate_profile,프로필 재생성,,Regenerate Profile
+charsheet_generate_profile,프로필 생성,,Generate Profile
+charsheet_edit,편집,,Edit
+charsheet_character_master,캐릭터 마스터,,Character Master
+charsheet_not_linked,연결 안 됨,,Not linked
+charsheet_promoting,승격 중...,,Promoting...
+charsheet_promote_to_series,시리즈 마스터로 승격,,Promote to Series Master
+charsheet_role_unknown,미정,,Unknown
+charsheet_role_protagonist,주인공,,Protagonist
+charsheet_role_antagonist,적대자,,Antagonist
+charsheet_role_supporting,조연,,Supporting
+charsheet_role_minor,단역,,Minor
+charsheet_modes_label,모드,,Modes
+charsheet_detect_from_text,텍스트에서 감지,,Detect from Text
+charsheet_add_mode,모드 추가,,Add Mode
+charsheet_mode_name_placeholder,"모드 이름 (예: ""전투 갑옷"")",,"Mode name (e.g. ""Battle Armor"")"
+charsheet_mode_desc_placeholder,"의상, 포즈, 상황을 설명하세요...",,"Describe the outfit, pose, or situation..."
+charsheet_cancel,취소,,Cancel
+charsheet_edit_profile_title,프로필 편집,,Edit Profile
+charsheet_edit_prompt_label,무엇을 바꾸고 싶으신가요?,,What do you want to change?
+charsheet_edit_prompt_placeholder,"예: 머리색을 파란색으로, 눈을 초록색으로, 뺨에 흉터 추가, 의상을 빨간 드레스로...",,"e.g., Change hair color to blue, Make eyes green, Add a scar on the cheek, Change outfit to a red dress..."
+charsheet_edit_prompt_hint,바꾸고 싶은 부분을 구체적으로 적어주세요. AI는 나머지를 그대로 유지하려고 합니다.,,Be specific about what you want to change. The AI will try to preserve everything else.
+charsheet_edit_prompt_required,무엇을 바꿀지 설명하는 편집 프롬프트를 입력하세요,,Please enter an edit prompt describing what you want to change
+charsheet_processing,처리 중...,,Processing...
+charsheet_apply_edit,편집 적용,,Apply Edit
+charsheet_edit_error_load,처리를 위한 이미지 로드에 실패했습니다,,Failed to load image for processing
+charsheet_edit_error_convert,이미지 변환에 실패했습니다,,Failed to convert image
+charsheet_edit_error_failed,이미지 편집에 실패했습니다,,Failed to edit image
+charsheet_edit_error_no_image,API에서 이미지가 반환되지 않았습니다,,No image returned from API
+charsheet_edit_error_unexpected,예기치 않은 오류가 발생했습니다,,An unexpected error occurred
+charsheet_style_slots_label,스타일 참조 슬롯,,Style Reference Slots
+charsheet_style_slots_hint,스타일 참조 이미지를 업로드하세요. 선택한 스타일이 모든 캐릭터 생성에 적용됩니다.,,Upload style reference images. The selected style will be applied to all character generations.
+charsheet_style_click_select,클릭해 선택,,Click to select
+charsheet_style_slot_prefix,스타일,,Style
+charsheet_style_select_hint,스타일 이미지를 클릭해 활성 참조로 선택하세요.,,Click on a style image to select it as the active reference.
+charlabel_episode_placeholder,1화,,Ep. 1

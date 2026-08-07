@@ -5,7 +5,7 @@ import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { phrase } from "@/utils/phrases";
+import type { TranslationKey, Translate } from "@/lib/i18n";
 import {
   getChapter,
   updateCharacterImage,
@@ -32,7 +32,6 @@ import {
   uploadCharacterModeImage,
   uploadStyleSlotImage,
 } from "../services/s3";
-import type { Dictionary, Language } from "@/components/Types";
 import type { Character, CharacterSheetResultMetadata, Mode, StyleSlot } from "./types";
 import { migrateCharacter } from "./types";
 import {
@@ -51,17 +50,10 @@ import {
   type CustomMannequinTemplate,
 } from "../services/firestore/mannequinTemplates";
 
-interface LoaderProps {
-  dictionary: Dictionary;
-  language: Language;
-}
-
-const Loader: React.FC<LoaderProps> = ({ dictionary, language }) => (
+const Loader: React.FC<{ label: string }> = ({ label }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
     <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
-    <p className="text-sm text-gray-500 dark:text-gray-400">
-      {phrase(dictionary, "charsheet_ai_analyzing", language)}
-    </p>
+    <p className="text-sm text-gray-500 dark:text-gray-400">{label}</p>
   </div>
 );
 
@@ -110,7 +102,8 @@ const exportToJSON = (
 const importFromJSON = (
   file: File,
   onSuccess: (data: CharacterSheetExport) => void,
-  onError: (error: string) => void
+  onError: (error: string) => void,
+  t: Translate
 ): void => {
   const reader = new FileReader();
   reader.onload = (e) => {
@@ -119,7 +112,7 @@ const importFromJSON = (
 
       // Validate basic structure
       if (!parsed.characters || !Array.isArray(parsed.characters)) {
-        throw new Error("Invalid JSON: missing characters array");
+        throw new Error(t("charsheet_error_invalid_json"));
       }
 
       // Ensure backwards compatibility with defaults
@@ -136,23 +129,24 @@ const importFromJSON = (
 
       onSuccess(safeData);
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Invalid JSON file");
+      onError(err instanceof Error ? err.message : t("charsheet_error_invalid_json_file"));
     }
   };
-  reader.onerror = () => onError("Failed to read file");
+  reader.onerror = () => onError(t("charsheet_error_read_file_failed"));
   reader.readAsText(file);
 };
 
-// Genre options for the selector
-const GENRE_OPTIONS = [
-  { value: "fantasy", label: "Fantasy" },
-  { value: "sci-fi", label: "Sci-Fi" },
-  { value: "romance", label: "Romance" },
-  { value: "action", label: "Action" },
-  { value: "slice-of-life", label: "Slice of Life" },
-  { value: "horror", label: "Horror" },
-  { value: "mystery", label: "Mystery" },
-  { value: "isekai", label: "Isekai" },
+// Genre options for the selector. Labels are explicit keys, never a template literal —
+// a dynamic key would defeat the `TranslationKey` type check.
+const GENRE_OPTIONS: Array<{ value: string; labelKey: TranslationKey }> = [
+  { value: "fantasy", labelKey: "charsheet_genre_fantasy" },
+  { value: "sci-fi", labelKey: "charsheet_genre_scifi" },
+  { value: "romance", labelKey: "charsheet_genre_romance" },
+  { value: "action", labelKey: "charsheet_genre_action" },
+  { value: "slice-of-life", labelKey: "charsheet_genre_slice_of_life" },
+  { value: "horror", labelKey: "charsheet_genre_horror" },
+  { value: "mystery", labelKey: "charsheet_genre_mystery" },
+  { value: "isekai", labelKey: "charsheet_genre_isekai" },
 ];
 
 /**
@@ -194,7 +188,7 @@ const getBase64FromImageSrc = async (src: string | undefined): Promise<string | 
 export default function CharacterSheetGenerator() {
   const { setStageResult, characterSheetGenerator, startCharacterSheetAnalysis, clearCharacterSheetAnalysis, setCharacterSheetResult, customApiKey } = useMithril();
   const { toast } = useToast();
-  const { language, dictionary } = useLanguage();
+  const { t } = useLanguage();
   const { currentProjectId, currentProject } = useProject();
   const { isAnalyzing, error: analysisError, result: contextResult } = characterSheetGenerator;
 
@@ -455,11 +449,11 @@ export default function CharacterSheetGenerator() {
       console.error("Auto-save failed for image:", error);
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "charsheet_toast_save_failed", language),
-        description: error instanceof Error ? error.message : "Failed to save image",
+        title: t("charsheet_toast_save_failed"),
+        description: error instanceof Error ? error.message : t("charsheet_toast_save_image_failed"),
       });
     }
-  }, [currentProjectId, styleKeyword, characterBasePrompt, genre, styleSlots, activeStyleIndex, setCharacterSheetResult, toast, dictionary, language]);
+  }, [currentProjectId, styleKeyword, characterBasePrompt, genre, styleSlots, activeStyleIndex, setCharacterSheetResult, toast, t]);
 
   // Helper to sync current state to context (for navigation persistence)
   const syncContextResult = useCallback((updatedCharacters: Character[]) => {
@@ -563,8 +557,8 @@ export default function CharacterSheetGenerator() {
         console.error("Failed to delete character:", error);
         toast({
           variant: "destructive",
-          title: "Delete Failed",
-          description: error instanceof Error ? error.message : "Unknown error",
+          title: t("charsheet_toast_delete_failed"),
+          description: error instanceof Error ? error.message : t("charsheet_toast_unknown_error"),
         });
       }
     }
@@ -708,8 +702,8 @@ export default function CharacterSheetGenerator() {
       console.error(`Failed to generate profile for ${character.name}:`, e);
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "charsheet_toast_image_failed", language),
-        description: `${character.name}: ${e instanceof Error ? e.message : "Unknown error"}`,
+        title: t("charsheet_toast_image_failed"),
+        description: `${character.name}: ${e instanceof Error ? e.message : t("charsheet_toast_unknown_error")}`,
       });
       setCharacters((prev) =>
         prev.map((c) => (c.id === characterId ? { ...c, profileIsGenerating: false } : c))
@@ -753,23 +747,23 @@ export default function CharacterSheetGenerator() {
 
         toast({
           variant: "success",
-          title: "Profile Updated",
-          description: "Your edited profile has been saved.",
+          title: t("charsheet_toast_profile_updated"),
+          description: t("charsheet_toast_profile_updated_desc"),
         });
       } catch (error) {
         console.error("[handleEditProfile] Failed to save:", error);
         toast({
           variant: "destructive",
-          title: "Save Failed",
-          description: error instanceof Error ? error.message : "Failed to save edited profile",
+          title: t("charsheet_toast_save_failed"),
+          description: error instanceof Error ? error.message : t("charsheet_toast_save_edited_profile_failed"),
         });
       }
     } else {
       console.warn("[handleEditProfile] No currentProjectId - changes not saved to Firestore!");
       toast({
         variant: "destructive",
-        title: "Warning",
-        description: "No project selected. Changes will not persist after refresh.",
+        title: t("charsheet_toast_warning"),
+        description: t("charsheet_toast_no_project_desc"),
       });
     }
 
@@ -818,8 +812,8 @@ export default function CharacterSheetGenerator() {
 
       toast({
         variant: "success",
-        title: "Using Series Identity Sheet",
-        description: `${character.name}'s sheet was loaded from the series master — not regenerated.`,
+        title: t("charsheet_toast_series_sheet"),
+        description: `${character.name}${t("charsheet_toast_series_sheet_desc_suffix")}`,
       });
       return true;
     } catch (error) {
@@ -849,8 +843,8 @@ export default function CharacterSheetGenerator() {
     if (!profileSrc) {
       toast({
         variant: "destructive",
-        title: "Profile Required",
-        description: "Please generate a profile image first for character consistency.",
+        title: t("charsheet_toast_profile_required"),
+        description: t("charsheet_toast_profile_required_desc"),
       });
       return;
     }
@@ -885,7 +879,7 @@ export default function CharacterSheetGenerator() {
 
       // Validate profile image was converted successfully
       if (!profileRefBase64) {
-        throw new Error("Failed to load profile image. Please try regenerating the profile.");
+        throw new Error(t("charsheet_error_profile_load_failed"));
       }
 
       const response = await fetch("/api/generate_character_sheet/generate-master-sheet", {
@@ -958,8 +952,8 @@ export default function CharacterSheetGenerator() {
       console.error(`Failed to generate master sheet for ${character.name}:`, e);
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "charsheet_toast_image_failed", language),
-        description: `${character.name}: ${e instanceof Error ? e.message : "Unknown error"}`,
+        title: t("charsheet_toast_image_failed"),
+        description: `${character.name}: ${e instanceof Error ? e.message : t("charsheet_toast_unknown_error")}`,
       });
       setCharacters((prev) =>
         prev.map((c) => (c.id === characterId ? { ...c, masterSheetIsGenerating: false } : c))
@@ -985,8 +979,8 @@ export default function CharacterSheetGenerator() {
         console.error("Failed to link character to series master:", error);
         toast({
           variant: "destructive",
-          title: "Link Failed",
-          description: error instanceof Error ? error.message : "Failed to save the link",
+          title: t("charsheet_toast_link_failed"),
+          description: error instanceof Error ? error.message : t("charsheet_toast_link_failed_desc"),
         });
       }
     }
@@ -1027,15 +1021,15 @@ export default function CharacterSheetGenerator() {
 
       toast({
         variant: "success",
-        title: "Promoted to Series Master",
-        description: `${character.name}'s sheet is now the shared identity anchor for this series.`,
+        title: t("charsheet_toast_promoted"),
+        description: `${character.name}${t("charsheet_toast_promoted_desc_suffix")}`,
       });
     } catch (error) {
       console.error("Failed to promote sheet to series master:", error);
       toast({
         variant: "destructive",
-        title: "Promote Failed",
-        description: error instanceof Error ? error.message : "Failed to promote sheet",
+        title: t("charsheet_toast_promote_failed"),
+        description: error instanceof Error ? error.message : t("charsheet_toast_promote_failed_desc"),
       });
     } finally {
       setIsPromoting((prev) => ({ ...prev, [characterId]: false }));
@@ -1054,8 +1048,8 @@ export default function CharacterSheetGenerator() {
     if (!masterSheetSrc) {
       toast({
         variant: "destructive",
-        title: "Master Sheet Required",
-        description: "Please generate a master sheet first for character consistency.",
+        title: t("charsheet_toast_master_sheet_required"),
+        description: t("charsheet_toast_master_sheet_required_desc"),
       });
       return;
     }
@@ -1081,7 +1075,7 @@ export default function CharacterSheetGenerator() {
 
       // Validate master sheet was converted successfully
       if (!masterSheetRefBase64) {
-        throw new Error("Failed to load master sheet image. Please try regenerating the master sheet.");
+        throw new Error(t("charsheet_error_master_sheet_load_failed"));
       }
 
       const response = await fetch("/api/generate_character_sheet/generate-mode", {
@@ -1149,8 +1143,8 @@ export default function CharacterSheetGenerator() {
       console.error(`Failed to generate mode ${mode.name}:`, e);
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "charsheet_toast_image_failed", language),
-        description: `${mode.name}: ${e instanceof Error ? e.message : "Unknown error"}`,
+        title: t("charsheet_toast_image_failed"),
+        description: `${mode.name}: ${e instanceof Error ? e.message : t("charsheet_toast_unknown_error")}`,
       });
       setCharacters((prev) =>
         prev.map((c) =>
@@ -1267,15 +1261,15 @@ export default function CharacterSheetGenerator() {
 
         toast({
           variant: "success",
-          title: "Character Added",
-          description: "New character slot created. Fill in the details below.",
+          title: t("charsheet_toast_character_added"),
+          description: t("charsheet_toast_character_added_desc"),
         });
       } catch (error) {
         console.error("Failed to add character:", error);
         toast({
           variant: "destructive",
-          title: "Failed to Add Character",
-          description: error instanceof Error ? error.message : "Unknown error occurred",
+          title: t("charsheet_toast_add_character_failed"),
+          description: error instanceof Error ? error.message : t("charsheet_toast_unknown_error_occurred"),
         });
       }
     } else {
@@ -1359,21 +1353,21 @@ export default function CharacterSheetGenerator() {
 
         toast({
           variant: "success",
-          title: "Modes Detected",
-          description: `Found ${detectedModes.length} mode(s) for ${character.name}.`,
+          title: t("charsheet_toast_modes_detected"),
+          description: `${t("charsheet_toast_modes_found_prefix")}${detectedModes.length}${t("charsheet_toast_modes_found_middle")}${character.name}${t("charsheet_toast_modes_found_suffix")}`,
         });
       } else {
         toast({
-          title: "No Modes Found",
-          description: `No specific modes/variations found for ${character.name} in the text.`,
+          title: t("charsheet_toast_no_modes"),
+          description: `${t("charsheet_toast_no_modes_desc_prefix")}${character.name}${t("charsheet_toast_no_modes_desc_suffix")}`,
         });
       }
     } catch (e: unknown) {
       console.error("Failed to detect modes:", e);
       toast({
         variant: "destructive",
-        title: "Detection Failed",
-        description: e instanceof Error ? e.message : "Unknown error",
+        title: t("charsheet_toast_detection_failed"),
+        description: e instanceof Error ? e.message : t("charsheet_toast_unknown_error"),
       });
     } finally {
       setIsDetectingModes((prev) => ({ ...prev, [characterId]: false }));
@@ -1474,8 +1468,8 @@ export default function CharacterSheetGenerator() {
     if (!currentProjectId) {
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "charsheet_toast_save_failed", language),
-        description: "No project selected",
+        title: t("charsheet_toast_save_failed"),
+        description: t("charsheet_toast_no_project"),
       });
       return;
     }
@@ -1569,20 +1563,20 @@ export default function CharacterSheetGenerator() {
       setIsSaved(true);
       toast({
         variant: "success",
-        title: phrase(dictionary, "charsheet_toast_saved", language),
-        description: phrase(dictionary, "charsheet_toast_saved_desc", language),
+        title: t("charsheet_toast_saved"),
+        description: t("charsheet_toast_saved_desc"),
       });
     } catch (error) {
       console.error("Save failed:", error);
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "charsheet_toast_save_failed", language),
-        description: error instanceof Error ? error.message : phrase(dictionary, "charsheet_toast_save_failed_desc", language),
+        title: t("charsheet_toast_save_failed"),
+        description: error instanceof Error ? error.message : t("charsheet_toast_save_failed_desc"),
       });
     } finally {
       setIsSaving(false);
     }
-  }, [currentProjectId, characters, styleKeyword, characterBasePrompt, genre, styleSlots, activeStyleIndex, setStageResult, setCharacterSheetResult, toast, dictionary, language]);
+  }, [currentProjectId, characters, styleKeyword, characterBasePrompt, genre, styleSlots, activeStyleIndex, setStageResult, setCharacterSheetResult, toast, t]);
 
   // Generate all profiles that don't have images
   const handleGenerateAll = async () => {
@@ -1612,17 +1606,18 @@ export default function CharacterSheetGenerator() {
 
         toast({
           variant: "success",
-          title: "Import Successful",
-          description: `Imported ${data.characters.length} character(s).`,
+          title: t("charsheet_toast_import_success"),
+          description: `${t("charsheet_toast_import_desc_prefix")}${data.characters.length}${t("charsheet_toast_import_desc_suffix")}`,
         });
       },
       (errorMessage) => {
         toast({
           variant: "destructive",
-          title: "Import Failed",
+          title: t("charsheet_toast_import_failed"),
           description: errorMessage,
         });
-      }
+      },
+      t
     );
 
     // Reset file input
@@ -1634,9 +1629,9 @@ export default function CharacterSheetGenerator() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="text-center flex-1">
-          <h2 className="text-2xl font-bold mb-2">{phrase(dictionary, "charsheet_title", language)}</h2>
+          <h2 className="text-2xl font-bold mb-2">{t("charsheet_title")}</h2>
           <p className="text-gray-500 dark:text-gray-400 text-sm">
-            {phrase(dictionary, "charsheet_subtitle", language)}
+            {t("charsheet_subtitle")}
           </p>
         </div>
       </div>
@@ -1646,7 +1641,7 @@ export default function CharacterSheetGenerator() {
         <div className="flex flex-col items-center justify-center space-y-4 py-12">
           <div className="animate-spin rounded-full h-10 w-10 border-t-4 border-b-4 border-[#619CD1]"></div>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            {phrase(dictionary, "charsheet_loading", language)}
+            {t("charsheet_loading")}
           </p>
         </div>
       )}
@@ -1656,13 +1651,13 @@ export default function CharacterSheetGenerator() {
         <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg space-y-4">
           <h3 className="text-sm font-bold text-gray-700 dark:text-gray-300 flex items-center gap-2">
             <span className="w-1 h-4 bg-[#619CD1] rounded-full"></span>
-            {phrase(dictionary, "charsheet_global_config", language)}
+            {t("charsheet_global_config")}
           </h3>
 
           {/* Genre Selector */}
           <div>
             <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-              Genre
+              {t("charsheet_genre_label")}
             </label>
             <select
               value={genre}
@@ -1674,7 +1669,7 @@ export default function CharacterSheetGenerator() {
             >
               {GENRE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
-                  {opt.label}
+                  {t(opt.labelKey)}
                 </option>
               ))}
             </select>
@@ -1682,7 +1677,7 @@ export default function CharacterSheetGenerator() {
 
           <div>
             <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-              {phrase(dictionary, "charsheet_base_prompt", language)}
+              {t("charsheet_base_prompt")}
             </label>
             <textarea
               value={characterBasePrompt}
@@ -1692,13 +1687,13 @@ export default function CharacterSheetGenerator() {
               }}
               rows={2}
               className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm resize-none"
-              placeholder={phrase(dictionary, "charsheet_base_prompt_placeholder", language)}
+              placeholder={t("charsheet_base_prompt_placeholder")}
             />
           </div>
 
           <div>
             <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-              {phrase(dictionary, "charsheet_style_keywords", language)}
+              {t("charsheet_style_keywords")}
             </label>
             <input
               type="text"
@@ -1707,7 +1702,7 @@ export default function CharacterSheetGenerator() {
                 setStyleKeyword(e.target.value);
                 setIsSaved(false);
               }}
-              placeholder={phrase(dictionary, "charsheet_style_placeholder", language)}
+              placeholder={t("charsheet_style_placeholder")}
               className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none text-sm"
             />
           </div>
@@ -1732,7 +1727,7 @@ export default function CharacterSheetGenerator() {
               {fileName}
             </span>
             <span className="text-xs text-gray-500 dark:text-gray-400">
-              {originalText.length.toLocaleString()} {phrase(dictionary, "chars", language)}
+              {originalText.length.toLocaleString()} {t("chars")}
             </span>
           </div>
           <div className="max-h-24 overflow-y-auto scrollbar-hide">
@@ -1745,7 +1740,7 @@ export default function CharacterSheetGenerator() {
       ) : (
         <div className="p-4 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
           <p className="text-sm text-yellow-700 dark:text-yellow-400">
-            {phrase(dictionary, "storysplitter_upload_file_first", language)}
+            {t("storysplitter_upload_file_first")}
           </p>
         </div>
       ))}
@@ -1758,31 +1753,31 @@ export default function CharacterSheetGenerator() {
             className="px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
           >
             <Sparkles className="w-5 h-5" />
-            {phrase(dictionary, "charsheet_analyze_text", language)}
+            {t("charsheet_analyze_text")}
           </button>
           <button
             onClick={handleAddCharacter}
             className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-medium px-4 py-3 rounded-lg transition-colors"
-            title="Add character manually"
+            title={t("charsheet_add_character_title")}
           >
             <UserPlus className="w-5 h-5" />
-            <span>Add Character</span>
+            <span>{t("charsheet_add_character")}</span>
           </button>
           <button
             onClick={() => exportToJSON(characters, genre, styleKeyword, characterBasePrompt, styleSlots, activeStyleIndex)}
             className="flex items-center gap-2 bg-gray-600 hover:bg-gray-700 text-white font-medium px-4 py-3 rounded-lg transition-colors"
-            title="Export to JSON"
+            title={t("charsheet_export_json_title")}
           >
             <FileDown className="w-5 h-5" />
-            <span>Export</span>
+            <span>{t("charsheet_export")}</span>
           </button>
           <button
             onClick={() => jsonImportInputRef.current?.click()}
             className="flex items-center gap-2 bg-gray-600 hover:bg-gray-700 text-white font-medium px-4 py-3 rounded-lg transition-colors"
-            title="Import from JSON"
+            title={t("charsheet_import_json_title")}
           >
             <FileUp className="w-5 h-5" />
-            <span>Import</span>
+            <span>{t("charsheet_import")}</span>
           </button>
         </div>
       )}
@@ -1793,13 +1788,13 @@ export default function CharacterSheetGenerator() {
           className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 px-4 py-3 rounded-lg"
           role="alert"
         >
-          <strong className="font-bold">{phrase(dictionary, "storysplitter_error", language)} </strong>
+          <strong className="font-bold">{t("storysplitter_error")} </strong>
           <span>{error}</span>
         </div>
       )}
 
       {/* Loader */}
-      {!isLoadingData && isAnalyzing && <Loader dictionary={dictionary} language={language} />}
+      {!isLoadingData && isAnalyzing && <Loader label={t("charsheet_ai_analyzing")} />}
 
       {/* Results */}
       {!isLoadingData && characters.length > 0 && !isAnalyzing && (
@@ -1809,7 +1804,7 @@ export default function CharacterSheetGenerator() {
             <div className="flex items-center gap-4">
               <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
                 <span className="w-1 h-5 bg-[#619CD1] rounded-full"></span>
-                {phrase(dictionary, "charsheet_characters", language)} ({characters.length})
+                {t("charsheet_characters")} ({characters.length})
               </h3>
             </div>
 
@@ -1817,10 +1812,10 @@ export default function CharacterSheetGenerator() {
               <button
                 onClick={handleAddCharacter}
                 className="flex items-center gap-2 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg transition-colors text-sm"
-                title="Add new character"
+                title={t("charsheet_add_new_character_title")}
               >
                 <UserPlus className="w-4 h-4" />
-                <span>Add</span>
+                <span>{t("charsheet_add")}</span>
               </button>
               <button
                 onClick={handleSave}
@@ -1838,7 +1833,7 @@ export default function CharacterSheetGenerator() {
                 ) : (
                   <Save className="w-4 h-4" />
                 )}
-                <span>{isSaving ? phrase(dictionary, "charsheet_saving", language) : isSaved ? phrase(dictionary, "charsheet_saved", language) : phrase(dictionary, "charsheet_save", language)}</span>
+                <span>{isSaving ? t("charsheet_saving") : isSaved ? t("charsheet_saved") : t("charsheet_save")}</span>
               </button>
               <button
                 onClick={handleGenerateAll}
@@ -1846,23 +1841,23 @@ export default function CharacterSheetGenerator() {
                 className="flex items-center gap-2 px-3 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-colors text-sm disabled:opacity-50"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>{phrase(dictionary, "charsheet_generate_all", language)}</span>
+                <span>{t("charsheet_generate_all")}</span>
               </button>
               <button
                 onClick={() => exportToJSON(characters, genre, styleKeyword, characterBasePrompt, styleSlots, activeStyleIndex)}
                 className="flex items-center gap-2 bg-gray-600 hover:bg-gray-700 text-white font-medium px-3 py-1.5 rounded-lg transition-colors text-sm"
-                title="Export to JSON"
+                title={t("charsheet_export_json_title")}
               >
                 <FileDown className="w-4 h-4" />
-                <span>Export</span>
+                <span>{t("charsheet_export")}</span>
               </button>
               <button
                 onClick={() => jsonImportInputRef.current?.click()}
                 className="flex items-center gap-2 bg-gray-600 hover:bg-gray-700 text-white font-medium px-3 py-1.5 rounded-lg transition-colors text-sm"
-                title="Import from JSON"
+                title={t("charsheet_import_json_title")}
               >
                 <FileUp className="w-4 h-4" />
-                <span>Import</span>
+                <span>{t("charsheet_import")}</span>
               </button>
               <button
                 onClick={() => {

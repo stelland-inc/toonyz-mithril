@@ -2,6 +2,7 @@
 
 import React, { useRef } from "react";
 import { Upload, X, Check } from "lucide-react";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { StyleSlot } from "./types";
 
 interface StyleSlotsProps {
@@ -32,6 +33,7 @@ export const StyleSlots: React.FC<StyleSlotsProps> = ({
   onDelete,
   disabled = false,
 }) => {
+  const { t } = useLanguage();
   const fileInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   const handleFileChange = (index: number, e: React.ChangeEvent<HTMLInputElement>) => {
@@ -69,10 +71,10 @@ export const StyleSlots: React.FC<StyleSlotsProps> = ({
   return (
     <div className="space-y-2">
       <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-        Style Reference Slots
+        {t("charsheet_style_slots_label")}
       </label>
       <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">
-        Upload style reference images. The selected style will be applied to all character generations.
+        {t("charsheet_style_slots_hint")}
       </p>
       <div className="grid grid-cols-4 gap-3">
         {slots.map((slot, index) => {
@@ -141,7 +143,7 @@ export const StyleSlots: React.FC<StyleSlotsProps> = ({
                     {!isActive && !disabled && (
                       <div className="absolute inset-0 bg-black/0 hover:bg-black/20 transition-colors flex items-center justify-center">
                         <span className="text-white text-xs font-medium opacity-0 hover:opacity-100">
-                          Click to select
+                          {t("charsheet_style_click_select")}
                         </span>
                       </div>
                     )}
@@ -150,7 +152,9 @@ export const StyleSlots: React.FC<StyleSlotsProps> = ({
                   // Empty slot
                   <div className="w-full h-full flex flex-col items-center justify-center bg-gray-50 dark:bg-gray-800">
                     <Upload className="w-5 h-5 text-gray-400 mb-1" />
-                    <span className="text-xs text-gray-400">Style {index + 1}</span>
+                    <span className="text-xs text-gray-400">
+                      {t("charsheet_style_slot_prefix")} {index + 1}
+                    </span>
                   </div>
                 )}
               </div>
@@ -164,7 +168,7 @@ export const StyleSlots: React.FC<StyleSlotsProps> = ({
                       : "text-gray-500 dark:text-gray-400"
                   }`}
                 >
-                  {slot.name || `Style ${index + 1}`}
+                  {slot.name || `${t("charsheet_style_slot_prefix")} ${index + 1}`}
                 </span>
               </div>
             </div>
@@ -175,7 +179,7 @@ export const StyleSlots: React.FC<StyleSlotsProps> = ({
       {/* No active style message */}
       {activeIndex === null && slots.some((s) => s.imageBase64 || s.imageUrl) && (
         <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-2">
-          Click on a style image to select it as the active reference.
+          {t("charsheet_style_select_hint")}
         </p>
       )}
     </div>

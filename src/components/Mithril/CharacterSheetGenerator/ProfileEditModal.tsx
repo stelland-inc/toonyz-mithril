@@ -2,6 +2,7 @@
 
 import React, { useState, useRef } from "react";
 import { X, Loader2, Sparkles } from "lucide-react";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 interface ProfileEditModalProps {
   isOpen: boolean;
@@ -30,6 +31,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
   styleReferenceBase64,
   customApiKey,
 }) => {
+  const { t } = useLanguage();
   const [editPrompt, setEditPrompt] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,11 +59,11 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
     // For URLs, use the image proxy
     const response = await fetch(`/api/image-proxy?url=${encodeURIComponent(originalImage)}`);
     if (!response.ok) {
-      throw new Error("Failed to load image for processing");
+      throw new Error(t("charsheet_edit_error_load"));
     }
     const data = await response.json();
     if (!data.base64) {
-      throw new Error("Failed to convert image");
+      throw new Error(t("charsheet_edit_error_convert"));
     }
     return data.base64;
   };
@@ -69,7 +71,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
   // Handle edit submission
   const handleSubmit = async () => {
     if (!editPrompt.trim()) {
-      setError("Please enter an edit prompt describing what you want to change");
+      setError(t("charsheet_edit_prompt_required"));
       return;
     }
 
@@ -93,18 +95,18 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || "Failed to edit image");
+        throw new Error(data.error || t("charsheet_edit_error_failed"));
       }
 
       if (data.imageBase64) {
         onSave(data.imageBase64);
         onClose();
       } else {
-        throw new Error("No image returned from API");
+        throw new Error(t("charsheet_edit_error_no_image"));
       }
     } catch (err) {
       console.error("Edit profile error:", err);
-      setError(err instanceof Error ? err.message : "An unexpected error occurred");
+      setError(err instanceof Error ? err.message : t("charsheet_edit_error_unexpected"));
     } finally {
       setIsProcessing(false);
     }
@@ -118,7 +120,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700">
           <div>
-            <h2 className="text-lg font-bold text-white">Edit Profile</h2>
+            <h2 className="text-lg font-bold text-white">{t("charsheet_edit_profile_title")}</h2>
             <p className="text-xs text-gray-400">{characterName}</p>
           </div>
           <button
@@ -137,7 +139,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
             <img
               ref={imgRef}
               src={originalImage}
-              alt={`${characterName} profile`}
+              alt={`${characterName} ${t("charsheet_profile_alt")}`}
               className="max-w-full max-h-[50vh] object-contain rounded-lg"
             />
           </div>
@@ -145,17 +147,17 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
           {/* Edit Prompt */}
           <div>
             <label className="block text-sm font-medium text-gray-300 mb-2">
-              What do you want to change?
+              {t("charsheet_edit_prompt_label")}
             </label>
             <textarea
               value={editPrompt}
               onChange={(e) => setEditPrompt(e.target.value)}
               disabled={isProcessing}
-              placeholder="e.g., Change hair color to blue, Make eyes green, Add a scar on the cheek, Change outfit to a red dress..."
+              placeholder={t("charsheet_edit_prompt_placeholder")}
               className="w-full h-24 px-3 py-2 bg-gray-800 border border-gray-600 rounded-lg text-sm text-white placeholder-gray-500 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none disabled:opacity-50"
             />
             <p className="mt-1 text-xs text-gray-500">
-              Be specific about what you want to change. The AI will try to preserve everything else.
+              {t("charsheet_edit_prompt_hint")}
             </p>
           </div>
 
@@ -175,12 +177,12 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
             {isProcessing ? (
               <>
                 <Loader2 className="w-5 h-5 animate-spin" />
-                Processing...
+                {t("charsheet_processing")}
               </>
             ) : (
               <>
                 <Sparkles className="w-5 h-5" />
-                Apply Edit
+                {t("charsheet_apply_edit")}
               </>
             )}
           </button>

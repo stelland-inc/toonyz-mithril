@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Check, Loader2, TrendingUp, X } from 'lucide-react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import {
   commitMasterPromotion,
   detectMasterPromotionProposals,
@@ -29,6 +30,7 @@ export function MasterPromotionReviewPanel({
   onCommitted,
   onError,
 }: MasterPromotionReviewPanelProps) {
+  const { t } = useLanguage();
   const [proposals, setProposals] = useState<MasterPromotionProposal[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [committingKey, setCommittingKey] = useState<string | null>(null);
@@ -45,7 +47,7 @@ export function MasterPromotionReviewPanel({
         if (!cancelled) setProposals(result);
       })
       .catch((error) => {
-        if (!cancelled) onError?.(error instanceof Error ? error.message : 'Failed to scan for master promotions');
+        if (!cancelled) onError?.(error instanceof Error ? error.message : t('charlabel_promotion_scan_failed'));
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -71,7 +73,7 @@ export function MasterPromotionReviewPanel({
       setProposals((current) => current.filter((item) => proposalKey(item) !== key));
       onCommitted?.(proposal);
     } catch (error) {
-      onError?.(error instanceof Error ? error.message : 'Failed to commit master promotion');
+      onError?.(error instanceof Error ? error.message : t('charlabel_promotion_commit_failed'));
     } finally {
       setCommittingKey(null);
     }
@@ -85,12 +87,13 @@ export function MasterPromotionReviewPanel({
     <section className="w-full border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
       <div className="flex items-center gap-2">
         <TrendingUp size={16} className="text-indigo-500" />
-        <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Master Promotion Proposals</h3>
+        <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">{t('charlabel_promotion_title')}</h3>
         {isLoading && <Loader2 size={14} className="animate-spin text-gray-400" />}
       </div>
       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-        These attribute values repeat across {minEpisodes}+ episode overrides and may belong on the
-        master record. Committing writes canonical; declining leaves the master untouched.
+        {t('charlabel_promotion_desc_prefix')}
+        {minEpisodes}
+        {t('charlabel_promotion_desc_suffix')}
       </p>
 
       <div className="mt-3 space-y-2">
@@ -108,7 +111,8 @@ export function MasterPromotionReviewPanel({
                     {proposal.category}: {proposal.attributeName}
                   </span>
                   <span className="text-xs text-gray-500 dark:text-gray-400">
-                    {proposal.occurrenceCount} episodes
+                    {proposal.occurrenceCount}
+                    {t('charlabel_episodes_count_suffix')}
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-gray-700 dark:text-gray-200">{proposal.value}</p>
@@ -128,7 +132,7 @@ export function MasterPromotionReviewPanel({
                   className="inline-flex h-8 items-center gap-1 rounded-md border border-indigo-500 bg-indigo-50 px-2 text-xs font-medium text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-indigo-950 dark:text-indigo-200"
                 >
                   {committingKey === key ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
-                  Commit to master
+                  {t('charlabel_commit_to_master')}
                 </button>
                 <button
                   type="button"
@@ -137,7 +141,7 @@ export function MasterPromotionReviewPanel({
                   className="inline-flex h-8 items-center gap-1 rounded-md border border-gray-300 px-2 text-xs font-medium text-gray-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:text-gray-300"
                 >
                   <X size={14} />
-                  Decline
+                  {t('charlabel_decline')}
                 </button>
               </div>
             </article>
