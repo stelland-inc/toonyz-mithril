@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, ArrowUp, ArrowDown } from "lucide-react";
+import { ChevronDown, ChevronRight, ArrowUp, ArrowDown, Trash2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { SceneDetailPanel } from "./SceneDetailPanel";
@@ -29,6 +29,9 @@ interface ScriptTableProps {
   onSaveSceneClips: (index: number, clips: AdaptedClip[]) => void | Promise<void>;
   onUpdateScene?: (index: number, patch: Partial<AdaptedScene>) => void;
   onReorderScene?: (fromIndex: number, toIndex: number) => void;
+  /** Optional so the read-only consumers of the sibling AdaptedStoryTable surface
+   *  show no delete affordance. The handler owns the confirmation. */
+  onDeleteScene?: (sceneIndex: number) => void;
   directionValidation?: DirectionValidationMessage[];
   /** Approved-hook taxonomy; a match marks the badge as conformant. */
   references?: RagReference[];
@@ -49,6 +52,7 @@ export function ScriptTable({
   onSaveSceneClips,
   onUpdateScene,
   onReorderScene,
+  onDeleteScene,
   directionValidation,
   references,
 }: ScriptTableProps) {
@@ -125,6 +129,20 @@ export function ScriptTable({
                     <ArrowDown className="h-3.5 w-3.5" />
                   </button>
                 </div>
+              )}
+
+              {onDeleteScene && (
+                <button
+                  type="button"
+                  aria-label="Delete scene"
+                  className="shrink-0 text-gray-400 hover:text-red-500 dark:text-gray-500"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDeleteScene(sceneIndex);
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
               )}
 
               <span className="shrink-0 text-gray-500 dark:text-gray-400">

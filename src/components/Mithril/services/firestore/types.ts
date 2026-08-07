@@ -315,6 +315,13 @@ export interface ImportanceRanking {
 }
 
 export interface AdaptedScene {
+  /**
+   * Stable per-scene identity (#734), backfilled by `saveStoryAdaptation` on every write.
+   * Survives reorder and delete, unlike the positional `S01`-style scene id the backend's
+   * `scene_id()` derives and `shotPlan[].sceneId` joins on. Absent on documents that have
+   * not been saved since this field landed.
+   */
+  sceneUid?: string;
   sceneTitle: string;
   narrativeBeat: string;
   hookType: 'opening_hook' | 'escalation' | 'cliffhanger' | 'reveal' | 'climax' | 'resolution';
@@ -467,6 +474,17 @@ export interface StoryAdaptationDocument {
   /** Server-computed projection (#704 B.1) — present whenever the backend last wrote
    *  this doc post-#704; absent on untouched legacy docs. */
   episodeVideoScript?: EpisodeVideoScript;
+  /**
+   * Frozen AI draft (#734) — the adaptation exactly as the last generation job produced it,
+   * before any director edit. Written once per job by `saveStoryAdaptation`; never by callers.
+   * `adaptedScenes` diverges from this as the director edits, and the difference is the
+   * adaptation pair. Absent after a JSON import (no AI draft to compare against) and on
+   * documents not saved since this field landed.
+   */
+  originalScenes?: AdaptedScene[];
+  /** Job that produced `originalScenes`. Drives the write-once/re-seed decision. */
+  originalJobId?: string;
+  originalCapturedAt?: Timestamp;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   jobId?: string;

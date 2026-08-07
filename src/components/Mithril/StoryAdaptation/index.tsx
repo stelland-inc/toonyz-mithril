@@ -21,6 +21,7 @@ import { RagProvenancePanel } from "./components/RagProvenancePanel";
 import { AdaptationComparisonView } from "./components/AdaptationComparisonView";
 import { CollapsibleBar } from "./components/CollapsibleBar";
 import { ScriptTable } from "./components/ScriptTable";
+import { remapValidationAfterDelete, remapOpenSceneAfterDelete } from "./utils/sceneDelete";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { ALL_STYLE_IDS, resolveStyle } from "@/lib/ai/directing-style";
@@ -502,6 +503,42 @@ export default function StoryAdaptation() {
       jobId: result.jobId,
     });
   }, [result, selectedPartIndex, saveStoryAdaptationResult]);
+
+  const handleDeleteScene = useCallback(async (sceneIndex: number) => {
+    if (!result) return;
+    const scenes = result.adaptedScenes;
+    if (sceneIndex < 0 || sceneIndex >= scenes.length) return;
+
+    const title = scenes[sceneIndex]?.sceneTitle || `Scene ${sceneIndex + 1}`;
+    if (!confirm(
+      language === "ko"
+        ? `"${title}" 씬을 삭제할까요? 되돌릴 수 없습니다.`
+        : `Delete scene "${title}"? This cannot be undone.`
+    )) {
+      return;
+    }
+
+    const remaining = scenes.filter((_, i) => i !== sceneIndex);
+
+    // directionValidation messages reference scenes by array index — remap them.
+    const remappedValidation = remapValidationAfterDelete(result.directionValidation, sceneIndex);
+
+    // The open detail panel follows its scene, and closes if that scene was deleted.
+    setOpenSceneIndex((prev) => remapOpenSceneAfterDelete(prev, sceneIndex));
+
+    await saveStoryAdaptationResult({
+      partIndex: result.partIndex ?? selectedPartIndex,
+      adaptedScenes: remaining,
+      genre: result.genre,
+      adaptationNotes: result.adaptationNotes,
+      estimatedTotalDuration: result.estimatedTotalDuration,
+      characterSummary: result.characterSummary,
+      ragReferences: result.ragReferences,
+      ragSkipped: result.ragSkipped,
+      directionValidation: remappedValidation,
+      jobId: result.jobId,
+    });
+  }, [result, selectedPartIndex, saveStoryAdaptationResult, language]);
 
   const totalClips = result?.adaptedScenes.reduce((sum, scene) => sum + (scene.clips?.length ?? 0), 0) ?? 0;
   const estimatedTotalDurationSeconds = result?.adaptedScenes.reduce(
@@ -1112,6 +1149,7 @@ export default function StoryAdaptation() {
             onSaveSceneClips={handleSaveSceneClips}
             onUpdateScene={handleUpdateScene}
             onReorderScene={handleReorderScene}
+            onDeleteScene={handleDeleteScene}
             references={resultForPart.ragReferences}
             directionValidation={resultForPart.directionValidation}
           />
