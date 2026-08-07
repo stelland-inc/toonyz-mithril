@@ -15,6 +15,8 @@ interface GenerateMasterSheetRequest {
   prompt: string;
   profileImageBase64: string;
   styleReferenceBase64?: string;
+  /** User-uploaded references and picked mannequin templates, in send order. */
+  referenceImagesBase64?: string[];
   customApiKey?: string;
 }
 
@@ -48,7 +50,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { characterName, prompt, profileImageBase64, styleReferenceBase64, customApiKey } = body;
+    const { characterName, prompt, profileImageBase64, styleReferenceBase64, referenceImagesBase64, customApiKey } = body;
 
     if (!prompt || typeof prompt !== "string") {
       return NextResponse.json(
@@ -91,6 +93,24 @@ export async function POST(request: NextRequest) {
     parts.push({
       text: "Use the provided profile image as the PRIMARY visual reference for the character design. Maintain exact consistency with the hair style, hair color, eye color, and facial features shown.",
     });
+
+    // Additional references: user uploads first, mannequin templates last. The
+    // profile above stays the identity anchor — these only inform outfit, pose and
+    // proportions, so they must not override the face.
+    for (const referenceBase64 of referenceImagesBase64 || []) {
+      if (!referenceBase64) continue;
+      parts.push({
+        inlineData: {
+          data: referenceBase64,
+          mimeType: "image/png",
+        },
+      });
+    }
+    if ((referenceImagesBase64 || []).length > 0) {
+      parts.push({
+        text: "Use the above additional images as references for outfit, silhouette, pose and proportions only. The face and hair must follow the profile image, not these references.",
+      });
+    }
 
     // Add style reference if provided
     if (styleReferenceBase64) {

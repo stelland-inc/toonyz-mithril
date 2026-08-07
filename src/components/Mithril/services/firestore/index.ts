@@ -30,9 +30,14 @@ export * from './chapter';
 // Stage 1: ID Converter (replaces Chapter/Upload)
 export * from './idConverter';
 
+// Pipeline-wide settings set at Stage 1, read by later stages
+export * from './pipelineSettings';
+
 // Stage 2: Story Splitter
 export * from './storySplitter';
 
+// Stage 5: Story Adaptation — director correction pairs (#736)
+export * from './adaptationPairs';
 // Prompt provenance ledger (#712)
 export * from './promptProvenance';
 

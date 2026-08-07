@@ -8,6 +8,7 @@ import {
   Timestamp,
   writeBatch,
 } from 'firebase/firestore';
+import { nanoid } from 'nanoid';
 import { db } from '@/lib/firestore';
 import { StoryAdaptationDocument, AdaptedScene } from './types';
 
@@ -73,24 +74,165 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
   ) as Partial<T>;
 }
 
+type FrozenOriginal = Pick<
+  StoryAdaptationDocument,
+  'originalScenes' | 'originalJobId' | 'originalCapturedAt'
+>;
+
+/** #734: every scene gets a stable id that survives reorder and delete. Backfilled here
+ *  rather than at the call sites, because `saveStoryAdaptation` is a `setDoc` *without*
+ *  merge — a field threaded through callers would be wiped by whichever caller omits it
+ *  (the JSON-import path passes only six fields). */
+function withSceneUids(scenes: AdaptedScene[] | undefined): AdaptedScene[] | undefined {
+  if (!Array.isArray(scenes)) return scenes;
+  return scenes.map((scene) => (scene?.sceneUid ? scene : { ...scene, sceneUid: nanoid() }));
+}
+
+/** #734: decide whether this write seeds a new frozen AI original, carries the existing
+ *  one forward, or clears it.
+ *
+ *  Keyed on the previous doc's `originalJobId` rather than its `jobId`, so a
+ *  backend-promoted regen (`promote_story_adaptation_result`, which writes a fresh
+ *  `jobId` with `merge=True` and never seeds an original) re-seeds on the next frontend
+ *  save instead of silently pairing new scenes against a stale original. */
+function resolveFrozenOriginal(
+  jobId: string | undefined,
+  scenes: AdaptedScene[] | undefined,
+  prev: StoryAdaptationDocument | null
+): FrozenOriginal {
+  // JSON import — there is no AI draft to compare against, so drop any stale one.
+  if (jobId === undefined) return {};
+
+  // Same job that produced the frozen original: this is a director edit. Keep it.
+  if (prev?.originalJobId === jobId) {
+    return {
+      originalScenes: prev.originalScenes,
+      originalJobId: prev.originalJobId,
+      originalCapturedAt: prev.originalCapturedAt,
+    };
+  }
+
+  // A new AI result — it becomes the new original.
+  return {
+    originalScenes: scenes,
+    originalJobId: jobId,
+    originalCapturedAt: Timestamp.now(),
+  };
+}
+
+/** A field a caller can actually pass — the three the save function owns are excluded, so
+ *  a carried key is always readable off both the input and the previous document. */
+type SaveInput = Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>;
+type CarryKey = keyof SaveInput;
+
+/** Backend-derived fields that survive a director edit unconditionally: generation inputs
+ *  and episode-level settings, none of which are a function of the scene array. The edit
+ *  handlers hand-list the fields they pass and this is a `setDoc` *without* merge, so
+ *  without this carry-forward the first edit silently drops them — which is how
+ *  `targetDurationSeconds` reached the pair record (#736) as null and the stage header
+ *  rendered `0:00 target`. */
+const CARRY_ALWAYS = [
+  'targetDurationSeconds',
+  'techLevel',
+  'visualTheme',
+  'episodeGoal',
+  'emotionCurve',
+] as const satisfies readonly CarryKey[];
+
+/** Backend-derived fields keyed to scene *position*, carried only when the scene sequence
+ *  is untouched.
+ *
+ *  `VideoScript/index.tsx` joins `episodeVideoScript.scenes[i]` by array index and looks up
+ *  `shotPlan` by that entry's positional `sceneId`. Carried across a delete or reorder they
+ *  mis-join, rendering one scene's directing intent under another — worse than absent,
+ *  since the component falls back to the raw scene fields when they are missing. The three
+ *  totals are likewise recomputed from the scene array and go stale the moment it changes.
+ *  The backend rewrites all five on the next generation. */
+const CARRY_IF_SEQUENCE_UNCHANGED = [
+  'shotPlan',
+  'episodeVideoScript',
+  'totalClipCount',
+  'totalDurationSeconds',
+  'budgetOvershoot',
+] as const satisfies readonly CarryKey[];
+
+/** Same scenes in the same order — no delete, no reorder, no insert. Compared on
+ *  `sceneUid` (#734), which is why a stable id had to exist before this was decidable.
+ *  A doc predating the backfill has no uids to compare, so it is treated as changed. */
+function sceneSequenceUnchanged(
+  next: AdaptedScene[] | undefined,
+  prev: AdaptedScene[] | undefined
+): boolean {
+  if (!Array.isArray(next) || !Array.isArray(prev)) return false;
+  if (next.length !== prev.length) return false;
+  return next.every((scene, index) => {
+    const before = prev[index]?.sceneUid;
+    return Boolean(before) && before === scene?.sceneUid;
+  });
+}
+
+/** Fields the caller omitted that should be preserved from the existing document.
+ *  Only ever fills gaps — a key the caller passed always wins, including when it is
+ *  explicitly `null`. */
+function carryForward(
+  data: SaveInput,
+  adaptedScenes: AdaptedScene[] | undefined,
+  prev: StoryAdaptationDocument | null
+): Partial<StoryAdaptationDocument> {
+  if (!prev) return {};
+
+  const keys: readonly CarryKey[] = sceneSequenceUnchanged(
+    adaptedScenes,
+    prev.adaptedScenes
+  )
+    ? [...CARRY_ALWAYS, ...CARRY_IF_SEQUENCE_UNCHANGED]
+    : CARRY_ALWAYS;
+
+  const carried: Partial<StoryAdaptationDocument> = {};
+  for (const key of keys) {
+    if (data[key] === undefined && prev[key] !== undefined) {
+      Object.assign(carried, { [key]: prev[key] });
+    }
+  }
+  return carried;
+}
+
+/** Returns the document as written — with `sceneUid`s backfilled and the frozen original
+ *  resolved. Callers need that version rather than their own input: pair capture (#736)
+ *  joins on `sceneUid` and diffs against `originalScenes`, and neither field exists on
+ *  what the caller passed in. */
 export async function saveStoryAdaptation(
   projectId: string,
   data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>
-): Promise<void> {
+): Promise<StoryAdaptationDocument> {
   const partIndex = data.partIndex ?? 0;
   const docRef = getPartRef(projectId, partIndex);
   const existing = await getDoc(docRef);
+  const prev = existing.exists() ? (existing.data() as StoryAdaptationDocument) : null;
 
-  await setDoc(docRef, {
+  const adaptedScenes = withSceneUids(data.adaptedScenes);
+  // Seeded from the backfilled array so original and edited scenes share sceneUids.
+  const frozenOriginal = resolveFrozenOriginal(data.jobId, adaptedScenes, prev);
+
+  const written = {
+    // Carry-forward goes first: it only ever fills keys the caller omitted, so the
+    // caller's own values must be able to overwrite it.
+    ...carryForward(data, adaptedScenes, prev),
     ...stripUndefined(data),
+    ...(adaptedScenes !== undefined ? { adaptedScenes } : {}),
+    ...stripUndefined(frozenOriginal),
     partIndex,
     projectId,
-    createdAt: existing.exists() ? existing.data().createdAt : Timestamp.now(),
+    createdAt: prev?.createdAt ?? Timestamp.now(),
     updatedAt: Timestamp.now(),
-  });
+  } as StoryAdaptationDocument;
+
+  await setDoc(docRef, written);
 
   const projectRef = doc(db, 'projects', projectId);
   await setDoc(projectRef, { updatedAt: Timestamp.now() }, { merge: true });
+
+  return written;
 }
 
 export async function deleteStoryAdaptation(projectId: string, partIndex?: number): Promise<void> {

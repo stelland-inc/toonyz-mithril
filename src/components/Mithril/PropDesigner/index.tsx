@@ -150,7 +150,6 @@ export default function PropDesigner() {
     storyboardGenerator,
     getScenesForPart,
     getGeneratedPartIndices,
-    getStoryPartIndices,
     propDesignerGenerator,
     setPropDesignerResult,
     clearPropDesignerData,
@@ -187,8 +186,7 @@ export default function PropDesigner() {
   const [isAnalyzingCharacters, setIsAnalyzingCharacters] = useState(false);
   const [isAnalyzingObjects, setIsAnalyzingObjects] = useState(false);
   const [showAdvancedSettings, setShowAdvancedSettings] = useState(false);
-  // DetectionPanel is hidden from users but kept wired for debugging / re-enable.
-  const showDetectionPanel = false;
+  const [isIdSidebarCollapsed, setIsIdSidebarCollapsed] = useState(false);
   // Manual ID input (Advanced Settings) — mirrors DetectionPanel's add-ID control
   const [newIdInput, setNewIdInput] = useState("");
   const [newIdCategory, setNewIdCategory] = useState<"character" | "object">("character");
@@ -247,6 +245,28 @@ export default function PropDesigner() {
     return map;
   }, [sessions]);
 
+  // The sheet renders as one flat list in the page body (#732), but every mutation
+  // handler is still keyed by session. Resolve a prop back to its owning session so
+  // the flat list can call them without a per-session component instance.
+  const sessionIdByPropId = useMemo(() => {
+    const map = new Map<string, string>();
+    sessions.forEach((session) => {
+      session.props.forEach((prop) => map.set(prop.id, session.id));
+    });
+    return map;
+  }, [sessions]);
+
+  // Same suggestions, flattened to propId → paths for the single flat list.
+  const flatSuggestedStartingImages = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    Object.values(suggestedStartingImages).forEach((perProp) => {
+      Object.entries(perProp).forEach(([propId, paths]) => {
+        map[propId] = paths;
+      });
+    });
+    return map;
+  }, [suggestedStartingImages]);
+
   // IDs manually added by the user (supplement IDConverter glossary)
   const [manualIds, setManualIds] = useState<Array<{id: string; category: "character" | "object"}>>([]);
 
@@ -269,8 +289,6 @@ export default function PropDesigner() {
   const [importVersion, setImportVersion] = useState(0);
   // CSV Genre
   const [csvGenre, setCsvGenre] = useState<string | null>(null);
-  const [selectedPartIndex, setSelectedPartIndex] = useState<number>(0);
-  const [scanAllParts, setScanAllParts] = useState(false);
 
   // Per-clip generated preview images (key: "sIdx-cIdx", value: base64 data URL)
   const [generatedClipImages, setGeneratedClipImages] = useState<Record<string, string>>({});
@@ -427,13 +445,6 @@ export default function PropDesigner() {
   }, [importedScenes]);
 
   const generatedPartIndices = getGeneratedPartIndices();
-  const storyPartIndices = getStoryPartIndices();
-  useEffect(() => {
-    if (storyPartIndices.length === 0) return;
-    if (!storyPartIndices.includes(selectedPartIndex)) {
-      setSelectedPartIndex(storyPartIndices[storyPartIndices.length - 1] ?? 0);
-    }
-  }, [storyPartIndices, selectedPartIndex]);
 
   // Load IDConverter glossary whenever the project changes
   useEffect(() => {
@@ -474,9 +485,9 @@ export default function PropDesigner() {
   }, []);
 
   // Determine active scenes (context or imported)
-  const contextScenes = getScenesForPart(selectedPartIndex);
+  // IDConverter glossary is the authoritative entity source (project-wide, not part-scoped),
+  // so PropDesigner always scans all storyboard parts rather than a single selected part.
   const contextGenre = storyboardGenerator.genre;
-  const hasContextScenes = contextScenes && contextScenes.length > 0;
   const hasImportedScenes = importedScenes.length > 0;
 
   // Use a memoized value that depends on the actual array lengths
@@ -485,19 +496,10 @@ export default function PropDesigner() {
     if (hasImportedScenes) {
       return importedScenes;
     }
-    if (hasContextScenes) {
-      return contextScenes;
-    }
-    return [];
-  }, [contextScenes, importedScenes, hasContextScenes, hasImportedScenes]);
+    return generatedPartIndices.flatMap((idx) => getScenesForPart(idx));
+  }, [importedScenes, hasImportedScenes, generatedPartIndices, getScenesForPart]);
 
-  const scenesForDetection = useMemo(() => {
-    if (hasImportedScenes) return importedScenes;
-    if (scanAllParts) {
-      return generatedPartIndices.flatMap((idx) => getScenesForPart(idx));
-    }
-    return activeScenes;
-  }, [hasImportedScenes, importedScenes, scanAllParts, generatedPartIndices, getScenesForPart, activeScenes]);
+  const scenesForDetection = activeScenes;
 
   // Load from context on mount (only if we don't have imported scenes)
   useEffect(() => {
@@ -1592,22 +1594,6 @@ export default function PropDesigner() {
     [syncToContext, currentProjectId]
   );
 
-  // Close a session (remove it)
-  const handleCloseSession = useCallback((sessionId: string) => {
-    setSessions(prev => {
-      const updated = prev.filter(s => s.id !== sessionId);
-      setTimeout(() => syncToContext(updated), 0);
-      return updated;
-    });
-  }, [syncToContext]);
-
-  // Toggle session minimize/restore
-  const handleToggleMinimize = useCallback((sessionId: string) => {
-    setSessions(prev => prev.map(s =>
-      s.id === sessionId ? { ...s, isMinimized: !s.isMinimized } : s
-    ));
-  }, []);
-
   // Clear all sessions (local state + context + Firestore)
   const handleClearAll = useCallback(async (sessionId?: string) => {
     if (process.env.NODE_ENV !== "production") {
@@ -2033,34 +2019,6 @@ export default function PropDesigner() {
         </div>
       )}
 
-      {storyPartIndices.length > 1 && (
-        <div className="space-y-2">
-          <p className="text-sm font-medium text-gray-300">Storyboard Parts</p>
-          <div className="p-1 flex gap-1 flex-wrap items-center">
-            {storyPartIndices.map((partIdx) => (
-              <button
-                key={partIdx}
-                onClick={() => {
-                  if (hasImportedScenes) {
-                    setImportedScenes([]);
-                    setCsvGenre(null);
-                    setImportVersion(0);
-                    if (csvInputRef.current) csvInputRef.current.value = "";
-                  }
-                  setSelectedPartIndex(partIdx);
-                }}
-                className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                  !hasImportedScenes && selectedPartIndex === partIdx
-                    ? "bg-[#619CD1] text-white hover:bg-[#4A84BA]"
-                    : "text-gray-400 hover:text-[#E8E8E8]"
-                }`}
-              >
-                Part {partIdx + 1}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* No storyboard warning with CSV import option */}
       {!hasStoryboard && (
@@ -2175,21 +2133,6 @@ export default function PropDesigner() {
             </button>
           </div>
 
-          {/* Detection Panel */}
-          {showDetectionPanel && (
-            <DetectionPanel
-              detectedIds={detectedIds}
-              onToggleCategory={handleToggleCategory}
-              onRemoveId={handleRemoveId}
-              onDetectCharacters={handleDetectCharacters}
-              onDetectObjects={handleDetectObjects}
-              onAddId={handleAddManualId}
-              isAnalyzingCharacters={isAnalyzingCharacters}
-              isAnalyzingObjects={isAnalyzingObjects}
-              totalClips={totalClips}
-            />
-          )}
-
           {/* Storyboard Table (hidden) */}
           {false && (
             <StoryboardTable
@@ -2200,39 +2143,52 @@ export default function PropDesigner() {
             />
           )}
 
-          {/* Session Modals */}
-          {sessions.map((session, idx) => (
-            <PropListView
-              key={session.id}
-              props={session.props}
-              genre={genre}
-              styleKeyword={styleKeyword}
-              projectId={currentProjectId || undefined}
-              customApiKey={customApiKey || undefined}
-              onGenerateImage={(propId, prompt, refs) => handleGenerateImage(session.id, propId, prompt, refs)}
-              onSetReferenceImages={(propId, images) => handleSetReferenceImages(session.id, propId, images)}
-              onUpdateProp={(propId, updates) => handleUpdateProp(session.id, propId, updates)}
-              onSaveName={(propId, newName) => handleRenameProp(session.id, propId, newName)}
-              onClose={() => handleCloseSession(session.id)}
-              onToggleMinimize={() => handleToggleMinimize(session.id)}
-              title={session.name}
-              accentColor={session.type === "character" ? "purple" : "cyan"}
-              initialMinimized={session.isMinimized}
-              sessionId={session.id}
-              minimizedIndex={idx}
-              isEasyMode={isEasyMode}
-              onToggleEasyMode={setIsEasyMode}
-              suggestedStartingImages={suggestedStartingImages[session.id] || {}}
-              customTemplates={customTemplates}
-              onAddToTemplates={handleAddToTemplates}
-              onDeleteCustomTemplate={handleDeleteCustomTemplate}
-              onDeleteProp={(propId) => handleDeleteProp(session.id, propId)}
-              masterCharacters={masterCharacters}
-              onLinkMasterCharacter={(propId, masterCharacterId) =>
-                handleLinkMasterCharacter(session.id, propId, masterCharacterId)
-              }
-            />
-          ))}
+          {/* Sheet region: the expanded detected-ID sidebar overlays the sheet (#595),
+              so the two share a positioning context. Collapsed, the rail must not cover
+              the sheet, so the sheet reserves its width instead. */}
+          <div className="relative">
+          <DetectionPanel
+            detectedIds={detectedIds}
+            onToggleCategory={handleToggleCategory}
+            onRemoveId={handleRemoveId}
+            onDetectCharacters={handleDetectCharacters}
+            onDetectObjects={handleDetectObjects}
+            onAddId={handleAddManualId}
+            isAnalyzingCharacters={isAnalyzingCharacters}
+            isAnalyzingObjects={isAnalyzingObjects}
+            totalClips={totalClips}
+            isCollapsed={isIdSidebarCollapsed}
+            onToggleCollapse={setIsIdSidebarCollapsed}
+          />
+
+          {/* Character & item sheet — inline in the page body (#732) */}
+          <div className={isIdSidebarCollapsed ? "pl-12" : ""}>
+          <PropListView
+            props={allProps}
+            genre={genre}
+            styleKeyword={styleKeyword}
+            projectId={currentProjectId || undefined}
+            customApiKey={customApiKey || undefined}
+            onGenerateImage={(propId, prompt, refs) => handleGenerateImage(sessionIdByPropId.get(propId)!, propId, prompt, refs)}
+            onSetReferenceImages={(propId, images) => handleSetReferenceImages(sessionIdByPropId.get(propId)!, propId, images)}
+            onUpdateProp={(propId, updates) => handleUpdateProp(sessionIdByPropId.get(propId)!, propId, updates)}
+            onSaveName={(propId, newName) => handleRenameProp(sessionIdByPropId.get(propId)!, propId, newName)}
+            title="캐릭터 & 아이템"
+            accentColor="purple"
+            isEasyMode={isEasyMode}
+            onToggleEasyMode={setIsEasyMode}
+            suggestedStartingImages={flatSuggestedStartingImages}
+            customTemplates={customTemplates}
+            onAddToTemplates={handleAddToTemplates}
+            onDeleteCustomTemplate={handleDeleteCustomTemplate}
+            onDeleteProp={(propId) => handleDeleteProp(sessionIdByPropId.get(propId)!, propId)}
+            masterCharacters={masterCharacters}
+            onLinkMasterCharacter={(propId, masterCharacterId) =>
+              handleLinkMasterCharacter(sessionIdByPropId.get(propId)!, propId, masterCharacterId)
+            }
+          />
+          </div>
+          </div>
         </>
       )}
     </div>

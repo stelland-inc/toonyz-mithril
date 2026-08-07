@@ -79,6 +79,7 @@ export async function updateIdConverter(
   if (input.uploadType !== undefined) updateData.uploadType = input.uploadType;
   if (input.glossaryJobId !== undefined) updateData.glossaryJobId = input.glossaryJobId;
   if (input.batchJobId !== undefined) updateData.batchJobId = input.batchJobId;
+  if (input.batchRetryCount !== undefined) updateData.batchRetryCount = input.batchRetryCount;
   updateData.generatedAt = Timestamp.now();
 
 

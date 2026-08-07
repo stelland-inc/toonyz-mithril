@@ -1060,11 +1060,11 @@ csv_column_reference,참조 파일명,,Ref. Filename
 csv_column_dialogue,대사 (선택),,Dialogue (Optional)
 csv_column_sfx,효과음 (선택),,Sound Effect (Optional)
 csv_column_length,클립 길이 (선택),,Clip Length (Optional)
-directing_style_title_itmfl,매혹적\, 낭만적 절제미,,Restrained Romance
-directing_style_title_chungking,세기말 감성 도파민,,End-of-Century Dopamine Rush
-directing_style_title_koushaku,에너지 방사,,Energy Radiance
-directing_style_title_akuyaku,디테일 매크로 줌인,,Detail Macro Zoom-In
-directing_style_title_ryokuin,깊은 공간감,,Deep Spatial Depth
-directing_style_title_daredare,스릴러 중첩 대칭 투샷,,Thriller Symmetric Two-Shot
-directing_style_title_jamamono,비응시 숏-리버스숏,,Off-Gaze Shot-Reverse-Shot
-directing_style_title_osusume,컷 매치 고속 몽타주,,Fast Cut-Match Montage
+directing_style_title_itmfl,캐릭터 매력 강조,,Character Appeal Emphasis
+directing_style_title_chungking,과정 묘사,,Process Depiction
+directing_style_title_koushaku,특정 상황 강조,,Situation Emphasis
+directing_style_title_akuyaku,디테일 묘사,,Detail Depiction
+directing_style_title_ryokuin,공간감 형성,,Spatial Depth Formation
+directing_style_title_daredare,효과 강조,,Effect Emphasis
+directing_style_title_jamamono,속도감 연출,,Pace Direction
+directing_style_title_osusume,다양한 크기 샷 연결,,Varied Shot-Size Linking

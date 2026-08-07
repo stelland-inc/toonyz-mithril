@@ -265,7 +265,6 @@ export default function StoryboardGenerator() {
   const [videoCondition, setVideoCondition] = useState(defaultConditions.video);
   const [soundCondition, setSoundCondition] = useState(defaultConditions.sound);
   const [imageGuide, setImageGuide] = useState("");
-  const [videoGuide, setVideoGuide] = useState("");
 
   // New configuration state (from reference)
   const [targetTime, setTargetTime] = useState("03:00");
@@ -447,7 +446,6 @@ export default function StoryboardGenerator() {
       videoCondition,
       soundCondition,
       imageGuide,
-      videoGuide,
       // New configuration parameters from reference
       targetTime,
       customInstruction,
@@ -482,7 +480,6 @@ export default function StoryboardGenerator() {
     videoCondition,
     soundCondition,
     imageGuide,
-    videoGuide,
     targetTime,
     customInstruction,
     backgroundInstruction,
@@ -770,7 +767,6 @@ export default function StoryboardGenerator() {
         videoCondition,
         soundCondition,
         imageGuide,
-        videoGuide,
       },
     };
 
@@ -795,7 +791,6 @@ export default function StoryboardGenerator() {
     videoCondition,
     soundCondition,
     imageGuide,
-    videoGuide,
     toast,
     dictionary,
     language,
@@ -945,7 +940,6 @@ export default function StoryboardGenerator() {
           if (data.conditions.videoCondition) setVideoCondition(data.conditions.videoCondition);
           if (data.conditions.soundCondition) setSoundCondition(data.conditions.soundCondition);
           if (data.conditions.imageGuide) setImageGuide(data.conditions.imageGuide);
-          if (data.conditions.videoGuide) setVideoGuide(data.conditions.videoGuide);
         }
 
         toast({
@@ -1522,18 +1516,6 @@ export default function StoryboardGenerator() {
                   onChange={(e) => setImageGuide(e.target.value)}
                   className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
                   placeholder={phrase(dictionary, "storyboard_image_guide_placeholder", language)}
-                />
-              </div>
-              <div>
-                <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-                  {phrase(dictionary, "storyboard_video_guide", language)}
-                </label>
-                <input
-                  type="text"
-                  value={videoGuide}
-                  onChange={(e) => setVideoGuide(e.target.value)}
-                  className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
-                  placeholder={phrase(dictionary, "storyboard_video_guide_placeholder", language)}
                 />
               </div>
             </div>

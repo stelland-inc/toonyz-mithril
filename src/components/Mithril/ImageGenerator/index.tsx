@@ -331,6 +331,7 @@ const { language, dictionary } = useLanguage();
             frameNumber: `${frameNumber}${v.suffix}`,
             shotGroup,
             prompt: v.prompt!,
+            story: clip.story || "",
             backgroundId: v.bgId || clip.backgroundId || "",
             refFrame: "",
             attentionLabel: v.attention,
@@ -528,6 +529,7 @@ const { language, dictionary } = useLanguage();
                       frameNumber: `${frameNumber}${v.suffix}`,
                       shotGroup,
                       prompt: v.prompt!,
+                      story: clip.story || "",
                       backgroundId: v.bgId || clip.backgroundId || "",
                       refFrame: "",
                       attentionLabel: v.attention,
@@ -586,6 +588,7 @@ const { language, dictionary } = useLanguage();
                 frameNumber: sf.frameNumber,
                 shotGroup: sf.shotGroup,
                 prompt: sf.prompt,
+                story: sf.story || "",
                 backgroundId: sf.backgroundId,
                 refFrame: sf.refFrame,
                 attentionLabel: sf.attentionLabel,
@@ -1641,6 +1644,7 @@ const { language, dictionary } = useLanguage();
       const baseFrame = {
         sceneIndex: 0,
         clipIndex: index,
+        story: "",
         backgroundId: bgId,
         refFrame: "",
         imageUrl: null,
@@ -2555,15 +2559,10 @@ const { language, dictionary } = useLanguage();
                       key={frame.id}
                       frame={frame}
                       onPromptChange={handlePromptChange}
-                      onRemixPromptChange={handleRemixPromptChange}
                       onBgChange={handleBgChange}
                       onRefChange={handleRefChange}
                       onGenerate={generateFrame}
-                      onRemix={() => {}}
-                      onUseRemix={handleUseRemix}
                       onEdit={() => {}}
-                      onInpaint={() => {}}
-                      onUseInpaint={() => {}}
                       onDownload={handleDownload}
                       onOpenModal={setSelectedImageUrl}
                       isBatchRunning={isBatchRunning}

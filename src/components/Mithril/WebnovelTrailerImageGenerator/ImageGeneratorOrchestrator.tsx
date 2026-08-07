@@ -171,7 +171,6 @@ export default function ImageGeneratorOrchestrator() {
   const [isBatchRunning, setIsBatchRunning] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ current: number; total: number } | null>(null);
   const [batchRange, setBatchRange] = useState("");
-  const [bulkBackgroundId, setBulkBackgroundId] = useState("");
   const [isDownloadingAll, setIsDownloadingAll] = useState(false);
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1423,19 +1422,6 @@ export default function ImageGeneratorOrchestrator() {
     }
   }, [frames, toast]);
 
-  // Apply bulk background to all frames
-  const handleApplyBulkBg = useCallback(() => {
-    if (!bulkBackgroundId.trim()) return;
-    setFrames((prev) =>
-      prev.map((f) => ({ ...f, backgroundId: bulkBackgroundId }))
-    );
-    toast({
-      title: "Applied",
-      description: `Background ID "${bulkBackgroundId}" applied to all frames.`,
-      variant: "default",
-    });
-  }, [bulkBackgroundId, toast]);
-
   // Handle CSV file upload
   const handleCsvFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2635,21 +2621,6 @@ export default function ImageGeneratorOrchestrator() {
               Storyboard
             </h2>
             <div className="flex items-center gap-2">
-              <div className="flex items-center gap-3 bg-slate-800/80 p-1.5 rounded-xl border border-slate-700">
-                <input
-                  type="text"
-                  placeholder="Bulk BG ID"
-                  value={bulkBackgroundId}
-                  onChange={(e) => setBulkBackgroundId(e.target.value)}
-                  className="p-1.5 text-[10px] bg-slate-900 border border-slate-700 rounded-lg w-24 outline-none text-slate-300 placeholder-slate-500"
-                />
-                <button
-                  onClick={handleApplyBulkBg}
-                  className="px-3 py-1.5 text-[10px] bg-purple-600 text-white rounded-lg font-black hover:bg-purple-500 transition-all"
-                >
-                  APPLY ALL
-                </button>
-              </div>
               <button
                 onClick={handleDownloadAll}
                 disabled={isDownloadingAll}

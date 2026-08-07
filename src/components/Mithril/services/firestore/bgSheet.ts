@@ -7,6 +7,7 @@ import {
   getDocs,
   updateDoc,
   writeBatch,
+  runTransaction,
   Timestamp,
   UpdateData,
   DocumentData,
@@ -187,6 +188,13 @@ export async function updateBackground(
 /**
  * Update a specific angle's image
  * Creates the background document if it doesn't exist (upsert behavior)
+ *
+ * Runs in a transaction because `angles` is a single array field: the update is a
+ * read-modify-write of the whole array, and every angle of a background shares one
+ * document. Batch generation completes several angles at once, so an unguarded
+ * read-modify-write loses whichever entries were written between another caller's read
+ * and its write — dropping generated images from the sheet on the next load. The
+ * transaction re-runs on contention instead.
  */
 export async function updateBackgroundAngleImage(
   projectId: string,
@@ -198,35 +206,87 @@ export async function updateBackgroundAngleImage(
   bgDescription?: string
 ): Promise<void> {
   const docRef = getBackgroundRef(projectId, bgId);
-  const docSnap = await getDoc(docRef);
 
-  let angles: BackgroundAngleImage[] = [];
+  await runTransaction(db, async (transaction) => {
+    const docSnap = await transaction.get(docRef);
 
-  if (docSnap.exists()) {
-    const data = docSnap.data() as BackgroundDocument;
-    angles = data.angles || [];
-  }
+    let angles: BackgroundAngleImage[] = [];
+    if (docSnap.exists()) {
+      const data = docSnap.data() as BackgroundDocument;
+      angles = data.angles || [];
+    }
 
-  // Find and update or add the angle
-  const existingIndex = angles.findIndex((a) => a.angle === angle);
-  const newAngle: BackgroundAngleImage = {
-    angle: angle as BackgroundAngleImage['angle'],
-    imageRef,
-    prompt,
-  };
+    // Find and update or add the angle
+    const existingIndex = angles.findIndex((a) => a.angle === angle);
+    const newAngle: BackgroundAngleImage = {
+      angle: angle as BackgroundAngleImage['angle'],
+      imageRef,
+      prompt,
+    };
 
-  if (existingIndex >= 0) {
-    angles[existingIndex] = newAngle;
-  } else {
-    angles.push(newAngle);
-  }
+    if (existingIndex >= 0) {
+      angles[existingIndex] = newAngle;
+    } else {
+      angles.push(newAngle);
+    }
 
-  // Use setDoc with merge to create or update the document
-  await setDoc(docRef, {
-    name: bgName || `Background ${bgId}`,
-    description: bgDescription || '',
-    angles,
-  }, { merge: true });
+    // merge so the transaction creates the document when it does not exist yet
+    transaction.set(docRef, {
+      name: bgName || `Background ${bgId}`,
+      description: bgDescription || '',
+      angles,
+    }, { merge: true });
+  });
+}
+
+/**
+ * Persist prompts for one or more angles without touching their images.
+ *
+ * `updateBackgroundAngleImage` only writes a prompt alongside an `imageRef`, so a slot
+ * whose prompt was edited but never generated had no way to reach Firestore and was
+ * lost on reload. This writes the prompt alone: an existing entry keeps its `imageRef`,
+ * and a missing one is created with an empty `imageRef` so the prompt survives until
+ * the image is generated.
+ *
+ * Transactional for the same reason as `updateBackgroundAngleImage` — `angles` is one
+ * array field shared by every angle of the background.
+ */
+export async function updateBackgroundAnglePrompts(
+  projectId: string,
+  bgId: string,
+  entries: Array<{ angle: string; prompt: string }>,
+  bgName?: string,
+  bgDescription?: string
+): Promise<void> {
+  if (entries.length === 0) return;
+
+  const docRef = getBackgroundRef(projectId, bgId);
+
+  await runTransaction(db, async (transaction) => {
+    const docSnap = await transaction.get(docRef);
+
+    let angles: BackgroundAngleImage[] = [];
+    if (docSnap.exists()) {
+      const data = docSnap.data() as BackgroundDocument;
+      angles = data.angles || [];
+    }
+
+    for (const { angle, prompt } of entries) {
+      const existingIndex = angles.findIndex((a) => a.angle === angle);
+      if (existingIndex >= 0) {
+        // Spread rather than replace — the generated imageRef must survive a prompt edit
+        angles[existingIndex] = { ...angles[existingIndex], prompt };
+      } else {
+        angles.push({ angle, imageRef: '', prompt });
+      }
+    }
+
+    transaction.set(docRef, {
+      name: bgName || `Background ${bgId}`,
+      description: bgDescription || '',
+      angles,
+    }, { merge: true });
+  });
 }
 
 /**

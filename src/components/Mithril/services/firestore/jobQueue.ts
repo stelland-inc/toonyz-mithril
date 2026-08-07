@@ -602,6 +602,13 @@ export interface AngleUpdate {
   s3FileName: string | null;
   error?: string;
   progress: number;
+  /**
+   * The prompt the job was submitted with — the one that actually produced the image.
+   * Carried here so the consumer persists it straight from the job document instead of
+   * re-deriving it from React state, which is not guaranteed to hold it yet (or at all,
+   * on an initial-snapshot replay after a reload).
+   */
+  prompt: string;
 }
 
 /**
@@ -682,6 +689,7 @@ export function mapBgJobToAngleUpdate(job: JobQueueDocument): AngleUpdate {
     s3FileName: job.s3_file_name || null,
     error: job.error_message,
     progress: job.progress,
+    prompt: job.prompt || '',
   };
 }
 

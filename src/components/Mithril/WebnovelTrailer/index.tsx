@@ -5,13 +5,7 @@ import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
-import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, ChevronDown, Settings } from "lucide-react";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from "@/components/shadcnUI/DropdownMenu";
+import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, Pencil, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from "lucide-react";
 import { getProviderConstraints, getDefaultProviderId, getProviderOptions } from "../VideoGenerator/providers";
 import { compressBase64Image } from "../ImageToVideo/ImageToScriptWriter/utils/imageCompression";
 import { ASPECT_RATIOS } from "../VideoGenerator/types";
@@ -43,6 +37,11 @@ import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
 import { buildFramesFromStoryboardClips } from "./utils/storyboardImport";
 import { detectSeedanceAlert, requiresBgmStripping, stripBgmFromPrompt } from "./utils/apiSelector";
 import VideoInpaintEditor from "@/components/Mithril/VideoInpaint/VideoInpaintEditor";
+import { useConfirmDelete, type ConfirmDeleteOptions } from "../shared/ConfirmDeleteDialog";
+import AssetSidebar from "./AssetSidebar";
+import { HookTypeBadge } from "../StoryAdaptation/components/HookTypeBadge";
+import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
+import type { AdaptedScene } from "../services/firestore/types";
 
 // ============================================================
 // Loader
@@ -57,20 +56,6 @@ function Loader({ message }: { message: string }) {
   );
 }
 
-// ============================================================
-// Shot group color utility
-// ============================================================
-
-const getShotColor = (index: number) => {
-  const colors = [
-    "border-l-cyan-500/50 bg-cyan-500/5",
-    "border-l-purple-500/50 bg-purple-500/5",
-    "border-l-amber-500/50 bg-amber-500/5",
-    "border-l-emerald-500/50 bg-emerald-500/5",
-    "border-l-indigo-500/50 bg-indigo-500/5",
-  ];
-  return colors[index % colors.length];
-};
 
 // ============================================================
 // TrailerClipCard
@@ -91,6 +76,10 @@ interface TrailerClipCardProps {
   onUpdateVideoApi: (id: string, videoApi: string) => void;
   onSelectVariant: (id: string, variant: 'A' | 'B' | 'C' | 'D') => void;
   onEdit: (frameId: string, variant: 'A' | 'B' | 'C' | 'D', videoUrl: string) => void;
+  /** #598: every destructive action inside the card confirms before it runs. */
+  requestDelete: (action: () => void, options?: ConfirmDeleteOptions) => void;
+  /** #598: the mockup labels each card 장면 N with the scene's hook type. */
+  hookType?: AdaptedScene['hookType'];
 }
 
 const VARIANT_DEFS = [
@@ -163,6 +152,18 @@ function getVariantS3FileName(frame: WebnovelTrailerFrame, v: VariantKey): strin
   return variantS3FileName ?? frame.s3FileName;
 }
 
+/**
+ * #598: every save path persisted `sceneIndex: 0`, so restored clips all claimed
+ * to be scene 1 — which made the 장면 N header and the hookType chip read scene 0
+ * for every card. frameNumber ("N-M") still encodes the real coordinates, so
+ * recover them on load for documents written before the save paths were fixed.
+ */
+function parseSceneCoords(frameNumber: string | number | null | undefined): { sceneIndex: number; clipIndex: number } | null {
+  const match = String(frameNumber ?? '').trim().match(/^(\d+)-(\d+)$/);
+  if (!match) return null;
+  return { sceneIndex: parseInt(match[1], 10) - 1, clipIndex: parseInt(match[2], 10) - 1 };
+}
+
 function normalizeSequenceNumber(value: string | number | null | undefined): string | null {
   const raw = String(value ?? '').trim();
   if (!raw) return null;
@@ -197,10 +198,36 @@ function TrailerClipCard({
   onUpdateVideoApi,
   onSelectVariant,
   onEdit,
+  requestDelete,
+  hookType,
 }: TrailerClipCardProps) {
   const { language, dictionary } = useLanguage();
   const [showContext, setShowContext] = useState(false);
+  // #598: the prompt sits collapsed until clicked, then expands downward. The
+  // pencil switches the expanded panel from reading to editing.
+  const [isPromptOpen, setIsPromptOpen] = useState(false);
+  const [isPromptEditing, setIsPromptEditing] = useState(false);
   const [uploadingVariant, setUploadingVariant] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
+  // #598: 재생성 is a dropdown once a video exists — 전체 재생성 rebuilds the clip
+  // from the prompt, 부분 재생성 opens the video inpaint editor for a region.
+  const [isRegenMenuOpen, setIsRegenMenuOpen] = useState(false);
+  const regenMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isRegenMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (!regenMenuRef.current?.contains(e.target as Node)) setIsRegenMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsRegenMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isRegenMenuOpen]);
 
   const effectiveProvider = frame.videoApi || globalProvider;
   const selectedVariant = frame.selectedVariant ?? 'A';
@@ -216,15 +243,6 @@ function TrailerClipCard({
   const isDone = selectedStatus === 'completed' && !!selectedVideoUrl;
   const isError = selectedStatus === 'failed';
   const currentDuration = frame.clipLength ? frame.clipLength.replace(/[^0-9.]/g, '') : '5';
-
-  const handleStartImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (evt) => onUpdateStartImage(frame.id, evt.target?.result as string);
-    reader.readAsDataURL(file);
-    e.target.value = '';
-  };
 
   const handleVariantImageUpload = (variant: 'A' | 'B' | 'C' | 'D') => (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -243,15 +261,17 @@ function TrailerClipCard({
 
   return (
     <div className="bg-gray-900 rounded-lg border border-gray-700 overflow-hidden flex flex-col shadow-md hover:shadow-xl transition-all duration-300">
-      {/* Header */}
-      <div className="bg-gray-950 px-4 py-2 border-b border-gray-800 flex justify-between items-center">
-        <span className="font-mono text-sm text-[#619CD1] font-bold">#{frame.frameNumber}</span>
+      {/* Header — 장면 N + hook type on the left, API / 시간 / delete on the right (#598) */}
+      <div className="bg-gray-950 px-4 py-2 border-b border-gray-800 flex justify-between items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-sm font-bold text-white whitespace-nowrap" title={`Clip ${frame.frameNumber}`}>
+            {phrase(dictionary, 'imagegen_scene', language) || '장면'} {frame.sceneIndex + 1}
+          </span>
+          {hookType && <HookTypeBadge hookType={hookType} />}
+        </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => onDelete(frame.id)} className="p-1 text-gray-600 hover:text-red-500 transition-colors" title="Delete clip">
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
           <div className="flex items-center gap-1">
-            <span className="text-[10px] text-gray-500 uppercase font-bold">API:</span>
+            <span className="text-[10px] text-gray-500 uppercase font-bold">API :</span>
             <select
               className="bg-gray-800 text-xs text-gray-300 border border-gray-700 rounded px-1 py-0.5 focus:outline-none focus:ring-0"
               value={frame.videoApi || ''}
@@ -262,7 +282,7 @@ function TrailerClipCard({
             </select>
           </div>
           <div className="flex items-center gap-1">
-            <span className="text-[10px] text-gray-500 uppercase font-bold">Dur:</span>
+            <span className="text-[10px] text-gray-500 uppercase font-bold">시간 :</span>
             <select
               className="bg-gray-800 text-xs text-gray-300 border border-gray-700 rounded px-1 py-0.5 focus:outline-none focus:ring-0"
               value={currentDuration}
@@ -273,6 +293,16 @@ function TrailerClipCard({
               <option value="10">10s</option>
             </select>
           </div>
+          <button
+            onClick={() => requestDelete(
+              () => onDelete(frame.id),
+              { title: `클립 #${frame.frameNumber} 삭제` }
+            )}
+            className="p-1 text-red-500/80 hover:text-red-400 transition-colors"
+            title="Delete clip"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
         </div>
       </div>
 
@@ -280,7 +310,10 @@ function TrailerClipCard({
         {/* Section 1: Variant Image Strip — each slot has its own upload */}
         <div className="grid grid-cols-4 gap-1.5">
           {VARIANT_DEFS.map((v) => {
-            const url = frame[v.imageKey];
+            // #598: legacy frames carry a single start image instead of per-variant
+            // URLs. It shows in slot A so the mockup needs no separate upload box.
+            const isLegacyStartImage = v.key === 'A' && !frame.imageUrlA && !!startImageSrc;
+            const url = frame[v.imageKey] || (isLegacyStartImage ? startImageSrc : null);
             const isSelected = (frame.selectedVariant ?? 'A') === v.key;
             const attentionLabel = frame[v.attentionKey];
             const isUploading = uploadingVariant === v.key;
@@ -294,7 +327,7 @@ function TrailerClipCard({
                 key={v.key}
                 onClick={() => onSelectVariant(frame.id, v.key)}
                 className={`relative rounded overflow-hidden border-2 transition-all group ${isSelected ? 'border-blue-500' : 'border-gray-700 hover:border-gray-500'}`}
-                style={{ aspectRatio: '1/1' }}
+                style={{ aspectRatio: '4/3' }}
               >
                 {isUploading ? (
                   <div className="w-full h-full bg-gray-800 flex items-center justify-center">
@@ -353,7 +386,15 @@ function TrailerClipCard({
                   {/* Remove image */}
                   {url && (
                     <button
-                      onClick={(e) => { e.stopPropagation(); onUpdateVariantImage(frame.id, v.key, null); }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        requestDelete(
+                          () => isLegacyStartImage
+                            ? onUpdateStartImage(frame.id, null)
+                            : onUpdateVariantImage(frame.id, v.key, null),
+                          { title: `${v.key} 이미지 삭제` }
+                        );
+                      }}
                       className="flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-red-600 rounded text-white"
                       title="Remove image"
                     >
@@ -372,65 +413,76 @@ function TrailerClipCard({
           })}
         </div>
 
-        {/* Upload fallback shown only when all 4 slots are empty (legacy single-image path) */}
-        {!frame.imageUrlA && !frame.imageUrlB && !frame.imageUrlC && !frame.imageUrlD && (
-          <div className="h-24 bg-gray-950 rounded-md overflow-hidden relative group border border-gray-800 flex items-center justify-center shrink-0">
-            {startImageSrc ? (
-              <>
-                <img src={startImageSrc} alt="Start frame" className="w-full h-full object-contain" />
-                <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 z-10">
-                  <label className="cursor-pointer flex items-center gap-1 bg-gray-800/90 hover:bg-[#619CD1] text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors">
-                    <input type="file" accept="image/*" className="hidden" onChange={handleStartImageUpload} />
-                    Replace
-                  </label>
-                  <button onClick={() => onUpdateStartImage(frame.id, null)} className="flex items-center gap-1 bg-gray-800/90 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors">
-                    Remove
-                  </button>
-                </div>
-              </>
-            ) : (
-              <label className="flex flex-col items-center justify-center text-gray-600 cursor-pointer hover:text-gray-400 transition-colors w-full h-full">
-                <input type="file" accept="image/*" className="hidden" onChange={handleStartImageUpload} />
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                </svg>
-                <span className="text-xs">Upload image</span>
-              </label>
+        {/* Section 2: Prompt — collapsed to one row, expands downward on click (#598) */}
+        <div className="flex flex-col">
+          {/* Collapsed bar: chevron + "Video Prompt (A)" + pencil, full card width */}
+          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-gray-950 border border-gray-800">
+            <button
+              type="button"
+              onClick={() => setIsPromptOpen((open) => !open)}
+              aria-expanded={isPromptOpen}
+              className="flex items-center gap-2 min-w-0 flex-1 text-left"
+            >
+              {isPromptOpen
+                ? <ChevronUp className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                : <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />}
+              <span className="text-sm font-semibold text-gray-100 truncate">{promptFieldLabel}</span>
+            </button>
+            {isPromptOpen && (
+              <button
+                type="button"
+                onClick={() => setIsPromptEditing((editing) => !editing)}
+                aria-pressed={isPromptEditing}
+                className={`p-1 rounded transition-colors ${isPromptEditing ? 'text-[#619CD1]' : 'text-gray-400 hover:text-gray-200'}`}
+                title={isPromptEditing ? 'Done editing' : 'Edit prompt'}
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
             )}
           </div>
-        )}
 
-        {/* Section 2: Provider-specific prompt */}
-        <div className="flex flex-col flex-1 min-h-[80px]">
-          <div className="flex items-center justify-between mb-1">
-            <label className="text-[10px] text-gray-500 uppercase font-bold">{promptFieldLabel}</label>
-            <div className="flex items-center gap-2">
+          {/* Expanded prompt details — read by default, editable via the pencil */}
+          {isPromptOpen && (
+            <div className="mt-2 p-3 bg-gray-950/60 border border-gray-800 rounded-lg">
               {(frame.dialogue || frame.sfx || frame.story) && (
-                <button
-                  onClick={() => setShowContext((v) => !v)}
-                  className="text-[10px] text-gray-500 hover:text-gray-300 transition-colors"
+                <div className="flex justify-end mb-1">
+                  <button
+                    onClick={() => setShowContext((v) => !v)}
+                    className="text-[10px] text-gray-500 hover:text-gray-300 transition-colors"
+                  >
+                    {showContext ? 'Hide context' : 'Context'}
+                  </button>
+                </div>
+              )}
+              {isPromptEditing ? (
+                <textarea
+                  autoFocus
+                  className="w-full min-h-[120px] bg-gray-950 border border-gray-700 rounded p-2 text-xs text-gray-300 focus:outline-none focus:ring-0 resize-vertical"
+                  value={promptValue}
+                  onChange={(e) => onUpdatePrompt(frame.id, promptField, e.target.value)}
+                  placeholder={`${promptFieldLabel}...`}
+                />
+              ) : (
+                <p
+                  className="text-xs leading-relaxed text-gray-300 whitespace-pre-wrap cursor-text"
+                  onClick={() => setIsPromptEditing(true)}
                 >
-                  {showContext ? 'Hide context' : 'Context'}
-                </button>
+                  {promptValue || <span className="text-gray-600">{`${promptFieldLabel}...`}</span>}
+                </p>
+              )}
+              {frame.veoPrompt && (
+                <p className="text-[9px] text-gray-600 mt-0.5 truncate">Fallback: {frame.veoPrompt.slice(0, 80)}{frame.veoPrompt.length > 80 ? '…' : ''}</p>
+              )}
+              {showContext && (
+                <div className="mt-1.5 bg-gray-950 rounded p-2 border border-gray-700 text-[10px] text-gray-500 space-y-0.5">
+                  {frame.story && <p><span className="text-gray-400 font-bold">Story:</span> {frame.story}</p>}
+                  {frame.dialogue && <p><span className="text-gray-400 font-bold">Dialogue:</span> {frame.dialogue}</p>}
+                  {frame.sfx && <p><span className="text-gray-400 font-bold">SFX:</span> {frame.sfx}</p>}
+                </div>
               )}
             </div>
-          </div>
-          <textarea
-            className="w-full flex-1 min-h-[100px] bg-gray-950 border border-gray-700 rounded p-2 text-xs text-gray-300 focus:outline-none focus:ring-0 resize-vertical"
-            value={promptValue}
-            onChange={(e) => onUpdatePrompt(frame.id, promptField, e.target.value)}
-            placeholder={`${promptFieldLabel}...`}
-          />
-          {frame.veoPrompt && (
-            <p className="text-[9px] text-gray-600 mt-0.5 truncate">Fallback: {frame.veoPrompt.slice(0, 80)}{frame.veoPrompt.length > 80 ? '…' : ''}</p>
           )}
-          {showContext && (
-            <div className="mt-1.5 bg-gray-950 rounded p-2 border border-gray-700 text-[10px] text-gray-500 space-y-0.5">
-              {frame.story && <p><span className="text-gray-400 font-bold">Story:</span> {frame.story}</p>}
-              {frame.dialogue && <p><span className="text-gray-400 font-bold">Dialogue:</span> {frame.dialogue}</p>}
-              {frame.sfx && <p><span className="text-gray-400 font-bold">SFX:</span> {frame.sfx}</p>}
-            </div>
-          )}
+
           {(() => {
             const seedance = detectSeedanceAlert(promptValue);
             if (!seedance) return null;
@@ -449,21 +501,12 @@ function TrailerClipCard({
         </div>
 
         {/* Section 3: Video output — shows selected variant */}
-        <div className="h-52 bg-black/20 rounded-md flex items-center justify-center relative">
+        <div className="aspect-video w-full bg-black/20 rounded-md flex items-center justify-center relative">
           {isDone ? (
             <div className="relative w-full h-full group">
               <video src={selectedVideoUrl!} controls className="w-full h-full object-contain rounded" poster={startImageSrc || undefined} />
+              {/* Inpaint moved into the 재생성 dropdown as 부분 재생성 (#598) */}
               <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity flex gap-1">
-                <button
-                  onClick={() => onEdit(frame.id, selectedVariant, selectedVideoUrl!)}
-                  className="bg-gray-900/80 p-1.5 rounded-full text-white hover:bg-indigo-600"
-                  title="Edit with video inpaint"
-                >
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/>
-                    <path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                  </svg>
-                </button>
                 <a
                   href={frame[`s3FileName${selectedVariant}` as keyof WebnovelTrailerFrame] as string
                     ? `/api/video/download?s3FileName=${encodeURIComponent(frame[`s3FileName${selectedVariant}` as keyof WebnovelTrailerFrame] as string)}&downloadFileName=${encodeURIComponent(`clip_${frame.frameNumber}_${selectedVariant}.mp4`)}`
@@ -495,29 +538,79 @@ function TrailerClipCard({
           )}
         </div>
 
-        {/* Action */}
-        <div className="flex gap-1.5">
+        {/* Action — full-width Generate A with All beside it (Figma 214:839) */}
+        <div className="flex gap-2">
           {isProcessing ? (
-            <button onClick={() => onCancel(frame.id, selectedVariant)} className="flex-1 text-xs font-bold py-1.5 px-4 rounded bg-red-700 hover:bg-red-600 text-white">Cancel</button>
-          ) : (
-            <>
+            <button
+              onClick={() => onCancel(frame.id, selectedVariant)}
+              className="flex-1 text-sm font-bold py-2 px-4 rounded-lg bg-red-700 hover:bg-red-600 text-white transition-colors"
+            >
+              {phrase(dictionary, 'sora_stop', language) || 'Cancel'}
+            </button>
+          ) : isDone ? (
+            <div className="relative flex-1" ref={regenMenuRef}>
               <button
-                onClick={() => isDone ? onRegenerate(frame.id, selectedVariant) : onGenerate(frame.id, selectedVariant)}
+                onClick={() => setIsRegenMenuOpen((open) => !open)}
                 disabled={!canGenerate}
-                className={`flex-1 text-xs font-bold py-1.5 px-4 rounded transition-colors ${canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'}`}
+                aria-haspopup="menu"
+                aria-expanded={isRegenMenuOpen}
+                className={`w-full flex items-center justify-center gap-1 text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
+                  canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
+                }`}
               >
-                {isDone ? `Regen ${selectedVariant}` : `Generate ${selectedVariant}`}
+                {phrase(dictionary, 'imagegen_regenerate', language) || '재생성'} {selectedVariant}
+                <ChevronDown className="w-3 h-3" />
               </button>
-              <button
-                onClick={() => onGenerateAllVariants(frame.id)}
-                disabled={!promptValue.trim()}
-                title="Generate all 4 variants"
-                className={`text-xs font-bold py-1.5 px-2 rounded transition-colors ${promptValue.trim() ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-800 text-gray-600 cursor-not-allowed'}`}
-              >
-                All
-              </button>
-            </>
+
+              {isRegenMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute left-0 bottom-full mb-1 z-20 w-56 bg-gray-800 border border-gray-600 rounded-lg shadow-xl overflow-hidden"
+                >
+                  <button
+                    role="menuitem"
+                    onClick={() => { setIsRegenMenuOpen(false); onRegenerate(frame.id, selectedVariant); }}
+                    className="w-full px-3 py-2 text-left text-[11px] font-bold text-gray-200 hover:bg-gray-700 transition-colors"
+                  >
+                    {phrase(dictionary, 'imagegen_regenerate_full', language) || '전체 재생성'}
+                    <span className="block text-[9px] font-normal text-gray-500">
+                      프롬프트로 영상 전체를 다시 생성
+                    </span>
+                  </button>
+                  <button
+                    role="menuitem"
+                    onClick={() => { setIsRegenMenuOpen(false); onEdit(frame.id, selectedVariant, selectedVideoUrl!); }}
+                    className="w-full px-3 py-2 text-left text-[11px] font-bold text-blue-300 hover:bg-gray-700 transition-colors border-t border-gray-700"
+                  >
+                    {phrase(dictionary, 'imagegen_regenerate_partial', language) || '부분 재생성'}
+                    <span className="block text-[9px] font-normal text-gray-500">
+                      영역을 선택해 해당 부분만 다시 생성
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <button
+              onClick={() => onGenerate(frame.id, selectedVariant)}
+              disabled={!canGenerate}
+              className={`flex-1 text-sm font-bold py-2 px-4 rounded-lg transition-colors ${
+                canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
+              }`}
+            >
+              {`Generate ${selectedVariant}`}
+            </button>
           )}
+          <button
+            onClick={() => onGenerateAllVariants(frame.id)}
+            disabled={!promptValue.trim() || isProcessing}
+            title="Generate all 4 variants"
+            className={`text-sm font-bold py-2 px-5 rounded-lg transition-colors ${
+              promptValue.trim() && !isProcessing ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-800 text-gray-600 cursor-not-allowed'
+            }`}
+          >
+            All
+          </button>
         </div>
       </div>
     </div>
@@ -581,6 +674,15 @@ export default function WebnovelTrailer() {
   // ── Inpaint modal ────────────────────────────────────────
   const [inpaintModal, setInpaintModal] = useState<{ frameId: string; variant: 'A' | 'B' | 'C' | 'D'; videoUrl: string } | null>(null);
 
+  // ── #598: delete confirmation + asset sidebar ────────────
+  const { requestDelete, confirmDeleteDialog } = useConfirmDelete();
+  // Adapted scenes per part — the source of each card's hookType chip. The
+  // storyboard handler cannot add/delete/merge scenes, so scene N of the
+  // storyboard is adapted scene N and sceneIndex maps directly.
+  const [adaptedScenesByPart, setAdaptedScenesByPart] = useState<Record<number, AdaptedScene[]>>({});
+  // The panel floats over the grid instead of taking a column, and starts closed.
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
   // ── Video generation state ───────────────────────────────
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
   const [selectedProvider, setSelectedProvider] = useState(getDefaultProviderId());
@@ -618,6 +720,24 @@ export default function WebnovelTrailer() {
       setSelectedPartIndex(availablePartIndices[availablePartIndices.length - 1]);
     }
   }, [availablePartIndices, selectedPartIndex]);
+
+  useEffect(() => {
+    if (!currentProjectId) return;
+    let cancelled = false;
+
+    getStoryAdaptations(currentProjectId)
+      .then((parts) => {
+        if (cancelled) return;
+        const byPart: Record<number, AdaptedScene[]> = {};
+        Object.entries(parts).forEach(([partIndex, doc]) => {
+          byPart[Number(partIndex)] = doc.adaptedScenes || [];
+        });
+        setAdaptedScenesByPart(byPart);
+      })
+      .catch(() => { if (!cancelled) setAdaptedScenesByPart({}); });
+
+    return () => { cancelled = true; };
+  }, [currentProjectId]);
 
   // ── Orchestrator hook ────────────────────────────────────
   const handleClipUpdate = useCallback((update: ClipUpdate) => {
@@ -813,11 +933,14 @@ export default function WebnovelTrailer() {
         const savedClips = await getWebnovelTrailerClipsByPart(currentProjectId, selectedPartIndex);
         if (cancelled) return;
 
-        let restoredFrames: WebnovelTrailerFrame[] = savedClips.map((clip, idx) => ({
+        let restoredFrames: WebnovelTrailerFrame[] = savedClips.map((clip, idx) => {
+          const frameNumber = clip.sceneTitle?.replace('Clip ', '') || String(clip.clipIndex + 1);
+          const coords = parseSceneCoords(frameNumber);
+          return ({
           id: `frame-${selectedPartIndex}-${clip.clipIndex}-restored`,
           rowIndex: clip.clipIndex,
           partIndex: selectedPartIndex,
-          frameNumber: clip.sceneTitle?.replace('Clip ', '') || String(clip.clipIndex + 1),
+          frameNumber,
           veoPrompt: stripBgmFromPrompt(clip.videoPrompt || ''),
           referenceFilename: '',
           clipLength: clip.length?.replace(/[^0-9]/g, '') || '5',
@@ -832,8 +955,10 @@ export default function WebnovelTrailer() {
           error: clip.error,
           providerId: clip.providerId,
           shotGroup: clip.shotGroup ?? (idx + 1),
-          sceneIndex: clip.sceneIndex ?? 0,
-          clipIndex: clip.clipIndex ?? idx,
+          // Stored 0 is ambiguous: it means both "scene 1" and "flattened by an
+          // older save". frameNumber wins when it disagrees.
+          sceneIndex: clip.sceneIndex || coords?.sceneIndex || 0,
+          clipIndex: coords?.clipIndex ?? clip.clipIndex ?? idx,
           selectedVariant: clip.selectedVariant ?? 'A',
           imageUrlA: clip.imageUrlA ?? clip.imageUrl ?? null,
           imageUrlB: clip.imageUrlB ?? null,
@@ -874,7 +999,8 @@ export default function WebnovelTrailer() {
           soraPrompt: clip.soraPrompt ?? undefined,
           veoPromptOverride: clip.veoPromptOverride ?? undefined,
           pixaiPrompt: clip.pixaiPrompt ?? undefined,
-        }));
+          });
+        });
 
         // No saved clips for this part — auto-build directly from Storyboard (no CSV needed)
         if (restoredFrames.length === 0) {
@@ -893,7 +1019,7 @@ export default function WebnovelTrailer() {
                   clipId: buildClipId(frame),
                   input: {
                     clipIndex:           frame.rowIndex,
-                    sceneIndex:          0,
+                    sceneIndex:          frame.sceneIndex ?? 0,
                     sceneTitle:          `Clip ${frame.frameNumber}`,
                     videoPrompt:         frame.veoPrompt,
                     soraPrompt:          frame.soraPrompt ?? null,
@@ -931,7 +1057,9 @@ export default function WebnovelTrailer() {
 
         // Attach directionAnalysis from storyboard clips (for on-demand Seedance prompt assembly)
         try {
-          const uniqueSceneIndices = [...new Set(savedClips.map((c) => c.sceneIndex ?? 0))];
+          // Keyed off the restored frames, not the raw docs: legacy documents all
+          // carry sceneIndex 0, so using them would only ever fetch scene 0's clips.
+          const uniqueSceneIndices = [...new Set(restoredFrames.map((f) => f.sceneIndex))];
           const clipsByScene = new Map<number, import('../services/firestore/types').ClipDocument[]>();
           await Promise.all(
             uniqueSceneIndices.map(async (sceneIdx) => {
@@ -1185,7 +1313,7 @@ export default function WebnovelTrailer() {
             clipId: buildClipId(frame),
             input: {
               clipIndex:           frame.rowIndex,
-              sceneIndex:          0,
+              sceneIndex:          frame.sceneIndex ?? 0,
               sceneTitle:          `Clip ${frame.frameNumber}`,
               videoPrompt:         frame.veoPrompt,
               soraPrompt:          frame.soraPrompt ?? null,
@@ -1273,7 +1401,7 @@ export default function WebnovelTrailer() {
             clipId: buildClipId(frame),
             input: {
               clipIndex:           frame.rowIndex,
-              sceneIndex:          0,
+              sceneIndex:          frame.sceneIndex ?? 0,
               sceneTitle:          `Clip ${frame.frameNumber}`,
               videoPrompt:         frame.veoPrompt,
               soraPrompt:          frame.soraPrompt ?? null,
@@ -1610,16 +1738,6 @@ export default function WebnovelTrailer() {
       updateWebnovelTrailerClipStatus(currentProjectId, buildClipId(frame), { selectedVariant: variant }).catch(console.error);
     }
   }, [currentProjectId]);
-
-  const groupedFrames = useMemo(() => {
-    const groups: Record<number, WebnovelTrailerFrame[]> = {};
-    filteredFrames.forEach((f) => {
-      const g = f.shotGroup || 0;
-      if (!groups[g]) groups[g] = [];
-      groups[g].push(f);
-    });
-    return Object.entries(groups).sort((a, b) => Number(a[0]) - Number(b[0]));
-  }, [filteredFrames]);
 
   const updateStartImage = useCallback(async (id: string, data: string | null) => {
     const frame = frames.find((f) => f.id === id);
@@ -2044,9 +2162,10 @@ export default function WebnovelTrailer() {
     }
   }, [currentProjectId, aspectRatio, selectedProvider, toast, dictionary, language]);
 
-  const handleClear = useCallback(async () => {
+  // #598: confirmation is handled by the shared dialog at the call site, so this
+  // runs only after the user has already confirmed.
+  const clearPart = useCallback(async () => {
     if (!currentProjectId) return;
-    if (!confirm(`Clear clips and video data for Part ${selectedPartIndex + 1}?`)) return;
     try {
       await clearWebnovelTrailerPart(currentProjectId, selectedPartIndex);
     } catch {
@@ -2060,6 +2179,14 @@ export default function WebnovelTrailer() {
     setShowImageUploader(true);
     activeJobsRef.current.clear();
   }, [currentProjectId, selectedPartIndex]);
+
+  const handleClear = useCallback(() => {
+    if (!currentProjectId) return;
+    requestDelete(
+      () => { void clearPart(); },
+      { title: `Part ${selectedPartIndex + 1} 클립 전체 삭제` }
+    );
+  }, [currentProjectId, requestDelete, clearPart, selectedPartIndex]);
 
   // ── ZIP download ────────────────────────────────────────
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
@@ -2253,7 +2380,125 @@ export default function WebnovelTrailer() {
   // Render
   // ============================================================
   return (
-    <div className="space-y-6 pb-12">
+    <div className="relative flex flex-col lg:flex-row gap-6 w-full">
+      {/* #598: sidebar toggle — the asset panel floats over the grid. When open the
+          panel spans left-0..left-72 on lg, so the toggle rides its right edge
+          instead of sitting on top of the panel's content. */}
+      <button
+        type="button"
+        onClick={() => setIsSidebarOpen((open) => !open)}
+        aria-expanded={isSidebarOpen}
+        aria-label={isSidebarOpen ? "Close asset panel" : "Open asset panel"}
+        className={`absolute top-2 left-0 z-40 flex items-center justify-center w-6 h-10 rounded-r-lg bg-slate-800 border border-l-0 border-slate-600 text-slate-300 hover:bg-slate-700 transition-all ${
+          isSidebarOpen ? "lg:left-72" : ""
+        }`}
+      >
+        {isSidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+      </button>
+
+      <AssetSidebar partIndex={selectedPartIndex} isOpen={isSidebarOpen}>
+        {/* Settings the mockup keeps out of the toolbar (#598) */}
+        <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50 space-y-4">
+          <h3 className="text-[10px] font-black text-slate-300 uppercase">설정</h3>
+
+          <div>
+            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Directing Style</label>
+            <select
+              value={selectedStyleId ?? ''}
+              onChange={(e) => e.target.value ? handlePresetSelect(e.target.value) : handleClearPreset()}
+              className="w-full bg-slate-900 text-xs text-slate-300 border border-slate-700 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-0 focus:border-purple-400"
+            >
+              <option value="">Style: None</option>
+              {ALL_STYLE_IDS.map((id) => {
+                const entry = getStyleEntry(id);
+                if (!entry) return null;
+                return (
+                  <option key={id} value={id}>
+                    {entry.preset.displayName} / {phrase(dictionary, entry.card.titleKey, language) || entry.card.filmTitle}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
+          <div>
+            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Aspect Ratio</label>
+            <div className="bg-slate-900 rounded-lg p-1 flex text-xs font-bold">
+              {ASPECT_RATIOS.map((ar) => (
+                <button
+                  key={ar.value}
+                  onClick={() => setAspectRatio(ar.value as AspectRatio)}
+                  className={`flex-1 px-2 py-1 rounded ${
+                    aspectRatio === ar.value ? 'bg-slate-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {ar.value}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            onClick={handleExportProject}
+            disabled={frames.length === 0}
+            className="w-full flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold bg-slate-700 hover:bg-slate-600 text-white transition-colors disabled:opacity-40"
+          >
+            <FileDown className="h-3.5 w-3.5" />
+            Export
+          </button>
+        </div>
+
+        {/* Bulk variant image upload + CSV append */}
+        <div className="bg-slate-800/60 rounded-xl p-4 border border-emerald-500/30">
+          <button
+            onClick={() => setShowImageUploader((v) => !v)}
+            aria-expanded={showImageUploader}
+            className="w-full flex justify-between items-center text-[10px] font-black text-emerald-400 uppercase"
+          >
+            <span>이미지 / CSV 불러오기</span>
+            <ChevronDown className={`w-4 h-4 transition-transform ${showImageUploader ? 'rotate-180' : ''}`} />
+          </button>
+
+          {showImageUploader && (
+            <div className="mt-3 space-y-3">
+              <div>
+                <div className="flex justify-between items-center mb-1">
+                  <label className="text-[9px] font-bold text-slate-500 uppercase">Variant Images</label>
+                  <span className={`text-[9px] font-bold ${imagesAssignedCount === frames.length ? 'text-green-400' : 'text-yellow-400'}`}>
+                    {imagesAssignedCount} / {frames.length}
+                  </span>
+                </div>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handleBulkImagesUploadedByFilename}
+                  className="w-full text-[10px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-bold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500"
+                />
+                <p className="text-[9px] text-slate-500 mt-1">Named frame1_A, frame1_B, frame2_C — sorted by filename.</p>
+              </div>
+
+              <div>
+                <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">Append CSV</label>
+                <input
+                  type="file"
+                  accept=".csv"
+                  multiple
+                  onChange={handleAppendCsvUpload}
+                  className="w-full text-[10px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-bold file:bg-slate-600 file:text-white hover:file:bg-slate-500"
+                />
+                <p className="text-[9px] text-slate-500 mt-1">Clips are appended after the existing {filteredFrames.length} in this part.</p>
+              </div>
+            </div>
+          )}
+        </div>
+      </AssetSidebar>
+
+      {confirmDeleteDialog}
+
+      {/* lg:pl-8 keeps the content clear of the w-6 sidebar toggle pinned at left-0;
+          on smaller screens the toggle sits above the content instead (pt-12). */}
+      <div className="flex-1 min-w-0 space-y-6 pb-12 pt-12 lg:pt-0 lg:pl-8">
       {/* Part selector - mirrors BgSheetGenerator behavior */}
       {availablePartIndices.length > 1 && (
         <div className="mb-4 p-1 rounded-lg flex gap-1 flex-wrap">
@@ -2497,184 +2742,77 @@ export default function WebnovelTrailer() {
         </div>
       )}
 
-      {/* ── Section 2: Bulk Image Upload ── */}
-      {frames.length > 0 && showImageUploader && (
-        <div className="bg-gray-900 p-6 rounded-xl border border-gray-700 shadow-lg">
-          <div className="flex justify-between items-center mb-4">
-            <h2 className="text-xl font-bold text-white flex items-center gap-2">
-              <span className="bg-[#619CD1] text-xs px-2 py-1 rounded-full">Step 2</span>
-              Upload Images
-            </h2>
-            <span
-              className={`text-sm font-medium ${
-                imagesAssignedCount === frames.length ? 'text-green-400' : 'text-yellow-400'
-              }`}
-            >
-              {imagesAssignedCount} / {frames.length} assigned
-            </span>
-          </div>
-
-          <div className="border-2 border-dashed border-gray-600 rounded-lg p-8 text-center bg-gray-950/30 hover:bg-gray-950/60 transition-colors">
-            <input
-              type="file"
-              accept="image/*"
-              multiple
-              onChange={handleBulkImagesUploadedByFilename}
-              className="hidden"
-              id="wt-bulk-image-upload"
-            />
-            <label htmlFor="wt-bulk-image-upload" className="cursor-pointer flex flex-col items-center">
-              <div className="bg-gray-800 p-3 rounded-full mb-3">
-                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-                </svg>
-              </div>
-              <span className="text-gray-300 font-medium">Click to upload named variant images</span>
-              <span className="text-gray-500 text-sm mt-1">
-                Images are sorted by filename and assigned sequentially — first image → first clip
-              </span>
-              <span className="text-[#619CD1] text-xs mt-2">
-                Recommended format: frame1_A, frame1_B, frame2_C
-              </span>
-            </label>
-          </div>
-
-        </div>
-      )}
-
       {/* ── Section 3: Storyboard Grid ── */}
       {frames.length > 0 && (
         <div>
-          {/* Header row */}
-          <div className="flex justify-between items-end mb-6">
-            <div>
-              <h2 className="text-2xl font-bold text-white mb-1">Storyboard</h2>
-              <div className="flex items-center gap-2 flex-wrap">
-                <p className="text-gray-400 text-sm">
-                  {filteredFrames.length} clips • {imagesAssignedCount} images ready
-                  {completedCount > 0 && ` • ${completedCount}/${filteredFrames.length} completed`}
-                </p>
-                <button
-                  onClick={() => setShowImageUploader((v) => !v)}
-                  className="text-xs text-[#619CD1] hover:text-[#4A84BA] underline ml-2"
-                >
-                  {showImageUploader ? 'Hide Upload' : 'Upload More Images'}
-                </button>
-              </div>
-            </div>
+          {/* Header row — 스토리보드 + 클립 추가 / 전체 생성 / 저장 / ZIP / 삭제 (Figma 214:839).
+              Style, aspect ratio, export, uploads and CSV append moved into the
+              sidebar so the toolbar carries only what the mockup shows. */}
+          <div className="flex justify-between items-center mb-6 gap-3 flex-wrap">
+            <h2 className="text-2xl font-bold text-white">
+              {phrase(dictionary, 'mithril_stage4', language) || '스토리보드'}
+            </h2>
 
             <div className="flex items-center gap-2 flex-wrap justify-end">
-              {/* Directing style preset */}
-              <select
-                value={selectedStyleId ?? ''}
-                onChange={(e) => e.target.value ? handlePresetSelect(e.target.value) : handleClearPreset()}
-                className="bg-gray-800 text-xs text-gray-300 border border-gray-600 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-0 focus:border-purple-400"
-              >
-                <option value="">Style: None</option>
-                {ALL_STYLE_IDS.map((id) => {
-                  const entry = getStyleEntry(id);
-                  if (!entry) return null;
-                  return (
-                    <option key={id} value={id}>
-                      {entry.preset.displayName} / {phrase(dictionary, entry.card.titleKey, language) || entry.card.filmTitle}
-                    </option>
-                  );
-                })}
-              </select>
-
-              {/* Aspect ratio toggle */}
-              <div className="bg-gray-800 rounded-lg p-1 flex text-xs font-bold">
-                {ASPECT_RATIOS.map((ar) => (
-                  <button
-                    key={ar.value}
-                    onClick={() => setAspectRatio(ar.value as AspectRatio)}
-                    className={`px-3 py-1 rounded ${
-                      aspectRatio === ar.value
-                        ? 'bg-gray-600 text-white'
-                        : 'text-gray-400 hover:text-white'
-                    }`}
-                  >
-                    {ar.value}
-                  </button>
-                ))}
-              </div>
-
-              {/* Action buttons */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors">
-                    <Settings className="h-4 w-4" />
-                    Advanced Settings
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                  <DropdownMenuItem onClick={handleSave} disabled={isSaving}>
-                    <Save className="h-4 w-4" />
-                    {isSaving
-                      ? (phrase(dictionary, 'sora_saving', language) || 'Saving...')
-                      : (phrase(dictionary, 'sora_save', language) || 'Save')}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleExportProject} disabled={frames.length === 0}>
-                    <FileDown className="h-4 w-4" />
-                    Export
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-
-              {completedCount > 0 && (
-                <button
-                  onClick={handleDownloadAll}
-                  disabled={isDownloadingZip}
-                  className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors disabled:opacity-50"
-                  title="Download all videos as ZIP"
-                >
-                  {isDownloadingZip ? (
-                    <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  ) : (
-                    <Download className="h-4 w-4" />
-                  )}
-                  {isDownloadingZip ? 'Downloading...' : 'ZIP'}
-                </button>
-              )}
-
-              <button
-                onClick={handleClear}
-                className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-red-700 text-white transition-colors"
-                title="Clear all clips and start over"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-
               <button
                 onClick={handleAddFrame}
                 disabled={!currentProjectId}
-                className="flex items-center gap-1 py-1.5 px-3 rounded-lg text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors disabled:opacity-50"
+                className="flex items-center gap-1 py-2 px-4 rounded-lg text-sm font-medium bg-gray-800 hover:bg-gray-700 text-white transition-colors disabled:opacity-50"
                 title="Add a blank clip"
               >
                 <Plus className="h-4 w-4" />
-                Add Clip
+                클립 추가
               </button>
 
               {isGeneratingAll ? (
                 <button
                   onClick={handleStop}
-                  className="flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-red-600 hover:bg-red-500 text-white transition-all"
+                  className="flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-red-600 hover:bg-red-500 text-white transition-colors"
                 >
-                  <StopCircle className="h-5 w-5" />
+                  <StopCircle className="h-4 w-4" />
                   {phrase(dictionary, 'sora_stop', language) || 'Stop'}
                 </button>
               ) : (
-                imagesAssignedCount > 0 && (
-                  <button
-                    onClick={handleGenerateAll}
-                    className="flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-[#619CD1] hover:bg-[#4A84BA] text-white shadow-xl transform transition hover:-translate-y-0.5"
-                  >
-                    <Sparkles className="h-5 w-5" />
-                    {phrase(dictionary, 'sora_generate_all', language) || 'Generate All'}
-                  </button>
-                )
+                <button
+                  onClick={handleGenerateAll}
+                  disabled={imagesAssignedCount === 0}
+                  className="flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-[#619CD1] hover:bg-[#4A84BA] text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  전체 생성
+                </button>
               )}
+
+              <button
+                onClick={handleSave}
+                disabled={isSaving}
+                className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-50"
+              >
+                <Save className="h-4 w-4" />
+                {isSaving ? (phrase(dictionary, 'sora_saving', language) || '저장 중...') : '저장'}
+              </button>
+
+              <button
+                onClick={handleDownloadAll}
+                disabled={isDownloadingZip || completedCount === 0}
+                className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                title="Download all videos as ZIP"
+              >
+                {isDownloadingZip ? (
+                  <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-900 rounded-full animate-spin" />
+                ) : (
+                  <Download className="h-4 w-4" />
+                )}
+                ZIP
+              </button>
+
+              <button
+                onClick={handleClear}
+                className="flex items-center justify-center py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white transition-colors"
+                title="Clear all clips and start over"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
             </div>
           </div>
 
@@ -2688,34 +2826,7 @@ export default function WebnovelTrailer() {
             </div>
           )}
 
-          {/* Append more CSV(s) */}
-          <div className="bg-gray-900/60 border border-gray-700 border-dashed rounded-xl p-4 flex items-center gap-4 mb-2">
-            <div className="shrink-0 bg-gray-800 p-2 rounded-lg">
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-              </svg>
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-gray-300">Append more clips</p>
-              <p className="text-xs text-gray-500">Import additional CSV file(s) — clips are added after the existing {filteredFrames.length} (selected part)</p>
-            </div>
-            <input
-              type="file"
-              accept=".csv"
-              multiple
-              onChange={handleAppendCsvUpload}
-              className="hidden"
-              id="wt-append-csv"
-            />
-            <label
-              htmlFor="wt-append-csv"
-              className="shrink-0 cursor-pointer px-4 py-1.5 bg-gray-700 hover:bg-gray-600 text-white text-sm font-medium rounded-lg transition-colors"
-            >
-              + Import CSV
-            </label>
-          </div>
-
-          {/* Clip cards — grouped by shotGroup */}
+          {/* Clip cards */}
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
             {/* ── Video Inpaint Modal ── */}
             {inpaintModal && (
@@ -2747,37 +2858,33 @@ export default function WebnovelTrailer() {
               </div>
             )}
 
-            {groupedFrames.map(([groupId, groupClips], shotIdx) => (
-              <div key={groupId} className={`p-5 rounded-2xl border-l-4 ${getShotColor(shotIdx)} shadow-xl relative`}>
-                <div className="absolute -top-3 left-6 px-3 py-1 bg-gray-900 text-gray-400 text-[10px] font-black rounded-full border border-gray-700 tracking-widest uppercase">
-                  Sequence {groupId}
-                </div>
-                <div className="grid grid-cols-1 gap-4 mt-3">
-                  {groupClips.map((frame) => (
-                    <TrailerClipCard
-                      key={frame.id}
-                      frame={frame}
-                      globalProvider={selectedProvider}
-                      onGenerate={generateFrame}
-                      onRegenerate={regenerateFrame}
-                      onCancel={handleCancelClip}
-                      onGenerateAllVariants={generateAllVariants}
-                      onDelete={deleteFrame}
-                      onUpdatePrompt={updatePrompt}
-                      onUpdateStartImage={updateStartImage}
-                      onUpdateVariantImage={updateVariantImage}
-                      onUpdateDuration={updateDuration}
-                      onUpdateVideoApi={updateVideoApi}
-                      onSelectVariant={selectVariant}
-                      onEdit={(frameId, variant, videoUrl) => setInpaintModal({ frameId, variant, videoUrl })}
-                    />
-                  ))}
-                </div>
-              </div>
+            {/* Flat two-column grid — the mockup has no sequence wrapper; each card
+                carries its own 장면 N header instead (Figma 214:839). */}
+            {filteredFrames.map((frame) => (
+              <TrailerClipCard
+                key={frame.id}
+                frame={frame}
+                globalProvider={selectedProvider}
+                hookType={adaptedScenesByPart[frame.partIndex ?? 0]?.[frame.sceneIndex]?.hookType}
+                onGenerate={generateFrame}
+                onRegenerate={regenerateFrame}
+                onCancel={handleCancelClip}
+                onGenerateAllVariants={generateAllVariants}
+                onDelete={deleteFrame}
+                onUpdatePrompt={updatePrompt}
+                onUpdateStartImage={updateStartImage}
+                onUpdateVariantImage={updateVariantImage}
+                onUpdateDuration={updateDuration}
+                onUpdateVideoApi={updateVideoApi}
+                onSelectVariant={selectVariant}
+                onEdit={(frameId, variant, videoUrl) => setInpaintModal({ frameId, variant, videoUrl })}
+                requestDelete={requestDelete}
+              />
             ))}
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
