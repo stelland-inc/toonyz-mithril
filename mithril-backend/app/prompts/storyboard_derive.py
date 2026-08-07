@@ -6,7 +6,14 @@ cheaper-model pass that generates the four attention-cut variants
 (`imagePromptA-D`) and their `backgroundIdA-D` angle picks from Stage-1
 output. No genai, no credits, no I/O — used by
 app.workers.handlers.storyboard_generation.
+
+`ACTIVE_STORYBOARD_DERIVE_PROMPT` was added by #717 — the handler previously
+called `build_derive_prompt` directly with a bare `"prompt_version": "v1"`
+meta literal, uncoupled from this module (a gap the issue's grep-derived
+handler list missed; caught while wiring the #717 guard test).
 """
+
+from app.prompts.base import PromptTemplate
 
 CLIP_DERIVE_SCHEMA = {
     "type": "ARRAY",
@@ -128,3 +135,11 @@ def build_derive_prompt(
 
     출력은 대상 클립 목록과 동일한 sceneIndex/clipIndex 쌍마다 정확히 하나씩, imagePromptA-D와 backgroundIdA-D를 포함하는 객체의 배열이어야 합니다.
     """
+
+
+ACTIVE_STORYBOARD_DERIVE_PROMPT = PromptTemplate(
+    id="storyboard_derive",
+    version="v1",
+    model="gemini-2.5-flash",
+    _render=build_derive_prompt,
+)

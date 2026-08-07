@@ -4,6 +4,13 @@ on:
   pull_request:
     branches:
       - main
+  # Also run on branch pushes. PR-only meant long-lived feature branches went
+  # unchecked until they opened a PR — that is how 16 hand-written (never
+  # generated) prompts.lock.json hashes survived four commits on
+  # prompt-refactor without the frontend lockfile guard ever running.
+  push:
+    branches-ignore:
+      - main
 
 jobs:
   ci:
@@ -29,5 +36,35 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Test (contract + workflow + validators)
+      # `vitest run` — includes the frontend prompt lockfile guard (#715) and
+      # prompt version guard (#712).
+      - name: Test
         run: npm test
+
+  prompt-guards:
+    name: Prompt guards (backend)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # The guard tests themselves need only pytest — `app/prompts/` is pure
+      # stdlib and `test_prompt_version_guard.py` is an AST scan. pydantic is
+      # for `tests/conftest.py`, which pytest auto-loads regardless of which
+      # test files are selected and which imports `app.models.job`.
+      # Deliberately not installing requirements.txt: it pulls numba, opencv,
+      # chromadb and pyrender for a job that reads source files.
+      - name: Install test dependencies
+        run: pip install pytest pydantic
+
+      # test_prompt_version_guard.py (#717, tightened in #720) ran nowhere in CI
+      # until now — only the lockfile test was wired up.
+      - name: Check prompt lockfile and version guard
+        working-directory: mithril-backend
+        run: python -m pytest tests/test_prompt_lockfile.py tests/test_prompt_version_guard.py -q

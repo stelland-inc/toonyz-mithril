@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiText, normalizeGeminiError } from '@/lib/ai/gemini';
+import { bgAnalyzeConsistencyV1 } from '@/lib/ai/prompts/bg-sheet';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-2.5-flash";
+const STAGE = "bg-analyze-consistency";
 
 interface AnalyzeConsistencyRequest {
   imageBase64: string;
@@ -25,23 +32,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const prompt = `
-      Analyze this background image for the purpose of 3D reconstruction and consistency.
-      List the FIXED physical elements that must remain identical in other angles.
-
-      Output Format:
-      - ARCHITECTURE: (Style, wall color, floor material, ceiling type, window shape/location)
-      - KEY FURNITURE: (List specific items, their exact colors, and their fixed positions relative to each other)
-      - LIGHTING: (Source of light, color temperature, shadows)
-      - DECOR: (Rugs, curtains, wall art - describe specific patterns/colors)
-
-      Do NOT describe the camera angle. Only describe the static physical reality of the room.
-    `;
+    const prompt = bgAnalyzeConsistencyV1.render();
 
     const response = await callGeminiText({
       apiKey,
       params: {
-        model: "gemini-2.5-flash",
+        model: MODEL,
         contents: [
           {
             inlineData: {
@@ -52,12 +48,19 @@ export async function POST(request: NextRequest) {
           { text: prompt },
         ],
       },
-      meta: { stage: 'bg-analyze-consistency', routeKind: 'direct' },
+      meta: {
+        stage: STAGE,
+        routeKind: 'direct',
+        promptVersion: bgAnalyzeConsistencyV1.version,
+      },
     });
 
     const analysis = response.text || "";
 
-    return NextResponse.json({ analysis });
+    return NextResponse.json({
+      analysis,
+      promptProvenance: buildPromptProvenance(bgAnalyzeConsistencyV1, MODEL, STAGE),
+    });
   } catch (error: unknown) {
     console.error(
       "Error in generate_bg_sheet/analyze-consistency API:",

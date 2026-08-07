@@ -9,6 +9,8 @@ app.workers.handlers.i2v_storyboard_generation (wiring is child #647).
 
 import re
 
+from app.prompts.base import PromptTemplate
+
 I2V_ACTION_SCRIPT_SCHEMA = {
     "type": "OBJECT",
     "properties": {
@@ -129,3 +131,13 @@ def _apply_i2v_action_script(scenes: list[dict], items: list[dict]) -> None:
             clip_narrative = rc.get("clip_narrative")
             if isinstance(clip_narrative, str) and clip_narrative.strip():
                 clips[clip_index]["clipNarrative"] = clip_narrative
+
+
+# PromptTemplate wrapper — version-tracking only (#714). The handler keeps calling
+# _build_i2v_action_script_prompt directly for rendering; this exists so its `meta={...}`
+# dict can read `.version` instead of hardcoding a literal string. Version matches today's
+# inline literal exactly — no version is changing. model is chosen at runtime via
+# settings.story_adaptation_reasoning_llm_model, so it is left blank here.
+ACTIVE_I2V_ACTION_SCRIPT_PROMPT = PromptTemplate(
+    id="i2v_action_script", version="v1", model="", _render=_build_i2v_action_script_prompt,
+)

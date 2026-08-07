@@ -14,17 +14,17 @@ from app.core.errors import VideoJobError, classify_exception
 from app.core.judge_sampling import should_sample
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
+from app.prompts.character_labeling import ACTIVE_CHARACTER_LABELING_PROMPT
 from app.services import s3 as s3_service
 from app.services.character_embeddings import embed_character_image_from_url
 from app.services.credits import get_credits_service, get_text_cost
 from app.services.gemini import call_gemini
 from app.services.firestore import get_db, get_job_queue_service
+from app.services.prompt_provenance import record_prompt_call
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
-MODEL_NAME = "gemini-2.5-pro"
-PROMPT_VERSION = "character-labeling-v1.0.0"
 MATCH_CONFIRMATION_THRESHOLD = 0.9
 MATCH_SUGGESTION_THRESHOLD = 0.68
 AMBIGUOUS_DELTA = 0.04
@@ -113,7 +113,7 @@ async def process_character_labeling(
 
         try:
             cost = get_text_cost(
-                MODEL_NAME,
+                ACTIVE_CHARACTER_LABELING_PROMPT.model,
                 usage.prompt_token_count or 0,
                 usage.candidates_token_count or 0,
             )
@@ -127,6 +127,16 @@ async def process_character_labeling(
             )
         except Exception:
             logger.warning(f"Failed to record credit for job {job_id}", exc_info=True)
+
+        try:
+            await record_prompt_call(
+                job_queue_service,
+                job_id,
+                ACTIVE_CHARACTER_LABELING_PROMPT,
+                ACTIVE_CHARACTER_LABELING_PROMPT.model,
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
 
         await check_cancellation(job_id)
 
@@ -311,7 +321,9 @@ async def _extract_characters_with_gemini(
 ) -> tuple[list[dict], object]:
     """Call Gemini to extract character sheet-style episode data."""
     client = genai.Client(api_key=api_key)
-    prompt = _build_prompt(episode_text, series_id, episode_label)
+    prompt = ACTIVE_CHARACTER_LABELING_PROMPT.render(
+        episode_text=episode_text, series_id=series_id, episode_label=episode_label
+    )
     result, usage = await call_gemini(
         client,
         prompt,
@@ -319,7 +331,7 @@ async def _extract_characters_with_gemini(
         max_output_tokens=16384,
         meta={
             "stage": "character_labeling",
-            "prompt_version": PROMPT_VERSION,
+            "prompt_version": ACTIVE_CHARACTER_LABELING_PROMPT.version,
         },
     )
 
@@ -329,41 +341,6 @@ async def _extract_characters_with_gemini(
 
     normalized = [_normalize_character(character) for character in characters]
     return normalized, usage
-
-
-def _build_prompt(episode_text: str, series_id: str, episode_label: str) -> str:
-    """Build the extraction prompt from the CharacterSheetGenerator analyze shape."""
-    label_line = f"Episode label: {episode_label}" if episode_label else "Episode label: unknown"
-    return f"""
-You are a story analyst for a creative studio. Read the episode text and extract structured character information for character design and master-data review.
-
-Series ID: {series_id}
-{label_line}
-
-For each character, extract:
-- name: Character's name. If appearance/clothing changes, use "Name_Situation" format.
-- role: one of "protagonist", "antagonist", "supporting", or "minor".
-- isProtagonist: true only for the main hero/protagonist.
-- age: age or age range if stated or clearly implied.
-- gender: gender if stated or clearly implied.
-- traits: visual features useful for character art, especially hair, eyes, scars, tattoos, or distinctive features.
-- appearance: detailed physical description.
-- clothing: attire description with colors, style, and era.
-- personality: key traits in 4-5 words.
-- backgroundStory: relevant history, occupation, or role in the episode.
-
-Rules:
-1. Identify every character who has at least one line of dialogue or is visually/story-relevant to the episode.
-2. Do not invent unsupported details. Use empty strings for unknown fields.
-3. If a character's appearance changes significantly, create separate entries using "Name_Situation" format.
-4. Output JSON only in the requested schema.
-
-Episode Text:
----
-{episode_text[:30000]}
----
-(Text truncated if too long)
-"""
 
 
 def _response_schema() -> dict:

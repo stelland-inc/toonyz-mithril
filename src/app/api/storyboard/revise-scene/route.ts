@@ -1,6 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
 import type { Scene, Continuity } from "@/components/Mithril/StoryboardGenerator/types";
+import { storyboardReviseSceneSystemV1, storyboardReviseSceneUserV1 } from '@/lib/ai/prompts/storyboard';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-2.5-flash";
+const STAGE = "storyboard-revise-scene";
+
+// Two templates are rendered into one call (system + user). Both ran, so
+// both are recorded — attributing the output to one of them would make the
+// ledger wrong in the way it exists to prevent (#712).
+const PROMPT_PROVENANCE = [
+  buildPromptProvenance(storyboardReviseSceneSystemV1, MODEL, STAGE),
+  buildPromptProvenance(storyboardReviseSceneUserV1, MODEL, STAGE),
+];
 
 export const maxDuration = 60;
 
@@ -63,43 +78,38 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const systemPrompt = `You are a storyboard revision assistant. Revise the provided scene clips according to the instruction.
-Return a JSON object with a "clips" array (same length as input).
-For each clip return ONLY these fields: story, imagePrompt, videoPrompt, dialogue, dialogueEn, narration, narrationEn, sfx, sfxEn, backgroundPrompt.
-Preserve exact values for anything not affected by the instruction.
-Apply the instruction coherently across ALL clips in the scene.
-Output valid JSON only — no markdown fences.`;
+    const systemPrompt = storyboardReviseSceneSystemV1.render();
 
-    const userPrompt = `Instruction: "${instruction}"
-
-Scene clips (${scene.clips.length} clips):
-${JSON.stringify(
-  scene.clips.map((c) => ({
-    story: c.story,
-    imagePrompt: c.imagePrompt,
-    videoPrompt: c.videoPrompt,
-    dialogue: c.dialogue,
-    dialogueEn: c.dialogueEn,
-    narration: c.narration,
-    narrationEn: c.narrationEn,
-    sfx: c.sfx,
-    sfxEn: c.sfxEn,
-    backgroundPrompt: c.backgroundPrompt,
-  })),
-  null,
-  2
-)}`;
+    const userPrompt = storyboardReviseSceneUserV1.render({
+      instruction,
+      clips: scene.clips.map((c) => ({
+        story: c.story,
+        imagePrompt: c.imagePrompt,
+        videoPrompt: c.videoPrompt,
+        dialogue: c.dialogue,
+        dialogueEn: c.dialogueEn,
+        narration: c.narration,
+        narrationEn: c.narrationEn,
+        sfx: c.sfx,
+        sfxEn: c.sfxEn,
+        backgroundPrompt: c.backgroundPrompt,
+      })),
+    });
 
     const response = await callGeminiText({
       apiKey,
       params: {
-        model: "gemini-2.5-flash",
+        model: MODEL,
         contents: [{ role: "user", parts: [{ text: userPrompt }] }],
         config: {
           systemInstruction: { parts: [{ text: systemPrompt }] },
         },
       },
-      meta: { stage: "storyboard-revise-scene", routeKind: "direct" },
+      meta: {
+        stage: STAGE,
+        routeKind: "direct",
+        promptVersion: storyboardReviseSceneSystemV1.version,
+      },
     });
 
     const rawText = response.candidates?.[0]?.content?.parts?.[0]?.text;
@@ -138,7 +148,10 @@ ${JSON.stringify(
       clips: revisedClips,
     };
 
-    return NextResponse.json({ revisedScene });
+    return NextResponse.json({
+      revisedScene,
+      promptProvenance: PROMPT_PROVENANCE,
+    });
   } catch (error: unknown) {
     console.error("[storyboard/revise-scene] Error:", error);
     return NextResponse.json(

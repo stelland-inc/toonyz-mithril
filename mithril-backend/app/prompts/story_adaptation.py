@@ -6,6 +6,7 @@ app.workers.handlers.story_adaptation_generation.
 
 from app.core.direction_grammar import build_classifier_context
 from app.core.story_reasoning import _NARRATIVE_FUNCTIONS, _REVEAL_TIMINGS
+from app.prompts.base import PromptTemplate
 
 MODEL_NAME = "gemini-2.5-pro"
 REASONING_MODEL_NAME = "gemini-2.5-flash"
@@ -933,3 +934,27 @@ def _build_direction_prompt(scenes: list[dict]) -> str:
 cinematic_approach, directing_intent, emotion, movement, shot_transition, sound_cue, rhythm,
 clips: [{{clip_index, color_palette, lighting_mood, atmosphere, transition_out,
 sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
+
+
+# PromptTemplate wrappers — version-tracking only (#714). Handlers keep calling the bare
+# builder functions above directly for rendering; these exist so handler `meta={...}` dicts
+# can read `.version` instead of hardcoding a literal string. Versions match today's inline
+# literals exactly — no version is changing.
+ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
+    id="story_adaptation", version="v1", model=MODEL_NAME, _render=_build_prompt,
+)
+ACTIVE_STORY_ADAPTATION_REASONING_PROMPT = PromptTemplate(
+    id="story_adaptation_reasoning", version="v1", model=REASONING_MODEL_NAME, _render=_build_reasoning_prompt,
+)
+ACTIVE_STORY_ADAPTATION_EMOTION_PROGRESSION_PROMPT = PromptTemplate(
+    id="story_adaptation_emotion_progression", version="v1", model=REASONING_MODEL_NAME, _render=_build_emotion_progression_prompt,
+)
+ACTIVE_STORY_ADAPTATION_ACTION_SCRIPT_PROMPT = PromptTemplate(
+    id="story_adaptation_action_script", version="v2", model=REASONING_MODEL_NAME, _render=_build_action_script_prompt,
+)
+ACTIVE_STORY_ADAPTATION_DIRECTION_PROMPT = PromptTemplate(
+    id="story_adaptation_direction", version="v1", model=REASONING_MODEL_NAME, _render=_build_direction_prompt,
+)
+ACTIVE_STORY_ADAPTATION_GLOBAL_CONTEXT_PROMPT = PromptTemplate(
+    id="story_adaptation_global_context", version="v1", model=REASONING_MODEL_NAME, _render=_build_global_context_prompt,
+)

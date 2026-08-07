@@ -1478,6 +1478,41 @@ class JobQueueService:
         await self.update_job(job_id, **updates)
         logger.info(f"Job {job_id} status changed to {status.value}")
 
+    async def append_prompt_provenance(
+        self,
+        job_id: str,
+        *,
+        prompt_id: str,
+        prompt_version: str,
+        prompt_hash: str,
+        prompt_model: str,
+    ) -> None:
+        """
+        Append one LLM call's prompt provenance to the job doc (#716).
+
+        Uses ArrayUnion so multiple calls on the same job (multi-call stages
+        like story_adaptation/storyboard/story_splitter) each add their own
+        entry atomically, instead of racing a read-modify-write against
+        concurrent updates or clobbering earlier calls.
+
+        `promptStamps` is a flat `"{prompt_id}@{prompt_version}"` array so
+        "all artifacts from prompt X version Y" is a single
+        `where("promptStamps", "array_contains", "X@Y")` query — Firestore's
+        array-contains can't do a partial match against `promptProvenance`'s
+        maps (hash/model differences break map equality).
+        """
+        entry = {
+            "promptId": prompt_id,
+            "promptVersion": prompt_version,
+            "promptHash": prompt_hash,
+            "promptModel": prompt_model,
+        }
+        await self.update_job(
+            job_id,
+            promptProvenance=firestore.ArrayUnion([entry]),
+            promptStamps=firestore.ArrayUnion([f"{prompt_id}@{prompt_version}"]),
+        )
+
     async def mark_cancellation_requested(self, job_id: str) -> bool:
         """
         Mark a job for cancellation.

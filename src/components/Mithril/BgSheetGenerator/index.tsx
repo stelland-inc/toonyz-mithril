@@ -6,7 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { phrase } from "@/utils/phrases";
-import { getChapter, saveBgSheetSettings, updateBackgroundAngleImage, updateBackgroundAnglePrompts, saveBackground, saveBackgroundWithId, updateBackgroundReferenceData, getBackgrounds, clearBgSheet, clearBackgroundAngles, deleteBackground, updateBackground as updateBackgroundFirestore } from "../services/firestore";
+import { getChapter, recordPromptProvenance, saveBgSheetSettings, updateBackgroundAngleImage, updateBackgroundAnglePrompts, saveBackground, saveBackgroundWithId, updateBackgroundReferenceData, getBackgrounds, clearBgSheet, clearBackgroundAngles, deleteBackground, updateBackground as updateBackgroundFirestore } from "../services/firestore";
 import { uploadBackgroundImage, uploadBackgroundReferenceImage, deleteBackgroundReferenceImage, deleteBackgroundImage } from "../services/s3";
 import type { Dictionary, Language } from "@/components/Types";
 import {
@@ -1075,6 +1075,12 @@ export default function BgSheetGenerator() {
         });
 
         const data = await response.json();
+        // #712 — direct routes are the pipeline's only unversioned edge
+        // (logAICall is a prod no-op). Best-effort inside the helper.
+        if (currentProjectId) {
+          await recordPromptProvenance(currentProjectId, data.promptProvenance);
+        }
+
         if (!response.ok) throw new Error(data.error);
 
         const newImageBase64 = data.imageBase64;
@@ -1109,6 +1115,10 @@ export default function BgSheetGenerator() {
         );
 
         const consistencyData = await consistencyResponse.json();
+        if (currentProjectId) {
+          await recordPromptProvenance(currentProjectId, consistencyData.promptProvenance);
+        }
+
         if (consistencyData.analysis) {
           referenceDescription = consistencyData.analysis;
         }
@@ -1165,6 +1175,10 @@ export default function BgSheetGenerator() {
           );
 
           const consistencyData = await consistencyResponse.json();
+          if (currentProjectId) {
+            await recordPromptProvenance(currentProjectId, consistencyData.promptProvenance);
+          }
+
           if (consistencyData.analysis) {
             referenceDescription = consistencyData.analysis;
           }
@@ -1227,6 +1241,10 @@ export default function BgSheetGenerator() {
         });
 
         const data = await response.json();
+        if (currentProjectId) {
+          await recordPromptProvenance(currentProjectId, data.promptProvenance);
+        }
+
         if (!response.ok) throw new Error(data.error);
 
         setBackgrounds((prevBgs) =>
@@ -1420,6 +1438,10 @@ export default function BgSheetGenerator() {
       );
 
       const data = await response.json();
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
+
       if (!response.ok) throw new Error(data.error);
 
       setBackgrounds((prev) =>
@@ -1607,6 +1629,10 @@ export default function BgSheetGenerator() {
       });
 
       const data = await response.json();
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
+
       if (response.ok && data.analysis) {
         analysisResult = data.analysis as ReferenceAnalysis;
         setBackgrounds(bgs => bgs.map(b =>
@@ -1705,6 +1731,10 @@ export default function BgSheetGenerator() {
       });
 
       const data = await response.json();
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
+
       if (!response.ok) throw new Error(data.error);
 
       await handleSetReferenceImage(bgId, data.imageBase64);
@@ -1943,6 +1973,10 @@ export default function BgSheetGenerator() {
       });
 
       const data = await response.json();
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
+
       if (!response.ok) throw new Error(data.error);
 
       if (data.prompts && Array.isArray(data.prompts) && data.prompts.length === 9) {
