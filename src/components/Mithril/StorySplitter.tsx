@@ -5,8 +5,7 @@ import { useMithril } from "./MithrilContext";
 import { useEvalScores } from "./shared/useEvalScores";
 import { EvalBadge } from "./shared/EvalBadge";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { phrase } from "@/utils/phrases";
-import { Dictionary, Language } from "@/components/Types";
+import type { Translate, TranslationKey } from "@/lib/i18n";
 import { useProject } from "@/contexts/ProjectContext";
 import { getChapter, getIdConverter } from "./services/firestore";
 import { GENRE_PRESETS } from "./StorySplitter/genrePresets";
@@ -24,16 +23,23 @@ function getCharCountStatus(len: number): "safe" | "warn" | "danger" {
   return "safe";
 }
 
+/** Genre buttons are data-driven, so the key lookup is an explicit typed map rather than
+ *  a template string — that keeps `TranslationKey` checking intact. */
+const GENRE_LABEL_KEYS: Record<string, TranslationKey> = {
+  fantasy: "storysplitter_genre_fantasy",
+  romance: "storysplitter_genre_romance",
+  custom: "storysplitter_genre_custom",
+};
+
 interface LoaderProps {
-  dictionary: Dictionary;
-  language: Language;
+  t: Translate;
 }
 
-const Loader: React.FC<LoaderProps> = ({ dictionary, language }) => (
+const Loader: React.FC<LoaderProps> = ({ t }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
     <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
     <p className="text-sm text-gray-500 dark:text-gray-400">
-      {phrase(dictionary, "storysplitter_ai_analyzing", language)}
+      {t("storysplitter_ai_analyzing")}
     </p>
   </div>
 );
@@ -42,7 +48,7 @@ const Loader: React.FC<LoaderProps> = ({ dictionary, language }) => (
 export default function StorySplitter() {
   const { setStageResult, storySplitter, startStorySplit, clearStorySplit, isStageSkipped, goToNextStage, lastStorySplitterJobId, pipelineSettings } = useMithril();
   const { schemaScore } = useEvalScores(lastStorySplitterJobId);
-  const { language, dictionary } = useLanguage();
+  const { t } = useLanguage();
   const { currentProjectId } = useProject();
 
   const [originalText, setOriginalText] = useState<string>("");
@@ -251,20 +257,20 @@ export default function StorySplitter() {
     return (
       <div className="space-y-6">
         <div className="text-center">
-          <h2 className="text-2xl font-bold mb-2">{phrase(dictionary, "storysplitter_title", language)}</h2>
+          <h2 className="text-2xl font-bold mb-2">{t("storysplitter_title")}</h2>
           <p className="text-gray-500 dark:text-gray-400 text-sm">
-            {phrase(dictionary, "storysplitter_subtitle", language)}
+            {t("storysplitter_subtitle")}
           </p>
         </div>
         <div className="p-6 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg text-center">
           <p className="text-blue-700 dark:text-blue-400 mb-4">
-            {phrase(dictionary, "storysplitter_skipped_notice", language)}
+            {t("storysplitter_skipped_notice")}
           </p>
           <button
             onClick={goToNextStage}
             className="px-6 py-2 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200"
           >
-            {phrase(dictionary, "storysplitter_go_to_next_stage", language)}
+            {t("storysplitter_go_to_next_stage")}
           </button>
         </div>
       </div>
@@ -275,9 +281,9 @@ export default function StorySplitter() {
     <div className="space-y-6">
       {/* Header */}
       <div className="text-center">
-        <h2 className="text-2xl font-bold mb-2">{phrase(dictionary, "storysplitter_title", language)}</h2>
+        <h2 className="text-2xl font-bold mb-2">{t("storysplitter_title")}</h2>
         <p className="text-gray-500 dark:text-gray-400 text-sm">
-          {phrase(dictionary, "storysplitter_subtitle", language)}
+          {t("storysplitter_subtitle")}
         </p>
       </div>
 
@@ -301,7 +307,7 @@ export default function StorySplitter() {
               return (
                 <div className="flex items-center gap-2">
                   <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${badgeClass}`}>
-                    {originalText.length.toLocaleString()} {phrase(dictionary, "chars", language)}
+                    {originalText.length.toLocaleString()} {t("chars")}
                     {" "}/ {CHAR_RECOMMENDED_MAX.toLocaleString()} 권장 한도 ({pct}%)
                   </span>
                 </div>
@@ -318,7 +324,7 @@ export default function StorySplitter() {
       ) : (
         <div className="p-4 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
           <p className="text-sm text-yellow-700 dark:text-yellow-400">
-            {phrase(dictionary, "storysplitter_upload_file_first", language)}
+            {t("storysplitter_upload_file_first")}
           </p>
         </div>
       )}
@@ -365,10 +371,10 @@ export default function StorySplitter() {
         <div className="text-center">
           <Upload className="w-12 h-12 mx-auto mb-3 text-gray-400" />
           <h3 className="text-lg font-medium text-gray-700 dark:text-gray-300 mb-2">
-            {phrase(dictionary, "storysplitter_upload_txt", language) || "또는 여기에 TXT 파일을 직접 업로드하세요"}
+            {t("storysplitter_upload_txt")}
           </h3>
           <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
-            {phrase(dictionary, "storysplitter_upload_txt_desc", language) || "이전 단계와 무관하게 새 파일을 업로드하여 대체할 수 있습니다"}
+            {t("storysplitter_upload_txt_desc")}
           </p>
           <div
             onDrop={handleDrop}
@@ -380,13 +386,13 @@ export default function StorySplitter() {
               {isUploading ? (
                 <span className="flex items-center justify-center gap-2">
                   <div className="animate-spin rounded-full h-4 w-4 border-t-2 border-b-2 border-[#619CD1]"></div>
-                  {phrase(dictionary, "upload_loading", language) || "파일 불러오는 중..."}
+                  {t("upload_loading")}
                 </span>
               ) : (
                 <>
-                  <span className="font-medium">{phrase(dictionary, "upload_dropzone_title", language) || "파일을 여기에 끌어다 놓으세요"}</span>
+                  <span className="font-medium">{t("upload_dropzone_title")}</span>
                   <br />
-                  <span className="text-xs">{phrase(dictionary, "upload_dropzone_subtitle", language) || "또는 클릭하여 파일 선택"}</span>
+                  <span className="text-xs">{t("upload_dropzone_subtitle")}</span>
                 </>
               )}
             </p>
@@ -409,24 +415,24 @@ export default function StorySplitter() {
         {episodeModeEnabled ? (
           <div>
             <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
-              {phrase(dictionary, "storysplitter_episode_mode_note", language)}
+              {t("storysplitter_episode_mode_note")}
             </p>
             <label
               htmlFor="seriesId"
               className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300"
             >
-              {phrase(dictionary, "storysplitter_series_id", language)}
+              {t("storysplitter_series_id")}
             </label>
             <input
               type="text"
               id="seriesId"
               value={seriesId}
               onChange={(e) => setSeriesId(e.target.value)}
-              placeholder={phrase(dictionary, "storysplitter_series_id_placeholder", language)}
+              placeholder={t("storysplitter_series_id_placeholder")}
               className="block w-full max-w-sm p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
             />
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {phrase(dictionary, "storysplitter_series_id_hint", language)}
+              {t("storysplitter_series_id_hint")}
             </p>
           </div>
         ) : (
@@ -435,7 +441,7 @@ export default function StorySplitter() {
               htmlFor="numParts"
               className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300"
             >
-              {phrase(dictionary, "storysplitter_num_parts", language)}
+              {t("storysplitter_num_parts")}
             </label>
             <input
               type="number"
@@ -453,7 +459,7 @@ export default function StorySplitter() {
             htmlFor="guidelines"
             className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300"
           >
-            {phrase(dictionary, "storysplitter_ai_guidelines", language)}
+            {t("storysplitter_ai_guidelines")}
           </label>
 
           {/* Genre Preset Tabs */}
@@ -469,7 +475,7 @@ export default function StorySplitter() {
                     : "bg-gray-200 dark:bg-gray-600 text-gray-700 dark:text-gray-300 hover:bg-gray-300 dark:hover:bg-gray-500"
                 }`}
               >
-                {phrase(dictionary, `storysplitter_genre_${genre}`, language)}
+                {GENRE_LABEL_KEYS[genre] ? t(GENRE_LABEL_KEYS[genre]) : genre}
               </button>
             ))}
           </div>
@@ -485,7 +491,7 @@ export default function StorySplitter() {
               }
             }}
             className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none scrollbar-hide"
-            placeholder={phrase(dictionary, "storysplitter_guidelines_placeholder", language)}
+            placeholder={t("storysplitter_guidelines_placeholder")}
           />
         </div>
       </div>
@@ -497,7 +503,7 @@ export default function StorySplitter() {
           disabled={isLoading || !originalText}
           className="px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {isLoading ? phrase(dictionary, "storysplitter_analyzing", language) : phrase(dictionary, "storysplitter_split_story", language)}
+          {isLoading ? t("storysplitter_analyzing") : t("storysplitter_split_story")}
         </button>
       </div>
 
@@ -507,13 +513,13 @@ export default function StorySplitter() {
           className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 px-4 py-3 rounded-lg"
           role="alert"
         >
-          <strong className="font-bold">{phrase(dictionary, "storysplitter_error", language)} </strong>
+          <strong className="font-bold">{t("storysplitter_error")} </strong>
           <span>{error}</span>
         </div>
       )}
 
       {/* Loader */}
-      {isLoading && <Loader dictionary={dictionary} language={language} />}
+      {isLoading && <Loader t={t} />}
 
       {/* Results */}
       {splitResult && !isLoading && (
@@ -521,7 +527,7 @@ export default function StorySplitter() {
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div className="flex items-center gap-2">
               <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100">
-                {phrase(dictionary, "storysplitter_cliffhanger_analysis", language)} ({splitResult.parts.length} {phrase(dictionary, "storysplitter_parts", language)})
+                {t("storysplitter_cliffhanger_analysis")} ({splitResult.parts.length} {t("storysplitter_parts")})
               </h3>
               <EvalBadge schemaScore={schemaScore} />
             </div>
@@ -531,14 +537,14 @@ export default function StorySplitter() {
                 className="flex items-center gap-2 bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition-colors"
               >
                 <Download className="w-4 h-4" />
-                <span>{phrase(dictionary, "storysplitter_download_zip", language)}</span>
+                <span>{t("storysplitter_download_zip")}</span>
               </button>
               <button
                 onClick={clearStorySplit}
                 className="flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white font-medium py-2 px-4 rounded-lg transition-colors"
               >
                 <Trash2 className="w-4 h-4" />
-                <span>{phrase(dictionary, "storysplitter_clear", language)}</span>
+                <span>{t("storysplitter_clear")}</span>
               </button>
             </div>
           </div>
@@ -555,17 +561,17 @@ export default function StorySplitter() {
                     {/* Episode mode carries a real, serialization-continuous number
                         that need not equal index + 1 (#679). */}
                     {part.episodeNumber != null
-                      ? `${phrase(dictionary, "storysplitter_episode", language)} ${part.episodeNumber}`
-                      : `${phrase(dictionary, "storysplitter_part", language)} ${index + 1}`}
+                      ? `${t("storysplitter_episode")} ${part.episodeNumber}`
+                      : `${t("storysplitter_part")} ${index + 1}`}
                   </h4>
                   <div className="flex items-center gap-2">
                     {part.charCount != null && (
                       <div className="text-xs text-gray-500 dark:text-gray-400 bg-gray-300 dark:bg-gray-700 px-3 py-1 rounded-full">
-                        {part.charCount.toLocaleString()} {phrase(dictionary, "storysplitter_chars", language)}
+                        {part.charCount.toLocaleString()} {t("storysplitter_chars")}
                       </div>
                     )}
                     <div className="text-xs text-gray-500 dark:text-gray-400 bg-gray-300 dark:bg-gray-700 px-3 py-1 rounded-full">
-                      {part.cliffhangers?.length || 0} {phrase(dictionary, "storysplitter_key_points", language)}
+                      {part.cliffhangers?.length || 0} {t("storysplitter_key_points")}
                     </div>
                   </div>
                 </div>
@@ -580,17 +586,17 @@ export default function StorySplitter() {
                       let bgClass = "bg-gray-50 dark:bg-gray-700";
 
                       if (idx === 0) {
-                        positionLabel = phrase(dictionary, "storysplitter_beginning", language);
+                        positionLabel = t("storysplitter_beginning");
                         borderClass = "border-blue-500";
                         titleColor = "text-blue-500";
                         bgClass = "bg-blue-50 dark:bg-blue-900/20";
                       } else if (idx === 1) {
-                        positionLabel = phrase(dictionary, "storysplitter_middle", language);
+                        positionLabel = t("storysplitter_middle");
                         borderClass = "border-yellow-500";
                         titleColor = "text-yellow-600 dark:text-yellow-400";
                         bgClass = "bg-yellow-50 dark:bg-yellow-900/20";
                       } else if (idx === 2) {
-                        positionLabel = phrase(dictionary, "storysplitter_ending", language);
+                        positionLabel = t("storysplitter_ending");
                         borderClass = "border-red-500";
                         titleColor = "text-red-500";
                         bgClass = "bg-red-50 dark:bg-red-900/20";
@@ -611,7 +617,7 @@ export default function StorySplitter() {
                           </p>
                           <div className="text-sm text-gray-600 dark:text-gray-400 bg-white dark:bg-gray-800 p-3 rounded border border-gray-200 dark:border-gray-700">
                             <span className="font-bold text-gray-500 dark:text-gray-500 block mb-1 uppercase text-[10px] tracking-wide">
-                              {phrase(dictionary, "storysplitter_analysis_strategy", language)}
+                              {t("storysplitter_analysis_strategy")}
                             </span>
                             {cliff.reason}
                           </div>
@@ -620,8 +626,8 @@ export default function StorySplitter() {
                     })
                   ) : (
                     <div className="text-center text-gray-500 dark:text-gray-400 py-6">
-                      <p>{phrase(dictionary, "storysplitter_no_analysis", language)}</p>
-                      <p className="text-sm mt-1">{phrase(dictionary, "storysplitter_check_download", language)}</p>
+                      <p>{t("storysplitter_no_analysis")}</p>
+                      <p className="text-sm mt-1">{t("storysplitter_check_download")}</p>
                     </div>
                   )}
                 </div>
@@ -631,7 +637,7 @@ export default function StorySplitter() {
                   <details className="group">
                     <summary className="cursor-pointer text-sm font-medium text-gray-600 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 flex items-center gap-2">
                       <span className="group-open:rotate-90 transition-transform">▶</span>
-                      {phrase(dictionary, "storysplitter_view_text", language)} ({part.text.length.toLocaleString()} {phrase(dictionary, "chars", language)})
+                      {t("storysplitter_view_text")} ({part.text.length.toLocaleString()} {t("chars")})
                     </summary>
                     <div className="mt-3 max-h-96 overflow-y-auto scrollbar-hide">
                       <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">

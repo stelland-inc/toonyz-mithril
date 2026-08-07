@@ -24,7 +24,16 @@ export function requiredMithrilKeys(): string[] {
   return [...keys].sort();
 }
 
-export function checkTranslations(csvText: string): string[] {
+export interface CheckOptions {
+  /**
+   * Also assert that every labelKey/descriptionKey in projectTypes.ts has a row.
+   * Off for the codegen, which only needs the file to be structurally sound.
+   */
+  requireMithrilKeys?: boolean;
+}
+
+export function checkTranslations(csvText: string, options: CheckOptions = {}): string[] {
+  const { requireMithrilKeys = true } = options;
   const errors: string[] = [];
   const rows = parseCsv(csvText);
 
@@ -62,13 +71,15 @@ export function checkTranslations(csvText: string): string[] {
     if (!(row[en] ?? '').trim()) errors.push(`line ${line}: "${key}" has an empty "en" value`);
   });
 
-  for (const key of requiredMithrilKeys()) {
-    if (!seen.has(key)) errors.push(`missing key "${key}" — referenced by src/components/Mithril/config/projectTypes.ts`);
+  if (requireMithrilKeys) {
+    for (const key of requiredMithrilKeys()) {
+      if (!seen.has(key)) errors.push(`missing key "${key}" — referenced by src/components/Mithril/config/projectTypes.ts`);
+    }
   }
 
   return errors;
 }
 
-export function checkTranslationsFile(file: string = TRANSLATIONS_CSV): string[] {
-  return checkTranslations(fs.readFileSync(file, 'utf8'));
+export function checkTranslationsFile(file: string = TRANSLATIONS_CSV, options?: CheckOptions): string[] {
+  return checkTranslations(fs.readFileSync(file, 'utf8'), options);
 }

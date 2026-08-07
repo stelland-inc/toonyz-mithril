@@ -21,7 +21,8 @@
     "postinstall": "npx patch-package",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
-    "i18n:check": "tsx scripts/check-translations.ts"
+    "i18n:check": "tsx scripts/check-translations.ts",
+    "i18n:generate": "tsx scripts/generate-translations.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^0.0.36",

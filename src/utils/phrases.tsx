@@ -94,19 +94,10 @@ export const buildDictionary = (csvText: string): Dictionary => {
     return dictionary;
 }
 
-const phrases = async (): Promise<Dictionary> => {
-    try {
-        const response = await fetch(`/translations.csv`);
-        const csvText = await response.text();
-        return buildDictionary(csvText);
-    } catch (error) {
-        console.error("Error retrieving dictionary", error);
-        throw new Error(`Error retrieving dictionary, ${error}`);
-    }
-}
-
-export default phrases
-
+/**
+ * Untyped lookup, kept for the ~526 consumer-site call sites. New Mithril code should use the
+ * typed `t()` from `useLanguage()` instead — a typo there is a compile error, not a blank label.
+ */
 export const phrase = (dictionary: Dictionary, variable: string, language: Language) => {
     try  {
         if (Object.keys(dictionary).length != 0) {

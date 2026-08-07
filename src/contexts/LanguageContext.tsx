@@ -1,13 +1,15 @@
 "use client"
 // contexts/LanguageContext.tsx
-import React, { createContext, useState, useContext, ReactNode, useEffect } from 'react';
+import React, { createContext, useState, useContext, ReactNode, useEffect, useCallback } from 'react';
 import { Language, Dictionary } from "@/components/Types"
-import phrases from '@/utils/phrases';
+import { DICTIONARY, translate, type Translate, type TranslationKey } from '@/lib/i18n';
 
 interface LanguageContextType {
   language: Language;
   setLanguage: (language: Language) => void;
   dictionary: Dictionary;
+  /** Typed accessor — a misspelled key is a `tsc` error, not an empty string. */
+  t: Translate;
   isRtl: string;
   setLanguageOverride: (language: Language) => void;
   clearLanguageOverride: () => void;
@@ -20,16 +22,16 @@ const RTL_LANGUAGES: Language[] = ['ar'];
 
 export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [language, setLanguage] = useState<Language>(DEFAULT_LANGUAGE);
-  const [dictionary, setDictionary] = useState<Dictionary>({});
+
+  // The dictionary is generated from public/translations.csv at build time and imported,
+  // so it is fully populated on first paint — no fetch, no "" flash.
+  const dictionary = DICTIONARY;
 
   const isRtl = RTL_LANGUAGES.includes(language) ? "rtl" : "ltr";
 
+  const t = useCallback<Translate>((key: TranslationKey) => translate(key, language), [language]);
+
   useEffect(() => {
-    const fetchPhrases = async () => {
-      const dictionary = await phrases();
-      setDictionary(dictionary);
-    }
-    fetchPhrases();
     const override = localStorage.getItem('language_override');
     if (override) {
       setLanguage(override as Language);
@@ -47,7 +49,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
   }
 
 return (
-  <LanguageContext.Provider value={{ language, setLanguage, dictionary, isRtl, setLanguageOverride, clearLanguageOverride }}>
+  <LanguageContext.Provider value={{ language, setLanguage, dictionary, t, isRtl, setLanguageOverride, clearLanguageOverride }}>
     {children}
   </LanguageContext.Provider>
 );

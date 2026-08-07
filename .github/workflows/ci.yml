@@ -29,8 +29,11 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: i18n (translations.csv duplicates / missing en)
+      - name: i18n (translations.csv duplicates / missing ko or en)
         run: npm run i18n:check
+
+      - name: i18n (generated module is not stale)
+        run: npm run i18n:generate -- --check
 
       - name: Test (contract + workflow + validators)
         run: npm test
