@@ -21,6 +21,13 @@ import { RagProvenancePanel } from "./components/RagProvenancePanel";
 import { AdaptationComparisonView } from "./components/AdaptationComparisonView";
 import { CollapsibleBar } from "./components/CollapsibleBar";
 import { ScriptTable } from "./components/ScriptTable";
+import { ReasonCodePrompt } from "./components/ReasonCodePrompt";
+import { useMithrilAuth } from "../auth/MithrilAuthContext";
+import {
+  captureAdaptationPair,
+  listUnlabeledAdaptationPairs,
+  setAdaptationPairReason,
+} from "../services/firestore/adaptationPairs";
 import { remapValidationAfterDelete, remapOpenSceneAfterDelete } from "./utils/sceneDelete";
 import { useLanguage } from "../../../contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
@@ -33,7 +40,14 @@ import {
   STORYBOARD_IMAGE_GUIDE,
 } from "../config/storyboardDefaults";
 import { parseDurationToMMSS } from "../WebnovelStoryboardGenerator/components/WebnovelStoryboardGenerator";
-import type { AdaptedScene, AdaptedClip } from "../services/firestore/types";
+import type {
+  AdaptationPairDocument,
+  AdaptationPairOp,
+  AdaptedScene,
+  AdaptedClip,
+  ReasonCode,
+  StoryAdaptationDocument,
+} from "../services/firestore/types";
 import { getStageIdByKey } from "../config/projectTypes";
 import type { DirectionGoal } from "../config/directionGrammar";
 import type { StoryAdaptationJobUpdate, StoryAdaptationJobStatus } from "./hooks/useStoryAdaptationOrchestrator";
@@ -71,6 +85,7 @@ export default function StoryAdaptation() {
       : "animation";
 
   const { currentProjectId, currentProject } = useProject();
+  const { user } = useMithrilAuth();
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
   const t = useCallback(
@@ -82,6 +97,9 @@ export default function StoryAdaptation() {
   const [selectedPartIndex, setSelectedPartIndex] = useState(storyAdaptation.activePartIndex);
   /** Scene whose detail panel is open in the 스크립트 table, or null. */
   const [openSceneIndex, setOpenSceneIndex] = useState<number | null>(null);
+  /** #736: captured corrections still missing a reason code. Reloaded per project, so a
+   *  dismissed prompt comes back on the next visit. */
+  const [pendingPairs, setPendingPairs] = useState<AdaptationPairDocument[]>([]);
 
   const durationOptions = ["30s", "90s", "180s"];
   const genreOptions = [
@@ -428,12 +446,68 @@ export default function StoryAdaptation() {
     e.target.value = "";
   }, [selectedPartIndex]);
 
+  /**
+   * #736: record one director correction as an adaptation pair.
+   *
+   * Runs *after* the save has resolved and takes the persisted document, because that is
+   * the only version carrying the backfilled `sceneUid`s and the frozen `originalScenes`
+   * the pair joins on. Never throws — capture is observational, and the edit is already
+   * on disk by the time we get here.
+   */
+  const capturePair = useCallback(
+    async (
+      saved: StoryAdaptationDocument | null,
+      op: AdaptationPairOp,
+      sceneUid: string | undefined,
+      edited: AdaptedScene | null,
+      /** Reorder only — a pure move leaves original and edited identical, so the
+       *  positions are the only record of what the director actually did. */
+      positions?: { fromIndex: number; toIndex: number }
+    ) => {
+      // Legacy document with no frozen original, an unsaved scene, or no session:
+      // nothing to pair against, so skip silently.
+      if (!saved || !sceneUid || !currentProjectId || !user) return;
+
+      const pair = await captureAdaptationPair({
+        projectId: currentProjectId,
+        partIndex: saved.partIndex ?? selectedPartIndex,
+        sceneUid,
+        op,
+        edited,
+        fromIndex: positions?.fromIndex ?? null,
+        toIndex: positions?.toIndex ?? null,
+        originalScenes: saved.originalScenes,
+        genre: saved.genre,
+        targetDurationSeconds: saved.targetDurationSeconds ?? null,
+        originalJobId: saved.originalJobId,
+        directorId: user.id,
+        directorName: user.displayName || user.email,
+      });
+
+      if (pair && !pair.reasonCode) {
+        setPendingPairs((prev) => [
+          ...prev.filter((entry) => entry.pairId !== pair.pairId),
+          pair,
+        ]);
+      }
+    },
+    [currentProjectId, selectedPartIndex, user]
+  );
+
+  const handleSubmitReason = useCallback(
+    async (pairId: string, reasonCode: ReasonCode, reasonNote: string) => {
+      await setAdaptationPairReason(pairId, reasonCode, reasonNote);
+      setPendingPairs((prev) => prev.filter((pair) => pair.pairId !== pairId));
+    },
+    []
+  );
+
   const handleUpdateScene = useCallback(async (sceneIndex: number, patch: Partial<AdaptedScene>) => {
     if (!result) return;
     const updatedScenes = result.adaptedScenes.map((scene, si) =>
       si !== sceneIndex ? scene : { ...scene, ...patch }
     );
-    await saveStoryAdaptationResult({
+    const saved = await saveStoryAdaptationResult({
       partIndex: result.partIndex ?? selectedPartIndex,
       adaptedScenes: updatedScenes,
       genre: result.genre,
@@ -445,7 +519,9 @@ export default function StoryAdaptation() {
       directionValidation: result.directionValidation,
       jobId: result.jobId,
     });
-  }, [result, selectedPartIndex, saveStoryAdaptationResult]);
+    const editedScene = saved?.adaptedScenes?.[sceneIndex];
+    await capturePair(saved, 'patch', editedScene?.sceneUid, editedScene ?? null);
+  }, [result, selectedPartIndex, saveStoryAdaptationResult, capturePair]);
 
   /** 저장 in the scene-detail panel — commits the whole scene's clip drafts. */
   const handleSaveSceneClips = useCallback(
@@ -490,7 +566,7 @@ export default function StoryAdaptation() {
     // The open detail panel follows its scene rather than its row position.
     setOpenSceneIndex((prev) => (prev === null ? null : oldToNew[prev] ?? prev));
 
-    await saveStoryAdaptationResult({
+    const saved = await saveStoryAdaptationResult({
       partIndex: result.partIndex ?? selectedPartIndex,
       adaptedScenes: reordered,
       genre: result.genre,
@@ -502,7 +578,13 @@ export default function StoryAdaptation() {
       directionValidation: remappedValidation,
       jobId: result.jobId,
     });
-  }, [result, selectedPartIndex, saveStoryAdaptationResult]);
+    // The moved scene is the correction — it lands at `toIndex`.
+    const movedScene = saved?.adaptedScenes?.[toIndex];
+    await capturePair(saved, 'reorder', movedScene?.sceneUid, movedScene ?? null, {
+      fromIndex,
+      toIndex,
+    });
+  }, [result, selectedPartIndex, saveStoryAdaptationResult, capturePair]);
 
   const handleDeleteScene = useCallback(async (sceneIndex: number) => {
     if (!result) return;
@@ -518,6 +600,8 @@ export default function StoryAdaptation() {
       return;
     }
 
+    // Read before the filter — the deleted scene is the only place its uid survives.
+    const deletedSceneUid = scenes[sceneIndex]?.sceneUid;
     const remaining = scenes.filter((_, i) => i !== sceneIndex);
 
     // directionValidation messages reference scenes by array index — remap them.
@@ -526,7 +610,7 @@ export default function StoryAdaptation() {
     // The open detail panel follows its scene, and closes if that scene was deleted.
     setOpenSceneIndex((prev) => remapOpenSceneAfterDelete(prev, sceneIndex));
 
-    await saveStoryAdaptationResult({
+    const saved = await saveStoryAdaptationResult({
       partIndex: result.partIndex ?? selectedPartIndex,
       adaptedScenes: remaining,
       genre: result.genre,
@@ -538,7 +622,8 @@ export default function StoryAdaptation() {
       directionValidation: remappedValidation,
       jobId: result.jobId,
     });
-  }, [result, selectedPartIndex, saveStoryAdaptationResult, language]);
+    await capturePair(saved, 'delete', deletedSceneUid, null);
+  }, [result, selectedPartIndex, saveStoryAdaptationResult, language, capturePair]);
 
   const totalClips = result?.adaptedScenes.reduce((sum, scene) => sum + (scene.clips?.length ?? 0), 0) ?? 0;
   const estimatedTotalDurationSeconds = result?.adaptedScenes.reduce(
@@ -560,6 +645,24 @@ export default function StoryAdaptation() {
         ? savedPartIndices
         : splitParts.map((_, index) => index);
   const hasSourceText = Boolean(splitParts[selectedPartIndex]?.trim());
+
+  // #736: unlabeled pairs for this project, loaded once per project. A read failure is
+  // not worth surfacing — the prompt is optional and the corrections are already stored.
+  useEffect(() => {
+    if (!currentProjectId) {
+      setPendingPairs([]);
+      return;
+    }
+    let cancelled = false;
+    listUnlabeledAdaptationPairs(currentProjectId)
+      .then((pairs) => {
+        if (!cancelled) setPendingPairs(pairs);
+      })
+      .catch((error) => console.error('Error loading adaptation pairs:', error));
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProjectId]);
 
   useEffect(() => {
     if (availablePartIndices.length === 0) return;
@@ -1152,6 +1255,13 @@ export default function StoryAdaptation() {
             onDeleteScene={handleDeleteScene}
             references={resultForPart.ragReferences}
             directionValidation={resultForPart.directionValidation}
+          />
+
+          {/* #736 — asks why, after the fact. Never gates the edit. */}
+          <ReasonCodePrompt
+            pairs={pendingPairs}
+            language={language}
+            onSubmit={handleSubmitReason}
           />
         </div>
       )}

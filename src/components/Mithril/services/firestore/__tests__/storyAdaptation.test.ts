@@ -187,3 +187,122 @@ describe('saveStoryAdaptation — frozen AI original', () => {
     expect(writtenPartDoc().createdAt).toEqual({ seconds: 5, nanoseconds: 0 });
   });
 });
+
+describe('saveStoryAdaptation — backend-derived carry-forward', () => {
+  const shotPlan = [{ sceneId: 'S01', shots: [] }];
+  const evs = { episodeId: 'e1', scenes: [] };
+
+  /** A doc as the backend last wrote it: two scenes with uids, plus every derived field. */
+  function generatedDoc() {
+    return {
+      jobId: 'job-a',
+      originalJobId: 'job-a',
+      adaptedScenes: [scene({ sceneUid: 'u1' }), scene({ sceneUid: 'u2' })],
+      targetDurationSeconds: 90,
+      techLevel: 'modern' as const,
+      visualTheme: 'neon_dark' as const,
+      episodeGoal: 'goal',
+      emotionCurve: 'curve',
+      shotPlan,
+      episodeVideoScript: evs as never,
+      totalClipCount: 7,
+      totalDurationSeconds: 104,
+      budgetOvershoot: 14,
+    };
+  }
+
+  /** What the three edit handlers actually send — no derived fields at all. */
+  function editInput(adaptedScenes: AdaptedScene[]) {
+    return saveInput({ jobId: 'job-a', adaptedScenes });
+  }
+
+  it('keeps targetDurationSeconds across a director edit', async () => {
+    existingDoc(generatedDoc());
+    await saveStoryAdaptation(
+      'p1',
+      editInput([scene({ sceneUid: 'u1', sceneTitle: 'edited' }), scene({ sceneUid: 'u2' })])
+    );
+
+    expect(writtenPartDoc().targetDurationSeconds).toBe(90);
+  });
+
+  it('keeps settings and episode-level fields even when scenes were deleted', async () => {
+    existingDoc(generatedDoc());
+    await saveStoryAdaptation('p1', editInput([scene({ sceneUid: 'u1' })]));
+
+    const written = writtenPartDoc();
+    expect(written.targetDurationSeconds).toBe(90);
+    expect(written.techLevel).toBe('modern');
+    expect(written.visualTheme).toBe('neon_dark');
+    expect(written.episodeGoal).toBe('goal');
+    expect(written.emotionCurve).toBe('curve');
+  });
+
+  it('keeps position-keyed fields when the scene sequence is untouched', async () => {
+    existingDoc(generatedDoc());
+    await saveStoryAdaptation(
+      'p1',
+      editInput([scene({ sceneUid: 'u1', sceneTitle: 'edited' }), scene({ sceneUid: 'u2' })])
+    );
+
+    const written = writtenPartDoc();
+    expect(written.shotPlan).toEqual(shotPlan);
+    expect(written.episodeVideoScript).toEqual(evs);
+    expect(written.totalClipCount).toBe(7);
+    expect(written.totalDurationSeconds).toBe(104);
+    expect(written.budgetOvershoot).toBe(14);
+  });
+
+  it('drops position-keyed fields on a delete — they would mis-join by index', async () => {
+    existingDoc(generatedDoc());
+    await saveStoryAdaptation('p1', editInput([scene({ sceneUid: 'u2' })]));
+
+    const written = writtenPartDoc();
+    expect(written).not.toHaveProperty('shotPlan');
+    expect(written).not.toHaveProperty('episodeVideoScript');
+    expect(written).not.toHaveProperty('totalClipCount');
+    expect(written).not.toHaveProperty('totalDurationSeconds');
+    expect(written).not.toHaveProperty('budgetOvershoot');
+  });
+
+  it('drops position-keyed fields on a reorder', async () => {
+    existingDoc(generatedDoc());
+    await saveStoryAdaptation(
+      'p1',
+      editInput([scene({ sceneUid: 'u2' }), scene({ sceneUid: 'u1' })])
+    );
+
+    const written = writtenPartDoc();
+    expect(written).not.toHaveProperty('shotPlan');
+    expect(written).not.toHaveProperty('episodeVideoScript');
+  });
+
+  it('lets a caller-supplied value win over the carried one', async () => {
+    existingDoc(generatedDoc());
+    await saveStoryAdaptation('p1', {
+      ...editInput([scene({ sceneUid: 'u1' }), scene({ sceneUid: 'u2' })]),
+      targetDurationSeconds: 180,
+      totalClipCount: 12,
+    });
+
+    const written = writtenPartDoc();
+    expect(written.targetDurationSeconds).toBe(180);
+    expect(written.totalClipCount).toBe(12);
+  });
+
+  it('carries nothing on a first write', async () => {
+    existingDoc(null);
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-a' }));
+
+    expect(writtenPartDoc()).not.toHaveProperty('targetDurationSeconds');
+  });
+
+  it('treats a legacy doc with no sceneUids as a changed sequence', async () => {
+    existingDoc({ ...generatedDoc(), adaptedScenes: [scene(), scene()] });
+    await saveStoryAdaptation('p1', editInput([scene(), scene()]));
+
+    const written = writtenPartDoc();
+    expect(written.targetDurationSeconds).toBe(90);
+    expect(written).not.toHaveProperty('shotPlan');
+  });
+});

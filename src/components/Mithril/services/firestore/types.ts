@@ -491,6 +491,77 @@ export interface StoryAdaptationDocument {
 }
 
 // ============================================
+// Adaptation Pairs (#736, epic #733)
+// ============================================
+
+/**
+ * Why the director overrode the AI draft. Eight codes from the dataset-workflow doc,
+ * section 9 — expect the first ~20 pairs to revise this taxonomy rather than confirm it.
+ */
+export type ReasonCode =
+  | 'CUT-01'
+  | 'HOOK-01'
+  | 'ORDER-01'
+  | 'EMO-01'
+  | 'CHAR-01'
+  | 'SRC-01'
+  | 'END-01'
+  | 'LEN-01';
+
+export type AdaptationPairOp = 'delete' | 'reorder' | 'patch';
+
+/**
+ * One director correction at Stage 05: the frozen AI draft of a scene against the
+ * director's latest version of that same scene.
+ *
+ * Lives in a **top-level** `adaptationPairs` collection rather than under the project,
+ * because the whole point is cross-project aggregation — counting reason codes across
+ * ~20 pairs spanning several projects.
+ *
+ * The document id is `${projectId}_${partIndex}_${sceneUid}`, so repeated edits to one
+ * scene upsert into a single pair. `original` is always re-derived from
+ * `StoryAdaptationDocument.originalScenes`, never from the previous edit.
+ */
+export interface AdaptationPairDocument {
+  pairId: string;
+  projectId: string;
+  partIndex: number;
+  sceneUid: string;
+  op: AdaptationPairOp;
+  /** The AI draft, from `originalScenes` matched by `sceneUid`. */
+  original: AdaptedScene;
+  /** The director's latest version. `null` when the scene was deleted. */
+  edited: AdaptedScene | null;
+  /**
+   * Where the scene moved, for `op: 'reorder'` — `null` on every other op.
+   *
+   * Carried because a pure reorder leaves `original` and `edited` identical: without
+   * these the pair records *that* a scene moved and never *where*, which is exactly the
+   * question an `ORDER-01` count is asked to answer. Positions are indices into
+   * `adaptedScenes` at the time of the move, so they are only meaningful against
+   * `originalJobId`'s scene list.
+   */
+  fromIndex: number | null;
+  toIndex: number | null;
+  /** Null until the director picks one — the prompt is skippable by design. */
+  reasonCode: ReasonCode | null;
+  /** One free-text sentence. The code gives the count; this says whether that count
+   *  is one pattern or several unrelated calls landing in the same bucket. */
+  reasonNote: string;
+  /** Required, not cosmetic: pooling directors destroys the aggregate, since one may
+   *  cut mood scenes while another keeps them. */
+  directorId: string;
+  directorName: string;
+  /** Aggregation scoping. */
+  genre: string;
+  targetDurationSeconds: number | null;
+  /** Job that produced `original`. */
+  originalJobId: string | null;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+// ============================================
 // Character Sheet (Stage 3)
 // ============================================
 

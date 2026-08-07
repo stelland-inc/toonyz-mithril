@@ -301,7 +301,9 @@ interface MithrilContextProps {
 
   // Story Adaptation (Stage 4a)
   storyAdaptation: StoryAdaptationState;
-  saveStoryAdaptationResult: (data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>) => Promise<void>;
+  /** Resolves to the document as written (backfilled `sceneUid`s, frozen `originalScenes`),
+   *  or null when the save was skipped or failed. */
+  saveStoryAdaptationResult: (data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>) => Promise<StoryAdaptationDocument | null>;
   clearStoryAdaptation: (partIndex?: number) => Promise<void>;
   setStoryAdaptationGenerating: (isGenerating: boolean, error?: string | null) => void;
   setStoryAdaptationActivePartIndex: (partIndex: number) => void;
@@ -1137,25 +1139,28 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   const saveStoryAdaptationResult = useCallback(async (
     data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>
   ) => {
-    if (!currentProjectId) return;
+    if (!currentProjectId) return null;
     try {
       const partIndex = data.partIndex ?? storyAdaptation.activePartIndex ?? 0;
       const normalizedData = { ...data, partIndex };
-      await saveStoryAdaptation(currentProjectId, normalizedData);
+      // The written doc, not the input: it carries the backfilled `sceneUid`s and the
+      // frozen `originalScenes` that pair capture (#736) joins on. Keeping the input in
+      // state instead would drop both until the next page load.
+      const saved = await saveStoryAdaptation(currentProjectId, normalizedData);
       setStoryAdaptation(prev => ({
         ...prev,
-        result: prev.activePartIndex === partIndex
-          ? { ...normalizedData, projectId: currentProjectId } as StoryAdaptationDocument
-          : prev.result,
+        result: prev.activePartIndex === partIndex ? saved : prev.result,
         parts: {
           ...prev.parts,
-          [partIndex]: { ...normalizedData, projectId: currentProjectId } as StoryAdaptationDocument,
+          [partIndex]: saved,
         },
         isGenerating: false,
         error: null,
       }));
+      return saved;
     } catch (error) {
       console.error("Error saving story adaptation:", error);
+      return null;
     }
   }, [currentProjectId, storyAdaptation.activePartIndex]);
 
