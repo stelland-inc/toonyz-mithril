@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { phrase } from "@/utils/phrases";
 import type { FrameCardProps } from "./types";
 
 const ImageIcon = () => (
@@ -38,7 +37,7 @@ export default function FrameCard({
   globalIdx,
   characterAssets,
 }: FrameCardProps) {
-  const { language, dictionary } = useLanguage();
+  const { t } = useLanguage();
   const [isRemixOpen, setIsRemixOpen] = useState(false);
 
   return (
@@ -56,7 +55,7 @@ export default function FrameCard({
           <div className="flex flex-col items-center gap-2">
             <Loader2 className={`w-8 h-8 animate-spin ${frame.status === 'retrying' ? 'text-orange-500' : 'text-cyan-500'}`} />
             {frame.status === 'retrying' && (
-              <span className="text-[10px] text-orange-400 font-bold">Retrying...</span>
+              <span className="text-[10px] text-orange-400 font-bold">{t("imagegen_retrying")}</span>
             )}
           </div>
         ) : frame.imageUrl ? (
@@ -83,7 +82,7 @@ export default function FrameCard({
             </span>
             {frame.status === 'retrying' && (
               <span className="text-[10px] font-black text-orange-400 bg-orange-900/40 px-2 py-0.5 rounded animate-pulse">
-                RETRYING
+                {t("imagegen_retrying_badge")}
               </span>
             )}
           </div>
@@ -92,7 +91,7 @@ export default function FrameCard({
               <button
                 onClick={() => onDownload(frame.id)}
                 className="px-2 py-0.5 text-[10px] bg-slate-700 text-white rounded font-bold hover:bg-slate-600 transition-colors"
-                title={phrase(dictionary, "imagegen_download", language) || "Download"}
+                title={t("imagegen_download")}
               >
                 ⬇️
               </button>
@@ -102,7 +101,7 @@ export default function FrameCard({
               disabled={isBatchRunning || frame.isLoading}
               className="px-2 py-0.5 text-[10px] bg-cyan-600 text-white rounded font-bold hover:bg-cyan-500 transition-colors disabled:opacity-50 min-w-[50px]"
             >
-              {frame.isLoading && !frame.remixImageUrl ? "..." : frame.imageUrl ? phrase(dictionary, "imagegen_regenerate", language) || "Regenerate" : phrase(dictionary, "imagegen_generate", language) || "Generate"}
+              {frame.isLoading && !frame.remixImageUrl ? "..." : frame.imageUrl ? t("imagegen_regenerate") : t("imagegen_generate")}
             </button>
           </div>
         </div>
@@ -110,7 +109,7 @@ export default function FrameCard({
         {/* Original Prompt */}
         <div className="space-y-1">
           <label className="text-[9px] font-bold text-slate-500 uppercase">
-            {phrase(dictionary, "imagegen_original_prompt", language) || "Original Prompt"}
+            {t("imagegen_original_prompt")}
           </label>
           <textarea
             value={frame.prompt}
@@ -131,7 +130,7 @@ export default function FrameCard({
                   : "bg-slate-900/40 border-slate-700 text-purple-400 hover:bg-slate-700"
               }`}
             >
-              {isRemixOpen ? phrase(dictionary, "imagegen_close_remix", language) || "Close Remix Panel" : phrase(dictionary, "imagegen_open_remix", language) || "Open Remix / In-Between"}
+              {isRemixOpen ? t("imagegen_close_remix") : t("imagegen_open_remix")}
             </button>
 
             {isRemixOpen && (
@@ -154,7 +153,7 @@ export default function FrameCard({
                             onDownload(frame.id, true);
                           }}
                           className="w-6 h-6 bg-slate-800/80 rounded flex items-center justify-center text-[10px] hover:bg-slate-700"
-                          title={phrase(dictionary, "imagegen_download_remix", language) || "Download Remix"}
+                          title={t("imagegen_download_remix")}
                         >
                           ⬇️
                         </button>
@@ -167,19 +166,19 @@ export default function FrameCard({
                     />
                     <div className="absolute bottom-0 left-0 right-0 bg-purple-600/80 py-0.5 text-center">
                       <span className="text-[8px] font-black text-white uppercase tracking-widest">
-                        {phrase(dictionary, "imagegen_remix_result", language) || "Remix Result"}
+                        {t("imagegen_remix_result")}
                       </span>
                     </div>
                   </div>
                 )}
 
                 <label className="text-[9px] font-bold text-purple-400 uppercase">
-                  {phrase(dictionary, "imagegen_remix_prompt", language) || "Remix Prompt (Reference original image)"}
+                  {t("imagegen_remix_prompt")}
                 </label>
                 <textarea
                   value={frame.remixPrompt || ""}
                   onChange={(e) => onRemixPromptChange(frame.id, e.target.value)}
-                  placeholder={phrase(dictionary, "imagegen_remix_placeholder", language) || "Enter changes or in-between action..."}
+                  placeholder={t("imagegen_remix_placeholder")}
                   className="w-full text-[11px] text-purple-100 bg-slate-900/80 p-2 rounded border border-purple-500/30 focus:border-purple-400 outline-none resize-none no-scrollbar"
                   rows={3}
                 />
@@ -191,7 +190,7 @@ export default function FrameCard({
                   {frame.isLoading ? (
                     <div className="w-3 h-3 border-2 border-white border-t-transparent animate-spin rounded-full"></div>
                   ) : null}
-                  {frame.isLoading ? phrase(dictionary, "imagegen_remixing", language) || "Remixing..." : phrase(dictionary, "imagegen_run_remix", language) || "Run Remix"}
+                  {frame.isLoading ? t("imagegen_remixing") : t("imagegen_run_remix")}
                 </button>
               </div>
             )}
@@ -205,8 +204,8 @@ export default function FrameCard({
             value={frame.backgroundId}
             onChange={(e) => onBgChange(frame.id, e.target.value)}
             className="text-[10px] bg-slate-900/50 p-1.5 rounded border border-slate-700 text-slate-300 focus:border-cyan-500 outline-none"
-            placeholder={phrase(dictionary, "imagegen_bg_id", language) || "BG ID"}
-            title={phrase(dictionary, "imagegen_bg_id_tooltip", language) || "Background ID (e.g., bg-001-0). Format: bgId-angleIndex"}
+            placeholder={t("imagegen_bg_id_placeholder")}
+            title={t("imagegen_bg_id_tooltip")}
           />
           <div className="flex gap-1">
             <input
@@ -214,13 +213,13 @@ export default function FrameCard({
               value={frame.refFrame}
               onChange={(e) => onRefChange(frame.id, e.target.value)}
               className="w-12 text-[10px] bg-slate-900/50 p-1.5 rounded border border-slate-700 text-slate-300 focus:border-cyan-500 outline-none"
-              placeholder={phrase(dictionary, "imagegen_ref", language) || "Ref#"}
-              title={phrase(dictionary, "imagegen_ref_tooltip", language) || "Reference frame label (e.g., 1A). Use this frame's image as reference."}
+              placeholder={t("imagegen_ref")}
+              title={t("imagegen_ref_tooltip")}
             />
             <button
               onClick={() => onEdit(frame.id)}
               className="flex-1 py-1 bg-slate-700 text-[10px] text-slate-300 rounded hover:bg-slate-600 transition-colors"
-              title={phrase(dictionary, "imagegen_edit", language) || "Edit with Drawing Tools"}
+              title={t("imagegen_edit")}
             >
               ✏️
             </button>

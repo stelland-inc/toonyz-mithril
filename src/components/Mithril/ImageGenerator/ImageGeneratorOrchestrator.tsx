@@ -19,7 +19,7 @@ import { v4 as uuidv4 } from "uuid";
 import { Loader2, Image as ImageIcon, ChevronDown, ChevronLeft, ChevronRight, Trash2, Sparkles, X } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { phrase } from "@/utils/phrases";
+import type { TranslationKey } from "@/lib/i18n";
 import { useToast } from "@/hooks/use-toast";
 import { useProject } from "@/contexts/ProjectContext";
 import type { Scene, Continuity } from "../StoryboardGenerator/types";
@@ -129,10 +129,10 @@ const getShotColor = (index: number) => {
   return colors[index % colors.length];
 };
 
-const aspectRatios = [
-  { value: "16:9", label: "Landscape (16:9)" },
-  { value: "9:16", label: "Portrait (9:16)" },
-  { value: "1:1", label: "Square (1:1)" },
+const aspectRatios: { value: string; labelKey: TranslationKey }[] = [
+  { value: "16:9", labelKey: "imagegen_aspect_landscape" },
+  { value: "9:16", labelKey: "imagegen_aspect_portrait" },
+  { value: "1:1", labelKey: "imagegen_aspect_square" },
 ];
 
 const BACKGROUND_ANGLES = [
@@ -161,7 +161,7 @@ export default function ImageGeneratorOrchestrator() {
     getStoryPartIndices,
     renameProp,
   } = useMithril();
-const { language, dictionary } = useLanguage();
+const { t } = useLanguage();
   const { currentProject } = useProject();
   const { toast } = useToast();
   const { trackImageGeneration, isClockedIn } = useCostTracker();
@@ -541,8 +541,8 @@ const { language, dictionary } = useLanguage();
         // For completed: only clean up if imageUrl is set (backend may write status before image_url)
         if (update.status === "completed" && update.imageUrl && wasTracked) {
           toast({
-            title: "Image Generated",
-            description: `Frame ${update.frameLabel} completed successfully`,
+            title: t("imagegen_toast_image_generated"),
+            description: `${t("imagegen_toast_frame_prefix")}${update.frameLabel}${t("imagegen_toast_frame_completed_suffix")}`,
           });
           activeJobsRef.current.delete(update.jobId);
           frameToJobMap.current.delete(update.frameId);
@@ -551,7 +551,7 @@ const { language, dictionary } = useLanguage();
             ? `AI output validation failed (${update.validationStage ?? 'unknown stage'}): ${update.error ?? ''}`
             : update.error ?? 'Image generation failed';
           toast({
-            title: "Generation Failed",
+            title: t("imagegen_toast_generation_failed"),
             description: errorMessage,
             variant: "destructive",
           });
@@ -559,7 +559,7 @@ const { language, dictionary } = useLanguage();
           frameToJobMap.current.delete(update.frameId);
         }
       },
-      [toast, trackImageGeneration, saveCompletedFrame]
+      [toast, t, trackImageGeneration, saveCompletedFrame]
     ),
   });
 
@@ -604,7 +604,7 @@ const { language, dictionary } = useLanguage();
         });
       }
 
-      toast({ title: 'Partial Regeneration Complete', description: 'The masked region has been rewritten.' });
+      toast({ title: t('imagegen_toast_partial_regen_complete'), description: t('imagegen_toast_partial_regen_desc') });
     } else if (isTerminal) {
       setInpaintingFrameIds((prev) => {
         const next = new Set(prev);
@@ -614,10 +614,10 @@ const { language, dictionary } = useLanguage();
       activeInpaintJobsRef.current.delete(frameId);
 
       if (job.status === 'failed') {
-        toast({ title: 'Inpaint Failed', description: job.error_message || 'Inpaint job failed.', variant: 'destructive' });
+        toast({ title: t('imagegen_toast_inpaint_failed'), description: job.error_message || t('imagegen_toast_inpaint_failed_desc'), variant: 'destructive' });
       }
     }
-  }, [toast]);
+  }, [toast, t]);
 
   // Subscribe to inpaint panel jobs scoped to this component's session
   useEffect(() => {
@@ -716,7 +716,7 @@ const { language, dictionary } = useLanguage();
         : (getStageResult(4) as { scenes: Scene[] } | null)?.scenes ?? null;
 
     if (!scenes || scenes.length === 0) {
-      setError("No storyboard data found. Please complete Stage 4 first.");
+      setError(t("imagegen_error_no_storyboard"));
       return [];
     }
 
@@ -766,7 +766,7 @@ const { language, dictionary } = useLanguage();
     });
 
     return newFrames;
-  }, [getStageResult, getScenesForPart]);
+  }, [getStageResult, getScenesForPart, t]);
 
   // Load data from Firestore or initialize from storyboard
   useEffect(() => {
@@ -1069,7 +1069,7 @@ const { language, dictionary } = useLanguage();
         setHasLoaded(true);
       } catch (err) {
         console.error("Error loading ImageGen data:", err);
-        setError("Failed to load data. Please try again.");
+        setError(t("imagegen_error_load_failed"));
       } finally {
         isLoadingDataRef.current = false;
         setIsLoadingData(false);
@@ -1077,7 +1077,7 @@ const { language, dictionary } = useLanguage();
     };
 
     loadData();
-  }, [currentStage, currentProjectId, isContextLoading, hasLoaded, loadAssets, loadFramesFromStoryboard, setStageResult, buildStageResult]);
+  }, [currentStage, currentProjectId, isContextLoading, hasLoaded, loadAssets, loadFramesFromStoryboard, setStageResult, buildStageResult, t]);
 
   // All available part indices — prefer StorySplitter result, then storyboard context, then frames
   const allPartIndices = useMemo(() => {
@@ -1369,8 +1369,8 @@ const { language, dictionary } = useLanguage();
     async (frameId: string) => {
       if (!isClockedIn) {
         toast({
-          title: "Clock In Required",
-          description: "Please clock in to start generating images.",
+          title: t("imagegen_toast_clock_in_required"),
+          description: t("imagegen_toast_clock_in_desc"),
           variant: "destructive",
         });
         return;
@@ -1378,8 +1378,8 @@ const { language, dictionary } = useLanguage();
 
       if (!currentProjectId) {
         toast({
-          title: "Project Required",
-          description: "Please save your project first.",
+          title: t("imagegen_toast_project_required"),
+          description: t("imagegen_toast_project_desc"),
           variant: "destructive",
         });
         return;
@@ -1444,14 +1444,14 @@ const { language, dictionary } = useLanguage();
 
         if (!shouldStopRef.current) {
           toast({
-            title: "Generation Failed",
+            title: t("imagegen_toast_generation_failed"),
             description: err.message,
             variant: "destructive",
           });
         }
       }
     },
-    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, buildCharacterMergedPrompt, submitJob, toast, isClockedIn]
+    [frames, currentProjectId, settings, customApiKey, collectReferenceUrls, buildCharacterMergedPrompt, submitJob, toast, t, isClockedIn]
   );
 
   // Parse batch range string
@@ -1486,8 +1486,8 @@ const { language, dictionary } = useLanguage();
 
     if (framesToProcess.length === 0) {
       toast({
-        title: "No Frames to Process",
-        description: "All frames in the specified range already have images.",
+        title: t("imagegen_toast_no_frames_to_process"),
+        description: t("imagegen_toast_no_frames_to_process_desc"),
         variant: "default",
       });
       return;
@@ -1517,11 +1517,11 @@ const { language, dictionary } = useLanguage();
     }
 
     toast({
-      title: "Batch Submission Complete",
-      description: `Submitted ${framesToProcess.length} image generation jobs.`,
+      title: t("imagegen_toast_batch_submitted"),
+      description: `${t("imagegen_toast_submitted_prefix")}${framesToProcess.length}${t("imagegen_toast_submitted_suffix")}`,
       variant: "default",
     });
-  }, [displayedFrames, batchRange, generateFrame, toast]);
+  }, [displayedFrames, batchRange, generateFrame, toast, t]);
 
   // Stop batch generation
   const handleStopBatch = useCallback(async () => {
@@ -1542,10 +1542,10 @@ const { language, dictionary } = useLanguage();
     frameToJobMap.current.clear();
 
     toast({
-      title: "Batch Stopped",
-      description: "All pending jobs have been cancelled.",
+      title: t("imagegen_toast_batch_stopped"),
+      description: t("imagegen_toast_batch_stopped_desc"),
     });
-  }, [cancelJob, toast]);
+  }, [cancelJob, toast, t]);
 
   // Save settings to Firestore
   const handleSaveSettings = useCallback(async () => {
@@ -1650,23 +1650,23 @@ const { language, dictionary } = useLanguage();
       setStageResult(7, buildStageResult(frames));
 
       toast({
-        title: "Saved",
-        description: "Settings and frames saved successfully.",
+        title: t("imagegen_toast_saved"),
+        description: t("imagegen_toast_saved_desc"),
         variant: "default",
       });
     } catch (err) {
       console.error("Error saving:", err);
       toast({
-        title: "Save Failed",
-        description: "Failed to save settings. Please try again.",
+        title: t("imagegen_toast_save_failed"),
+        description: t("imagegen_toast_save_failed_desc"),
         variant: "destructive",
       });
     }
-  }, [currentProjectId, settings, frames, localAssets, setStageResult, toast, buildStageResult]);
+  }, [currentProjectId, settings, frames, localAssets, setStageResult, toast, t, buildStageResult]);
 
   // Clear all data
   const handleClear = useCallback(async () => {
-    if (!confirm("Are you sure you want to clear all generated images?")) return;
+    if (!confirm(t("imagegen_confirm_clear"))) return;
 
     if (currentProjectId) {
       try {
@@ -1681,11 +1681,11 @@ const { language, dictionary } = useLanguage();
     setStageResult(7, null);
 
     toast({
-      title: "Cleared",
-      description: "All generated images have been cleared.",
+      title: t("imagegen_toast_cleared"),
+      description: t("imagegen_toast_cleared_desc"),
       variant: "default",
     });
-  }, [currentProjectId, loadFramesFromStoryboard, setStageResult, toast]);
+  }, [currentProjectId, loadFramesFromStoryboard, setStageResult, toast, t]);
 
   // Apply from storyboard - creates fresh frames for the selected part and saves to Firestore
   const handleApplyFromStoryboard = useCallback(async () => {
@@ -1749,11 +1749,11 @@ const { language, dictionary } = useLanguage();
     }
 
     toast({
-      title: "Storyboard Applied",
-      description: `Loaded ${freshFrames.length} frames from Part ${selectedPartIndex + 1}.`,
+      title: t("imagegen_toast_storyboard_applied"),
+      description: `${t("imagegen_toast_frames_loaded_prefix")}${selectedPartIndex + 1}${t("imagegen_toast_frames_loaded_mid")}${freshFrames.length}${t("imagegen_toast_frames_loaded_suffix")}`,
       variant: "default",
     });
-  }, [currentProjectId, loadFramesFromStoryboard, selectedPartIndex, settings, setStageResult, toast, buildStageResult]);
+  }, [currentProjectId, loadFramesFromStoryboard, selectedPartIndex, settings, setStageResult, toast, t, buildStageResult]);
 
   // Frame handlers
   const handlePromptChange = useCallback((id: string, value: string) => {
@@ -1853,9 +1853,9 @@ const { language, dictionary } = useLanguage();
       });
     } catch (err) {
       console.error('[ImageGenOrchestrator] Error saving frame after use inpaint:', err);
-      toast({ variant: "destructive", title: "Save Failed", description: "Could not persist the change." });
+      toast({ variant: "destructive", title: t("imagegen_toast_save_failed"), description: t("imagegen_toast_save_failed_persist") });
     }
-  }, [currentProjectId, toast]);
+  }, [currentProjectId, toast, t]);
 
   const handleBgChange = useCallback((id: string, value: string) => {
     setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, backgroundId: value } : f)));
@@ -1891,7 +1891,7 @@ const { language, dictionary } = useLanguage();
       (f) => f.imageUrl || f.remixImageUrl || f.editedImageUrl
     );
     if (framesWithImages.length === 0) {
-      toast({ title: "No Images", description: "No generated images to download.", variant: "destructive" });
+      toast({ title: t("imagegen_toast_no_images"), description: t("imagegen_toast_no_images_desc"), variant: "destructive" });
       return;
     }
 
@@ -1920,7 +1920,7 @@ const { language, dictionary } = useLanguage();
     }
 
     if (imageCount === 0) {
-      toast({ title: "Download Failed", description: "Could not fetch any images.", variant: "destructive" });
+      toast({ title: t("imagegen_toast_download_failed"), description: t("imagegen_toast_download_failed_desc"), variant: "destructive" });
       return;
     }
 
@@ -1929,7 +1929,7 @@ const { language, dictionary } = useLanguage();
     } finally {
       setIsDownloadingAll(false);
     }
-  }, [frames, toast]);
+  }, [frames, toast, t]);
 
   // Handle CSV file upload
   const handleCsvFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1943,28 +1943,28 @@ const { language, dictionary } = useLanguage();
         setCsvHeaders(headers);
         setParsedCsvData(data);
         toast({
-          title: "CSV Loaded",
-          description: `Found ${data.length} rows with ${headers.length} columns.`,
+          title: t("imagegen_toast_csv_loaded"),
+          description: `${t("imagegen_toast_csv_found_prefix")}${data.length}${t("imagegen_toast_csv_found_mid")}${headers.length}${t("imagegen_toast_csv_found_suffix")}`,
           variant: "default",
         });
       } catch (err: any) {
         toast({
-          title: "CSV Parse Error",
-          description: err.message || "Failed to parse CSV file.",
+          title: t("imagegen_toast_csv_parse_error"),
+          description: err.message || t("imagegen_toast_csv_parse_error_desc"),
           variant: "destructive",
         });
       }
     };
     reader.readAsText(file);
     if (e.target) e.target.value = "";
-  }, [toast]);
+  }, [toast, t]);
 
   // Load storyboard frames from CSV (same as original)
   const handleLoadCsvStoryboard = useCallback(async () => {
     if (!parsedCsvData || !csvPromptStart.trim()) {
       toast({
-        title: "Missing Data",
-        description: "Please upload a CSV file and specify the start cell.",
+        title: t("imagegen_toast_missing_data"),
+        description: t("imagegen_toast_missing_data_desc"),
         variant: "destructive",
       });
       return;
@@ -1973,8 +1973,8 @@ const { language, dictionary } = useLanguage();
     const start = parseCellReference(csvPromptStart);
     if (!start) {
       toast({
-        title: "Invalid Cell Reference",
-        description: "Start cell format is invalid (e.g., H2).",
+        title: t("imagegen_toast_invalid_cell"),
+        description: t("imagegen_toast_invalid_cell_desc"),
         variant: "destructive",
       });
       return;
@@ -2020,8 +2020,8 @@ const { language, dictionary } = useLanguage();
 
     if (!hasAbcdFormat && !mainHeader) {
       toast({
-        title: "Invalid Column",
-        description: "Main prompt column not found in CSV headers.",
+        title: t("imagegen_toast_invalid_column"),
+        description: t("imagegen_toast_invalid_column_desc"),
         variant: "destructive",
       });
       return;
@@ -2148,8 +2148,8 @@ const { language, dictionary } = useLanguage();
 
     if (newFrames.length === 0) {
       toast({
-        title: "No Frames Created",
-        description: "No valid prompts found in the specified range.",
+        title: t("imagegen_toast_no_frames_created"),
+        description: t("imagegen_toast_no_frames_created_desc"),
         variant: "destructive",
       });
       return;
@@ -2204,11 +2204,11 @@ const { language, dictionary } = useLanguage();
     }
 
     toast({
-      title: "Storyboard Loaded",
-      description: `Created ${newFrames.length} frames from CSV.`,
+      title: t("imagegen_toast_storyboard_loaded"),
+      description: `${t("imagegen_toast_created_prefix")}${newFrames.length}${t("imagegen_toast_created_suffix")}`,
       variant: "default",
     });
-  }, [parsedCsvData, csvHeaders, csvPromptStart, csvPromptEnd, csvEndFrameCol, csvBgIdCol, toast, currentProjectId, selectedPartIndex, settings, setStageResult, buildStageResult]);
+  }, [parsedCsvData, csvHeaders, csvPromptStart, csvPromptEnd, csvEndFrameCol, csvBgIdCol, toast, t, currentProjectId, selectedPartIndex, settings, setStageResult, buildStageResult]);
 
   // Handle asset file upload - immediately upload to S3 so URLs are available for orchestrator
   const handleAssetUpload = useCallback(
@@ -2272,15 +2272,15 @@ const { language, dictionary } = useLanguage();
         }
 
         toast({
-          title: "Assets Uploaded",
-          description: `Added ${newAssets.length} ${category} asset(s).`,
+          title: t("imagegen_toast_assets_uploaded"),
+          description: `${t("imagegen_toast_assets_added_prefix")}${newAssets.length}${t("imagegen_toast_assets_added_suffix")}`,
           variant: "default",
         });
       }
 
       if (e.target) e.target.value = "";
     },
-    [toast, currentProjectId, localAssets, settings.stylePrompt, settings.aspectRatio]
+    [toast, t, currentProjectId, localAssets, settings.stylePrompt, settings.aspectRatio]
   );
 
   // Remove a local asset
@@ -2370,22 +2370,22 @@ const { language, dictionary } = useLanguage();
         });
 
         toast({
-          title: "Asset Replaced",
-          description: `"${assetName}" has been replaced with your uploaded image.`,
+          title: t("imagegen_toast_asset_replaced"),
+          description: `"${assetName}"${t("imagegen_toast_asset_replaced_suffix")}`,
           variant: "default",
         });
       } catch (err) {
         console.error("Error replacing asset:", err);
         toast({
-          title: "Replace Failed",
-          description: "Failed to replace asset. Please try again.",
+          title: t("imagegen_toast_replace_failed"),
+          description: t("imagegen_toast_replace_failed_desc"),
           variant: "destructive",
         });
       }
 
       if (e.target) e.target.value = "";
     },
-    [toast, currentProjectId, settings.stylePrompt, settings.aspectRatio]
+    [toast, t, currentProjectId, settings.stylePrompt, settings.aspectRatio]
   );
 
   // Remove an original asset (character or background) so it's excluded from generation
@@ -2421,11 +2421,11 @@ const { language, dictionary } = useLanguage();
     }
 
     toast({
-      title: "Original Hidden",
-      description: `"${assetName}" will no longer be used as a reference image.`,
+      title: t("imagegen_toast_original_hidden"),
+      description: `"${assetName}"${t("imagegen_toast_original_hidden_suffix")}`,
       variant: "default",
     });
-  }, [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio, toast]);
+  }, [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio, toast, t]);
 
   // Rename a locally uploaded asset
   const handleRenameLocalAsset = useCallback(
@@ -2531,7 +2531,7 @@ const { language, dictionary } = useLanguage();
     return (
       <div className="flex flex-col items-center justify-center py-16 space-y-4">
         <Loader2 className="w-12 h-12 animate-spin text-cyan-500" />
-        <p className="text-sm text-slate-400">{phrase(dictionary, "mithril_loading", language)}</p>
+        <p className="text-sm text-slate-400">{t("mithril_loading")}</p>
       </div>
     );
   }
@@ -2548,7 +2548,7 @@ const { language, dictionary } = useLanguage();
           }}
           className="px-4 py-2 bg-cyan-600 text-white rounded-lg hover:bg-cyan-500"
         >
-          Retry
+          {t("imagegen_retry")}
         </button>
       </div>
     );
@@ -2561,7 +2561,7 @@ const { language, dictionary } = useLanguage();
         type="button"
         onClick={() => setIsSidebarOpen((open) => !open)}
         aria-expanded={isSidebarOpen}
-        aria-label={isSidebarOpen ? "Close settings panel" : "Open settings panel"}
+        aria-label={isSidebarOpen ? t("imagegen_close_settings") : t("imagegen_open_settings")}
         className={`absolute top-2 left-0 z-40 flex items-center justify-center w-6 h-10 rounded-r-lg bg-slate-800 border border-l-0 border-slate-600 text-slate-300 hover:bg-slate-700 transition-all ${
           isSidebarOpen ? "lg:left-80" : "lg:left-0"
         }`}
@@ -2578,7 +2578,7 @@ const { language, dictionary } = useLanguage();
         {/* Orchestrator Mode Indicator */}
         <div hidden className="bg-green-900/30 rounded-xl p-3 border border-green-500/30">
           <p className="text-xs text-green-400 font-bold uppercase tracking-wide text-center">
-            Orchestrator Mode (Real-time Updates)
+            {t("imagegen_orchestrator_mode")}
           </p>
         </div>
 
@@ -2588,7 +2588,7 @@ const { language, dictionary } = useLanguage();
             onClick={() => setIsAdvancedOpen(!isAdvancedOpen)}
             className="w-full flex justify-between items-center text-[10px] font-bold text-yellow-500 uppercase"
           >
-            <span>Advanced Settings</span>
+            <span>{t("imagegen_advanced_settings")}</span>
             <ChevronDown
               className={`w-4 h-4 transition-transform ${isAdvancedOpen ? "rotate-180" : ""}`}
             />
@@ -2599,12 +2599,12 @@ const { language, dictionary } = useLanguage();
               {/* Style prompt textarea */}
               <div>
                 <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-1">
-                  Style Prompt
+                  {t("imagegen_style_prompt")}
                 </label>
                 <textarea
                   value={settings.stylePrompt}
                   onChange={(e) => setSettings((prev) => ({ ...prev, stylePrompt: e.target.value }))}
-                  placeholder="2D Anime, High Quality, Cinematic Lighting..."
+                  placeholder={t("imagegen_style_prompt_placeholder")}
                   className="w-full h-20 bg-slate-900/80 border border-slate-700 rounded-lg p-3 text-sm text-slate-200 focus:border-cyan-500 outline-none resize-none"
                 />
               </div>
@@ -2612,7 +2612,7 @@ const { language, dictionary } = useLanguage();
               {/* Aspect Ratio */}
               <div>
                 <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-2">
-                  Aspect Ratio
+                  {t("imagegen_aspect_ratio")}
                 </label>
                 <div className="grid grid-cols-3 gap-2">
                   {aspectRatios.map((r) => (
@@ -2625,7 +2625,7 @@ const { language, dictionary } = useLanguage();
                           : "bg-slate-900 text-slate-400 border-slate-700 hover:border-slate-600"
                       }`}
                     >
-                      {r.label}
+                      {t(r.labelKey)}
                     </button>
                   ))}
                 </div>
@@ -2637,7 +2637,7 @@ const { language, dictionary } = useLanguage();
                   onClick={() => setIsCsvPanelOpen(!isCsvPanelOpen)}
                   className="w-full flex justify-between items-center text-[10px] font-bold text-emerald-400 uppercase"
                 >
-                  <span>CSV Storyboard Import</span>
+                  <span>{t("imagegen_csv_import")}</span>
                   <ChevronDown
                     className={`w-4 h-4 transition-transform ${isCsvPanelOpen ? "rotate-180" : ""}`}
                   />
@@ -2647,7 +2647,7 @@ const { language, dictionary } = useLanguage();
                   <div className="mt-4 space-y-3">
                     <div>
                       <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                        Upload CSV File
+                        {t("imagegen_csv_upload")}
                       </label>
                       <input
                         type="file"
@@ -2657,7 +2657,7 @@ const { language, dictionary } = useLanguage();
                       />
                       {parsedCsvData && (
                         <p className="text-[9px] text-emerald-400 mt-1">
-                          Loaded: {parsedCsvData.length} rows, {csvHeaders.length} columns
+                          {t("imagegen_csv_loaded_prefix")}{parsedCsvData.length}{t("imagegen_csv_rows_suffix")}, {csvHeaders.length}{t("imagegen_csv_columns_suffix")}
                         </p>
                       )}
                     </div>
@@ -2665,7 +2665,7 @@ const { language, dictionary } = useLanguage();
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                          Start Cell (e.g., H2)
+                          {t("imagegen_csv_start_cell")}
                         </label>
                         <input
                           type="text"
@@ -2677,7 +2677,7 @@ const { language, dictionary } = useLanguage();
                       </div>
                       <div>
                         <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                          End Cell (e.g., H50)
+                          {t("imagegen_csv_end_cell")}
                         </label>
                         <input
                           type="text"
@@ -2689,7 +2689,7 @@ const { language, dictionary } = useLanguage();
                       </div>
                       <div>
                         <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                          End Frame Col (e.g., I)
+                          {t("imagegen_csv_end_frame_col")}
                         </label>
                         <input
                           type="text"
@@ -2701,7 +2701,7 @@ const { language, dictionary } = useLanguage();
                       </div>
                       <div>
                         <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                          BG ID Col (e.g., E)
+                          {t("imagegen_csv_bg_id_col")}
                         </label>
                         <input
                           type="text"
@@ -2718,11 +2718,11 @@ const { language, dictionary } = useLanguage();
                       disabled={!parsedCsvData}
                       className="w-full py-2 bg-emerald-600 text-white text-[10px] font-bold rounded-lg hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
-                      Load Storyboard from CSV
+                      {t("imagegen_csv_load_storyboard")}
                     </button>
 
                     <p className="text-[9px] text-slate-500 italic">
-                      CSV should have headers in row 1. Specify prompt column start/end cells (e.g., H2:H50).
+                      {t("imagegen_csv_help")}
                     </p>
                   </div>
                 )}
@@ -2743,19 +2743,19 @@ const { language, dictionary } = useLanguage();
                 className={`w-3.5 h-3.5 text-yellow-500 transition-transform ${isCharacterAssetsOpen ? "rotate-180" : ""}`}
               />
               <h3 className="text-[10px] font-black text-yellow-500 uppercase">
-                Characters & Props ({visibleCharacterAssets.length + localCharacterAssets.length})
+                {t("imagegen_characters_props")} ({visibleCharacterAssets.length + localCharacterAssets.length})
               </h3>
               {assetLoadFailed.characters && (
                 <span
                   className="text-[9px] font-black text-rose-300 bg-rose-900/40 border border-rose-500/50 px-2 py-0.5 rounded-full"
-                  title="Character design data could not be loaded from the Prop Designer stage"
+                  title={t("imagegen_characters_load_failed")}
                 >
-                  미완료
+                  {t("imagegen_incomplete")}
                 </span>
               )}
             </button>
             <label className="cursor-pointer bg-yellow-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-yellow-400 transition-colors">
-              UPLOAD
+              {t("imagegen_upload")}
               <input
                 type="file"
                 multiple
@@ -2767,7 +2767,7 @@ const { language, dictionary } = useLanguage();
           </div>
           {isCharacterAssetsOpen && (visibleCharacterAssets.length === 0 && localCharacterAssets.length === 0 ? (
             <p className="text-[10px] text-slate-500 italic text-center py-2">
-              No assets - upload or use Prop Designer
+              {t("imagegen_no_assets")}
             </p>
           ) : (
             <div className="grid grid-cols-3 gap-2 max-h-40 overflow-y-auto no-scrollbar">
@@ -2800,14 +2800,14 @@ const { language, dictionary } = useLanguage();
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center bg-slate-800">
-                          <span className="text-[10px] text-slate-500">No img</span>
+                          <span className="text-[10px] text-slate-500">{t("imagegen_no_img")}</span>
                         </div>
                       )}
                       {replaced ? (
                         <button
                           onClick={() => handleRemoveAsset(char.id)}
                           className="absolute top-1 right-1 w-4 h-4 bg-red-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                          title={removed ? "Restore original image" : "Remove replacement"}
+                          title={removed ? t("imagegen_restore_original") : t("imagegen_remove_replacement")}
                         >
                           x
                         </button>
@@ -2816,13 +2816,13 @@ const { language, dictionary } = useLanguage();
                           <button
                             onClick={() => handleRemoveOriginalAsset(char.id, char.name, "character")}
                             className="absolute top-1 left-1 w-4 h-4 bg-red-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                            title="Remove original image"
+                            title={t("imagegen_remove_original")}
                           >
                             x
                           </button>
                           <label
                             className="absolute top-1 right-1 w-4 h-4 bg-blue-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
-                            title="Replace with your image"
+                            title={t("imagegen_replace_with_your_image")}
                           >
                             ^
                             <input
@@ -2836,7 +2836,7 @@ const { language, dictionary } = useLanguage();
                       )}
                       {replaced && (
                         <div className={`absolute bottom-0 left-0 right-0 py-0.5 text-center ${removed ? "bg-red-600/80" : "bg-green-600/80"}`}>
-                          <span className="text-[7px] font-black text-white uppercase">{removed ? "Removed" : "Replaced"}</span>
+                          <span className="text-[7px] font-black text-white uppercase">{removed ? t("imagegen_removed") : t("imagegen_replaced")}</span>
                         </div>
                       )}
                     </div>
@@ -2856,7 +2856,7 @@ const { language, dictionary } = useLanguage();
                       ) : (
                         <span
                           className="text-[8px] text-yellow-200 font-bold truncate block cursor-text"
-                          title="Double-click to rename"
+                          title={t("imagegen_double_click_rename")}
                           onDoubleClick={() => { setEditingAssetId(char.id); setEditingAssetName(char.name); }}
                         >
                           {char.name}
@@ -2885,7 +2885,7 @@ const { language, dictionary } = useLanguage();
                       <button
                         onClick={() => handleRemoveAsset(asset.id)}
                         className="absolute top-1 right-1 w-4 h-4 bg-red-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                        title="Remove"
+                        title={t("imagegen_remove")}
                       >
                         x
                       </button>
@@ -2906,7 +2906,7 @@ const { language, dictionary } = useLanguage();
                       ) : (
                         <span
                           className="text-[8px] text-yellow-200 font-bold truncate block cursor-text"
-                          title="Double-click to rename"
+                          title={t("imagegen_double_click_rename")}
                           onDoubleClick={() => { setEditingAssetId(asset.id); setEditingAssetName(asset.name); }}
                         >
                           {asset.name}
@@ -2932,19 +2932,19 @@ const { language, dictionary } = useLanguage();
                 className={`w-3.5 h-3.5 text-cyan-400 transition-transform ${isBackgroundAssetsOpen ? "rotate-180" : ""}`}
               />
               <h3 className="text-[10px] font-black text-cyan-400 uppercase">
-                Backgrounds ({filteredBackgroundAssets.reduce((acc, bg) => acc + (bg.angles || []).filter((a) => !isAssetRemoved(a.angle)).length, 0) + localBackgroundAssets.length})
+                {t("imagegen_backgrounds")} ({filteredBackgroundAssets.reduce((acc, bg) => acc + (bg.angles || []).filter((a) => !isAssetRemoved(a.angle)).length, 0) + localBackgroundAssets.length})
               </h3>
               {assetLoadFailed.backgrounds && (
                 <span
                   className="text-[9px] font-black text-rose-300 bg-rose-900/40 border border-rose-500/50 px-2 py-0.5 rounded-full"
-                  title="Background sheet data could not be loaded from the BG Sheet stage"
+                  title={t("imagegen_backgrounds_load_failed")}
                 >
-                  미완료
+                  {t("imagegen_incomplete")}
                 </span>
               )}
             </button>
             <label className="cursor-pointer bg-cyan-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-cyan-400 transition-colors">
-              UPLOAD
+              {t("imagegen_upload")}
               <input
                 type="file"
                 multiple
@@ -2956,7 +2956,7 @@ const { language, dictionary } = useLanguage();
           </div>
           {isBackgroundAssetsOpen && (filteredBackgroundAssets.length === 0 && localBackgroundAssets.length === 0 ? (
             <p className="text-[10px] text-slate-500 italic text-center py-2">
-              No backgrounds - upload or complete Stage 4
+              {t("imagegen_no_backgrounds")}
             </p>
           ) : (
             <div className="grid grid-cols-3 gap-2 max-h-48 overflow-y-auto no-scrollbar">
@@ -3000,14 +3000,14 @@ const { language, dictionary } = useLanguage();
                           />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center bg-slate-800">
-                            <span className="text-[8px] text-slate-500">No img</span>
+                            <span className="text-[8px] text-slate-500">{t("imagegen_no_img")}</span>
                           </div>
                         )}
                         {replaced ? (
                           <button
                             onClick={() => handleRemoveAsset(angleId)}
                             className="absolute top-1 right-1 w-4 h-4 bg-red-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                            title="Remove replacement"
+                            title={t("imagegen_remove_replacement")}
                           >
                             x
                           </button>
@@ -3016,13 +3016,13 @@ const { language, dictionary } = useLanguage();
                             <button
                               onClick={() => handleRemoveOriginalAsset(angleId, `${bg.name} - ${slotLabel}`, "background")}
                               className="absolute top-1 left-1 w-4 h-4 bg-red-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                              title="Remove original image"
+                              title={t("imagegen_remove_original")}
                             >
                               x
                             </button>
                             <label
                               className="absolute top-1 right-1 w-4 h-4 bg-blue-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
-                              title="Replace with your image"
+                              title={t("imagegen_replace_with_your_image")}
                             >
                               ^
                               <input
@@ -3036,7 +3036,7 @@ const { language, dictionary } = useLanguage();
                         )}
                         {replaced && (
                           <div className="absolute bottom-0 left-0 right-0 bg-green-600/80 py-0.5 text-center">
-                            <span className="text-[7px] font-black text-white uppercase">Replaced</span>
+                            <span className="text-[7px] font-black text-white uppercase">{t("imagegen_replaced")}</span>
                           </div>
                         )}
                       </div>
@@ -3068,7 +3068,7 @@ const { language, dictionary } = useLanguage();
                       <button
                         onClick={() => handleRemoveAsset(asset.id)}
                         className="absolute top-1 right-1 w-4 h-4 bg-red-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                        title="Remove"
+                        title={t("imagegen_remove")}
                       >
                         x
                       </button>
@@ -3090,10 +3090,10 @@ const { language, dictionary } = useLanguage();
           <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-600/30">
             <div className="flex justify-between items-center mb-3">
               <h3 className="text-[10px] font-black text-slate-300 uppercase">
-                Detected Characters / IDs
+                {t("imagegen_detected_ids")}
               </h3>
               <span className="text-[9px] font-bold text-slate-400 bg-slate-700 px-2 py-0.5 rounded-full">
-                {detectedIds.length} IDs
+                {detectedIds.length}{t("imagegen_detected_ids_suffix")}
               </span>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -3107,7 +3107,7 @@ const { language, dictionary } = useLanguage();
                         ? "bg-emerald-900/40 border-emerald-500/60 text-emerald-300"
                         : "bg-slate-700/60 border-slate-600/50 text-slate-400"
                     }`}
-                    title={hasSheet ? "Character sheet found in Asset Manager" : "No character sheet"}
+                    title={hasSheet ? t("imagegen_sheet_found") : t("imagegen_no_sheet")}
                   >
                     {id}
                     {hasSheet && <span className="text-emerald-400">✓</span>}
@@ -3116,7 +3116,7 @@ const { language, dictionary } = useLanguage();
               })}
             </div>
             <p className="text-[8px] text-slate-600 italic mt-2">
-              * Extracted from frame prompts, but limited to IDs from PropDesigner.
+              {t("imagegen_detected_ids_note")}
             </p>
           </div>
         )}
@@ -3124,13 +3124,13 @@ const { language, dictionary } = useLanguage();
         {/* Batch Controls */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30 space-y-3">
           <label className="text-[10px] font-bold text-cyan-400 uppercase block">
-            Batch Range (e.g., 1-10, 15)
+            {t("imagegen_batch_range")}
           </label>
           <input
             type="text"
             value={batchRange}
             onChange={(e) => setBatchRange(e.target.value)}
-            placeholder="Leave empty for all pending"
+            placeholder={t("imagegen_batch_range_placeholder")}
             className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded-lg text-[11px] text-cyan-100 outline-none placeholder-slate-500 focus:border-cyan-500"
           />
           <button
@@ -3144,10 +3144,10 @@ const { language, dictionary } = useLanguage();
             {isBatchRunning ? (
               <span className="flex items-center justify-center gap-2">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                STOP ({batchProgress?.current}/{batchProgress?.total})
+                {t("imagegen_stop")} ({batchProgress?.current}/{batchProgress?.total})
               </span>
             ) : (
-              "BATCH START"
+              t("imagegen_batch_start")
             )}
           </button>
         </div>
@@ -3167,7 +3167,7 @@ const { language, dictionary } = useLanguage();
           onClick={handleSaveSettings}
           className="w-full py-2 bg-green-700 text-white text-[10px] font-bold rounded-lg hover:bg-green-600 transition-colors"
         >
-          Save All
+          {t("imagegen_save_all")}
         </button>
 
         {/* Error Display */}
@@ -3188,7 +3188,7 @@ const { language, dictionary } = useLanguage();
           {/* Part selector - visible when at least one storyboard part exists */}
           {allPartIndices.length >= 1 && (
             <div className="flex items-center gap-2 mb-3">
-              <span className="text-xs text-gray-400 dark:text-gray-500">Part:</span>
+              <span className="text-xs text-gray-400 dark:text-gray-500">{t("imagegen_part")}:</span>
               {allPartIndices.map((partIdx) => (
                 <button
                   key={partIdx}
@@ -3207,7 +3207,7 @@ const { language, dictionary } = useLanguage();
           {/* Header follows the STEP5 mockup: title, 썸네일 생성, 다운로드, delete */}
           <div className="flex justify-between items-center">
             <h2 className="text-xl font-black text-white-400 tracking-widest">
-              {phrase(dictionary, "imagegen_storyboard", language) || "스토리보드"}
+              {t("imagegen_storyboard")}
             </h2>
             <div className="flex items-center gap-2">
               {currentProjectId && thumbnailClips.length > 0 && (
@@ -3216,7 +3216,7 @@ const { language, dictionary } = useLanguage();
                   className="px-4 py-1.5 rounded-lg bg-[#619CD1] hover:bg-[#4A84BA] text-white text-[11px] font-bold transition-colors flex items-center gap-1.5"
                 >
                   <ImageIcon className="w-3.5 h-3.5" />
-                  {phrase(dictionary, "imagegen_create_thumbnail", language) || "썸네일 생성"}
+                  {t("imagegen_create_thumbnail")}
                 </button>
               )}
               <button
@@ -3226,8 +3226,8 @@ const { language, dictionary } = useLanguage();
               >
                 {isDownloadingAll && <Loader2 className="w-3 h-3 animate-spin" />}
                 {isDownloadingAll
-                  ? phrase(dictionary, "imagegen_downloading", language) || "다운로드 중..."
-                  : phrase(dictionary, "imagegen_download_all", language) || "다운로드"}
+                  ? t("imagegen_downloading")
+                  : t("imagegen_download_all")}
               </button>
               <button
                 onClick={() => {
@@ -3235,7 +3235,7 @@ const { language, dictionary } = useLanguage();
                   setStageResult(7, null);
                 }}
                 className="p-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors"
-                title="Clear all frames"
+                title={t("imagegen_clear_all_frames")}
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -3250,10 +3250,10 @@ const { language, dictionary } = useLanguage();
               <div className="opacity-30">
                 <ImageIcon className="w-20 h-20 text-slate-600 mx-auto" />
                 <h2 className="text-xl font-black text-slate-500 uppercase tracking-widest mt-4">
-                  No Frames
+                  {t("imagegen_no_frames")}
                 </h2>
                 <p className="text-sm text-slate-600 mt-2 text-center">
-                  Apply from Storyboard or import via CSV in the sidebar
+                  {t("imagegen_no_frames_hint_orch")}
                 </p>
               </div>
               <button
@@ -3262,11 +3262,11 @@ const { language, dictionary } = useLanguage();
                 className="mt-6 px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
               >
                 <Sparkles className="w-5 h-5" />
-                Apply From Storyboard
+                {t("imagegen_apply_from_storyboard")}
               </button>
               {getScenesForPart(selectedPartIndex).length === 0 && (
                 <p className="text-xs text-gray-400 mt-2">
-                  Complete Storyboard stage to enable this, or use CSV Import in the sidebar
+                  {t("imagegen_apply_disabled_hint_orch")}
                 </p>
               )}
             </div>
@@ -3279,7 +3279,7 @@ const { language, dictionary } = useLanguage();
                 {/* Scene header: 장면 N plus the scene's hookType (Figma 171:3339) */}
                 <div className="absolute -top-3 left-6 flex items-center gap-2">
                   <div className="px-3 py-1 bg-slate-800 text-slate-300 text-[10px] font-black rounded-full border border-slate-700 shadow-xl tracking-widest">
-                    {phrase(dictionary, "imagegen_scene", language) || "장면"} {Number(groupId) + 1}
+                    {t("imagegen_scene")} {Number(groupId) + 1}
                   </div>
                   {(() => {
                     const partIndex = groupFrames[0]?.partIndex ?? 0;

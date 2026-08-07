@@ -2,9 +2,11 @@
 
 import { useEffect, useCallback } from "react";
 import { X, Download } from "lucide-react";
+import { useLanguage } from "@/contexts/LanguageContext";
 import type { ImageModalProps } from "./types";
 
 export default function ImageModal({ isOpen, imageUrl, onClose }: ImageModalProps) {
+  const { t } = useLanguage();
   // Handle ESC key
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
@@ -65,7 +67,7 @@ export default function ImageModal({ isOpen, imageUrl, onClose }: ImageModalProp
       {/* Image */}
       <img
         src={imageUrl}
-        alt="Full size preview"
+        alt={t("imagegen_modal_alt")}
         className="max-w-[90vw] max-h-[90vh] object-contain rounded-lg shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       />

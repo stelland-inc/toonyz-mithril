@@ -1225,3 +1225,201 @@ bgsheet_toast_set_ref_failed,레퍼런스 지정 실패,,Failed to set reference
 bgsheet_toast_process_image_failed,이미지를 처리하지 못했습니다,,Could not process the image
 bgsheet_toast_load_image_failed,이미지를 불러오지 못했습니다,,Could not load the image
 bgsheet_toast_submit_failed,작업 제출 실패,,Failed to submit job
+imagegen_bg_id,배경,,BG
+imagegen_bg_id_tooltip,"배경 ID (예: bg-001-0). 형식: bgId-angleIndex",,"Background ID (e.g., bg-001-0). Format: bgId-angleIndex"
+imagegen_prompt,프롬프트,,Prompt
+imagegen_prompt_edit,프롬프트 수정,,Edit Prompt
+imagegen_generate,생성,,Generate
+imagegen_regenerate,재생성,,Regenerate
+imagegen_regenerate_full,전체 재생성,,Regenerate All
+imagegen_regenerate_full_hint,프롬프트로 이미지 전체를 다시 생성,,Regenerate the whole image from the prompt
+imagegen_regenerate_partial,부분 재생성,,Partial Regenerate
+imagegen_regenerate_partial_hint,영역을 선택해 해당 부분만 다시 생성,,Select a region and regenerate only that part
+imagegen_ref,Ref#,,Ref#
+imagegen_ref_tooltip,"레퍼런스 프레임 라벨 (예: 1A). 이 프레임의 이미지를 레퍼런스로 사용합니다.",,"Reference frame label (e.g., 1A). Use this frame's image as reference."
+imagegen_download,다운로드,,Download
+imagegen_story,스토리,,Story
+imagegen_retrying,재시도 중...,,Retrying...
+imagegen_retrying_badge,재시도,,RETRYING
+imagegen_download_inpaint,인페인트 다운로드,,Download Inpaint
+imagegen_use_as_main,메인 프레임 이미지로 사용,,Use as main frame image
+imagegen_use,사용,,Use
+imagegen_inpaint_result,인페인트 결과,,Inpaint Result
+imagegen_retry,다시 시도,,Retry
+imagegen_directing_style,연출 스타일,,Directing Style
+imagegen_clear_preset,프리셋 해제,,Clear preset
+imagegen_style_prompt,스타일 프롬프트,,Style Prompt
+imagegen_style_prompt_override_suffix, (재정의),, (override)
+imagegen_style_prompt_placeholder,"2D 애니메이션, 고품질, 시네마틱 조명...",,"2D Anime, High Quality, Cinematic Lighting..."
+imagegen_aspect_ratio,화면 비율,,Aspect Ratio
+imagegen_csv_import,CSV 스토리보드 가져오기,,CSV Storyboard Import
+imagegen_csv_upload,CSV 파일 업로드,,Upload CSV File
+imagegen_csv_loaded_prefix,불러옴: ,,"Loaded: "
+imagegen_csv_rows_suffix,행,," rows"
+imagegen_csv_columns_suffix,열,," columns"
+imagegen_csv_start_cell,"시작 셀 (예: H2)",,"Start Cell (e.g., H2)"
+imagegen_csv_end_cell,"종료 셀 (예: H50)",,"End Cell (e.g., H50)"
+imagegen_csv_end_frame_col,"엔드 프레임 열 (예: I)",,"End Frame Col (e.g., I)"
+imagegen_csv_bg_id_col,"배경 ID 열 (예: E)",,"BG ID Col (e.g., E)"
+imagegen_csv_load_storyboard,CSV에서 스토리보드 불러오기,,Load Storyboard from CSV
+imagegen_csv_help,"CSV 1행에 헤더가 있어야 합니다. 프롬프트 열의 시작/종료 셀을 지정하세요 (예: H2:H50).",,"CSV should have headers in row 1. Specify prompt column start/end cells (e.g., H2:H50)."
+imagegen_csv_help_frames,엔드 프레임 열은 A/B 프레임을 만들고 배경 ID 열은 배경 레퍼런스를 지정합니다.,,End Frame column creates A/B frames. BG ID column sets background reference.
+imagegen_characters_props,캐릭터 & 소품,,Characters & Props
+imagegen_upload,업로드,,UPLOAD
+imagegen_no_assets,애셋 없음 - 업로드하거나 프롭 디자이너를 사용하세요,,No assets - upload or use Prop Designer
+imagegen_no_img,이미지 없음,,No img
+imagegen_restore_original,원본 이미지 복원,,Restore original image
+imagegen_remove_replacement,교체 이미지 제거,,Remove replacement
+imagegen_remove_original,원본 이미지 제거,,Remove original image
+imagegen_replace_with_your_image,내 이미지로 교체,,Replace with your image
+imagegen_removed,제거됨,,Removed
+imagegen_replaced,교체됨,,Replaced
+imagegen_remove,제거,,Remove
+imagegen_double_click_rename,더블클릭하여 이름 변경,,Double-click to rename
+imagegen_backgrounds,배경,,Backgrounds
+imagegen_no_backgrounds,배경 없음 - 업로드하거나 4단계를 완료하세요,,No backgrounds - upload or complete Stage 4
+imagegen_batch_range,"배치 범위 (예: 1-10, 15)",,"Batch Range (e.g., 1-10, 15)"
+imagegen_batch_range_placeholder,비워두면 대기 중인 전체,,Leave empty for all pending
+imagegen_batch_start,배치 시작,,BATCH START
+imagegen_generating,생성 중,,Generating
+imagegen_stop,중지,,STOP
+imagegen_stop_batch,배치 중지,,STOP BATCH
+imagegen_save_all,전체 저장,,Save All
+imagegen_part,파트,,Part
+imagegen_storyboard,스토리보드,,Storyboard
+imagegen_bulk_bg_id_placeholder,일괄 배경 ID,,Bulk BG ID
+imagegen_apply_all,전체 적용,,APPLY ALL
+imagegen_clear_all_frames,모든 프레임 삭제,,Clear all frames
+imagegen_no_frames,프레임 없음,,No Frames
+imagegen_no_frames_hint,먼저 5단계(스토리보드)를 완료하세요,,Please complete Stage 5 (Storyboard) first
+imagegen_no_frames_hint_orch,사이드바에서 스토리보드를 적용하거나 CSV로 가져오세요,,Apply from Storyboard or import via CSV in the sidebar
+imagegen_apply_from_storyboard,스토리보드에서 적용,,Apply From Storyboard
+imagegen_apply_disabled_hint,5단계(스토리보드)를 완료하면 사용할 수 있습니다,,Complete Stage 5 (Storyboard) to enable this option
+imagegen_apply_disabled_hint_orch,스토리보드 단계를 완료하거나 사이드바의 CSV 가져오기를 사용하세요,,"Complete Storyboard stage to enable this, or use CSV Import in the sidebar"
+imagegen_sequence,시퀀스,,Sequence
+imagegen_scene,장면,,Scene
+imagegen_close_settings,설정 패널 닫기,,Close settings panel
+imagegen_open_settings,설정 패널 열기,,Open settings panel
+imagegen_orchestrator_mode,오케스트레이터 모드 (실시간 업데이트),,Orchestrator Mode (Real-time Updates)
+imagegen_advanced_settings,고급 설정,,Advanced Settings
+imagegen_incomplete,미완료,,Incomplete
+imagegen_characters_load_failed,프롭 디자이너 단계에서 캐릭터 디자인 데이터를 불러오지 못했습니다,,Character design data could not be loaded from the Prop Designer stage
+imagegen_backgrounds_load_failed,BG 시트 단계에서 배경 시트 데이터를 불러오지 못했습니다,,Background sheet data could not be loaded from the BG Sheet stage
+imagegen_detected_ids,감지된 캐릭터 / ID,,Detected Characters / IDs
+imagegen_detected_ids_suffix,개 ID,," IDs"
+imagegen_sheet_found,애셋 매니저에서 캐릭터 시트를 찾았습니다,,Character sheet found in Asset Manager
+imagegen_no_sheet,캐릭터 시트 없음,,No character sheet
+imagegen_detected_ids_note,"* 프레임 프롬프트에서 추출되며, PropDesigner의 ID로 제한됩니다.",,"* Extracted from frame prompts, but limited to IDs from PropDesigner."
+imagegen_create_thumbnail,썸네일 생성,,Create Thumbnail
+imagegen_downloading,다운로드 중...,,Downloading...
+imagegen_download_all,다운로드,,Download
+imagegen_modal_alt,전체 크기 미리보기,,Full size preview
+imagegen_error_no_storyboard,스토리보드 데이터를 찾을 수 없습니다. 먼저 4단계를 완료하세요.,,No storyboard data found. Please complete Stage 4 first.
+imagegen_error_load_failed,데이터를 불러오지 못했습니다. 다시 시도하세요.,,Failed to load data. Please try again.
+imagegen_confirm_clear,생성된 이미지를 모두 삭제하시겠습니까?,,Are you sure you want to clear all generated images?
+imagegen_toast_image_generated,이미지 생성됨,,Image Generated
+imagegen_toast_frame_prefix,프레임 ,,"Frame "
+imagegen_toast_frame_completed_suffix, 완료,," completed successfully"
+imagegen_toast_generation_failed,생성 실패,,Generation Failed
+imagegen_toast_partial_regen_complete,부분 재생성 완료,,Partial Regeneration Complete
+imagegen_toast_partial_regen_desc,마스크 영역이 다시 생성되었습니다.,,The masked region has been rewritten.
+imagegen_toast_inpaint_failed,인페인트 실패,,Inpaint Failed
+imagegen_toast_inpaint_failed_desc,인페인트 작업이 실패했습니다.,,Inpaint job failed.
+imagegen_toast_clock_in_required,출근 필요,,Clock In Required
+imagegen_toast_clock_in_desc,이미지 생성을 시작하려면 출근하세요.,,Please clock in to start generating images.
+imagegen_toast_project_required,프로젝트 필요,,Project Required
+imagegen_toast_project_desc,먼저 프로젝트를 저장하세요.,,Please save your project first.
+imagegen_toast_no_frames_to_process,처리할 프레임 없음,,No Frames to Process
+imagegen_toast_no_frames_to_process_desc,지정한 범위의 모든 프레임에 이미 이미지가 있습니다.,,All frames in the specified range already have images.
+imagegen_toast_batch_submitted,배치 제출 완료,,Batch Submission Complete
+imagegen_toast_submitted_prefix,이미지 생성 작업 ,,"Submitted "
+imagegen_toast_submitted_suffix,개를 제출했습니다.,," image generation jobs."
+imagegen_toast_batch_complete,배치 생성 완료,,Batch Generation Complete
+imagegen_toast_generated_prefix,이미지 ,,"Generated "
+imagegen_toast_generated_suffix,개를 생성했습니다.,," images."
+imagegen_toast_batch_stopped,배치 중지됨,,Batch Stopped
+imagegen_toast_batch_stopped_desc,대기 중인 모든 작업이 취소되었습니다.,,All pending jobs have been cancelled.
+imagegen_toast_saved,저장됨,,Saved
+imagegen_toast_saved_desc,설정과 프레임이 저장되었습니다.,,Settings and frames saved successfully.
+imagegen_toast_save_failed,저장 실패,,Save Failed
+imagegen_toast_save_failed_desc,설정 저장에 실패했습니다. 다시 시도하세요.,,Failed to save settings. Please try again.
+imagegen_toast_save_failed_persist,변경사항을 저장할 수 없습니다.,,Could not persist the change.
+imagegen_toast_save_warning,저장 경고,,Save Warning
+imagegen_toast_save_warning_desc,이미지는 생성되었지만 저장에 실패했습니다. 전체 저장을 눌러 다시 시도하세요.,,Image generated but failed to save. Click Save All to retry.
+imagegen_toast_cleared,초기화됨,,Cleared
+imagegen_toast_cleared_desc,생성된 이미지가 모두 삭제되었습니다.,,All generated images have been cleared.
+imagegen_toast_storyboard_applied,스토리보드 적용됨,,Storyboard Applied
+imagegen_toast_frames_loaded_prefix,파트 ,,"Part "
+imagegen_toast_frames_loaded_mid,에서 ,," — loaded "
+imagegen_toast_frames_loaded_suffix,개 프레임을 불러왔습니다.,," frames."
+imagegen_toast_applied,적용됨,,Applied
+imagegen_toast_applied_prefix,배경 ID ,,"Background ID "
+imagegen_toast_applied_suffix,을(를) 모든 프레임에 적용했습니다.,," applied to all frames."
+imagegen_toast_no_images,이미지 없음,,No Images
+imagegen_toast_no_images_desc,다운로드할 생성 이미지가 없습니다.,,No generated images to download.
+imagegen_toast_download_failed,다운로드 실패,,Download Failed
+imagegen_toast_download_failed_desc,이미지를 가져오지 못했습니다.,,Could not fetch any images.
+imagegen_toast_csv_loaded,CSV 불러옴,,CSV Loaded
+imagegen_toast_csv_found_prefix,CSV: ,,"Found "
+imagegen_toast_csv_found_mid,행 / ,," rows with "
+imagegen_toast_csv_found_suffix,열,," columns."
+imagegen_toast_csv_parse_error,CSV 파싱 오류,,CSV Parse Error
+imagegen_toast_csv_parse_error_desc,CSV 파일을 파싱하지 못했습니다.,,Failed to parse CSV file.
+imagegen_toast_missing_data,데이터 누락,,Missing Data
+imagegen_toast_missing_data_desc,CSV 파일을 업로드하고 시작 셀을 지정하세요.,,Please upload a CSV file and specify the start cell.
+imagegen_toast_invalid_cell,잘못된 셀 참조,,Invalid Cell Reference
+imagegen_toast_invalid_cell_desc,"시작 셀 형식이 올바르지 않습니다 (예: H2).",,"Start cell format is invalid (e.g., H2)."
+imagegen_toast_invalid_column,잘못된 열,,Invalid Column
+imagegen_toast_invalid_column_desc,CSV 헤더에서 메인 프롬프트 열을 찾을 수 없습니다.,,Main prompt column not found in CSV headers.
+imagegen_toast_no_frames_created,생성된 프레임 없음,,No Frames Created
+imagegen_toast_no_frames_created_desc,지정한 범위에서 유효한 프롬프트를 찾지 못했습니다.,,No valid prompts found in the specified range.
+imagegen_toast_storyboard_loaded,스토리보드 불러옴,,Storyboard Loaded
+imagegen_toast_created_prefix,CSV에서 ,,"Created "
+imagegen_toast_created_suffix,개 프레임을 생성했습니다.,," frames from CSV."
+imagegen_toast_assets_uploaded,애셋 업로드됨,,Assets Uploaded
+imagegen_toast_assets_added_prefix,애셋 ,,"Added "
+imagegen_toast_assets_added_suffix,개를 추가했습니다.,," asset(s)."
+imagegen_toast_asset_replaced,애셋 교체됨,,Asset Replaced
+imagegen_toast_asset_replaced_suffix,이(가) 업로드한 이미지로 교체되었습니다.,," has been replaced with your uploaded image."
+imagegen_toast_replace_failed,교체 실패,,Replace Failed
+imagegen_toast_replace_failed_desc,애셋 교체에 실패했습니다. 다시 시도하세요.,,Failed to replace asset. Please try again.
+imagegen_toast_original_hidden,원본 숨김,,Original Hidden
+imagegen_toast_original_hidden_suffix,은(는) 더 이상 레퍼런스 이미지로 사용되지 않습니다.,," will no longer be used as a reference image."
+mithril_loading,불러오는 중...,,Loading...
+imagegen_bg_id_placeholder,배경 ID,,BG ID
+imagegen_original_prompt,원본 프롬프트,,Original Prompt
+imagegen_close_remix,리믹스 패널 닫기,,Close Remix Panel
+imagegen_open_remix,리믹스 / 인비트윈 열기,,Open Remix / In-Between
+imagegen_download_remix,리믹스 다운로드,,Download Remix
+imagegen_remix_result,리믹스 결과,,Remix Result
+imagegen_remix_prompt,리믹스 프롬프트 (원본 이미지 참조),,Remix Prompt (Reference original image)
+imagegen_remix_placeholder,변경 사항이나 인비트윈 동작을 입력하세요...,,Enter changes or in-between action...
+imagegen_remixing,리믹스 중...,,Remixing...
+imagegen_run_remix,리믹스 실행,,Run Remix
+imagegen_edit,드로잉 도구로 편집,,Edit with Drawing Tools
+imagegen_finalize,클릭하여 확정,,Click to finalize
+imagegen_unfinalize,클릭하여 확정 해제,,Click to un-finalize
+imagegen_finalized_undo,확정됨 · 클릭하여 취소,,FINALIZED · CLICK TO UNDO
+imagegen_finalize_as_prefix,확정: ,,"Finalize as "
+imagegen_use_prefix,사용 ,,"USE "
+imagegen_selected_suffix, 선택됨,," Selected"
+imagegen_clip,클립,,Clip
+imagegen_thumbnail_creator,썸네일 크리에이터,,Thumbnail Creator
+imagegen_detected_ids_note_caps,* 프레임 프롬프트의 대문자 단어에서 추출. 초록색 = 일치하는 캐릭터 애셋 있음.,,* Extracted from ALL CAPS words in frame prompts. Green = matching character asset found.
+imagegen_toast_generation_failed_desc,이미지 생성에 실패했습니다,,Image generation failed
+imagegen_toast_frames_loaded_sb_prefix,스토리보드에서 ,,"Loaded "
+imagegen_toast_frames_loaded_sb_suffix,개 프레임을 불러왔습니다.,," frames from storyboard."
+imagegen_toast_missing_data_desc_csv,CSV 파일을 업로드하세요.,,Please upload a CSV file.
+imagegen_toast_invalid_column_desc_a,CSV 헤더에서 프롬프트 A 열을 찾을 수 없습니다.,,Prompt A column not found in CSV headers.
+imagegen_toast_created_clips_mid,개 프레임 / ,," frames from CSV ("
+imagegen_toast_created_clips_suffix,개 클립을 생성했습니다.,," clips)."
+imagegen_csv_start_row,시작 행,,Start Row
+imagegen_csv_bg_id_col_plain,배경 ID 열,,BG ID Col
+imagegen_csv_prompt_a_col,프롬프트 A 열,,Prompt A Col
+imagegen_csv_prompt_b_col,프롬프트 B 열,,Prompt B Col
+imagegen_csv_prompt_c_col,프롬프트 C 열,,Prompt C Col
+imagegen_csv_help_abc,CSV 1행에 헤더가 있어야 합니다. 각 데이터 행은 지정한 열에서 최대 3개 프레임(A/B/C)을 만듭니다.,,CSV should have headers in row 1. Each data row creates up to 3 frames (A/B/C) from the specified columns.
+imagegen_csv_help_bg_id,배경 ID 열이 배경 레퍼런스를 지정합니다.,,BG ID column sets the background reference.
+imagegen_aspect_landscape,가로 (16:9),,Landscape (16:9)
+imagegen_aspect_portrait,세로 (9:16),,Portrait (9:16)
+imagegen_aspect_square,정사각 (1:1),,Square (1:1)
