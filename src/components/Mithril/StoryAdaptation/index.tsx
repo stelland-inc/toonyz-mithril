@@ -868,6 +868,32 @@ export default function StoryAdaptation() {
         </span>
       </div>
 
+      {/* Part switcher — deliberately outside the 생성 조건 bar. That bar unmounts
+          once a part has a saved script (`showConfig`), so keeping the chips in
+          there made switching parts to *review* another script require going
+          through 스크립트 재생성 first. */}
+      {availablePartIndices.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {availablePartIndices.map((index) => (
+            <button
+              key={index}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                selectedPartIndex === index
+                  ? "bg-[#619CD1] text-white"
+                  : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
+              }`}
+              onClick={() => {
+                setSelectedPartIndex(index);
+                setStoryAdaptationActivePartIndex(index);
+                setOpenSceneIndex(null);
+              }}
+            >
+              Part {index + 1}
+            </button>
+          ))}
+        </div>
+      )}
+
       {showConfig && (
         <div className="space-y-3">
           {/* ── 생성 조건 ── source part + the Stage 1 pipeline settings ── */}
@@ -899,50 +925,28 @@ export default function StoryAdaptation() {
               </div>
 
               {availablePartIndices.length > 0 ? (
-                <>
-                  <div className="flex flex-wrap gap-2">
-                    {availablePartIndices.map((index) => (
-                      <button
-                        key={index}
-                        className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                          selectedPartIndex === index
-                            ? "bg-[#619CD1] text-white"
-                            : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
-                        }`}
-                        onClick={() => {
-                          setSelectedPartIndex(index);
-                          setStoryAdaptationActivePartIndex(index);
-                          setOpenSceneIndex(null);
-                        }}
-                      >
-                        Part {index + 1}
-                      </button>
-                    ))}
+                hasSourceText ? (
+                  <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg">
+                    <div className="flex justify-between items-center mb-2">
+                      <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                        Part {selectedPartIndex + 1} Preview
+                      </span>
+                      <span className="text-xs text-gray-500 dark:text-gray-400">
+                        {(splitParts[selectedPartIndex]?.length ?? 0).toLocaleString()} chars
+                      </span>
+                    </div>
+                    <div className="max-h-24 overflow-y-auto scrollbar-hide">
+                      <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
+                        {splitParts[selectedPartIndex]?.slice(0, 300)}
+                        {(splitParts[selectedPartIndex]?.length ?? 0) > 300 && "..."}
+                      </pre>
+                    </div>
                   </div>
-
-                  {hasSourceText ? (
-                    <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg">
-                      <div className="flex justify-between items-center mb-2">
-                        <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                          Part {selectedPartIndex + 1} Preview
-                        </span>
-                        <span className="text-xs text-gray-500 dark:text-gray-400">
-                          {(splitParts[selectedPartIndex]?.length ?? 0).toLocaleString()} chars
-                        </span>
-                      </div>
-                      <div className="max-h-24 overflow-y-auto scrollbar-hide">
-                        <pre className="text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
-                          {splitParts[selectedPartIndex]?.slice(0, 300)}
-                          {(splitParts[selectedPartIndex]?.length ?? 0) > 300 && "..."}
-                        </pre>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-                      Source text for this saved part is not loaded right now. You can still switch parts and review the saved adaptation below, or import a .txt file to regenerate it.
-                    </div>
-                  )}
-                </>
+                ) : (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                    Source text for this saved part is not loaded right now. You can still switch parts and review the saved adaptation below, or import a .txt file to regenerate it.
+                  </div>
+                )
               ) : (
                 <p className="text-sm text-gray-500 dark:text-gray-400">
                   Import a .txt file above to get started — or complete Stage 2 (Story Splitter) first if you prefer the full pipeline flow.
