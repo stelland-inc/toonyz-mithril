@@ -8,6 +8,7 @@ import {
   Timestamp,
   writeBatch,
 } from 'firebase/firestore';
+import { nanoid } from 'nanoid';
 import { db } from '@/lib/firestore';
 import { StoryAdaptationDocument, AdaptedScene } from './types';
 
@@ -73,6 +74,52 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): Partial<T> {
   ) as Partial<T>;
 }
 
+type FrozenOriginal = Pick<
+  StoryAdaptationDocument,
+  'originalScenes' | 'originalJobId' | 'originalCapturedAt'
+>;
+
+/** #734: every scene gets a stable id that survives reorder and delete. Backfilled here
+ *  rather than at the call sites, because `saveStoryAdaptation` is a `setDoc` *without*
+ *  merge — a field threaded through callers would be wiped by whichever caller omits it
+ *  (the JSON-import path passes only six fields). */
+function withSceneUids(scenes: AdaptedScene[] | undefined): AdaptedScene[] | undefined {
+  if (!Array.isArray(scenes)) return scenes;
+  return scenes.map((scene) => (scene?.sceneUid ? scene : { ...scene, sceneUid: nanoid() }));
+}
+
+/** #734: decide whether this write seeds a new frozen AI original, carries the existing
+ *  one forward, or clears it.
+ *
+ *  Keyed on the previous doc's `originalJobId` rather than its `jobId`, so a
+ *  backend-promoted regen (`promote_story_adaptation_result`, which writes a fresh
+ *  `jobId` with `merge=True` and never seeds an original) re-seeds on the next frontend
+ *  save instead of silently pairing new scenes against a stale original. */
+function resolveFrozenOriginal(
+  jobId: string | undefined,
+  scenes: AdaptedScene[] | undefined,
+  prev: StoryAdaptationDocument | null
+): FrozenOriginal {
+  // JSON import — there is no AI draft to compare against, so drop any stale one.
+  if (jobId === undefined) return {};
+
+  // Same job that produced the frozen original: this is a director edit. Keep it.
+  if (prev?.originalJobId === jobId) {
+    return {
+      originalScenes: prev.originalScenes,
+      originalJobId: prev.originalJobId,
+      originalCapturedAt: prev.originalCapturedAt,
+    };
+  }
+
+  // A new AI result — it becomes the new original.
+  return {
+    originalScenes: scenes,
+    originalJobId: jobId,
+    originalCapturedAt: Timestamp.now(),
+  };
+}
+
 export async function saveStoryAdaptation(
   projectId: string,
   data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>
@@ -80,12 +127,19 @@ export async function saveStoryAdaptation(
   const partIndex = data.partIndex ?? 0;
   const docRef = getPartRef(projectId, partIndex);
   const existing = await getDoc(docRef);
+  const prev = existing.exists() ? (existing.data() as StoryAdaptationDocument) : null;
+
+  const adaptedScenes = withSceneUids(data.adaptedScenes);
+  // Seeded from the backfilled array so original and edited scenes share sceneUids.
+  const frozenOriginal = resolveFrozenOriginal(data.jobId, adaptedScenes, prev);
 
   await setDoc(docRef, {
     ...stripUndefined(data),
+    ...(adaptedScenes !== undefined ? { adaptedScenes } : {}),
+    ...stripUndefined(frozenOriginal),
     partIndex,
     projectId,
-    createdAt: existing.exists() ? existing.data().createdAt : Timestamp.now(),
+    createdAt: prev?.createdAt ?? Timestamp.now(),
     updatedAt: Timestamp.now(),
   });
 
