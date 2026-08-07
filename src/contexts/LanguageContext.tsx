@@ -15,10 +15,14 @@ interface LanguageContextType {
 
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 
+const DEFAULT_LANGUAGE: Language = 'ko';
+const RTL_LANGUAGES: Language[] = ['ar'];
+
 export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [language, setLanguage] = useState<Language>('ko');
+  const [language, setLanguage] = useState<Language>(DEFAULT_LANGUAGE);
   const [dictionary, setDictionary] = useState<Dictionary>({});
-  const [isRtl, setIsRtl] = useState("ltr");
+
+  const isRtl = RTL_LANGUAGES.includes(language) ? "rtl" : "ltr";
 
   useEffect(() => {
     const fetchPhrases = async () => {
@@ -26,14 +30,9 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
       setDictionary(dictionary);
     }
     fetchPhrases();
-    if (localStorage.getItem('language_override')) {
-      setLanguage(localStorage.getItem('language_override') as Language);
-    }
-    if (language == 'ar') {
-      setIsRtl("rtl");
-    }
-    else {
-      setIsRtl("ltr")
+    const override = localStorage.getItem('language_override');
+    if (override) {
+      setLanguage(override as Language);
     }
   }, []);
 
@@ -44,6 +43,7 @@ export const LanguageProvider: React.FC<{ children: ReactNode }> = ({ children }
 
   const clearLanguageOverride = () => {
     localStorage.removeItem('language_override');
+    setLanguage(DEFAULT_LANGUAGE);
   }
 
 return (

@@ -37,34 +37,68 @@ export const langPairList = [
 
 
 
+/**
+ * RFC 4180 CSV parser. Handles quoted fields, escaped quotes ("") and commas or
+ * newlines inside quotes. `public/translations.csv` is normalized to this format —
+ * the old homegrown `\,` escape is gone.
+ */
+export const parseCsv = (text: string): string[][] => {
+    const rows: string[][] = [];
+    let row: string[] = [];
+    let field = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+
+        if (inQuotes) {
+            if (char === '"') {
+                if (text[i + 1] === '"') { field += '"'; i++; }
+                else inQuotes = false;
+            } else {
+                field += char;
+            }
+            continue;
+        }
+
+        if (char === '"') inQuotes = true;
+        else if (char === ',') { row.push(field); field = ''; }
+        else if (char === '\n') { row.push(field); field = ''; rows.push(row); row = []; }
+        else if (char !== '\r') field += char;
+    }
+
+    if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row); }
+    return rows.filter(r => r.length > 1 || r[0] !== '');
+}
+
+export const buildDictionary = (csvText: string): Dictionary => {
+    const rows = parseCsv(csvText);
+    const dictionary: Dictionary = {};
+    if (rows.length === 0) return dictionary;
+
+    const languageCodes = rows[0];
+
+    for (let i = 1; i < rows.length; i++) {
+        const row = rows[i];
+        const tsx = row[0];
+        if (!tsx) continue;
+
+        const entry: { [key: string]: string } = {};
+        for (let j = 1; j < languageCodes.length; j++) {
+            entry[languageCodes[j]] = row[j] ?? '';
+        }
+
+        dictionary[tsx] = entry;
+    }
+
+    return dictionary;
+}
+
 const phrases = async (): Promise<Dictionary> => {
     try {
         const response = await fetch(`/translations.csv`);
         const csvText = await response.text();
-        const dictionary: Dictionary = {};
-        
-        const rows = csvText.split('\n');
-        const languageCodes = rows[0].split(",");
-        
-        for (let i = 1; i < rows.length; i++) {
-            const row = rows[i]
-                .replace(/\\,/g, '{{COMMA}}')
-                .split(',')
-                .map(item => item.replace(/{{COMMA}}/g, '\\,'));
-            if (row.length === 0) continue;
-            
-            const tsx = row[0];
-            const entry: { [key: string]: string } = {};
-            
-            for (let j = 1; j < row.length; j++) {
-                const languageCode = languageCodes[j];
-                entry[languageCode] = row[j].replace(/\\,/g, ','); // replace escaped commas with actual commas
-            }
-            
-            dictionary[tsx] = entry;
-        }
-        
-        return dictionary;
+        return buildDictionary(csvText);
     } catch (error) {
         console.error("Error retrieving dictionary", error);
         throw new Error(`Error retrieving dictionary, ${error}`);

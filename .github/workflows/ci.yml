@@ -29,5 +29,8 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: i18n (translations.csv duplicates / missing en)
+        run: npm run i18n:check
+
       - name: Test (contract + workflow + validators)
         run: npm test
