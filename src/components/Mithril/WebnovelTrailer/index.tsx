@@ -4,7 +4,6 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { phrase } from "@/utils/phrases";
 import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, Pencil, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from "lucide-react";
 import { getProviderConstraints, getDefaultProviderId, getProviderOptions } from "../VideoGenerator/providers";
 import { compressBase64Image } from "../ImageToVideo/ImageToScriptWriter/utils/imageCompression";
@@ -78,7 +77,7 @@ interface TrailerClipCardProps {
   onEdit: (frameId: string, variant: 'A' | 'B' | 'C' | 'D', videoUrl: string) => void;
   /** #598: every destructive action inside the card confirms before it runs. */
   requestDelete: (action: () => void, options?: ConfirmDeleteOptions) => void;
-  /** #598: the mockup labels each card 장면 N with the scene's hook type. */
+  /** #598: the mockup labels each card with its scene number and hook type. */
   hookType?: AdaptedScene['hookType'];
 }
 
@@ -154,7 +153,7 @@ function getVariantS3FileName(frame: WebnovelTrailerFrame, v: VariantKey): strin
 
 /**
  * #598: every save path persisted `sceneIndex: 0`, so restored clips all claimed
- * to be scene 1 — which made the 장면 N header and the hookType chip read scene 0
+ * to be scene 1 — which made the scene-number header and the hookType chip read scene 0
  * for every card. frameNumber ("N-M") still encodes the real coordinates, so
  * recover them on load for documents written before the save paths were fixed.
  */
@@ -201,15 +200,15 @@ function TrailerClipCard({
   requestDelete,
   hookType,
 }: TrailerClipCardProps) {
-  const { language, dictionary } = useLanguage();
+  const { t } = useLanguage();
   const [showContext, setShowContext] = useState(false);
   // #598: the prompt sits collapsed until clicked, then expands downward. The
   // pencil switches the expanded panel from reading to editing.
   const [isPromptOpen, setIsPromptOpen] = useState(false);
   const [isPromptEditing, setIsPromptEditing] = useState(false);
   const [uploadingVariant, setUploadingVariant] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
-  // #598: 재생성 is a dropdown once a video exists — 전체 재생성 rebuilds the clip
-  // from the prompt, 부분 재생성 opens the video inpaint editor for a region.
+  // #598: regenerate is a dropdown once a video exists — full regeneration rebuilds
+  // the clip from the prompt, partial opens the video inpaint editor for a region.
   const [isRegenMenuOpen, setIsRegenMenuOpen] = useState(false);
   const regenMenuRef = useRef<HTMLDivElement>(null);
 
@@ -257,15 +256,15 @@ function TrailerClipCard({
     e.target.value = '';
   };
 
-  const promptFieldLabel = `Video Prompt (${selectedVariant})`;
+  const promptFieldLabel = `${t("trailer_video_prompt")} (${selectedVariant})`;
 
   return (
     <div className="bg-gray-900 rounded-lg border border-gray-700 overflow-hidden flex flex-col shadow-md hover:shadow-xl transition-all duration-300">
-      {/* Header — 장면 N + hook type on the left, API / 시간 / delete on the right (#598) */}
+      {/* Header — scene number + hook type on the left, API / duration / delete on the right (#598) */}
       <div className="bg-gray-950 px-4 py-2 border-b border-gray-800 flex justify-between items-center gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-sm font-bold text-white whitespace-nowrap" title={`Clip ${frame.frameNumber}`}>
-            {phrase(dictionary, 'imagegen_scene', language) || '장면'} {frame.sceneIndex + 1}
+          <span className="text-sm font-bold text-white whitespace-nowrap" title={`${t("trailer_clip")} ${frame.frameNumber}`}>
+            {t("imagegen_scene")} {frame.sceneIndex + 1}
           </span>
           {hookType && <HookTypeBadge hookType={hookType} />}
         </div>
@@ -277,12 +276,12 @@ function TrailerClipCard({
               value={frame.videoApi || ''}
               onChange={(e) => onUpdateVideoApi(frame.id, e.target.value)}
             >
-              <option value="">Default ({getProviderOptions().find(p => p.id === globalProvider)?.name || globalProvider})</option>
+              <option value="">{t("trailer_provider_default")} ({getProviderOptions().find(p => p.id === globalProvider)?.name || globalProvider})</option>
               {getProviderOptions().map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </div>
           <div className="flex items-center gap-1">
-            <span className="text-[10px] text-gray-500 uppercase font-bold">시간 :</span>
+            <span className="text-[10px] text-gray-500 uppercase font-bold">{t("trailer_duration_label")} :</span>
             <select
               className="bg-gray-800 text-xs text-gray-300 border border-gray-700 rounded px-1 py-0.5 focus:outline-none focus:ring-0"
               value={currentDuration}
@@ -296,10 +295,10 @@ function TrailerClipCard({
           <button
             onClick={() => requestDelete(
               () => onDelete(frame.id),
-              { title: `클립 #${frame.frameNumber} 삭제` }
+              { title: `${t("trailer_confirm_delete_clip_prefix")}${frame.frameNumber}${t("trailer_confirm_delete_clip_suffix")}` }
             )}
             className="p-1 text-red-500/80 hover:text-red-400 transition-colors"
-            title="Delete clip"
+            title={t("trailer_delete_clip")}
           >
             <Trash2 className="h-4 w-4" />
           </button>
@@ -334,7 +333,7 @@ function TrailerClipCard({
                     <span className="text-gray-500 text-[10px]">...</span>
                   </div>
                 ) : url ? (
-                  <img src={url} alt={`Variant ${v.key}`} className="w-full h-full object-cover" />
+                  <img src={url} alt={`${t("trailer_variant")} ${v.key}`} className="w-full h-full object-cover" />
                 ) : (
                   <div className="w-full h-full bg-gray-800 flex items-center justify-center">
                     <span className="text-gray-600 text-xs font-bold">{v.key}</span>
@@ -356,7 +355,7 @@ function TrailerClipCard({
                   <label
                     className="cursor-pointer flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-[#619CD1] rounded text-white"
                     onClick={(e) => e.stopPropagation()}
-                    title={url ? 'Replace image' : 'Upload image'}
+                    title={url ? t("trailer_replace_image") : t("trailer_upload_image")}
                   >
                     <input type="file" accept="image/*" className="hidden" onChange={handleVariantImageUpload(v.key)} />
                     <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
@@ -369,7 +368,7 @@ function TrailerClipCard({
                       <button
                         onClick={(e) => { e.stopPropagation(); onCancel(frame.id, v.key); }}
                         className="flex items-center justify-center w-4 h-4 bg-red-700/80 hover:bg-red-600 rounded text-white"
-                        title="Cancel generation"
+                        title={t("trailer_cancel_generation")}
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
                       </button>
@@ -377,7 +376,7 @@ function TrailerClipCard({
                       <button
                         onClick={(e) => { e.stopPropagation(); vDone ? onRegenerate(frame.id, v.key) : onGenerate(frame.id, v.key); }}
                         className="flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-[#619CD1] rounded text-white"
-                        title={vDone ? 'Regenerate video' : 'Generate video'}
+                        title={vDone ? t("trailer_regenerate_video") : t("trailer_generate_video")}
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                       </button>
@@ -392,11 +391,11 @@ function TrailerClipCard({
                           () => isLegacyStartImage
                             ? onUpdateStartImage(frame.id, null)
                             : onUpdateVariantImage(frame.id, v.key, null),
-                          { title: `${v.key} 이미지 삭제` }
+                          { title: `${t("trailer_confirm_delete_image_prefix")}${v.key}${t("trailer_confirm_delete_image_suffix")}` }
                         );
                       }}
                       className="flex items-center justify-center w-4 h-4 bg-black/70 hover:bg-red-600 rounded text-white"
-                      title="Remove image"
+                      title={t("trailer_remove_image")}
                     >
                       <svg xmlns="http://www.w3.org/2000/svg" className="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -434,7 +433,7 @@ function TrailerClipCard({
                 onClick={() => setIsPromptEditing((editing) => !editing)}
                 aria-pressed={isPromptEditing}
                 className={`p-1 rounded transition-colors ${isPromptEditing ? 'text-[#619CD1]' : 'text-gray-400 hover:text-gray-200'}`}
-                title={isPromptEditing ? 'Done editing' : 'Edit prompt'}
+                title={isPromptEditing ? t("trailer_done_editing") : t("trailer_edit_prompt")}
               >
                 <Pencil className="w-3.5 h-3.5" />
               </button>
@@ -450,7 +449,7 @@ function TrailerClipCard({
                     onClick={() => setShowContext((v) => !v)}
                     className="text-[10px] text-gray-500 hover:text-gray-300 transition-colors"
                   >
-                    {showContext ? 'Hide context' : 'Context'}
+                    {showContext ? t("trailer_hide_context") : t("trailer_context")}
                   </button>
                 </div>
               )}
@@ -471,13 +470,13 @@ function TrailerClipCard({
                 </p>
               )}
               {frame.veoPrompt && (
-                <p className="text-[9px] text-gray-600 mt-0.5 truncate">Fallback: {frame.veoPrompt.slice(0, 80)}{frame.veoPrompt.length > 80 ? '…' : ''}</p>
+                <p className="text-[9px] text-gray-600 mt-0.5 truncate">{t("trailer_fallback")}: {frame.veoPrompt.slice(0, 80)}{frame.veoPrompt.length > 80 ? '…' : ''}</p>
               )}
               {showContext && (
                 <div className="mt-1.5 bg-gray-950 rounded p-2 border border-gray-700 text-[10px] text-gray-500 space-y-0.5">
-                  {frame.story && <p><span className="text-gray-400 font-bold">Story:</span> {frame.story}</p>}
-                  {frame.dialogue && <p><span className="text-gray-400 font-bold">Dialogue:</span> {frame.dialogue}</p>}
-                  {frame.sfx && <p><span className="text-gray-400 font-bold">SFX:</span> {frame.sfx}</p>}
+                  {frame.story && <p><span className="text-gray-400 font-bold">{t("trailer_context_story")}:</span> {frame.story}</p>}
+                  {frame.dialogue && <p><span className="text-gray-400 font-bold">{t("trailer_context_dialogue")}:</span> {frame.dialogue}</p>}
+                  {frame.sfx && <p><span className="text-gray-400 font-bold">{t("trailer_context_sfx")}:</span> {frame.sfx}</p>}
                 </div>
               )}
             </div>
@@ -494,7 +493,7 @@ function TrailerClipCard({
                 rel="noopener noreferrer"
                 className="flex items-center gap-1 mt-1 text-[10px] text-yellow-400 hover:text-yellow-300 font-mono transition-colors"
               >
-                ⚔ {seedanceLabel} 감지 — 플랫폼에서 생성 ↗
+                ⚔ {seedanceLabel}{t("trailer_seedance_detected")}
               </a>
             );
           })()}
@@ -505,7 +504,7 @@ function TrailerClipCard({
           {isDone ? (
             <div className="relative w-full h-full group">
               <video src={selectedVideoUrl!} controls className="w-full h-full object-contain rounded" poster={startImageSrc || undefined} />
-              {/* Inpaint moved into the 재생성 dropdown as 부분 재생성 (#598) */}
+              {/* Inpaint moved into the regenerate dropdown as partial regeneration (#598) */}
               <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity flex gap-1">
                 <a
                   href={frame[`s3FileName${selectedVariant}` as keyof WebnovelTrailerFrame] as string
@@ -521,19 +520,19 @@ function TrailerClipCard({
           ) : isProcessing ? (
             <div className="flex flex-col items-center">
               <div className="animate-spin rounded-full h-6 w-6 border-t-2 border-b-2 border-[#619CD1] mb-1"></div>
-              <span className="text-xs text-[#619CD1] animate-pulse">{selectedStatus === 'retrying' ? 'Retrying...' : 'Generating...'}</span>
+              <span className="text-xs text-[#619CD1] animate-pulse">{selectedStatus === 'retrying' ? t("trailer_retrying") : t("trailer_generating")}</span>
             </div>
           ) : isError ? (
             <div className="text-center px-2">
-              <p className="text-red-400 text-xs">{(frame as unknown as Record<string, string>)[`error${selectedVariant}`] || 'Failed'}</p>
-              <button onClick={() => onRegenerate(frame.id, selectedVariant)} className="mt-1 text-xs underline text-gray-400 hover:text-white">Retry</button>
+              <p className="text-red-400 text-xs">{(frame as unknown as Record<string, string>)[`error${selectedVariant}`] || t("trailer_failed")}</p>
+              <button onClick={() => onRegenerate(frame.id, selectedVariant)} className="mt-1 text-xs underline text-gray-400 hover:text-white">{t("trailer_retry")}</button>
             </div>
           ) : (
             <div className="text-center opacity-30">
               <svg xmlns="http://www.w3.org/2000/svg" className="h-8 w-8 mx-auto mb-1 text-gray-400" viewBox="0 0 20 20" fill="currentColor">
                 <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clipRule="evenodd" />
               </svg>
-              <p className="text-xs">Ready ({selectedVariant})</p>
+              <p className="text-xs">{t("trailer_ready")} ({selectedVariant})</p>
             </div>
           )}
         </div>
@@ -545,7 +544,7 @@ function TrailerClipCard({
               onClick={() => onCancel(frame.id, selectedVariant)}
               className="flex-1 text-sm font-bold py-2 px-4 rounded-lg bg-red-700 hover:bg-red-600 text-white transition-colors"
             >
-              {phrase(dictionary, 'sora_stop', language) || 'Cancel'}
+              {t("sora_stop")}
             </button>
           ) : isDone ? (
             <div className="relative flex-1" ref={regenMenuRef}>
@@ -558,7 +557,7 @@ function TrailerClipCard({
                   canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
                 }`}
               >
-                {phrase(dictionary, 'imagegen_regenerate', language) || '재생성'} {selectedVariant}
+                {t("imagegen_regenerate")} {selectedVariant}
                 <ChevronDown className="w-3 h-3" />
               </button>
 
@@ -572,9 +571,9 @@ function TrailerClipCard({
                     onClick={() => { setIsRegenMenuOpen(false); onRegenerate(frame.id, selectedVariant); }}
                     className="w-full px-3 py-2 text-left text-[11px] font-bold text-gray-200 hover:bg-gray-700 transition-colors"
                   >
-                    {phrase(dictionary, 'imagegen_regenerate_full', language) || '전체 재생성'}
+                    {t("imagegen_regenerate_full")}
                     <span className="block text-[9px] font-normal text-gray-500">
-                      프롬프트로 영상 전체를 다시 생성
+                      {t("trailer_regenerate_full_hint")}
                     </span>
                   </button>
                   <button
@@ -582,9 +581,9 @@ function TrailerClipCard({
                     onClick={() => { setIsRegenMenuOpen(false); onEdit(frame.id, selectedVariant, selectedVideoUrl!); }}
                     className="w-full px-3 py-2 text-left text-[11px] font-bold text-blue-300 hover:bg-gray-700 transition-colors border-t border-gray-700"
                   >
-                    {phrase(dictionary, 'imagegen_regenerate_partial', language) || '부분 재생성'}
+                    {t("imagegen_regenerate_partial")}
                     <span className="block text-[9px] font-normal text-gray-500">
-                      영역을 선택해 해당 부분만 다시 생성
+                      {t("imagegen_regenerate_partial_hint")}
                     </span>
                   </button>
                 </div>
@@ -598,18 +597,18 @@ function TrailerClipCard({
                 canGenerate ? 'bg-[#619CD1] hover:bg-[#4A84BA] text-white' : 'bg-gray-800 text-gray-500 cursor-not-allowed'
               }`}
             >
-              {`Generate ${selectedVariant}`}
+              {`${t("sora_clip_generate")} ${selectedVariant}`}
             </button>
           )}
           <button
             onClick={() => onGenerateAllVariants(frame.id)}
             disabled={!promptValue.trim() || isProcessing}
-            title="Generate all 4 variants"
+            title={t("trailer_generate_all_variants")}
             className={`text-sm font-bold py-2 px-5 rounded-lg transition-colors ${
               promptValue.trim() && !isProcessing ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-800 text-gray-600 cursor-not-allowed'
             }`}
           >
-            All
+            {t("trailer_all")}
           </button>
         </div>
       </div>
@@ -645,7 +644,7 @@ export default function WebnovelTrailer() {
     setSelectedStyleId(undefined);
     if (currentProjectId) void updateProject(currentProjectId, { styleId: null });
   }, [currentProjectId]);
-  const { language, dictionary } = useLanguage();
+  const { t } = useLanguage();
 
   // ── Loading ──────────────────────────────────────────────
   const [isLoadingData, setIsLoadingData] = useState(true);
@@ -1274,7 +1273,7 @@ export default function WebnovelTrailer() {
     const files = Array.from(e.target.files || []);
     if (files.length === 0 || !mapping.veoPrompt) {
       if (!mapping.veoPrompt) {
-        toast({ title: 'Import a CSV first', description: 'Set up the column mapping before appending more files.', variant: 'destructive' });
+        toast({ title: t("trailer_toast_import_csv_first"), description: t("trailer_toast_import_csv_first_desc"), variant: 'destructive' });
       }
       return;
     }
@@ -1287,7 +1286,7 @@ export default function WebnovelTrailer() {
     const appendedFrames = applyMapping(headers, allData, mapping);
 
     if (appendedFrames.length === 0) {
-      toast({ title: 'No clips found', description: 'The selected CSV(s) produced no valid clips.', variant: 'destructive' });
+      toast({ title: t("trailer_toast_no_clips"), description: t("trailer_toast_no_clips_append_desc"), variant: 'destructive' });
       e.target.value = '';
       return;
     }
@@ -1349,11 +1348,11 @@ export default function WebnovelTrailer() {
     }
 
     toast({
-      title: 'Clips appended',
-      description: `Added ${offsetFrames.length} clip${offsetFrames.length !== 1 ? 's' : ''} from ${files.length} file${files.length !== 1 ? 's' : ''}.`,
+      title: t("trailer_toast_clips_appended"),
+      description: `${t("trailer_toast_clips_appended_prefix")}${offsetFrames.length}${t("trailer_toast_clips_appended_mid")}${files.length}${t("trailer_toast_clips_appended_suffix")}`,
     });
     e.target.value = '';
-  }, [frames, headers, mapping, currentProjectId, toast, selectedPartIndex]);
+  }, [frames, headers, mapping, currentProjectId, toast, t, selectedPartIndex]);
 
   const handleConfirmMapping = useCallback(async () => {
     const hasPrompt =
@@ -1368,8 +1367,8 @@ export default function WebnovelTrailer() {
       mapping.imagePromptD;
     if (!hasPrompt) {
       toast({
-        title: 'Missing required column',
-        description: 'Please map at least a Video Prompt (generic or variant) or one of the Image Prompt columns.',
+        title: t("trailer_toast_missing_column"),
+        description: t("trailer_toast_missing_column_desc"),
         variant: 'destructive',
       });
       return;
@@ -1381,8 +1380,8 @@ export default function WebnovelTrailer() {
     }));
     if (newFrames.length === 0) {
       toast({
-        title: 'No clips found',
-        description: 'CSV produced no valid clips. Check that your prompt column has content.',
+        title: t("trailer_toast_no_clips"),
+        description: t("trailer_toast_no_clips_mapping_desc"),
         variant: 'destructive',
       });
       return;
@@ -1435,7 +1434,7 @@ export default function WebnovelTrailer() {
         console.error('WebnovelTrailer: failed to persist frames', err);
       }
     }
-  }, [mapping, headers, csvData, toast, currentProjectId, aspectRatio, selectedProvider, selectedPartIndex]);
+  }, [mapping, headers, csvData, toast, t, currentProjectId, aspectRatio, selectedProvider, selectedPartIndex]);
 
   // ── Bulk image upload — sequential assignment ────────────
   const handleBulkImagesUploaded = useCallback(
@@ -1553,8 +1552,8 @@ export default function WebnovelTrailer() {
       if (uploads.length === 0) {
         e.target.value = '';
         toast({
-          title: 'No matching images found',
-          description: 'Use filenames like frame1_A, frame1_B, frame2_C to map images to clip variants.',
+          title: t("trailer_toast_no_match"),
+          description: t("trailer_toast_no_match_desc"),
           variant: 'destructive',
         });
         return;
@@ -1594,8 +1593,8 @@ export default function WebnovelTrailer() {
 
       if (!currentProjectId) {
         toast({
-          title: 'Images assigned locally',
-          description: `Matched ${uploads.length} file${uploads.length !== 1 ? 's' : ''} by filename.`,
+          title: t("trailer_toast_local_assign"),
+          description: `${t("trailer_toast_matched_prefix")}${uploads.length}${t("trailer_toast_matched_suffix")}`,
         });
         return;
       }
@@ -1642,17 +1641,17 @@ export default function WebnovelTrailer() {
         })
       );
 
-      const summaryParts = [`Matched ${uploads.length} file${uploads.length !== 1 ? 's' : ''}`];
-      if (invalidNameCount > 0) summaryParts.push(`${invalidNameCount} invalid name${invalidNameCount !== 1 ? 's' : ''}`);
-      if (unmatchedFrameCount > 0) summaryParts.push(`${unmatchedFrameCount} unmatched frame${unmatchedFrameCount !== 1 ? 's' : ''}`);
-      if (duplicateCount > 0) summaryParts.push(`${duplicateCount} duplicate${duplicateCount !== 1 ? 's were' : ' was'} overwritten`);
+      const summaryParts = [`${t("trailer_summary_matched_prefix")}${uploads.length}${t("trailer_summary_matched_suffix")}`];
+      if (invalidNameCount > 0) summaryParts.push(`${t("trailer_summary_invalid_prefix")}${invalidNameCount}${t("trailer_summary_invalid_suffix")}`);
+      if (unmatchedFrameCount > 0) summaryParts.push(`${t("trailer_summary_unmatched_prefix")}${unmatchedFrameCount}${t("trailer_summary_unmatched_suffix")}`);
+      if (duplicateCount > 0) summaryParts.push(`${t("trailer_summary_duplicate_prefix")}${duplicateCount}${t("trailer_summary_duplicate_suffix")}`);
 
       toast({
-        title: 'Images uploaded',
+        title: t("trailer_toast_images_uploaded"),
         description: summaryParts.join(' • '),
       });
     },
-    [frames, currentProjectId, toast]
+    [frames, currentProjectId, toast, t]
   );
 
   // ── Frame updaters ───────────────────────────────────────
@@ -1722,10 +1721,10 @@ export default function WebnovelTrailer() {
     }
     setInpaintModal(null);
     toast({
-      title: 'Edit applied',
-      description: 'The edited video was saved to this clip.',
+      title: t("trailer_toast_edit_applied"),
+      description: t("trailer_toast_edit_applied_desc"),
     });
-  }, [currentProjectId, inpaintModal, toast]);
+  }, [currentProjectId, inpaintModal, toast, t]);
 
   const selectVariant = useCallback((id: string, variant: 'A' | 'B' | 'C' | 'D') => {
     setFrames((prev) => prev.map((f) => {
@@ -1790,12 +1789,12 @@ export default function WebnovelTrailer() {
     } catch (err) {
       console.error('WebnovelTrailer: failed to upload start image', err);
       toast({
-        title: 'Upload failed',
-        description: 'Could not save the start image.',
+        title: t("trailer_toast_upload_failed"),
+        description: t("trailer_toast_upload_failed_start_desc"),
         variant: 'destructive',
       });
     }
-  }, [frames, currentProjectId, toast]);
+  }, [frames, currentProjectId, toast, t]);
 
   const updateVariantImage = useCallback(async (id: string, variant: 'A' | 'B' | 'C' | 'D', data: string | null) => {
     const frame = frames.find((f) => f.id === id);
@@ -1840,12 +1839,12 @@ export default function WebnovelTrailer() {
     } catch (err) {
       console.error(`WebnovelTrailer: failed to upload variant ${variant} image`, err);
       toast({
-        title: 'Upload failed',
-        description: `Could not save variant ${variant} image.`,
+        title: t("trailer_toast_upload_failed"),
+        description: `${t("trailer_toast_upload_failed_variant_prefix")}${variant}${t("trailer_toast_upload_failed_variant_suffix")}`,
         variant: 'destructive',
       });
     }
-  }, [frames, currentProjectId, toast]);
+  }, [frames, currentProjectId, toast, t]);
 
   const updateDuration = useCallback((id: string, duration: string) => {
     setFrames((prev) => {
@@ -1916,12 +1915,12 @@ export default function WebnovelTrailer() {
             resolvedStartImageUrl = result.url;
             setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, imageData: null, imageUrlA: result.url! } : f)));
           } else {
-            throw new Error('Failed to upload start image to storage');
+            throw new Error(t("trailer_error_upload_start_image"));
           }
         }
 
         if (!resolvedStartImageUrl) {
-          throw new Error(`No image for variant ${variant}. Please upload an image before generating.`);
+          throw new Error(`${t("trailer_error_no_image_prefix")}${variant}${t("trailer_error_no_image_suffix")}`);
         }
 
         const basePrompt = getEffectivePromptValue(frame, effectiveProvider, variant);
@@ -1929,7 +1928,7 @@ export default function WebnovelTrailer() {
         // until DA runs (storyboard no longer authors videoPrompt). CSV-imported
         // frames with their own prompt still pass through the fallback.
         if (!basePrompt.trim()) {
-          throw new Error(`No prompt for variant ${variant}. Run Direction Analysis (or provide a prompt) before generating.`);
+          throw new Error(`${t("trailer_error_no_prompt_prefix")}${variant}${t("trailer_error_no_prompt_suffix")}`);
         }
         const movementTokens = selectedStyleId
           ? resolveStyle(selectedStyleId, { projectFormat: aspectRatio === '9:16' ? 'portrait' : 'landscape' }).movementTokens
@@ -1973,20 +1972,20 @@ export default function WebnovelTrailer() {
         } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]);
       } catch (err) {
         if (!isMountedRef.current) return;
-        const errorMessage = err instanceof Error ? err.message : 'Unknown error';
+        const errorMessage = err instanceof Error ? err.message : t("trailer_error_unknown");
         setFrames((prev) =>
           prev.map((f) => (f.id === frameId ? { ...f, [statusKey]: 'failed' } : f))
         );
         if (!shouldStopRef.current) {
           toast({
-            title: phrase(dictionary, 'sora_toast_error', language) || 'Error',
+            title: t("sora_toast_error"),
             description: errorMessage,
             variant: 'destructive',
           });
         }
       }
     },
-    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, dictionary, language, selectedStyleId]
+    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId]
   );
 
   const regenerateFrame = useCallback(
@@ -2107,7 +2106,7 @@ export default function WebnovelTrailer() {
       videoPromptD: '',
     };
     setFrames((prev) => [...prev, newFrame]);
-    toast({ title: `Clip #${newFrame.frameNumber} added`, variant: 'success' });
+    toast({ title: `${t("trailer_toast_clip_added_prefix")}${newFrame.frameNumber}${t("trailer_toast_clip_added_suffix")}`, variant: 'success' });
     try {
       await saveWebnovelTrailerClip(currentProjectId, `${selectedPartIndex}_${newRowIndex}`, {
         clipIndex: newRowIndex,
@@ -2122,7 +2121,7 @@ export default function WebnovelTrailer() {
     } catch (err) {
       console.error('WebnovelTrailer: failed to persist new frame', err);
     }
-  }, [currentProjectId, frames.length, toast, selectedPartIndex]);
+  }, [currentProjectId, frames.length, toast, t, selectedPartIndex]);
 
   const handleStop = useCallback(() => {
     shouldStopRef.current = true;
@@ -2148,19 +2147,19 @@ export default function WebnovelTrailer() {
     try {
       await saveWebnovelTrailerMeta(currentProjectId, aspectRatio, selectedProvider);
       toast({
-        title: phrase(dictionary, 'sora_saved', language) || 'Saved',
+        title: t("sora_saved"),
         variant: 'default',
       });
     } catch (err) {
       toast({
-        title: 'Save failed',
-        description: err instanceof Error ? err.message : 'Unknown error',
+        title: t("trailer_toast_save_failed"),
+        description: err instanceof Error ? err.message : t("trailer_error_unknown"),
         variant: 'destructive',
       });
     } finally {
       setIsSaving(false);
     }
-  }, [currentProjectId, aspectRatio, selectedProvider, toast, dictionary, language]);
+  }, [currentProjectId, aspectRatio, selectedProvider, toast, t]);
 
   // #598: confirmation is handled by the shared dialog at the call site, so this
   // runs only after the user has already confirmed.
@@ -2184,9 +2183,9 @@ export default function WebnovelTrailer() {
     if (!currentProjectId) return;
     requestDelete(
       () => { void clearPart(); },
-      { title: `Part ${selectedPartIndex + 1} 클립 전체 삭제` }
+      { title: `${t("trailer_confirm_clear_part_prefix")}${selectedPartIndex + 1}${t("trailer_confirm_clear_part_suffix")}` }
     );
-  }, [currentProjectId, requestDelete, clearPart, selectedPartIndex]);
+  }, [currentProjectId, requestDelete, clearPart, t, selectedPartIndex]);
 
   // ── ZIP download ────────────────────────────────────────
   const [isDownloadingZip, setIsDownloadingZip] = useState(false);
@@ -2198,8 +2197,8 @@ export default function WebnovelTrailer() {
 
     if (completedFrames.length === 0) {
       toast({
-        title: phrase(dictionary, 'sora_toast_error', language) || 'Error',
-        description: phrase(dictionary, 'sora_toast_no_videos', language) || 'No completed videos to download.',
+        title: t("sora_toast_error"),
+        description: t("sora_toast_no_videos"),
         variant: 'destructive',
       });
       return;
@@ -2235,20 +2234,20 @@ export default function WebnovelTrailer() {
       URL.revokeObjectURL(url);
 
       toast({
-        title: phrase(dictionary, 'sora_toast_success', language) || 'Success',
-        description: phrase(dictionary, 'sora_toast_zip_downloaded', language) || 'ZIP downloaded successfully.',
+        title: t("sora_toast_success"),
+        description: t("sora_toast_zip_downloaded"),
       });
     } catch (error) {
       console.error('ZIP download error:', error);
       toast({
-        title: phrase(dictionary, 'sora_toast_error', language) || 'Error',
-        description: phrase(dictionary, 'sora_toast_zip_failed', language) || 'Failed to download ZIP.',
+        title: t("sora_toast_error"),
+        description: t("sora_toast_zip_failed"),
         variant: 'destructive',
       });
     } finally {
       setIsDownloadingZip(false);
     }
-  }, [filteredFrames, toast, dictionary, language]);
+  }, [filteredFrames, toast, t]);
 
   // ── Project export/import ───────────────────────────────
   const handleExportProject = useCallback(() => {
@@ -2289,10 +2288,10 @@ export default function WebnovelTrailer() {
     URL.revokeObjectURL(url);
 
     toast({
-      title: phrase(dictionary, 'sora_toast_success', language) || 'Success',
-      description: 'Project exported successfully.',
+      title: t("sora_toast_success"),
+      description: t("trailer_toast_export_desc"),
     });
-  }, [frames, aspectRatio, selectedProvider, toast, dictionary, language]);
+  }, [frames, aspectRatio, selectedProvider, toast, t]);
 
   const handleImportProject = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2304,8 +2303,8 @@ export default function WebnovelTrailer() {
         const data = JSON.parse(evt.target?.result as string);
         if (!data.frames || !Array.isArray(data.frames)) {
           toast({
-            title: 'Invalid project file',
-            description: 'The file does not contain valid frame data.',
+            title: t("trailer_toast_invalid_project"),
+            description: t("trailer_toast_invalid_project_desc"),
             variant: 'destructive',
           });
           return;
@@ -2352,20 +2351,20 @@ export default function WebnovelTrailer() {
         setShowImageUploader(true);
 
         toast({
-          title: phrase(dictionary, 'sora_toast_success', language) || 'Success',
-          description: `Imported ${importedFrames.length} clips.`,
+          title: t("sora_toast_success"),
+          description: `${t("trailer_toast_imported_prefix")}${importedFrames.length}${t("trailer_toast_imported_suffix")}`,
         });
       } catch {
         toast({
-          title: 'Import failed',
-          description: 'Could not parse the project file.',
+          title: t("trailer_toast_import_failed"),
+          description: t("trailer_toast_import_failed_desc"),
           variant: 'destructive',
         });
       }
     };
     reader.readAsText(file);
     e.target.value = '';
-  }, [toast, dictionary, language, selectedPartIndex]);
+  }, [toast, t, selectedPartIndex]);
 
   // ── Derived values ───────────────────────────────────────
   const imagesAssignedCount = filteredFrames.filter((f) => f.imageData || getSelectedImageUrl(f)).length;
@@ -2373,7 +2372,7 @@ export default function WebnovelTrailer() {
 
   // ── Loading state ────────────────────────────────────────
   if (isLoadingData) {
-    return <Loader message="Loading..." />;
+    return <Loader message={t("trailer_loading")} />;
   }
 
   // ============================================================
@@ -2388,7 +2387,7 @@ export default function WebnovelTrailer() {
         type="button"
         onClick={() => setIsSidebarOpen((open) => !open)}
         aria-expanded={isSidebarOpen}
-        aria-label={isSidebarOpen ? "Close asset panel" : "Open asset panel"}
+        aria-label={isSidebarOpen ? t("trailer_close_asset_panel") : t("trailer_open_asset_panel")}
         className={`absolute top-2 left-0 z-40 flex items-center justify-center w-6 h-10 rounded-r-lg bg-slate-800 border border-l-0 border-slate-600 text-slate-300 hover:bg-slate-700 transition-all ${
           isSidebarOpen ? "lg:left-72" : ""
         }`}
@@ -2399,22 +2398,22 @@ export default function WebnovelTrailer() {
       <AssetSidebar partIndex={selectedPartIndex} isOpen={isSidebarOpen}>
         {/* Settings the mockup keeps out of the toolbar (#598) */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50 space-y-4">
-          <h3 className="text-[10px] font-black text-slate-300 uppercase">설정</h3>
+          <h3 className="text-[10px] font-black text-slate-300 uppercase">{t("trailer_settings")}</h3>
 
           <div>
-            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Directing Style</label>
+            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">{t("trailer_directing_style")}</label>
             <select
               value={selectedStyleId ?? ''}
               onChange={(e) => e.target.value ? handlePresetSelect(e.target.value) : handleClearPreset()}
               className="w-full bg-slate-900 text-xs text-slate-300 border border-slate-700 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-0 focus:border-purple-400"
             >
-              <option value="">Style: None</option>
+              <option value="">{t("trailer_style_none")}</option>
               {ALL_STYLE_IDS.map((id) => {
                 const entry = getStyleEntry(id);
                 if (!entry) return null;
                 return (
                   <option key={id} value={id}>
-                    {entry.preset.displayName} / {phrase(dictionary, entry.card.titleKey, language) || entry.card.filmTitle}
+                    {entry.preset.displayName} / {t(entry.card.titleKey)}
                   </option>
                 );
               })}
@@ -2422,7 +2421,7 @@ export default function WebnovelTrailer() {
           </div>
 
           <div>
-            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Aspect Ratio</label>
+            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">{t("trailer_aspect_ratio")}</label>
             <div className="bg-slate-900 rounded-lg p-1 flex text-xs font-bold">
               {ASPECT_RATIOS.map((ar) => (
                 <button
@@ -2444,7 +2443,7 @@ export default function WebnovelTrailer() {
             className="w-full flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold bg-slate-700 hover:bg-slate-600 text-white transition-colors disabled:opacity-40"
           >
             <FileDown className="h-3.5 w-3.5" />
-            Export
+            {t("trailer_export")}
           </button>
         </div>
 
@@ -2455,7 +2454,7 @@ export default function WebnovelTrailer() {
             aria-expanded={showImageUploader}
             className="w-full flex justify-between items-center text-[10px] font-black text-emerald-400 uppercase"
           >
-            <span>이미지 / CSV 불러오기</span>
+            <span>{t("trailer_import_images_csv")}</span>
             <ChevronDown className={`w-4 h-4 transition-transform ${showImageUploader ? 'rotate-180' : ''}`} />
           </button>
 
@@ -2463,7 +2462,7 @@ export default function WebnovelTrailer() {
             <div className="mt-3 space-y-3">
               <div>
                 <div className="flex justify-between items-center mb-1">
-                  <label className="text-[9px] font-bold text-slate-500 uppercase">Variant Images</label>
+                  <label className="text-[9px] font-bold text-slate-500 uppercase">{t("trailer_variant_images")}</label>
                   <span className={`text-[9px] font-bold ${imagesAssignedCount === frames.length ? 'text-green-400' : 'text-yellow-400'}`}>
                     {imagesAssignedCount} / {frames.length}
                   </span>
@@ -2475,11 +2474,11 @@ export default function WebnovelTrailer() {
                   onChange={handleBulkImagesUploadedByFilename}
                   className="w-full text-[10px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-bold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500"
                 />
-                <p className="text-[9px] text-slate-500 mt-1">Named frame1_A, frame1_B, frame2_C — sorted by filename.</p>
+                <p className="text-[9px] text-slate-500 mt-1">{t("trailer_variant_images_hint")}</p>
               </div>
 
               <div>
-                <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">Append CSV</label>
+                <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">{t("trailer_append_csv")}</label>
                 <input
                   type="file"
                   accept=".csv"
@@ -2487,7 +2486,7 @@ export default function WebnovelTrailer() {
                   onChange={handleAppendCsvUpload}
                   className="w-full text-[10px] text-slate-400 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-[10px] file:font-bold file:bg-slate-600 file:text-white hover:file:bg-slate-500"
                 />
-                <p className="text-[9px] text-slate-500 mt-1">Clips are appended after the existing {filteredFrames.length} in this part.</p>
+                <p className="text-[9px] text-slate-500 mt-1">{t("trailer_append_csv_hint_prefix")}{filteredFrames.length}{t("trailer_append_csv_hint_suffix")}</p>
               </div>
             </div>
           )}
@@ -2512,7 +2511,7 @@ export default function WebnovelTrailer() {
                   : "text-gray-400 hover:text-[#E8E8E8]"
               }`}
             >
-              Part {partIdx + 1}
+              {t("trailer_part")} {partIdx + 1}
             </button>
           ))}
         </div>
@@ -2522,19 +2521,19 @@ export default function WebnovelTrailer() {
       {frames.length === 0 && (
         <div className="bg-gray-900 p-6 rounded-xl border border-gray-700 shadow-lg">
           <h2 className="text-xl font-bold mb-4 text-white flex items-center gap-2">
-            <span className="bg-[#619CD1] text-xs px-2 py-1 rounded-full">Step 1</span>
-            Load Clips
+            <span className="bg-[#619CD1] text-xs px-2 py-1 rounded-full">{t("trailer_step_1")}</span>
+            {t("trailer_load_clips")}
           </h2>
 
           {csvStep === 1 && (
             <div className="space-y-4">
               <p className="text-gray-400 text-sm">
-                No Storyboard clips found for Part {selectedPartIndex + 1} yet. Complete Storyboard generation, or import a Project JSON below.
+                {t("trailer_no_clips_hint_prefix")}{selectedPartIndex + 1}{t("trailer_no_clips_hint_suffix")}
               </p>
 
               <div className="flex items-center gap-4">
                 <div className="flex-1 h-px bg-gray-700" />
-                <span className="text-xs text-gray-500 uppercase font-bold">or</span>
+                <span className="text-xs text-gray-500 uppercase font-bold">{t("trailer_or")}</span>
                 <div className="flex-1 h-px bg-gray-700" />
               </div>
 
@@ -2551,7 +2550,7 @@ export default function WebnovelTrailer() {
                   className="inline-flex items-center gap-2 cursor-pointer px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg transition-colors text-sm font-medium"
                 >
                   <Upload className="h-4 w-4" />
-                  Import from Project JSON
+                  {t("trailer_import_json")}
                 </label>
               </div>
             </div>
@@ -2560,39 +2559,39 @@ export default function WebnovelTrailer() {
           {csvStep === 2 && (
             <div className="space-y-4">
               <p className="text-gray-400 text-sm">
-                Map your CSV columns. Supports both generic and per-variant video prompts.
+                {t("trailer_csv_map_hint")}
               </p>
 
               {/* Required fields */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-2">
                 <div>
                   <label className="block text-xs font-semibold text-[#619CD1] uppercase tracking-wider mb-2">
-                    Video Prompt *
+                    {t("trailer_video_prompt")} *
                   </label>
                   <select
                     className="w-full bg-gray-950 border border-gray-700 rounded-md px-3 py-2 text-white focus:outline-none focus:ring-0"
                     value={mapping.veoPrompt}
                     onChange={(e) => setMapping({ ...mapping, veoPrompt: e.target.value })}
                   >
-                    <option value="">-- Select Column --</option>
+                    <option value="">{t("trailer_select_column")}</option>
                     {headers.map((h) => <option key={h} value={h}>{h}</option>)}
                   </select>
-                  <span className="text-[10px] text-gray-500 ml-1">Default: Col AF</span>
+                  <span className="text-[10px] text-gray-500 ml-1">{t("trailer_default_col")} AF</span>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
-                    Frame Number (Optional)
+                    {t("trailer_frame_number_optional")}
                   </label>
                   <select
                     className="w-full bg-gray-950 border border-gray-700 rounded-md px-3 py-2 text-white focus:outline-none focus:ring-0"
                     value={mapping.frameNumber}
                     onChange={(e) => setMapping({ ...mapping, frameNumber: e.target.value })}
                   >
-                    <option value="">-- Auto (row index) --</option>
+                    <option value="">{t("trailer_auto_row_index")}</option>
                     {headers.map((h) => <option key={h} value={h}>{h}</option>)}
                   </select>
-                  <span className="text-[10px] text-gray-500 ml-1">Default: Col B</span>
+                  <span className="text-[10px] text-gray-500 ml-1">{t("trailer_default_col")} B</span>
                 </div>
               </div>
 
@@ -2602,59 +2601,59 @@ export default function WebnovelTrailer() {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div>
                   <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
-                    Dialogue (Optional)
+                    {t("trailer_dialogue_optional")}
                   </label>
                   <select
                     className="w-full bg-gray-950 border border-gray-700 rounded-md px-3 py-2 text-white focus:outline-none focus:ring-0"
                     value={mapping.dialogue}
                     onChange={(e) => setMapping({ ...mapping, dialogue: e.target.value })}
                   >
-                    <option value="">-- None --</option>
+                    <option value="">{t("trailer_none")}</option>
                     {headers.map((h) => <option key={h} value={h}>{h}</option>)}
                   </select>
-                  <span className="text-[10px] text-gray-500 ml-1">Default: Col L</span>
+                  <span className="text-[10px] text-gray-500 ml-1">{t("trailer_default_col")} L</span>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
-                    Sound Effect (Optional)
+                    {t("trailer_sfx_optional")}
                   </label>
                   <select
                     className="w-full bg-gray-950 border border-gray-700 rounded-md px-3 py-2 text-white focus:outline-none focus:ring-0"
                     value={mapping.sfx}
                     onChange={(e) => setMapping({ ...mapping, sfx: e.target.value })}
                   >
-                    <option value="">-- None --</option>
+                    <option value="">{t("trailer_none")}</option>
                     {headers.map((h) => <option key={h} value={h}>{h}</option>)}
                   </select>
-                  <span className="text-[10px] text-gray-500 ml-1">Default: Col N</span>
+                  <span className="text-[10px] text-gray-500 ml-1">{t("trailer_default_col")} N</span>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
-                    Clip Length (Optional)
+                    {t("trailer_clip_length_optional")}
                   </label>
                   <select
                     className="w-full bg-gray-950 border border-gray-700 rounded-md px-3 py-2 text-white focus:outline-none focus:ring-0"
                     value={mapping.clipLength}
                     onChange={(e) => setMapping({ ...mapping, clipLength: e.target.value })}
                   >
-                    <option value="">-- None --</option>
+                    <option value="">{t("trailer_none")}</option>
                     {headers.map((h) => <option key={h} value={h}>{h}</option>)}
                   </select>
-                  <span className="text-[10px] text-gray-500 ml-1">Default: Col C</span>
+                  <span className="text-[10px] text-gray-500 ml-1">{t("trailer_default_col")} C</span>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
-                    Video API (Optional)
+                    {t("trailer_video_api_optional")}
                   </label>
                   <select
                     className="w-full bg-gray-950 border border-gray-700 rounded-md px-3 py-2 text-white focus:outline-none focus:ring-0"
                     value={mapping.videoApi}
                     onChange={(e) => setMapping({ ...mapping, videoApi: e.target.value })}
                   >
-                    <option value="">-- None --</option>
+                    <option value="">{t("trailer_none")}</option>
                     {headers.map((h) => <option key={h} value={h}>{h}</option>)}
                   </select>
                 </div>
@@ -2662,17 +2661,17 @@ export default function WebnovelTrailer() {
               </div>
 
               <div className="h-px bg-gray-700 w-full my-4"></div>
-              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Image Variants (Optional)</p>
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">{t("trailer_image_variants_optional")}</p>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-2">
                 {(['A', 'B', 'C', 'D'] as const).map((v) => (
                   <div key={v}>
-                    <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Image Prompt {v}</label>
+                    <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">{t("trailer_image_prompt")} {v}</label>
                     <select
                       className="w-full bg-gray-950 border border-gray-700 rounded-md px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-0"
                       value={mapping[`imagePrompt${v}` as keyof WebnovelTrailerColumnMapping]}
                       onChange={(e) => setMapping({ ...mapping, [`imagePrompt${v}`]: e.target.value })}
                     >
-                      <option value="">-- None --</option>
+                      <option value="">{t("trailer_none")}</option>
                       {headers.map((h) => <option key={h} value={h}>{h}</option>)}
                     </select>
                   </div>
@@ -2680,17 +2679,17 @@ export default function WebnovelTrailer() {
               </div>
 
               <div className="h-px bg-gray-700 w-full my-4"></div>
-              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Video Prompt Variants (Optional)</p>
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">{t("trailer_video_prompt_variants_optional")}</p>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-2">
                 {(['A', 'B', 'C', 'D'] as const).map((v) => (
                   <div key={`video-${v}`}>
-                    <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Video Prompt {v}</label>
+                    <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">{t("trailer_video_prompt")} {v}</label>
                     <select
                       className="w-full bg-gray-950 border border-gray-700 rounded-md px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-0"
                       value={mapping[`videoPrompt${v}` as keyof WebnovelTrailerColumnMapping]}
                       onChange={(e) => setMapping({ ...mapping, [`videoPrompt${v}`]: e.target.value })}
                     >
-                      <option value="">-- None --</option>
+                      <option value="">{t("trailer_none")}</option>
                       {headers.map((h) => <option key={h} value={h}>{h}</option>)}
                     </select>
                   </div>
@@ -2698,26 +2697,26 @@ export default function WebnovelTrailer() {
               </div>
 
               <div className="h-px bg-gray-700 w-full my-4"></div>
-              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Provider-Specific Prompts (Optional)</p>
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">{t("trailer_provider_prompts_optional")}</p>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-2">
                 <div>
-                  <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Sora Prompt</label>
+                  <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Sora {t("trailer_prompt")}</label>
                   <select className="w-full bg-gray-950 border border-gray-700 rounded-md px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-0" value={mapping.soraPrompt} onChange={(e) => setMapping({ ...mapping, soraPrompt: e.target.value })}>
-                    <option value="">-- None --</option>
+                    <option value="">{t("trailer_none")}</option>
                     {headers.map((h) => <option key={h} value={h}>{h}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Veo Prompt</label>
+                  <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">Veo {t("trailer_prompt")}</label>
                   <select className="w-full bg-gray-950 border border-gray-700 rounded-md px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-0" value={mapping.veoPromptCol} onChange={(e) => setMapping({ ...mapping, veoPromptCol: e.target.value })}>
-                    <option value="">-- None --</option>
+                    <option value="">{t("trailer_none")}</option>
                     {headers.map((h) => <option key={h} value={h}>{h}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">PixAI Prompt</label>
+                  <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1">PixAI {t("trailer_prompt")}</label>
                   <select className="w-full bg-gray-950 border border-gray-700 rounded-md px-2 py-1.5 text-white text-sm focus:outline-none focus:ring-0" value={mapping.pixaiPrompt} onChange={(e) => setMapping({ ...mapping, pixaiPrompt: e.target.value })}>
-                    <option value="">-- None --</option>
+                    <option value="">{t("trailer_none")}</option>
                     {headers.map((h) => <option key={h} value={h}>{h}</option>)}
                   </select>
                 </div>
@@ -2728,13 +2727,13 @@ export default function WebnovelTrailer() {
                   onClick={() => setCsvStep(1)}
                   className="text-gray-400 hover:text-white text-sm underline"
                 >
-                  ← Back
+                  ← {t("trailer_back")}
                 </button>
                 <button
                   onClick={handleConfirmMapping}
                   className="bg-[#619CD1] hover:bg-[#4A84BA] text-white font-bold py-2 px-6 rounded-lg shadow-lg transform transition hover:-translate-y-0.5"
                 >
-                  Create Storyboard
+                  {t("trailer_create_storyboard")}
                 </button>
               </div>
             </div>
@@ -2745,12 +2744,12 @@ export default function WebnovelTrailer() {
       {/* ── Section 3: Storyboard Grid ── */}
       {frames.length > 0 && (
         <div>
-          {/* Header row — 스토리보드 + 클립 추가 / 전체 생성 / 저장 / ZIP / 삭제 (Figma 214:839).
+          {/* Header row — storyboard title + add clip / generate all / save / ZIP / clear (Figma 214:839).
               Style, aspect ratio, export, uploads and CSV append moved into the
               sidebar so the toolbar carries only what the mockup shows. */}
           <div className="flex justify-between items-center mb-6 gap-3 flex-wrap">
             <h2 className="text-2xl font-bold text-white">
-              {phrase(dictionary, 'mithril_stage4', language) || '스토리보드'}
+              {t("mithril_stage4")}
             </h2>
 
             <div className="flex items-center gap-2 flex-wrap justify-end">
@@ -2758,10 +2757,10 @@ export default function WebnovelTrailer() {
                 onClick={handleAddFrame}
                 disabled={!currentProjectId}
                 className="flex items-center gap-1 py-2 px-4 rounded-lg text-sm font-medium bg-gray-800 hover:bg-gray-700 text-white transition-colors disabled:opacity-50"
-                title="Add a blank clip"
+                title={t("trailer_add_clip_tooltip")}
               >
                 <Plus className="h-4 w-4" />
-                클립 추가
+                {t("trailer_add_clip")}
               </button>
 
               {isGeneratingAll ? (
@@ -2770,7 +2769,7 @@ export default function WebnovelTrailer() {
                   className="flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-red-600 hover:bg-red-500 text-white transition-colors"
                 >
                   <StopCircle className="h-4 w-4" />
-                  {phrase(dictionary, 'sora_stop', language) || 'Stop'}
+                  {t("sora_stop")}
                 </button>
               ) : (
                 <button
@@ -2779,7 +2778,7 @@ export default function WebnovelTrailer() {
                   className="flex items-center gap-2 py-2 px-5 rounded-lg font-bold bg-[#619CD1] hover:bg-[#4A84BA] text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <Sparkles className="h-4 w-4" />
-                  전체 생성
+                  {t("sora_generate_all")}
                 </button>
               )}
 
@@ -2789,14 +2788,14 @@ export default function WebnovelTrailer() {
                 className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-50"
               >
                 <Save className="h-4 w-4" />
-                {isSaving ? (phrase(dictionary, 'sora_saving', language) || '저장 중...') : '저장'}
+                {isSaving ? t("sora_saving") : t("sora_save")}
               </button>
 
               <button
                 onClick={handleDownloadAll}
                 disabled={isDownloadingZip || completedCount === 0}
                 className="flex items-center gap-1 py-2 px-5 rounded-lg text-sm font-bold bg-gray-100 hover:bg-white text-slate-900 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                title="Download all videos as ZIP"
+                title={t("trailer_download_zip_tooltip")}
               >
                 {isDownloadingZip ? (
                   <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-900 rounded-full animate-spin" />
@@ -2809,7 +2808,7 @@ export default function WebnovelTrailer() {
               <button
                 onClick={handleClear}
                 className="flex items-center justify-center py-2 px-3 rounded-lg bg-red-600 hover:bg-red-500 text-white transition-colors"
-                title="Clear all clips and start over"
+                title={t("trailer_clear_tooltip")}
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -2834,7 +2833,7 @@ export default function WebnovelTrailer() {
                 <div className="relative bg-[#0a0a0a] rounded-xl border border-white/10 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
                   <div className="flex items-center justify-between px-6 pt-5 pb-2">
                     <h2 className="text-sm font-semibold text-white">
-                      Edit Video — Clip #{frames.find(f => f.id === inpaintModal.frameId)?.frameNumber ?? '?'} {inpaintModal.variant}
+                      {t("trailer_edit_video_title")} — {t("trailer_clip")} #{frames.find(f => f.id === inpaintModal.frameId)?.frameNumber ?? '?'} {inpaintModal.variant}
                     </h2>
                     <button
                       onClick={() => setInpaintModal(null)}
@@ -2847,7 +2846,7 @@ export default function WebnovelTrailer() {
                     <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
                       <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
                     </svg>
-                    Video inpainting currently only supports <strong>8-second clips</strong>. Clips of other lengths may be rejected.
+                    {t("trailer_inpaint_warning_prefix")}<strong>{t("trailer_inpaint_warning_strong")}</strong>{t("trailer_inpaint_warning_suffix")}
                   </div>
                   <VideoInpaintEditor
                     projectId={currentProjectId ?? ""}
@@ -2859,7 +2858,7 @@ export default function WebnovelTrailer() {
             )}
 
             {/* Flat two-column grid — the mockup has no sequence wrapper; each card
-                carries its own 장면 N header instead (Figma 214:839). */}
+                carries its own scene-number header instead (Figma 214:839). */}
             {filteredFrames.map((frame) => (
               <TrailerClipCard
                 key={frame.id}
