@@ -1754,3 +1754,172 @@ trailer_edit_video_title,영상 편집,,Edit Video
 trailer_inpaint_warning_prefix,영상 인페인팅은 현재 ,,Video inpainting currently only supports 
 trailer_inpaint_warning_strong,8초 클립,,8-second clips
 trailer_inpaint_warning_suffix,만 지원합니다. 다른 길이의 클립은 거부될 수 있습니다.,,. Clips of other lengths may be rejected.
+propdesigner_detected_ids,감지된 ID,,Detected IDs
+propdesigner_detected_ids_expand,감지된 ID 펼치기,,Expand detected IDs
+propdesigner_detected_ids_collapse,접기,,Collapse
+propdesigner_detected_character_ids,감지된 캐릭터 ID,,Detected Character IDs
+propdesigner_detected_summary_mid,개 ID · 클립 ,, IDs across 
+propdesigner_detected_summary_suffix,개,, clips
+propdesigner_new_id,+ 새 ID,,+ NEW ID
+propdesigner_characters,캐릭터,,Characters
+propdesigner_items,아이템,,Items
+propdesigner_select_all,전체 선택,,Select All
+propdesigner_no_character_ids,감지된 캐릭터 ID 없음,,No character IDs detected
+propdesigner_no_item_ids,감지된 아이템 ID 없음,,No item IDs detected
+propdesigner_move_to_items,클릭하면 아이템으로 이동합니다.,,Click to move to Items.
+propdesigner_move_to_characters,클릭하면 캐릭터로 이동합니다.,,Click to move to Characters.
+propdesigner_toggle_category,분류 전환,,Toggle category
+propdesigner_add,+ 추가,,+ Add
+propdesigner_analyzing,분석 중...,,Analyzing...
+propdesigner_detect_selected_characters,선택 캐릭터 감지,,Detect Selected Characters
+propdesigner_detect_all_characters,전체 캐릭터 감지,,Detect All Characters
+propdesigner_detect_selected_items,선택 아이템 감지,,Detect Selected Items
+propdesigner_detect_all_items,전체 아이템 감지,,Detect All Items
+propdesigner_deselect,선택 해제,,Deselect
+propdesigner_select_for_detection,감지 대상으로 선택,,Select for detection
+propdesigner_appears_in_prefix,클립 ,,Appears in 
+propdesigner_appears_in_suffix,개에 등장. ,, clip(s). 
+propdesigner_remove_from_detection,감지 목록에서 제거,,Remove from detection
+propdesigner_style_profile,스타일 프로필,,Style Profile
+propdesigner_anchor_count_suffix,개 앵커,, anchors
+propdesigner_style_profile_updated_prefix,업데이트 ,,Updated 
+propdesigner_saving,저장 중…,,saving…
+propdesigner_style_profile_hint,프로젝트의 비주얼 스타일을 정의하는 레퍼런스 이미지를 2~4장 업로드하세요. 이 앵커는 모든 프롭 생성에 앞서 전달되며 생성 후 점수 평가 기준으로도 사용됩니다.,,Upload 2–4 reference images that define the project's visual style. These anchors are prepended to every prop generation and scored against after generation.
+propdesigner_anchor_alt_prefix,앵커 ,,Anchor 
+propdesigner_remove_anchor,앵커 제거,,Remove anchor
+propdesigner_add_anchor_image,앵커 이미지 추가,,Add anchor image
+propdesigner_add_short,추가,,Add
+propdesigner_style_rules,스타일 규칙,,Style Rules
+propdesigner_style_rules_placeholder,"예: 플랫 컬러, 두꺼운 검은 외곽선, 그라데이션 없음, 셀 셰이딩",,"e.g. flat fills, thick black outlines, no gradients, cel-shaded"
+propdesigner_save_failed,저장 실패,,Save failed
+propdesigner_upload_failed,업로드 실패,,Upload failed
+propdesigner_upload_failed_status_prefix,업로드 실패 (,,Upload failed (
+propdesigner_upload_failed_status_suffix,),,)
+propdesigner_template_images,템플릿 이미지,,Template Images
+propdesigner_close,닫기,,Close
+propdesigner_custom,커스텀,,Custom
+propdesigner_remove_custom_template,커스텀 템플릿 제거,,Remove custom template
+propdesigner_role_prefix,역할: ,,Role: 
+propdesigner_age_prefix,나이: ,,Age: 
+propdesigner_gender_prefix,성별: ,,Gender: 
+propdesigner_personality_prefix,성격: ,,Personality: 
+propdesigner_character,캐릭터,,Character
+propdesigner_no_design_sheet,아직 디자인 시트가 없습니다,,No design sheet yet
+propdesigner_no_character_selected,선택된 캐릭터 없음,,No character selected
+propdesigner_character_design_prompt,캐릭터 디자인 프롬프트,,Character Design Prompt
+propdesigner_generating,생성 중...,,Generating...
+propdesigner_generate_character,캐릭터 생성,,Generate Character
+propdesigner_templates_selected_suffix,/2개 템플릿 선택됨,,/2 templates selected
+propdesigner_no_template_selected,선택된 템플릿 없음,,No template selected
+propdesigner_storyboard_data,스토리보드 데이터,,Storyboard Data
+propdesigner_clip_count_suffix,개 클립,, clips
+propdesigner_cols,열,,Cols
+propdesigner_click_to_regenerate,클릭하면 재생성합니다,,Click to regenerate
+propdesigner_gen,생성,,GEN
+propdesigner_col_clip,클립,,Clip
+propdesigner_col_visual,비주얼,,Visual
+propdesigner_col_length,길이,,Length
+propdesigner_col_accumulated_time,누적 시간,,Accumulated Time
+propdesigner_col_background_id,배경 ID,,Background ID
+propdesigner_col_background_prompt,배경 프롬프트,,Background Prompt
+propdesigner_col_story,스토리,,Story
+propdesigner_col_image_prompt_start,이미지 프롬프트 (시작),,Image Prompt (Start)
+propdesigner_col_image_prompt_end,이미지 프롬프트 (끝),,Image Prompt (End)
+propdesigner_col_video_prompt,비디오 프롬프트,,Video Prompt
+propdesigner_col_sora_video_prompt,Sora 비디오 프롬프트,,Sora Video Prompt
+propdesigner_col_reference_image,레퍼런스 이미지,,Reference Image
+propdesigner_col_dialogue_ko,대사 (Ko),,Dialogue (Ko)
+propdesigner_col_dialogue_en,대사 (En),,Dialogue (En)
+propdesigner_col_sfx_ko,효과음 (Ko),,SFX (Ko)
+propdesigner_col_sfx_en,효과음 (En),,SFX (En)
+propdesigner_col_bgm_ko,BGM (Ko),,BGM (Ko)
+propdesigner_col_bgm_en,BGM (En),,BGM (En)
+propdesigner_title,디자인 시트 생성기,,Design Sheet Generator
+propdesigner_subtitle_character,캐릭터 디자인 및 레퍼런스 관리,,Character Design & Reference Management
+propdesigner_subtitle_prop,프롭 디자인 및 레퍼런스 관리,,Prop Design & Reference Management
+propdesigner_easy_mode,간편 모드,,Easy Mode
+propdesigner_generate_all_missing,없는 디자인 시트를 모두 생성합니다,,Generate all missing design sheets
+propdesigner_generate_all,전체 생성,,Generate All
+propdesigner_processing,처리 중...,,Processing...
+propdesigner_preparing,준비 중...,,Preparing...
+propdesigner_uploading,업로드 중...,,Uploading...
+propdesigner_retrying,재시도 중...,,Retrying...
+propdesigner_generation_failed,생성 실패,,Generation Failed
+propdesigner_cancel,취소,,Cancel
+propdesigner_retry,재시도,,Retry
+propdesigner_regenerate,재생성,,Regenerate
+propdesigner_generate,생성,,Generate
+propdesigner_display_name,표시 이름,,Display Name
+propdesigner_save,저장,,Save
+propdesigner_edit_name,이름 수정,,Edit name
+propdesigner_download_design_sheet,디자인 시트 다운로드,,Download design sheet
+propdesigner_delete_prop,프롭 삭제,,Delete prop
+propdesigner_delete_confirm_prefix,"""",,"Delete """
+propdesigner_delete_confirm_suffix,"""을(를) 삭제하시겠습니까?",,"""?"
+propdesigner_visual_description_en,비주얼 설명 (EN),,Visual Description (EN)
+propdesigner_purpose_context_ko,용도/맥락 (KO),,Purpose/Context (KO)
+propdesigner_template_reference_hint,템플릿 이미지를 이 캐릭터의 레퍼런스로 사용합니다,,Use template images as a reference for this character
+propdesigner_template_reference,템플릿 레퍼런스,,Template Reference
+propdesigner_template_change_suffix,/2 — 변경,,/2 — change
+propdesigner_upload_reference_images,레퍼런스 이미지 업로드 (여러 장),,Upload Reference Images (Multiple)
+propdesigner_reference_alt_prefix,레퍼런스 ,,Reference 
+propdesigner_remove_reference_prefix,레퍼런스 제거 ,,Remove reference 
+propdesigner_advanced_settings,고급 설정,,Advanced Settings
+propdesigner_character_master,캐릭터 마스터:,,Character Master:
+propdesigner_character_master_hint,이 캐릭터를 시리즈 캐릭터 마스터에 연결합니다. 외형이 시드로 적용되고 프롬프트 매칭을 위해 해당 ID가 기록됩니다.,,"Link this character to a series character master, seeding its appearance and recording this ID for prompt matching"
+propdesigner_not_linked,연결 안 됨,,Not linked
+propdesigner_not_in_series_suffix, (이 시리즈에 없음),, (not in this series)
+propdesigner_starting_ref,시작 레퍼런스:,,Starting Ref:
+propdesigner_template_alt_prefix,템플릿 ,,Template 
+propdesigner_add_to_templates,템플릿에 추가,,Add to Templates
+propdesigner_save_template,템플릿 저장,,Save Template
+propdesigner_variant_information,배리언트 정보,,Variant Information
+propdesigner_based_on,기준:,,Based on:
+propdesigner_ref_linked,✓ 레퍼런스 연결됨,,✓ ref linked
+propdesigner_variant_type,유형:,,Type:
+propdesigner_visual_changes,비주얼 변경:,,Visual Changes:
+propdesigner_appearing_scenes_context,등장 장면 맥락,,Appearing Scenes Context
+propdesigner_more_suffix,개 더...,, more...
+propdesigner_design_sheet_prompt_easy,디자인 시트 프롬프트 (간편 모드),,Design Sheet Prompt (Easy Mode)
+propdesigner_design_sheet_prompt_advanced,디자인 시트 프롬프트 (고급),,Design Sheet Prompt (Advanced)
+propdesigner_template_applied,템플릿 적용됨,,Template Applied
+propdesigner_genre_prefix,장르: ,,Genre: 
+propdesigner_style_prefix,스타일: ,,Style: 
+propdesigner_items_suffix,개 항목,, items
+propdesigner_status_queued,대기 중,,Queued
+propdesigner_status_preparing,준비 중,,Preparing
+propdesigner_status_generating,생성 중,,Generating
+propdesigner_status_uploading,업로드 중,,Uploading
+propdesigner_status_done,완료,,Done
+propdesigner_status_failed,실패,,Failed
+propdesigner_status_cancelled,취소됨,,Cancelled
+propdesigner_status_retrying,재시도 중,,Retrying
+propdesigner_characters_and_items,캐릭터 & 아이템,,Characters & Items
+propdesigner_page_title,캐릭터 & 프롭 디자이너,,Character & Prop Designer
+propdesigner_page_subtitle,스토리보드에서 캐릭터와 프롭을 감지하고 디자인합니다,,Detect and design characters and props from your storyboard
+propdesigner_import_csv,CSV 가져오기,,Import CSV
+propdesigner_export_session_title,세션을 JSON으로 내보내기,,Export session as JSON
+propdesigner_export,내보내기,,Export
+propdesigner_import_session_title,JSON에서 세션 가져오기,,Import session from JSON
+propdesigner_import,가져오기,,Import
+propdesigner_character_labeling_hint,캐릭터 라벨링 도구로 이동해 이 시리즈의 마스터 캐릭터를 에피소드와 대조합니다,,Jump to the Character Labeling tool to sync this series' master characters against an episode
+propdesigner_character_labeling,캐릭터 라벨링,,Character Labeling
+propdesigner_genre_placeholder,예: 하이 판타지,,"e.g., High Fantasy"
+propdesigner_add_manual_id,수동 ID 추가,,Add Manual ID
+propdesigner_add_manual_id_hint,IDConverter 용어집에 없는 ID를 직접 추가합니다.,,Manually add IDs missing from the IDConverter glossary.
+propdesigner_dismiss,닫기,,Dismiss
+propdesigner_no_storyboard_data,스토리보드 데이터 없음,,No Storyboard Data
+propdesigner_no_storyboard_hint,스토리보드를 생성하거나 스토리보드 데이터가 담긴 CSV 파일을 가져오세요.,,Generate a storyboard or import a CSV file with storyboard data.
+propdesigner_import_storyboard_csv,스토리보드 CSV 가져오기,,Import Storyboard CSV
+propdesigner_using_imported_csv_prefix,가져온 CSV 데이터 사용 중 (클립 ,,Using imported CSV data (
+propdesigner_using_imported_csv_suffix,개),, clips)
+propdesigner_clear_import,가져오기 해제,,Clear Import
+propdesigner_detect_all_hint,모든 캐릭터와 아이템에 대해 감지를 실행합니다,,Run detection for all characters and objects
+propdesigner_generate_sheets,시트 생성,,Generate Sheets
+propdesigner_clear_all_confirm,프롭 디자이너 데이터를 모두 삭제할까요? Firestore 프롭과 S3 이미지가 삭제됩니다.,,Clear all PropDesigner data? This deletes Firestore props and S3 images.
+propdesigner_clear_all_title,프롭 디자이너 데이터 전체 삭제 (Firestore + S3),,Clear all PropDesigner data (Firestore + S3)
+propdesigner_clear_all,전체 삭제,,Clear All
+propdesigner_detect_characters_failed,캐릭터 감지에 실패했습니다,,Failed to detect characters
+propdesigner_detect_objects_failed,아이템 감지에 실패했습니다,,Failed to detect objects
+propdesigner_parse_session_failed_prefix,"세션 파일을 읽지 못했습니다: ",,"Failed to parse session file: "
+propdesigner_unknown_error,알 수 없는 오류,,Unknown error
