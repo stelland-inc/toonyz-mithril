@@ -2,6 +2,7 @@
 
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
+import { useLanguage } from "@/contexts/LanguageContext";
 import type { DirectionAnalysis } from "../../services/firestore/types";
 import { ArchetypeBadge } from "./ArchetypeBadge";
 
@@ -10,6 +11,8 @@ interface DirectionAnalysisPanelProps {
   videoPrompt?: string;
 }
 
+// Backend field identifiers, not UI copy — deliberately untranslated so the label
+// matches the storyboard field it comes from.
 const VARIANT_LABELS: Record<string, string> = {
   A: "attention_device",
   B: "attention_action",
@@ -18,6 +21,7 @@ const VARIANT_LABELS: Record<string, string> = {
 };
 
 export function DirectionAnalysisPanel({ directionAnalysis, videoPrompt }: DirectionAnalysisPanelProps) {
+  const { t } = useLanguage();
   const [open, setOpen] = useState(false);
 
   const variants = [
@@ -42,10 +46,10 @@ export function DirectionAnalysisPanel({ directionAnalysis, videoPrompt }: Direc
         <div className="space-y-3 p-3 text-sm">
           <div className="grid grid-cols-2 gap-2 text-xs text-gray-500 dark:text-gray-400">
             <span>
-              Category: <strong className="text-gray-800 dark:text-gray-200">{directionAnalysis.archetypeCategory}</strong>
+              {t("direction_analysis_category")}<strong className="text-gray-800 dark:text-gray-200">{directionAnalysis.archetypeCategory}</strong>
             </span>
             <span>
-              Archetype: <strong className="text-gray-800 dark:text-gray-200">{directionAnalysis.sceneArchetype}</strong>
+              {t("direction_analysis_archetype")}<strong className="text-gray-800 dark:text-gray-200">{directionAnalysis.sceneArchetype}</strong>
             </span>
           </div>
 
@@ -53,7 +57,7 @@ export function DirectionAnalysisPanel({ directionAnalysis, videoPrompt }: Direc
             {variants.map(({ key, desc }) => desc ? (
               <div key={key}>
                 <p className="mb-0.5 text-xs font-semibold text-gray-500 dark:text-gray-400">
-                  Dynamic {key} <span className="font-normal">({VARIANT_LABELS[key]})</span>
+                  {t("direction_analysis_dynamic")} {key} <span className="font-normal">({VARIANT_LABELS[key]})</span>
                 </p>
                 <p className="text-xs leading-relaxed text-gray-700 dark:text-gray-300">{desc}</p>
               </div>
@@ -61,34 +65,34 @@ export function DirectionAnalysisPanel({ directionAnalysis, videoPrompt }: Direc
           </div>
 
           <div>
-            <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">Static Description</p>
+            <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">{t("direction_analysis_static_description")}</p>
             <p className="text-xs leading-relaxed text-gray-600 dark:text-gray-400">{directionAnalysis.staticDescription}</p>
           </div>
 
           {directionAnalysis.lightingNotes && (
             <div>
-              <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">Lighting</p>
+              <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">{t("direction_analysis_lighting")}</p>
               <p className="text-xs leading-relaxed text-gray-600 dark:text-gray-400">{directionAnalysis.lightingNotes}</p>
             </div>
           )}
 
           {directionAnalysis.negativeConstraints && (
             <div>
-              <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">Avoid</p>
+              <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">{t("direction_analysis_avoid")}</p>
               <p className="text-xs text-gray-600 dark:text-gray-400">{directionAnalysis.negativeConstraints}</p>
             </div>
           )}
 
           {directionAnalysis.audioNotes && (
             <div>
-              <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">Audio Notes</p>
+              <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">{t("direction_analysis_audio_notes")}</p>
               <p className="text-xs text-gray-600 dark:text-gray-400">{directionAnalysis.audioNotes}</p>
             </div>
           )}
 
           {videoPrompt && (
             <div>
-              <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">Video Prompt (A)</p>
+              <p className="mb-1 text-xs font-semibold text-gray-500 dark:text-gray-400">{t("direction_analysis_video_prompt_a")}</p>
               <p className="rounded bg-gray-100 px-2 py-1.5 font-mono text-xs leading-relaxed text-gray-700 dark:bg-gray-800 dark:text-gray-300">{videoPrompt}</p>
             </div>
           )}

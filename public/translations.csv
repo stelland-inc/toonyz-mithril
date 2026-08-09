@@ -1923,3 +1923,89 @@ propdesigner_detect_characters_failed,캐릭터 감지에 실패했습니다,,Fa
 propdesigner_detect_objects_failed,아이템 감지에 실패했습니다,,Failed to detect objects
 propdesigner_parse_session_failed_prefix,"세션 파일을 읽지 못했습니다: ",,"Failed to parse session file: "
 propdesigner_unknown_error,알 수 없는 오류,,Unknown error
+direction_analysis_title,연출 분석,,Direction Analysis
+direction_analysis_subtitle,아키타입 태깅 및 연출 프롬프트 생성,,Archetype tagging and direction prompt generation
+direction_analysis_completed_label,"완료: ",,"Completed: "
+direction_analysis_run,연출 분석 실행,,Run Direction Analysis
+direction_analysis_cancel,취소,,Cancel
+direction_analysis_download_csv,CSV 다운로드,,Download CSV
+direction_analysis_analyzing_clips,클립 분석 중...,,Analyzing clips...
+direction_analysis_running_all,모든 클립에 대해 분석을 실행하는 중입니다...,,Running analysis for all clips...
+direction_analysis_clip_analysis,클립 분석,,Clip Analysis
+direction_analysis_storyboard_required,4b 단계의 스토리보드 생성을 먼저 완료해 주세요.,,Complete Stage 4b storyboard generation first.
+direction_analysis_storyboard_missing_title,스토리보드 없음,,Storyboard missing
+direction_analysis_storyboard_missing_desc,4b 단계를 먼저 완료해 주세요.,,Complete Stage 4b first.
+direction_analysis_failed,연출 분석에 실패했습니다.,,Direction analysis failed.
+direction_analysis_submit_failed_title,제출 실패,,Submission failed
+direction_analysis_submit_failed,작업 제출에 실패했습니다.,,Job submission failed.
+direction_analysis_table_scene,씬,,Scene
+direction_analysis_table_clip,클립,,Clip
+direction_analysis_table_story,스토리,,Story
+direction_analysis_table_direction,연출 분석,,Direction Analysis
+direction_analysis_table_status,상태,,Status
+direction_analysis_table_empty,4b 단계에서 스토리보드 생성을 먼저 완료해 주세요.,,Complete storyboard generation in Stage 4b first.
+direction_analysis_no_result,분석 결과 없음,,No analysis result
+direction_analysis_pending,대기 중...,,Pending...
+direction_analysis_category,"카테고리: ",,"Category: "
+direction_analysis_archetype,"아키타입: ",,"Archetype: "
+direction_analysis_dynamic,다이내믹,,Dynamic
+direction_analysis_static_description,정적 묘사,,Static Description
+direction_analysis_lighting,조명,,Lighting
+direction_analysis_avoid,제외 요소,,Avoid
+direction_analysis_audio_notes,오디오 노트,,Audio Notes
+direction_analysis_video_prompt_a,비디오 프롬프트 (A),,Video Prompt (A)
+direction_analysis_archetype_pursuit,추격,,Pursuit
+direction_analysis_archetype_duel,대결,,Duel
+direction_analysis_archetype_impact,충격,,Impact
+direction_analysis_archetype_journey,여정,,Journey
+direction_analysis_archetype_atmosphere,분위기,,Atmosphere
+direction_analysis_archetype_reveal,반전,,Reveal
+direction_analysis_archetype_confrontation,대치,,Confrontation
+direction_analysis_archetype_interrogation,심문,,Interrogation
+direction_analysis_archetype_negotiation,협상,,Negotiation
+video_script_title,영상 대본,,Video Script
+video_script_back,뒤로,,Back
+video_script_back_title,이전 단계로 돌아가기,,Back to the previous stage
+video_script_part_prefix,파트,,Part
+video_script_description,"이 에피소드를 감독 시점으로 읽습니다 — ""이 시리즈를 어떻게 연출하는가""에서 ""이 씬을 어떻게 컷하는가""까지.",,"Director-level read of this episode — from ""how this series is directed"" down to ""how this scene is cut""."
+video_script_no_adaptation,이 파트에는 아직 스토리 각색이 없습니다 — 스토리 각색을 먼저 완료해 주세요.,,No story adaptation for this part yet — complete Story Adaptation first.
+video_script_episode_goal,에피소드 목표,,Episode Goal
+video_script_emotion_curve,감정 곡선,,Emotion Curve
+video_script_directing_intent,연출 의도,,Directing Intent
+video_script_emotion,감정,,Emotion
+video_script_rhythm,리듬,,Rhythm
+video_script_camera_strategy,카메라 전략,,Camera Strategy
+video_script_action_script,액션 스크립트,,Action Script
+video_script_dialogue,대사,,Dialogue
+video_script_shot_breakdown,샷 분해,,Shot Breakdown
+video_script_shot,샷,,Shot
+video_script_size,사이즈,,Size
+video_script_duration,길이,,Duration
+video_script_content,내용,,Content
+video_script_transition,전환,,Transition
+video_script_no_fields,이 씬에는 아직 기록된 연출 정보가 없습니다.,,No directorial fields recorded for this scene yet.
+video_script_series_guide,시리즈 영상 가이드,,Series Video Guide
+video_script_affects_all_episodes,이 시리즈의 모든 에피소드에 적용됩니다,,affects all episodes in this series
+video_script_edit,편집,,Edit
+video_script_regenerate,재생성,,Regenerate
+video_script_regenerate_title,원본 자료를 기준으로 시리즈의 연출 정체성을 다시 판단합니다,,Re-judge the series' directing identity from the source material
+video_script_save,저장,,Save
+video_script_cancel,취소,,Cancel
+video_script_loading_guide,시리즈 영상 가이드를 불러오는 중…,,Loading series video guide…
+video_script_load_failed,시리즈 영상 가이드를 불러오지 못했습니다,,Failed to load series video guide
+video_script_save_failed,시리즈 영상 가이드를 저장하지 못했습니다,,Failed to save series video guide
+video_script_regenerate_failed,시리즈 영상 가이드를 재생성하지 못했습니다,,Failed to regenerate series video guide
+video_script_series_title,시리즈 제목,,Series Title
+video_script_genre,장르,,Genre
+video_script_directing_philosophy,연출 철학,,Directing Philosophy
+video_script_directing_philosophy_hint,"장비와 기법의 언어로 작성하세요 — 홀드 길이, 렌즈, 커팅 리듬, 블로킹. 형용사는 쓰지 마세요.",,"Equipment and technique language — hold length, lens, cutting rhythm, blocking. Not adjectives."
+video_script_world_tone,세계관 톤,,World Tone
+video_script_visual_motifs,반복 비주얼 모티프,,Recurring Visual Motifs
+video_script_hint_one_per_line,한 줄에 하나씩 입력하세요.,,One per line.
+video_script_prohibitions,금지 사항,,Prohibitions
+video_script_prohibitions_hint,"한 줄에 하나씩 입력하세요. 부정형의 검증 가능한 제약 — 자동 검사가 가능한 유일한 항목입니다.",,"One per line. Negative, checkable constraints — these are the only field that can be linted."
+video_script_save_version_note,저장하면 가이드 버전이 올라갑니다. 변경 전에 생성된 에피소드는 더 이상 가이드와 일치하지 않을 수 있습니다.,,Saving bumps the guide version; episodes generated before the change may no longer match it.
+video_script_character_notes,캐릭터 연출 노트,,Character Directing Notes
+direction_analysis_submit_job_failed,연출 분석 작업 제출에 실패했습니다,,Failed to submit direction analysis job
+direction_analysis_cancel_job_failed,작업 취소에 실패했습니다,,Failed to cancel job
+direction_analysis_unknown_error,알 수 없는 오류,,Unknown error

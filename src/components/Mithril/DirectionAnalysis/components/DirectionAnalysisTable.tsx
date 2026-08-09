@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckCircle, Clock } from "lucide-react";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { DirectionAnalysisPanel } from "./DirectionAnalysisPanel";
 import type { Scene } from "../../StoryboardGenerator/types";
 
@@ -10,10 +11,12 @@ interface DirectionAnalysisTableProps {
 }
 
 export function DirectionAnalysisTable({ scenes, isCompleted }: DirectionAnalysisTableProps) {
+  const { t } = useLanguage();
+
   if (scenes.length === 0) {
     return (
       <p className="text-sm italic text-gray-500 dark:text-gray-400">
-        Complete storyboard generation in Stage 4b first.
+        {t("direction_analysis_table_empty")}
       </p>
     );
   }
@@ -27,11 +30,11 @@ export function DirectionAnalysisTable({ scenes, isCompleted }: DirectionAnalysi
       <table className="w-full border-collapse text-sm">
         <thead className="bg-gray-50 dark:bg-gray-900/60">
           <tr>
-            <th className="w-20 border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Scene</th>
-            <th className="w-16 border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Clip</th>
-            <th className="border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Story</th>
-            <th className="w-80 border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Direction Analysis</th>
-            <th className="w-14 border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">Status</th>
+            <th className="w-20 border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">{t("direction_analysis_table_scene")}</th>
+            <th className="w-16 border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">{t("direction_analysis_table_clip")}</th>
+            <th className="border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">{t("direction_analysis_table_story")}</th>
+            <th className="w-80 border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">{t("direction_analysis_table_direction")}</th>
+            <th className="w-14 border-b border-gray-200 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-800 dark:text-gray-400">{t("direction_analysis_table_status")}</th>
           </tr>
         </thead>
         <tbody>
@@ -56,7 +59,7 @@ export function DirectionAnalysisTable({ scenes, isCompleted }: DirectionAnalysi
                     />
                   ) : (
                     <span className="text-xs italic text-gray-400 dark:text-gray-500">
-                      {isCompleted ? "No analysis result" : "Pending..."}
+                      {isCompleted ? t("direction_analysis_no_result") : t("direction_analysis_pending")}
                     </span>
                   )}
                 </td>

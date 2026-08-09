@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ChevronDown, ChevronRight, Film } from "lucide-react";
 import { useMithril } from "../MithrilContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
 import SeriesGuidePanel from "./SeriesGuidePanel";
 import { getStageIdByKey } from "../config/projectTypes";
@@ -56,6 +57,7 @@ function ScenePanel({
   isExpanded: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useLanguage();
   // Prefer the server-computed EVS projection; fall back to the raw scene fields
   // for legacy docs written before #704 shipped (episodeVideoScript absent).
   const purpose = evsScene?.purpose ?? scene.scenePurpose;
@@ -94,17 +96,17 @@ function ScenePanel({
         <div className="space-y-4 border-t border-gray-100 px-4 py-4 dark:border-gray-800">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {directingIntent && (
-              <Field label="Directing Intent" value={directingIntent} />
+              <Field label={t("video_script_directing_intent")} value={directingIntent} />
             )}
-            {emotion && <Field label="Emotion" value={emotion} />}
-            {rhythm && <Field label="Rhythm" value={rhythm} />}
-            {cameraStrategy && <Field label="Camera Strategy" value={cameraStrategy} />}
+            {emotion && <Field label={t("video_script_emotion")} value={emotion} />}
+            {rhythm && <Field label={t("video_script_rhythm")} value={rhythm} />}
+            {cameraStrategy && <Field label={t("video_script_camera_strategy")} value={cameraStrategy} />}
           </div>
 
           {actionScript.length > 0 && (
             <div>
               <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-500">
-                Action Script
+                {t("video_script_action_script")}
               </div>
               <ol className="space-y-1 pl-4 text-sm text-gray-700 dark:text-gray-300">
                 {actionScript.map((beat, i) => (
@@ -119,7 +121,7 @@ function ScenePanel({
           {dialogue.length > 0 && (
             <div>
               <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-500">
-                Dialogue
+                {t("video_script_dialogue")}
               </div>
               <div className="space-y-1.5">
                 {dialogue.map((line, i) => (
@@ -141,17 +143,17 @@ function ScenePanel({
           {shots.length > 0 && (
             <div>
               <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-500">
-                Shot Breakdown
+                {t("video_script_shot_breakdown")}
               </div>
               <div className="overflow-x-auto rounded border border-gray-100 dark:border-gray-800">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-gray-50 text-gray-500 dark:bg-gray-800/60 dark:text-gray-400">
                     <tr>
-                      <th className="px-2 py-1.5 font-medium">Shot</th>
-                      <th className="px-2 py-1.5 font-medium">Size</th>
-                      <th className="px-2 py-1.5 font-medium">Duration</th>
-                      <th className="px-2 py-1.5 font-medium">Content</th>
-                      <th className="px-2 py-1.5 font-medium">Transition</th>
+                      <th className="px-2 py-1.5 font-medium">{t("video_script_shot")}</th>
+                      <th className="px-2 py-1.5 font-medium">{t("video_script_size")}</th>
+                      <th className="px-2 py-1.5 font-medium">{t("video_script_duration")}</th>
+                      <th className="px-2 py-1.5 font-medium">{t("video_script_content")}</th>
+                      <th className="px-2 py-1.5 font-medium">{t("video_script_transition")}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -174,7 +176,7 @@ function ScenePanel({
 
           {!directingIntent && !emotion && !rhythm && !cameraStrategy && actionScript.length === 0 && dialogue.length === 0 && (
             <p className="text-xs italic text-gray-400 dark:text-gray-500">
-              No directorial fields recorded for this scene yet.
+              {t("video_script_no_fields")}
             </p>
           )}
         </div>
@@ -204,6 +206,7 @@ export default function VideoScript() {
     previousStage,
   } = useMithril();
   const { currentProject, currentProjectId } = useProject();
+  const { t } = useLanguage();
 
   // #709: this is a `visibility: 'tool'` stage — absent from the stepper, so there is
   // no way back except an explicit link. Prefer wherever the user actually came from
@@ -249,14 +252,14 @@ export default function VideoScript() {
                   type="button"
                   onClick={() => setCurrentStage(backStageId)}
                   className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
-                  title="Back to the previous stage"
+                  title={t("video_script_back_title")}
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
-                  Back
+                  {t("video_script_back")}
                 </button>
               )}
               <Film className="h-4 w-4 text-gray-400" />
-              <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Video Script</h3>
+              <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">{t("video_script_title")}</h3>
             </div>
             {partIndices.length > 1 && (
               <select
@@ -266,14 +269,14 @@ export default function VideoScript() {
               >
                 {partIndices.map((index) => (
                   <option key={index} value={index}>
-                    Part {index + 1}
+                    {t("video_script_part_prefix")} {index + 1}
                   </option>
                 ))}
               </select>
             )}
           </div>
           <p className="text-sm text-gray-600 dark:text-gray-400">
-            Director-level read of this episode — from &quot;how this series is directed&quot; down to &quot;how this scene is cut&quot;.
+            {t("video_script_description")}
           </p>
         </div>
       </section>
@@ -284,15 +287,15 @@ export default function VideoScript() {
 
       {scenes.length === 0 && (
         <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-900/60 dark:text-gray-300">
-          <span>No story adaptation for this part yet — complete Story Adaptation first.</span>
+          <span>{t("video_script_no_adaptation")}</span>
         </div>
       )}
 
       {scenes.length > 0 && (evs?.episodeGoal || evs?.emotionCurve) && (
         <section className="rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
           <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
-            {evs?.episodeGoal && <Field label="Episode Goal" value={evs.episodeGoal} />}
-            {evs?.emotionCurve && <Field label="Emotion Curve" value={evs.emotionCurve} />}
+            {evs?.episodeGoal && <Field label={t("video_script_episode_goal")} value={evs.episodeGoal} />}
+            {evs?.emotionCurve && <Field label={t("video_script_emotion_curve")} value={evs.emotionCurve} />}
           </div>
         </section>
       )}
