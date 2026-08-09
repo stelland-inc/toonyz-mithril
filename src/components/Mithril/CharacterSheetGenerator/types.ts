@@ -55,6 +55,13 @@ export interface Character {
   // Mode/Variations
   modes: Mode[];
 
+  // Reference stack for master sheet generation. User uploads (data URLs) and/or
+  // S3 URLs; only the URL entries survive a Firestore round-trip, matching
+  // PropDesigner's referenceImageRefs behavior.
+  referenceImages?: string[];
+  // Mannequin template paths picked in TemplateImageModal (public /images paths).
+  templateImages?: string[];
+
   // Series linking (#551) — id into characterMasters/{seriesId}/characters/{id}
   masterCharacterId?: string;
   // Where masterSheetImageUrl currently resolves from: series master's
@@ -89,6 +96,10 @@ export interface CharacterMetadata {
   // Legacy field for backward compatibility
   imageId: string;          // Maps to masterSheetImageId
   imagePrompt: string;      // Maps to masterSheetImagePrompt
+
+  // Reference stack (URL entries only) + picked mannequin template paths
+  referenceImages?: string[];
+  templateImages?: string[];
 
   // Series linking (#551)
   masterCharacterId?: string;
@@ -157,6 +168,8 @@ export const createDefaultCharacter = (partial: Partial<Character> & { id: strin
   imageUrl: partial.imageUrl ?? partial.masterSheetImageUrl,
   isGenerating: partial.isGenerating ?? partial.masterSheetIsGenerating ?? false,
   modes: partial.modes ?? [],
+  referenceImages: partial.referenceImages ?? [],
+  templateImages: partial.templateImages ?? [],
   masterCharacterId: partial.masterCharacterId,
   identitySheetSource: partial.identitySheetSource,
 });

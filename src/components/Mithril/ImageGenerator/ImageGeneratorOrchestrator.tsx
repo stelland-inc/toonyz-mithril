@@ -16,7 +16,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { v4 as uuidv4 } from "uuid";
-import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles, X } from "lucide-react";
+import { Loader2, Image as ImageIcon, ChevronDown, ChevronLeft, ChevronRight, Trash2, Sparkles, X } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
@@ -56,6 +56,9 @@ import {
   deleteImageGenFramesByPart,
 } from "../services/firestore/imageGen";
 import { getScenes, getClips } from "../services/firestore/storyboard";
+import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
+import type { AdaptedScene } from "../services/firestore/types";
+import { HookTypeBadge } from "../StoryAdaptation/components/HookTypeBadge";
 import {
   uploadImageGenReplacementAsset,
   deleteImageGenReplacementAsset,
@@ -172,13 +175,14 @@ const { language, dictionary } = useLanguage();
   const [characterAssets, setCharacterAssets] = useState<CharacterAssetRef[]>([]);
   const [backgroundAssets, setBackgroundAssets] = useState<BackgroundAssetRef[]>([]);
   const [masterCharacters, setMasterCharacters] = useState<MasterCharacterDocument[]>([]);
+  // #597: adapted scenes per part — the source of each scene's hookType label.
+  const [adaptedScenesByPart, setAdaptedScenesByPart] = useState<Record<number, AdaptedScene[]>>({});
   const [episodeOverrides, setEpisodeOverrides] = useState<EpisodeOverrideDocument[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [isBatchRunning, setIsBatchRunning] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ current: number; total: number } | null>(null);
   const [batchRange, setBatchRange] = useState("");
-  const [bulkBackgroundId, setBulkBackgroundId] = useState("");
   const [isDownloadingAll, setIsDownloadingAll] = useState(false);
   const [selectedImageUrl, setSelectedImageUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -186,6 +190,22 @@ const { language, dictionary } = useLanguage();
 
   // Advanced Settings collapse (style prompt, aspect ratio, CSV import)
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
+
+  // #597: the settings column is an overlay panel over the storyboard grid, not a
+  // static column. Closed by default so the grid gets the full width.
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
+  // #597: upstream stage data that failed to load is reported as 미완료 (Incomplete)
+  // rather than silently rendering an empty asset list.
+  const [assetLoadFailed, setAssetLoadFailed] = useState<{ characters: boolean; backgrounds: boolean }>({
+    characters: false,
+    backgrounds: false,
+  });
+
+  // #597: per sequence, which frame occupies the first slot. Clicking a secondary
+  // thumbnail promotes it here — reorder only, all cards stay the same size.
+  // Keyed by shotGroup.
+  const [primaryFrameByGroup, setPrimaryFrameByGroup] = useState<Record<number, string>>({});
 
   // Thumbnail Creator dialog
   const [isThumbnailDialogOpen, setIsThumbnailDialogOpen] = useState(false);
@@ -409,6 +429,7 @@ const { language, dictionary } = useLanguage();
           frameNumber: frame.frameNumber,
           shotGroup: frame.shotGroup,
           prompt: frame.prompt,
+          story: frame.story,
           backgroundId: frame.backgroundId,
           refFrame: frame.refFrame,
           attentionLabel: frame.attentionLabel,
@@ -553,8 +574,16 @@ const { language, dictionary } = useLanguage();
 
     if (job.status === 'completed' && job.image_url) {
       const imageUrl = job.image_url;
+      const now = Date.now();
+
+      // #597: 부분 재생성 is a regenerate mode, so the result lands directly in the
+      // frame's main image slot instead of waiting behind a separate "Use" button.
       setFrames((prev) =>
-        prev.map((f) => f.id === frameId ? { ...f, inpaintedImageUrl: imageUrl } : f)
+        prev.map((f) =>
+          f.id === frameId
+            ? { ...f, imageUrl, imageUpdatedAt: now, inpaintedImageUrl: null, status: 'completed' as const }
+            : f
+        )
       );
       setInpaintingFrameIds((prev) => {
         const next = new Set(prev);
@@ -565,12 +594,17 @@ const { language, dictionary } = useLanguage();
 
       const projectId = currentProjectIdRef.current;
       if (projectId) {
-        updateImageGenFrame(projectId, frameId, { inpaintImageRef: imageUrl }).catch((err) => {
-          console.error('[ImageGenOrchestrator] Failed to persist inpaintImageRef:', err);
+        updateImageGenFrame(projectId, frameId, {
+          imageRef: imageUrl,
+          imageUpdatedAt: now,
+          status: 'completed',
+          inpaintImageRef: null,
+        }).catch((err) => {
+          console.error('[ImageGenOrchestrator] Failed to persist partial regeneration result:', err);
         });
       }
 
-      toast({ title: 'Inpaint Complete', description: 'Inpaint result is ready.' });
+      toast({ title: 'Partial Regeneration Complete', description: 'The masked region has been rewritten.' });
     } else if (isTerminal) {
       setInpaintingFrameIds((prev) => {
         const next = new Set(prev);
@@ -609,8 +643,11 @@ const { language, dictionary } = useLanguage();
           imageUrl: prop.designSheetImageRef,
         }))
       );
+      setAssetLoadFailed((prev) => ({ ...prev, characters: false }));
     } else {
       setCharacterAssets([]);
+      // No upstream result at all — the character design task never completed (#597).
+      setAssetLoadFailed((prev) => ({ ...prev, characters: true }));
     }
 
     // Load backgrounds from Stage 6
@@ -629,8 +666,11 @@ const { language, dictionary } = useLanguage();
           })),
         }))
       );
+      setAssetLoadFailed((prev) => ({ ...prev, backgrounds: false }));
     } else {
       setBackgroundAssets([]);
+      // No upstream result at all — the background sheet task never completed (#597).
+      setAssetLoadFailed((prev) => ({ ...prev, backgrounds: true }));
     }
   }, [propDesignerGenerator.result, getStageResult]);
 
@@ -640,6 +680,32 @@ const { language, dictionary } = useLanguage();
       loadAssets();
     }
   }, [currentStage, loadAssets]);
+
+  // #597: load the adapted scenes so each scene header can show its hookType.
+  // The storyboard handler forbids the model from adding, deleting or merging
+  // scenes, so storyboard scene N is adapted scene N and sceneIndex maps directly.
+  useEffect(() => {
+    if (currentStage !== 7 || !currentProjectId) return;
+    let cancelled = false;
+
+    getStoryAdaptations(currentProjectId)
+      .then((parts) => {
+        if (cancelled) return;
+        const byPart: Record<number, AdaptedScene[]> = {};
+        Object.entries(parts).forEach(([partIndex, doc]) => {
+          byPart[Number(partIndex)] = doc.adaptedScenes || [];
+        });
+        setAdaptedScenesByPart(byPart);
+      })
+      .catch((err) => {
+        // Non-fatal: without it the scene header simply shows no hook label.
+        console.error("[ImageGenOrchestrator] Failed to load story adaptation:", err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentStage, currentProjectId]);
 
   // Load frames from Stage 4 storyboard
   // If partIndex is provided, loads from that specific part; otherwise falls back to getStageResult(4)
@@ -678,6 +744,7 @@ const { language, dictionary } = useLanguage();
             frameNumber: `${frameNumber}${v.suffix}`,
             shotGroup,
             prompt: v.prompt!,
+            story: clip.story || "",
             backgroundId: v.bgId || clip.backgroundId || "",
             refFrame: "",
             attentionLabel: v.attention,
@@ -779,6 +846,7 @@ const { language, dictionary } = useLanguage();
               frameNumber: sf.frameNumber,
               shotGroup: sf.shotGroup,
               prompt: sf.prompt,
+              story: sf.story || "",
               backgroundId: sf.backgroundId,
               refFrame: sf.refFrame,
               attentionLabel: sf.attentionLabel,
@@ -895,6 +963,7 @@ const { language, dictionary } = useLanguage();
                         frameLabel: `${shotGroup}${v.suffix}`,
                         frameNumber: `${frameNumber}${v.suffix}`,
                         shotGroup, prompt: v.prompt!,
+                        story: clip.story || "",
                         backgroundId: v.bgId || clip.backgroundId || "", refFrame: "",
                         attentionLabel: v.attention,
                         imageUrl: null, imageBase64: null,
@@ -940,7 +1009,7 @@ const { language, dictionary } = useLanguage();
                   id: sf.id, sceneIndex: sf.sceneIndex, clipIndex: sf.clipIndex,
                   partIndex: sf.partIndex ?? 0,
                   frameLabel: sf.frameLabel, frameNumber: sf.frameNumber, shotGroup: sf.shotGroup,
-                  prompt: sf.prompt, backgroundId: sf.backgroundId, refFrame: sf.refFrame,
+                  prompt: sf.prompt, story: sf.story || "", backgroundId: sf.backgroundId, refFrame: sf.refFrame,
                   attentionLabel: sf.attentionLabel,
                   imageUrl: sf.imageRef || null, imageBase64: null,
                   imageUpdatedAt: sf.imageUpdatedAt || (sf.imageRef ? Date.now() : undefined),
@@ -1112,15 +1181,24 @@ const { language, dictionary } = useLanguage();
     );
   }, [displayedFrames, getScenesForPart, selectedPartIndex]);
 
-  // Group frames by shotGroup for display
+  // #597: group by sceneIndex so each header maps to one adapted scene, which is
+  // what carries the scene-level hookType label. Frames keep their shotGroup for
+  // ordering within the scene.
   const groupedFrames = useMemo(() => {
     const groups: Record<number, ImageGenFrame[]> = {};
     displayedFrames.forEach((frame) => {
-      const group = frame.shotGroup || 0;
+      const group = frame.sceneIndex ?? 0;
       if (!groups[group]) groups[group] = [];
       groups[group].push(frame);
     });
-    return Object.entries(groups).sort((a, b) => Number(a[0]) - Number(b[0]));
+    return Object.entries(groups)
+      .sort((a, b) => Number(a[0]) - Number(b[0]))
+      .map(([sceneIdx, sceneFrames]) => [
+        sceneIdx,
+        [...sceneFrames].sort(
+          (a, b) => (a.shotGroup - b.shotGroup) || a.frameLabel.localeCompare(b.frameLabel)
+        ),
+      ] as [string, ImageGenFrame[]]);
   }, [displayedFrames]);
 
   // Build a text description of the background to inject into the image prompt
@@ -1556,6 +1634,7 @@ const { language, dictionary } = useLanguage();
           frameNumber: f.frameNumber,
           shotGroup: f.shotGroup,
           prompt: f.prompt,
+          story: f.story,
           backgroundId: f.backgroundId,
           refFrame: f.refFrame,
           status: f.status,
@@ -1649,6 +1728,7 @@ const { language, dictionary } = useLanguage();
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
             prompt: f.prompt,
+            story: f.story,
             backgroundId: f.backgroundId,
             refFrame: f.refFrame,
             imageRef: "",
@@ -1679,112 +1759,6 @@ const { language, dictionary } = useLanguage();
   const handlePromptChange = useCallback((id: string, value: string) => {
     setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, prompt: value } : f)));
   }, []);
-
-  const handleRemixPromptChange = useCallback((id: string, value: string) => {
-    setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, remixPrompt: value } : f)));
-  }, []);
-
-  const handleRemixFrame = useCallback(async (frameId: string) => {
-    const frame = frames.find((f) => f.id === frameId);
-    if (!frame || !frame.imageUrl || !frame.remixPrompt) return;
-
-    if (!currentProjectId) {
-      toast({ title: "Project Required", description: "Please save your project first.", variant: "destructive" });
-      return;
-    }
-
-    setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, isLoading: true } : f)));
-
-    try {
-      // Fetch the original image as base64
-      const proxyResponse = await fetch(`/api/image-proxy?url=${encodeURIComponent(frame.imageUrl)}`);
-      const { base64 } = await proxyResponse.json();
-      if (!base64) throw new Error("Failed to fetch reference image");
-
-      // Generate remix via Gemini image-to-image
-      const genResponse = await fetch("/api/image/remix", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          referenceImageBase64: base64,
-          prompt: frame.remixPrompt,
-          aspectRatio: settings.aspectRatio,
-          customApiKey: customApiKey || undefined,
-        }),
-      });
-      const genData = await genResponse.json();
-      if (!genResponse.ok) throw new Error(genData.error);
-
-      // Upload remix result to S3
-      const uploadResponse = await fetch("/api/mithril/s3/image", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectId: currentProjectId,
-          imageType: "imagegen",
-          imageGenSubtype: "remix",
-          frameId,
-          base64: genData.imageBase64,
-          mimeType: "image/jpeg",
-        }),
-      });
-      const uploadData = await uploadResponse.json();
-      if (!uploadData.success) throw new Error(uploadData.error || "Failed to upload remix image");
-
-      setFrames((prev) =>
-        prev.map((f) =>
-          f.id === frameId
-            ? { ...f, isLoading: false, remixImageUrl: uploadData.url, remixImageBase64: genData.imageBase64 }
-            : f
-        )
-      );
-
-      toast({ variant: "success", title: "Remix Complete", description: frame.frameLabel });
-    } catch (e: unknown) {
-      const errorMessage = e instanceof Error ? e.message : "Unknown error";
-      setFrames((prev) => prev.map((f) => (f.id === frameId ? { ...f, isLoading: false } : f)));
-      toast({ variant: "destructive", title: "Remix Failed", description: errorMessage });
-    }
-  }, [frames, currentProjectId, customApiKey, settings.aspectRatio, toast]);
-
-  const handleUseRemix = useCallback(async (frameId: string) => {
-    const frame = frames.find((f) => f.id === frameId);
-    if (!frame || !frame.remixImageUrl || !currentProjectId) return;
-
-    const newImageUrl = frame.remixImageUrl;
-    const now = Date.now();
-
-    setFrames((prev) =>
-      prev.map((f) =>
-        f.id === frameId
-          ? { ...f, imageUrl: newImageUrl, imageBase64: frame.remixImageBase64, remixImageUrl: null, remixImageBase64: null, imageUpdatedAt: now }
-          : f
-      )
-    );
-
-    try {
-      await saveImageGenFrame(currentProjectId, frame.id, {
-        sceneIndex: frame.sceneIndex,
-        clipIndex: frame.clipIndex,
-        partIndex: frame.partIndex ?? 0,
-        frameLabel: frame.frameLabel,
-        frameNumber: frame.frameNumber,
-        shotGroup: frame.shotGroup,
-        prompt: frame.prompt,
-        backgroundId: frame.backgroundId,
-        refFrame: frame.refFrame,
-        imageRef: newImageUrl,
-        imageUpdatedAt: now,
-        status: "completed",
-        remixPrompt: frame.remixPrompt || "",
-        remixImageRef: null,
-        editedImageRef: frame.editedImageUrl || null,
-      });
-    } catch (err) {
-      console.error(`[ImageGenOrchestrator] Error saving frame after use remix:`, err);
-      toast({ variant: "destructive", title: "Save Failed", description: "Could not persist the change." });
-    }
-  }, [frames, currentProjectId, toast]);
 
   const handleOpenInpaint = useCallback((frameId: string) => {
     setInpaintFrameId(frameId);
@@ -1866,6 +1840,7 @@ const { language, dictionary } = useLanguage();
         frameNumber: frame.frameNumber,
         shotGroup: frame.shotGroup,
         prompt: frame.prompt,
+        story: frame.story,
         backgroundId: frame.backgroundId,
         refFrame: frame.refFrame,
         imageRef: newImageUrl,
@@ -1956,23 +1931,6 @@ const { language, dictionary } = useLanguage();
     }
   }, [frames, toast]);
 
-  // Apply bulk background to all frames
-  const handleApplyBulkBg = useCallback(() => {
-    if (!bulkBackgroundId.trim()) return;
-    setFrames((prev) =>
-      prev.map((f) =>
-        (f.partIndex ?? 0) === selectedPartIndex
-          ? { ...f, backgroundId: bulkBackgroundId }
-          : f
-      )
-    );
-    toast({
-      title: "Applied",
-      description: `Background ID "${bulkBackgroundId}" applied to Part ${selectedPartIndex + 1}.`,
-      variant: "default",
-    });
-  }, [bulkBackgroundId, selectedPartIndex, toast]);
-
   // Handle CSV file upload
   const handleCsvFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2052,6 +2010,12 @@ const { language, dictionary } = useLanguage();
     const bgBHeader = findHeader(["Bg ID (B)", "Background ID B", "BG ID B"]);
     const bgCHeader = findHeader(["Bg ID (C)", "Background ID C", "BG ID C"]);
     const bgDHeader = findHeader(["Bg ID (D)", "Background ID D", "BG ID D"]);
+    // The storyboard CSV export writes both of these; reading them back keeps
+    // imported frames tied to their scene (so scene-level labels resolve) and
+    // fills the 스토리 box instead of leaving it blank.
+    const sceneHeader = findHeader(["Scene"]);
+    const clipHeader = findHeader(["Clip"]);
+    const storyHeader = findHeader(["Story"]);
     const hasAbcdFormat = !!(promptAHeader || promptBHeader || promptCHeader || promptDHeader);
 
     if (!hasAbcdFormat && !mainHeader) {
@@ -2088,10 +2052,26 @@ const { language, dictionary } = useLanguage();
       const bgC = bgCHeader ? row[bgCHeader]?.trim() || "" : "";
       const bgD = bgDHeader ? row[bgDHeader]?.trim() || "" : "";
 
+      // The export writes Clip as "<scene>-<clip>" (both 1-based) and Scene as
+      // "Scene <n>: <title>", so neither is a bare number. Prefer Clip since it
+      // carries the clip ordinal too; fall back to the digits in Scene, then to
+      // the row position, so a hand-made CSV still imports.
+      const clipCell = clipHeader ? row[clipHeader]?.trim() || "" : "";
+      const clipMatch = clipCell.match(/^(\d+)\s*-\s*(\d+)$/);
+      const sceneMatch = sceneHeader ? (row[sceneHeader]?.trim() || "").match(/(\d+)/) : null;
+      const sceneNumber = clipMatch
+        ? Number(clipMatch[1])
+        : sceneMatch
+          ? Number(sceneMatch[1])
+          : NaN;
+      const sceneIndex = Number.isFinite(sceneNumber) && sceneNumber > 0 ? sceneNumber - 1 : 0;
+      const clipIndex = clipMatch ? Number(clipMatch[2]) - 1 : index;
+
       const baseFrame = {
-        sceneIndex: 0,
-        clipIndex: index,
+        sceneIndex,
+        clipIndex,
         partIndex: selectedPartIndex,
+        story: storyHeader ? row[storyHeader]?.trim() || "" : "",
         backgroundId: "",
         refFrame: "",
         imageUrl: null,
@@ -2200,6 +2180,7 @@ const { language, dictionary } = useLanguage();
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
             prompt: f.prompt,
+            story: f.story,
             backgroundId: f.backgroundId,
             refFrame: f.refFrame,
             imageRef: "",
@@ -2574,9 +2555,26 @@ const { language, dictionary } = useLanguage();
   }
 
   return (
-    <div className="flex flex-col lg:flex-row gap-6 w-full">
-      {/* Left Sidebar - Settings Panel */}
-      <div className="w-full lg:w-80 flex-shrink-0 space-y-4 h-[calc(100vh-6rem)] overflow-y-auto no-scrollbar">
+    <div className="relative flex flex-col lg:flex-row gap-6 w-full">
+      {/* #597: sidebar toggle — the panel floats over the grid instead of taking a column */}
+      <button
+        type="button"
+        onClick={() => setIsSidebarOpen((open) => !open)}
+        aria-expanded={isSidebarOpen}
+        aria-label={isSidebarOpen ? "Close settings panel" : "Open settings panel"}
+        className={`absolute top-2 left-0 z-40 flex items-center justify-center w-6 h-10 rounded-r-lg bg-slate-800 border border-l-0 border-slate-600 text-slate-300 hover:bg-slate-700 transition-all ${
+          isSidebarOpen ? "lg:left-80" : "lg:left-0"
+        }`}
+      >
+        {isSidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+      </button>
+
+      {/* Left Sidebar - Settings Panel (overlay on lg+, stacked on mobile) */}
+      <div
+        className={`w-full lg:w-80 flex-shrink-0 space-y-4 h-[calc(100vh-6rem)] overflow-y-auto no-scrollbar pt-12 lg:pt-3 lg:absolute lg:inset-y-0 lg:left-0 lg:z-30 lg:bg-slate-900/95 lg:backdrop-blur-md lg:border-r lg:border-slate-700/50 lg:rounded-r-2xl lg:px-3 lg:shadow-2xl ${
+          isSidebarOpen ? "" : "hidden"
+        }`}
+      >
         {/* Orchestrator Mode Indicator */}
         <div hidden className="bg-green-900/30 rounded-xl p-3 border border-green-500/30">
           <p className="text-xs text-green-400 font-bold uppercase tracking-wide text-center">
@@ -2747,6 +2745,14 @@ const { language, dictionary } = useLanguage();
               <h3 className="text-[10px] font-black text-yellow-500 uppercase">
                 Characters & Props ({visibleCharacterAssets.length + localCharacterAssets.length})
               </h3>
+              {assetLoadFailed.characters && (
+                <span
+                  className="text-[9px] font-black text-rose-300 bg-rose-900/40 border border-rose-500/50 px-2 py-0.5 rounded-full"
+                  title="Character design data could not be loaded from the Prop Designer stage"
+                >
+                  미완료
+                </span>
+              )}
             </button>
             <label className="cursor-pointer bg-yellow-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-yellow-400 transition-colors">
               UPLOAD
@@ -2928,6 +2934,14 @@ const { language, dictionary } = useLanguage();
               <h3 className="text-[10px] font-black text-cyan-400 uppercase">
                 Backgrounds ({filteredBackgroundAssets.reduce((acc, bg) => acc + (bg.angles || []).filter((a) => !isAssetRemoved(a.angle)).length, 0) + localBackgroundAssets.length})
               </h3>
+              {assetLoadFailed.backgrounds && (
+                <span
+                  className="text-[9px] font-black text-rose-300 bg-rose-900/40 border border-rose-500/50 px-2 py-0.5 rounded-full"
+                  title="Background sheet data could not be loaded from the BG Sheet stage"
+                >
+                  미완료
+                </span>
+              )}
             </button>
             <label className="cursor-pointer bg-cyan-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-cyan-400 transition-colors">
               UPLOAD
@@ -3164,8 +3178,8 @@ const { language, dictionary } = useLanguage();
         )}
       </div>
 
-      <div className="flex-1 min-w-0 flex flex-col gap-4">
-        
+      <div className="flex-1 min-w-0 flex flex-col gap-4 lg:pl-8">
+
 
         {/* Right Side - Storyboard */}
         <div className="bg-slate-900/40 rounded-2xl border border-slate-700/50 shadow-inner h-[calc(100vh-6rem)] flex flex-col">
@@ -3190,33 +3204,30 @@ const { language, dictionary } = useLanguage();
               ))}
             </div>
           )}
+          {/* Header follows the STEP5 mockup: title, 썸네일 생성, 다운로드, delete */}
           <div className="flex justify-between items-center">
-            <h2 className="text-xl font-black text-white-400 uppercase tracking-widest">
-              Storyboard
+            <h2 className="text-xl font-black text-white-400 tracking-widest">
+              {phrase(dictionary, "imagegen_storyboard", language) || "스토리보드"}
             </h2>
             <div className="flex items-center gap-2">
-              <div className="flex items-center gap-3 bg-slate-800/80 p-1.5 rounded-xl border border-slate-700">
-                <input
-                  type="text"
-                  placeholder="Bulk BG ID"
-                  value={bulkBackgroundId}
-                  onChange={(e) => setBulkBackgroundId(e.target.value)}
-                  className="p-1.5 text-[10px] bg-slate-900 border border-slate-700 rounded-lg w-24 outline-none text-slate-300 placeholder-slate-500"
-                />
+              {currentProjectId && thumbnailClips.length > 0 && (
                 <button
-                  onClick={handleApplyBulkBg}
-                  className="px-3 py-1.5 text-[10px] bg-purple-600 text-white rounded-lg font-black hover:bg-purple-500 transition-all"
+                  onClick={() => setIsThumbnailDialogOpen(true)}
+                  className="px-4 py-1.5 rounded-lg bg-[#619CD1] hover:bg-[#4A84BA] text-white text-[11px] font-bold transition-colors flex items-center gap-1.5"
                 >
-                  APPLY ALL
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  {phrase(dictionary, "imagegen_create_thumbnail", language) || "썸네일 생성"}
                 </button>
-              </div>
+              )}
               <button
                 onClick={handleDownloadAll}
                 disabled={isDownloadingAll}
-                className="px-3 py-1.5 text-[10px] bg-blue-600 text-white rounded-lg font-black hover:bg-blue-500 transition-all disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-1.5"
+                className="px-3 py-1.5 text-[11px] bg-slate-700 text-white rounded-lg font-bold hover:bg-slate-600 transition-all disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-1.5"
               >
                 {isDownloadingAll && <Loader2 className="w-3 h-3 animate-spin" />}
-                {isDownloadingAll ? "DOWNLOADING..." : "DOWNLOAD ALL"}
+                {isDownloadingAll
+                  ? phrase(dictionary, "imagegen_downloading", language) || "다운로드 중..."
+                  : phrase(dictionary, "imagegen_download_all", language) || "다운로드"}
               </button>
               <button
                 onClick={() => {
@@ -3265,24 +3276,58 @@ const { language, dictionary } = useLanguage();
                 key={groupId}
                 className={`p-5 rounded-2xl border-l-4 ${getShotColor(shotIdx)} shadow-xl relative`}
               >
-                {/* Sequence Badge */}
-                <div className="absolute -top-3 left-6 px-3 py-1 bg-slate-800 text-slate-400 text-[10px] font-black rounded-full border border-slate-700 shadow-xl tracking-widest uppercase">
-                  Sequence {groupId}
+                {/* Scene header: 장면 N plus the scene's hookType (Figma 171:3339) */}
+                <div className="absolute -top-3 left-6 flex items-center gap-2">
+                  <div className="px-3 py-1 bg-slate-800 text-slate-300 text-[10px] font-black rounded-full border border-slate-700 shadow-xl tracking-widest">
+                    {phrase(dictionary, "imagegen_scene", language) || "장면"} {Number(groupId) + 1}
+                  </div>
+                  {(() => {
+                    const partIndex = groupFrames[0]?.partIndex ?? 0;
+                    const hookType =
+                      adaptedScenesByPart[partIndex]?.[Number(groupId)]?.hookType;
+                    return hookType ? <HookTypeBadge hookType={hookType} /> : null;
+                  })()}
                 </div>
 
                 {/* Frames Grid */}
-                <div className="grid grid-cols-2 gap-4 mt-3">
-                  {groupFrames.map((frame) => (
-                    <FrameCard
+                {(() => {
+                  const groupKey = Number(groupId);
+                  const primaryId = primaryFrameByGroup[groupKey];
+                  const primaryIdx = primaryId
+                    ? groupFrames.findIndex((f) => f.id === primaryId)
+                    : -1;
+                  const orderedFrames =
+                    primaryIdx > 0
+                      ? [groupFrames[primaryIdx], ...groupFrames.filter((_, i) => i !== primaryIdx)]
+                      : groupFrames;
+
+                  return (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mt-3">
+                  {orderedFrames.map((frame, slotIdx) => (
+                    <div
                       key={frame.id}
+                      onClickCapture={
+                        slotIdx === 0
+                          ? undefined
+                          : (e) => {
+                              // Promote this thumbnail into the main slot instead of
+                              // opening the lightbox on the first click. Scoped to the
+                              // card's main preview so remix/inpaint previews still open.
+                              const target = e.target as HTMLElement;
+                              if (!target.closest("[data-main-preview]")) return;
+                              if (!target.closest("img")) return;
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setPrimaryFrameByGroup((prev) => ({ ...prev, [groupKey]: frame.id }));
+                            }
+                      }
+                    >
+                    <FrameCard
                       frame={frame}
                       onPromptChange={handlePromptChange}
-                      onRemixPromptChange={handleRemixPromptChange}
                       onBgChange={handleBgChange}
                       onRefChange={handleRefChange}
                       onGenerate={generateFrame}
-                      onRemix={handleRemixFrame}
-                      onUseRemix={handleUseRemix}
                       onEdit={() => {}}
                       onInpaint={handleOpenInpaint}
                       onUseInpaint={handleUseInpaint}
@@ -3293,8 +3338,11 @@ const { language, dictionary } = useLanguage();
                       globalIdx={frames.indexOf(frame)}
                       characterAssets={characterAssets}
                     />
+                    </div>
                   ))}
                 </div>
+                  );
+                })()}
               </div>
             ))
           )}
@@ -3302,17 +3350,6 @@ const { language, dictionary } = useLanguage();
           </div>
         </div>
 
-        {currentProjectId && thumbnailClips.length > 0 && (
-          <div className="flex-shrink-0">
-            <button
-              onClick={() => setIsThumbnailDialogOpen(true)}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-500 hover:bg-blue-600 text-white text-sm font-medium transition-colors"
-            >
-              <ImageIcon className="w-4 h-4" />
-              Thumbnail Creator
-            </button>
-          </div>
-        )}
       </div>
 
       {/* Thumbnail Creator Dialog */}

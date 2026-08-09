@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
-import { Upload, Loader2, Save, FileUp, BookOpen, FileText } from "lucide-react";
+import { Upload, Loader2, Save, FileUp, BookOpen, FileText, ChevronDown, ChevronRight, CheckCircle2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
 import { useProject } from "@/contexts/ProjectContext";
@@ -12,15 +12,22 @@ import {
   saveIdConverter,
   updateIdConverter,
   deleteIdConverter,
+  getChapter,
+  saveChapter,
+  getStorySplits,
+  saveStorySplits,
+  deleteStorySplits,
 } from "./services/firestore";
 import type {
   IdConverterEntity,
   IdConverterChunk,
   IdConverterStep,
 } from "./services/firestore/types";
-import { ProcessingView } from "./IdConverter/ProcessingView";
+import { ProcessingView, type BatchRecovery } from "./IdConverter/ProcessingView";
+import { JobErrorDetails, type JobErrorDetail } from "./IdConverter/JobErrorDetails";
 import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./IdConverter/hooks/useIdConverterOrchestrator";
 import { joinConvertedText } from "./IdConverter/idConverterChunks";
+import { guidelinesForGenre } from "./StorySplitter/genrePresets";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
@@ -87,7 +94,32 @@ interface ProjectState {
   currentStep: IdConverterStep;
   uploadType?: 'novel' | 'chapter';
   batchJobId?: string;
+  batchRetryCount?: number;
 }
+
+// How many times a dead batch job is silently resubmitted before the user is
+// shown the retry surface instead. Each attempt costs LLM credits per chunk.
+const MAX_BATCH_AUTO_RETRIES = 2;
+
+// A batch job still sitting at "pending" this long was never claimed by a
+// worker — the enqueue failed after the job doc was written (e.g. Redis
+// unreachable), so no subscription update will ever arrive for it.
+const STALE_PENDING_JOB_MS = 2 * 60 * 1000;
+
+// 몇 화 (episode count) feeds StorySplitter's numParts. Mirrors the backend
+// contract (`num_parts: Field(ge=2, le=50)`) and StorySplitter's own default.
+const EPISODE_COUNT_MIN = 2;
+const EPISODE_COUNT_MAX = 50;
+const EPISODE_COUNT_DEFAULT = 8;
+
+/** True when a job's last write is older than the stale threshold. */
+const isJobStale = (job: { updatedAt?: string; createdAt?: string }): boolean => {
+  const stamp = job.updatedAt || job.createdAt;
+  if (!stamp) return false;
+  const ts = new Date(stamp).getTime();
+  if (!Number.isFinite(ts)) return false;
+  return Date.now() - ts > STALE_PENDING_JOB_MS;
+};
 
 const INITIAL_STATE: ProjectState = {
   fileName: "",
@@ -102,17 +134,164 @@ const INITIAL_STATE: ProjectState = {
 export default function IdConverter() {
   const { language, dictionary } = useLanguage();
   const { currentProjectId } = useProject();
-  const { customApiKey, uploadType, setUploadType } = useMithril();
+  const {
+    customApiKey,
+    uploadType,
+    setUploadType,
+    pipelineSettings,
+    setPipelineSettings,
+    setNextStageBlockedReason,
+    startStorySplit,
+    clearStorySplit,
+    storySplitter,
+    goToNextStage,
+  } = useMithril();
 
   const [state, setState] = useState<ProjectState>(INITIAL_STATE);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStatus, setLoadingStatus] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Diagnostics behind the error banner's disclosure; see JobErrorDetails.
+  const [errorDetail, setErrorDetail] = useState<JobErrorDetail | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [selectedFile, setSelectedFile] = useState<string>("");
   const [glossaryJobId, setGlossaryJobId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // 영상 구성 (Video Configuration) panel — shared pipeline settings, #593
+  const durationOptions = ["30s", "90s", "180s"];
+  const genreOptions = [
+    "Fantasy", "Romance", "Action", "Thriller", "Horror",
+    "Comedy", "Drama", "Sci-Fi", "Mystery", "Slice of Life",
+  ];
+  const [isVideoConfigOpen, setIsVideoConfigOpen] = useState(false);
+  const [targetDuration, setTargetDuration] = useState(durationOptions[0]);
+  // Empty = auto-detect, and it has to stay the default. An empty genre_hint is
+  // the backend's "you decide" signal all the way down: the prompt omits the
+  // 장르 힌트 line, the RAG query falls back to "general", and the adaptation
+  // schema makes the model report the genre it inferred. Defaulting to a real
+  // genre here stamps it on every project whose owner never touched the select,
+  // and it wins over StoryAdaptation's own "" default via the prefill below.
+  const [genreHint, setGenreHint] = useState("");
+  // 몇 화 -> StorySplitter's numParts. Same default (8) and same range the
+  // backend accepts (num_parts: ge=2, le=50).
+  const [episodeCount, setEpisodeCount] = useState(EPISODE_COUNT_DEFAULT);
+  const [customInstruction, setCustomInstruction] = useState("");
+  const [settingsSaved, setSettingsSaved] = useState(false);
+  // Gate 2 (#679) is a deploy-wide mode selector, so all this component decides
+  // is which controls are worth showing. Mirrors StorySplitter's own fetch —
+  // with the flag off (every deploy today) this stays false and the classic
+  // 몇 화 control renders.
+  const [episodeModeEnabled, setEpisodeModeEnabled] = useState(false);
+  const [seriesId, setSeriesId] = useState("");
+
+  // Prefill from previously saved pipeline settings, once loaded
+  const pipelineSettingsAppliedRef = useRef(false);
+  useEffect(() => {
+    if (pipelineSettingsAppliedRef.current) return;
+    if (!pipelineSettings || Object.keys(pipelineSettings).length === 0) return;
+    pipelineSettingsAppliedRef.current = true;
+    if (pipelineSettings.targetDuration) setTargetDuration(pipelineSettings.targetDuration);
+    if (pipelineSettings.genreHint) setGenreHint(pipelineSettings.genreHint);
+    if (pipelineSettings.episodeCount) setEpisodeCount(pipelineSettings.episodeCount);
+    if (pipelineSettings.customInstruction) setCustomInstruction(pipelineSettings.customInstruction);
+  }, [pipelineSettings]);
+
+  // Which split mode this deploy runs (Gate 2, #679). On failure the proxy
+  // returns episodeModeEnabled=false, i.e. the classic fixed-parts controls.
+  useEffect(() => {
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const response = await fetch("/api/story-splitter/orchestrator/config");
+        if (!response.ok) return;
+        const config = await response.json();
+        if (!cancelled) setEpisodeModeEnabled(Boolean(config.episodeModeEnabled));
+      } catch (err) {
+        console.error("[IdConverter] Error loading story splitter config:", err);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // #699: the split runs from this page, so its input has to exist first.
+  // Converted chunks only land once the batch conversion reports "completed";
+  // submitting earlier posts an empty `text` and the job fails on the backend.
+  const convertedText = joinConvertedText(state.chunks);
+  const canGenerateStoryAdaptation =
+    !isInitialLoading &&
+    !isLoading &&
+    state.currentStep === "completed" &&
+    convertedText.length > 0 &&
+    !storySplitter.isLoading;
+
+  const splitParts = storySplitter.result?.parts ?? [];
+
+  const handleGenerateStoryAdaptation = useCallback(async () => {
+    // Single-chapter uploads skip Stage 2 entirely, so episodeCount is
+    // meaningless there — don't persist a value the user can't see.
+    await setPipelineSettings({
+      targetDuration,
+      genreHint,
+      customInstruction,
+      ...(uploadType === 'chapter' ? {} : { episodeCount }),
+    });
+    setSettingsSaved(true);
+    setTimeout(() => setSettingsSaved(false), 2000);
+
+    // Chapter uploads already have their single-part storySplits written by
+    // syncConversionOutputs, so there is nothing to split — just move on.
+    if (uploadType === 'chapter') {
+      goToNextStage();
+      return;
+    }
+
+    if (!convertedText) return;
+
+    // The panel's 장르 is not StorySplitter's genre picker; map it, never index
+    // GENRE_PRESETS with it. See guidelinesForGenre.
+    const guidelines = guidelinesForGenre(genreHint);
+
+    // Regenerate path: drop the previous split (Firestore doc included) before
+    // resubmitting, so a failed rerun can't leave the old parts on screen
+    // looking like the new ones.
+    if (storySplitter.result) await clearStorySplit();
+
+    if (episodeModeEnabled) {
+      // numParts is ignored by the backend here; the AI decides the count.
+      // autoEpisodes mirrors the backend flag rather than driving it — the
+      // backend ORs the two, so this stays correct if the flag flips mid-session.
+      await startStorySplit(convertedText, guidelines, episodeCount, {
+        autoEpisodes: true,
+        seriesId: seriesId.trim() || undefined,
+      });
+      return;
+    }
+
+    // numParts === 1 is unreachable from here on purpose: the panel input clamps
+    // to EPISODE_COUNT_MIN (2), and a genuinely single-part story is expressed
+    // by the 단일 챕터 upload type, which takes the branch above.
+    await startStorySplit(convertedText, guidelines, episodeCount);
+  }, [
+    setPipelineSettings,
+    targetDuration,
+    genreHint,
+    episodeCount,
+    customInstruction,
+    uploadType,
+    convertedText,
+    episodeModeEnabled,
+    seriesId,
+    startStorySplit,
+    clearStorySplit,
+    storySplitter.result,
+    goToNextStage,
+  ]);
 
   // Reload data from Firestore with retry for eventual consistency
   const reloadData = useCallback(async (retryCount = 0, clearLoadingOnComplete = false, expectGlossary = false) => {
@@ -154,6 +333,7 @@ export default function IdConverter() {
           currentStep: doc.currentStep || "upload",
           uploadType: doc.uploadType,
           batchJobId: doc.batchJobId,
+          batchRetryCount: doc.batchRetryCount,
         });
 
         // Sync uploadType with MithrilContext if it exists in the document
@@ -208,10 +388,23 @@ export default function IdConverter() {
         // Reload with expectGlossary=true to retry until data is ready
         reloadData(0, true, true);
       } else if (update.status === "failed") {
-        const errorMessage = update.errorCode === 'validation_error'
-          ? `AI output validation failed (${update.validationStage ?? 'unknown stage'}): ${update.error ?? ''}`
-          : update.error ?? 'Glossary analysis failed';
-        setError(errorMessage);
+        // Generic copy for the user, full detail behind the disclosure + console.
+        // A raw "AI output validation failed (slot_validation): ..." string is
+        // noise to someone who only uploaded a novel.
+        const detail: JobErrorDetail = {
+          message: update.error,
+          code: update.errorCode,
+          stage: update.validationStage,
+        };
+        console.error("[IdConverter] Glossary analysis failed", {
+          jobId: update.jobId,
+          ...detail,
+        });
+        setError(
+          phrase(dictionary, "id_converter_error", language) ||
+            "문제가 발생했습니다. 파일을 다시 업로드해 주세요."
+        );
+        setErrorDetail(detail);
         setIsLoading(false);
         setLoadingStatus("");
         glossaryJobIdRef.current = null;
@@ -219,13 +412,14 @@ export default function IdConverter() {
       } else if (update.status === "generating") {
         setLoadingStatus("Analyzing narrative entities...");
         setError(null); // Clear errors when job starts processing
+        setErrorDetail(null);
       }
     }
     // Batch job updates are handled by ProcessingView
-  }, [reloadData, currentProjectId]);
+  }, [reloadData, currentProjectId, dictionary, language]);
 
   // Initialize orchestrator hook
-  const { submitGlossaryJob, getJobStatus } = useIdConverterOrchestrator({
+  const { submitGlossaryJob, getJobStatus, cancelJob } = useIdConverterOrchestrator({
     projectId: currentProjectId || "",
     customApiKey,
     onJobUpdate: handleJobUpdate,
@@ -270,6 +464,7 @@ export default function IdConverter() {
             currentStep: doc.currentStep || "upload",
             uploadType: doc.uploadType,
             batchJobId: doc.batchJobId,
+            batchRetryCount: doc.batchRetryCount,
           });
 
           // Sync uploadType with MithrilContext if it exists in the document
@@ -303,8 +498,21 @@ export default function IdConverter() {
                 setError(null);
                 reloadData(0, true, true);
               } else if (jobStatus.status === "failed") {
-                // Job failed while we were away
-                setError(jobStatus.error || "Glossary analysis failed");
+                // Job failed while we were away. jobStatus.error is a JobError
+                // object ({code, message, retryable}) — rendering it directly
+                // printed "[object Object]".
+                console.error("[IdConverter] Glossary analysis failed while away", {
+                  jobId,
+                  ...(jobStatus.error ?? {}),
+                });
+                setError(
+                  phrase(dictionary, "id_converter_error", language) ||
+                    "문제가 발생했습니다. 파일을 다시 업로드해 주세요."
+                );
+                setErrorDetail({
+                  message: jobStatus.error?.message,
+                  code: jobStatus.error?.code,
+                });
                 setIsLoading(false);
                 setLoadingStatus("");
                 glossaryJobIdRef.current = null;
@@ -331,6 +539,30 @@ export default function IdConverter() {
     loadData();
   }, [currentProjectId, getJobStatus, reloadData]);
 
+  /**
+   * Tell the worker to stop before we throw away the doc it is writing into.
+   * No user-facing Stop button — conversion is mandatory, so cancelling is only
+   * ever a side effect of resetting or uploading a different file. Skipping it
+   * is not harmless: the worker's chunk writes are merge-writes, so an orphan
+   * job recreates the document a reset just deleted, and keeps spending credits
+   * per chunk on output nobody reads. Glossary jobs count too — the backend
+   * auto-chains a batch job off a completed glossary job.
+   */
+  const cancelInFlightJobs = useCallback(async () => {
+    const inFlight = [glossaryJobIdRef.current, state.batchJobId].filter(
+      (id): id is string => !!id
+    );
+
+    await Promise.all(
+      inFlight.map(async (jobId) => {
+        const result = await cancelJob(jobId);
+        if (!result.success) {
+          console.warn(`[IdConverter] Failed to cancel job ${jobId}:`, result.error);
+        }
+      })
+    );
+  }, [cancelJob, state.batchJobId]);
+
   // Process uploaded file using async job orchestrator
   const processFile = useCallback(
     async (file: File) => {
@@ -351,9 +583,14 @@ export default function IdConverter() {
         return;
       }
 
+      // A conversion still running would keep writing into the doc this upload
+      // is about to overwrite — stop it first.
+      await cancelInFlightJobs();
+
       // Reset all states for new upload
       setIsLoading(true);
       setError(null);
+      setErrorDetail(null);
       setLoadingStatus("");
       glossaryJobIdRef.current = null;
       setGlossaryJobId(null);
@@ -465,7 +702,7 @@ export default function IdConverter() {
         setLoadingStatus("");
       }
     },
-    [currentProjectId, dictionary, language, submitGlossaryJob]
+    [currentProjectId, dictionary, language, submitGlossaryJob, cancelInFlightJobs]
   );
 
   // Handle sample file selection using async job orchestrator
@@ -476,12 +713,16 @@ export default function IdConverter() {
         return;
       }
 
+      // Same as processFile: stop any conversion still writing into this doc.
+      await cancelInFlightJobs();
+
       // Sample files are always treated as 'novel' type
       setUploadType('novel');
 
       // Reset all states for new upload
       setSelectedFile(file.path);
       setError(null);
+      setErrorDetail(null);
       setIsLoading(true);
       setLoadingStatus("Loading file...");
       glossaryJobIdRef.current = null;
@@ -554,7 +795,7 @@ export default function IdConverter() {
         setLoadingStatus("");
       }
     },
-    [currentProjectId, submitGlossaryJob, setUploadType]
+    [currentProjectId, submitGlossaryJob, setUploadType, cancelInFlightJobs]
   );
 
   // Drag and drop handlers
@@ -602,6 +843,75 @@ export default function IdConverter() {
     [currentProjectId]
   );
 
+  /**
+   * Write the downstream artifacts the converted text feeds: the chapter doc
+   * (IdConverter is Stage 1, so it stands in for the old UploadManager) and, for
+   * single-chapter uploads, the one-part storySplits that let Stage 2 be skipped.
+   *
+   * `destructive` separates the two callers:
+   * - true  — a live conversion just finished, so splits left over from a
+   *           *previous* conversion are cleared for novel uploads.
+   * - false — reconcile on load (see the effect below). Never deletes: the user
+   *           may have run Stage 2 for real since, and wiping that would lose
+   *           work. Writes only what is missing or stale.
+   *
+   * `destructive` on its own is not licence to delete. This runs on every
+   * completion, not only on a re-conversion, so it must also see that the text
+   * actually moved — otherwise it destroys splits the user made after the last
+   * conversion.
+   */
+  const syncConversionOutputs = useCallback(
+    async (opts: { destructive: boolean }) => {
+      if (!currentProjectId) return;
+
+      const convertedText = joinConvertedText(state.chunks);
+      if (!convertedText) return;
+
+      const effectiveUploadType = uploadType || 'novel';
+
+      try {
+        const chapter = await getChapter(currentProjectId);
+        const chapterStale =
+          !chapter ||
+          chapter.content !== convertedText ||
+          (chapter.uploadType || 'novel') !== effectiveUploadType;
+
+        if (chapterStale) {
+          await saveChapter(currentProjectId, {
+            content: convertedText,
+            filename: state.fileName,
+            uploadType: effectiveUploadType,
+          });
+        }
+
+        // Existing splits were cut from the previous chapter content, so
+        // `chapterStale` — already computed above — is exactly the signal for
+        // whether they still describe the current text.
+        const splitsStale = opts.destructive && chapterStale;
+        const existingSplits = await getStorySplits(currentProjectId);
+        const hasSplits = (existingSplits?.parts?.length ?? 0) > 0;
+
+        if (effectiveUploadType === 'chapter') {
+          // Auto-create single-part storySplits so Stage 2 can be skipped. Writing
+          // unconditionally would flatten real multi-part splits down to one part.
+          if (!hasSplits || splitsStale) {
+            await saveStorySplits(currentProjectId, {
+              guidelines: '',
+              parts: [{ text: convertedText, cliffhangers: [] }],
+            });
+          }
+        } else if (splitsStale) {
+          // Clear splits left over from a previous conversion (novel type)
+          await deleteStorySplits(currentProjectId);
+        }
+      } catch (err) {
+        console.error("[IdConverter] Failed to sync conversion outputs:", err);
+        // Non-fatal error - continue anyway
+      }
+    },
+    [currentProjectId, state.chunks, state.fileName, uploadType]
+  );
+
   // Mark processing as complete
   const handleComplete = useCallback(async () => {
     if (!currentProjectId) return;
@@ -609,39 +919,141 @@ export default function IdConverter() {
     setState((prev) => ({ ...prev, currentStep: "completed" }));
     await updateIdConverter(currentProjectId, { currentStep: "completed" });
 
-    // Auto-create chapter document for StoryboardGenerator stage
-    // This is needed because IdConverter is now Stage 1, replacing UploadManager
-    try {
-      const { saveChapter } = await import("./services/firestore/chapter");
+    await syncConversionOutputs({ destructive: true });
+  }, [currentProjectId, syncConversionOutputs]);
 
-      // Combine all converted chunks into a single text
-      const convertedText = joinConvertedText(state.chunks);
+  /**
+   * Reconcile on load. The worker sets `currentStep: "completed"` itself, so a
+   * conversion that finishes while the user is on another stage never runs
+   * handleComplete — leaving the chapter doc (and, for chapter uploads, the
+   * one-part splits) missing, which starves every stage that reads getChapter().
+   * Runs once per project; a no-op read when the artifacts are already correct.
+   */
+  const reconciledProjectRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (isInitialLoading || !currentProjectId) return;
+    if (state.currentStep !== "completed") return;
+    if (state.chunks.length === 0) return;
+    if (reconciledProjectRef.current === currentProjectId) return;
 
-      if (convertedText) {
-        await saveChapter(currentProjectId, {
-          content: convertedText,
-          filename: state.fileName,
-          uploadType: uploadType || 'novel',
-        });
+    reconciledProjectRef.current = currentProjectId;
+    syncConversionOutputs({ destructive: false });
+  }, [isInitialLoading, currentProjectId, state.currentStep, state.chunks.length, syncConversionOutputs]);
 
-        // If chapter type, auto-create single-part storySplits to skip Stage 2
-        if (uploadType === 'chapter') {
-          const { saveStorySplits } = await import("./services/firestore/storySplitter");
-          await saveStorySplits(currentProjectId, {
-            guidelines: '',
-            parts: [{ text: convertedText, cliffhangers: [] }],
-          });
-        } else {
-          // Clear any existing story splits if novel type
-          const { deleteStorySplits } = await import("./services/firestore/storySplitter");
-          await deleteStorySplits(currentProjectId);
-        }
+  /**
+   * Recover a batch job that died while the user was elsewhere. The subscription
+   * only reports on jobs that are still alive, so a worker restart / DLQ / cancel
+   * leaves the step at "processing" with nothing left to deliver an update — the
+   * spinner runs forever and the stage gate never releases. Check the job once on
+   * load and decide: finish it, silently resubmit, or hand the user the retry
+   * button that already exists.
+   */
+  const [batchRecovery, setBatchRecovery] = useState<BatchRecovery | null>(null);
+  const batchReconciledRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (isInitialLoading || !currentProjectId) return;
+    if (state.currentStep !== "processing" && state.currentStep !== "analysis") return;
+    if (!state.batchJobId) return;
+
+    const reconcileKey = `${currentProjectId}:${state.batchJobId}`;
+    if (batchReconciledRef.current === reconcileKey) return;
+    batchReconciledRef.current = reconcileKey;
+
+    const jobId = state.batchJobId;
+    const attempts = state.batchRetryCount ?? 0;
+
+    const recoverDeadJob = async (error?: JobErrorDetail) => {
+      if (attempts >= MAX_BATCH_AUTO_RETRIES) {
+        setBatchRecovery({ autoRestart: false, error });
+        return;
       }
-    } catch (err) {
-      console.error("[IdConverter] Failed to create chapter document:", err);
-      // Non-fatal error - continue anyway
+      const nextCount = attempts + 1;
+      await updateIdConverter(currentProjectId, { batchRetryCount: nextCount });
+      setState((prev) => ({ ...prev, batchRetryCount: nextCount }));
+      setBatchRecovery({ autoRestart: true });
+    };
+
+    (async () => {
+      try {
+        const jobStatus = await getJobStatus(jobId);
+
+        if (jobStatus.status === "completed") {
+          // Chunks were written to Firestore as they finished, so the loaded
+          // state is already final — just run the completion side effects.
+          await handleComplete();
+        } else if (jobStatus.status === "failed" || jobStatus.status === "cancelled") {
+          await recoverDeadJob({
+            message: jobStatus.error?.message,
+            code: jobStatus.error?.code ?? jobStatus.status,
+          });
+        } else if (jobStatus.status === "pending" && isJobStale(jobStatus)) {
+          // Never picked up by a worker: the enqueue failed after the job doc
+          // was written, so waiting on the subscription would hang forever.
+          await recoverDeadJob({ code: "never_queued" });
+        }
+        // otherwise still alive — the subscription takes it from here
+      } catch (err) {
+        // Job doc unreachable (cleaned up, expired) — treat as dead
+        console.warn("[IdConverter] Batch job status check failed:", err);
+        await recoverDeadJob({ code: "status_unavailable" });
+      }
+    })();
+  }, [
+    isInitialLoading,
+    currentProjectId,
+    state.currentStep,
+    state.batchJobId,
+    state.batchRetryCount,
+    getJobStatus,
+    handleComplete,
+  ]);
+
+  // Block stage advance until the conversion has produced its downstream
+  // artifacts. Leaving early lands on a stage with no chapter/splits to read.
+  useEffect(() => {
+    if (isInitialLoading) {
+      setNextStageBlockedReason(null);
+      return;
     }
-  }, [currentProjectId, state.chunks, state.fileName, uploadType]);
+
+    // #699: Stage 2 is gone from the stepper, so "Next" out of here now lands on
+    // StoryAdaptation, which reads split parts. For novel uploads those parts
+    // only exist once 스토리 각색 생성 has run, so an unsplit (or mid-split)
+    // project has to stay blocked. Chapter uploads keep the old rule: their
+    // single-part splits are written by syncConversionOutputs, not by a job.
+    const splitPending =
+      uploadType !== 'chapter' &&
+      state.currentStep === "completed" &&
+      (storySplitter.isLoading || !storySplitter.result?.parts?.length);
+
+    const blocked =
+      isLoading ||
+      splitPending ||
+      (state.currentStep !== "upload" && state.currentStep !== "completed");
+
+    setNextStageBlockedReason(
+      blocked
+        ? phrase(dictionary, "id_converter_next_blocked", language) ||
+            "스토리 준비가 끝나면 다음 단계로 진행할 수 있습니다"
+        : null
+    );
+  }, [
+    isInitialLoading,
+    isLoading,
+    state.currentStep,
+    uploadType,
+    storySplitter.isLoading,
+    storySplitter.result,
+    setNextStageBlockedReason,
+    dictionary,
+    language,
+  ]);
+
+  // Release the gate on unmount so it can't outlive this stage
+  useEffect(() => {
+    return () => setNextStageBlockedReason(null);
+  }, [setNextStageBlockedReason]);
 
   // Save batch job ID to Firestore for resume after page refresh
   const handleBatchJobStarted = useCallback(
@@ -686,10 +1098,15 @@ export default function IdConverter() {
   const handleReset = useCallback(async () => {
     if (!confirm("Are you sure? Unsaved progress will be lost.")) return;
 
+    // Stop the worker before deleting the doc: its chunk writes are merge-writes
+    // and would recreate what deleteIdConverter removes.
+    await cancelInFlightJobs();
+
     // Reset all states
     setState(INITIAL_STATE);
     setSelectedFile("");
     setError(null);
+    setErrorDetail(null);
     setIsLoading(false);
     setLoadingStatus("");
     glossaryJobIdRef.current = null;
@@ -698,7 +1115,7 @@ export default function IdConverter() {
     if (currentProjectId) {
       await deleteIdConverter(currentProjectId);
     }
-  }, [currentProjectId]);
+  }, [currentProjectId, cancelInFlightJobs]);
 
   // Show loading state while fetching initial data
   if (isInitialLoading) {
@@ -823,6 +1240,228 @@ export default function IdConverter() {
             />
           </div>
 
+          {state.currentStep === "completed" && (
+            <div className="flex items-center justify-center gap-2 py-2 text-green-600 dark:text-green-400">
+              <CheckCircle2 className="w-5 h-5" />
+              <p className="text-sm font-medium">
+                {phrase(dictionary, "id_converter_ready", language) || "스토리 준비 완료 — 다음 단계로 진행하세요"}
+              </p>
+            </div>
+          )}
+
+          {/* Video Configuration (영상 구성) — collapsible, #593 */}
+          <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setIsVideoConfigOpen((prev) => !prev)}
+              className="w-full flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-gray-800/50 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            >
+              <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+                {phrase(dictionary, "id_converter_video_config", language) || "영상 구성"}
+              </span>
+              {isVideoConfigOpen ? (
+                <ChevronDown className="w-4 h-4 text-gray-500" />
+              ) : (
+                <ChevronRight className="w-4 h-4 text-gray-500" />
+              )}
+            </button>
+
+            {isVideoConfigOpen && (
+              <div className="p-4 space-y-4 border-t border-gray-200 dark:border-gray-700">
+                <div className="flex flex-wrap items-center gap-4">
+                  <div>
+                    <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                      {phrase(dictionary, "id_converter_target_duration", language) || "목표 시간"}
+                    </label>
+                    <select
+                      value={targetDuration}
+                      onChange={(e) => setTargetDuration(e.target.value)}
+                      className="p-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
+                    >
+                      {durationOptions.map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                      {phrase(dictionary, "id_converter_genre", language) || "장르"}
+                    </label>
+                    <select
+                      value={genreHint}
+                      onChange={(e) => setGenreHint(e.target.value)}
+                      className="p-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
+                    >
+                      <option value="">
+                        {phrase(dictionary, "id_converter_genre_auto", language) || "자동 감지"}
+                      </option>
+                      {genreOptions.map((opt) => (
+                        <option key={opt} value={opt}>{opt}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* 몇 화 -> StorySplitter numParts. Hidden for single-chapter
+                      uploads: Stage 2 is skipped there, so the field is inert.
+                      Also hidden in episode mode (#679), where the backend
+                      decides the count and numParts is ignored. */}
+                  {uploadType !== 'chapter' && !episodeModeEnabled && (
+                    <div>
+                      <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                        {phrase(dictionary, "id_converter_episode_count", language) || "몇 화"}
+                      </label>
+                      <input
+                        type="number"
+                        min={EPISODE_COUNT_MIN}
+                        max={EPISODE_COUNT_MAX}
+                        value={episodeCount}
+                        onChange={(e) =>
+                          setEpisodeCount(
+                            Math.max(
+                              EPISODE_COUNT_MIN,
+                              Math.min(EPISODE_COUNT_MAX, parseInt(e.target.value) || EPISODE_COUNT_DEFAULT)
+                            )
+                          )
+                        }
+                        className="w-20 p-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
+                      />
+                    </div>
+                  )}
+
+                  {/* Episode mode only: seriesId keeps episode numbering running
+                      across jobs of the same series. Without it, every split
+                      restarts at episode 1. */}
+                  {uploadType !== 'chapter' && episodeModeEnabled && (
+                    <div>
+                      <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                        {phrase(dictionary, "id_converter_series_id", language) || "시리즈 ID (선택 사항)"}
+                      </label>
+                      <input
+                        type="text"
+                        value={seriesId}
+                        onChange={(e) => setSeriesId(e.target.value)}
+                        className="w-48 p-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                    {phrase(dictionary, "id_converter_custom_instruction", language) || "맞춤형 지침 (선택 사항)"}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={customInstruction}
+                    onChange={(e) => setCustomInstruction(e.target.value)}
+                    className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none scrollbar-hide"
+                  />
+                </div>
+
+                {storySplitter.error && (
+                  <p className="text-xs text-red-600 dark:text-red-400">{storySplitter.error}</p>
+                )}
+
+                <div className="flex items-center justify-end gap-3">
+                  {!canGenerateStoryAdaptation && !storySplitter.isLoading && (
+                    <span className="text-xs text-gray-500 dark:text-gray-400">
+                      {phrase(dictionary, "id_converter_next_blocked", language) ||
+                        "스토리 준비가 끝나면 다음 단계로 진행할 수 있습니다"}
+                    </span>
+                  )}
+                  {settingsSaved && (
+                    <span className="text-xs text-green-600 dark:text-green-400">
+                      {phrase(dictionary, "id_converter_settings_saved", language) || "Saved"}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleGenerateStoryAdaptation}
+                    disabled={!canGenerateStoryAdaptation}
+                    className="flex items-center gap-2 px-5 py-2 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed text-white text-sm font-medium rounded-lg transition-all duration-200"
+                  >
+                    {storySplitter.isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+                    {storySplitter.isLoading
+                      ? phrase(dictionary, "id_converter_splitting", language) || "스토리 분할 중..."
+                      : splitParts.length > 0
+                        ? phrase(dictionary, "id_converter_regenerate_split", language) || "다시 생성"
+                        : phrase(dictionary, "id_converter_generate_story_adaptation", language) || "스토리 각색 생성"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Split result review (#699). Deliberately does not auto-advance:
+              the episode count and its cliffhangers are the thing the user is
+              most likely to want to reroll, and once StoryAdaptation runs on
+              them a reroll is far more expensive to undo. */}
+          {splitParts.length > 0 && (
+            <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
+              <div className="flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-gray-800/50">
+                <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+                  {phrase(dictionary, "id_converter_split_result", language) || "스토리 분할 결과"}
+                  <span className="ml-2 font-normal text-gray-500 dark:text-gray-400">
+                    {splitParts.length}
+                    {phrase(dictionary, "id_converter_parts_suffix", language) || "개 파트"}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={goToNextStage}
+                  className="px-4 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-sm font-medium rounded-lg transition-all duration-200"
+                >
+                  {phrase(dictionary, "id_converter_continue", language) || "다음 단계"}
+                </button>
+              </div>
+
+              <div className="divide-y divide-gray-200 dark:divide-gray-700">
+                {splitParts.map((part, idx) => (
+                  <div key={idx} className="p-4 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-widest text-[#619CD1]">
+                        {part.episodeNumber
+                          ? `EP ${part.episodeNumber}`
+                          : `${phrase(dictionary, "id_converter_part", language) || "PART"} ${idx + 1}`}
+                      </span>
+                      <span className="text-xs text-gray-500 dark:text-gray-400">
+                        {(part.charCount ?? part.text.length).toLocaleString()}{" "}
+                        {phrase(dictionary, "chars", language) || "자"}
+                      </span>
+                    </div>
+
+                    {/* Episode mode reports one sentence; the classic path returns
+                        the full cliffhanger objects. Render whichever exists. */}
+                    {part.cliffhangerSentence && (
+                      <p className="text-sm italic text-gray-700 dark:text-gray-300 border-l-2 border-gray-300 dark:border-gray-600 pl-3">
+                        &ldquo;{part.cliffhangerSentence}&rdquo;
+                      </p>
+                    )}
+                    {!part.cliffhangerSentence &&
+                      part.cliffhangers.slice(0, 1).map((cliff, cIdx) => (
+                        <p
+                          key={cIdx}
+                          className="text-sm italic text-gray-700 dark:text-gray-300 border-l-2 border-gray-300 dark:border-gray-600 pl-3"
+                        >
+                          &ldquo;{cliff.sentence}&rdquo;
+                        </p>
+                      ))}
+
+                    <details className="group">
+                      <summary className="cursor-pointer text-xs font-medium text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
+                        {phrase(dictionary, "storysplitter_view_text", language) || "본문 보기"}
+                      </summary>
+                      <pre className="mt-2 max-h-64 overflow-y-auto scrollbar-hide text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
+                        {part.text}
+                      </pre>
+                    </details>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Divider */}
           <div className="relative" hidden>
             <div className="absolute inset-0 flex items-center">
@@ -892,65 +1531,56 @@ export default function IdConverter() {
 
           {/* Error Display */}
           {error && (
-            <div className="p-4 bg-red-100 dark:bg-red-900/50 border border-red-400 dark:border-red-700 rounded-lg">
+            <div className="p-4 bg-red-100 dark:bg-red-900/50 border border-red-400 dark:border-red-700 rounded-lg space-y-2">
               <p className="text-red-700 dark:text-red-300 text-sm">{error}</p>
+              <JobErrorDetails error={errorDetail} />
             </div>
           )}
         </div>
       </div>
 
-      {/* Analysis/Processing Section - Shows when content is loaded */}
-      {hasContent && (
+      {/* Behind-the-scenes conversion — runs the entity-tagging/chunk
+          conversion job with no user-visible feature surface (#593). Only a
+          generic progress indicator shows while it runs, and a completion
+          notice once done — otherwise nothing tells the user it finished and
+          the global "Next" button (not gated on stage completion) could be
+          clicked while conversion is still in flight. */}
+      {hasContent && currentProjectId && (
         <>
-          {/* Divider */}
-          <div className="relative">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t-2 border-[#619CD1]/30"></div>
-            </div>
-            <div className="relative flex justify-center">
-              <span className="px-4 bg-white dark:bg-gray-800 text-[#619CD1] font-medium">
-                Processing
-              </span>
-            </div>
-          </div>
-
-          {/* Processing View — also covers the "analysis" fallback (backend left
-              the step there because auto-chaining was skipped/failed): rendering
-              ProcessingView with no batchJobId surfaces the manual Start recovery. */}
-          {(state.currentStep === "analysis" || state.currentStep === "processing" || state.currentStep === "completed") && currentProjectId && (
-            <div className="relative">
-              <ProcessingView
-                key={`${currentProjectId}-${state.fileName}`}
-                projectId={currentProjectId}
-                fileName={state.fileName}
-                originalText={state.originalFullText}
-                glossary={state.glossary}
-                initialChunks={state.chunks}
-                existingBatchJobId={state.batchJobId}
-                onSaveProgress={handleUpdateChunks}
-                onBatchJobStarted={handleBatchJobStarted}
-                onComplete={handleComplete}
-                apiKey={customApiKey}
-              />
-              {/* Floating Action Menu */}
-              <div className="fixed bottom-6 right-6 flex gap-2 z-50">
-                <button
-                  onClick={saveProject}
-                  className="bg-gray-800 hover:bg-gray-700 text-[#619CD1] p-3 rounded-full shadow-lg border border-gray-700"
-                  title="Save Project JSON"
-                >
-                  <Save size={24} />
-                </button>
-                <button
-                  onClick={handleReset}
-                  className="bg-gray-800 hover:bg-red-900/30 text-gray-400 hover:text-red-400 p-3 rounded-full shadow-lg border border-gray-700"
-                  title="Reset / New File"
-                >
-                  <FileUp size={24} />
-                </button>
-              </div>
-            </div>
+          {(state.currentStep === "analysis" || state.currentStep === "processing") && (
+            <ProcessingView
+              key={`${currentProjectId}-${state.fileName}`}
+              projectId={currentProjectId}
+              fileName={state.fileName}
+              originalText={state.originalFullText}
+              glossary={state.glossary}
+              initialChunks={state.chunks}
+              existingBatchJobId={state.batchJobId}
+              recovery={batchRecovery}
+              onSaveProgress={handleUpdateChunks}
+              onBatchJobStarted={handleBatchJobStarted}
+              onComplete={handleComplete}
+              apiKey={customApiKey}
+            />
           )}
+
+          {/* Floating Action Menu */}
+          <div className="fixed bottom-6 right-6 flex gap-2 z-50">
+            <button
+              onClick={saveProject}
+              className="bg-gray-800 hover:bg-gray-700 text-[#619CD1] p-3 rounded-full shadow-lg border border-gray-700"
+              title="Save Project JSON"
+            >
+              <Save size={24} />
+            </button>
+            <button
+              onClick={handleReset}
+              className="bg-gray-800 hover:bg-red-900/30 text-gray-400 hover:text-red-400 p-3 rounded-full shadow-lg border border-gray-700"
+              title="Reset / New File"
+            >
+              <FileUp size={24} />
+            </button>
+          </div>
         </>
       )}
     </div>

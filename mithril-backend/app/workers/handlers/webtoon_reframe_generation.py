@@ -28,6 +28,8 @@ from app.core.errors import (
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
+from app.prompts.webtoon_reframe import ACTIVE_WEBTOON_REFRAME_CLEANUP_PROMPT
+from app.providers.llm.gemini import log_ai_call
 from app.services.credits import get_credits_service, get_credit_cost
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import get_webtoon_reframe_key, upload_image, download_image
@@ -53,48 +55,11 @@ async def _check_cancellation(job_id: str) -> None:
 
 
 def _build_cleanup_prompt(reserved_regions: list[dict], is_nsfw: bool = False) -> str:
-    """
-    Build the Gemini prompt for step 1: remove all text/bubbles/borders.
-
-    The reserved_regions (bubble bboxes) are named explicitly so the model
-    understands which areas to clean (the bubble shapes themselves must be
-    removed and their area filled with matching background).
-    """
-    regions_hint = ""
-    if reserved_regions:
-        region_strs = [
-            f"({r.get('x', 0)}, {r.get('y', 0)}, w={r.get('w', 0)}, h={r.get('h', 0)})"
-            for r in reserved_regions
-        ]
-        regions_hint = (
-            "\n\nSPEECH BUBBLE LOCATIONS (x, y, w, h in panel pixels): "
-            + "; ".join(region_strs)
-            + "\nPay particular attention to removing the bubble shapes at these locations and "
-            "filling them with the background art that logically exists behind them."
-        )
-
-    nsfw_note = (
-        "\n\nIMPORTANT: This panel may contain adult/mature content. "
-        "Do NOT modify, blur, or censor any artwork. Only remove text elements as instructed above."
-    ) if is_nsfw else ""
-
-    return f"""You are a manga/comic art processor. Your task is to REMOVE ALL TEXT ELEMENTS from this colorized manga panel while PRESERVING everything else perfectly.
-
-REMOVE COMPLETELY:
-- All speech bubbles (the bubble shapes AND the text inside them)
-- All thought bubbles
-- All narration boxes and caption boxes
-- All typography and lettering of any kind
-- All panel border lines and dividing lines between panels{regions_hint}
-
-PRESERVE PERFECTLY:
-- All character art, poses, and expressions
-- All sound effects (SFX / onomatopoeia — e.g. BOOM, CRASH, WHOOSH); keep them exactly as drawn
-- All colors exactly as they appear
-- All background artwork and environments
-- All background effects (lighting, shadows, atmosphere, color grading)
-
-Fill every removed bubble, text box, and border area by seamlessly continuing the background artwork that logically exists behind them. The result must look like a clean, text-free illustration.{nsfw_note}"""
+    """Build the Gemini prompt for step 1: remove all text/bubbles/borders (moved
+    to app/prompts/webtoon_reframe.py, #717)."""
+    return ACTIVE_WEBTOON_REFRAME_CLEANUP_PROMPT.render(
+        reserved_regions=reserved_regions, is_nsfw=is_nsfw
+    )
 
 
 # Default aspect ratio (W/H) used when the job's value is missing or invalid.
@@ -348,6 +313,8 @@ async def _call_gemini_generate(
 
     config = types.GenerateContentConfig(**config_kwargs)
 
+    import time as _time
+    _started = _time.monotonic()
     response = await client.aio.models.generate_content(
         model=_GEMINI_MODEL,
         contents=contents,
@@ -362,6 +329,17 @@ async def _call_gemini_generate(
         for part in response.candidates[0].content.parts:
             if part.inline_data and part.inline_data.data:
                 actual_mime = part.inline_data.mime_type or "image/png"
+                # #717 — prompt_version reaches a structured log line, same
+                # convention as app/providers/image/gemini.py. Only the
+                # "cleanup" step renders from a registered PromptTemplate.
+                if step == "cleanup":
+                    log_ai_call(
+                        stage=ACTIVE_WEBTOON_REFRAME_CLEANUP_PROMPT.id,
+                        prompt_version=ACTIVE_WEBTOON_REFRAME_CLEANUP_PROMPT.version,
+                        model=_GEMINI_MODEL,
+                        latency_ms=(_time.monotonic() - _started) * 1000,
+                        status="success",
+                    )
                 return part.inline_data.data, actual_mime
 
     raise VideoJobError.provider_error("No image data returned by Gemini for webtoon reframe")

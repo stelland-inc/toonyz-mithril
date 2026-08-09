@@ -3,12 +3,20 @@ import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
 import { validateCharacterSheetOutput } from '@/lib/ai/validators/characterSheet';
 import { AIOutputError } from '@/lib/ai/errors';
 import { characterMasterSheetV1 } from "@/lib/ai/prompts/character-sheet";
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-3-pro-image-preview";
+const STAGE = "character-master-sheet";
 
 interface GenerateMasterSheetRequest {
   characterName: string;
   prompt: string;
   profileImageBase64: string;
   styleReferenceBase64?: string;
+  /** User-uploaded references and picked mannequin templates, in send order. */
+  referenceImagesBase64?: string[];
   customApiKey?: string;
 }
 
@@ -42,7 +50,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { characterName, prompt, profileImageBase64, styleReferenceBase64, customApiKey } = body;
+    const { characterName, prompt, profileImageBase64, styleReferenceBase64, referenceImagesBase64, customApiKey } = body;
 
     if (!prompt || typeof prompt !== "string") {
       return NextResponse.json(
@@ -86,6 +94,24 @@ export async function POST(request: NextRequest) {
       text: "Use the provided profile image as the PRIMARY visual reference for the character design. Maintain exact consistency with the hair style, hair color, eye color, and facial features shown.",
     });
 
+    // Additional references: user uploads first, mannequin templates last. The
+    // profile above stays the identity anchor — these only inform outfit, pose and
+    // proportions, so they must not override the face.
+    for (const referenceBase64 of referenceImagesBase64 || []) {
+      if (!referenceBase64) continue;
+      parts.push({
+        inlineData: {
+          data: referenceBase64,
+          mimeType: "image/png",
+        },
+      });
+    }
+    if ((referenceImagesBase64 || []).length > 0) {
+      parts.push({
+        text: "Use the above additional images as references for outfit, silhouette, pose and proportions only. The face and hair must follow the profile image, not these references.",
+      });
+    }
+
     // Add style reference if provided
     if (styleReferenceBase64) {
       parts.push({
@@ -106,7 +132,7 @@ export async function POST(request: NextRequest) {
     const response = await callGeminiImage({
       apiKey,
       params: {
-        model: "gemini-3-pro-image-preview",
+        model: MODEL,
         contents: { parts },
         config: {
           imageConfig: {
@@ -115,7 +141,7 @@ export async function POST(request: NextRequest) {
           },
         },
       },
-      meta: { stage: 'character-master-sheet', routeKind: 'direct' },
+      meta: { stage: STAGE, routeKind: 'direct', promptVersion: characterMasterSheetV1.version },
     });
 
     // Extract image from response
@@ -135,7 +161,10 @@ export async function POST(request: NextRequest) {
             }
             throw err;
           }
-          return NextResponse.json({ imageBase64 });
+          return NextResponse.json({
+            imageBase64,
+            promptProvenance: buildPromptProvenance(characterMasterSheetV1, MODEL, STAGE),
+          });
         }
       }
     }

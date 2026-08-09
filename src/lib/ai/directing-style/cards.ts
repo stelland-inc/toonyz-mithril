@@ -12,7 +12,7 @@ export interface Card {
 
 export const ITMFL_CARD: Card = {
   id: "itmfl",
-  filmTitle: "매혹적, 낭만적 절제미",
+  filmTitle: "캐릭터 매력 강조",
   titleKey: "directing_style_title_itmfl",
   aspect: "1.66:1",
   palette: ["amber", "deep crimson", "forest emerald", "burnished gold", "shadow umber"],
@@ -29,7 +29,7 @@ export const ITMFL_CARD: Card = {
 
 export const CHUNGKING_CARD: Card = {
   id: "chungking",
-  filmTitle: "세기말 감성 도파민",
+  filmTitle: "과정 묘사",
   titleKey: "directing_style_title_chungking",
   aspect: "1.85:1",
   palette: ["neon pink", "acid yellow", "electric blue", "washed-out white", "deep cyan shadow"],
@@ -53,7 +53,7 @@ export const CHUNGKING_CARD: Card = {
 
 export const KOUSHAKU_CARD: Card = {
   id: "koushaku",
-  filmTitle: "에너지 방사",
+  filmTitle: "특정 상황 강조",
   titleKey: "directing_style_title_koushaku",
   aspect: "16:9",
   palette: ["midnight navy", "slate indigo", "lavender grey", "dusty purple", "rose mauve", "silver lilac"],
@@ -69,7 +69,7 @@ export const KOUSHAKU_CARD: Card = {
 
 export const AKUYAKU_CARD: Card = {
   id: "akuyaku",
-  filmTitle: "디테일 매크로 줌인",
+  filmTitle: "디테일 묘사",
   titleKey: "directing_style_title_akuyaku",
   aspect: "16:9",
   palette: ["dark brown", "warm grey", "taupe", "sand beige", "dusty rose", "blush"],
@@ -85,7 +85,7 @@ export const AKUYAKU_CARD: Card = {
 
 export const RYOKUIN_CARD: Card = {
   id: "ryokuin",
-  filmTitle: "깊은 공간감",
+  filmTitle: "공간감 형성",
   titleKey: "directing_style_title_ryokuin",
   aspect: "16:9",
   palette: ["forest black", "moss grey", "olive shadow", "dark sage"],
@@ -101,7 +101,7 @@ export const RYOKUIN_CARD: Card = {
 
 export const DAREDARE_CARD: Card = {
   id: "daredare",
-  filmTitle: "스릴러 중첩 대칭 투샷",
+  filmTitle: "효과 강조",
   titleKey: "directing_style_title_daredare",
   aspect: "16:9",
   palette: ["deep navy", "midnight blue", "cobalt", "steel blue", "dusty sky", "pale blue"],
@@ -120,7 +120,7 @@ export const DAREDARE_CARD: Card = {
 // Registered under PICCOMA_PV_PRESET for now; a dedicated episode preset is TODO.
 export const JAMAMONO_CARD: Card = {
   id: "jamamono",
-  filmTitle: "비응시 숏-리버스숏",
+  filmTitle: "속도감 연출",
   titleKey: "directing_style_title_jamamono",
   aspect: "16:9",
   palette: ["wood brown", "amber wood", "slate blue", "pale cobalt", "light grey", "off-white"],
@@ -136,7 +136,7 @@ export const JAMAMONO_CARD: Card = {
 
 export const OSUSUME_CARD: Card = {
   id: "osusume",
-  filmTitle: "컷 매치 고속 몽타주",
+  filmTitle: "다양한 크기 샷 연결",
   titleKey: "directing_style_title_osusume",
   aspect: "16:9",
   palette: ["dark slate", "warm grey", "taupe", "olive gold", "sand", "off-white"],

@@ -125,6 +125,9 @@ export async function saveCharacter(
     // Legacy fields (map to master sheet for backward compatibility)
     imageRef: input.imageRef || input.masterSheetImageRef || '',
     imagePrompt: input.imagePrompt || input.masterSheetImagePrompt || '',
+    // Reference stack + template picks
+    ...(input.referenceImageRefs !== undefined && { referenceImageRefs: input.referenceImageRefs }),
+    ...(input.templateImages !== undefined && { templateImages: input.templateImages }),
     // Series linking (#551)
     ...(input.masterCharacterId !== undefined && { masterCharacterId: input.masterCharacterId }),
     ...(input.identitySheetSource !== undefined && { identitySheetSource: input.identitySheetSource }),

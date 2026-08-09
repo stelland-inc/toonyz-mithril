@@ -15,9 +15,12 @@ import {
   updateCharacterProfileImage,
   updateCharacterMasterSheetImage,
   saveMode,
+  updateMode as updateFirestoreMode,
   updateModeImage,
   deleteMode as deleteFirestoreMode,
+  deleteCharacter as deleteFirestoreCharacter,
   saveStyleSlots as saveFirestoreStyleSlots,
+  recordPromptProvenance,
   getMasterCharacters,
   getIdentitySheet,
   promoteSheetToMaster,
@@ -39,13 +42,15 @@ import {
   FileUp,
   Trash2,
   Save,
-  LayoutGrid,
-  User,
   UserPlus,
 } from "lucide-react";
 import { StyleSlots, createEmptyStyleSlots } from "./StyleSlots";
-import { CharacterGrid } from "./CharacterGrid";
-import { CharacterDetail } from "./CharacterDetail";
+import { CharacterCardList, type GenerateMasterSheetOptions } from "./CharacterCardList";
+import { buildMasterSheetDetails, buildProfilePrompt } from "./prompts";
+import {
+  getCustomMannequinTemplates,
+  type CustomMannequinTemplate,
+} from "../services/firestore/mannequinTemplates";
 
 interface LoaderProps {
   dictionary: Dictionary;
@@ -205,9 +210,21 @@ export default function CharacterSheetGenerator() {
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(true);
 
-  // View mode state
-  const [viewMode, setViewMode] = useState<"grid" | "detail">("grid");
-  const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
+  // Custom mannequin templates offered alongside the built-in ones in the picker
+  const [customTemplates, setCustomTemplates] = useState<CustomMannequinTemplate[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    void getCustomMannequinTemplates()
+      .then((templates) => {
+        if (!cancelled) setCustomTemplates(templates);
+      })
+      .catch(() => {
+        if (!cancelled) setCustomTemplates([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Use ref to track hydration to avoid triggering re-renders
   const hasHydratedRef = useRef<boolean>(false);
@@ -255,11 +272,6 @@ export default function CharacterSheetGenerator() {
 
   // File input ref for JSON import
   const jsonImportInputRef = useRef<HTMLInputElement | null>(null);
-
-  // Get the selected character
-  const selectedCharacter = selectedCharacterId
-    ? characters.find((c) => c.id === selectedCharacterId)
-    : null;
 
   // Get protagonist character (for cross-reference)
   const protagonistCharacter = characters.find((c) => c.isProtagonist);
@@ -345,6 +357,8 @@ export default function CharacterSheetGenerator() {
         masterSheetPrompt: charMeta.masterSheetImagePrompt || "",
         masterSheetImageBase64: "",
         masterSheetIsGenerating: false,
+        referenceImages: charMeta.referenceImages || [],
+        templateImages: charMeta.templateImages || [],
         masterCharacterId: charMeta.masterCharacterId,
         identitySheetSource: charMeta.identitySheetSource,
       })
@@ -425,6 +439,8 @@ export default function CharacterSheetGenerator() {
             masterSheetImagePrompt: char.masterSheetPrompt || char.imagePrompt || "",
             imageId: char.id === characterId ? imageUrl : (char.imageUrl || ""),
             imagePrompt: char.id === characterId ? prompt : char.imagePrompt,
+            referenceImages: char.referenceImages || [],
+            templateImages: char.templateImages || [],
           })),
           styleKeyword,
           characterBasePrompt,
@@ -467,6 +483,8 @@ export default function CharacterSheetGenerator() {
         masterSheetImagePrompt: char.masterSheetPrompt || char.imagePrompt || "",
         imageId: char.masterSheetImageUrl || char.imageUrl || "",
         imagePrompt: char.masterSheetPrompt || char.imagePrompt || "",
+        referenceImages: char.referenceImages || [],
+        templateImages: char.templateImages || [],
         masterCharacterId: char.masterCharacterId,
         identitySheetSource: char.identitySheetSource,
       })),
@@ -507,16 +525,103 @@ export default function CharacterSheetGenerator() {
     setIsSaved(false);
   };
 
-  // Handle selecting a character from grid
-  const handleSelectCharacter = (characterId: string) => {
-    setSelectedCharacterId(characterId);
-    setViewMode("detail");
+  // Replace this character's reference stack (uploads + linked sheets)
+  const handleSetReferenceImages = (characterId: string, images: string[]) => {
+    setCharacters((prev) =>
+      prev.map((c) => (c.id === characterId ? { ...c, referenceImages: images } : c))
+    );
+    setIsSaved(false);
   };
 
-  // Handle going back to grid view
-  const handleBackToGrid = () => {
-    setSelectedCharacterId(null);
-    setViewMode("grid");
+  // Persist the mannequin template picks (short public paths, safe to store)
+  const handleSetTemplateImages = async (characterId: string, paths: string[]) => {
+    setCharacters((prev) =>
+      prev.map((c) => (c.id === characterId ? { ...c, templateImages: paths } : c))
+    );
+    setIsSaved(false);
+    if (currentProjectId) {
+      try {
+        await updateCharacter(currentProjectId, characterId, { templateImages: paths });
+      } catch (error) {
+        console.error("Failed to persist template picks:", error);
+      }
+    }
+  };
+
+  // Delete a character (and its modes) from state + Firestore
+  const handleDeleteCharacter = async (characterId: string) => {
+    setCharacters((prev) => {
+      const updated = prev.filter((c) => c.id !== characterId);
+      syncContextResult(updated);
+      return updated;
+    });
+    setIsSaved(false);
+
+    if (currentProjectId) {
+      try {
+        await deleteFirestoreCharacter(currentProjectId, characterId);
+      } catch (error) {
+        console.error("Failed to delete character:", error);
+        toast({
+          variant: "destructive",
+          title: "Delete Failed",
+          description: error instanceof Error ? error.message : "Unknown error",
+        });
+      }
+    }
+  };
+
+  // Edit a mode's own fields (name / prompt from the card)
+  const handleUpdateMode = async (
+    characterId: string,
+    modeId: string,
+    updates: Partial<Mode>
+  ) => {
+    setCharacters((prev) =>
+      prev.map((c) =>
+        c.id === characterId
+          ? { ...c, modes: c.modes.map((m) => (m.id === modeId ? { ...m, ...updates } : m)) }
+          : c
+      )
+    );
+    setIsSaved(false);
+
+    if (currentProjectId) {
+      const persisted: Record<string, string> = {};
+      if (updates.name !== undefined) persisted.name = updates.name;
+      if (updates.description !== undefined) persisted.description = updates.description;
+      if (updates.prompt !== undefined) persisted.prompt = updates.prompt;
+      if (Object.keys(persisted).length === 0) return;
+      try {
+        await updateFirestoreMode(currentProjectId, characterId, modeId, persisted);
+      } catch (error) {
+        console.error("Failed to update mode:", error);
+      }
+    }
+  };
+
+  // Resolve a reference entry (data URL, public template path, or S3 URL) to raw base64
+  const resolveReferenceBase64 = async (source: string): Promise<string | undefined> => {
+    if (!source) return undefined;
+    if (source.startsWith("data:")) return source.split(",")[1];
+    if (source.startsWith("http://") || source.startsWith("https://")) {
+      return getBase64FromImageSrc(source);
+    }
+    // Same-origin public asset (mannequin templates live under /images/...)
+    try {
+      const response = await fetch(source);
+      if (!response.ok) return undefined;
+      const blob = await response.blob();
+      return await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve((reader.result as string).split(",")[1]);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+    } catch (error) {
+      console.warn("Failed to resolve reference image:", source, error);
+      return undefined;
+    }
   };
 
   // Generate profile image (1:1 headshot)
@@ -533,12 +638,7 @@ export default function CharacterSheetGenerator() {
     );
 
     // Build profile prompt
-    const prompt = `2d ${genre} anime screenshot white background. Headshot portrait of ${character.age ? character.age + " year old" : ""} ${character.gender || ""} ${character.name}.
-${character.traits ? `Features: ${character.traits}` : ""}
-${character.appearance ? `Appearance: ${character.appearance}` : ""}
-${character.personality ? `Expression reflecting: ${character.personality}` : ""}
-${character.clothing ? `Wearing: ${character.clothing}` : ""}
-Style: ${styleKeyword}`;
+    const prompt = buildProfilePrompt(character, { genre, styleKeyword });
 
     try {
       // Check if this character references protagonist and protagonist has profile
@@ -732,7 +832,11 @@ Style: ${styleKeyword}`;
   // Generate master sheet (16:9 with 4 views).
   // When linked to a series master with an existing identitySheetRef, resolves to
   // that sheet instead of generating — unless `force` is set (explicit "regenerate anyway").
-  const handleGenerateMasterSheet = async (characterId: string, force = false) => {
+  const handleGenerateMasterSheet = async (
+    characterId: string,
+    options: GenerateMasterSheetOptions = {}
+  ) => {
+    const { force = false, promptOverride, templateImages } = options;
     if (!force) {
       const resolved = await tryResolveSeriesIdentitySheet(characterId);
       if (resolved) return;
@@ -760,24 +864,25 @@ Style: ${styleKeyword}`;
       prev.map((c) => (c.id === characterId ? { ...c, masterSheetIsGenerating: true } : c))
     );
 
-    const prompt = `${characterBasePrompt}
-
-CHARACTER DETAILS:
-Name: ${character.name}
-${character.age ? `Age: ${character.age}` : ""}
-${character.gender ? `Gender: ${character.gender}` : ""}
-${character.traits ? `Features: ${character.traits}` : ""}
-Appearance: ${character.appearance}
-Clothing: ${character.clothing}
-Personality: ${character.personality}
-
-Genre: ${genre}
-Style: ${styleKeyword}`;
+    // The card's edited prompt wins; otherwise rebuild from the current fields.
+    const prompt =
+      promptOverride?.trim() ||
+      buildMasterSheetDetails(character, { characterBasePrompt, genre, styleKeyword });
 
     try {
       // Convert images to base64 if they're URLs
       const profileRefBase64 = await getBase64FromImageSrc(profileSrc);
       const styleRefBase64 = await getBase64FromImageSrc(activeStyleImage || undefined);
+
+      // User uploads lead, mannequin templates last — a template is a generic pose
+      // scaffold and must not dominate appearance (same ordering as PropListView).
+      const referenceSources = [
+        ...(character.referenceImages || []),
+        ...(templateImages ?? character.templateImages ?? []),
+      ];
+      const referenceImagesBase64 = (
+        await Promise.all(referenceSources.map(resolveReferenceBase64))
+      ).filter((img): img is string => Boolean(img));
 
       // Validate profile image was converted successfully
       if (!profileRefBase64) {
@@ -792,6 +897,7 @@ Style: ${styleKeyword}`;
           prompt,
           profileImageBase64: profileRefBase64,
           styleReferenceBase64: styleRefBase64,
+          referenceImagesBase64: referenceImagesBase64.length > 0 ? referenceImagesBase64 : undefined,
           customApiKey: customApiKey || undefined,
         }),
         signal: controller.signal,
@@ -799,6 +905,12 @@ Style: ${styleKeyword}`;
 
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
+
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
 
       const newImageBase64 = data.imageBase64;
 
@@ -995,6 +1107,12 @@ Style: ${styleKeyword}`;
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
 
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
+
       const newImageBase64 = data.imageBase64;
 
       // Update local state
@@ -1158,8 +1276,6 @@ Style: ${styleKeyword}`;
         });
 
         setCharacters((prev) => [...prev, newCharacter]);
-        setSelectedCharacterId(firestoreId);
-        setViewMode("detail");
         setIsSaved(false);
 
         toast({
@@ -1196,8 +1312,6 @@ Style: ${styleKeyword}`;
       });
 
       setCharacters((prev) => [...prev, newCharacter]);
-      setSelectedCharacterId(tempId);
-      setViewMode("detail");
       setIsSaved(false);
     }
   };
@@ -1221,6 +1335,12 @@ Style: ${styleKeyword}`;
 
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
+
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
 
       // Add detected modes
       const detectedModes: Mode[] = (data.modes || []).map((m: { name: string; description: string; prompt: string }) => ({
@@ -1420,6 +1540,12 @@ Style: ${styleKeyword}`;
           clothing: char.clothing,
           personality: char.personality,
           backgroundStory: char.backgroundStory,
+          // Only URL references survive persistence — base64 uploads stay session-local,
+          // matching PropDesigner's referenceImageRefs rule (Firestore doc size limit).
+          referenceImageRefs: (char.referenceImages || []).filter(
+            (img) => img.startsWith("http://") || img.startsWith("https://")
+          ),
+          templateImages: char.templateImages || [],
           masterCharacterId: char.masterCharacterId,
           identitySheetSource: char.identitySheetSource,
         });
@@ -1445,6 +1571,8 @@ Style: ${styleKeyword}`;
           masterSheetImagePrompt: char.masterSheetPrompt || char.imagePrompt || "",
           imageId: char.imageUrl || "",
           imagePrompt: char.imagePrompt,
+          referenceImages: char.referenceImages || [],
+          templateImages: char.templateImages || [],
           masterCharacterId: char.masterCharacterId,
           identitySheetSource: char.identitySheetSource,
         })),
@@ -1702,36 +1830,6 @@ Style: ${styleKeyword}`;
                 <span className="w-1 h-5 bg-[#619CD1] rounded-full"></span>
                 {phrase(dictionary, "charsheet_characters", language)} ({characters.length})
               </h3>
-
-              {/* View Toggle */}
-              <div className="flex items-center bg-gray-200 dark:bg-gray-600 rounded-lg p-1">
-                <button
-                  onClick={() => {
-                    setViewMode("grid");
-                    setSelectedCharacterId(null);
-                  }}
-                  className={`flex items-center gap-1 px-3 py-1 rounded-md text-sm transition-colors ${
-                    viewMode === "grid"
-                      ? "bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 shadow"
-                      : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100"
-                  }`}
-                >
-                  <LayoutGrid className="w-4 h-4" />
-                  Grid
-                </button>
-                <button
-                  onClick={() => setViewMode("detail")}
-                  disabled={!selectedCharacterId}
-                  className={`flex items-center gap-1 px-3 py-1 rounded-md text-sm transition-colors ${
-                    viewMode === "detail"
-                      ? "bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 shadow"
-                      : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100"
-                  } disabled:opacity-50 disabled:cursor-not-allowed`}
-                >
-                  <User className="w-4 h-4" />
-                  Detail
-                </button>
-              </div>
             </div>
 
             <div className="flex gap-2 flex-wrap">
@@ -1789,8 +1887,6 @@ Style: ${styleKeyword}`;
                 onClick={() => {
                   setCharacters([]);
                   clearCharacterSheetAnalysis();
-                  setSelectedCharacterId(null);
-                  setViewMode("grid");
                 }}
                 className="flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white font-medium px-3 py-1.5 rounded-lg transition-colors text-sm"
               >
@@ -1799,40 +1895,34 @@ Style: ${styleKeyword}`;
             </div>
           </div>
 
-          {/* Grid View */}
-          {viewMode === "grid" && (
-            <CharacterGrid
-              characters={characters}
-              onSelectCharacter={handleSelectCharacter}
-              onGenerateProfile={handleGenerateProfile}
-              disabled={false}
-            />
-          )}
-
-          {/* Detail View */}
-          {viewMode === "detail" && selectedCharacter && (
-            <CharacterDetail
-              character={selectedCharacter}
-              onBack={handleBackToGrid}
-              onUpdateField={(field, value) => updateCharacterField(selectedCharacter.id, field, value)}
-              onGenerateProfile={() => handleGenerateProfile(selectedCharacter.id)}
-              onGenerateMasterSheet={(force) => handleGenerateMasterSheet(selectedCharacter.id, force)}
-              onEditProfile={(editedImageBase64) => handleEditProfile(selectedCharacter.id, editedImageBase64)}
-              onAddMode={(mode) => handleAddMode(selectedCharacter.id, mode)}
-              onDeleteMode={(modeId) => handleDeleteMode(selectedCharacter.id, modeId)}
-              onGenerateMode={(modeId) => handleGenerateMode(selectedCharacter.id, modeId)}
-              onDetectModes={() => handleDetectModes(selectedCharacter.id)}
-              isDetectingModes={isDetectingModes[selectedCharacter.id] || false}
-              disabled={false}
-              styleReferenceBase64={activeStyleImage || undefined}
-              customApiKey={customApiKey}
-              seriesId={currentProject?.seriesId}
-              masterCharacters={masterCharacters}
-              onLinkMasterCharacter={(masterCharacterId) => handleLinkMasterCharacter(selectedCharacter.id, masterCharacterId)}
-              onPromoteToSeriesMaster={() => handlePromoteToSeriesMaster(selectedCharacter.id)}
-              isPromoting={isPromoting[selectedCharacter.id] || false}
-            />
-          )}
+          {/* Card list — characters and their modes as sibling cards */}
+          <CharacterCardList
+            characters={characters}
+            genre={genre}
+            styleKeyword={styleKeyword}
+            characterBasePrompt={characterBasePrompt}
+            seriesId={currentProject?.seriesId}
+            masterCharacters={masterCharacters}
+            customTemplates={customTemplates}
+            styleReferenceBase64={activeStyleImage || undefined}
+            customApiKey={customApiKey}
+            isDetectingModes={isDetectingModes}
+            isPromoting={isPromoting}
+            onUpdateField={updateCharacterField}
+            onGenerateMasterSheet={handleGenerateMasterSheet}
+            onGenerateProfile={handleGenerateProfile}
+            onEditProfile={handleEditProfile}
+            onDeleteCharacter={handleDeleteCharacter}
+            onSetReferenceImages={handleSetReferenceImages}
+            onSetTemplateImages={handleSetTemplateImages}
+            onLinkMasterCharacter={handleLinkMasterCharacter}
+            onPromoteToSeriesMaster={handlePromoteToSeriesMaster}
+            onGenerateMode={handleGenerateMode}
+            onDeleteMode={handleDeleteMode}
+            onUpdateMode={handleUpdateMode}
+            onAddMode={handleAddMode}
+            onDetectModes={handleDetectModes}
+          />
         </div>
       )}
 

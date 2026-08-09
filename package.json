@@ -17,6 +17,9 @@
     "character-master:xlsx-to-json": "tsx scripts/character-master-xlsx-to-json.ts",
     "character-qa:xlsx-to-json": "tsx scripts/character-qa-xlsx-to-json.ts",
     "character-master:import": "tsx scripts/character-master-import.ts",
+    "pairs:stats": "tsx scripts/adaptation-pairs-stats.ts",
+    "prompts:lock": "tsx scripts/prompts-lock.ts lock",
+    "prompts:lock:check": "tsx scripts/prompts-lock.ts check",
     "postinstall": "npx patch-package",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"

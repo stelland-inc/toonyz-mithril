@@ -376,6 +376,12 @@ export async function copyProject(
       destinationPrefix
     );
     await copyDocumentIfExists(
+      ['projects', sourceProjectId, 'settings', 'pipeline'],
+      ['projects', destinationProjectId, 'settings', 'pipeline'],
+      sourcePrefix,
+      destinationPrefix
+    );
+    await copyDocumentIfExists(
       ['projects', sourceProjectId, 'storySplits', 'data'],
       ['projects', destinationProjectId, 'storySplits', 'data'],
       sourcePrefix,
@@ -671,6 +677,7 @@ async function deleteCollection(
  * Structure:
  * projects/{projectId}/
  * ├── chapter/data
+ * ├── settings/pipeline
  * ├── storySplits/data
  * ├── characterSheet/settings
  * ├── characterSheet/settings/characters/{charId}
@@ -723,6 +730,7 @@ export async function deleteProject(projectId: string, user?: UserContext): Prom
   // 2. Delete stage documents (with correct paths)
   const stageDocRefs = [
     doc(db, PROJECTS_COLLECTION, projectId, 'chapter', 'data'),
+    doc(db, PROJECTS_COLLECTION, projectId, 'settings', 'pipeline'),
     doc(db, PROJECTS_COLLECTION, projectId, 'storySplits', 'data'),
     doc(db, PROJECTS_COLLECTION, projectId, 'characterSheet', 'settings'),
     doc(db, PROJECTS_COLLECTION, projectId, 'bgSheet', 'settings'),

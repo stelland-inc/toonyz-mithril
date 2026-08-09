@@ -3,6 +3,9 @@
 import React, { useState, useRef } from "react";
 import { X, Loader2, Sparkles } from "lucide-react";
 
+import { useProject } from "@/contexts/ProjectContext";
+import { recordPromptProvenance } from "../services/firestore";
+
 interface ProfileEditModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -30,6 +33,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
   styleReferenceBase64,
   customApiKey,
 }) => {
+  const { currentProjectId } = useProject();
   const [editPrompt, setEditPrompt] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -94,6 +98,12 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
 
       if (!response.ok) {
         throw new Error(data.error || "Failed to edit image");
+      }
+
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
       }
 
       if (data.imageBase64) {

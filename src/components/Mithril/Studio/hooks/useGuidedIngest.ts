@@ -76,7 +76,7 @@ async function readGlossaryWithRetry(projectId: string, retryCount = 0): ReturnT
  */
 export function useGuidedIngest(): UseGuidedIngest {
   const { currentProjectId } = useProject();
-  const { customApiKey, storySplitter, startStorySplit } = useMithril();
+  const { customApiKey, storySplitter, startStorySplit, pipelineSettings } = useMithril();
 
   const [phase, setPhase] = useState<GuidedIngestPhase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -360,7 +360,10 @@ export function useGuidedIngest(): UseGuidedIngest {
 
       runTextRef.current = text;
       fileNameRef.current = opts?.fileName || "Untitled";
-      numPartsRef.current = opts?.numParts ?? DEFAULT_NUM_PARTS;
+      // Explicit caller value wins, then 몇 화 from Stage 1 (IdConverter), then
+      // the guided-mode default of 1 (single part, no split call).
+      numPartsRef.current =
+        opts?.numParts ?? pipelineSettings?.episodeCount ?? DEFAULT_NUM_PARTS;
 
       try {
         // 1. Upload text to S3 (avoids Firestore 1MB limit).
@@ -400,7 +403,7 @@ export function useGuidedIngest(): UseGuidedIngest {
         setPhase("error");
       }
     },
-    [currentProjectId, resetRefs, submitGlossaryJob],
+    [currentProjectId, resetRefs, submitGlossaryJob, pipelineSettings],
   );
 
   return { phase, error, progress, run, reset };

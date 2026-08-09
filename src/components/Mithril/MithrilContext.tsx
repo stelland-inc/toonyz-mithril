@@ -23,10 +23,13 @@ import {
   getMetadata,
   updateCurrentStage as updateCurrentStageFirestore,
   getChapter,
+  getPipelineSettings as getPipelineSettingsFirestore,
+  savePipelineSettings as savePipelineSettingsFirestore,
   getStorySplits,
   saveStorySplits,
   deleteStorySplits,
   updateStorySplitsJobId,
+  recordPromptProvenance,
   saveCharacterSheetSettings,
   saveCharacter,
   clearCharacterSheet,
@@ -64,7 +67,7 @@ import {
   pushBgsToAssets as pushBgsToAssetsFirestore,
   type BackgroundDocument,
 } from "./services/firestore";
-import type { UploadType, StoryAdaptationDocument } from "./services/firestore/types";
+import type { UploadType, StoryAdaptationDocument, PipelineSettings } from "./services/firestore/types";
 import { deleteAllBackgroundImages, uploadDataset } from "./services/s3";
 import type { PendingDataset } from "./services/datasets/types";
 import { extractExamplesFromD1, approveExample } from "./services/examples";
@@ -213,7 +216,6 @@ interface GenerateStoryboardParams {
   videoCondition: string;
   soundCondition: string;
   imageGuide: string;
-  videoGuide: string;
   // New configuration parameters (from reference)
   targetTime?: string;
   customInstruction?: string;
@@ -268,6 +270,11 @@ interface MithrilContextProps {
   previousStage: number | null;
   goToNextStage: () => void;
   goToPreviousStage: () => void;
+  /** Reason the current stage is not ready to advance, or null when it is.
+   *  Set by the active stage component; cleared automatically on stage change so
+   *  an unmounted stage can never leave the Next button stuck. */
+  nextStageBlockedReason: string | null;
+  setNextStageBlockedReason: (reason: string | null) => void;
 
   // File management (Stage 1 - Upload Manager)
   uploadedFiles: File[];
@@ -295,7 +302,9 @@ interface MithrilContextProps {
 
   // Story Adaptation (Stage 4a)
   storyAdaptation: StoryAdaptationState;
-  saveStoryAdaptationResult: (data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>) => Promise<void>;
+  /** Resolves to the document as written (backfilled `sceneUid`s, frozen `originalScenes`),
+   *  or null when the save was skipped or failed. */
+  saveStoryAdaptationResult: (data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>) => Promise<StoryAdaptationDocument | null>;
   clearStoryAdaptation: (partIndex?: number) => Promise<void>;
   setStoryAdaptationGenerating: (isGenerating: boolean, error?: string | null) => void;
   setStoryAdaptationActivePartIndex: (partIndex: number) => void;
@@ -346,6 +355,13 @@ interface MithrilContextProps {
   uploadType: UploadType;
   setUploadType: (type: UploadType) => void;
   isStageSkipped: (stage: number) => boolean;
+
+  // Pipeline-wide settings (target duration/genre/instructions/episode count),
+  // set at Stage 1 (IdConverter), consumed later by StorySplitter
+  // (episodeCount -> numParts) and StoryAdaptation as defaults. The setter takes
+  // a partial patch and merges it.
+  pipelineSettings: PipelineSettings;
+  setPipelineSettings: (patch: PipelineSettings) => Promise<void>;
 
   // Reload data from Firestore
   reloadFromFirestore: () => Promise<void>;
@@ -485,6 +501,13 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     }
   }, [searchParams, currentProjectId, projectType, normalizeStageForPipeline]); // Note: currentStage intentionally omitted to avoid loops
 
+  // Stage-advance gate. Owned by whichever stage is mounted; reset on every
+  // stage change so a stale block can't outlive the component that set it.
+  const [nextStageBlockedReason, setNextStageBlockedReason] = useState<string | null>(null);
+  useEffect(() => {
+    setNextStageBlockedReason(null);
+  }, [currentStage]);
+
   // Custom API Key state
   const [customApiKey, setCustomApiKeyState] = useState<string>("");
 
@@ -607,6 +630,17 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     setUploadTypeState(type);
   }, []);
 
+  // Pipeline-wide settings state (target duration/genre/instructions/episode count)
+  const [pipelineSettings, setPipelineSettingsState] = useState<PipelineSettings>({});
+
+  // Merge-write a partial patch so saving one field never drops the others.
+  const setPipelineSettings = useCallback(async (patch: PipelineSettings) => {
+    setPipelineSettingsState(prev => ({ ...prev, ...patch }));
+    if (currentProjectId) {
+      await savePipelineSettingsFirestore(currentProjectId, patch);
+    }
+  }, [currentProjectId]);
+
   // Check if a stage should be skipped based on upload type
   const isStageSkipped = useCallback((stage: number): boolean => {
     // Stage 2 (Story Splitter) is skipped when upload type is 'chapter'
@@ -643,6 +677,10 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       if (chapterData) {
         setUploadTypeState(chapterData.uploadType || 'novel');
       }
+
+      // Pipeline-wide settings live in their own doc — written at Stage 1 before
+      // any chapter exists, so this must not be nested in the chapter block.
+      setPipelineSettingsState(await getPipelineSettingsFirestore(currentProjectId));
 
       // Story splitter data + active-job restoration (stays inline — touches refs)
       const storySplitsData = await getStorySplits(currentProjectId);
@@ -1102,25 +1140,28 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
   const saveStoryAdaptationResult = useCallback(async (
     data: Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>
   ) => {
-    if (!currentProjectId) return;
+    if (!currentProjectId) return null;
     try {
       const partIndex = data.partIndex ?? storyAdaptation.activePartIndex ?? 0;
       const normalizedData = { ...data, partIndex };
-      await saveStoryAdaptation(currentProjectId, normalizedData);
+      // The written doc, not the input: it carries the backfilled `sceneUid`s and the
+      // frozen `originalScenes` that pair capture (#736) joins on. Keeping the input in
+      // state instead would drop both until the next page load.
+      const saved = await saveStoryAdaptation(currentProjectId, normalizedData);
       setStoryAdaptation(prev => ({
         ...prev,
-        result: prev.activePartIndex === partIndex
-          ? { ...normalizedData, projectId: currentProjectId } as StoryAdaptationDocument
-          : prev.result,
+        result: prev.activePartIndex === partIndex ? saved : prev.result,
         parts: {
           ...prev.parts,
-          [partIndex]: { ...normalizedData, projectId: currentProjectId } as StoryAdaptationDocument,
+          [partIndex]: saved,
         },
         isGenerating: false,
         error: null,
       }));
+      return saved;
     } catch (error) {
       console.error("Error saving story adaptation:", error);
+      return null;
     }
   }, [currentProjectId, storyAdaptation.activePartIndex]);
 
@@ -1305,7 +1346,6 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           soundCondition: params.soundCondition,
           // Guides
           imageGuide: params.imageGuide,
-          videoGuide: params.videoGuide,
           // New configuration
           targetTime: params.targetTime,
           customInstruction: [
@@ -1469,6 +1509,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "API request failed");
+
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
 
       // Update Firestore with new imagePrompt and imagePromptEnd values
       if (currentProjectId) {
@@ -1839,6 +1885,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       });
 
       const data = await response.json();
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
+
       if (!response.ok) throw new Error(data.error || "API request failed");
 
       const analyzedBackgrounds: {
@@ -2061,6 +2113,13 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "API request failed");
+
+      // #712 — direct routes are the only unversioned edge of the pipeline
+      // (logAICall is a prod no-op), so record which prompt produced this.
+      // Best-effort inside the helper; never throws.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
 
       // Create characters without IDs first
       const charactersFromApi = data.characters.map((c: { name: string; appearance: string; clothing: string; personality: string; backgroundStory: string }) => ({
@@ -2403,6 +2462,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         setCurrentStage,
         previousStage,
         goToNextStage,
+        nextStageBlockedReason,
+        setNextStageBlockedReason,
         goToPreviousStage,
         // File management
         uploadedFiles,
@@ -2470,6 +2531,9 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         uploadType,
         setUploadType,
         isStageSkipped,
+        // Pipeline-wide settings (Stage 1 -> StoryAdaptation defaults)
+        pipelineSettings,
+        setPipelineSettings,
         // Reload
         reloadFromFirestore,
         // Splitter crop event bus

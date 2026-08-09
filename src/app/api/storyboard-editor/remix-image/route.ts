@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
 import { validateImageOutput } from '@/lib/ai/validators/image';
 import { AIOutputError } from '@/lib/ai/errors';
+import { storyboardEditorRemixV1 } from '@/lib/ai/prompts/storyboard-editor';
+import { buildPromptProvenance } from '@/lib/ai/prompts/provenance';
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-2.5-flash-image";
+const STAGE = "storyboard-editor-remix";
 
 interface RemixImageRequest {
   originalImage: string; // Base64 of the original generated image
@@ -58,13 +65,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const systemMsg = `
-Modify the provided anime screenshot.
-Instruction: ${remixPrompt}
-Context: ${originalContext}
-STRICTLY maintain character colors from Asset References and overall style.
-REMOVE all text, bubbles, and borders.
-`;
+    const systemMsg = storyboardEditorRemixV1.render({ remixPrompt, originalContext });
 
     const parts: Array<{ text: string } | { inlineData: { data: string; mimeType: string } }> = [];
 
@@ -83,7 +84,7 @@ REMOVE all text, bubbles, and borders.
     const response = await callGeminiImage({
       apiKey,
       params: {
-        model: "gemini-2.5-flash-image",
+        model: MODEL,
         contents: { parts },
         config: {
           imageConfig: {
@@ -91,7 +92,7 @@ REMOVE all text, bubbles, and borders.
           },
         },
       },
-      meta: { stage: 'storyboard-editor-remix-image', routeKind: 'direct' },
+      meta: { stage: STAGE, routeKind: 'direct', promptVersion: storyboardEditorRemixV1.version },
     });
 
     // Extract image from response
@@ -111,7 +112,10 @@ REMOVE all text, bubbles, and borders.
             }
             throw err;
           }
-          return NextResponse.json({ imageBase64 });
+          return NextResponse.json({
+            imageBase64,
+            promptProvenance: buildPromptProvenance(storyboardEditorRemixV1, MODEL, STAGE),
+          });
         }
       }
     }

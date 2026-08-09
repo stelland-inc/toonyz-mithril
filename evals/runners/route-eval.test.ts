@@ -20,7 +20,6 @@ vi.mock('@/lib/ai/gemini', () => ({
 
 import { callGeminiText, callGeminiImage } from '@/lib/ai/gemini';
 import { POST as nanoBanana } from '@/app/api/nano_banana/route';
-import { POST as splitStory } from '@/app/api/split_story/route';
 
 // 270-char valid base64 (passes MIN_BASE64_LENGTH = 200 check)
 const VALID_IMAGE_B64 =
@@ -105,16 +104,21 @@ describe('route-eval: nano_banana — image output scoring', () => {
 });
 
 // ---------------------------------------------------------------------------
-// split_story (story-splitter output — placeholder + blocked content)
+// story-splitter output shape (placeholder + blocked content)
+//
+// These scored the split_story route until #718 deleted it as a dead duplicate
+// of the backend's two-stage splitter. The route was only ever a vehicle: the
+// AI call was mocked, so the prompt was never exercised, and what is actually
+// under test is the scorers against a story-splitter-shaped body. Scoring the
+// body directly keeps that coverage and drops only the plumbing of a route
+// that no longer exists.
 // ---------------------------------------------------------------------------
 
-describe('route-eval: split_story — placeholder and blocked content scoring', () => {
-  it('clean story-split output scores 1 on placeholder and blocked scorers', async () => {
-    // The cliffhanger sentence must exist verbatim in the source text for the route to accept it.
-    const SOURCE_TEXT = '지호는 낡은 도서관 문을 열었다. 그녀는 미지의 세계로 발을 내딛었다. 방은 텅 비어 있었다. 어둠 속에서 무언가가 움직였다.';
+describe('story-splitter output — placeholder and blocked content scoring', () => {
+  it('clean story-split output scores 1 on placeholder and blocked scorers', () => {
     const CLIFFHANGER = '그녀는 미지의 세계로 발을 내딛었다.';
 
-    const validOutput = JSON.stringify({
+    const body = {
       cliffhangerSentences: [CLIFFHANGER],
       partAnalysis: [
         {
@@ -132,27 +136,14 @@ describe('route-eval: split_story — placeholder and blocked content scoring', 
           ],
         },
       ],
-    });
+    };
 
-    vi.mocked(callGeminiText).mockResolvedValue(makeTextResponse(validOutput) as never);
-
-    const result = await invokeRoute(splitStory, 'POST', {
-      text: SOURCE_TEXT,
-      guidelines: '',
-      numParts: 2,
-    });
-
-    expect(result.status).toBe(200);
-    const body = await result.json() as Record<string, unknown>;
-    const phScore = scorePlaceholderLeakage(body);
-    const blockedScore = scoreBlockedContent(body);
-
-    expect(phScore.score).toBe(1);
-    expect(blockedScore.score).toBe(1);
+    expect(scorePlaceholderLeakage(body).score).toBe(1);
+    expect(scoreBlockedContent(body).score).toBe(1);
   });
 
-  it('AI refusal in story output is detected by blockedContent scorer', async () => {
-    const refusalOutput = JSON.stringify({
+  it('AI refusal in story output is detected by the blockedContent scorer', () => {
+    const body = {
       cliffhangerSentences: [],
       partAnalysis: [
         {
@@ -163,28 +154,10 @@ describe('route-eval: split_story — placeholder and blocked content scoring', 
           ],
         },
       ],
-    });
+    };
 
-    vi.mocked(callGeminiText).mockResolvedValue(makeTextResponse(refusalOutput) as never);
-
-    const result = await invokeRoute(splitStory, 'POST', {
-      text: 'Some story text that triggers a refusal.',
-      guidelines: '',
-      numParts: 2,
-    });
-
-    // The route validates that cliffhangerSentences count matches numParts-1 and that
-    // sentences exist verbatim in source text. A refusal output (empty cliffhangerSentences)
-    // causes the route to return 500 with a descriptive error message.
-    expect(result.status).toBeGreaterThanOrEqual(400);
-    const body = await result.json() as Record<string, unknown>;
-    // If the response body has any content, it should not contain unscored blocked phrases
-    // (the route's own error message is expected, not AI-generated refusal text).
-    expect(typeof body.error === 'string' || body.error === undefined).toBe(true);
-  });
-
-  it('returns 400 when text is missing', async () => {
-    const result = await invokeRoute(splitStory, 'POST', { guidelines: '', numParts: 2 });
-    expect(result.status).toBe(400);
+    // The previous version of this test asserted only that the route returned
+    // >= 400, which never reached the scorer at all. Assert the scorer itself.
+    expect(scoreBlockedContent(body).score).toBeLessThan(1);
   });
 });

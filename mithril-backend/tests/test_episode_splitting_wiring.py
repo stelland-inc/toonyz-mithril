@@ -26,11 +26,11 @@ def stub_calls(monkeypatch):
     """Stub the three model calls; record what each batch was asked."""
     calls = {"split": [], "summary": [], "analyze": 0}
 
-    async def fake_analyze(api_key, part_text, guidelines, part_index, total_parts):
+    async def fake_analyze(job_id, api_key, part_text, guidelines, part_index, total_parts):
         calls["analyze"] += 1
         return [{"sentence": "s", "reason": "r"}]
 
-    async def fake_summary(api_key, tail_text, previous_summary):
+    async def fake_summary(job_id, api_key, tail_text, previous_summary):
         calls["summary"].append(tail_text)
         return f"summary-{len(calls['summary'])}"
 

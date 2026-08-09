@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { Type } from "@google/genai";
 import { callGeminiText, normalizeGeminiError } from "@/lib/ai/gemini";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
+import { mangaDetectCharacterBboxV1 } from '@/lib/ai/prompts/manga';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-2.5-flash";
+const STAGE = "manga-detect-character-bbox";
 
 interface DetectCharacterBboxRequest {
   image: string; // base64 jpeg of the panel crop
@@ -53,13 +60,15 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
       );
     }
 
-    const descriptor = character_description?.trim() ? ` (${character_description.trim()})` : "";
-    const prompt = `Find "${character_name}"${descriptor} in this image. Return found=true and a tight box_2d [ymin,xmin,ymax,xmax] 0-1000 around the character figure. If not found, return found=false and box_2d=[0,0,1000,1000].`;
+    const prompt = mangaDetectCharacterBboxV1.render({
+      characterName: character_name,
+      characterDescription: character_description,
+    });
 
     const response = await callGeminiText({
       apiKey,
       params: {
-        model: "gemini-2.5-flash",
+        model: MODEL,
         contents: {
           parts: [
             { inlineData: { data: image, mimeType: "image/jpeg" } },
@@ -72,11 +81,15 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
           temperature: 0.1,
         },
       },
-      meta: { stage: "manga-detect-character-bbox", routeKind: "direct" },
+      meta: {
+        stage: STAGE,
+        routeKind: "direct",
+        promptVersion: mangaDetectCharacterBboxV1.version,
+      },
     });
 
     void recordTextCredit({
-      model: "gemini-2.5-flash",
+      model: MODEL,
       usageMetadata: response.usageMetadata,
       jobType: "manga_detect_character_bbox",
     });
@@ -92,10 +105,18 @@ export async function POST(request: NextRequest): Promise<NextResponse<DetectCha
     };
 
     if (!result.found || !Array.isArray(result.box_2d) || result.box_2d.length !== 4) {
-      return NextResponse.json({ success: true, box_2d: null });
+      return NextResponse.json({
+        success: true,
+        box_2d: null,
+        promptProvenance: buildPromptProvenance(mangaDetectCharacterBboxV1, MODEL, STAGE),
+      });
     }
 
-    return NextResponse.json({ success: true, box_2d: result.box_2d });
+    return NextResponse.json({
+      success: true,
+      box_2d: result.box_2d,
+      promptProvenance: buildPromptProvenance(mangaDetectCharacterBboxV1, MODEL, STAGE),
+    });
   } catch (error: unknown) {
     console.error("[detect-character-bbox] Error:", error);
     return NextResponse.json(

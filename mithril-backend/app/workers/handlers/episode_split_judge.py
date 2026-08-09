@@ -16,6 +16,7 @@ import logging
 from typing import Any
 
 from app.config import get_settings
+from app.prompts.episode_split_judge import ACTIVE_EPISODE_SPLIT_JUDGE_PROMPT
 from app.workers.handlers.judge_qa import run_judge_gate
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,7 @@ def _response_schema() -> dict:
 
 
 def _build_prompt(episodes: list[dict]) -> str:
+    """Build the Gate 2 judge prompt (text moved to app/prompts/episode_split_judge.py, #717)."""
     lines = "\n".join(
         f"- Episode {e.get('episode_number', '?')} "
         f"({e.get('char_count', '?')} chars) ends on: "
@@ -54,25 +56,7 @@ def _build_prompt(episodes: list[dict]) -> str:
         f"  splitter's rationale: {str(e.get('reason') or '(none)')[:200]}"
         for e in episodes
     )
-    return f"""You are auditing episode endings for a serialized web novel.
-
-Each line below is the FINAL sentence of one episode, chosen by an automated
-splitter. Judge only one thing: does that ending create curiosity — does a
-reader finishing there want to open the next episode immediately?
-
-A strong ending does at least one of: reverses an expectation, puts someone in
-danger, reveals or withholds something decisive, cuts an emotional beat short,
-or opens a new conflict. A weak ending resolves everything, trails off on
-description or scene-setting, or stops at an arbitrary point in a conversation.
-
-Episode endings:
-{lines}
-
-Score each ending's curiosity 1-10. Return JSON only. "verdict" is "fail" if any
-ending scores 4 or lower; otherwise "pass". List every ending scoring 6 or lower
-in "weak_endings" with a one-line reason, even when the verdict is "pass".
-Empty list when every ending scores above 6.
-"""
+    return ACTIVE_EPISODE_SPLIT_JUDGE_PROMPT.render(lines=lines)
 
 
 async def _judge_fn(job_id: str) -> dict[str, Any]:
@@ -108,7 +92,11 @@ async def _judge_fn(job_id: str) -> dict[str, Any]:
         _build_prompt(sampled_episodes),
         _response_schema(),
         max_output_tokens=4096,
-        meta={"stage": "gate2_episode_curiosity_judge", "job_id": job_id},
+        meta={
+            "stage": "gate2_episode_curiosity_judge",
+            "job_id": job_id,
+            "prompt_version": ACTIVE_EPISODE_SPLIT_JUDGE_PROMPT.version,
+        },
     )
 
     verdict = str(result.get("verdict") or "pass")

@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { ImageIcon, Sparkles, Download, Save, RefreshCw, CheckCircle2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { updateMetadata } from "../services/firestore/metadata";
+import { recordPromptProvenance } from "../services/firestore/promptProvenance";
 import { getMetadata } from "../services/firestore/metadata";
 import { uploadThumbnailImage } from "../services/s3/images";
 import { scoreCandidates, type ThumbnailClip } from "./utils/thumbnailScoring";
@@ -72,13 +73,17 @@ export default function ThumbnailCreator({
 
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error || "Generation failed");
+
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      await recordPromptProvenance(projectId, data.promptProvenance);
       return { base64: data.imageBase64, label };
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed";
       toast({ title: `Thumbnail ${index + 1} failed`, description: message, variant: "destructive" });
       return null;
     }
-  }, [aspectRatio, apiKey, toast]);
+  }, [aspectRatio, apiKey, projectId, toast]);
 
   const handleGenerateAuto = useCallback(async () => {
     if (clips.length === 0) {
@@ -133,6 +138,10 @@ export default function ThumbnailCreator({
       });
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error || "Generation failed");
+
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      await recordPromptProvenance(projectId, data.promptProvenance);
       setCustomOptions((prev) => [{ base64: data.imageBase64, label: "Custom" }, ...prev]);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed";
@@ -140,7 +149,7 @@ export default function ThumbnailCreator({
     } finally {
       setIsGeneratingCustom(false);
     }
-  }, [customPrompt, aspectRatio, apiKey, toast]);
+  }, [customPrompt, aspectRatio, apiKey, projectId, toast]);
 
   const handleSave = useCallback(async () => {
     if (!selectedBase64 || !projectId) return;

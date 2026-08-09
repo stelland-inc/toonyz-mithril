@@ -20,6 +20,8 @@ from app.core.errors import (
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
+from app.prompts.panel_splitter import ACTIVE_PANEL_SPLITTER_DETECT_PROMPT
+from app.providers.llm.gemini import log_ai_call
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import upload_image
 
@@ -139,26 +141,7 @@ async def detect_panels_with_gemini(
     """Call Gemini to detect panels in manga/comic page."""
     client = genai.Client(api_key=api_key)
 
-    direction_desc = "right-to-left (Manga)" if reading_direction == "rtl" else "left-to-right (Western Comic)"
-
-    system_instruction = f"""You are an expert at analyzing manga and comic pages for animation storyboard creation.
-Analyze the image and detect individual panels that could be animated separately.
-
-Reading Direction: {direction_desc}
-
-For each panel, return bounding box coordinates in [ymin, xmin, ymax, xmax] format using 0-1000 scale.
-Order panels according to the reading direction.
-
-Include:
-- Main story panels (separate overlapping panels)
-- Character close-ups
-- Action sequences
-- Background/scenery panels
-
-Exclude:
-- Speech bubbles (they're part of containing panel)
-- Sound effects only
-- Page margins"""
+    system_instruction = ACTIVE_PANEL_SPLITTER_DETECT_PROMPT.render(reading_direction=reading_direction)
 
     response_schema = {
         "type": "OBJECT",
@@ -193,6 +176,8 @@ Exclude:
     # Retry with exponential backoff
     max_retries = 3
     delay = 2000  # ms
+    import time as _time
+    _started = _time.monotonic()
 
     for attempt in range(max_retries):
         try:
@@ -207,6 +192,15 @@ Exclude:
                     response_mime_type="application/json",
                     response_schema=response_schema,
                 ),
+            )
+            # #717 — prompt_version reaches a structured log line, same convention
+            # as app/providers/image/gemini.py.
+            log_ai_call(
+                stage=ACTIVE_PANEL_SPLITTER_DETECT_PROMPT.id,
+                prompt_version=ACTIVE_PANEL_SPLITTER_DETECT_PROMPT.version,
+                model=MODEL_NAME,
+                latency_ms=(_time.monotonic() - _started) * 1000,
+                status="success",
             )
             break
         except Exception as e:
