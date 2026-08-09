@@ -2205,6 +2205,18 @@ export const TRANSLATIONS = {
   story_adaptation_cmp_cancelled: { ko: "실행이 취소되었습니다", en: "was cancelled" },
   story_adaptation_cmp_failed: { ko: "실행이 실패했습니다", en: "failed" },
   story_adaptation_cmp_generating: { ko: "생성 중: ", en: "Generating " },
+  confirm_delete_title: { ko: "삭제 확인", en: "Confirm delete" },
+  confirm_delete_message: { ko: "삭제하시면 다시 되돌릴 수 없습니다. 정말 삭제하시겠습니까?", en: "This cannot be undone. Delete anyway?" },
+  confirm_delete_cancel: { ko: "취소", en: "Cancel" },
+  confirm_delete_confirm: { ko: "삭제", en: "Delete" },
+  storysplitter_upload_txt_only: { ko: "텍스트 파일(.txt)만 업로드할 수 있습니다.", en: "Only .txt files can be uploaded." },
+  storysplitter_upload_too_large: { ko: "파일이 너무 큽니다 (최대 10MB)", en: "File is too large (10MB max)" },
+  storysplitter_upload_read_error: { ko: "파일을 읽는 중 오류가 발생했습니다.", en: "Something went wrong while reading the file." },
+  storysplitter_recommended_limit: { ko: "권장 한도", en: "recommended limit" },
+  storysplitter_large_input_danger_title: { ko: "대용량 입력 — 처리 시간이 길어질 수 있습니다", en: "Large input — processing may take a while" },
+  storysplitter_large_input_danger_body: { ko: "현재 입력({current}자)이 권장 한도({limit}자)를 초과합니다. 처리는 가능하지만 AI 분석 단계를 병렬로 나누어 실행하므로 완료까지 수 분이 소요될 수 있습니다. 안정적인 처리를 위해 에피소드당 8,000자 기준으로 분량을 확인해 주세요.", en: "The current input ({current} characters) is over the recommended limit ({limit}). It will still run, but the AI analysis stage is split across parallel batches, so it can take several minutes. For a stable run, aim for about 8,000 characters per episode." },
+  storysplitter_large_input_warn_title: { ko: "대용량 입력 — 처리 가능하나 주의 필요", en: "Large input — workable, but worth a look" },
+  storysplitter_large_input_warn_body: { ko: "현재 입력({current}자)이 {limit}자를 초과합니다. 분할 및 분석은 정상적으로 진행되며, 파트 수를 늘릴수록 더 정확한 분석이 가능합니다.", en: "The current input ({current} characters) is over {limit}. Splitting and analysis run normally; raising the part count makes the analysis more accurate." },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

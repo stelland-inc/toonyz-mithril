@@ -5,7 +5,7 @@ import { useMithril } from "./MithrilContext";
 import { useEvalScores } from "./shared/useEvalScores";
 import { EvalBadge } from "./shared/EvalBadge";
 import { useLanguage } from "@/contexts/LanguageContext";
-import type { Translate, TranslationKey } from "@/lib/i18n";
+import { interpolate, type Translate, type TranslationKey } from "@/lib/i18n";
 import { useProject } from "@/contexts/ProjectContext";
 import { getChapter, getIdConverter } from "./services/firestore";
 import { GENRE_PRESETS } from "./StorySplitter/genrePresets";
@@ -199,13 +199,13 @@ export default function StorySplitter() {
   // Handle file upload
   const handleFileUpload = useCallback(async (file: File) => {
     if (!file.name.endsWith('.txt') && file.type !== 'text/plain') {
-      alert('텍스트 파일(.txt)만 업로드할 수 있습니다.');
+      alert(t("storysplitter_upload_txt_only"));
       return;
     }
 
     const maxSize = 10 * 1024 * 1024; // 10MB
     if (file.size > maxSize) {
-      alert('파일이 너무 큽니다 (최대 10MB)');
+      alert(t("storysplitter_upload_too_large"));
       return;
     }
 
@@ -216,11 +216,11 @@ export default function StorySplitter() {
       setFileName(file.name);
     } catch (err) {
       console.error('Error reading file:', err);
-      alert('파일을 읽는 중 오류가 발생했습니다.');
+      alert(t("storysplitter_upload_read_error"));
     } finally {
       setIsUploading(false);
     }
-  }, []);
+  }, [t]);
 
   const handleFileInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -308,7 +308,7 @@ export default function StorySplitter() {
                 <div className="flex items-center gap-2">
                   <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${badgeClass}`}>
                     {originalText.length.toLocaleString()} {t("chars")}
-                    {" "}/ {CHAR_RECOMMENDED_MAX.toLocaleString()} 권장 한도 ({pct}%)
+                    {" "}/ {CHAR_RECOMMENDED_MAX.toLocaleString()} {t("storysplitter_recommended_limit")} ({pct}%)
                   </span>
                 </div>
               );
@@ -346,19 +346,22 @@ export default function StorySplitter() {
           <div className="space-y-1">
             {getCharCountStatus(originalText.length) === "danger" ? (
               <>
-                <p className="font-semibold">대용량 입력 — 처리 시간이 길어질 수 있습니다</p>
+                <p className="font-semibold">{t("storysplitter_large_input_danger_title")}</p>
                 <p>
-                  현재 입력({originalText.length.toLocaleString()}자)이 권장 한도({CHAR_DANGER.toLocaleString()}자)를 초과합니다.
-                  처리는 가능하지만 AI 분석 단계를 병렬로 나누어 실행하므로 완료까지 수 분이 소요될 수 있습니다.
-                  안정적인 처리를 위해 에피소드당 8,000자 기준으로 분량을 확인해 주세요.
+                  {interpolate(t("storysplitter_large_input_danger_body"), {
+                    current: originalText.length.toLocaleString(),
+                    limit: CHAR_DANGER.toLocaleString(),
+                  })}
                 </p>
               </>
             ) : (
               <>
-                <p className="font-semibold">대용량 입력 — 처리 가능하나 주의 필요</p>
+                <p className="font-semibold">{t("storysplitter_large_input_warn_title")}</p>
                 <p>
-                  현재 입력({originalText.length.toLocaleString()}자)이 {CHAR_WARN.toLocaleString()}자를 초과합니다.
-                  분할 및 분석은 정상적으로 진행되며, 파트 수를 늘릴수록 더 정확한 분석이 가능합니다.
+                  {interpolate(t("storysplitter_large_input_warn_body"), {
+                    current: originalText.length.toLocaleString(),
+                    limit: CHAR_WARN.toLocaleString(),
+                  })}
                 </p>
               </>
             )}

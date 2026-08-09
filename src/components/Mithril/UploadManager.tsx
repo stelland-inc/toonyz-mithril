@@ -12,7 +12,11 @@ import type { UploadType } from "./services/firestore/types";
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 
-// List of available sample files in public/samples folder with thumbnails
+// List of available sample files in public/samples folder with thumbnails.
+// The names are the Korean web novels' own titles — content, not UI chrome — and they have to
+// match the filenames in public/samples. Translating them would break the lookup and mislabel
+// the work. Same list, same reason, in IdConverter.tsx.
+/* eslint-disable mithril/no-raw-hangul */
 const SAMPLE_FILES = [
   {
     name: "내 딸이 검술천재",
@@ -65,6 +69,7 @@ const SAMPLE_FILES = [
     thumbnail: "/samples/thumbnails/주인공들이 동물센터로 쳐들어왔다.jpg",
   },
 ];
+/* eslint-enable mithril/no-raw-hangul */
 
 export default function UploadManager() {
   const { language, dictionary } = useLanguage();

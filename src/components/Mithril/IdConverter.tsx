@@ -30,7 +30,11 @@ import { guidelinesForGenre } from "./StorySplitter/genrePresets";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
-// Sample files from UploadManager
+// Sample files from UploadManager.
+// The names are the Korean web novels' own titles — content, not UI chrome — and they have to
+// match the filenames in public/samples. Translating them would break the lookup and mislabel
+// the work. Same list, same reason, in UploadManager.tsx.
+/* eslint-disable mithril/no-raw-hangul */
 const SAMPLE_FILES = [
   {
     name: "내 딸이 검술천재",
@@ -83,6 +87,7 @@ const SAMPLE_FILES = [
     thumbnail: "/samples/thumbnails/주인공들이 동물센터로 쳐들어왔다.jpg",
   },
 ];
+/* eslint-enable mithril/no-raw-hangul */
 
 interface ProjectState {
   fileName: string;

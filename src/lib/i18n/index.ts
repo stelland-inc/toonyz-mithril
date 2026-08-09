@@ -19,6 +19,18 @@ export function translate(key: TranslationKey, language: Language): string {
 }
 
 /**
+ * Fill `{name}` placeholders in a translated string.
+ *
+ * The alternative — splitting a sentence into fragments around the interpolated value and
+ * concatenating them in JSX — bakes Korean word order into the markup, so the English row
+ * can never read right. Keep whole sentences in the CSV and substitute here instead.
+ * An unknown placeholder is left as-is rather than blanked, so a typo is visible.
+ */
+export function interpolate(text: string, values: Record<string, string | number>): string {
+  return text.replace(/\{(\w+)\}/g, (match, name) => (name in values ? String(values[name]) : match));
+}
+
+/**
  * The generated table in the shape `phrase(dictionary, key, language)` expects.
  * Built once at module load — this is what removes the runtime `fetch` and with it the
  * first-paint empty-string flash. The 526 consumer-site `phrase()` call sites are unaffected.

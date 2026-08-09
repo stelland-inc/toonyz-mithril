@@ -1024,6 +1024,9 @@ export default function WebnovelTrailer() {
                     soraPrompt:          frame.soraPrompt ?? null,
                     veoPromptOverride:   frame.veoPromptOverride ?? null,
                     pixaiPrompt:         frame.pixaiPrompt ?? null,
+                    // `Clip.length` is persisted as "5초" — a stored data format read back by
+                    // the video stages, not a rendered label.
+                    // eslint-disable-next-line mithril/no-raw-hangul
                     length:              `${frame.clipLength || '5'}초`,
                     videoApi:            frame.videoApi ?? null,
                     partIndex:           frame.partIndex ?? 0,
@@ -1318,6 +1321,8 @@ export default function WebnovelTrailer() {
               soraPrompt:          frame.soraPrompt ?? null,
               veoPromptOverride:   frame.veoPromptOverride ?? null,
               pixaiPrompt:         frame.pixaiPrompt ?? null,
+              // `Clip.length` is persisted as "5초" — a stored data format, not a label.
+              // eslint-disable-next-line mithril/no-raw-hangul
               length:              `${frame.clipLength || '5'}초`,
               videoApi:            frame.videoApi ?? null,
               partIndex:           frame.partIndex ?? 0,
@@ -1406,6 +1411,8 @@ export default function WebnovelTrailer() {
               soraPrompt:          frame.soraPrompt ?? null,
               veoPromptOverride:   frame.veoPromptOverride ?? null,
               pixaiPrompt:         frame.pixaiPrompt ?? null,
+              // `Clip.length` is persisted as "5초" — a stored data format, not a label.
+              // eslint-disable-next-line mithril/no-raw-hangul
               length:              `${frame.clipLength || '5'}초`,
               videoApi:            frame.videoApi ?? null,
               partIndex:           frame.partIndex ?? 0,
@@ -1850,6 +1857,8 @@ export default function WebnovelTrailer() {
     setFrames((prev) => {
       const updated = prev.map((f) => (f.id === id ? { ...f, clipLength: duration } : f));
       const frame = updated.find((f) => f.id === id);
+      // Stored `Clip.length` format, not a label.
+      // eslint-disable-next-line mithril/no-raw-hangul
       if (frame) debounceSaveClip(frame, { length: `${duration}초` });
       return updated;
     });
@@ -2113,6 +2122,8 @@ export default function WebnovelTrailer() {
         sceneIndex: 0,
         sceneTitle: `Clip ${newFrame.frameNumber}`,
         videoPrompt: '',
+        // Stored `Clip.length` format, not a label.
+        // eslint-disable-next-line mithril/no-raw-hangul
         length: '5초',
         videoApi: null,
         partIndex: selectedPartIndex,

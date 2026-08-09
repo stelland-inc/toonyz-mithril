@@ -679,6 +679,10 @@ export default function WebnovelStoryboardGenerator() {
           );
         };
 
+        // Korean spellings here are *input* data, not UI: they match column headers in
+        // operator-supplied CSV/XLSX storyboards. They have to stay literal in both
+        // languages, so they are not translation keys.
+        /* eslint-disable mithril/no-raw-hangul */
         const idx = {
           scene: findIdx(["Scene", "씬", "시나리오"]),
           clip: findIdx(["Clip", "클립", "번호"]),
@@ -716,6 +720,7 @@ export default function WebnovelStoryboardGenerator() {
           trailerScriptKo: findIdx(["Trailer Script (Ko)", "트레일러 스크립트 (Ko)"]),
           trailerScriptEn: findIdx(["Trailer Script (En)", "트레일러 스크립트 (En)"]),
         };
+        /* eslint-enable mithril/no-raw-hangul */
 
         // Detect if this is the new A/B/C/D format
         const hasAbcdFormat = idx.imgA1 !== -1;

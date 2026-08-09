@@ -2,5 +2,38 @@
   "extends": [
     "next/core-web-vitals",
     "plugin:storybook/recommended"
+  ],
+  "plugins": ["mithril"],
+  "overrides": [
+    {
+      // Issue #756: user-facing copy belongs in public/translations.csv, not in the component.
+      "files": ["src/components/Mithril/**/*.tsx"],
+      "rules": {
+        "mithril/no-raw-hangul": "error"
+      }
+    },
+    {
+      // Outside epic #745, which covers text-to-video and webnovel-trailer only. These stages
+      // were never migrated, so the rule would report ~80 pre-existing strings the epic did not
+      // touch. Delete a line from this list when its stage is localized.
+      "files": [
+        "src/components/Mithril/AnimeBgStudio/**",
+        "src/components/Mithril/GuidedFlow/**",
+        "src/components/Mithril/ImageToVideo/**",
+        "src/components/Mithril/KreaStyleConverter/**",
+        "src/components/Mithril/ModelsLabStyleConverter/**",
+        "src/components/Mithril/NsfwTextToVideoGenerator/**",
+        "src/components/Mithril/QaReview/**",
+        "src/components/Mithril/StoryboardGenerator/**",
+        "src/components/Mithril/Studio/**",
+        "src/components/Mithril/StyleConverter/**",
+        "src/components/Mithril/VideoGenerator/**",
+        "src/components/Mithril/VideoInpaint/**",
+        "src/components/Mithril/VideoToVideo/**"
+      ],
+      "rules": {
+        "mithril/no-raw-hangul": "off"
+      }
+    }
   ]
 }

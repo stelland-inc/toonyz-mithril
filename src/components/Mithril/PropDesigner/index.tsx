@@ -353,6 +353,8 @@ export default function PropDesigner() {
         sfxEn: getIdx(["SFX (En)"]),
         bgm: getIdx(["BGM (Ko)"]),
         bgmEn: getIdx(["BGM (En)"]),
+        // Input CSV column header, not UI copy — has to stay literal in both languages.
+        // eslint-disable-next-line mithril/no-raw-hangul
         refFileName: getIdx(["Reference Filename", "Reference Image", "Ref Image", "참조 이미지"]),
       };
 
@@ -397,6 +399,8 @@ export default function PropDesigner() {
         const row = rows[i];
         if (!row || row.length === 0) continue;
         const firstCol = row[0]?.trim() || "";
+        // Input CSV row label, not UI copy.
+        // eslint-disable-next-line mithril/no-raw-hangul
         if (firstCol.toLowerCase().includes("genre") || firstCol.toLowerCase().includes("장르")) {
           if (row.length > 1 && row[1]?.trim()) {
             parsedGenre = row[1].trim();

@@ -175,6 +175,7 @@
     "autoprefixer": "^10.4.19",
     "eslint": "^8",
     "eslint-config-next": "14.2.4",
+    "eslint-plugin-mithril": "file:eslint-plugin-mithril",
     "eslint-plugin-storybook": "^0.10.1",
     "jsdom": "^29.1.1",
     "json-loader": "^0.5.7",
