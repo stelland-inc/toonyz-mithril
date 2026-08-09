@@ -12,6 +12,21 @@ import { parseCsv } from '@/utils/phrases';
 import { PROJECT_TYPE_CONFIGS } from '@/components/Mithril/config/projectTypes';
 
 export const TRANSLATIONS_CSV = path.join(process.cwd(), 'public', 'translations.csv');
+export const SRC_DIR = path.join(process.cwd(), 'src');
+
+/** The generated module lists every key by definition, so scanning it would find them all "used". */
+const GENERATED_MODULE = path.join(SRC_DIR, 'lib', 'i18n', 'translations.generated.ts');
+
+const SOURCE_FILE = /\.(?:ts|tsx|js|jsx)$/;
+const IDENTIFIER = /[A-Za-z0-9_]+/g;
+
+/**
+ * Keys the source scan can never see, because the key is computed at runtime rather than
+ * written as a literal. `phrase(dictionary, webnovel.genre.toLowerCase(), language)` in
+ * `AuthorWorkListComponent.tsx:53` resolves a genre code straight out of Firestore, so these
+ * rows are live even though nothing in `src/` mentions them.
+ */
+const DYNAMICALLY_REFERENCED_KEYS = new Set(['gl', 'manhwa']);
 
 /** Keys that must resolve to a real string for the pipeline UI to render. */
 export function requiredMithrilKeys(): string[] {
@@ -80,6 +95,73 @@ export function checkTranslations(csvText: string, options: CheckOptions = {}): 
   return errors;
 }
 
-export function checkTranslationsFile(file: string = TRANSLATIONS_CSV, options?: CheckOptions): string[] {
-  return checkTranslations(fs.readFileSync(file, 'utf8'), options);
+/**
+ * Every identifier-shaped token in `src/`. Deliberately coarser than "arguments to `t()` and
+ * `phrase()`": keys also arrive as `labelKey` fields on config objects and as values of
+ * `Record<string, TranslationKey>` maps, and a scan narrow enough to miss those would report
+ * live rows as dead. Over-reporting a key as used is a warning that does not fire; under-
+ * reporting one invites a delete that breaks the UI.
+ */
+export function collectSourceTokens(dir: string = SRC_DIR): Set<string> {
+  const tokens = new Set<string>();
+
+  const visit = (current: string) => {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== 'node_modules') visit(full);
+        continue;
+      }
+      if (!SOURCE_FILE.test(entry.name) || full === GENERATED_MODULE) continue;
+      for (const token of fs.readFileSync(full, 'utf8').match(IDENTIFIER) ?? []) tokens.add(token);
+    }
+  };
+
+  visit(dir);
+  return tokens;
+}
+
+/**
+ * Rows defined in the CSV that nothing in `src/` refers to — candidates for the #756 prune,
+ * reported as warnings because the scan cannot prove a row is dead.
+ *
+ * Matching is case-insensitive. The consumer site looks genres up as
+ * `webnovel.genre.toLowerCase()`, so `romancefantasy` is reachable wherever `romanceFantasy`
+ * appears. That does mean an unrelated identifier can mask a genuinely dead row, which is the
+ * direction to err in: a missed warning costs nothing, a wrong one invites a bad delete.
+ */
+export function findUnreferencedKeys(csvText: string, tokens: Set<string>): string[] {
+  const keys = parseCsv(csvText)
+    .slice(1)
+    .map((row) => row[0])
+    .filter(Boolean);
+
+  const lowercasedTokens = new Set([...tokens].map((token) => token.toLowerCase()));
+
+  return keys.filter(
+    (key) => !DYNAMICALLY_REFERENCED_KEYS.has(key) && !lowercasedTokens.has(key.toLowerCase()),
+  );
+}
+
+export interface TranslationsReport {
+  /** Defects that fail the build: duplicate key, missing `ko`/`en`, shifted columns. */
+  errors: string[];
+  /** Non-blocking: rows that look dead. Deleting one is a judgement call, not a lint fix. */
+  warnings: string[];
+}
+
+export function checkTranslationsFile(
+  file: string = TRANSLATIONS_CSV,
+  options?: CheckOptions,
+): TranslationsReport {
+  const csvText = fs.readFileSync(file, 'utf8');
+  const errors = checkTranslations(csvText, options);
+
+  // A structurally broken CSV parses into nonsense rows; scanning it would report noise.
+  if (errors.length > 0) return { errors, warnings: [] };
+
+  const warnings = findUnreferencedKeys(csvText, collectSourceTokens()).map(
+    (key) => `"${key}" is defined but never referenced in src/ — dead row? (#756)`,
+  );
+  return { errors, warnings };
 }

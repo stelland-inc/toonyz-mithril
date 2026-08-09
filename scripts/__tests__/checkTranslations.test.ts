@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { checkTranslations, checkTranslationsFile, requiredMithrilKeys } from '../lib/checkTranslations';
+import {
+  checkTranslations,
+  checkTranslationsFile,
+  findUnreferencedKeys,
+  requiredMithrilKeys,
+} from '../lib/checkTranslations';
 import { buildDictionary, parseCsv } from '@/utils/phrases';
 import fs from 'fs';
 import { TRANSLATIONS_CSV } from '../lib/checkTranslations';
@@ -48,9 +53,26 @@ describe('checkTranslations', () => {
   });
 });
 
+describe('findUnreferencedKeys', () => {
+  const csv = `${HEADER}\nused,코,,Used\ndead,코,,Dead\nromancefantasy,로판,,Romance Fantasy\ngl,GL,,GL\n`;
+
+  it('reports a key nothing in src refers to', () => {
+    expect(findUnreferencedKeys(csv, new Set(['used']))).toEqual(['dead', 'romancefantasy']);
+  });
+
+  it('treats a lowercase twin of a referenced key as used', () => {
+    // The consumer site looks genres up as `webnovel.genre.toLowerCase()`.
+    expect(findUnreferencedKeys(csv, new Set(['used', 'romanceFantasy']))).toEqual(['dead']);
+  });
+
+  it('never reports a key that is only reachable at runtime', () => {
+    expect(findUnreferencedKeys(csv, new Set())).not.toContain('gl');
+  });
+});
+
 describe('public/translations.csv', () => {
   it('has no defects', () => {
-    expect(checkTranslationsFile()).toEqual([]);
+    expect(checkTranslationsFile().errors).toEqual([]);
   });
 
   it('resolves a real ko and en name for every project type and stage', () => {
