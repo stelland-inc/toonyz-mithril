@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { phrase } from "@/utils/phrases";
 import { joinActionScript } from "../../services/firestore/types";
 import type { AdaptedScene, AdaptedClip } from "../../services/firestore/types";
 
@@ -48,8 +47,7 @@ function subjectToText(clip: AdaptedClip): string {
  * closing with X discards them.
  */
 export function SceneDetailPanel({ scene, sceneIndex, onSave, onClose }: SceneDetailPanelProps) {
-  const { language, dictionary } = useLanguage();
-  const t = (key: string, fallback: string) => phrase(dictionary, key, language) || fallback;
+  const { t } = useLanguage();
 
   const [draft, setDraft] = useState<AdaptedClip[]>(scene.clips ?? []);
   const [saved, setSaved] = useState(false);
@@ -82,7 +80,7 @@ export function SceneDetailPanel({ scene, sceneIndex, onSave, onClose }: SceneDe
       <div className="flex items-center justify-end gap-2">
         {saved && (
           <span className="text-xs text-green-600 dark:text-green-400">
-            {t("story_adaptation_detail_saved", "저장됨")}
+            {t("story_adaptation_detail_saved")}
           </span>
         )}
         <button
@@ -90,12 +88,12 @@ export function SceneDetailPanel({ scene, sceneIndex, onSave, onClose }: SceneDe
           onClick={handleSave}
           className="rounded-md bg-[#6E9E8E] px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#5B8878]"
         >
-          {t("story_adaptation_detail_save", "저장")}
+          {t("story_adaptation_detail_save")}
         </button>
         <button
           type="button"
           onClick={onClose}
-          aria-label={t("story_adaptation_detail_close", "닫기")}
+          aria-label={t("story_adaptation_detail_close")}
           className="rounded-md p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
         >
           <X className="h-4 w-4" />
@@ -106,7 +104,7 @@ export function SceneDetailPanel({ scene, sceneIndex, onSave, onClose }: SceneDe
       {actionScript && (
         <div className="rounded border border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-800 dark:bg-gray-800/60">
           <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-500">
-            Action Script
+            {t("story_adaptation_action_script")}
           </div>
           <p className="whitespace-pre-wrap text-xs leading-relaxed text-gray-700 dark:text-gray-300">
             {actionScript}
@@ -116,7 +114,7 @@ export function SceneDetailPanel({ scene, sceneIndex, onSave, onClose }: SceneDe
 
       {draft.length === 0 && (
         <p className="text-sm text-gray-400 dark:text-gray-600">
-          {t("story_adaptation_no_clips", "이 장면에는 클립이 없습니다.")}
+          {t("story_adaptation_no_clips")}
         </p>
       )}
 
@@ -128,7 +126,7 @@ export function SceneDetailPanel({ scene, sceneIndex, onSave, onClose }: SceneDe
 
           {/* 배경 → clip.backgroundContext */}
           <div>
-            <label className={labelClass}>{t("story_adaptation_detail_background", "배경")}</label>
+            <label className={labelClass}>{t("story_adaptation_detail_background")}</label>
             <textarea
               rows={2}
               className={`${inputClass} resize-none`}
@@ -139,18 +137,18 @@ export function SceneDetailPanel({ scene, sceneIndex, onSave, onClose }: SceneDe
 
           {/* 주목지점 → focusCharacter+propNotes / action / characterEmotions / atmosphere */}
           <div>
-            <span className={labelClass}>{t("story_adaptation_detail_focus_points", "주목지점")}</span>
+            <span className={labelClass}>{t("story_adaptation_detail_focus_points")}</span>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <span className="mb-1 flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400">
                   <span className="h-1 w-1 rounded-full bg-gray-400 dark:bg-gray-500" />
-                  {t("story_adaptation_detail_focus_subject", "인물/아이템")}
+                  {t("story_adaptation_detail_focus_subject")}
                 </span>
                 <input
                   type="text"
                   className={inputClass}
                   value={subjectToText(clip)}
-                  placeholder="인물 / 아이템"
+                  placeholder={t("story_adaptation_detail_subject_placeholder")}
                   onChange={(e) => {
                     const [focus, ...rest] = e.target.value.split("/");
                     patchClip(clipIndex, {
@@ -164,7 +162,7 @@ export function SceneDetailPanel({ scene, sceneIndex, onSave, onClose }: SceneDe
               <div>
                 <span className="mb-1 flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400">
                   <span className="h-1 w-1 rounded-full bg-gray-400 dark:bg-gray-500" />
-                  {t("story_adaptation_detail_focus_action", "행동")}
+                  {t("story_adaptation_detail_focus_action")}
                 </span>
                 <input
                   type="text"
@@ -177,13 +175,13 @@ export function SceneDetailPanel({ scene, sceneIndex, onSave, onClose }: SceneDe
               <div>
                 <span className="mb-1 flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400">
                   <span className="h-1 w-1 rounded-full bg-gray-400 dark:bg-gray-500" />
-                  {t("story_adaptation_detail_focus_expression", "표정")}
+                  {t("story_adaptation_detail_focus_expression")}
                 </span>
                 <input
                   type="text"
                   className={inputClass}
                   value={emotionsToText(clip.characterEmotions)}
-                  placeholder="이름: 감정, 이름: 감정"
+                  placeholder={t("story_adaptation_detail_emotions_placeholder")}
                   onChange={(e) => patchClip(clipIndex, { characterEmotions: textToEmotions(e.target.value) })}
                 />
               </div>
@@ -191,7 +189,7 @@ export function SceneDetailPanel({ scene, sceneIndex, onSave, onClose }: SceneDe
               <div>
                 <span className="mb-1 flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400">
                   <span className="h-1 w-1 rounded-full bg-gray-400 dark:bg-gray-500" />
-                  {t("story_adaptation_detail_focus_mood", "분위기")}
+                  {t("story_adaptation_detail_focus_mood")}
                 </span>
                 <input
                   type="text"
@@ -205,7 +203,7 @@ export function SceneDetailPanel({ scene, sceneIndex, onSave, onClose }: SceneDe
 
           {/* 나레이션 → clip.internalThought */}
           <div>
-            <label className={labelClass}>{t("story_adaptation_detail_narration", "나레이션")}</label>
+            <label className={labelClass}>{t("story_adaptation_detail_narration")}</label>
             <textarea
               rows={2}
               className={`${inputClass} resize-none`}
@@ -217,7 +215,7 @@ export function SceneDetailPanel({ scene, sceneIndex, onSave, onClose }: SceneDe
           {/* 트레일러 스크립트 → clip.dialogue */}
           <div>
             <label className={labelClass}>
-              {t("story_adaptation_detail_trailer_script", "트레일러 스크립트")}
+              {t("story_adaptation_detail_trailer_script")}
             </label>
             <textarea
               rows={3}

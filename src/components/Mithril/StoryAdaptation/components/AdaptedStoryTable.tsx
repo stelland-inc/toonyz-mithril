@@ -40,7 +40,7 @@ export function AdaptedStoryTable({
   references,
   directionValidation,
 }: AdaptedStoryTableProps) {
-  const { language } = useLanguage();
+  const { t } = useLanguage();
   const allExpanded = scenes.length > 0 && scenes.every((_, i) => expandedScenes.has(i));
 
   const handleToggleAll = () => {
@@ -60,7 +60,7 @@ export function AdaptedStoryTable({
           className="text-xs font-medium text-[#619CD1] hover:underline"
           onClick={handleToggleAll}
         >
-          {allExpanded ? "Collapse all" : "Expand all"}
+          {allExpanded ? t("story_adaptation_collapse_all") : t("story_adaptation_expand_all")}
         </button>
       </div>
 
@@ -101,7 +101,7 @@ export function AdaptedStoryTable({
                   <div className="flex shrink-0 flex-col -my-1">
                     <button
                       type="button"
-                      aria-label="Move scene up"
+                      aria-label={t("story_adaptation_move_scene_up")}
                       className="text-gray-400 hover:text-[#619CD1] disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
                       disabled={sceneIndex === 0}
                       onClick={(e) => {
@@ -113,7 +113,7 @@ export function AdaptedStoryTable({
                     </button>
                     <button
                       type="button"
-                      aria-label="Move scene down"
+                      aria-label={t("story_adaptation_move_scene_down")}
                       className="text-gray-400 hover:text-[#619CD1] disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
                       disabled={sceneIndex === scenes.length - 1}
                       onClick={(e) => {
@@ -168,7 +168,10 @@ export function AdaptedStoryTable({
                     />
                   )}
                   <span className="rounded-full bg-[#619CD1]/15 px-2 py-0.5 text-[10px] font-semibold text-[#619CD1]">
-                    {clips.length} {clips.length === 1 ? "clip" : "clips"}
+                    {clips.length}{" "}
+                    {clips.length === 1
+                      ? t("story_adaptation_clip_singular")
+                      : t("story_adaptation_clips_suffix")}
                   </span>
                   {sceneMessages.map((msg, i) => (
                     <span
@@ -182,7 +185,11 @@ export function AdaptedStoryTable({
                           : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
                       }`}
                     >
-                      {msg.severity === 'HARD' ? (language === 'ko' ? '경고' : 'HARD') : msg.severity === 'WARNING' ? (language === 'ko' ? '주의' : 'WARN') : 'INFO'}
+                      {msg.severity === 'HARD'
+                        ? t("story_adaptation_severity_hard")
+                        : msg.severity === 'WARNING'
+                          ? t("story_adaptation_severity_warn")
+                          : t("story_adaptation_severity_info")}
                     </span>
                   ))}
                 </div>
@@ -195,10 +202,10 @@ export function AdaptedStoryTable({
                   {(scene.narrativeBeat || scene.cinematicApproach) && (
                     <div className="rounded bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:bg-gray-800/60 dark:text-gray-400 space-y-0.5">
                       {scene.narrativeBeat && (
-                        <p><span className="font-semibold text-gray-500 dark:text-gray-500">Beat: </span>{scene.narrativeBeat}</p>
+                        <p><span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_beat")}</span>{scene.narrativeBeat}</p>
                       )}
                       {scene.cinematicApproach && (
-                        <p><span className="font-semibold text-gray-500 dark:text-gray-500">Cinematic: </span>{scene.cinematicApproach}</p>
+                        <p><span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_cinematic")}</span>{scene.cinematicApproach}</p>
                       )}
                     </div>
                   )}
@@ -208,7 +215,7 @@ export function AdaptedStoryTable({
                   {joinActionScript(scene.actionScript).trim() && (
                     <div className="rounded border border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-800 dark:bg-gray-800/60">
                       <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-500">
-                        Action Script
+                        {t("story_adaptation_action_script")}
                       </div>
                       <p className="whitespace-pre-wrap text-xs leading-relaxed text-gray-700 dark:text-gray-300">
                         {joinActionScript(scene.actionScript)}
@@ -229,7 +236,7 @@ export function AdaptedStoryTable({
                   />
 
                   {clips.length === 0 ? (
-                    <p className="text-xs text-gray-400 dark:text-gray-600">No clips in this scene.</p>
+                    <p className="text-xs text-gray-400 dark:text-gray-600">{t("story_adaptation_no_clips")}</p>
                   ) : (
                     clips.map((clip, clipIndex) => (
                       <ClipRow

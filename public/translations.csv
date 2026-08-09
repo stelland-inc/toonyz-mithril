@@ -2009,3 +2009,196 @@ video_script_character_notes,캐릭터 연출 노트,,Character Directing Notes
 direction_analysis_submit_job_failed,연출 분석 작업 제출에 실패했습니다,,Failed to submit direction analysis job
 direction_analysis_cancel_job_failed,작업 취소에 실패했습니다,,Failed to cancel job
 direction_analysis_unknown_error,알 수 없는 오류,,Unknown error
+story_adaptation_tip_title,여기서 바로 시작할 수 있습니다.,,You can start here directly.
+story_adaptation_tip_body,"이전 단계를 먼저 실행할 필요가 없습니다. 아래에서 .txt 파일로 원고를 가져온 뒤 각색을 실행하세요. 결과는 스토리보드를 생성할 때 자동으로 적용됩니다.",,"No need to run earlier stages first — just import your story as a .txt file below, then run the adaptation. The result will automatically be applied when you generate the storyboard."
+story_adaptation_part,파트,,Part
+story_adaptation_preview,미리보기,,Preview
+story_adaptation_chars,자,,chars
+story_adaptation_source_missing,"이 파트의 원문이 지금은 불러와 있지 않습니다. 파트를 전환해 저장된 각색을 검토하거나, .txt 파일을 가져와 다시 생성할 수 있습니다.",,"Source text for this saved part is not loaded right now. You can still switch parts and review the saved adaptation below, or import a .txt file to regenerate it."
+story_adaptation_no_parts_hint,위에서 .txt 파일을 가져와 시작하세요 — 전체 파이프라인 흐름을 원한다면 2단계(스토리 분할)를 먼저 완료해 주세요.,,Import a .txt file above to get started — or complete Stage 2 (Story Splitter) first if you prefer the full pipeline flow.
+story_adaptation_conditions,생성 조건,,Generation Conditions
+story_adaptation_source_text,원문,,Source Text
+story_adaptation_import_txt,.txt 가져오기,,Import .txt
+story_adaptation_target_duration,목표 시간,,Target Duration
+story_adaptation_genre,장르,,Genre
+story_adaptation_genre_auto,자동 감지,,Auto-detect
+story_adaptation_composition,생성 구성,,Generation Setup
+story_adaptation_cut_count,총 컷 갯수,,Total Cut Count
+story_adaptation_cut_count_hint,누적 시간에 관계없이 정확히 이 수만큼 클립을 생성합니다 (스토리 보드 단계에 적용),,Generates exactly this many clips regardless of total duration (applied at the storyboard stage)
+story_adaptation_directing_style,디렉팅 스타일 (스토리보드 힌트),,Directing Style (storyboard hint)
+story_adaptation_directing_style_none,선택 안 함,,None
+story_adaptation_additional_settings,추가 설정,,Additional Settings
+story_adaptation_active,사용 중,,active
+story_adaptation_custom_instructions,커스텀 지시문 (선택),,Custom Instructions (optional)
+story_adaptation_custom_instructions_placeholder,각색 모델에 전달할 추가 지침을 입력하세요...,,Add extra guidance for the adaptation model...
+story_adaptation_evaluation,평가,,Evaluation
+story_adaptation_skip_rag,데이터셋 컨텍스트 미사용,,No dataset context
+story_adaptation_skip_rag_hint,(A/B 평가 — 예시 주입을 비활성화합니다),,(A/B evaluation — disables example injection)
+story_adaptation_cancel,생성 취소,,Cancel Generation
+story_adaptation_generate_script,스토리 각색 생성,,Generate Adaptation
+story_adaptation_regenerate_adaptation,스토리 각색 재생성,,Regenerate Adaptation
+story_adaptation_regenerate_script,스크립트 재생성,,Regenerate Script
+story_adaptation_compare,컨텍스트 사용/미사용 비교,,Compare with/without context
+story_adaptation_compare_hint,데이터셋 컨텍스트를 사용한 경우와 사용하지 않은 경우로 각색을 두 번 실행해 차이를 비교합니다.,,Run the adaptation twice — with and without dataset context — to compare the difference.
+story_adaptation_generating,스크립트 생성 중,,Generating script
+story_adaptation_script,스크립트,,Script
+story_adaptation_scenes_suffix,장면,,scenes
+story_adaptation_clips_suffix,클립,,clips
+story_adaptation_clip_singular,클립,,clip
+story_adaptation_video_script,비디오 스크립트,,Video Script
+story_adaptation_video_script_hint,"이 에피소드의 비디오 스크립트를 확인합니다 — 장면별 연출 의도, 액션 스크립트, 대사",,"Read this episode's Video Script — directing intent, action script and dialogue per scene"
+story_adaptation_download,다운로드,,Download
+story_adaptation_delete,삭제,,Delete
+story_adaptation_meta_genre,"장르: ",,"Genre: "
+story_adaptation_meta_total_duration,"총 길이: ",,"Total Duration: "
+story_adaptation_meta_est_clip_duration,"예상 클립 길이: ",,"Est. Clip Duration: "
+story_adaptation_budget_over,목표 시간 초과,,Over target by
+story_adaptation_budget_actual,실제,,actual
+story_adaptation_budget_target,목표,,target
+story_adaptation_budget_note,분할된 클립은 최소 길이에 고정되어 더 이상 줄일 수 없습니다.,,Split clips are pinned at the grid floor and cannot be shortened further to close the gap.
+story_adaptation_direction_validation,연출 문법 검증:,,Direction validation:
+story_adaptation_severity_hard,경고,,HARD
+story_adaptation_severity_warn,주의,,WARN
+story_adaptation_severity_info,정보,,INFO
+story_adaptation_generate_storyboard,스크립트 생성,,Generate Script
+story_adaptation_cancel_storyboard,스크립트 생성 취소,,Cancel Script Generation
+story_adaptation_storyboard_generating,스크립트 생성 중,,Generating script...
+story_adaptation_storyboard_failed,스크립트 생성 실패,,Script generation failed
+story_adaptation_storyboard_generated,스크립트 생성 완료,,Script generated
+story_adaptation_storyboard_needs_script,먼저 위에서 스크립트를 생성하세요,,Generate a script above first
+story_adaptation_storyboard_script_regenerating,스크립트를 재생성하는 중입니다,,Script is regenerating
+story_adaptation_no_source_title,원문 없음,,No source text
+story_adaptation_no_source_desc,먼저 원고를 가져오거나 2단계 분할을 완료해 주세요.,,Upload story text first or complete Stage 2 splitting.
+story_adaptation_submit_failed_title,제출 실패,,Submission failed
+story_adaptation_submit_failed,작업 제출에 실패했습니다.,,Job submission failed.
+story_adaptation_failed,스토리 각색에 실패했습니다.,,Story adaptation failed.
+story_adaptation_comparison_failed_title,비교 실패,,Comparison failed
+story_adaptation_comparison_failed,비교 작업 제출에 실패했습니다.,,Comparison submission failed.
+story_adaptation_delete_scene_confirm,이 장면을 삭제할까요? 되돌릴 수 없습니다.,,Delete this scene? This cannot be undone.
+story_adaptation_storyboard_started_title,스토리보드 생성을 시작했습니다,,Storyboard generation started
+story_adaptation_storyboard_started_desc,작업이 완료되면 진행 상황이 표시됩니다.,,You will see progress once the job completes.
+story_adaptation_storyboard_cancelled,스토리보드 생성을 취소했습니다,,Storyboard generation cancelled
+story_adaptation_storyboard_cancel_failed,스토리보드 생성 취소에 실패했습니다,,Failed to cancel storyboard generation
+story_adaptation_unknown_error,알 수 없는 오류가 발생했습니다.,,An unknown error occurred.
+story_adaptation_col_clip,클립,,Clip
+story_adaptation_col_story,스토리,,Story
+story_adaptation_col_dialogue,대사,,Dialogue
+story_adaptation_scene,장면,,Scene
+story_adaptation_no_clips,이 장면에는 클립이 없습니다.,,No clips in this scene.
+story_adaptation_empty,비어있음,,Empty
+story_adaptation_move_scene_up,장면 위로 이동,,Move scene up
+story_adaptation_move_scene_down,장면 아래로 이동,,Move scene down
+story_adaptation_delete_scene,장면 삭제,,Delete scene
+story_adaptation_detail_saved,저장됨,,Saved
+story_adaptation_detail_save,저장,,Save
+story_adaptation_detail_close,닫기,,Close
+story_adaptation_action_script,액션 스크립트,,Action Script
+story_adaptation_detail_background,배경,,Background
+story_adaptation_detail_focus_points,주목지점,,Focus Points
+story_adaptation_detail_focus_subject,인물/아이템,,Character / Item
+story_adaptation_detail_subject_placeholder,인물 / 아이템,,Character / Item
+story_adaptation_detail_focus_action,행동,,Action
+story_adaptation_detail_focus_expression,표정,,Expression
+story_adaptation_detail_emotions_placeholder,"이름: 감정, 이름: 감정",,"name: emotion, name: emotion"
+story_adaptation_detail_focus_mood,분위기,,Mood
+story_adaptation_detail_narration,나레이션,,Narration
+story_adaptation_detail_trailer_script,트레일러 스크립트,,Trailer Script
+story_adaptation_expand_all,전체 펼치기,,Expand all
+story_adaptation_collapse_all,전체 접기,,Collapse all
+story_adaptation_beat,"비트: ",,"Beat: "
+story_adaptation_cinematic,"연출: ",,"Cinematic: "
+story_adaptation_clip_action,행동,,Action
+story_adaptation_clip_dialogue,대사,,Dialogue
+story_adaptation_clip_dialogue_placeholder,대사 (선택),,Optional dialogue...
+story_adaptation_clip_emotional_beat,감정 비트,,Emotional Beat
+story_adaptation_clip_more,더보기,,More
+story_adaptation_clip_less,접기,,Less
+story_adaptation_clip_focus_character,주요 인물,,Focus Character
+story_adaptation_clip_atmosphere,분위기,,Atmosphere
+story_adaptation_clip_background_context,배경 설명,,Background Context
+story_adaptation_clip_character_emotions,캐릭터 감정,,Character Emotions
+story_adaptation_clip_characters_featured,등장 인물,,Characters Featured
+story_adaptation_clip_internal_thought,내면 독백,,Internal Thought
+story_adaptation_clip_prop_notes,소품 메모,,Prop Notes
+story_adaptation_clip_optional_placeholder,선택 사항...,,Optional...
+story_adaptation_clip_edit_emotion,클릭해 감정을 수정합니다,,Click to edit emotion
+story_adaptation_reasoning,근거,,Reasoning
+story_adaptation_reasoning_confidence,확신도,,confidence
+story_adaptation_reasoning_goal,"목표: ",,"Goal: "
+story_adaptation_reasoning_arc,"감정선: ",,"Arc: "
+story_adaptation_reasoning_must_notice,"필수 인지: ",,"Must notice: "
+story_adaptation_reasoning_question,"관객 질문: ",,"Question: "
+story_adaptation_reasoning_primary_focus,주요 초점,,Primary Focus
+story_adaptation_reasoning_primary_focus_placeholder,관객이 반드시 봐야 할 대상...,,Who or what the audience must see...
+story_adaptation_reasoning_ignore,무시,,Ignore
+story_adaptation_reasoning_ignore_placeholder,"예: 배경, 소품",,"e.g. background, props"
+story_adaptation_rag_skipped,사용된 참고 사례 없음 (RAG 건너뜀),,No references used (RAG skipped)
+story_adaptation_rag_grounded_prefix,PD 승인 참고 사례,,Grounded in
+story_adaptation_rag_grounded_suffix,건에 근거함,," PD-approved references"
+story_adaptation_rag_case,사례,,Case
+story_adaptation_rag_slot,"슬롯: ",,"Slot: "
+story_adaptation_rag_hook,"훅: ",,"Hook: "
+story_adaptation_rag_hook_strength,"훅 강도: ",,"Hook strength: "
+story_adaptation_rag_action,"각색 액션: ",,"Action: "
+story_adaptation_rag_key_line,"핵심 대사: ",,"Key line: "
+story_adaptation_rag_transition,"전환: ",,"Transition: "
+story_adaptation_rag_mg_scene_type,"MG 장면 유형: ",,"MG scene type: "
+story_adaptation_rag_mg_direction,"MG 연출: ",,"MG direction: "
+story_adaptation_hook_opening_hook,도입 훅,,Opening Hook
+story_adaptation_hook_escalation,고조,,Escalation
+story_adaptation_hook_cliffhanger,클리프행어,,Cliffhanger
+story_adaptation_hook_reveal,반전,,Reveal
+story_adaptation_hook_climax,절정,,Climax
+story_adaptation_hook_resolution,마무리,,Resolution
+story_adaptation_goal_shock,충격,,Shock
+story_adaptation_goal_tension,긴장,,Tension
+story_adaptation_goal_emotion,감정,,Emotion
+story_adaptation_goal_none,패턴 없음,,no pattern
+story_adaptation_goal_select,목표 선택…,,Select goal…
+story_adaptation_pattern_select,패턴 선택…,,Select pattern…
+story_adaptation_reason_cut01,불필요한 씬,,Unnecessary scene
+story_adaptation_reason_cut01_hint,화면에 남길 가치가 없어 삭제했습니다.,,The scene earns no screen time and was removed.
+story_adaptation_reason_hook01,약한 도입 훅,,Weak opening hook
+story_adaptation_reason_hook01_hint,도입부가 시청자를 충분히 빠르게 붙잡지 못합니다.,,The opening does not grab the viewer fast enough.
+story_adaptation_reason_order01,씬 순서 오류,,Wrong scene order
+story_adaptation_reason_order01_hint,인과 또는 감정 흐름의 순서가 어긋났습니다.,,Beats arrive out of causal or emotional order.
+story_adaptation_reason_emo01,감정선 이탈,,Emotion curve off
+story_adaptation_reason_emo01_hint,감정의 고조가 평탄하거나 급하거나 잘못 잡혔습니다.,,"The emotional build is flat, rushed, or misjudged."
+story_adaptation_reason_char01,캐릭터 불일치,,Character inconsistency
+story_adaptation_reason_char01_hint,캐릭터의 행동·대사·외형이 설정과 다릅니다.,,"A character acts, speaks, or looks off-model."
+story_adaptation_reason_src01,원작 오독,,Source misread
+story_adaptation_reason_src01_hint,각색이 원작 내용과 어긋납니다.,,The adaptation contradicts the source text.
+story_adaptation_reason_end01,약한 엔딩·클리프행어,,Weak ending / cliffhanger
+story_adaptation_reason_end01_hint,마무리가 힘이 없거나 다음 편으로 끌어당기지 못합니다.,,The closing beat does not land or does not pull forward.
+story_adaptation_reason_len01,분량·호흡,,Length / pacing
+story_adaptation_reason_len01_hint,해당 위치에 비해 분량이 길거나 짧습니다.,,The scene runs long or short for its place in the episode.
+story_adaptation_reason_title,수정 이유를 남겨주세요,,Why did you change this?
+story_adaptation_reason_pending_suffix,건 · 선택 사항이며 건너뛰어도 수정은 이미 저장되었습니다.,," pending · optional — your edits are already saved."
+story_adaptation_reason_dismiss,닫기,,Dismiss
+story_adaptation_reason_pick,이유 선택,,Pick a reason
+story_adaptation_reason_note_placeholder,한 문장으로 이유를 적어주세요,,One sentence — why?
+story_adaptation_reason_save,저장,,Save
+story_adaptation_reason_op_delete,삭제,,deleted
+story_adaptation_reason_op_reorder,순서 변경,,reordered
+story_adaptation_reason_op_patch,수정,,edited
+story_adaptation_cmp_desc,컨텍스트를 사용한 버전이 각색으로 저장되었습니다. 컨텍스트 미사용 버전은 비교용으로만 표시되며 저장되지 않습니다.,,The with-context version has been saved as your adaptation. The without-context version is shown for comparison only and is not saved.
+story_adaptation_cmp_close,닫기,,Close
+story_adaptation_cmp_without,컨텍스트 미사용,,Without context
+story_adaptation_cmp_with_saved,컨텍스트 사용 (저장됨),,With context (saved)
+story_adaptation_cmp_scenes,장면,,Scenes
+story_adaptation_cmp_clips,클립,,Clips
+story_adaptation_cmp_est_duration,예상 길이,,Est. duration
+story_adaptation_cmp_hook_types,훅 유형,,Hook types
+story_adaptation_cmp_archetypes,연출 아키타입,,Direction archetypes
+story_adaptation_cmp_delta,차이 (사용 − 미사용),,Delta (with − without)
+story_adaptation_cmp_est_seconds,예상 초,,Est. seconds
+story_adaptation_cmp_incomplete,한쪽 실행이 완료되지 않았습니다 — 요약 비교에는 두 실행이 모두 필요합니다.,,One run did not complete — the summary comparison needs both runs.
+story_adaptation_cmp_waiting,두 실행이 모두 끝나기를 기다리는 중입니다...,,Waiting for both runs to finish before comparing...
+story_adaptation_cmp_without_preview,컨텍스트 미사용 (미리보기),,Without context (preview)
+story_adaptation_cmp_without_subtitle,RAG를 끈 일회성 실행 — 저장되지 않습니다.,,Throwaway run with RAG disabled — not saved.
+story_adaptation_cmp_with_subtitle,PD 승인 참고 사례에 근거한 정식 각색본.,,Canonical adaptation grounded in PD-approved references.
+story_adaptation_cmp_side_without,컨텍스트 미사용,,Without-context run
+story_adaptation_cmp_side_with,컨텍스트 사용,,With-context run
+story_adaptation_cmp_cancelled,실행이 취소되었습니다,,was cancelled
+story_adaptation_cmp_failed,실행이 실패했습니다,,failed
+story_adaptation_cmp_generating,"생성 중: ",,"Generating "

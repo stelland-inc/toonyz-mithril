@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ChevronDown, ChevronRight, BookOpen } from "lucide-react";
+import { useLanguage } from "@/contexts/LanguageContext";
 import type { RagReference } from "../../services/firestore/types";
 
 interface RagProvenancePanelProps {
@@ -11,6 +12,7 @@ interface RagProvenancePanelProps {
 }
 
 export function RagProvenancePanel({ references, skipped, idPrefix = "" }: RagProvenancePanelProps) {
+  const { t } = useLanguage();
   const [isExpanded, setIsExpanded] = useState(false);
 
   const hasReferences = !skipped && Array.isArray(references) && references.length > 0;
@@ -20,7 +22,7 @@ export function RagProvenancePanel({ references, skipped, idPrefix = "" }: RagPr
     return (
       <div className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-100 px-4 py-2.5 text-sm text-gray-500 dark:border-gray-800 dark:bg-gray-900/60 dark:text-gray-500">
         <BookOpen className="h-4 w-4 shrink-0" />
-        <span>No references used (RAG skipped)</span>
+        <span>{t("story_adaptation_rag_skipped")}</span>
       </div>
     );
   }
@@ -44,7 +46,8 @@ export function RagProvenancePanel({ references, skipped, idPrefix = "" }: RagPr
         </span>
         <BookOpen className="h-4 w-4 shrink-0 text-[#619CD1]" />
         <span className="flex-1 text-sm font-semibold text-gray-900 dark:text-gray-100">
-          Grounded in {refs.length} PD-approved reference{refs.length === 1 ? "" : "s"}
+          {t("story_adaptation_rag_grounded_prefix")} {refs.length}
+          {t("story_adaptation_rag_grounded_suffix")}
         </span>
       </button>
 
@@ -61,55 +64,55 @@ export function RagProvenancePanel({ references, skipped, idPrefix = "" }: RagPr
               >
                 <div className="flex items-start gap-2">
                   <span className="shrink-0 rounded-full bg-[#619CD1]/15 px-2 py-0.5 text-[10px] font-semibold text-[#619CD1]">
-                    사례 {n}
+                    {t("story_adaptation_rag_case")} {n}
                   </span>
                   <div className="flex-1 space-y-1 text-xs text-gray-700 dark:text-gray-300">
                     {ref.structureSlot && (
                       <p>
-                        <span className="font-semibold text-gray-500 dark:text-gray-500">Slot: </span>
+                        <span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_rag_slot")}</span>
                         {ref.structureSlot}
                       </p>
                     )}
                     {ref.hookTypeEn && (
                       <p>
-                        <span className="font-semibold text-gray-500 dark:text-gray-500">Hook: </span>
+                        <span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_rag_hook")}</span>
                         {ref.hookTypeEn}
                         {ref.hookDefinition ? ` — ${ref.hookDefinition}` : ""}
                       </p>
                     )}
                     {typeof ref.hookStrength === "number" && (
                       <p>
-                        <span className="font-semibold text-gray-500 dark:text-gray-500">Hook strength: </span>
+                        <span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_rag_hook_strength")}</span>
                         {ref.hookStrength}/5
                       </p>
                     )}
                     {ref.adaptationAction && (
                       <p>
-                        <span className="font-semibold text-gray-500 dark:text-gray-500">Action: </span>
+                        <span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_rag_action")}</span>
                         {ref.adaptationAction}
                       </p>
                     )}
                     {ref.keyLine && (
                       <p>
-                        <span className="font-semibold text-gray-500 dark:text-gray-500">Key line: </span>
+                        <span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_rag_key_line")}</span>
                         {ref.keyLine}
                       </p>
                     )}
                     {ref.transitionNote && (
                       <p>
-                        <span className="font-semibold text-gray-500 dark:text-gray-500">Transition: </span>
+                        <span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_rag_transition")}</span>
                         {ref.transitionNote}
                       </p>
                     )}
                     {ref.mgSceneType && (
                       <p>
-                        <span className="font-semibold text-gray-500 dark:text-gray-500">MG scene type: </span>
+                        <span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_rag_mg_scene_type")}</span>
                         {ref.mgSceneType}
                       </p>
                     )}
                     {ref.mgDirection && (
                       <p>
-                        <span className="font-semibold text-gray-500 dark:text-gray-500">MG direction: </span>
+                        <span className="font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_rag_mg_direction")}</span>
                         {ref.mgDirection}
                       </p>
                     )}
