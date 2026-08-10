@@ -101,7 +101,12 @@ const SPLITS: StorySplitsDocument = {
       text: '…',
       episodeNumber: 1,
       cliffhangerSentence: '황제가 이미 정체를 알고 있다는 암시',
-      cliffhangers: [{ sentence: '…', reason: '황제가 정체를 언급하기 직전에서 끊어야 다음 화를 보게 된다' }],
+      // StorySplitter's pass-2 shape: exactly three, BEGINNING / MIDDLE / ENDING.
+      cliffhangers: [
+        { sentence: '…', reason: '도입부에서 독자를 끌어들이는 문장' },
+        { sentence: '…', reason: '중반부 긴장을 유지하는 문장' },
+        { sentence: '…', reason: '황제가 정체를 언급하기 직전에서 끊어야 다음 화를 보게 된다' },
+      ],
     },
     {
       text: '…',
@@ -223,7 +228,14 @@ describe('workbook round trip', () => {
     expect(read(DATA_START_ROW, 'split_id')).toBe('SPL-001-01');
     expect(read(DATA_START_ROW, 'plan_id')).toBe('PLAN-001');
     expect(read(DATA_START_ROW, 'episode_no')).toBe('1');
-    expect(read(DATA_START_ROW, 'cut_point_reason')).toContain('황제가 정체를 언급하기 직전');
+    // Only 절단면 (the last of the three) explains the cut. The BEGINNING/MIDDLE hook
+    // rationales belong to the middle of the episode and must not land here.
+    expect(read(DATA_START_ROW, 'cut_point_reason')).toBe(
+      '황제가 정체를 언급하기 직전에서 끊어야 다음 화를 보게 된다'
+    );
+    expect(read(DATA_START_ROW, 'cut_point_reason')).not.toContain('도입부');
+    // A single-cliffhanger part (the #679 episode path) still yields that one.
+    expect(read(DATA_START_ROW + 1, 'cut_point_reason')).toBe('자객의 정체가 드러나기 전에 끊는다');
     expect(read(DATA_START_ROW, 'carry_over')).toBe('황제가 이미 정체를 알고 있다는 암시');
     // Part 0 reached A3, so it carries the link and moves to 각색진행.
     expect(read(DATA_START_ROW, 'case_id')).toBe('CASE-0001');

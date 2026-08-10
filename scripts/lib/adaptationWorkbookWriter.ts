@@ -219,6 +219,23 @@ function sceneDurationSeconds(scene: AdaptedScene): number {
   return (scene.clips ?? []).reduce((sum, clip) => sum + (clip.estimatedDurationSeconds ?? 0), 0);
 }
 
+/**
+ * A2's `cut_point_reason` — 【핵심】왜 여기서 끊었는가, one sentence.
+ *
+ * StorySplitter returns three cliffhangers per part in a fixed order, and only the third
+ * is about the cut: `_render_pass2` (`app/prompts/story_splitter.py`) asks for BEGINNING
+ * (도입부 훅), MIDDLE (중반부), ENDING (절단면), with each `reason` explaining why that
+ * sentence works *at that position*. Joining all three would put two mid-episode hook
+ * rationales into the column the sheet cares most about.
+ *
+ * Takes the last entry rather than index 2: the episode-split path (#679) does not
+ * guarantee exactly three, and 절단면 is last in either shape.
+ */
+function cutPointReason(part: { cliffhangers?: { reason?: string }[] }): string {
+  const reasons = (part.cliffhangers ?? []).map((c) => c.reason?.trim()).filter(Boolean);
+  return reasons.length > 0 ? (reasons[reasons.length - 1] as string) : '';
+}
+
 export interface WritePlanInput {
   projectId: string;
   planId: string;
@@ -283,9 +300,11 @@ export function writePlan(sheets: WorkbookSheets, input: WritePlanInput): PlanJo
     setCell(a2, row, 'split_id', splitId);
     setCell(a2, row, 'plan_id', planId);
     seedCell(a2, row, 'episode_no', episodeNo);
-    // 【핵심】 in the sheet — why the episode was cut here. StorySplitter already asks the
-    // model for it; more than one cliffhanger is joined rather than dropped.
-    seedCell(a2, row, 'cut_point_reason', (part.cliffhangers ?? []).map((c) => c.reason).filter(Boolean).join(' / '));
+    seedCell(a2, row, 'cut_point_reason', cutPointReason(part));
+    // The sheet wants 다음 화로 넘긴 미해결 질문 — a description of the unresolved thread.
+    // `cliffhangerSentence` is a verbatim source sentence, so this is the right moment in
+    // the wrong shape. Kept because it points the writer at the cut; they rewrite in place
+    // and seedCell will not fight them.
     seedCell(a2, row, 'carry_over', part.cliffhangerSentence ?? '');
 
     const caseId = caseIdByPart.get(index);
