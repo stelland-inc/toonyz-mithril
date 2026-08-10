@@ -41,8 +41,20 @@ if (fs.existsSync(envPath)) {
 
 // Both libs hold layout constants and pure sheet manipulation, so they are safe static —
 // same as scripts/adaptation-pairs-stats.ts:39 imports its lib.
-import { caseSequence, mintCaseId, readJoinSheet, writeJoinSheet, type JoinRow } from './lib/adaptationWorkbook';
-import { clearSampleRows, openWorkbookSheets, writeCase } from './lib/adaptationWorkbookWriter';
+import {
+  caseSequence,
+  mintCaseId,
+  mintPlanId,
+  mintWorkId,
+  planSequence,
+  readJoinSheet,
+  readPlanJoinSheet,
+  writeJoinSheet,
+  writePlanJoinSheet,
+  type JoinRow,
+  type PlanJoinRow,
+} from './lib/adaptationWorkbook';
+import { clearSampleRows, openWorkbookSheets, writeCase, writePlan } from './lib/adaptationWorkbookWriter';
 
 const TEMPLATE_PATH = path.join('scripts', 'templates', 'A_원문분석_각색_v1_5.xlsx');
 const DEFAULT_WORKBOOK = path.join('outputs', 'adaptation', 'A_원문분석_각색.xlsx');
@@ -90,8 +102,19 @@ async function main() {
   const { buildPairId } = await import(
     '../src/components/Mithril/services/firestore/adaptationPairs'
   );
+  const { getProject } = await import('../src/components/Mithril/services/firestore/projects');
+  const { getStorySplits } = await import(
+    '../src/components/Mithril/services/firestore/storySplitter'
+  );
 
-  const parts = await getStoryAdaptations(args.project);
+  const [parts, project, splits] = await Promise.all([
+    getStoryAdaptations(args.project),
+    // A1's work_title / source_type. Absent (deleted project, permissions) just leaves
+    // those columns for the writer — never a reason to abort the export.
+    getProject(args.project).catch(() => null),
+    // A2 is StorySplitter's output in their format. Same tolerance.
+    getStorySplits(args.project).catch(() => null),
+  ]);
   const partIndexes =
     args.part !== undefined ? [args.part] : Object.keys(parts).map(Number).sort((a, b) => a - b);
 
@@ -120,8 +143,16 @@ async function main() {
   }
 
   const joinRows = readJoinSheet(workbook);
+  const planJoinRows = readPlanJoinSheet(workbook);
   const caseIdByPart = new Map(joinRows.map((row) => [`${row.projectId}_${row.partIndex}`, row.caseId]));
   let nextSequence = Math.max(0, ...joinRows.map((row) => caseSequence(row.caseId) ?? 0)) + 1;
+
+  // One plan per project, reused across runs so A2's split_ids stay stable.
+  const existingPlan = planJoinRows.find((row) => row.projectId === args.project);
+  const planId =
+    existingPlan?.planId ??
+    mintPlanId(Math.max(0, ...planJoinRows.map((row) => planSequence(row.planId) ?? 0)) + 1);
+  const workId = existingPlan?.workId ?? mintWorkId(planSequence(planId) ?? 1);
 
   // Rows for the cases this run rewrites are regenerated below; everything else carries.
   const carried = joinRows.filter(
@@ -148,12 +179,18 @@ async function main() {
     const caseId = existingCaseId ?? mintCaseId(nextSequence);
     if (!existingCaseId) nextSequence += 1;
 
+    const splitPart = splits?.parts?.[partIndex];
     const result = writeCase(sheets, {
       projectId: args.project,
       partIndex,
       caseId,
       doc,
       buildPairId,
+      planId,
+      workTitle: project?.name,
+      projectType: project?.projectType,
+      episodeNo: splitPart?.episodeNumber,
+      nextEpisodeHook: splitPart?.cliffhangerSentence,
     });
     fresh.push(...result.joinRows);
     written.push({ ...result, isNew: !existingCaseId });
@@ -164,13 +201,32 @@ async function main() {
     return;
   }
 
+  // A1/A2 last: A2's case_id column links to the cases just written.
+  const freshPlanRows: PlanJoinRow[] = writePlan(sheets, {
+    projectId: args.project,
+    planId,
+    workId,
+    project,
+    splits,
+    adaptations: parts,
+    caseIdByPart: new Map(written.map((item) => [item.partIndex, item.caseId])),
+  });
+
   writeJoinSheet(workbook, [...carried, ...fresh]);
+  writePlanJoinSheet(workbook, [
+    ...planJoinRows.filter((row) => row.projectId !== args.project),
+    ...freshPlanRows,
+  ]);
   await workbook.xlsx.writeFile(workbookPath);
 
+  console.log(`  ${planId} — ${project?.name ?? '(unknown title)'}, ${splits?.parts?.length ?? 0} episode(s) in A2`);
   for (const item of written) {
     console.log(
       `  ${item.isNew ? 'added' : 'refreshed'} ${item.caseId} — part ${item.partIndex}, ${item.sceneCount} scenes`
     );
+  }
+  if (!splits?.parts?.length) {
+    console.warn('  A2 left empty — no storySplits for this project.');
   }
   console.log(`Wrote ${args.workbook}`);
 }

@@ -12,22 +12,34 @@
 
 import type ExcelJS from 'exceljs';
 import {
+  A1_COLUMNS,
+  A2_COLUMNS,
   A3_COLUMNS,
   A4_COLUMNS,
   A5_COLUMNS,
   DATA_START_ROW,
   HINT_ROW,
+  OUTPUT_TYPE,
   SAMPLE_ROW,
   SHEET_ROW_LIMIT,
   SHEETS,
+  SOURCE_TYPE_BY_PROJECT_TYPE,
   cellText,
   generatedColumns,
+  koreanGenre,
   mintSceneId,
+  mintSplitId,
   readSheetHeaders,
   sceneRoleFor,
   type JoinRow,
+  type PlanJoinRow,
 } from './adaptationWorkbook';
-import type { AdaptedScene, StoryAdaptationDocument } from '../../src/components/Mithril/services/firestore/types';
+import type {
+  AdaptedScene,
+  ProjectMetadata,
+  StoryAdaptationDocument,
+  StorySplitsDocument,
+} from '../../src/components/Mithril/services/firestore/types';
 
 /** Rows past the last written one that also stay unlocked, so the writer can add scenes. */
 const EDITABLE_BUFFER_ROWS = 50;
@@ -46,6 +58,8 @@ export interface SheetContext {
 }
 
 export interface WorkbookSheets {
+  a1: SheetContext;
+  a2: SheetContext;
   a3: SheetContext;
   a4: SheetContext;
   a5: SheetContext;
@@ -64,6 +78,8 @@ export function openSheet(
 
 export function openWorkbookSheets(workbook: ExcelJS.Workbook): WorkbookSheets {
   return {
+    a1: openSheet(workbook, SHEETS.plan, A1_COLUMNS),
+    a2: openSheet(workbook, SHEETS.split, A2_COLUMNS),
     // scene_total_sec is a formula column; requiring it would be fine, but excluding it
     // keeps the required-set to columns we actually read or write.
     a3: openSheet(workbook, SHEETS.episode, A3_COLUMNS.filter((c) => c !== 'scene_total_sec')),
@@ -86,6 +102,8 @@ export function clearSampleRows(sheets: WorkbookSheets): void {
     }
   };
 
+  clear(sheets.a1, A1_COLUMNS.length);
+  clear(sheets.a2, A2_COLUMNS.length);
   clear(sheets.a3, A3_COLUMNS.length);
   clear(sheets.a4, A4_COLUMNS.length);
   clear(sheets.a5, A5_COLUMNS.length);
@@ -94,6 +112,20 @@ export function clearSampleRows(sheets: WorkbookSheets): void {
 function setCell(context: SheetContext, row: number, column: string, value: ExcelJS.CellValue) {
   const col = context.columns.get(column);
   if (col === undefined) return;
+  context.sheet.getCell(row, col).value = value;
+}
+
+/**
+ * Seed a column the sheet assigns to the writer (`[작업자]`) without ever overwriting what
+ * they put there. A1/A2 are their sheets — we are pre-filling what Mithril happens to know,
+ * not claiming the columns. A blank value is skipped entirely so an empty derivation never
+ * clears a filled cell.
+ */
+function seedCell(context: SheetContext, row: number, column: string, value: ExcelJS.CellValue) {
+  const col = context.columns.get(column);
+  if (col === undefined) return;
+  if (value === '' || value === null || value === undefined) return;
+  if (cellText(context.sheet, row, col)) return;
   context.sheet.getCell(row, col).value = value;
 }
 
@@ -106,6 +138,17 @@ function firstFreeRow(context: SheetContext, key: string, limit: number): number
   throw new Error(
     `Sheet "${context.sheet.name}" is full — the template's validated range ends at row ${limit}.`
   );
+}
+
+/** Every existing data row, keyed by the value of `key`. */
+function rowsForKey(context: SheetContext, key: string, limit: number) {
+  const keyCol = context.columns.get(key);
+  const rows = new Map<string, number>();
+  for (let row = DATA_START_ROW; row <= limit; row += 1) {
+    const value = cellText(context.sheet, row, keyCol);
+    if (value) rows.set(value, row);
+  }
+  return rows;
 }
 
 /** Existing rows for one case, keyed by the value of `key`. */
@@ -176,6 +219,87 @@ function sceneDurationSeconds(scene: AdaptedScene): number {
   return (scene.clips ?? []).reduce((sum, clip) => sum + (clip.estimatedDurationSeconds ?? 0), 0);
 }
 
+export interface WritePlanInput {
+  projectId: string;
+  planId: string;
+  workId: string;
+  project: ProjectMetadata | null;
+  splits: StorySplitsDocument | null;
+  /** Every part's adaptation doc, for the episode count and target runtime. */
+  adaptations: Record<number, StoryAdaptationDocument>;
+  /** Parts that reached A3, so A2 can carry the `case_id` link the sheet expects. */
+  caseIdByPart: Map<number, string>;
+}
+
+/**
+ * A1 (the work's adaptation plan) and A2 (where each episode cuts), from StorySplitter.
+ *
+ * A1 is one row per project: in Mithril a project is one uploaded source that StorySplitter
+ * cuts into episodes, which is exactly what the sheet calls a work. A2 is one row per part.
+ *
+ * Only `plan_id` / `split_id` are `[자동]`; everything else on these two sheets belongs to
+ * the writer, so it is seeded and never refreshed. Four A1 columns stay empty because
+ * nothing in the pipeline records them — `keep_axis`, `drop_axis`, `series_question`,
+ * `tone_keywords` — and so do A2's `source_from`/`source_to`/`episode_core_event`. Guessing
+ * them would put invented planning decisions in front of the person making them.
+ */
+export function writePlan(sheets: WorkbookSheets, input: WritePlanInput): PlanJoinRow[] {
+  const { a1, a2 } = sheets;
+  const { projectId, planId, workId, project, splits, adaptations, caseIdByPart } = input;
+
+  const partIndexes = Object.keys(adaptations).map(Number).sort((a, b) => a - b);
+  const firstAdaptation = partIndexes.length > 0 ? adaptations[partIndexes[0]] : undefined;
+
+  const a1Row =
+    rowsForKey(a1, 'plan_id', SHEET_ROW_LIMIT[SHEETS.plan]).get(planId) ??
+    firstFreeRow(a1, 'plan_id', SHEET_ROW_LIMIT[SHEETS.plan]);
+
+  setCell(a1, a1Row, 'plan_id', planId);
+  seedCell(a1, a1Row, 'work_id', workId);
+  seedCell(a1, a1Row, 'work_title', project?.name ?? '');
+  seedCell(a1, a1Row, 'source_type', SOURCE_TYPE_BY_PROJECT_TYPE[project?.projectType ?? ''] ?? '');
+  seedCell(a1, a1Row, 'source_genre', koreanGenre(firstAdaptation?.genre));
+  seedCell(a1, a1Row, 'output_type', OUTPUT_TYPE);
+  if (splits?.parts?.length) seedCell(a1, a1Row, 'target_episode_count', splits.parts.length);
+  if (firstAdaptation?.targetDurationSeconds) {
+    seedCell(a1, a1Row, 'target_runtime_sec', firstAdaptation.targetDurationSeconds);
+  }
+
+  // The sheet wants "5명 — 주인공, 황제, …". characterSummary is per-episode, so the union
+  // across every adapted part is the closest thing to a series cast we hold.
+  const cast = [...new Set(partIndexes.flatMap((part) => adaptations[part]?.characterSummary ?? []))];
+  if (cast.length > 0) seedCell(a1, a1Row, 'main_characters', `${cast.length}명 — ${cast.join(', ')}`);
+
+  const joinRows: PlanJoinRow[] = [];
+  const parts = splits?.parts ?? [];
+
+  parts.forEach((part, index) => {
+    const episodeNo = part.episodeNumber ?? index + 1;
+    const splitId = mintSplitId(planId, episodeNo);
+    const row =
+      rowsForKey(a2, 'split_id', SHEET_ROW_LIMIT[SHEETS.split]).get(splitId) ??
+      firstFreeRow(a2, 'split_id', SHEET_ROW_LIMIT[SHEETS.split]);
+
+    setCell(a2, row, 'split_id', splitId);
+    setCell(a2, row, 'plan_id', planId);
+    seedCell(a2, row, 'episode_no', episodeNo);
+    // 【핵심】 in the sheet — why the episode was cut here. StorySplitter already asks the
+    // model for it; more than one cliffhanger is joined rather than dropped.
+    seedCell(a2, row, 'cut_point_reason', (part.cliffhangers ?? []).map((c) => c.reason).filter(Boolean).join(' / '));
+    seedCell(a2, row, 'carry_over', part.cliffhangerSentence ?? '');
+
+    const caseId = caseIdByPart.get(index);
+    if (caseId) seedCell(a2, row, 'case_id', caseId);
+    // 분할확정 the moment StorySplitter froze the cut; 각색진행 once a case exists. The
+    // writer moves it to 각색완료 — that is their sign-off, not ours to make.
+    seedCell(a2, row, 'split_status', caseId ? '각색진행' : '분할확정');
+
+    joinRows.push({ planId, workId, projectId, partIndex: index, splitId });
+  });
+
+  return joinRows;
+}
+
 export interface WriteCaseInput {
   projectId: string;
   partIndex: number;
@@ -183,6 +307,15 @@ export interface WriteCaseInput {
   doc: StoryAdaptationDocument;
   /** `buildPairId` from services/firestore/adaptationPairs, injected to keep this pure. */
   buildPairId: (projectId: string, partIndex: number, sceneUid: string) => string;
+  /** Project-level context for A3's seeded columns. All optional — a case exports without
+   *  them, it just leaves more for the writer. */
+  planId?: string;
+  workTitle?: string;
+  projectType?: string;
+  /** `parts[partIndex].episodeNumber` from StorySplitter; falls back to `partIndex + 1`. */
+  episodeNo?: number;
+  /** `parts[partIndex].cliffhangerSentence` — A3's 다음 화로 넘긴 것. */
+  nextEpisodeHook?: string;
 }
 
 export interface WriteCaseResult {
@@ -203,12 +336,22 @@ export function writeCase(sheets: WorkbookSheets, input: WriteCaseInput): WriteC
     rowsForCase(a3, caseId, 'case_id', SHEET_ROW_LIMIT[SHEETS.episode]).get(caseId) ??
     firstFreeRow(a3, 'case_id', SHEET_ROW_LIMIT[SHEETS.episode]);
   setCell(a3, a3Row, 'case_id', caseId);
-  setCell(a3, a3Row, 'episode_no', partIndex + 1);
-  setCell(a3, a3Row, 'genre', doc.genre ?? '');
+  seedCell(a3, a3Row, 'episode_no', input.episodeNo ?? partIndex + 1);
+  // Their dropdown, not our enum — `koreanGenre` blanks anything it cannot map cleanly
+  // rather than writing an English value into a Korean list.
+  seedCell(a3, a3Row, 'genre', koreanGenre(doc.genre));
+  seedCell(a3, a3Row, 'source_type', SOURCE_TYPE_BY_PROJECT_TYPE[input.projectType ?? ''] ?? '');
+  seedCell(a3, a3Row, 'output_type', OUTPUT_TYPE);
+  seedCell(a3, a3Row, 'work_title', input.workTitle ?? '');
+  seedCell(a3, a3Row, 'plan_id', input.planId ?? '');
+  // ragSkipped is the only 레퍼런스 signal we hold; reference_status is a 2-person sign-off
+  // and stays the writer's.
+  if (doc.ragSkipped !== undefined) seedCell(a3, a3Row, 'ref_used', doc.ragSkipped ? '미사용' : '사용');
   if (doc.targetDurationSeconds !== undefined && doc.targetDurationSeconds !== null) {
-    setCell(a3, a3Row, 'runtime_sec', doc.targetDurationSeconds);
+    seedCell(a3, a3Row, 'runtime_sec', doc.targetDurationSeconds);
   }
-  if (doc.episodeGoal) setCell(a3, a3Row, 'episode_question', doc.episodeGoal);
+  if (doc.episodeGoal) seedCell(a3, a3Row, 'episode_question', doc.episodeGoal);
+  if (input.nextEpisodeHook) seedCell(a3, a3Row, 'next_episode_hook', input.nextEpisodeHook);
 
   const existingA4 = rowsForCase(a4, caseId, 'scene_id', SHEET_ROW_LIMIT[SHEETS.scenes]);
   const existingA5 = rowsForCase(a5, caseId, 'scene_id', SHEET_ROW_LIMIT[SHEETS.pairs]);

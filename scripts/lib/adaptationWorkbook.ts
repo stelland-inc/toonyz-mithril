@@ -13,11 +13,14 @@
 import type ExcelJS from 'exceljs';
 
 export const SHEETS = {
+  plan: 'A1_원문분석',
+  split: 'A2_회차분할',
   episode: 'A3_회차',
   scenes: 'A4_씬_스크립트',
   pairs: 'A5_수정페어',
   /** Ours, not theirs — see JOIN_SHEET_HEADERS. */
   join: '_mithril',
+  planJoin: '_mithril_plans',
 } as const;
 
 /**
@@ -39,10 +42,24 @@ export const DATA_START_ROW = 8;
 
 /** Where the template's own data validation stops, so appended rows keep their dropdowns. */
 export const SHEET_ROW_LIMIT = {
+  [SHEETS.plan]: 100,
+  [SHEETS.split]: 400,
   [SHEETS.episode]: 300,
   [SHEETS.scenes]: 600,
   [SHEETS.pairs]: 607,
 } as const;
+
+export const A1_COLUMNS = [
+  'plan_id', 'work_id', 'work_title', 'source_type', 'source_genre', 'source_volume',
+  'output_type', 'target_episode_count', 'target_runtime_sec', 'source_range_used',
+  'keep_axis', 'drop_axis', 'main_characters', 'series_question', 'tone_keywords',
+  'plan_status', 'worker_id', 'ai_model', 'plan_date',
+] as const;
+
+export const A2_COLUMNS = [
+  'split_id', 'plan_id', 'episode_no', 'source_from', 'source_to', 'episode_core_event',
+  'cut_point_reason', 'carry_over', 'case_id', 'split_status',
+] as const;
 
 export const A3_COLUMNS = [
   'case_id', 'plan_id', 'work_title', 'source_type', 'output_type', 'source_range',
@@ -89,6 +106,63 @@ export interface JoinRow {
 
 export function mintCaseId(sequence: number): string {
   return `CASE-${String(sequence).padStart(4, '0')}`;
+}
+
+/** A1 is one row per *work* — in Mithril, one project: one uploaded source that
+ *  StorySplitter cuts into episodes. `PLAN-001` / `WORK-045` per the sheet's samples. */
+export function mintPlanId(sequence: number): string {
+  return `PLAN-${String(sequence).padStart(3, '0')}`;
+}
+
+export function mintWorkId(sequence: number): string {
+  return `WORK-${String(sequence).padStart(3, '0')}`;
+}
+
+/** `SPL-001-03` — the plan's sequence, then the episode number. */
+export function mintSplitId(planId: string, episodeNo: number): string {
+  return `SPL-${planId.replace(/^PLAN-/, '')}-${String(episodeNo).padStart(2, '0')}`;
+}
+
+export function planSequence(planId: string): number | null {
+  const match = /^PLAN-(\d+)$/.exec(planId);
+  return match ? Number(match[1]) : null;
+}
+
+/** A1/A3 `source_type`, from the project's pipeline. The sheet's own three values. */
+export const SOURCE_TYPE_BY_PROJECT_TYPE: Record<string, string> = {
+  'text-to-video': '웹소설',
+  'text-to-video-nsfw': '웹소설',
+  'text-to-video-anime-bg': '웹소설',
+  'text-to-video-nsfw-anime-bg': '웹소설',
+  'webnovel-trailer': '웹소설',
+  'webnovel-trailer-nsfw': '웹소설',
+  'webtoon-to-video': '웹툰',
+  'webtoon-to-video-nsfw': '웹툰',
+  'manga-to-webtoon': '망가',
+  'manga-to-webtoon-nsfw': '망가',
+  'manga-to-video': '망가',
+  'manga-to-video-nsfw': '망가',
+};
+
+/** Every Mithril pipeline outputs animation; 숏폼 드라마 (live action) has no source here. */
+export const OUTPUT_TYPE = '숏폼 애니메이션';
+
+/**
+ * Our genre values (`CharacterSheetGenerator`'s `GENRE_OPTIONS`) against the sheet's
+ * dropdown. Only the unambiguous ones are mapped — `romance` splits into their
+ * 로맨스판타지/현대로맨스, and `isekai`/`horror`/`slice-of-life`/`sci-fi` have no target at
+ * all. Those return '' so the writer picks from the dropdown, per the file's own rule
+ * ("모르면 비웁니다"): a blank the writer fills beats a wrong value they never notice.
+ */
+export const KOREAN_GENRE: Record<string, string> = {
+  fantasy: '판타지',
+  action: '액션',
+  mystery: '미스터리·스릴러',
+};
+
+export function koreanGenre(genre: string | undefined): string {
+  if (!genre) return '';
+  return KOREAN_GENRE[genre.trim().toLowerCase()] ?? '';
 }
 
 /** `SC-0001-02` — the case's sequence, then the 1-based scene number, as the file samples. */
@@ -198,46 +272,106 @@ export function readSheetHeaders(
   return { headerRow, columns };
 }
 
-/** Read the hidden join sheet. Returns an empty list when the workbook has none. */
-export function readJoinSheet(workbook: ExcelJS.Workbook): JoinRow[] {
-  const sheet = workbook.getWorksheet(SHEETS.join);
+/** Plan-level bookkeeping — A1's `plan_id`/`work_id` and A2's `split_id`, per part. */
+export const PLAN_JOIN_HEADERS = [
+  'plan_id', 'work_id', 'project_id', 'part_index', 'split_id',
+] as const;
+
+export interface PlanJoinRow {
+  planId: string;
+  workId: string;
+  projectId: string;
+  partIndex: number;
+  splitId: string;
+}
+
+function readHiddenSheet<T>(
+  workbook: ExcelJS.Workbook,
+  name: string,
+  headers: readonly string[],
+  build: (get: (column: string) => string) => T | null
+): T[] {
+  const sheet = workbook.getWorksheet(name);
   if (!sheet) return [];
 
-  const { headerRow, columns } = readSheetHeaders(sheet, JOIN_SHEET_HEADERS);
-  const rows: JoinRow[] = [];
+  const { headerRow, columns } = readSheetHeaders(sheet, headers);
+  const rows: T[] = [];
 
   for (let rowNumber = headerRow + 1; rowNumber <= sheet.rowCount; rowNumber += 1) {
-    const caseId = cellText(sheet, rowNumber, columns.get('case_id'));
-    const sceneId = cellText(sheet, rowNumber, columns.get('scene_id'));
-    if (!caseId || !sceneId) continue;
-    rows.push({
-      caseId,
-      projectId: cellText(sheet, rowNumber, columns.get('project_id')),
-      partIndex: Number(cellText(sheet, rowNumber, columns.get('part_index'))) || 0,
-      sceneId,
-      sceneUid: cellText(sheet, rowNumber, columns.get('scene_uid')),
-    });
+    const row = build((column) => cellText(sheet, rowNumber, columns.get(column)));
+    if (row) rows.push(row);
   }
 
   return rows;
 }
 
-/** Replace the hidden join sheet with `rows`, creating it if absent. */
-export function writeJoinSheet(workbook: ExcelJS.Workbook, rows: JoinRow[]): void {
-  const existing = workbook.getWorksheet(SHEETS.join);
+function writeHiddenSheet(
+  workbook: ExcelJS.Workbook,
+  name: string,
+  headers: readonly string[],
+  rows: (string | number)[][]
+): void {
+  const existing = workbook.getWorksheet(name);
   if (existing) workbook.removeWorksheet(existing.id);
 
-  const sheet = workbook.addWorksheet(SHEETS.join);
+  const sheet = workbook.addWorksheet(name);
   // Bookkeeping, not content: hidden so the writer never sees it, and never `veryHidden`
   // — a workbook they cannot unhide is a workbook they cannot debug.
   sheet.state = 'hidden';
   sheet.addRow([
     'Mithril bookkeeping — do not edit. Maps the workbook back to Firestore (#733).',
   ]);
-  sheet.addRow([...JOIN_SHEET_HEADERS]);
-  for (const row of rows) {
-    sheet.addRow([row.caseId, row.projectId, row.partIndex, row.sceneId, row.sceneUid]);
-  }
+  sheet.addRow([...headers]);
+  for (const row of rows) sheet.addRow(row);
+}
+
+/** Read the hidden scene-level join sheet. Empty when the workbook has none. */
+export function readJoinSheet(workbook: ExcelJS.Workbook): JoinRow[] {
+  return readHiddenSheet(workbook, SHEETS.join, JOIN_SHEET_HEADERS, (get) => {
+    const caseId = get('case_id');
+    const sceneId = get('scene_id');
+    if (!caseId || !sceneId) return null;
+    return {
+      caseId,
+      projectId: get('project_id'),
+      partIndex: Number(get('part_index')) || 0,
+      sceneId,
+      sceneUid: get('scene_uid'),
+    };
+  });
+}
+
+export function writeJoinSheet(workbook: ExcelJS.Workbook, rows: JoinRow[]): void {
+  writeHiddenSheet(
+    workbook,
+    SHEETS.join,
+    JOIN_SHEET_HEADERS,
+    rows.map((row) => [row.caseId, row.projectId, row.partIndex, row.sceneId, row.sceneUid])
+  );
+}
+
+export function readPlanJoinSheet(workbook: ExcelJS.Workbook): PlanJoinRow[] {
+  return readHiddenSheet(workbook, SHEETS.planJoin, PLAN_JOIN_HEADERS, (get) => {
+    const planId = get('plan_id');
+    const projectId = get('project_id');
+    if (!planId || !projectId) return null;
+    return {
+      planId,
+      workId: get('work_id'),
+      projectId,
+      partIndex: Number(get('part_index')) || 0,
+      splitId: get('split_id'),
+    };
+  });
+}
+
+export function writePlanJoinSheet(workbook: ExcelJS.Workbook, rows: PlanJoinRow[]): void {
+  writeHiddenSheet(
+    workbook,
+    SHEETS.planJoin,
+    PLAN_JOIN_HEADERS,
+    rows.map((row) => [row.planId, row.workId, row.projectId, row.partIndex, row.splitId])
+  );
 }
 
 export interface A4SheetRow {

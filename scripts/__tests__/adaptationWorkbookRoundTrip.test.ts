@@ -13,21 +13,26 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  A1_COLUMNS,
+  A2_COLUMNS,
+  A5_COLUMNS,
   DATA_START_ROW,
   SHEETS,
+  cellText,
   mintSceneId,
   readA4Rows,
   readA5Rows,
   readJoinSheet,
   readSheetHeaders,
-  A5_COLUMNS,
 } from '../lib/adaptationWorkbook';
-import { clearSampleRows, openWorkbookSheets, writeCase } from '../lib/adaptationWorkbookWriter';
+import { clearSampleRows, openWorkbookSheets, writeCase, writePlan } from '../lib/adaptationWorkbookWriter';
 import { deriveCorrection, originalIndexOf, validateA5Coverage } from '../lib/adaptationXlsxImport';
 import type {
   AdaptedClip,
   AdaptedScene,
+  ProjectMetadata,
   StoryAdaptationDocument,
+  StorySplitsDocument,
 } from '../../src/components/Mithril/services/firestore/types';
 
 const TEMPLATE = path.join('scripts', 'templates', 'A_원문분석_각색_v1_5.xlsx');
@@ -88,6 +93,25 @@ const SCENES = [
   scene({ sceneUid: 'uid-3', sceneTitle: '대면', hookType: 'cliffhanger' }),
 ];
 
+const SPLITS: StorySplitsDocument = {
+  guidelines: '',
+  generatedAt: null as never,
+  parts: [
+    {
+      text: '…',
+      episodeNumber: 1,
+      cliffhangerSentence: '황제가 이미 정체를 알고 있다는 암시',
+      cliffhangers: [{ sentence: '…', reason: '황제가 정체를 언급하기 직전에서 끊어야 다음 화를 보게 된다' }],
+    },
+    {
+      text: '…',
+      episodeNumber: 2,
+      cliffhangerSentence: '자객이 황후의 사람이라는 사실',
+      cliffhangers: [{ sentence: '…', reason: '자객의 정체가 드러나기 전에 끊는다' }],
+    },
+  ],
+};
+
 describe('workbook round trip', () => {
   let dir: string;
   let file: string;
@@ -108,6 +132,20 @@ describe('workbook round trip', () => {
       doc: doc(SCENES),
       buildPairId,
     });
+    writePlan(sheets, {
+      projectId: 'proj_a',
+      planId: 'PLAN-001',
+      workId: 'WORK-001',
+      project: {
+        id: 'proj_a',
+        name: '황궁의 이방인',
+        projectType: 'text-to-video',
+      } as ProjectMetadata,
+      splits: SPLITS,
+      adaptations: { 0: doc(SCENES) },
+      caseIdByPart: new Map([[0, 'CASE-0001']]),
+    });
+
     const { writeJoinSheet } = await import('../lib/adaptationWorkbook');
     writeJoinSheet(workbook, joinRows);
     await workbook.xlsx.writeFile(file);
@@ -153,6 +191,77 @@ describe('workbook round trip', () => {
       { caseId: 'CASE-0001', projectId: 'proj_a', partIndex: 0, sceneId: 'SC-0001-03', sceneUid: 'uid-3' },
     ]);
     expect(workbook.getWorksheet(SHEETS.join)!.state).toBe('hidden');
+  });
+
+  it('writes the A1 plan row from the project and the split', async () => {
+    const workbook = await reload();
+    const a1 = workbook.getWorksheet(SHEETS.plan)!;
+    const { columns } = readSheetHeaders(a1, A1_COLUMNS);
+    const read = (name: string) => cellText(a1, DATA_START_ROW, columns.get(name));
+
+    expect(read('plan_id')).toBe('PLAN-001');
+    expect(read('work_id')).toBe('WORK-001');
+    expect(read('work_title')).toBe('황궁의 이방인');
+    expect(read('source_type')).toBe('웹소설');
+    expect(read('output_type')).toBe('숏폼 애니메이션');
+    expect(read('target_episode_count')).toBe('2');
+    expect(read('target_runtime_sec')).toBe('90');
+    // 'romance' has no unambiguous target in their dropdown, so it stays the writer's.
+    expect(read('source_genre')).toBe('');
+    // Planning decisions nothing in the pipeline records — never guessed.
+    expect(read('keep_axis')).toBe('');
+    expect(read('drop_axis')).toBe('');
+    expect(read('series_question')).toBe('');
+  });
+
+  it('writes one A2 row per episode, carrying the cut reason and the case link', async () => {
+    const workbook = await reload();
+    const a2 = workbook.getWorksheet(SHEETS.split)!;
+    const { columns } = readSheetHeaders(a2, A2_COLUMNS);
+    const read = (row: number, name: string) => cellText(a2, row, columns.get(name));
+
+    expect(read(DATA_START_ROW, 'split_id')).toBe('SPL-001-01');
+    expect(read(DATA_START_ROW, 'plan_id')).toBe('PLAN-001');
+    expect(read(DATA_START_ROW, 'episode_no')).toBe('1');
+    expect(read(DATA_START_ROW, 'cut_point_reason')).toContain('황제가 정체를 언급하기 직전');
+    expect(read(DATA_START_ROW, 'carry_over')).toBe('황제가 이미 정체를 알고 있다는 암시');
+    // Part 0 reached A3, so it carries the link and moves to 각색진행.
+    expect(read(DATA_START_ROW, 'case_id')).toBe('CASE-0001');
+    expect(read(DATA_START_ROW, 'split_status')).toBe('각색진행');
+
+    // Part 1 was split but never adapted — a planned episode, no case yet.
+    expect(read(DATA_START_ROW + 1, 'split_id')).toBe('SPL-001-02');
+    expect(read(DATA_START_ROW + 1, 'case_id')).toBe('');
+    expect(read(DATA_START_ROW + 1, 'split_status')).toBe('분할확정');
+    // Not stored anywhere in the pipeline.
+    expect(read(DATA_START_ROW + 1, 'source_from')).toBe('');
+  });
+
+  it('never overwrites what the writer put in an A1/A2 column', async () => {
+    const workbook = await reload();
+    const a2 = workbook.getWorksheet(SHEETS.split)!;
+    const { columns } = readSheetHeaders(a2, A2_COLUMNS);
+    a2.getCell(DATA_START_ROW, columns.get('split_status')!).value = '각색완료';
+    a2.getCell(DATA_START_ROW, columns.get('source_from')!).value = '12';
+    await workbook.xlsx.writeFile(file);
+
+    const reopened = await reload();
+    writePlan(openWorkbookSheets(reopened), {
+      projectId: 'proj_a',
+      planId: 'PLAN-001',
+      workId: 'WORK-001',
+      project: { id: 'proj_a', name: '황궁의 이방인', projectType: 'text-to-video' } as ProjectMetadata,
+      splits: SPLITS,
+      adaptations: { 0: doc(SCENES) },
+      caseIdByPart: new Map([[0, 'CASE-0001']]),
+    });
+    await reopened.xlsx.writeFile(file);
+
+    const after = await reload();
+    const sheet = after.getWorksheet(SHEETS.split)!;
+    const cols = readSheetHeaders(sheet, A2_COLUMNS).columns;
+    expect(cellText(sheet, DATA_START_ROW, cols.get('split_status'))).toBe('각색완료');
+    expect(cellText(sheet, DATA_START_ROW, cols.get('source_from'))).toBe('12');
   });
 
   it('leaves the other six sheets untouched, so A6 keeps working', async () => {

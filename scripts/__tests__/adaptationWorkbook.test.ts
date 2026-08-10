@@ -3,21 +3,31 @@ import ExcelJS from 'exceljs';
 import path from 'node:path';
 import fs from 'node:fs';
 import {
+  A1_COLUMNS,
+  A2_COLUMNS,
   A4_COLUMNS,
   A5_COLUMNS,
   DATA_START_ROW,
   HEADER_ROW,
   HINT_ROW,
   SHEETS,
+  SOURCE_TYPE_BY_PROJECT_TYPE,
   caseSequence,
   findHeaderRow,
   generatedColumns,
+  koreanGenre,
   mintCaseId,
+  mintPlanId,
   mintSceneId,
+  mintSplitId,
+  mintWorkId,
+  planSequence,
   readJoinSheet,
+  readPlanJoinSheet,
   readSheetHeaders,
   sceneRoleFor,
   writeJoinSheet,
+  writePlanJoinSheet,
 } from '../lib/adaptationWorkbook';
 
 const TEMPLATE = path.join('scripts', 'templates', 'A_원문분석_각색_v1_5.xlsx');
@@ -29,6 +39,35 @@ describe('id minting', () => {
     expect(mintSceneId('CASE-0001', 2)).toBe('SC-0001-02');
     expect(caseSequence('CASE-0023')).toBe(23);
     expect(caseSequence('not-a-case')).toBeNull();
+  });
+
+  it('mints the plan-level PLAN-/WORK-/SPL- forms the A1/A2 samples use', () => {
+    expect(mintPlanId(1)).toBe('PLAN-001');
+    expect(mintWorkId(45)).toBe('WORK-045');
+    expect(mintSplitId('PLAN-001', 3)).toBe('SPL-001-03');
+    expect(planSequence('PLAN-001')).toBe(1);
+    expect(planSequence('PLAN')).toBeNull();
+  });
+});
+
+describe('koreanGenre', () => {
+  it('maps only the unambiguous genres and blanks the rest', () => {
+    expect(koreanGenre('fantasy')).toBe('판타지');
+    expect(koreanGenre('ACTION')).toBe('액션');
+    expect(koreanGenre('mystery')).toBe('미스터리·스릴러');
+    // romance splits into their 로맨스판타지/현대로맨스; isekai has no target at all.
+    // Blank leaves the dropdown to the writer instead of writing a wrong value.
+    expect(koreanGenre('romance')).toBe('');
+    expect(koreanGenre('isekai')).toBe('');
+    expect(koreanGenre(undefined)).toBe('');
+  });
+});
+
+describe('sourceTypeFor', () => {
+  it('derives the sheet\'s three source types from the project pipeline', () => {
+    expect(SOURCE_TYPE_BY_PROJECT_TYPE['text-to-video']).toBe('웹소설');
+    expect(SOURCE_TYPE_BY_PROJECT_TYPE['webtoon-to-video-nsfw']).toBe('웹툰');
+    expect(SOURCE_TYPE_BY_PROJECT_TYPE['manga-to-video']).toBe('망가');
   });
 });
 
@@ -86,8 +125,10 @@ describe('the shipped template', () => {
     ]);
   });
 
-  it('puts A4/A5 headers on the row our constants assume', async () => {
+  it('puts A1/A2/A4/A5 headers on the row our constants assume', async () => {
     const wb = await load();
+    expect(readSheetHeaders(wb.getWorksheet(SHEETS.plan)!, A1_COLUMNS).headerRow).toBe(HEADER_ROW);
+    expect(readSheetHeaders(wb.getWorksheet(SHEETS.split)!, A2_COLUMNS).headerRow).toBe(HEADER_ROW);
     expect(readSheetHeaders(wb.getWorksheet(SHEETS.scenes)!, A4_COLUMNS).headerRow).toBe(HEADER_ROW);
     expect(readSheetHeaders(wb.getWorksheet(SHEETS.pairs)!, A5_COLUMNS).headerRow).toBe(HEADER_ROW);
   });
@@ -166,5 +207,18 @@ describe('join sheet', () => {
 
   it('returns nothing for a workbook that was never exported by us', () => {
     expect(readJoinSheet(new ExcelJS.Workbook())).toEqual([]);
+  });
+
+  it('round-trips the plan-level mapping separately from the scene one', () => {
+    const wb = new ExcelJS.Workbook();
+    const rows = [
+      { planId: 'PLAN-001', workId: 'WORK-001', projectId: 'proj_a', partIndex: 0, splitId: 'SPL-001-01' },
+      { planId: 'PLAN-001', workId: 'WORK-001', projectId: 'proj_a', partIndex: 1, splitId: 'SPL-001-02' },
+    ];
+
+    writePlanJoinSheet(wb, rows);
+    expect(wb.getWorksheet(SHEETS.planJoin)!.state).toBe('hidden');
+    expect(readPlanJoinSheet(wb)).toEqual(rows);
+    expect(readJoinSheet(wb)).toEqual([]);
   });
 });
