@@ -65,6 +65,8 @@ interface CliArgs {
   part?: number;
   workbook: string;
   template: string;
+  /** Overrides the project's `ownerId` when recovering split parts from the backend. */
+  userId?: string;
 }
 
 /**
@@ -82,52 +84,95 @@ interface CliArgs {
  * `X-Internal-Secret` and `X-User-Id`; the user id is only echoed back into `CurrentUser`
  * for this read, so the script identifies itself rather than impersonating anyone.
  */
-async function loadStorySplits(
-  projectId: string,
-  getStorySplitsDocument: (id: string) => Promise<StorySplitsDocument | null>
-): Promise<StorySplitsDocument | null> {
-  const stored = await getStorySplitsDocument(projectId).catch(() => null);
-  if (!stored) return null;
-  if (stored.parts && stored.parts.length > 0) return stored;
-  if (!stored.jobId) return stored;
-
-  const backendUrl = process.env.MITHRIL_BACKEND_URL || 'http://localhost:8000';
+/**
+ * `userId` is not decoration: the backend authenticates the internal secret but still
+ * authorizes per job (`job.user_id != user.uid` -> 403 "You do not have access to this
+ * job"), so this must be the project's real `ownerId`, not a synthetic script identity.
+ */
+async function fetchBackendJson(pathname: string, userId: string): Promise<unknown | null> {
+  const backendUrl = (process.env.MITHRIL_BACKEND_URL || 'http://localhost:8000').replace(/\/$/, '');
   const secret = process.env.INTERNAL_SERVICE_SECRET;
   if (!secret) {
-    console.warn(
-      `  storySplits has jobId ${stored.jobId} but no persisted parts, and ` +
-        'INTERNAL_SERVICE_SECRET is unset — cannot fetch them. A1/A2 will be thin.'
-    );
-    return stored;
+    console.warn('  INTERNAL_SERVICE_SECRET is unset — cannot ask the backend for the split parts.');
+    return null;
+  }
+  if (!userId) {
+    console.warn('  No project ownerId available — the backend authorizes split jobs per user.');
+    return null;
   }
 
-  const statusUrl = `${backendUrl.replace(/\/$/, '')}/api/v1/story-splitter-jobs/${encodeURIComponent(stored.jobId)}/status`;
   try {
-    const response = await fetch(statusUrl, {
+    const response = await fetch(`${backendUrl}${pathname}`, {
       headers: {
         'Content-Type': 'application/json',
         'X-Internal-Secret': secret,
-        'X-User-Id': 'adaptation-xlsx-export',
+        'X-User-Id': userId,
       },
     });
     if (!response.ok) {
-      console.warn(`  Story splitter job ${stored.jobId}: backend returned ${response.status}. A1/A2 will be thin.`);
-      return stored;
+      console.warn(`  Backend ${pathname} returned ${response.status}.`);
+      return null;
     }
-    const job = await response.json();
-    if (job.status !== 'completed' || !Array.isArray(job.parts) || job.parts.length === 0) {
-      console.warn(`  Story splitter job ${stored.jobId} is "${job.status}" with no parts. A1/A2 will be thin.`);
-      return stored;
-    }
-    console.log(`  Recovered ${job.parts.length} split part(s) from job ${stored.jobId} (not persisted in Firestore).`);
-    return { ...stored, parts: job.parts as StorySplitsDocument['parts'] };
+    return await response.json();
   } catch (error) {
     console.warn(
-      `  Could not reach the backend at ${backendUrl} for the split parts ` +
-        `(${error instanceof Error ? error.message : String(error)}). A1/A2 will be thin.`
+      `  Could not reach the backend at ${backendUrl} ` +
+        `(${error instanceof Error ? error.message : String(error)}).`
     );
-    return stored;
+    return null;
   }
+}
+
+function partsOf(job: unknown): StorySplitsDocument['parts'] | null {
+  const record = job as { status?: string; parts?: unknown } | null;
+  if (!record || record.status !== 'completed') return null;
+  if (!Array.isArray(record.parts) || record.parts.length === 0) return null;
+  return record.parts as StorySplitsDocument['parts'];
+}
+
+async function loadStorySplits(
+  projectId: string,
+  ownerId: string,
+  getStorySplitsDocument: (id: string) => Promise<StorySplitsDocument | null>
+): Promise<StorySplitsDocument | null> {
+  const stored = await getStorySplitsDocument(projectId).catch(() => null);
+  if (stored?.parts && stored.parts.length > 0) return stored;
+
+  // Ask by job id first, then sweep the project's jobs. Both are needed: the stored
+  // `jobId` can be stale (a re-split writes a new one only on submit) or absent
+  // entirely, and the project sweep is the only path that works then.
+  if (stored?.jobId) {
+    const parts = partsOf(await fetchBackendJson(
+      `/api/v1/story-splitter-jobs/${encodeURIComponent(stored.jobId)}/status`,
+      ownerId
+    ));
+    if (parts) {
+      console.log(`  Recovered ${parts.length} split part(s) from job ${stored.jobId}.`);
+      return { ...(stored ?? { guidelines: '', parts: [] }), parts };
+    }
+    console.warn(`  Story splitter job ${stored.jobId} had no completed parts — sweeping the project's jobs.`);
+  }
+
+  const jobs = await fetchBackendJson(
+    `/api/v1/story-splitter-jobs/project/${encodeURIComponent(projectId)}`,
+    ownerId
+  );
+  if (Array.isArray(jobs)) {
+    // Newest completed job wins; the endpoint does not guarantee an order.
+    const completed = jobs
+      .filter((job) => partsOf(job))
+      .sort((a, b) => String(b?.completed_at ?? b?.created_at ?? '').localeCompare(String(a?.completed_at ?? a?.created_at ?? '')));
+    const parts = completed.length > 0 ? partsOf(completed[0]) : null;
+    if (parts) {
+      console.log(
+        `  Recovered ${parts.length} split part(s) from job ${completed[0]?.job_id} ` +
+          '(the split was never persisted to Firestore — only single-part splits are).'
+      );
+      return { ...(stored ?? { guidelines: '', parts: [], generatedAt: null as never }), parts };
+    }
+  }
+
+  return stored;
 }
 
 function parseArgs(argv: string[]): CliArgs {
@@ -154,6 +199,7 @@ function parseArgs(argv: string[]): CliArgs {
     part: args.part !== undefined ? Number(args.part) : undefined,
     workbook: args.workbook ?? DEFAULT_WORKBOOK,
     template: args.template ?? TEMPLATE_PATH,
+    userId: args['user-id'],
   };
 }
 
@@ -171,14 +217,21 @@ async function main() {
     '../src/components/Mithril/services/firestore/storySplitter'
   );
 
-  const [parts, project, splits] = await Promise.all([
+  const [parts, project] = await Promise.all([
     getStoryAdaptations(args.project),
     // A1's work_title / source_type. Absent (deleted project, permissions) just leaves
     // those columns for the writer — never a reason to abort the export.
     getProject(args.project).catch(() => null),
-    // A2 is StorySplitter's output in their format. Same tolerance.
-    loadStorySplits(args.project, getStorySplitsDocument),
   ]);
+
+  // Sequenced after the project read, not parallel with it: recovering split parts from
+  // the backend needs the project's ownerId to pass the per-job authorization.
+  // A2 is StorySplitter's output in their format; missing it is never fatal.
+  const splits = await loadStorySplits(
+    args.project,
+    args.userId ?? project?.ownerId ?? '',
+    getStorySplitsDocument
+  );
   const partIndexes =
     args.part !== undefined ? [args.part] : Object.keys(parts).map(Number).sort((a, b) => a - b);
 
@@ -291,8 +344,9 @@ async function main() {
   }
   if (!splits?.parts?.length) {
     console.warn(
-      '  A2 left empty — this project has no split parts. Open the Story Splitter stage ' +
-        'once to persist them, or start the backend so they can be fetched from the job.'
+      '  A2 left empty — no split parts found. A multi-part split is never written to ' +
+        'Firestore (only the jobId is), so they have to come from the backend: start it ' +
+        'with `cd mithril-backend && docker compose up` and re-run.'
     );
   }
   console.log(`Wrote ${args.workbook}`);
