@@ -237,10 +237,12 @@ function buildA5Sheet(workbook: ExcelJS.Workbook, id: string, scenes: AdaptedSce
       allowBlank: true,
       formulae: [`"${codeList}"`],
     };
+    // 채택/미채택, matching sheet A5 of the workbook the writers were handed — not Y/N,
+    // which the importer still accepts for workbooks exported before this alignment.
     sheet.getCell(`G${row}`).dataValidation = {
       type: 'list',
       allowBlank: true,
-      formulae: ['"Y,N"'],
+      formulae: ['"채택,미채택"'],
     };
   }
 

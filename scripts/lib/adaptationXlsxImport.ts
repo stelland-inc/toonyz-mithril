@@ -12,6 +12,18 @@ import { REASON_CODES } from '../../src/components/Mithril/StoryAdaptation/const
 
 export const REASON_CODE_SET = new Set<string>(REASON_CODES.map((option) => option.code));
 
+/**
+ * A5's 채택 column. The workbook the adaptation writers were handed
+ * (`A_원문분석_각색_v1_5.xlsx`) uses 채택/미채택; our own export (#760) emits the same, and
+ * Y/N is accepted so workbooks generated before that alignment still import.
+ */
+export const ADOPTED_VALUES = new Map<string, boolean>([
+  ['채택', true],
+  ['미채택', false],
+  ['Y', true],
+  ['N', false],
+]);
+
 export interface A5Row {
   rowNumber: number;
   sceneId: string;
@@ -57,6 +69,49 @@ export function originalIndexOf(scenes: AdaptedScene[], sheetSceneId: string): n
 }
 
 /**
+ * Physical A5 row order is the only record of where a scene moved to (`toIndex`), so it is
+ * trustworthy only when every scene is still present exactly once. Deleting a row in Excel
+ * — the obvious way to express "cut this scene", and not the one the sheet asks for —
+ * shifts every row below it and would import each of them as a spurious `op: 'reorder'`.
+ *
+ * So: a missing scene is a hard error naming the scene and telling the worker to leave the
+ * row in place with `reason_code: CUT-01`; a duplicated `scene_id` is a hard error naming
+ * the offending row. Both are reported against the sheet rather than coerced.
+ */
+export function validateA5Coverage(rows: A5Row[], scenes: AdaptedScene[]): RowError[] {
+  const errors: RowError[] = [];
+  const seen = new Map<string, number>();
+
+  for (const row of rows) {
+    const firstRow = seen.get(row.sceneId);
+    if (firstRow !== undefined) {
+      errors.push({
+        sheet: 'A5_수정페어',
+        row: row.rowNumber,
+        message: `Duplicate scene_id "${row.sceneId}" — already present on row ${firstRow}. Each scene must appear exactly once.`,
+      });
+      continue;
+    }
+    seen.set(row.sceneId, row.rowNumber);
+  }
+
+  scenes.forEach((scene, index) => {
+    const sceneId = scene.sceneUid ?? `pos_${index}`;
+    if (seen.has(sceneId)) return;
+    errors.push({
+      sheet: 'A5_수정페어',
+      row: 1,
+      message:
+        `Scene "${sceneId}" (scene_no ${index + 1}) is missing from the sheet. Do not delete rows — ` +
+        'row order is how a reorder is recorded, so a deleted row silently moves every scene below it. ' +
+        'To cut a scene, leave its row in place with expert_revision blank and reason_code CUT-01.',
+    });
+  });
+
+  return errors;
+}
+
+/**
  * Op derivation (#761 "Derive, do not trust"):
  *   - delete: expert_revision blank AND reason_code is CUT-01 (the taxonomy's own
  *     "unnecessary scene" code — there is no separate cut checkbox on the sheet)
@@ -99,15 +154,16 @@ export function deriveCorrection(
 
   let adopted: boolean | undefined;
   if (row.adopted) {
-    if (row.adopted !== 'Y' && row.adopted !== 'N') {
+    const parsed = ADOPTED_VALUES.get(row.adopted.trim().toUpperCase());
+    if (parsed === undefined) {
       errors.push({
         sheet: 'A5_수정페어',
         row: row.rowNumber,
-        message: `Unknown adopted value "${row.adopted}" — must be Y, N, or blank`,
+        message: `Unknown adopted value "${row.adopted}" — must be ${[...ADOPTED_VALUES.keys()].join(', ')}, or blank`,
       });
       return null;
     }
-    adopted = row.adopted === 'Y';
+    adopted = parsed;
   }
 
   const expertRevision = row.expertRevision.trim();
@@ -168,8 +224,16 @@ export function deriveCorrection(
   return null;
 }
 
-/** first_pass is a cross-check the worker fills in, not the source of truth (#761) — the
- *  importer derives the expected value itself and only warns on mismatch. */
-export function expectedFirstPass(correction: DerivedCorrection, original: AdaptedScene): '통과' | '수정' {
-  return correction.op === 'delete' || correction.edited !== original ? '수정' : '통과';
+/**
+ * first_pass is a cross-check the worker fills in, not the source of truth (#761) — the
+ * importer derives the expected value itself and only warns on mismatch.
+ *
+ * Any correction at all means the scene did not pass untouched, a reorder included: A6
+ * defines the metric as "감독이 손대지 않고 그대로 통과시킨 씬 비율", and #762's rate counts
+ * every scene with a pair against it. Reporting a moved scene as 통과 here would put the
+ * cross-check and the metric in disagreement. `null` — no correction derived for the
+ * scene — is the only 통과.
+ */
+export function expectedFirstPass(correction: DerivedCorrection | null): '통과' | '수정' {
+  return correction === null ? '통과' : '수정';
 }

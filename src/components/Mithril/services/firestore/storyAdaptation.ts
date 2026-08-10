@@ -259,6 +259,12 @@ export interface CaseSceneCount {
  * A project cannot have both for the same `partIndex` in practice (the legacy doc is only
  * ever written by the JSON-import path, which never creates `parts`), so no dedupe is
  * needed between the two queries.
+ *
+ * `parts` is NOT a storyAdaptation-only collection name: `savePartMeta`
+ * (`services/firestore/storyboard.ts`) materializes `projects/{id}/storyboard/data/parts/
+ * part_N` as a real document. Those carry no `originalScenes`, so without the grandparent
+ * check below every storyboard part would land in `excludedCases` and the report would
+ * print a fabricated "not yet imported" count.
  */
 export async function listAdaptationSceneCounts(): Promise<{
   cases: CaseSceneCount[];
@@ -287,7 +293,13 @@ export async function listAdaptationSceneCounts(): Promise<{
     });
   };
 
-  partsSnapshot.docs.forEach(consume);
+  // projects/{projectId}/storyAdaptation/data/parts/part_N — the doc's parent is the
+  // `parts` collection, whose parent is the `data` doc, whose parent collection must be
+  // `storyAdaptation`. A storyboard part fails this and is dropped outright, never
+  // counted as excluded.
+  partsSnapshot.docs
+    .filter((docSnapshot) => docSnapshot.ref.parent.parent?.parent.id === 'storyAdaptation')
+    .forEach(consume);
   legacySnapshot.docs.forEach(consume);
 
   return { cases, excludedCases };

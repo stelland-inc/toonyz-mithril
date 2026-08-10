@@ -3,6 +3,7 @@ import {
   deriveCorrection,
   expectedFirstPass,
   originalIndexOf,
+  validateA5Coverage,
   type A5Row,
   type RowError,
 } from '../lib/adaptationXlsxImport';
@@ -161,11 +162,17 @@ describe('deriveCorrection', () => {
     expect(errors).toEqual([expect.objectContaining({ row: 9 })]);
   });
 
-  it('parses Y/N adopted into booleans, blank into undefined', () => {
+  it('parses 채택/미채택 and legacy Y/N adopted into booleans, blank into undefined', () => {
     const errors: RowError[] = [];
-    expect(deriveCorrection(row({ expertRevision: 'x', adopted: 'Y' }), scene(), 0, 0, errors)?.adopted).toBe(true);
-    expect(deriveCorrection(row({ expertRevision: 'x', adopted: 'N' }), scene(), 0, 0, errors)?.adopted).toBe(false);
-    expect(deriveCorrection(row({ expertRevision: 'x', adopted: '' }), scene(), 0, 0, errors)?.adopted).toBeUndefined();
+    const adoptedOf = (value: string) =>
+      deriveCorrection(row({ expertRevision: 'x', adopted: value }), scene(), 0, 0, errors)?.adopted;
+
+    expect(adoptedOf('채택')).toBe(true);
+    expect(adoptedOf('미채택')).toBe(false);
+    expect(adoptedOf('Y')).toBe(true);
+    expect(adoptedOf('n')).toBe(false);
+    expect(adoptedOf('')).toBeUndefined();
+    expect(errors).toEqual([]);
   });
 
   it('fails loudly on a scene with no sceneUid (predates #734)', () => {
@@ -221,20 +228,60 @@ describe('deriveCorrection', () => {
 
 describe('expectedFirstPass', () => {
   it('expects 수정 for a patch', () => {
-    const original = scene();
-    const derived = deriveCorrection(row({ expertRevision: 'edit' }), original, 0, 0, [])!;
-    expect(expectedFirstPass(derived, original)).toBe('수정');
+    const derived = deriveCorrection(row({ expertRevision: 'edit' }), scene(), 0, 0, [])!;
+    expect(expectedFirstPass(derived)).toBe('수정');
   });
 
-  it('expects 통과 for a pure reorder', () => {
-    const original = scene();
-    const derived = deriveCorrection(row(), original, 3, 0, [])!;
-    expect(expectedFirstPass(derived, original)).toBe('통과');
+  // A moved scene was touched. #762 counts it against the first-pass rate, so the
+  // cross-check has to agree — 통과 here would let the two metrics disagree by design.
+  it('expects 수정 for a pure reorder', () => {
+    const derived = deriveCorrection(row(), scene(), 3, 0, [])!;
+    expect(derived.op).toBe('reorder');
+    expect(expectedFirstPass(derived)).toBe('수정');
   });
 
   it('expects 수정 for a delete', () => {
-    const original = scene();
-    const derived = deriveCorrection(row({ reasonCode: 'CUT-01' }), original, 0, 0, [])!;
-    expect(expectedFirstPass(derived, original)).toBe('수정');
+    const derived = deriveCorrection(row({ reasonCode: 'CUT-01' }), scene(), 0, 0, [])!;
+    expect(expectedFirstPass(derived)).toBe('수정');
+  });
+
+  it('expects 통과 only when no correction was derived', () => {
+    expect(expectedFirstPass(deriveCorrection(row(), scene(), 0, 0, []))).toBe('통과');
+  });
+});
+
+describe('validateA5Coverage', () => {
+  const scenes = [scene({ sceneUid: 'a' }), scene({ sceneUid: 'b' }), scene({ sceneUid: 'c' })];
+  const rowFor = (sceneId: string, rowNumber: number) => row({ sceneId, rowNumber });
+
+  it('passes when every scene appears exactly once, in any order', () => {
+    expect(
+      validateA5Coverage([rowFor('c', 2), rowFor('a', 3), rowFor('b', 4)], scenes)
+    ).toEqual([]);
+  });
+
+  it('rejects a deleted row, naming the scene and the CUT-01 alternative', () => {
+    const errors = validateA5Coverage([rowFor('a', 2), rowFor('c', 3)], scenes);
+
+    expect(errors).toEqual([
+      expect.objectContaining({ message: expect.stringContaining('"b"') }),
+    ]);
+    expect(errors[0].message).toContain('CUT-01');
+  });
+
+  it('rejects a duplicated scene_id, naming the offending row and the first one', () => {
+    const errors = validateA5Coverage(
+      [rowFor('a', 2), rowFor('b', 3), rowFor('c', 4), rowFor('b', 5)],
+      scenes
+    );
+
+    expect(errors).toEqual([
+      expect.objectContaining({ row: 5, message: expect.stringContaining('row 3') }),
+    ]);
+  });
+
+  it('accepts the pos_N fallback ids the export mints for pre-#734 scenes', () => {
+    const legacy = [scene({ sceneUid: undefined }), scene({ sceneUid: undefined })];
+    expect(validateA5Coverage([rowFor('pos_0', 2), rowFor('pos_1', 3)], legacy)).toEqual([]);
   });
 });

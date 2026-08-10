@@ -42,6 +42,7 @@ import {
   deriveCorrection,
   expectedFirstPass,
   originalIndexOf,
+  validateA5Coverage,
   type A5Row,
   type RowError,
 } from './lib/adaptationXlsxImport';
@@ -215,7 +216,10 @@ async function main() {
     );
   }
 
-  const errors: RowError[] = [];
+  // Row order is only meaningful when every scene is present exactly once — see
+  // validateA5Coverage. Checked before anything is derived, because a deleted row makes
+  // every toIndex below it wrong rather than just that one row.
+  const errors: RowError[] = validateA5Coverage(a5Rows, originalScenes);
   const firstPassBySceneId = new Map(a4Rows.map((row) => [row.sceneId, row]));
 
   // toIndex = physical row order within A5, counting only rows that resolve to a known
@@ -241,10 +245,13 @@ async function main() {
     sheetPosition += 1;
 
     const derived = deriveCorrection(row, original, fromIndex, toIndex, errors);
-    if (!derived) continue;
-    corrections.push({ sceneUid: derived.sceneUid, original, derived });
+    if (derived) {
+      corrections.push({ sceneUid: derived.sceneUid, original, derived });
+    }
 
-    const expected = expectedFirstPass(derived, original);
+    // Cross-check every scene, not only the corrected ones — a row the worker marked 수정
+    // that produced no correction is as much a signal of a mis-filled sheet as the reverse.
+    const expected = expectedFirstPass(derived);
     const a4Row = firstPassBySceneId.get(row.sceneId);
     if (a4Row && a4Row.firstPass && a4Row.firstPass !== expected) {
       console.warn(
@@ -290,7 +297,10 @@ async function main() {
       toIndex: derived.toIndex,
       reasonCode: derived.reasonCode,
       reasonNote: derived.reasonNote,
-      adopted: derived.adopted,
+      // Omitted, never `undefined`: Firestore's setDoc rejects a literal undefined value,
+      // and a blank `adopted` cell is the documented default ("모르면 비웁니다"). Same
+      // reason `stripUndefined` exists in services/firestore/storyAdaptation.ts.
+      ...(derived.adopted !== undefined ? { adopted: derived.adopted } : {}),
       directorId: args.directorId,
       directorName: args.directorName,
       genre: storyDoc.genre,
