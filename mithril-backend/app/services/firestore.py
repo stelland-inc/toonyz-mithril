@@ -1775,6 +1775,7 @@ class JobQueueService:
             persist_result=request.persist_result,
             cliffhanger_sentence=request.cliffhanger_sentence,
             series_id=request.series_id,
+            project_type=request.project_type,
             max_retries=3,
         )
 

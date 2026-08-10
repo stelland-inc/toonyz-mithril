@@ -389,6 +389,20 @@ export interface AdaptedScene {
   soundCue?: string;
   /** Authored editing rhythm. Falls back to `derive_pacing()` server-side when absent. */
   rhythm?: 'climax_explosive' | 'slow_burn' | 'fast_paced' | 'steady';
+  /**
+   * Source-provenance fields (#759, A4 sheet). All optional — absent on documents
+   * written before this landed. Populated by stage 05 from the source text it
+   * already consumes; not new work, just reporting what was used/dropped.
+   */
+  /** The source passage this scene was adapted from. Web novel: verbatim sentences
+   *  (2-3). Webtoon/manga: prose description of the cut contents, dialogue in quotes. */
+  sourceExcerpt?: string;
+  /** What was removed, one line. Web novel: which narration was dropped. Webtoon/manga:
+   *  how many cuts became how many cuts (e.g. "12컷 → 3컷"). */
+  compressionNote?: string;
+  /** Provenance id into the source. Format branches by source type: web novel
+   *  `seg_{episode}_{paragraph}`, webtoon `ep{episode}_c{cut}`, manga `v{volume}_p{page}_c{cut}`. */
+  sourceSegmentId?: string;
 }
 
 /** Episode Video Script (#704, spec Part B §5) — a projection over `adaptedScenes`,

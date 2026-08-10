@@ -21,6 +21,8 @@ interface StoryAdaptationSubmitRequest {
   // #702: series this episode belongs to. Only used to look up the frozen
   // Series Video Guide; omitting it adapts exactly as before.
   seriesId?: string;
+  // #759: picks sourceSegmentId's format on the backend (web-novel vs webtoon).
+  projectType?: string;
 }
 
 export async function POST(request: NextRequest) {
@@ -49,6 +51,7 @@ export async function POST(request: NextRequest) {
       skip_rag: body.skipRag ?? false,
       persist_result: body.persistResult ?? true,
       series_id: body.seriesId,
+      project_type: body.projectType,
     };
 
     const response = await fetch(endpoint, {
