@@ -7,8 +7,6 @@ export interface GeneratedImage {
   isGenerating: boolean;
   isPromptOpen?: boolean;      // Whether prompt editor is expanded
   isActive?: boolean;          // Whether frame is active (default true)
-  isFinalized?: boolean;       // Whether frame is marked as done
-  characterPrompt?: string;    // Additional notes when finalized
   csvContext?: string;         // Context from CSV import
 }
 
@@ -33,7 +31,6 @@ export interface Background {
   referenceAnalysis?: ReferenceAnalysis; // Spatial analysis of reference
   plannedPrompts?: string[];           // Array of 9 prompts (N-1 to N-9)
   isSequentiallyGenerating?: boolean;  // Whether batch generation is running
-  generationRange?: string;            // Range for generation (e.g., "1-5", "All")
   partIndex?: number;                  // Which storyboard part this background belongs to (0-based)
 }
 

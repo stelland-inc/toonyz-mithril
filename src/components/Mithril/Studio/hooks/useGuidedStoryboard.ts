@@ -173,7 +173,6 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
           videoCondition: "",
           soundCondition: "",
           imageGuide: stylePrompt,
-          videoGuide: "",
           targetTime,
           imagePromptQA: "",
           // Trailer mode submits with an EMPTY selected script: the backend

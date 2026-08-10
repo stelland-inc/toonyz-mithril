@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
@@ -23,15 +23,19 @@ const ImageIcon = () => (
   </svg>
 );
 
+/**
+ * Card layout follows the STEP5 mockup (Figma 171:3339):
+ *   image (배경 / 장면 chips overlaid) → 프롬프트 bar + 재생성 → 스토리 box.
+ * Controls the mockup does not show (Ref#, per-card download) live inside the
+ * 프롬프트 수정 panel that opens under the prompt bar, so the collapsed card
+ * matches the design without dropping working features.
+ */
 export default function FrameCard({
   frame,
   onPromptChange,
-  onRemixPromptChange,
   onBgChange,
   onRefChange,
   onGenerate,
-  onRemix,
-  onUseRemix,
   onEdit,
   onInpaint,
   onUseInpaint,
@@ -43,7 +47,33 @@ export default function FrameCard({
   characterAssets,
 }: FrameCardProps) {
   const { language, dictionary } = useLanguage();
-  const [isRemixOpen, setIsRemixOpen] = useState(false);
+  // #597: the prompt sits collapsed until clicked, then expands downward for editing.
+  const [isPromptOpen, setIsPromptOpen] = useState(false);
+  // #597: 재생성 is a dropdown — full regeneration vs partial (inpaint region).
+  const [isRegenMenuOpen, setIsRegenMenuOpen] = useState(false);
+  const regenMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isRegenMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (!regenMenuRef.current?.contains(e.target as Node)) setIsRegenMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsRegenMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isRegenMenuOpen]);
+
+  // The dropdown only makes sense once there is an image to partially rewrite,
+  // and only where an inpaint handler is actually wired up.
+  const canRegenerate = !!frame.imageUrl;
+  const canPartialRegenerate = canRegenerate && !!onInpaint;
+  const isBusy = isBatchRunning || frame.isLoading || !!isInpainting;
 
   return (
     <div
@@ -51,12 +81,13 @@ export default function FrameCard({
         frame.isLoading ? "ring-2 ring-cyan-500 animate-pulse" : isInpainting ? "ring-2 ring-blue-500 animate-pulse" : ""
       }`}
     >
-      {/* Image Preview */}
+      {/* Image Preview — every card in a sequence is the same size (Figma 171:3339) */}
       <div
+        data-main-preview
         className="relative group aspect-video bg-slate-900 flex items-center justify-center rounded overflow-hidden cursor-pointer"
         onClick={() => frame.imageUrl && onOpenModal(frame.imageUrl)}
       >
-        {frame.isLoading && !frame.remixImageUrl ? (
+        {frame.isLoading ? (
           <div className="flex flex-col items-center gap-2">
             <Loader2 className={`w-8 h-8 animate-spin ${frame.status === 'retrying' ? 'text-orange-500' : 'text-cyan-500'}`} />
             {frame.status === 'retrying' && (
@@ -72,229 +103,219 @@ export default function FrameCard({
         ) : (
           <ImageIcon />
         )}
+
+        {/* Frame label chip — bottom-left over the image. Uses frameLabel (1A, 2C)
+            so it encodes clip + variant and does not collide with the scene
+            header's own 장면 N numbering. */}
+        <span className="absolute bottom-2 left-2 px-1.5 py-px rounded bg-cyan-300/80 text-slate-900 text-[9px] leading-[14px] font-bold">
+          {frame.frameLabel}
+        </span>
+
+        {/* 배경 chip — bottom-right over the image. Editable so the BG ID stays reachable. */}
+        <div
+          className="absolute bottom-2 right-2 flex items-center gap-0.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <span className="text-[9px] font-bold text-slate-200">
+            {phrase(dictionary, "imagegen_bg_id", language) || "배경"}
+          </span>
+          <input
+            type="text"
+            value={frame.backgroundId}
+            onChange={(e) => onBgChange(frame.id, e.target.value)}
+            // Width tracks the value so the chip matches the 장면 chip's proportions
+            // instead of reserving a fixed box. box-sizing is border-box (Tailwind
+            // preflight), so the horizontal padding has to be added back or the text
+            // gets clipped to roughly one character.
+            style={{ width: `calc(${Math.max(4, frame.backgroundId.length)}ch + 1rem)` }}
+            // `!text-[9px]` is required: globals.css sets `input[type='text'] { font-size: 1rem }`,
+            // whose specificity (0,1,1) outranks a plain utility class (0,1,0).
+            className="px-1.5 py-px rounded bg-slate-200 text-slate-900 !text-[9px] leading-[14px] font-bold text-center outline-none focus:ring-1 focus:ring-cyan-400"
+            title={phrase(dictionary, "imagegen_bg_id_tooltip", language) || "Background ID (e.g., bg-001-0). Format: bgId-angleIndex"}
+          />
+        </div>
+
+        {frame.status === 'retrying' && (
+          <span className="absolute top-2 left-2 text-[10px] font-black text-orange-400 bg-orange-900/70 px-2 py-0.5 rounded animate-pulse">
+            RETRYING
+          </span>
+        )}
       </div>
 
-      {/* Controls */}
-      <div className="space-y-2">
-        {/* Header Row */}
-        <div className="flex justify-between items-center">
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-black text-cyan-400 bg-cyan-900/40 px-2 py-0.5 rounded">
-              {frame.frameLabel}
-            </span>
-            <span className="text-[10px] font-black text-yellow-500">
-              #{frame.frameNumber}
-            </span>
-            {frame.status === 'retrying' && (
-              <span className="text-[10px] font-black text-orange-400 bg-orange-900/40 px-2 py-0.5 rounded animate-pulse">
-                RETRYING
-              </span>
+      {/* 프롬프트 bar + 재생성 */}
+      <div className="flex items-stretch gap-2">
+        <button
+          type="button"
+          onClick={() => setIsPromptOpen((open) => !open)}
+          aria-expanded={isPromptOpen}
+          className="flex-1 min-w-0 flex items-center gap-1.5 px-2 py-1.5 rounded bg-slate-900/60 border border-slate-700 hover:border-slate-500 transition-colors"
+        >
+          {isPromptOpen ? (
+            <ChevronUp className="w-3 h-3 text-slate-400 flex-shrink-0" />
+          ) : (
+            <ChevronDown className="w-3 h-3 text-slate-400 flex-shrink-0" />
+          )}
+          <span className="text-[11px] font-bold text-slate-200 flex-shrink-0">
+            {phrase(dictionary, "imagegen_prompt", language) || "프롬프트"}
+          </span>
+          {!isPromptOpen && (
+            <span className="text-[10px] text-slate-500 truncate min-w-0">{frame.prompt}</span>
+          )}
+        </button>
+
+        {canPartialRegenerate ? (
+          <div className="relative flex-shrink-0" ref={regenMenuRef}>
+            <button
+              onClick={() => setIsRegenMenuOpen((open) => !open)}
+              disabled={isBusy}
+              aria-haspopup="menu"
+              aria-expanded={isRegenMenuOpen}
+              className="h-full px-3 text-[11px] bg-[#619CD1] text-white rounded font-bold hover:bg-[#4A84BA] transition-colors disabled:opacity-50 flex items-center justify-center gap-1"
+            >
+              {frame.isLoading
+                ? "..."
+                : phrase(dictionary, "imagegen_regenerate", language) || "재생성"}
+              <ChevronDown className="w-2.5 h-2.5" />
+            </button>
+
+            {isRegenMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-1 z-20 w-44 bg-slate-800 border border-slate-600 rounded shadow-xl overflow-hidden"
+              >
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setIsRegenMenuOpen(false);
+                    onGenerate(frame.id);
+                  }}
+                  className="w-full px-2 py-1.5 text-left text-[10px] font-bold text-slate-200 hover:bg-slate-700 transition-colors"
+                >
+                  {phrase(dictionary, "imagegen_regenerate_full", language) || "전체 재생성"}
+                  <span className="block text-[9px] font-normal text-slate-500">
+                    {phrase(dictionary, "imagegen_regenerate_full_hint", language) ||
+                      "프롬프트로 이미지 전체를 다시 생성"}
+                  </span>
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setIsRegenMenuOpen(false);
+                    onInpaint?.(frame.id);
+                  }}
+                  className="w-full px-2 py-1.5 text-left text-[10px] font-bold text-blue-300 hover:bg-slate-700 transition-colors border-t border-slate-700"
+                >
+                  {phrase(dictionary, "imagegen_regenerate_partial", language) || "부분 재생성"}
+                  <span className="block text-[9px] font-normal text-slate-500">
+                    {phrase(dictionary, "imagegen_regenerate_partial_hint", language) ||
+                      "영역을 선택해 해당 부분만 다시 생성"}
+                  </span>
+                </button>
+              </div>
             )}
           </div>
-          <div className="flex gap-1">
+        ) : (
+          <button
+            onClick={() => onGenerate(frame.id)}
+            disabled={isBusy}
+            className="flex-shrink-0 px-3 text-[11px] bg-[#619CD1] text-white rounded font-bold hover:bg-[#4A84BA] transition-colors disabled:opacity-50"
+          >
+            {frame.isLoading
+              ? "..."
+              : canRegenerate
+                ? phrase(dictionary, "imagegen_regenerate", language) || "재생성"
+                : phrase(dictionary, "imagegen_generate", language) || "생성"}
+          </button>
+        )}
+      </div>
+
+      {/* 프롬프트 수정 — expands downward from the prompt bar */}
+      {isPromptOpen && (
+        <div className="p-2 bg-slate-900/40 border border-slate-700 rounded space-y-2">
+          <span className="text-[9px] font-bold text-slate-500 uppercase">
+            {phrase(dictionary, "imagegen_prompt_edit", language) || "프롬프트 수정"}
+          </span>
+          <textarea
+            value={frame.prompt}
+            onChange={(e) => onPromptChange(frame.id, e.target.value)}
+            className="w-full text-[11px] text-slate-300 bg-slate-900/60 p-2 rounded border border-slate-700 focus:border-cyan-500 outline-none resize-none no-scrollbar"
+            rows={6}
+          />
+
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={frame.refFrame}
+              onChange={(e) => onRefChange(frame.id, e.target.value)}
+              className="w-16 text-[10px] bg-slate-900/60 p-1.5 rounded border border-slate-700 text-slate-300 focus:border-cyan-500 outline-none"
+              placeholder={phrase(dictionary, "imagegen_ref", language) || "Ref#"}
+              title={phrase(dictionary, "imagegen_ref_tooltip", language) || "Reference frame label (e.g., 1A). Use this frame's image as reference."}
+            />
             {frame.imageUrl && (
               <button
                 onClick={() => onDownload(frame.id)}
-                className="px-2 py-0.5 text-[10px] bg-slate-700 text-white rounded font-bold hover:bg-slate-600 transition-colors"
+                className="px-2 py-1.5 text-[10px] bg-slate-700 text-white rounded font-bold hover:bg-slate-600 transition-colors"
                 title={phrase(dictionary, "imagegen_download", language) || "Download"}
               >
                 ⬇️
               </button>
             )}
-            <button
-              onClick={() => onGenerate(frame.id)}
-              disabled={isBatchRunning || frame.isLoading}
-              className="px-2 py-0.5 text-[10px] bg-cyan-600 text-white rounded font-bold hover:bg-cyan-500 transition-colors disabled:opacity-50 min-w-[50px]"
-            >
-              {frame.isLoading && !frame.remixImageUrl ? "..." : frame.imageUrl ? phrase(dictionary, "imagegen_regenerate", language) || "Regenerate" : phrase(dictionary, "imagegen_generate", language) || "Generate"}
-            </button>
           </div>
+
         </div>
+      )}
 
-        {/* Original Prompt */}
-        <div className="space-y-1">
-          <label className="text-[9px] font-bold text-slate-500 uppercase">
-            {phrase(dictionary, "imagegen_original_prompt", language) || "Original Prompt"}
-          </label>
-          <textarea
-            value={frame.prompt}
-            onChange={(e) => onPromptChange(frame.id, e.target.value)}
-            className="w-full text-[11px] text-slate-300 bg-slate-900/50 p-2 rounded border border-slate-700 focus:border-cyan-500 outline-none resize-none no-scrollbar"
-            rows={2}
-          />
-        </div>
-
-        {/* Remix Section - Only show if image exists */}
-        {frame.imageUrl && (
-          <div className="pt-1">
-            <button
-              onClick={() => setIsRemixOpen(!isRemixOpen)}
-              className={`w-full py-1 text-[10px] font-black uppercase rounded border transition-all ${
-                isRemixOpen
-                  ? "bg-purple-600 border-purple-400 text-white"
-                  : "bg-slate-900/40 border-slate-700 text-purple-400 hover:bg-slate-700"
-              }`}
-            >
-              {isRemixOpen ? phrase(dictionary, "imagegen_close_remix", language) || "Close Remix Panel" : phrase(dictionary, "imagegen_open_remix", language) || "Open Remix / In-Between"}
-            </button>
-
-            {isRemixOpen && (
-              <div className="mt-2 p-2 bg-purple-900/20 border border-purple-500/30 rounded space-y-2">
-                {/* Remix Image Preview */}
-                {frame.remixImageUrl && (
-                  <div
-                    className="relative group aspect-video bg-black rounded overflow-hidden cursor-pointer mb-2 border border-purple-500/50"
-                    onClick={() => onOpenModal(frame.remixImageUrl!)}
-                  >
-                    {frame.isLoading ? (
-                      <div className="absolute inset-0 flex items-center justify-center bg-black/60 z-10">
-                        <div className="w-6 h-6 border-2 border-purple-400 border-t-transparent animate-spin rounded-full"></div>
-                      </div>
-                    ) : (
-                      <div className="absolute top-1 right-1 z-10 flex gap-1">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDownload(frame.id, true);
-                          }}
-                          className="w-6 h-6 bg-slate-800/80 rounded flex items-center justify-center text-[10px] hover:bg-slate-700"
-                          title={phrase(dictionary, "imagegen_download_remix", language) || "Download Remix"}
-                        >
-                          ⬇️
-                        </button>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onUseRemix(frame.id);
-                          }}
-                          className="px-1.5 h-6 bg-purple-700/90 rounded flex items-center justify-center text-[9px] font-bold text-white hover:bg-purple-600"
-                          title="Use as main frame image"
-                        >
-                          Use
-                        </button>
-                      </div>
-                    )}
-                    <img
-                      src={frame.remixImageUrl}
-                      alt={`Remix ${frame.frameLabel}`}
-                      className="w-full h-full object-contain"
-                    />
-                    <div className="absolute bottom-0 left-0 right-0 bg-purple-600/80 py-0.5 text-center">
-                      <span className="text-[8px] font-black text-white uppercase tracking-widest">
-                        {phrase(dictionary, "imagegen_remix_result", language) || "Remix Result"}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                <label className="text-[9px] font-bold text-purple-400 uppercase">
-                  {phrase(dictionary, "imagegen_remix_prompt", language) || "Remix Prompt (Reference original image)"}
-                </label>
-                <textarea
-                  value={frame.remixPrompt || ""}
-                  onChange={(e) => onRemixPromptChange(frame.id, e.target.value)}
-                  placeholder={phrase(dictionary, "imagegen_remix_placeholder", language) || "Enter changes or in-between action..."}
-                  className="w-full text-[11px] text-purple-100 bg-slate-900/80 p-2 rounded border border-purple-500/30 focus:border-purple-400 outline-none resize-none no-scrollbar"
-                  rows={3}
-                />
+      {/* Inpaint Result — legacy frames only; new partial regenerations land in the main slot */}
+      {frame.inpaintedImageUrl && onUseInpaint && (
+        <div className="p-2 bg-blue-900/20 border border-blue-500/30 rounded">
+          <div
+            className="relative group aspect-video bg-black rounded overflow-hidden cursor-pointer border border-blue-500/50"
+            onClick={() => onOpenModal(frame.inpaintedImageUrl!)}
+          >
+            {isInpainting ? (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/60 z-10">
+                <div className="w-6 h-6 border-2 border-blue-400 border-t-transparent animate-spin rounded-full"></div>
+              </div>
+            ) : (
+              <div className="absolute top-1 right-1 z-10 flex gap-1">
                 <button
-                  onClick={() => onRemix(frame.id)}
-                  disabled={frame.isLoading || !frame.remixPrompt}
-                  className="w-full py-1.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-[10px] font-bold rounded shadow-lg transition-all uppercase flex items-center justify-center gap-2"
+                  onClick={(e) => { e.stopPropagation(); onDownload(frame.id, false); }}
+                  className="w-6 h-6 bg-slate-800/80 rounded flex items-center justify-center text-[10px] hover:bg-slate-700"
+                  title="Download Inpaint"
                 >
-                  {frame.isLoading ? (
-                    <div className="w-3 h-3 border-2 border-white border-t-transparent animate-spin rounded-full"></div>
-                  ) : null}
-                  {frame.isLoading ? phrase(dictionary, "imagegen_remixing", language) || "Remixing..." : phrase(dictionary, "imagegen_run_remix", language) || "Run Remix"}
+                  ⬇️
+                </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); onUseInpaint(frame.id); }}
+                  className="px-1.5 h-6 bg-blue-600/90 rounded flex items-center justify-center text-[9px] font-bold text-white hover:bg-blue-500"
+                  title="Use as main frame image"
+                >
+                  Use
                 </button>
               </div>
             )}
-          </div>
-        )}
-
-        {/* Inpaint Result Section */}
-        {frame.inpaintedImageUrl && (
-          <div className="pt-1">
-            <div className="p-2 bg-blue-900/20 border border-blue-500/30 rounded space-y-2">
-              <div
-                className="relative group aspect-video bg-black rounded overflow-hidden cursor-pointer border border-blue-500/50"
-                onClick={() => onOpenModal(frame.inpaintedImageUrl!)}
-              >
-                {isInpainting ? (
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/60 z-10">
-                    <div className="w-6 h-6 border-2 border-blue-400 border-t-transparent animate-spin rounded-full"></div>
-                  </div>
-                ) : (
-                  <div className="absolute top-1 right-1 z-10 flex gap-1">
-                    <button
-                      onClick={(e) => { e.stopPropagation(); onDownload(frame.id, false); }}
-                      className="w-6 h-6 bg-slate-800/80 rounded flex items-center justify-center text-[10px] hover:bg-slate-700"
-                      title="Download Inpaint"
-                    >
-                      ⬇️
-                    </button>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); onUseInpaint(frame.id); }}
-                      className="px-1.5 h-6 bg-blue-600/90 rounded flex items-center justify-center text-[9px] font-bold text-white hover:bg-blue-500"
-                      title="Use as main frame image"
-                    >
-                      Use
-                    </button>
-                  </div>
-                )}
-                <img
-                  src={frame.inpaintedImageUrl}
-                  alt={`Inpaint ${frame.frameLabel}`}
-                  className="w-full h-full object-contain"
-                />
-                <div className="absolute bottom-0 left-0 right-0 bg-blue-500/80 py-0.5 text-center">
-                  <span className="text-[8px] font-black text-white uppercase tracking-widest">
-                    Inpaint Result
-                  </span>
-                </div>
-              </div>
+            <img
+              src={frame.inpaintedImageUrl}
+              alt={`Inpaint ${frame.frameLabel}`}
+              className="w-full h-full object-contain"
+            />
+            <div className="absolute bottom-0 left-0 right-0 bg-blue-500/80 py-0.5 text-center">
+              <span className="text-[8px] font-black text-white uppercase tracking-widest">
+                Inpaint Result
+              </span>
             </div>
           </div>
-        )}
-
-        {/* Bottom Controls Row */}
-        <div className="grid grid-cols-2 gap-1">
-          <input
-            type="text"
-            value={frame.backgroundId}
-            onChange={(e) => onBgChange(frame.id, e.target.value)}
-            className="text-[10px] bg-slate-900/50 p-1.5 rounded border border-slate-700 text-slate-300 focus:border-cyan-500 outline-none"
-            placeholder={phrase(dictionary, "imagegen_bg_id", language) || "BG ID"}
-            title={phrase(dictionary, "imagegen_bg_id_tooltip", language) || "Background ID (e.g., bg-001-0). Format: bgId-angleIndex"}
-          />
-          <div className="flex gap-1">
-            <input
-              type="text"
-              value={frame.refFrame}
-              onChange={(e) => onRefChange(frame.id, e.target.value)}
-              className="w-12 text-[10px] bg-slate-900/50 p-1.5 rounded border border-slate-700 text-slate-300 focus:border-cyan-500 outline-none"
-              placeholder={phrase(dictionary, "imagegen_ref", language) || "Ref#"}
-              title={phrase(dictionary, "imagegen_ref_tooltip", language) || "Reference frame label (e.g., 1A). Use this frame's image as reference."}
-            />
-            {/* <button
-              onClick={() => onEdit(frame.id)}
-              className="flex-1 py-1 bg-slate-700 text-[10px] text-slate-300 rounded hover:bg-slate-600 transition-colors"
-              title={phrase(dictionary, "imagegen_edit", language) || "Edit with Drawing Tools"}
-            >
-              ✏️
-            </button> */}
-            {frame.imageUrl && (
-              <button
-                onClick={() => onInpaint(frame.id)}
-                disabled={frame.isLoading || isInpainting || isBatchRunning}
-                className="flex-1 py-1 bg-slate-700 text-[10px] text-slate-300 rounded hover:bg-slate-600 transition-colors disabled:opacity-50"
-                title="Inpaint: AI region edit"
-              >
-                ✏️
-              </button>
-            )}
-          </div>
         </div>
+      )}
+
+      {/* 스토리 — narration carried from the storyboard clip */}
+      <div className="space-y-1">
+        <span className="text-[11px] font-bold text-slate-200 block">
+          {phrase(dictionary, "imagegen_story", language) || "스토리"}
+        </span>
+        <p className="w-full min-h-[64px] text-[10px] text-slate-400 bg-slate-900/60 p-2 rounded border border-slate-700 whitespace-pre-wrap overflow-y-auto max-h-24 no-scrollbar">
+          {frame.story}
+        </p>
       </div>
 
       {/* Error Display */}

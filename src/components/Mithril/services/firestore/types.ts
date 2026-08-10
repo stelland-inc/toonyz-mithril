@@ -86,6 +86,28 @@ export interface UpdateProjectInput {
 
 export type UploadType = 'novel' | 'chapter';
 
+// Shared pipeline-wide config set at Stage 1 (IdConverter), consumed later by
+// StorySplitter (episodeCount -> numParts) and StoryAdaptation as their
+// defaults instead of duplicating local-only state. Stored in its own document
+// (`projects/{id}/settings/pipeline`), see services/firestore/pipelineSettings.
+export interface PipelineSettings {
+  targetDuration?: string;
+  genreHint?: string;
+  customInstruction?: string;
+  episodeCount?: number;
+  /**
+   * 총 컷 갯수 — exact storyboard clip count, consumed by the Storyboard stage as
+   * its `clipCount` request field. Settable from either Story Adaptation's
+   * 생성 구성 (#594) or the Storyboard stage itself; this is the single store
+   * both read, so the two screens can't disagree. Absent ⇒ the per-project-type
+   * default in `config/clipCount.ts`.
+   *
+   * The directing style is deliberately NOT here — it lives at the project root
+   * as `ProjectMetadata.styleId`, where ImageGen and VideoGen already read it.
+   */
+  totalCutCount?: number;
+}
+
 export interface ChapterDocument {
   content: string;
   filename: string;
@@ -469,6 +491,77 @@ export interface StoryAdaptationDocument {
 }
 
 // ============================================
+// Adaptation Pairs (#736, epic #733)
+// ============================================
+
+/**
+ * Why the director overrode the AI draft. Eight codes from the dataset-workflow doc,
+ * section 9 — expect the first ~20 pairs to revise this taxonomy rather than confirm it.
+ */
+export type ReasonCode =
+  | 'CUT-01'
+  | 'HOOK-01'
+  | 'ORDER-01'
+  | 'EMO-01'
+  | 'CHAR-01'
+  | 'SRC-01'
+  | 'END-01'
+  | 'LEN-01';
+
+export type AdaptationPairOp = 'delete' | 'reorder' | 'patch';
+
+/**
+ * One director correction at Stage 05: the frozen AI draft of a scene against the
+ * director's latest version of that same scene.
+ *
+ * Lives in a **top-level** `adaptationPairs` collection rather than under the project,
+ * because the whole point is cross-project aggregation — counting reason codes across
+ * ~20 pairs spanning several projects.
+ *
+ * The document id is `${projectId}_${partIndex}_${sceneUid}`, so repeated edits to one
+ * scene upsert into a single pair. `original` is always re-derived from
+ * `StoryAdaptationDocument.originalScenes`, never from the previous edit.
+ */
+export interface AdaptationPairDocument {
+  pairId: string;
+  projectId: string;
+  partIndex: number;
+  sceneUid: string;
+  op: AdaptationPairOp;
+  /** The AI draft, from `originalScenes` matched by `sceneUid`. */
+  original: AdaptedScene;
+  /** The director's latest version. `null` when the scene was deleted. */
+  edited: AdaptedScene | null;
+  /**
+   * Where the scene moved, for `op: 'reorder'` — `null` on every other op.
+   *
+   * Carried because a pure reorder leaves `original` and `edited` identical: without
+   * these the pair records *that* a scene moved and never *where*, which is exactly the
+   * question an `ORDER-01` count is asked to answer. Positions are indices into
+   * `adaptedScenes` at the time of the move, so they are only meaningful against
+   * `originalJobId`'s scene list.
+   */
+  fromIndex: number | null;
+  toIndex: number | null;
+  /** Null until the director picks one — the prompt is skippable by design. */
+  reasonCode: ReasonCode | null;
+  /** One free-text sentence. The code gives the count; this says whether that count
+   *  is one pattern or several unrelated calls landing in the same bucket. */
+  reasonNote: string;
+  /** Required, not cosmetic: pooling directors destroys the aggregate, since one may
+   *  cut mood scenes while another keeps them. */
+  directorId: string;
+  directorName: string;
+  /** Aggregation scoping. */
+  genre: string;
+  targetDurationSeconds: number | null;
+  /** Job that produced `original`. */
+  originalJobId: string | null;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+// ============================================
 // Character Sheet (Stage 3)
 // ============================================
 
@@ -529,6 +622,12 @@ export interface CharacterDocument {
   // Used by collectCharacterRefs to match storyboard imagePrompts that reference
   // the ID form instead of the human name.
   canonicalIds?: string[];
+
+  // Reference stack for master sheet generation — S3/CloudFront URLs only
+  // (base64 uploads are session-local, same rule as PropDesigner).
+  referenceImageRefs?: string[];
+  // Mannequin template paths picked in the Template Images dialog.
+  templateImages?: string[];
 
   // Series linking (#551) — id into characterMasters/{seriesId}/characters/{id}
   masterCharacterId?: string;
@@ -1017,6 +1116,8 @@ export interface ImageGenFrameDocument {
   frameNumber: string;
   shotGroup: number;
   prompt: string;
+  /** #597: narration/story text carried from the storyboard clip, shown in the card's 스토리 box */
+  story?: string;
   backgroundId: string;
   refFrame: string;
   attentionLabel?: string;
@@ -1041,6 +1142,7 @@ export interface SaveImageGenFrameInput {
   frameNumber: string;
   shotGroup: number;
   prompt: string;
+  story?: string;
   backgroundId: string;
   refFrame: string;
   attentionLabel?: string;
@@ -1059,6 +1161,7 @@ export interface SaveImageGenFrameInput {
 
 export interface UpdateImageGenFrameInput {
   prompt?: string;
+  story?: string;
   backgroundId?: string;
   refFrame?: string;
   imageRef?: string;
@@ -1153,6 +1256,10 @@ export interface SaveCharacterInput {
   imageRef?: string;
   imagePrompt?: string;
 
+  // Reference stack (URLs only) + picked mannequin template paths
+  referenceImageRefs?: string[];
+  templateImages?: string[];
+
   // Series linking (#551)
   masterCharacterId?: string;
   identitySheetSource?: 'series' | 'local';
@@ -1188,6 +1295,10 @@ export interface UpdateCharacterInput {
 
   // Guided-flow: canonical IDs from IDConverter glossary variants
   canonicalIds?: string[];
+
+  // Reference stack (URLs only) + picked mannequin template paths
+  referenceImageRefs?: string[];
+  templateImages?: string[];
 
   // Series linking (#551)
   masterCharacterId?: string;
@@ -1635,6 +1746,9 @@ export interface IdConverterDocument {
   generatedAt: Timestamp;
   glossaryJobId?: string;     // Active/last glossary job ID
   batchJobId?: string;        // Active/last batch job ID
+  // How many times a dead batch job has been auto-resubmitted on load. Caps the
+  // silent recovery so a chunk that always fails stops burning credits.
+  batchRetryCount?: number;
 }
 
 export interface SaveIdConverterInput {
@@ -1659,6 +1773,7 @@ export interface UpdateIdConverterInput {
   uploadType?: UploadType;      // Upload type (novel or chapter)
   glossaryJobId?: string;
   batchJobId?: string;
+  batchRetryCount?: number;
 }
 
 // ============================================
