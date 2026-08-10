@@ -1,16 +1,24 @@
 /**
- * Export a case-ready A workbook (`A_원문분석_각색_v1_5.xlsx` shape) pre-filled with the
- * frozen AI draft, so adaptation writers correct instead of hand-transcribing (#760,
- * epic #733). Reads `originalScenes` — never `adaptedScenes` — per #734.
+ * Fill the A workbook (`A_원문분석_각색_v1_5.xlsx`) with the frozen AI draft so adaptation
+ * writers correct instead of hand-transcribing (#760, epic #733). Reads `originalScenes` —
+ * never `adaptedScenes` — per #734.
  *
  * Usage:
  *   npm run adaptation:xlsx-export -- --project <projectId>
  *   npm run adaptation:xlsx-export -- --project <projectId> --part 0
- *   npm run adaptation:xlsx-export -- --project <projectId> --out outputs/adaptation-xlsx
+ *   npm run adaptation:xlsx-export -- --project <projectId> --workbook outputs/adaptation/A.xlsx
  *
- * Uses exceljs, not the `xlsx` package used elsewhere in scripts/ — the community `xlsx`
- * writer cannot emit sheet protection or data-validation dropdowns, both required here
- * (locked ai_draft column, reason_code dropdown).
+ * This does NOT generate a workbook of its own shape. It opens the team's template
+ * (`scripts/templates/`), writes into A3/A4/A5 at the rows the file's own formulas expect,
+ * and leaves A0/A1/A2/A4b/A5b/A6 untouched — A6's dashboard then works as written, because
+ * its formulas read the ranges we filled.
+ *
+ * Cases accumulate in ONE workbook, which is how the file is designed (A3 holds 300 rows,
+ * A6 aggregates across all of them). Re-exporting a case already in the workbook refreshes
+ * the generated columns and never touches a column the writer owns.
+ *
+ * Uses exceljs, not the `xlsx` package used elsewhere in scripts/ — `xlsx` cannot preserve
+ * the template's data validation, formulas, and sheet structure on rewrite.
  */
 
 import fs from 'node:fs';
@@ -31,15 +39,19 @@ if (fs.existsSync(envPath)) {
   config({ path: envPath });
 }
 
-// reasonCodes.ts imports only `type { ReasonCode }` from firestore/types.ts, so this chain
-// never touches src/lib/firebase.ts. Safe as a static import.
-import { REASON_CODES } from '../src/components/Mithril/StoryAdaptation/constants/reasonCodes';
-import type { AdaptedScene, StoryAdaptationDocument } from '../src/components/Mithril/services/firestore/types';
+// Both libs hold layout constants and pure sheet manipulation, so they are safe static —
+// same as scripts/adaptation-pairs-stats.ts:39 imports its lib.
+import { caseSequence, mintCaseId, readJoinSheet, writeJoinSheet, type JoinRow } from './lib/adaptationWorkbook';
+import { clearSampleRows, openWorkbookSheets, writeCase } from './lib/adaptationWorkbookWriter';
+
+const TEMPLATE_PATH = path.join('scripts', 'templates', 'A_원문분석_각색_v1_5.xlsx');
+const DEFAULT_WORKBOOK = path.join('outputs', 'adaptation', 'A_원문분석_각색.xlsx');
 
 interface CliArgs {
   project: string;
   part?: number;
-  out: string;
+  workbook: string;
+  template: string;
 }
 
 function parseArgs(argv: string[]): CliArgs {
@@ -47,9 +59,7 @@ function parseArgs(argv: string[]): CliArgs {
 
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
-    if (!token.startsWith('--')) {
-      continue;
-    }
+    if (!token.startsWith('--')) continue;
 
     const key = token.slice(2);
     const next = argv[index + 1];
@@ -57,231 +67,18 @@ function parseArgs(argv: string[]): CliArgs {
       args[key] = 'true';
       continue;
     }
-
     args[key] = next;
     index += 1;
   }
 
-  const project = args.project;
-  if (!project) {
-    throw new Error('Missing required --project <projectId>');
-  }
+  if (!args.project) throw new Error('Missing required --project <projectId>');
 
   return {
-    project,
+    project: args.project,
     part: args.part !== undefined ? Number(args.part) : undefined,
-    out: args.out ?? path.join('outputs', 'adaptation-xlsx-export', project),
+    workbook: args.workbook ?? DEFAULT_WORKBOOK,
+    template: args.template ?? TEMPLATE_PATH,
   };
-}
-
-const LOCKED_FILL: ExcelJS.Fill = {
-  type: 'pattern',
-  pattern: 'solid',
-  fgColor: { argb: 'FFE8E8E8' },
-};
-
-function sceneDraftText(scene: AdaptedScene): string {
-  const parts: string[] = [scene.sceneTitle, scene.narrativeBeat].filter(Boolean);
-  const actionLines = Array.isArray(scene.actionScript)
-    ? scene.actionScript
-    : scene.actionScript
-      ? [scene.actionScript]
-      : [];
-  parts.push(...actionLines);
-  return parts.join('\n');
-}
-
-function joinDialogue(scene: AdaptedScene): string {
-  const lines = scene.clips
-    .map((clip) => clip.dialogue?.trim())
-    .filter((line): line is string => Boolean(line));
-  return lines.length > 0 ? lines.join('\n') : '무대사';
-}
-
-function caseId(projectId: string, partIndex: number): string {
-  return `${projectId}_${partIndex}`;
-}
-
-/** #734 backfills `sceneUid` on save; a scene from a doc predating that backfill has none.
- *  Fall back to a positional id so the export still round-trips within this one workbook —
- *  it just won't survive a reorder the way a real sceneUid does. */
-function sceneId(scene: AdaptedScene, index: number): string {
-  return scene.sceneUid ?? `pos_${index}`;
-}
-
-function lockColumn(sheet: ExcelJS.Worksheet, colLetter: string, rowCount: number, locked: boolean) {
-  for (let row = 2; row <= rowCount + 1; row += 1) {
-    const cell = sheet.getCell(`${colLetter}${row}`);
-    cell.protection = { locked };
-    if (locked) {
-      cell.fill = LOCKED_FILL;
-    }
-  }
-}
-
-function buildA3Sheet(workbook: ExcelJS.Workbook, id: string, doc: StoryAdaptationDocument) {
-  const sheet = workbook.addWorksheet('A3_회차');
-  sheet.columns = [
-    { header: 'case_id', key: 'case_id', width: 24 },
-    { header: 'project_id', key: 'project_id', width: 24 },
-    { header: 'part_index', key: 'part_index', width: 12 },
-    { header: 'genre', key: 'genre', width: 16 },
-    { header: 'scene_count', key: 'scene_count', width: 12 },
-    { header: 'target_duration_sec', key: 'target_duration_sec', width: 18 },
-  ];
-  sheet.addRow({
-    case_id: id,
-    project_id: doc.projectId,
-    part_index: doc.partIndex ?? 0,
-    genre: doc.genre,
-    scene_count: (doc.originalScenes ?? []).length,
-    target_duration_sec: doc.targetDurationSeconds ?? '',
-  });
-  sheet.getRow(1).font = { bold: true };
-}
-
-function buildA4Sheet(workbook: ExcelJS.Workbook, id: string, scenes: AdaptedScene[]) {
-  const sheet = workbook.addWorksheet('A4_씬_스크립트');
-  sheet.columns = [
-    { header: 'scene_id', key: 'scene_id', width: 16 },
-    { header: 'case_id', key: 'case_id', width: 24 },
-    { header: 'scene_no', key: 'scene_no', width: 10 },
-    { header: 'start_sec', key: 'start_sec', width: 10 },
-    { header: 'end_sec', key: 'end_sec', width: 10 },
-    { header: 'scene_role', key: 'scene_role', width: 16 },
-    { header: 'characters_in_scene', key: 'characters_in_scene', width: 24 },
-    { header: 'source_excerpt', key: 'source_excerpt', width: 40 },
-    { header: 'compression_note', key: 'compression_note', width: 30 },
-    { header: 'scene_summary', key: 'scene_summary', width: 40 },
-    { header: 'dialogue', key: 'dialogue', width: 40 },
-    { header: 'source_segment_id', key: 'source_segment_id', width: 18 },
-    { header: 'first_pass', key: 'first_pass', width: 12 },
-    { header: 'note', key: 'note', width: 24 },
-  ];
-
-  let cursorSec = 0;
-  scenes.forEach((scene, index) => {
-    const durationSec = scene.clips.reduce(
-      (sum, clip) => sum + (clip.estimatedDurationSeconds ?? 0),
-      0
-    );
-    const startSec = cursorSec;
-    const endSec = cursorSec + durationSec;
-    cursorSec = endSec;
-
-    sheet.addRow({
-      scene_id: sceneId(scene, index),
-      case_id: id,
-      scene_no: index + 1,
-      start_sec: startSec,
-      end_sec: endSec,
-      scene_role: scene.hookType,
-      characters_in_scene: scene.charactersFeatured.join(', '),
-      source_excerpt: scene.sourceExcerpt ?? '',
-      compression_note: scene.compressionNote ?? '',
-      scene_summary: scene.narrativeBeat,
-      dialogue: joinDialogue(scene),
-      source_segment_id: scene.sourceSegmentId ?? '',
-      first_pass: '통과',
-      note: '',
-    });
-  });
-
-  sheet.getRow(1).font = { bold: true };
-  sheet.getCell('F1').note =
-    'scene_role approximates hookType only — the model also tracks scenePurpose and ' +
-    'narrativeFunction on separate axes. Do not invent a fourth field here.';
-
-  // Generated/derived columns: everything except first_pass and note.
-  const editableCols = new Set(['M', 'N']); // first_pass, note
-  const allCols = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N'];
-  for (const col of allCols) {
-    lockColumn(sheet, col, scenes.length, !editableCols.has(col));
-  }
-
-  sheet.protect('', { selectLockedCells: false, selectUnlockedCells: true });
-}
-
-function buildA5Sheet(workbook: ExcelJS.Workbook, id: string, scenes: AdaptedScene[]) {
-  const sheet = workbook.addWorksheet('A5_수정페어');
-  sheet.columns = [
-    { header: 'case_id', key: 'case_id', width: 24 },
-    { header: 'scene_id', key: 'scene_id', width: 16 },
-    { header: 'ai_draft', key: 'ai_draft', width: 50 },
-    { header: 'expert_revision', key: 'expert_revision', width: 50 },
-    { header: 'reason_code', key: 'reason_code', width: 14 },
-    { header: 'why_one_line', key: 'why_one_line', width: 40 },
-    { header: 'adopted', key: 'adopted', width: 10 },
-  ];
-
-  scenes.forEach((scene, index) => {
-    sheet.addRow({
-      case_id: id,
-      scene_id: sceneId(scene, index),
-      ai_draft: sceneDraftText(scene),
-      expert_revision: '',
-      reason_code: '',
-      why_one_line: '',
-      adopted: '',
-    });
-  });
-
-  sheet.getRow(1).font = { bold: true };
-
-  // reason_code dropdown — sourced from REASON_CODES so it can never drift from the
-  // in-app taxonomy (#733 §9, sheet A5b_사유코드).
-  const codeList = REASON_CODES.map((option) => option.code).join(',');
-  for (let row = 2; row <= scenes.length + 1; row += 1) {
-    sheet.getCell(`E${row}`).dataValidation = {
-      type: 'list',
-      allowBlank: true,
-      formulae: [`"${codeList}"`],
-    };
-    // 채택/미채택, matching sheet A5 of the workbook the writers were handed — not Y/N,
-    // which the importer still accepts for workbooks exported before this alignment.
-    sheet.getCell(`G${row}`).dataValidation = {
-      type: 'list',
-      allowBlank: true,
-      formulae: ['"채택,미채택"'],
-    };
-  }
-
-  // Generated/locked: case_id, scene_id, ai_draft. Editable: everything else.
-  lockColumn(sheet, 'A', scenes.length, true);
-  lockColumn(sheet, 'B', scenes.length, true);
-  lockColumn(sheet, 'C', scenes.length, true);
-  lockColumn(sheet, 'D', scenes.length, false);
-  lockColumn(sheet, 'E', scenes.length, false);
-  lockColumn(sheet, 'F', scenes.length, false);
-  lockColumn(sheet, 'G', scenes.length, false);
-
-  sheet.protect('', { selectLockedCells: false, selectUnlockedCells: true });
-}
-
-async function exportPart(
-  projectId: string,
-  partIndex: number,
-  doc: StoryAdaptationDocument,
-  outDir: string
-): Promise<string> {
-  const scenes = doc.originalScenes;
-  if (!scenes || scenes.length === 0) {
-    throw new Error(
-      `Part ${partIndex} has no originalScenes (#734 frozen draft). ` +
-        'Either the document predates #734 or no generation job has run yet.'
-    );
-  }
-
-  const id = caseId(projectId, partIndex);
-  const workbook = new ExcelJS.Workbook();
-  buildA3Sheet(workbook, id, doc);
-  buildA4Sheet(workbook, id, scenes);
-  buildA5Sheet(workbook, id, scenes);
-
-  fs.mkdirSync(outDir, { recursive: true });
-  const outputPath = path.join(outDir, `${id}.xlsx`);
-  await workbook.xlsx.writeFile(outputPath);
-  return outputPath;
 }
 
 async function main() {
@@ -289,6 +86,9 @@ async function main() {
 
   const { getStoryAdaptations } = await import(
     '../src/components/Mithril/services/firestore/storyAdaptation'
+  );
+  const { buildPairId } = await import(
+    '../src/components/Mithril/services/firestore/adaptationPairs'
   );
 
   const parts = await getStoryAdaptations(args.project);
@@ -300,16 +100,79 @@ async function main() {
     return;
   }
 
+  const workbookPath = path.resolve(args.workbook);
+  const isNewWorkbook = !fs.existsSync(workbookPath);
+  if (isNewWorkbook) {
+    const templatePath = path.resolve(args.template);
+    if (!fs.existsSync(templatePath)) throw new Error(`Template not found: ${templatePath}`);
+    fs.mkdirSync(path.dirname(workbookPath), { recursive: true });
+    fs.copyFileSync(templatePath, workbookPath);
+    console.log(`Created ${args.workbook} from the template.`);
+  }
+
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.readFile(workbookPath);
+  const sheets = openWorkbookSheets(workbook);
+
+  if (isNewWorkbook) {
+    clearSampleRows(sheets);
+    console.log("Cleared the template's example row (row 7) — its ids collide with minted ones.");
+  }
+
+  const joinRows = readJoinSheet(workbook);
+  const caseIdByPart = new Map(joinRows.map((row) => [`${row.projectId}_${row.partIndex}`, row.caseId]));
+  let nextSequence = Math.max(0, ...joinRows.map((row) => caseSequence(row.caseId) ?? 0)) + 1;
+
+  // Rows for the cases this run rewrites are regenerated below; everything else carries.
+  const carried = joinRows.filter(
+    (row) => !(row.projectId === args.project && partIndexes.includes(row.partIndex))
+  );
+  const fresh: JoinRow[] = [];
+  const written: { caseId: string; partIndex: number; sceneCount: number; isNew: boolean }[] = [];
+
   for (const partIndex of partIndexes) {
     const doc = parts[partIndex];
     if (!doc) {
       console.error(`Part ${partIndex} not found for project ${args.project}. Skipping.`);
       continue;
     }
+    if (!doc.originalScenes || doc.originalScenes.length === 0) {
+      console.error(
+        `Part ${partIndex} has no originalScenes (#734 frozen draft) — either the document ` +
+          'predates #734 or no generation job has run yet. Skipping.'
+      );
+      continue;
+    }
 
-    const outputPath = await exportPart(args.project, partIndex, doc, args.out);
-    console.log(`Wrote ${outputPath}`);
+    const existingCaseId = caseIdByPart.get(`${args.project}_${partIndex}`);
+    const caseId = existingCaseId ?? mintCaseId(nextSequence);
+    if (!existingCaseId) nextSequence += 1;
+
+    const result = writeCase(sheets, {
+      projectId: args.project,
+      partIndex,
+      caseId,
+      doc,
+      buildPairId,
+    });
+    fresh.push(...result.joinRows);
+    written.push({ ...result, isNew: !existingCaseId });
   }
+
+  if (written.length === 0) {
+    console.log('Nothing exported.');
+    return;
+  }
+
+  writeJoinSheet(workbook, [...carried, ...fresh]);
+  await workbook.xlsx.writeFile(workbookPath);
+
+  for (const item of written) {
+    console.log(
+      `  ${item.isNew ? 'added' : 'refreshed'} ${item.caseId} — part ${item.partIndex}, ${item.sceneCount} scenes`
+    );
+  }
+  console.log(`Wrote ${args.workbook}`);
 }
 
 main().then(

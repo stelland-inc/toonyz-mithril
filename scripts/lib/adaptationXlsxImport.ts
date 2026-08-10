@@ -13,25 +13,34 @@ import { REASON_CODES } from '../../src/components/Mithril/StoryAdaptation/const
 export const REASON_CODE_SET = new Set<string>(REASON_CODES.map((option) => option.code));
 
 /**
- * A5's 채택 column. The workbook the adaptation writers were handed
- * (`A_원문분석_각색_v1_5.xlsx`) uses 채택/미채택; our own export (#760) emits the same, and
- * Y/N is accepted so workbooks generated before that alignment still import.
+ * A5's 채택 column. The template's dropdown is 채택/미채택/**보류** — 보류 ("on hold") is a
+ * third state, not a rejection, and maps to `undefined`: `AdaptationPairDocument.adopted`
+ * already reads absent as "not reviewed yet", which is exactly what 보류 means. Only an
+ * explicit 미채택 excludes the pair from the aggregate.
+ *
+ * Y/N is accepted too, so workbooks produced by the pre-template export still import.
  */
-export const ADOPTED_VALUES = new Map<string, boolean>([
+export const ADOPTED_VALUES = new Map<string, boolean | undefined>([
   ['채택', true],
   ['미채택', false],
+  ['보류', undefined],
   ['Y', true],
   ['N', false],
 ]);
 
 export interface A5Row {
   rowNumber: number;
+  /** The sheet's own `scene_id` (`SC-0001-02`), not a `sceneUid` — the caller resolves it
+   *  through the workbook's hidden join sheet before deriving anything. */
   sceneId: string;
   aiDraft: string;
   expertRevision: string;
   reasonCode: string;
   whyOneLine: string;
   adopted: string;
+  /** A5's `logged_by`. The workbook records the writer per row, so it beats a CLI flag
+   *  that stamps one identity across the whole file. */
+  loggedBy: string;
 }
 
 export interface RowError {
@@ -53,19 +62,10 @@ export interface DerivedCorrection {
   adopted: boolean | undefined;
 }
 
-/** #734 backfills `sceneUid` on save; must match the fallback
- *  scripts/adaptation-xlsx-export.ts's `sceneId()` used, so positional ids round-trip. */
-export function originalIndexOf(scenes: AdaptedScene[], sheetSceneId: string): number {
-  const byUid = scenes.findIndex((scene) => scene.sceneUid === sheetSceneId);
-  if (byUid !== -1) return byUid;
-
-  const posMatch = /^pos_(\d+)$/.exec(sheetSceneId);
-  if (posMatch) {
-    const index = Number(posMatch[1]);
-    if (index >= 0 && index < scenes.length) return index;
-  }
-
-  return -1;
+/** Position of a scene in the frozen original, by the stable `sceneUid` from #734. The
+ *  caller maps the sheet's `SC-` id to a `sceneUid` first, via the hidden join sheet. */
+export function originalIndexOf(scenes: AdaptedScene[], sceneUid: string): number {
+  return scenes.findIndex((scene) => scene.sceneUid === sceneUid);
 }
 
 /**
@@ -77,8 +77,14 @@ export function originalIndexOf(scenes: AdaptedScene[], sheetSceneId: string): n
  * So: a missing scene is a hard error naming the scene and telling the worker to leave the
  * row in place with `reason_code: CUT-01`; a duplicated `scene_id` is a hard error naming
  * the offending row. Both are reported against the sheet rather than coerced.
+ *
+ * Works in the sheet's own id space (`SC-0001-02`); `expectedSceneIds` is the case's scene
+ * list in frozen-original order.
  */
-export function validateA5Coverage(rows: A5Row[], scenes: AdaptedScene[]): RowError[] {
+export function validateA5Coverage(
+  rows: Pick<A5Row, 'rowNumber' | 'sceneId'>[],
+  expectedSceneIds: readonly string[]
+): RowError[] {
   const errors: RowError[] = [];
   const seen = new Map<string, number>();
 
@@ -95,8 +101,7 @@ export function validateA5Coverage(rows: A5Row[], scenes: AdaptedScene[]): RowEr
     seen.set(row.sceneId, row.rowNumber);
   }
 
-  scenes.forEach((scene, index) => {
-    const sceneId = scene.sceneUid ?? `pos_${index}`;
+  expectedSceneIds.forEach((sceneId, index) => {
     if (seen.has(sceneId)) return;
     errors.push({
       sheet: 'A5_수정페어',
@@ -154,8 +159,8 @@ export function deriveCorrection(
 
   let adopted: boolean | undefined;
   if (row.adopted) {
-    const parsed = ADOPTED_VALUES.get(row.adopted.trim().toUpperCase());
-    if (parsed === undefined) {
+    const key = row.adopted.trim().toUpperCase();
+    if (!ADOPTED_VALUES.has(key)) {
       errors.push({
         sheet: 'A5_수정페어',
         row: row.rowNumber,
@@ -163,7 +168,7 @@ export function deriveCorrection(
       });
       return null;
     }
-    adopted = parsed;
+    adopted = ADOPTED_VALUES.get(key);
   }
 
   const expertRevision = row.expertRevision.trim();

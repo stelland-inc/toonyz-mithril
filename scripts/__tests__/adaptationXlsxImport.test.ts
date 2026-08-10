@@ -31,6 +31,7 @@ function row(overrides: Partial<A5Row> = {}): A5Row {
     reasonCode: '',
     whyOneLine: '',
     adopted: '',
+    loggedBy: 'EXP-01',
     ...overrides,
   };
 }
@@ -41,12 +42,7 @@ describe('originalIndexOf', () => {
     expect(originalIndexOf(scenes, 'b')).toBe(1);
   });
 
-  it('falls back to the pos_N convention for legacy scenes without a sceneUid', () => {
-    const scenes = [scene({ sceneUid: undefined }), scene({ sceneUid: undefined })];
-    expect(originalIndexOf(scenes, 'pos_1')).toBe(1);
-  });
-
-  it('returns -1 for an unknown scene id', () => {
+  it('returns -1 for a sceneUid absent from the frozen original', () => {
     expect(originalIndexOf([scene()], 'nope')).toBe(-1);
   });
 });
@@ -162,13 +158,16 @@ describe('deriveCorrection', () => {
     expect(errors).toEqual([expect.objectContaining({ row: 9 })]);
   });
 
-  it('parses 채택/미채택 and legacy Y/N adopted into booleans, blank into undefined', () => {
+  it('parses the template dropdown 채택/미채택/보류 and legacy Y/N', () => {
     const errors: RowError[] = [];
     const adoptedOf = (value: string) =>
       deriveCorrection(row({ expertRevision: 'x', adopted: value }), scene(), 0, 0, errors)?.adopted;
 
     expect(adoptedOf('채택')).toBe(true);
     expect(adoptedOf('미채택')).toBe(false);
+    // 보류 is "on hold", not a rejection — same meaning as blank, so it must not be
+    // excluded from the aggregate the way an explicit 미채택 is.
+    expect(adoptedOf('보류')).toBeUndefined();
     expect(adoptedOf('Y')).toBe(true);
     expect(adoptedOf('n')).toBe(false);
     expect(adoptedOf('')).toBeUndefined();
@@ -251,37 +250,40 @@ describe('expectedFirstPass', () => {
 });
 
 describe('validateA5Coverage', () => {
-  const scenes = [scene({ sceneUid: 'a' }), scene({ sceneUid: 'b' }), scene({ sceneUid: 'c' })];
+  const expected = ['SC-0001-01', 'SC-0001-02', 'SC-0001-03'];
   const rowFor = (sceneId: string, rowNumber: number) => row({ sceneId, rowNumber });
 
   it('passes when every scene appears exactly once, in any order', () => {
     expect(
-      validateA5Coverage([rowFor('c', 2), rowFor('a', 3), rowFor('b', 4)], scenes)
+      validateA5Coverage(
+        [rowFor('SC-0001-03', 8), rowFor('SC-0001-01', 9), rowFor('SC-0001-02', 10)],
+        expected
+      )
     ).toEqual([]);
   });
 
   it('rejects a deleted row, naming the scene and the CUT-01 alternative', () => {
-    const errors = validateA5Coverage([rowFor('a', 2), rowFor('c', 3)], scenes);
+    const errors = validateA5Coverage([rowFor('SC-0001-01', 8), rowFor('SC-0001-03', 9)], expected);
 
     expect(errors).toEqual([
-      expect.objectContaining({ message: expect.stringContaining('"b"') }),
+      expect.objectContaining({ message: expect.stringContaining('"SC-0001-02"') }),
     ]);
     expect(errors[0].message).toContain('CUT-01');
   });
 
   it('rejects a duplicated scene_id, naming the offending row and the first one', () => {
     const errors = validateA5Coverage(
-      [rowFor('a', 2), rowFor('b', 3), rowFor('c', 4), rowFor('b', 5)],
-      scenes
+      [
+        rowFor('SC-0001-01', 8),
+        rowFor('SC-0001-02', 9),
+        rowFor('SC-0001-03', 10),
+        rowFor('SC-0001-02', 11),
+      ],
+      expected
     );
 
     expect(errors).toEqual([
-      expect.objectContaining({ row: 5, message: expect.stringContaining('row 3') }),
+      expect.objectContaining({ row: 11, message: expect.stringContaining('row 9') }),
     ]);
-  });
-
-  it('accepts the pos_N fallback ids the export mints for pre-#734 scenes', () => {
-    const legacy = [scene({ sceneUid: undefined }), scene({ sceneUid: undefined })];
-    expect(validateA5Coverage([rowFor('pos_0', 2), rowFor('pos_1', 3)], legacy)).toEqual([]);
   });
 });
