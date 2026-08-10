@@ -36,7 +36,13 @@ if (fs.existsSync(envPath)) {
 }
 
 // scripts/lib/adaptationPairStats.ts is pure and imports only types, so it is safe static.
-import { aggregatePairs, filterPairs, renderReport } from './lib/adaptationPairStats';
+import {
+  aggregatePairs,
+  computeFirstPassRate,
+  filterPairs,
+  renderFirstPassReport,
+  renderReport,
+} from './lib/adaptationPairStats';
 import type { PairFilters } from './lib/adaptationPairStats';
 
 function parseArgs(argv: string[]): PairFilters {
@@ -72,14 +78,26 @@ async function main() {
   const { listAllAdaptationPairs } = await import(
     '../src/components/Mithril/services/firestore/adaptationPairs'
   );
+  const { listAdaptationSceneCounts } = await import(
+    '../src/components/Mithril/services/firestore/storyAdaptation'
+  );
 
-  const all = await listAllAdaptationPairs();
+  const [all, { cases, excludedCases }] = await Promise.all([
+    listAllAdaptationPairs(),
+    listAdaptationSceneCounts(),
+  ]);
+
+  const pairs = filterPairs(all, filters);
+  // Unfiltered `all`, not `pairs`: a case's touched-scene set must reflect every director's
+  // corrections, or filtering to one director would count another director's edits as passes.
+  console.log(renderFirstPassReport(computeFirstPassRate(all, cases, excludedCases, filters)));
+  console.log('');
+
   if (all.length === 0) {
     console.log('No adaptation pairs recorded yet.');
     return;
   }
 
-  const pairs = filterPairs(all, filters);
   console.log(renderReport(aggregatePairs(pairs), filters));
 }
 

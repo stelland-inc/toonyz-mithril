@@ -1,5 +1,6 @@
 import {
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
@@ -233,6 +234,63 @@ export async function saveStoryAdaptation(
   await setDoc(projectRef, { updatedAt: Timestamp.now() }, { merge: true });
 
   return written;
+}
+
+export interface CaseSceneCount {
+  projectId: string;
+  partIndex: number;
+  /** `originalScenes.length` — the frozen AI draft, never `adaptedScenes` (which moves as
+   *  the director edits). This is the first-pass-rate denominator (#762, epic #733). */
+  sceneCount: number;
+  genre: string;
+}
+
+/**
+ * Every case's frozen-original scene count, cross-project — the denominator side of the
+ * first-pass rate (#762). Pure Firestore read; the rate itself is computed in
+ * `scripts/lib/adaptationPairStats.ts` so it stays unit-testable.
+ *
+ * A doc with no `originalScenes` (JSON import, or not re-saved since #734) cannot be
+ * scored — 100% would misreport "no corrections" as "not yet imported". Such docs are
+ * dropped from `cases` and counted in `excludedCases` instead of being silently skipped.
+ *
+ * Queries both storage shapes `getStoryAdaptations` reads: the current per-part
+ * `parts` subcollection, and the pre-multi-part legacy single `storyAdaptation/data` doc.
+ * A project cannot have both for the same `partIndex` in practice (the legacy doc is only
+ * ever written by the JSON-import path, which never creates `parts`), so no dedupe is
+ * needed between the two queries.
+ */
+export async function listAdaptationSceneCounts(): Promise<{
+  cases: CaseSceneCount[];
+  excludedCases: number;
+}> {
+  const [partsSnapshot, legacySnapshot] = await Promise.all([
+    getDocs(collectionGroup(db, 'parts')),
+    getDocs(collectionGroup(db, 'storyAdaptation')),
+  ]);
+
+  const cases: CaseSceneCount[] = [];
+  let excludedCases = 0;
+
+  const consume = (docSnapshot: (typeof partsSnapshot)['docs'][number]) => {
+    const data = docSnapshot.data() as StoryAdaptationDocument;
+    if (!Array.isArray(data.originalScenes)) {
+      excludedCases += 1;
+      return;
+    }
+    const partIndex = data.partIndex ?? Number(docSnapshot.id.replace('part_', ''));
+    cases.push({
+      projectId: data.projectId,
+      partIndex: Number.isNaN(partIndex) ? 0 : partIndex,
+      sceneCount: data.originalScenes.length,
+      genre: data.genre ?? '',
+    });
+  };
+
+  partsSnapshot.docs.forEach(consume);
+  legacySnapshot.docs.forEach(consume);
+
+  return { cases, excludedCases };
 }
 
 export async function deleteStoryAdaptation(projectId: string, partIndex?: number): Promise<void> {
