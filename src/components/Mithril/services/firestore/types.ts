@@ -134,11 +134,30 @@ export interface PartWithAnalysisDocument {
   charCount?: number;
 }
 
+/**
+ * A part's cut record without its text (#763), written by the backend
+ * story-splitter handler on completion.
+ *
+ * Deliberately a sibling of `parts` rather than a subset stored under it: every
+ * reader treats a non-empty `parts` as the whole split and reads `text` off it,
+ * so text-less entries there would render empty episodes. `text` for a
+ * multi-part split lives in S3 under `resultKey`.
+ *
+ * Absent when the split predates #763, or when it was too large to persist —
+ * `cliffhangers` is the first thing dropped, the whole array the second.
+ */
+export type PartMetadataDocument = Omit<Partial<PartWithAnalysisDocument>, 'text'> & {
+  /** QA: narrative events assigned to this part, classic fixed-num_parts path. */
+  eventCount?: number;
+};
+
 export interface StorySplitsDocument {
   guidelines: string;
   parts: PartWithAnalysisDocument[];
   generatedAt: Timestamp;
   jobId?: string;  // Active/last story splitter job ID
+  resultKey?: string;  // S3 key holding the full split result
+  partsMetadata?: PartMetadataDocument[];
 }
 
 // ============================================

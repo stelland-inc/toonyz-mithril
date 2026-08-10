@@ -78,6 +78,10 @@ interface CliArgs {
  * splitter writes `jobId` immediately and the parts only reach Firestore when the stage
  * page persists them.
  *
+ * Since #763 the backend writes `partsMetadata` — the cut record minus the episode text —
+ * on job completion, which covers A1/A2 with nothing running. The backend recovery below
+ * stays for splits made before that, and for ones too large to persist.
+ *
  * So: read the document directly, and when it carries a jobId but no parts, call the
  * backend ourselves with the same credentials the Next proxy uses
  * (`src/app/api/story-splitter/orchestrator/status/route.ts`). The backend requires BOTH
@@ -137,6 +141,20 @@ async function loadStorySplits(
 ): Promise<StorySplitsDocument | null> {
   const stored = await getStorySplitsDocument(projectId).catch(() => null);
   if (stored?.parts && stored.parts.length > 0) return stored;
+
+  // #763: the backend now persists the cut record without the episode text, which is
+  // everything A1/A2 read. `text` is filled with '' so the rest of the export keeps one
+  // part shape — no A-sheet column reads it.
+  if (stored?.partsMetadata && stored.partsMetadata.length > 0) {
+    return {
+      ...stored,
+      parts: stored.partsMetadata.map((part) => ({
+        ...part,
+        text: '',
+        cliffhangers: part.cliffhangers ?? [],
+      })),
+    };
+  }
 
   // Ask by job id first, then sweep the project's jobs. Both are needed: the stored
   // `jobId` can be stale (a re-split writes a new one only on submit) or absent
@@ -344,9 +362,11 @@ async function main() {
   }
   if (!splits?.parts?.length) {
     console.warn(
-      '  A2 left empty — no split parts found. A multi-part split is never written to ' +
-        'Firestore (only the jobId is), so they have to come from the backend: start it ' +
-        'with `cd mithril-backend && docker compose up` and re-run.'
+      '  A2 left empty — no split parts found. Splits made before #763 wrote only the ' +
+        'jobId to Firestore, so theirs have to come from the backend: start it with ' +
+        '`cd mithril-backend && docker compose up` and re-run. A split made since then ' +
+        'carries its own `partsMetadata` and needs nothing running; if this one has ' +
+        'none, it was too large to persist and the backend log says so.'
     );
   }
   console.log(`Wrote ${args.workbook}`);

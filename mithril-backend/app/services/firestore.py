@@ -2549,6 +2549,7 @@ class StorySplitsService:
         parts: list[dict] | None = None,
         job_id: str | None = None,
         result_key: str | None = None,
+        parts_metadata: list[dict] | None = None,
     ) -> None:
         """
         Save story split results to project's storySplits document.
@@ -2558,6 +2559,9 @@ class StorySplitsService:
             guidelines: Guidelines used for splitting
             parts: List of part objects with text and cliffhangers
             job_id: Optional job ID for tracking
+            parts_metadata: Text-less per-part metadata (#763). Always written
+                when passed, including as an empty list, so a re-split cannot
+                leave the previous split's boundaries behind under merge=True.
         """
         data: dict[str, Any] = {
             "guidelines": guidelines,
@@ -2565,6 +2569,8 @@ class StorySplitsService:
         }
         if parts is not None:
             data["parts"] = parts
+        if parts_metadata is not None:
+            data["partsMetadata"] = parts_metadata
         if job_id is not None:
             data["jobId"] = job_id
         if result_key is not None:
