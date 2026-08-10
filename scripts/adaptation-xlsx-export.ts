@@ -55,6 +55,7 @@ import {
   type PlanJoinRow,
 } from './lib/adaptationWorkbook';
 import { clearSampleRows, openWorkbookSheets, writeCase, writePlan } from './lib/adaptationWorkbookWriter';
+import type { StorySplitsDocument } from '../src/components/Mithril/services/firestore/types';
 
 const TEMPLATE_PATH = path.join('scripts', 'templates', 'A_원문분석_각색_v1_5.xlsx');
 const DEFAULT_WORKBOOK = path.join('outputs', 'adaptation', 'A_원문분석_각색.xlsx');
@@ -64,6 +65,69 @@ interface CliArgs {
   part?: number;
   workbook: string;
   template: string;
+}
+
+/**
+ * StorySplitter's parts, for A1/A2.
+ *
+ * `getStorySplits` is browser-only when `parts` is empty: it falls back to a *relative*
+ * `/api/story-splitter/orchestrator/status` fetch, which throws `ERR_INVALID_URL` under
+ * Node and leaves A2 silently blank. Plenty of projects are in exactly that state — the
+ * splitter writes `jobId` immediately and the parts only reach Firestore when the stage
+ * page persists them.
+ *
+ * So: read the document directly, and when it carries a jobId but no parts, call the
+ * backend ourselves with the same credentials the Next proxy uses
+ * (`src/app/api/story-splitter/orchestrator/status/route.ts`). The backend requires BOTH
+ * `X-Internal-Secret` and `X-User-Id`; the user id is only echoed back into `CurrentUser`
+ * for this read, so the script identifies itself rather than impersonating anyone.
+ */
+async function loadStorySplits(
+  projectId: string,
+  getStorySplitsDocument: (id: string) => Promise<StorySplitsDocument | null>
+): Promise<StorySplitsDocument | null> {
+  const stored = await getStorySplitsDocument(projectId).catch(() => null);
+  if (!stored) return null;
+  if (stored.parts && stored.parts.length > 0) return stored;
+  if (!stored.jobId) return stored;
+
+  const backendUrl = process.env.MITHRIL_BACKEND_URL || 'http://localhost:8000';
+  const secret = process.env.INTERNAL_SERVICE_SECRET;
+  if (!secret) {
+    console.warn(
+      `  storySplits has jobId ${stored.jobId} but no persisted parts, and ` +
+        'INTERNAL_SERVICE_SECRET is unset — cannot fetch them. A1/A2 will be thin.'
+    );
+    return stored;
+  }
+
+  const statusUrl = `${backendUrl.replace(/\/$/, '')}/api/v1/story-splitter-jobs/${encodeURIComponent(stored.jobId)}/status`;
+  try {
+    const response = await fetch(statusUrl, {
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Internal-Secret': secret,
+        'X-User-Id': 'adaptation-xlsx-export',
+      },
+    });
+    if (!response.ok) {
+      console.warn(`  Story splitter job ${stored.jobId}: backend returned ${response.status}. A1/A2 will be thin.`);
+      return stored;
+    }
+    const job = await response.json();
+    if (job.status !== 'completed' || !Array.isArray(job.parts) || job.parts.length === 0) {
+      console.warn(`  Story splitter job ${stored.jobId} is "${job.status}" with no parts. A1/A2 will be thin.`);
+      return stored;
+    }
+    console.log(`  Recovered ${job.parts.length} split part(s) from job ${stored.jobId} (not persisted in Firestore).`);
+    return { ...stored, parts: job.parts as StorySplitsDocument['parts'] };
+  } catch (error) {
+    console.warn(
+      `  Could not reach the backend at ${backendUrl} for the split parts ` +
+        `(${error instanceof Error ? error.message : String(error)}). A1/A2 will be thin.`
+    );
+    return stored;
+  }
 }
 
 function parseArgs(argv: string[]): CliArgs {
@@ -103,7 +167,7 @@ async function main() {
     '../src/components/Mithril/services/firestore/adaptationPairs'
   );
   const { getProject } = await import('../src/components/Mithril/services/firestore/projects');
-  const { getStorySplits } = await import(
+  const { getStorySplitsDocument } = await import(
     '../src/components/Mithril/services/firestore/storySplitter'
   );
 
@@ -113,7 +177,7 @@ async function main() {
     // those columns for the writer — never a reason to abort the export.
     getProject(args.project).catch(() => null),
     // A2 is StorySplitter's output in their format. Same tolerance.
-    getStorySplits(args.project).catch(() => null),
+    loadStorySplits(args.project, getStorySplitsDocument),
   ]);
   const partIndexes =
     args.part !== undefined ? [args.part] : Object.keys(parts).map(Number).sort((a, b) => a - b);
@@ -226,7 +290,10 @@ async function main() {
     );
   }
   if (!splits?.parts?.length) {
-    console.warn('  A2 left empty — no storySplits for this project.');
+    console.warn(
+      '  A2 left empty — this project has no split parts. Open the Story Splitter stage ' +
+        'once to persist them, or start the backend so they can be fetched from the job.'
+    );
   }
   console.log(`Wrote ${args.workbook}`);
 }
