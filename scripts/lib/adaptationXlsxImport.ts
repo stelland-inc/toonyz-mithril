@@ -1,0 +1,175 @@
+/**
+ * Pure derivation logic for `npm run adaptation:xlsx-import` (#761, epic #733).
+ *
+ * Kept out of the script entry point so it can be unit-tested: the script itself may not
+ * be imported from a test, because loading it runs `main()` and reaches Firestore. Nothing
+ * here touches Firebase or the filesystem — it takes parsed sheet rows and the live
+ * `originalScenes` array and returns what should be written.
+ */
+
+import type { AdaptationPairOp, AdaptedScene, ReasonCode } from '../../src/components/Mithril/services/firestore/types';
+import { REASON_CODES } from '../../src/components/Mithril/StoryAdaptation/constants/reasonCodes';
+
+export const REASON_CODE_SET = new Set<string>(REASON_CODES.map((option) => option.code));
+
+export interface A5Row {
+  rowNumber: number;
+  sceneId: string;
+  aiDraft: string;
+  expertRevision: string;
+  reasonCode: string;
+  whyOneLine: string;
+  adopted: string;
+}
+
+export interface RowError {
+  sheet: string;
+  row: number;
+  message: string;
+}
+
+export interface DerivedCorrection {
+  sceneUid: string;
+  op: AdaptationPairOp;
+  /** `null` for delete. Otherwise a clone of `original` — see the function doc below for
+   *  why a patch only ever touches `actionScript`. */
+  edited: AdaptedScene | null;
+  fromIndex: number | null;
+  toIndex: number | null;
+  reasonCode: ReasonCode | null;
+  reasonNote: string;
+  adopted: boolean | undefined;
+}
+
+/** #734 backfills `sceneUid` on save; must match the fallback
+ *  scripts/adaptation-xlsx-export.ts's `sceneId()` used, so positional ids round-trip. */
+export function originalIndexOf(scenes: AdaptedScene[], sheetSceneId: string): number {
+  const byUid = scenes.findIndex((scene) => scene.sceneUid === sheetSceneId);
+  if (byUid !== -1) return byUid;
+
+  const posMatch = /^pos_(\d+)$/.exec(sheetSceneId);
+  if (posMatch) {
+    const index = Number(posMatch[1]);
+    if (index >= 0 && index < scenes.length) return index;
+  }
+
+  return -1;
+}
+
+/**
+ * Op derivation (#761 "Derive, do not trust"):
+ *   - delete: expert_revision blank AND reason_code is CUT-01 (the taxonomy's own
+ *     "unnecessary scene" code — there is no separate cut checkbox on the sheet)
+ *   - reorder: only the row's physical position changed (text unchanged)
+ *   - patch: text changed (a position change, if any, is still recorded on the pair —
+ *     see AdaptationPairDocument.fromIndex's field comment on why a later patch must not
+ *     erase an earlier move)
+ *   - no correction: neither text nor position changed — returns `null`, the row is skipped
+ *
+ * `edited` for a patch is lossy by construction: the sheet captures free-text prose, not a
+ * re-authored clip breakdown, so the revision replaces `actionScript` on a clone of
+ * `original` and every other field (clips, characters, cinematics) is carried over
+ * unchanged. This is a deliberate simplification — full clip-level re-authoring stays in
+ * the in-app editor.
+ *
+ * `original` is always the live `originalScenes[fromIndex]` the caller passes in — the
+ * sheet's own `ai_draft` column is read only to detect whether the worker actually changed
+ * anything (`expertRevision !== aiDraft`), never as the source of truth for scene content.
+ * A tampered `ai_draft` cell therefore cannot smuggle a different "original" into the pair.
+ */
+export function deriveCorrection(
+  row: A5Row,
+  original: AdaptedScene,
+  fromIndex: number,
+  toIndex: number,
+  errors: RowError[]
+): DerivedCorrection | null {
+  let reasonCode: ReasonCode | null = null;
+  if (row.reasonCode) {
+    if (!REASON_CODE_SET.has(row.reasonCode)) {
+      errors.push({
+        sheet: 'A5_수정페어',
+        row: row.rowNumber,
+        message: `Unknown reason_code "${row.reasonCode}" — must be one of ${[...REASON_CODE_SET].join(', ')}`,
+      });
+      return null;
+    }
+    reasonCode = row.reasonCode as ReasonCode;
+  }
+
+  let adopted: boolean | undefined;
+  if (row.adopted) {
+    if (row.adopted !== 'Y' && row.adopted !== 'N') {
+      errors.push({
+        sheet: 'A5_수정페어',
+        row: row.rowNumber,
+        message: `Unknown adopted value "${row.adopted}" — must be Y, N, or blank`,
+      });
+      return null;
+    }
+    adopted = row.adopted === 'Y';
+  }
+
+  const expertRevision = row.expertRevision.trim();
+  const aiDraft = row.aiDraft.trim();
+  const hasTextEdit = expertRevision !== '' && expertRevision !== aiDraft;
+  const moved = fromIndex !== toIndex;
+  const isCut = expertRevision === '' && reasonCode === 'CUT-01';
+
+  if (!original.sceneUid) {
+    errors.push({
+      sheet: 'A5_수정페어',
+      row: row.rowNumber,
+      message: `Scene at position ${fromIndex} has no sceneUid (document predates #734) — cannot import corrections for this scene.`,
+    });
+    return null;
+  }
+
+  if (isCut) {
+    return {
+      sceneUid: original.sceneUid,
+      op: 'delete',
+      edited: null,
+      fromIndex: null,
+      toIndex: null,
+      reasonCode,
+      reasonNote: row.whyOneLine,
+      adopted,
+    };
+  }
+
+  if (moved && !hasTextEdit) {
+    return {
+      sceneUid: original.sceneUid,
+      op: 'reorder',
+      edited: original,
+      fromIndex,
+      toIndex,
+      reasonCode,
+      reasonNote: row.whyOneLine,
+      adopted,
+    };
+  }
+
+  if (hasTextEdit) {
+    return {
+      sceneUid: original.sceneUid,
+      op: 'patch',
+      edited: { ...original, actionScript: [expertRevision] },
+      fromIndex: moved ? fromIndex : null,
+      toIndex: moved ? toIndex : null,
+      reasonCode,
+      reasonNote: row.whyOneLine,
+      adopted,
+    };
+  }
+
+  // Untouched row — nothing to import.
+  return null;
+}
+
+/** first_pass is a cross-check the worker fills in, not the source of truth (#761) — the
+ *  importer derives the expected value itself and only warns on mismatch. */
+export function expectedFirstPass(correction: DerivedCorrection, original: AdaptedScene): '통과' | '수정' {
+  return correction.op === 'delete' || correction.edited !== original ? '수정' : '통과';
+}

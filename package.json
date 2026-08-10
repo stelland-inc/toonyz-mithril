@@ -19,6 +19,7 @@
     "character-master:import": "tsx scripts/character-master-import.ts",
     "pairs:stats": "tsx scripts/adaptation-pairs-stats.ts",
     "adaptation:xlsx-export": "tsx scripts/adaptation-xlsx-export.ts",
+    "adaptation:xlsx-import": "tsx scripts/adaptation-xlsx-import.ts",
     "prompts:lock": "tsx scripts/prompts-lock.ts lock",
     "prompts:lock:check": "tsx scripts/prompts-lock.ts check",
     "postinstall": "npx patch-package",

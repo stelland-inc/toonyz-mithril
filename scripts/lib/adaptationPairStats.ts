@@ -40,6 +40,10 @@ export interface PairStats {
   total: number;
   coded: number;
   uncoded: number;
+  /** `adopted === false` — excluded from `byCode`/`byDirector`/`byGenre` entirely, since a
+   *  rejected correction is not evidence the AI was wrong (#761). Reported here so the
+   *  exclusion is visible rather than silently dropped. */
+  rejected: number;
   byCode: CodeStat[];
   byDirector: Tally[];
   byGenre: Tally[];
@@ -79,8 +83,11 @@ function tally(pairs: AdaptationPairDocument[], pick: (pair: AdaptationPairDocum
 }
 
 export function aggregatePairs(pairs: AdaptationPairDocument[]): PairStats {
-  const coded = pairs.filter((pair) => Boolean(pair.reasonCode));
-  const uncoded = pairs.length - coded.length;
+  const rejected = pairs.filter((pair) => pair.adopted === false);
+  const counted = pairs.filter((pair) => pair.adopted !== false);
+
+  const coded = counted.filter((pair) => Boolean(pair.reasonCode));
+  const uncoded = counted.length - coded.length;
 
   const grouped = new Map<ReasonCode, AdaptationPairDocument[]>();
   for (const pair of coded) {
@@ -106,14 +113,15 @@ export function aggregatePairs(pairs: AdaptationPairDocument[]): PairStats {
     .sort((a, b) => b.count - a.count || a.code.localeCompare(b.code));
 
   return {
-    total: pairs.length,
+    total: counted.length,
     coded: coded.length,
     uncoded,
+    rejected: rejected.length,
     byCode,
     // Directors are never pooled: one may cut mood scenes while another keeps them,
     // so a combined distribution is an average of two different editors.
-    byDirector: tally(pairs, (pair) => pair.directorName || pair.directorId),
-    byGenre: tally(pairs, (pair) => pair.genre),
+    byDirector: tally(counted, (pair) => pair.directorName || pair.directorId),
+    byGenre: tally(counted, (pair) => pair.genre),
   };
 }
 
@@ -143,7 +151,11 @@ export function renderReport(stats: PairStats, filters: PairFilters = {}): strin
   }
 
   if (stats.total === 0) {
-    lines.push('No adaptation pairs match.');
+    lines.push(
+      stats.rejected > 0
+        ? `No adaptation pairs match (${stats.rejected} excluded as adopted=false).`
+        : 'No adaptation pairs match.'
+    );
     return lines.join('\n');
   }
 
@@ -158,7 +170,10 @@ export function renderReport(stats: PairStats, filters: PairFilters = {}): strin
   }
   lines.push(`${pad('(uncoded)', codeWidth)}${padStart(String(stats.uncoded), countWidth)}`);
   lines.push('');
-  lines.push(`${stats.total} pairs — ${stats.coded} coded, ${stats.uncoded} uncoded. Shares are of coded pairs.`);
+  lines.push(
+    `${stats.total} pairs — ${stats.coded} coded, ${stats.uncoded} uncoded. Shares are of coded pairs.` +
+      (stats.rejected > 0 ? ` (${stats.rejected} excluded as adopted=false)` : '')
+  );
 
   // The sentences are the point. A count cannot tell "one real pattern" from "eleven
   // unrelated calls that landed in the same bucket", and that is the difference between

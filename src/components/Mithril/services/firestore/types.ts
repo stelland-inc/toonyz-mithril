@@ -571,6 +571,13 @@ export interface AdaptationPairDocument {
   targetDurationSeconds: number | null;
   /** Job that produced `original`. */
   originalJobId: string | null;
+  /**
+   * From A5's 채택 column (#761). A correction the team later rejected is not evidence the
+   * AI was wrong, and must not count toward a reason-code share — `aggregatePairs` excludes
+   * `adopted === false`. `undefined` means "not reviewed yet", not "rejected", so it still
+   * counts; only an explicit `false` is excluded.
+   */
+  adopted?: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }

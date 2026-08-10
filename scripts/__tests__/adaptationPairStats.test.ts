@@ -112,6 +112,29 @@ describe('aggregatePairs', () => {
 
     expect(stats).toMatchObject({ total: 0, coded: 0, uncoded: 0, byCode: [], byDirector: [], byGenre: [] });
   });
+
+  it('excludes adopted=false from every aggregate but still counts it separately (#761)', () => {
+    const stats = aggregatePairs([
+      pair({ reasonCode: 'CUT-01', directorName: 'Kim', genre: 'romance' }),
+      pair({ reasonCode: 'CUT-01', directorName: 'Kim', genre: 'romance', adopted: false }),
+      pair({ reasonCode: 'HOOK-01', directorName: 'Park', genre: 'action', adopted: true }),
+    ]);
+
+    expect(stats.total).toBe(2);
+    expect(stats.rejected).toBe(1);
+    expect(stats.byCode.find((entry) => entry.code === 'CUT-01')?.count).toBe(1);
+    expect(stats.byDirector).toEqual([
+      { key: 'Kim', count: 1 },
+      { key: 'Park', count: 1 },
+    ]);
+  });
+
+  it('treats adopted=undefined as counted, not rejected', () => {
+    const stats = aggregatePairs([pair({ reasonCode: 'CUT-01' })]);
+
+    expect(stats.total).toBe(1);
+    expect(stats.rejected).toBe(0);
+  });
 });
 
 describe('filterPairs', () => {
