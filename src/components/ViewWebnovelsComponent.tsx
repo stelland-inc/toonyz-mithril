@@ -12,7 +12,7 @@ import ContentChapterListComponent from './UI/ContentChapterListComponent';
 import { useWebnovels } from '@/contexts/WebnovelsContext';
 import { MoveLeft } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import animationData from '@/assets/N_logo_with_heart.json';
+import animationData from '@/assets/gradient_loader.json';
 const LottieLoader = dynamic(() => import('@/components/LottieLoader'), {
     ssr: false,
 });

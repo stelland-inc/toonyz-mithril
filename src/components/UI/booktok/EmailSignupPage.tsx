@@ -120,7 +120,7 @@ export function EmailSignupPage() {
 
             </div>
             <div className="flex flex-col max-w-screen-md mx-auto mt-16 justify-center items-center gap-8">
-                <Image src='/images/N_logo.svg' alt="Toonyz Logo" width={30} height={30} className="self-center p-1 border border-gray-200 rounded-lg" />
+                <Image src='/images/M_logo.png' alt="Toonyz Logo" width={30} height={30} className="self-center p-1 border border-gray-200 rounded-lg" />
                 <h1 className="text-xl font-extrabold mb-4 text-black text-center">
                     Join Toonyz Visual Storytelling Movement! <br />
                     We are looking for your collaboration
