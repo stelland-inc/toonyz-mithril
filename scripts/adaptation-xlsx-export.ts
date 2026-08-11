@@ -55,6 +55,7 @@ import {
   type PlanJoinRow,
 } from './lib/adaptationWorkbook';
 import { clearSampleRows, openWorkbookSheets, writeCase, writePlan } from './lib/adaptationWorkbookWriter';
+import { splitProvenanceStatus, type SplitProvenanceStatus } from './lib/splitProvenance';
 import type { StorySplitsDocument } from '../src/components/Mithril/services/firestore/types';
 
 const TEMPLATE_PATH = path.join('scripts', 'templates', 'A_원문분석_각색_v1_5.xlsx');
@@ -295,6 +296,8 @@ async function main() {
   );
   const fresh: JoinRow[] = [];
   const written: { caseId: string; partIndex: number; sceneCount: number; isNew: boolean }[] = [];
+  // Cases the current split cannot be shown to describe (#764).
+  const unlinked: { caseId: string; partIndex: number; provenance: SplitProvenanceStatus }[] = [];
 
   for (const partIndex of partIndexes) {
     const doc = parts[partIndex];
@@ -314,7 +317,15 @@ async function main() {
     const caseId = existingCaseId ?? mintCaseId(nextSequence);
     if (!existingCaseId) nextSequence += 1;
 
-    const splitPart = splits?.parts?.[partIndex];
+    // #764: only let the split speak for this case when the case says it came from this
+    // split. On a mismatch the columns are dropped rather than filled with a plausible
+    // value from the wrong episode; `episode_no` falls back to `partIndex + 1` inside
+    // writeCase, which claims nothing about the split.
+    const provenance = splitProvenanceStatus({ splits, doc });
+    if (provenance !== 'match') {
+      unlinked.push({ caseId, partIndex, provenance });
+    }
+    const splitPart = provenance === 'match' ? splits?.parts?.[partIndex] : undefined;
     const result = writeCase(sheets, {
       projectId: args.project,
       partIndex,
@@ -344,7 +355,14 @@ async function main() {
     project,
     splits,
     adaptations: parts,
-    caseIdByPart: new Map(written.map((item) => [item.partIndex, item.caseId])),
+    // #764: A2 describes the split that is in Firestore now, so its rows stand on their
+    // own — but `case_id` is the positional join, and linking a mismatched case would put
+    // this episode's cut record against an adaptation made from a different one.
+    caseIdByPart: new Map(
+      written
+        .filter((item) => !unlinked.some((entry) => entry.partIndex === item.partIndex))
+        .map((item) => [item.partIndex, item.caseId])
+    ),
   });
 
   writeJoinSheet(workbook, [...carried, ...fresh]);
@@ -358,6 +376,25 @@ async function main() {
   for (const item of written) {
     console.log(
       `  ${item.isNew ? 'added' : 'refreshed'} ${item.caseId} — part ${item.partIndex}, ${item.sceneCount} scenes`
+    );
+  }
+  const mismatched = unlinked.filter((entry) => entry.provenance === 'mismatch');
+  if (mismatched.length > 0) {
+    console.warn(
+      `  Split-derived columns left empty for ${mismatched.length} case(s) — ` +
+        `${mismatched.map((entry) => `${entry.caseId} (part ${entry.partIndex})`).join(', ')}. ` +
+        'These were adapted from a different story split than the one in Firestore now, so ' +
+        'episode_no, next_episode_hook and the A2 case_id link would name the wrong episode. ' +
+        'Re-run Stage 05 for them, or re-export after restoring the split they were made from.'
+    );
+  }
+  const unprovable = unlinked.filter((entry) => entry.provenance === 'unknown');
+  if (unprovable.length > 0) {
+    console.warn(
+      `  Split-derived columns left empty for ${unprovable.length} case(s) with no recorded ` +
+        `split — ${unprovable.map((entry) => entry.caseId).join(', ')}. These documents predate ` +
+        '#764 and no longer say which split they came from; the positional guess they used to ' +
+        'get is right only if the project was never re-split. One re-save per case records it.'
     );
   }
   if (!splits?.parts?.length) {

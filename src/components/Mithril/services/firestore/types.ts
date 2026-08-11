@@ -518,6 +518,23 @@ export interface StoryAdaptationDocument {
   /** Job that produced `originalScenes`. Drives the write-once/re-seed decision. */
   originalJobId?: string;
   originalCapturedAt?: Timestamp;
+  /**
+   * The story split this adaptation was made from (#764). Without it the only link is
+   * positional — `storySplits.parts[partIndex]` against `parts/part_{partIndex}` — and a
+   * re-split with a different episode count (routine under `EPISODE_AUTO_SPLIT_ENABLED`)
+   * silently repoints every split-derived column in the workbook.
+   *
+   * Frozen alongside `originalScenes`: seeded when a generation job seeds the original,
+   * carried across director edits, dropped on JSON import. Absent on documents predating
+   * this and on projects whose split was never persisted.
+   */
+  sourceSplitJobId?: string;
+  /**
+   * `StorySplitsDocument.generatedAt` when this adaptation was generated. The load-bearing
+   * half of the pair: it catches a re-split that reused the same job id, which
+   * `sourceSplitJobId` alone cannot.
+   */
+  sourceSplitGeneratedAt?: Timestamp;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   jobId?: string;
