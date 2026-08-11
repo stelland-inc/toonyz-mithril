@@ -63,7 +63,7 @@ export const LibraryPromotionComponent: React.FC = () => {
             </div>
             <div className="flex -space-x-1 md:ml-5 ml-1">
               <Image
-                src="/images/N_logo.svg"
+                src="/images/M_logo.png"
                 alt="Toonyz Logo"
                 width={0}
                 height={0}

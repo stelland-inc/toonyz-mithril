@@ -94,7 +94,7 @@ export default function Footer() {
                     </div>
                     <div className="flex flex-row items-center justify-center md:justify-start md:mb-3 mb-10 mt-5">
                         <Image
-                            src="/images/N_logo.svg"
+                            src="/images/M_logo.png"
                             alt="Toonyz Logo"
                             width={0}
                             height={0}

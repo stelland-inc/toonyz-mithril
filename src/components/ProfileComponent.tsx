@@ -26,7 +26,7 @@ import WebnovelPictureComponent from '@/components/WebnovelPictureComponent';
 import ReportButton from '@/components/UI/ReportButton';
 import BlockButton from '@/components/UI/BlockButton';
 import dynamic from 'next/dynamic';
-import animationData from '@/assets/N_logo_with_heart.json';
+import animationData from '@/assets/gradient_loader.json';
 import UserBlockedComponent from '@/components/UserBlockedComponent';
 import DeleteAccountModal from '@/components/UI/DeleteAccountModal';
 import { usePathname } from 'next/navigation';

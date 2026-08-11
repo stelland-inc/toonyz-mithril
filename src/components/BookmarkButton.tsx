@@ -38,7 +38,7 @@ const BookmarkButton = () => {
     style={{ zIndex: 1000 }}
       >
       <Image
-        src="/images/N_logo.svg"
+        src="/images/M_logo.png"
         alt="Toonyz Logo"
         width={0}
         height={0}
