@@ -2834,6 +2834,45 @@ class LocationRegistryService:
 
         return await _txn(transaction)
 
+    async def get(self, series_id: str) -> dict | None:
+        """Read-only fetch of the registry doc, or None if the series has never
+        allocated a location number. No transaction — callers doing a lookup
+        (not a read-modify-write) don't need one."""
+        if not series_id:
+            return None
+        snapshot = await self._doc_ref(series_id).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def seed_legacy(self, series_id: str, seed_data: dict) -> bool:
+        """One-time backfill entry point (#770 task 1, `scripts/backfill_location_registry.py`).
+
+        Seeds a series' registry from its newest episode's IdConverter glossary
+        + storyboard so numbers already burned into that series' existing
+        background docs keep resolving to the same plates. Never overwrites an
+        existing registry doc — a series a storyboard job has already run
+        against under #769 owns its own state, and re-seeding it would be a
+        data race with live jobs, not a backfill. Returns False (no write) when
+        one already exists, which is what makes re-running the script a no-op.
+        """
+        if not series_id:
+            return False
+        doc_ref = self._doc_ref(series_id)
+        snapshot = await doc_ref.get()
+        if snapshot.exists:
+            return False
+        await doc_ref.set(
+            {
+                "slugs": {},
+                "aliases": {},
+                "rawVariants": {},
+                "nextNumber": 1,
+                **seed_data,
+                "updatedAt": datetime.now(timezone.utc),
+                "seededFrom": "legacy-backfill",
+            }
+        )
+        return True
+
 
 _location_registry_service: "LocationRegistryService | None" = None
 

@@ -35,7 +35,8 @@ import BgViewPromptModal from "./BgViewPromptModal";
 import { useBgOrchestrator, type AngleUpdate } from "./useBgOrchestrator";
 import { getActiveProjectBgJobs, mapBgJobToAngleUpdate } from "../services/firestore/jobQueue";
 import type { Background, BgSheetResultMetadata, ReferenceAnalysis } from "./types";
-import { getBackgroundSlotNumber } from "../shared/backgroundResolution";
+import { getBackgroundSlotNumber, getBackgroundLocationNumber } from "../shared/backgroundResolution";
+import { useLocationRegistry } from "../hooks/useLocationRegistry";
 
 // 9 specialized camera angles matching storyboard production workflow
 const BACKGROUND_ANGLES = [
@@ -418,6 +419,7 @@ export default function BgSheetGenerator() {
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
   const { currentProjectId } = useProject();
+  const { resolveMatchedLocationId } = useLocationRegistry();
   const { isAnalyzing, error: analysisError, result: contextResult } = bgSheetGenerator;
 
   // State from Stage 1
@@ -566,15 +568,20 @@ export default function BgSheetGenerator() {
         const baseUrl = update.imageUrl!.split('?')[0];
         const bgData = backgroundsRef.current.find(b => b.id === update.bgId);
         const imgData = bgData?.images.find(i => i.angle === update.angle);
-        updateBackgroundAngleImage(
-          currentProjectId,
-          update.bgId,
-          update.angle,
-          baseUrl,
-          imgData?.prompt || "",
-          update.bgName,
-          bgData?.description,
-        ).catch(console.error);
+        resolveMatchedLocationId(bgData ? getBackgroundLocationNumber(bgData) : undefined)
+          .then((matchedLocationId) =>
+            updateBackgroundAngleImage(
+              currentProjectId,
+              update.bgId,
+              update.angle,
+              baseUrl,
+              imgData?.prompt || "",
+              update.bgName,
+              bgData?.description,
+              matchedLocationId,
+            )
+          )
+          .catch(console.error);
       }
 
       // Sync to MithrilContext when job completes successfully (so navigation preserves new image)
@@ -620,7 +627,7 @@ export default function BgSheetGenerator() {
       jobCompletionResolversRef.current.get(angleKey)?.();
       jobCompletionResolversRef.current.delete(angleKey);
     }
-  }, [toast, setBgSheetResult, setStageResult, currentProjectId]);
+  }, [toast, setBgSheetResult, setStageResult, currentProjectId, resolveMatchedLocationId]);
 
   // Initialize orchestrator hook
   const { submitJob: submitBgJob, submitBatch: submitBgBatch, cancelJob: cancelBgJob, pendingUpdates: bgPendingUpdates, clearPendingUpdates: clearBgPendingUpdates } = useBgOrchestrator({
@@ -822,6 +829,9 @@ export default function BgSheetGenerator() {
       const imageUrl = await uploadBackgroundImage(currentProjectId, bgId, angle, imageBase64);
 
       // 2. Update Firestore (will create document if it doesn't exist)
+      const matchedLocationId = await resolveMatchedLocationId(
+        background ? getBackgroundLocationNumber(background) : undefined
+      );
       await updateBackgroundAngleImage(
         currentProjectId,
         bgId,
@@ -829,7 +839,8 @@ export default function BgSheetGenerator() {
         imageUrl,
         prompt,
         background?.name,
-        background?.description
+        background?.description,
+        matchedLocationId
       );
 
       // 3. Update local state with S3 URL (with cache-busting)
@@ -875,7 +886,7 @@ export default function BgSheetGenerator() {
     } catch (error) {
       console.error("Auto-save failed for image:", error);
     }
-  }, [currentProjectId, setBgSheetResult, setStageResult, backgrounds]);
+  }, [currentProjectId, setBgSheetResult, setStageResult, backgrounds, resolveMatchedLocationId]);
 
   const handleAnalyze = useCallback(async () => {
     setError("");
@@ -1430,7 +1441,8 @@ export default function BgSheetGenerator() {
           if (img.imageBase64 && !img.imageUrl) {
             // Upload to S3
             const imageUrl = await uploadBackgroundImage(currentProjectId, bg.id, img.angle, img.imageBase64);
-            await updateBackgroundAngleImage(currentProjectId, bg.id, img.angle, imageUrl, img.prompt);
+            const matchedLocationId = await resolveMatchedLocationId(getBackgroundLocationNumber(bg));
+            await updateBackgroundAngleImage(currentProjectId, bg.id, img.angle, imageUrl, img.prompt, undefined, undefined, matchedLocationId);
             // Update local state with S3 URL
             updatedBackgrounds[bgIndex].images[imgIndex] = {
               ...img,
@@ -1485,7 +1497,7 @@ export default function BgSheetGenerator() {
     } finally {
       setIsSaving(false);
     }
-  }, [currentProjectId, backgrounds, styleKeyword, backgroundBasePrompt, setStageResult, setBgSheetResult, toast, dictionary, language]);
+  }, [currentProjectId, backgrounds, styleKeyword, backgroundBasePrompt, setStageResult, setBgSheetResult, toast, dictionary, language, resolveMatchedLocationId]);
 
   // === Master Reference Handlers ===
 
