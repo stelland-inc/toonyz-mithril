@@ -41,6 +41,7 @@ import BgViewPromptModal from "./BgViewPromptModal";
 import { useBgOrchestrator, type AngleUpdate } from "./useBgOrchestrator";
 import { getActiveProjectBgJobs, mapBgJobToAngleUpdate } from "../services/firestore/jobQueue";
 import type { Background, BgSheetResultMetadata, ReferenceAnalysis } from "./types";
+import { getBackgroundSlotNumber } from "../shared/backgroundResolution";
 
 // 9 specialized camera angles matching storyboard production workflow
 const BACKGROUND_ANGLES = [
@@ -79,11 +80,6 @@ const getShotSuffix = (angleString: string): string => {
   // Check for direct format like "1-3"
   const idParts = angleString.split('-');
   return idParts.length >= 2 ? idParts[1] : "";
-};
-
-const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
-  const match = backgroundName.match(/background\s+(\d+)/i);
-  return match ? Number(match[1]) : fallbackIndex + 1;
 };
 
 // Person-exclusion principle (PD): every value describes only architecture,
@@ -656,6 +652,7 @@ export default function BgSheetGenerator() {
         name: b.name,
         description: b.description,
         partIndex: b.partIndex ?? 0,
+        locationNumber: b.locationNumber,
         referenceImageUrl: b.referenceImageUrl,
         referenceAnalysis: b.referenceAnalysis,
         plannedPrompts: b.plannedPrompts,
@@ -837,6 +834,7 @@ export default function BgSheetGenerator() {
                   return {
                     ...bg,
                     partIndex: firestoreBg.partIndex ?? 0,
+                    locationNumber: firestoreBg.locationNumber ?? bg.locationNumber,
                     referenceImageUrl: firestoreBg.referenceImageRef ? `${firestoreBg.referenceImageRef}?t=${Date.now()}` : bg.referenceImageUrl,
                     referenceAnalysis: firestoreBg.referenceAnalysis || bg.referenceAnalysis,
                     plannedPrompts: firestoreBg.plannedPrompts || bg.plannedPrompts,
@@ -920,6 +918,7 @@ export default function BgSheetGenerator() {
             name: bg.name,
             description: bg.description,
             partIndex: bg.partIndex ?? 0,
+            locationNumber: bg.locationNumber,
             images: bg.images.map((img) => ({
               angle: img.angle,
               prompt: img.prompt,
@@ -959,6 +958,7 @@ export default function BgSheetGenerator() {
           name: bg.name,
           description: bg.description,
           partIndex: bg.partIndex ?? 0,
+          locationNumber: bg.locationNumber,
           images: bg.images.map((img) => ({
             angle: img.angle,
             prompt: img.prompt,
@@ -1574,6 +1574,7 @@ export default function BgSheetGenerator() {
           name: bg.name,
           description: bg.description,
           partIndex: bg.partIndex ?? 0,
+          locationNumber: bg.locationNumber,
           images: bg.images.map((img) => ({
             angle: img.angle,
             prompt: img.prompt,
@@ -1675,6 +1676,7 @@ export default function BgSheetGenerator() {
               name: b.name,
               description: b.description,
               partIndex: b.partIndex ?? 0,
+              locationNumber: b.locationNumber,
               referenceImageUrl: b.referenceImageUrl,
               referenceAnalysis: b.referenceAnalysis,
               plannedPrompts: b.plannedPrompts,
@@ -2687,6 +2689,7 @@ export default function BgSheetGenerator() {
                 imageRef: img.imageUrl || "",
               })),
               partIndex: bg.partIndex ?? 0,
+              locationNumber: bg.locationNumber,
               referenceImageRef: bg.referenceImageUrl?.split("?")[0],
               referenceAnalysis: bg.referenceAnalysis,
               plannedPrompts: bg.plannedPrompts,
@@ -2700,6 +2703,7 @@ export default function BgSheetGenerator() {
               name: bg.name,
               description: bg.description,
               partIndex: bg.partIndex ?? 0,
+              locationNumber: bg.locationNumber,
               images: bg.images.map(img => ({
                 angle: img.angle,
                 prompt: img.prompt || "",
@@ -2743,7 +2747,7 @@ export default function BgSheetGenerator() {
     }
 
     // Parse storyboard clips to extract background names and descriptions only
-    const bgMap = new Map<string, { name: string; description: string }>();
+    const bgMap = new Map<string, { name: string; description: string; locationNumber: string }>();
     const bgOrder: string[] = [];
 
     for (const scene of scenes) {
@@ -2761,7 +2765,9 @@ export default function BgSheetGenerator() {
         const bgName = `Background ${bgPrefix}`;
 
         if (!bgMap.has(bgName)) {
-          bgMap.set(bgName, { name: bgName, description: "" });
+          // locationNumber is the slot key frames resolve against (#768) — keep
+          // it on the sheet so a rename can't break the link.
+          bgMap.set(bgName, { name: bgName, description: "", locationNumber: bgPrefix });
           bgOrder.push(bgName);
         }
 
@@ -2800,6 +2806,7 @@ export default function BgSheetGenerator() {
         id: `bg-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         name: bgData.name,
         description: bgData.description,
+        locationNumber: bgData.locationNumber,
         partIndex: selectedPartIndex,
         images: BACKGROUND_ANGLES.map(angle => ({
           angle,
@@ -2835,6 +2842,7 @@ export default function BgSheetGenerator() {
           await saveBackgroundWithId(currentProjectId, bg.id, {
             name: bg.name,
             description: bg.description,
+            locationNumber: bg.locationNumber,
             partIndex: selectedPartIndex,
             angles: bg.images.map(img => ({
               angle: img.angle,
@@ -2851,6 +2859,7 @@ export default function BgSheetGenerator() {
             name: bg.name,
             description: bg.description,
             partIndex: bg.partIndex ?? 0,
+            locationNumber: bg.locationNumber,
             images: bg.images.map(img => ({
               angle: img.angle,
               prompt: img.prompt || "",
@@ -3044,7 +3053,7 @@ export default function BgSheetGenerator() {
       // Create folder for each background
       const folderName = bg.name.replace(/[^a-z0-9-]/gi, "_").toLowerCase();
       const folder = zip.folder(folderName);
-      const bgNum = getBackgroundLocationNumber(bg.name, bgIdx);
+      const bgNum = getBackgroundSlotNumber(bg, bgIdx);
 
       for (const img of bg.images) {
         // Skip deactivated frames
@@ -3657,7 +3666,7 @@ export default function BgSheetGenerator() {
                     const isActive = img.isActive !== false;
                     const standardAngleIndex = BACKGROUND_ANGLES.indexOf(img.angle);
                     const slotLabel = standardAngleIndex >= 0
-                      ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
+                      ? `${getBackgroundSlotNumber(bg, bgSortedIndex)}-${standardAngleIndex + 1}`
                       : img.angle;
 
                     return (
@@ -3975,7 +3984,7 @@ export default function BgSheetGenerator() {
           .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
           .findIndex((b) => b.id === modalBg.id);
         const modalSlotLabel = standardAngleIndex >= 0
-          ? `${getBackgroundLocationNumber(modalBg.name, Math.max(sortedIndex, 0))}-${standardAngleIndex + 1}`
+          ? `${getBackgroundSlotNumber(modalBg, Math.max(sortedIndex, 0))}-${standardAngleIndex + 1}`
           : modalImg.angle;
         return (
           <BgViewPromptModal

@@ -108,6 +108,7 @@ export interface BackgroundAssetRef {
   description?: string;
   referenceAnalysis?: BackgroundReferenceAnalysis;
   partIndex?: number;
+  locationNumber?: string; // Storyboard "N" of an "N-M" backgroundId slot (#768)
   angles: {
     angle: string;
     imageRef: string;

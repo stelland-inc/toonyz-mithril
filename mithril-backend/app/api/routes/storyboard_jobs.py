@@ -25,6 +25,7 @@ from app.models.job import (
     StoryboardVoicePrompt,
 )
 from app.services.firestore import get_job_queue_service
+from app.services.monitoring import warn_locations_source
 from app.workers.tasks import process_storyboard_job, process_storyboard_reference_job
 
 logger = logging.getLogger(__name__)
@@ -372,6 +373,7 @@ async def submit_storyboard_job(
     logger.debug(f"[STORYBOARD-API] Creating storyboard job in Firestore...")
     job = await job_queue_service.create_storyboard_job(request, user.uid)
     logger.info(f"[STORYBOARD-API] Job created: {job.id}")
+    warn_locations_source(request.project_id, job.id, request.locations_source)
 
     # Queue for processing (pass API key through task queue, not stored in DB)
     logger.debug(f"[STORYBOARD-API] Queuing job {job.id} for processing...")

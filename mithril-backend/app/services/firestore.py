@@ -969,6 +969,7 @@ class JobQueueService:
             selected_trailer_script=request.selected_trailer_script,
             is_trailer_mode=request.is_trailer_mode,
             detected_locations=request.detected_locations,
+            locations_source=request.locations_source,
             adapted_scenes=request.adapted_scenes,
             prev_part_context=request.prev_part_context,
             genre_hint=request.genre_hint,

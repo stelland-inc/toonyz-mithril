@@ -33,6 +33,7 @@ async function pollForResult(fetchUrl: string, apiKey: string): Promise<string> 
   for (let attempt = 1; attempt <= MAX_POLL_ATTEMPTS; attempt++) {
     await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
 
+    console.log(`[bg generate-image] poll attempt ${attempt}`);
     const resp = await fetch(fetchUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -56,16 +57,24 @@ async function pollForResult(fetchUrl: string, apiKey: string): Promise<string> 
 async function downloadAsBase64(url: string): Promise<string> {
   const MAX_ATTEMPTS = 8;
   const RETRY_DELAY_MS = 5000;
+  const FETCH_TIMEOUT_MS = 20000;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    const resp = await fetch(url);
-    if (resp.status === 404 && attempt < MAX_ATTEMPTS) {
+    console.log(`[bg generate-image] download attempt ${attempt}: ${url}`);
+    try {
+      const resp = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      if (resp.status === 404 && attempt < MAX_ATTEMPTS) {
+        await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+        continue;
+      }
+      if (!resp.ok) throw new Error(`Failed to download image: ${resp.status}`);
+      const buffer = await resp.arrayBuffer();
+      return Buffer.from(buffer).toString("base64");
+    } catch (err) {
+      if (attempt === MAX_ATTEMPTS) throw err;
+      console.warn(`[bg generate-image] download attempt ${attempt} failed: ${String(err)}`);
       await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
-      continue;
     }
-    if (!resp.ok) throw new Error(`Failed to download image: ${resp.status}`);
-    const buffer = await resp.arrayBuffer();
-    return Buffer.from(buffer).toString("base64");
   }
   throw new Error(`Failed to download image after ${MAX_ATTEMPTS} attempts`);
 }
@@ -128,6 +137,7 @@ export async function POST(request: NextRequest) {
       base64: false,
     };
 
+    console.log(`[bg generate-image] initial POST to ${MODELSLAB_T2I_URL}`);
     const resp = await fetch(MODELSLAB_T2I_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -168,6 +178,10 @@ export async function POST(request: NextRequest) {
     });
   } catch (error: unknown) {
     console.error("Error in generate_bg_sheet/generate-image API:", error);
+    if (error instanceof Error) {
+      console.error("[bg generate-image] cause:", error.cause);
+      console.error("[bg generate-image] stack:", error.stack);
+    }
 
     const errorMessage = String(error);
     if (

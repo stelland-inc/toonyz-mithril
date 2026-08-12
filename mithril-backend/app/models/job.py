@@ -340,6 +340,7 @@ class JobDocument(BaseModel):
     skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
     persist_result: bool = True  # When False, worker skips writing canonical storyAdaptation/data doc (comparison run)
     detected_locations: list[dict] | None = None  # Location entities from ID Converter [{id, name, description}]
+    locations_source: str | None = None  # 'glossary' | 'empty' | 'unavailable' — how detected_locations was obtained (#768)
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from story adaptation job
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
     storyboard_result: dict | None = None  # {scenes: [...], voicePrompts: [...]}
@@ -1112,6 +1113,7 @@ class StoryboardJobSubmitRequest(BaseModel):
     selected_trailer_script: str = ""  # JSON-stringified trailer script lines
     is_trailer_mode: bool = False  # True when submitted from WebnovelTrailerStoryboardGenerator
     detected_locations: list[dict] | None = None  # Location entities from ID Converter [{id, name, description}]
+    locations_source: str | None = None  # 'glossary' | 'empty' | 'unavailable' — how detected_locations was obtained (#768)
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from Stage 4a; fallback to raw source_text if absent
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
     genre_hint: str | None = None  # Genre (from Stage 4a adaptation); drives production-template selection

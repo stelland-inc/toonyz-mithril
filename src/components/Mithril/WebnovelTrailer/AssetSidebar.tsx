@@ -9,6 +9,7 @@ import { getStageIdByKey } from "../config/projectTypes";
 import { BACKGROUND_ANGLES } from "../services/firestore/types";
 import type { BgSheetResultMetadata } from "../BgSheetGenerator/types";
 import type { CharacterAssetRef, BackgroundAssetRef } from "../ImageGenerator/types";
+import { getBackgroundSlotNumber } from "../shared/backgroundResolution";
 
 /**
  * #598: the video stage carries the same "캐릭터 & 아이템" / "배경" sidebar the
@@ -17,11 +18,6 @@ import type { CharacterAssetRef, BackgroundAssetRef } from "../ImageGenerator/ty
  * Read-only on purpose — assets are authored in PropDesigner and BgSheetGenerator;
  * this stage only consumes them, so there is no upload/replace affordance here.
  */
-
-const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
-  const match = backgroundName.match(/\d+/);
-  return match ? parseInt(match[0], 10) : fallbackIndex + 1;
-};
 
 interface AssetSidebarProps {
   /** Backgrounds carry a partIndex; only the selected part's are relevant. */
@@ -69,6 +65,7 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
           name: bg.name,
           description: bg.description,
           partIndex: bg.partIndex,
+          locationNumber: bg.locationNumber,
           angles: bg.images.map((img) => ({ angle: img.angle, imageRef: img.imageId || "" })),
         })),
       backgroundsMissing: false,
@@ -84,7 +81,7 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
       (bg.angles || []).map((angle) => {
         const standardAngleIndex = BACKGROUND_ANGLES.indexOf(angle.angle as (typeof BACKGROUND_ANGLES)[number]);
         const slotLabel = standardAngleIndex >= 0
-          ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
+          ? `${getBackgroundSlotNumber(bg, bgSortedIndex)}-${standardAngleIndex + 1}`
           : angle.angle;
         return { key: `${bg.id}-${angle.angle}`, name: bg.name, slotLabel, imageRef: angle.imageRef };
       })

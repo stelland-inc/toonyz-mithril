@@ -34,6 +34,7 @@ export interface Background {
   partIndex?: number;                  // Which storyboard part this background belongs to (0-based)
   matchedLocationId?: string;          // L_ id from IdConverter glossary, if matched
   isReusable?: boolean;                // Loaded from an existing sheet for this L_ id — skip regeneration
+  locationNumber?: string;             // Storyboard "N" of an "N-M" backgroundId slot (#768)
 }
 
 // Legacy type - kept for backward compatibility
@@ -61,6 +62,7 @@ export interface BackgroundMetadata {
   plannedPrompts?: string[];           // Array of 9 prompts
   pushedToAssets?: boolean;
   pushedAngles?: string[];             // Individual angles pushed to assets
+  locationNumber?: string;             // Storyboard "N" of an "N-M" backgroundId slot (#768)
 }
 
 export interface BgSheetResultMetadata {

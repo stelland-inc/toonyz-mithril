@@ -129,6 +129,9 @@ export async function saveBackground(
   if (input.matchedLocationId !== undefined) {
     docData.matchedLocationId = input.matchedLocationId;
   }
+  if (input.locationNumber !== undefined) {
+    docData.locationNumber = input.locationNumber;
+  }
 
   await setDoc(newDocRef, docData);
 
@@ -168,6 +171,9 @@ export async function saveBackgroundWithId(
   }
   if (input.matchedLocationId !== undefined) {
     docData.matchedLocationId = input.matchedLocationId;
+  }
+  if (input.locationNumber !== undefined) {
+    docData.locationNumber = input.locationNumber;
   }
 
   await setDoc(docRef, docData);
