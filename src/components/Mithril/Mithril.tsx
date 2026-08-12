@@ -48,8 +48,9 @@ import { CostProvider, useCostTracker } from "./CostContext";
 import { StageSidebarProvider, useStageSidebar } from "./StageSidebarContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { phrase } from "@/utils/phrases";
-import { getProjectTypeConfig, getPipelineStages, getStageConfig, isTextToVideoType } from "./config/projectTypes";
+import { getPipelineStages, getStageConfig, getStageDescriptionKey, isTextToVideoType } from "./config/projectTypes";
 import SidebarAssetSection from "./SidebarAssetSection";
+import StageRail from "./StageRail";
 
 // Component mapping for dynamic rendering
 const STAGE_COMPONENTS: Record<string, ComponentType> = {
@@ -204,13 +205,16 @@ function PrevNextButtons({ currentStage, lastStageId, onPrev, onNext, onFinish, 
   );
 }
 
-// Reusable panel card wrapper
-function PanelCard({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
+// Reusable panel card wrapper. The header is omitted when `title` is unset — the centre
+// panel no longer repeats the stage name now that StageRail carries it.
+function PanelCard({ title, children, className = "" }: { title?: string; children: React.ReactNode; className?: string }) {
   return (
     <div className={`bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm flex flex-col overflow-hidden ${className}`}>
-      <div className="flex items-center px-4 h-12 border-b border-gray-200 dark:border-gray-800 shrink-0">
-        <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">{title}</span>
-      </div>
+      {title && (
+        <div className="flex items-center px-4 h-12 border-b border-gray-200 dark:border-gray-800 shrink-0">
+          <span className="text-sm font-semibold text-gray-700 dark:text-gray-200">{title}</span>
+        </div>
+      )}
       {children}
     </div>
   );
@@ -230,19 +234,6 @@ function MithrilContent() {
   const { setSidebarNode } = useStageSidebar();
   const { language, dictionary } = useLanguage();
 
-  // Stage colors
-  const stageColors = [
-    { bg: 'bg-yellow-500', text: 'text-yellow-500', ring: 'ring-yellow-500/30' },
-    { bg: 'bg-orange-500', text: 'text-orange-500', ring: 'ring-orange-500/30' },
-    { bg: 'bg-red-500', text: 'text-red-500', ring: 'ring-red-500/30' },
-    { bg: 'bg-purple-500', text: 'text-purple-500', ring: 'ring-purple-500/30' },
-    { bg: 'bg-teal-500', text: 'text-teal-500', ring: 'ring-teal-500/30' },
-    { bg: 'bg-indigo-500', text: 'text-indigo-500', ring: 'ring-indigo-500/30' },
-    { bg: 'bg-sky-500', text: 'text-sky-500', ring: 'ring-sky-500/30' },
-    { bg: 'bg-green-500', text: 'text-green-500', ring: 'ring-green-500/30' },
-  ];
-
-  const projectTypeConfig = getProjectTypeConfig(projectType);
   const pipelineStages = useMemo(() => getPipelineStages(projectType), [projectType]);
   const stages = useMemo(
     () => pipelineStages.map((stage, index) => ({
@@ -250,7 +241,6 @@ function MithrilContent() {
       stepNumber: index + 1,
       label: phrase(dictionary, stage.labelKey, language),
       component: stage.component,
-      color: stageColors[index % stageColors.length],
     })),
     [pipelineStages, dictionary, language]
   );
@@ -274,11 +264,18 @@ function MithrilContent() {
       stepNumber: 0,
       label: phrase(dictionary, toolStage.labelKey, language),
       component: toolStage.component,
-      color: stageColors[0],
     };
   }, [projectType, currentStage, dictionary, language]);
   const currentStageConfig = stages.find(s => s.id === currentStage) ?? toolStageConfig ?? undefined;
   const StageComponent = currentStageConfig ? STAGE_COMPONENTS[currentStageConfig.component] : null;
+
+  // One-line description for the stage on screen. Resolves for tool-only stages too,
+  // since those are reachable by direct navigation and still render in the rail header.
+  const currentStageDescription = useMemo(() => {
+    const stageDef = getStageConfig(projectType, currentStage);
+    const descriptionKey = stageDef ? getStageDescriptionKey(stageDef) : undefined;
+    return descriptionKey ? phrase(dictionary, descriptionKey, language) : "";
+  }, [projectType, currentStage, dictionary, language]);
 
   const isTextToVideo = isTextToVideoType(projectType);
   const ASSET_SECTION_TYPES = ['text-to-video', 'text-to-video-nsfw', 'webnovel-trailer', 'webnovel-trailer-nsfw'] as const;
@@ -288,71 +285,33 @@ function MithrilContent() {
 
   const showCostTracker = isTextToVideo && currentStage === 7;
 
+  // The Settings panel renders only when it has something in it. Prev/Next used to be its
+  // one piece of always-present content; that now lives in StageRail, so on most stages the
+  // panel would otherwise be an empty 280px card.
+  //
+  // NOTE: this condition must list every source of sidebar content. `StageSidebarPortal`
+  // (StageSidebarContext.tsx) currently has no consumers — if a stage starts portalling
+  // controls into the slot below, add a flag for it here, or the panel will stay unmounted
+  // and the portal will silently render nothing.
+  const showSidebar = !hideSidebar && (showCostTracker || showAssetSection);
+
   const prevLabel = phrase(dictionary, "mithril_previous", language);
   const nextLabel = phrase(dictionary, "mithril_next", language);
   const finishLabel = phrase(dictionary, "mithril_finish", language);
-  const pipelineLabel = projectTypeConfig ? phrase(dictionary, projectTypeConfig.labelKey, language) : "Pipeline";
   const settingsLabel = phrase(dictionary, "mithril_settings", language) || "Settings";
-  const currentStageIndex = stages.findIndex((stage) => stage.id === currentStage);
 
-  // Stepper grid — 2-column tile cards for desktop right panel
-  const stepperGrid = (
-    <div className="grid grid-cols-2 gap-2">
-      {stages.map((stage, index) => {
-        const skipped = isStageSkipped(stage.id);
-        const isActive = stage.id === currentStage;
-        const isCompleted = index < currentStageIndex;
-        return (
-          <button
-            key={stage.id}
-            onClick={() => !skipped && setCurrentStage(stage.id)}
-            disabled={skipped}
-            title={skipped ? 'Skipped (Single Chapter upload)' : stage.label}
-            className={`
-              flex flex-col items-center gap-2 p-3 rounded-xl border transition-all duration-200 text-center
-              ${skipped
-                ? 'opacity-40 cursor-not-allowed border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50'
-                : isActive
-                ? `border-current ${stage.color.text} bg-white dark:bg-gray-800 shadow-sm`
-                : isCompleted
-                ? 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/60 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer'
-                : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/40 hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer'
-              }
-            `}
-          >
-            {/* Circle */}
-            <div className={`
-              w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0
-              transition-all duration-200
-              ${skipped
-                ? "bg-gray-300 dark:bg-gray-600 text-gray-400"
-                : isActive
-                ? `${stage.color.bg} text-white ring-4 ${stage.color.ring}`
-                : isCompleted
-                ? `${stage.color.bg} text-white`
-                : "bg-gray-200 dark:bg-gray-700 text-gray-400 dark:text-gray-500"
-              }
-            `}>
-              {stage.stepNumber}
-            </div>
-            {/* Label */}
-            <span className={`
-              text-[10px] font-medium leading-tight
-              ${skipped
-                ? "text-gray-400 dark:text-gray-500 line-through"
-                : isActive
-                ? stage.color.text
-                : isCompleted
-                ? "text-gray-600 dark:text-gray-400"
-                : "text-gray-400 dark:text-gray-500"
-              }
-            `}>
-              {stage.label}
-            </span>
-          </button>
-        );
-      })}
-    </div>
+  const stageNav = (
+    <PrevNextButtons
+      currentStage={currentStage}
+      lastStageId={lastStageId}
+      onPrev={goToPreviousStage}
+      onNext={goToNextStage}
+      onFinish={handleFinish}
+      prevLabel={prevLabel}
+      nextLabel={nextLabel}
+      finishLabel={finishLabel}
+      nextBlockedReason={nextStageBlockedReason}
+    />
   );
 
   return (
@@ -361,102 +320,60 @@ function MithrilContent() {
       {/* ── TOP HEADER ── */}
       <MithrilHeader />
 
-      {/* ── DESKTOP: 3-panel card layout ── */}
-      <div className="hidden md:flex fixed top-14 left-0 right-0 bottom-0 gap-3 p-3 bg-[#f0f4f9] dark:bg-[#111]">
+      {/* ── DESKTOP: stage rail over a 2-panel card layout ── */}
+      <div className="hidden md:flex flex-col fixed top-14 left-0 right-0 bottom-0 gap-3 p-3 bg-[#f0f4f9] dark:bg-[#111]">
 
-        {/* Left panel: Settings */}
-        {!hideSidebar && <PanelCard title={settingsLabel} className="w-[280px] shrink-0">
-          <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
-            {showCostTracker && <CostTrackerDashboard />}
-            <div ref={setSidebarNode} />
-            {showAssetSection && <SidebarAssetSection />}
-            <div className="flex-1" />
-            <PrevNextButtons
-              currentStage={currentStage}
-              lastStageId={lastStageId}
-              onPrev={goToPreviousStage}
-              onNext={goToNextStage}
-              onFinish={handleFinish}
-              prevLabel={prevLabel}
-              nextLabel={nextLabel}
-              finishLabel={finishLabel}
-              nextBlockedReason={nextStageBlockedReason}
-              stacked
-            />
-          </div>
-        </PanelCard>}
+        <StageRail
+          steps={stages}
+          currentStage={currentStage}
+          onSelect={setCurrentStage}
+          isStageSkipped={isStageSkipped}
+          skippedHint="Skipped (Single Chapter upload)"
+          title={currentStageConfig?.label ?? ""}
+          description={currentStageDescription}
+          nav={stageNav}
+        />
 
-        {/* Center panel: Stage content */}
-        <PanelCard title={currentStageConfig?.label ?? ""} className="flex-1 min-w-0">
-          <div className="flex-1 overflow-y-auto p-6">
-            {StageComponent ? <StageComponent /> : (
-              <div className="text-center py-12 text-gray-500">
-                Stage component not found for: {currentStageConfig?.component}
-              </div>
-            )}
-          </div>
-        </PanelCard>
+        <div className="flex flex-1 min-h-0 gap-3">
+          {/* Left panel: Settings — mounted only when it has content (see showSidebar) */}
+          {showSidebar && <PanelCard title={settingsLabel} className="w-[280px] shrink-0">
+            <div className="flex flex-col gap-4 p-4 flex-1 overflow-y-auto">
+              {showCostTracker && <CostTrackerDashboard />}
+              <div ref={setSidebarNode} />
+              {showAssetSection && <SidebarAssetSection />}
+            </div>
+          </PanelCard>}
 
-        {/* Right panel: Stepper */}
-        <PanelCard title={pipelineLabel} className="w-[220px] shrink-0">
-          <div className="flex-1 overflow-y-auto p-3">
-            {stepperGrid}
-          </div>
-        </PanelCard>
+          {/* Center panel: Stage content. No header — StageRail carries the stage name. */}
+          <PanelCard className="flex-1 min-w-0">
+            <div className="flex-1 overflow-y-auto p-6">
+              {StageComponent ? <StageComponent /> : (
+                <div className="text-center py-12 text-gray-500">
+                  Stage component not found for: {currentStageConfig?.component}
+                </div>
+              )}
+            </div>
+          </PanelCard>
+        </div>
 
       </div>
 
       {/* ── MOBILE: vertical stack (below header) ── */}
       <div className="md:hidden flex flex-col min-h-screen pt-14">
 
-        {/* Mobile stepper */}
-        <div className="w-full overflow-x-auto p-4 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 shadow-sm sticky top-14 z-10">
-          <div className="flex items-center justify-center min-w-max px-4">
-            {stages.map((stage, index) => {
-              const skipped = isStageSkipped(stage.id);
-              const isActive = stage.id === currentStage;
-              const isCompleted = index < currentStageIndex;
-              return (
-                <div key={stage.id} className="flex items-center">
-                  <button
-                    onClick={() => !skipped && setCurrentStage(stage.id)}
-                    disabled={skipped}
-                    className={`flex flex-col items-center group ${skipped ? 'cursor-not-allowed opacity-50' : ''}`}
-                    title={skipped ? 'Skipped (Single Chapter upload)' : undefined}
-                  >
-                    <div className={`
-                      w-10 h-10 rounded-full flex items-center justify-center text-sm font-semibold
-                      transition-all duration-200
-                      ${skipped
-                        ? "bg-gray-300 dark:bg-gray-600 text-gray-400 dark:text-gray-500 line-through cursor-not-allowed"
-                        : isActive
-                        ? `${stage.color.bg} text-white ring-4 ${stage.color.ring} cursor-pointer`
-                        : isCompleted
-                        ? `${stage.color.bg} text-white cursor-pointer`
-                        : "bg-gray-200 dark:bg-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-300 dark:hover:bg-gray-600 cursor-pointer"
-                      }
-                    `}>
-                      {stage.stepNumber}
-                    </div>
-                    <span className={`
-                      mt-2 text-xs font-medium whitespace-nowrap
-                      ${skipped
-                        ? "text-gray-400 dark:text-gray-500 line-through"
-                        : isActive ? stage.color.text
-                        : isCompleted ? stage.color.text
-                        : "text-gray-500 dark:text-gray-400"
-                      }
-                    `}>
-                      {stage.label}
-                    </span>
-                  </button>
-                  {index < stages.length - 1 && (
-                    <div className={`w-12 h-1 mx-2 self-start mt-5 ${index < currentStageIndex ? "bg-gray-400 dark:bg-gray-500" : "bg-gray-200 dark:bg-gray-700"}`} />
-                  )}
-                </div>
-              );
-            })}
-          </div>
+        {/* Mobile stepper — same rail, compact single-row variant. Prev/next stays
+            at the bottom of the mobile stack rather than in the rail. */}
+        <div className="sticky top-14 z-10 shadow-sm">
+          <StageRail
+            compact
+            steps={stages}
+            currentStage={currentStage}
+            onSelect={setCurrentStage}
+            isStageSkipped={isStageSkipped}
+            skippedHint="Skipped (Single Chapter upload)"
+            title={currentStageConfig?.label ?? ""}
+            description={currentStageDescription}
+          />
         </div>
 
         {/* Mobile content */}

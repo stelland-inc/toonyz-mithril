@@ -21,7 +21,7 @@ export default function WelcomePageComponent() {
     const [confettiHeight, setConfettiHeight] = useState(height);
 
     const ToonyzLogo = ({ className }: { className?: string }) => {
-        return <Image src="/images/N_logo.svg" alt="Toonyz Logo" width={12} height={12} className={`${className}`} />
+        return <Image src="/images/M_logo.png" alt="Toonyz Logo" width={12} height={12} className={`${className}`} />
     }
 
     useEffect(() => {

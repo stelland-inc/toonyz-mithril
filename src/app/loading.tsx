@@ -7,7 +7,7 @@ const LottieLoader = dynamic(() => import('@/components/LottieLoader'), {
 });
 
 // Import the animation data
-import animationData from '@/assets/N_logo_with_heart.json';
+import animationData from '@/assets/gradient_loader.json';
 
 export default function Loading() {
 

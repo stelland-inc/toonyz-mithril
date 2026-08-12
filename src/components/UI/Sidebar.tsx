@@ -187,7 +187,7 @@ export function Sidebar({ children }: { children: React.ReactNode }) {
             <Link href="/">
               {expanded && <Image
                 src={theme === 'dark' ? '/toonyz_logo_white.svg' : '/toonyz_logo_pink.svg'}
-                alt="N_logo"
+                alt="Toonyz Logo"
                 className={`overflow-hidden transition-all duration-300 ease-in-out ${expanded ? "inline-flex" : "hidden"}`}
                 width={100}
                 height={30}
@@ -196,8 +196,8 @@ export function Sidebar({ children }: { children: React.ReactNode }) {
             <button onClick={() => setExpanded((curr) => !curr)} className="self-center rounded-lg hover:bg-gray-100 dark:hover:bg-[#272727] hover:text-black dark:hover:text-gray-100">
               {expanded ? <ChevronFirst className='' />
                 : <Image
-                  src='/images/N_logo.svg'
-                  alt="N_logo"
+                  src='/images/M_logo.png'
+                  alt="Mithril Logo"
                   className={`overflow-hidden transition-all duration-300 ease-in-out `} //${expanded ? "hidden" : "inline-flex"}
                   width={30}
                   height={30}
