@@ -30,6 +30,11 @@ STORY_ADAPTATION_SCHEMA = {
                         "enum": ["keep", "reorder", "visualize", "compress", "omit", "merge"],
                     },
                     "conversion_reason": {"type": "STRING"},
+                    # Source-provenance fields (#759, A4 sheet). Optional — the model reports
+                    # what it consumed/dropped from source_text, not new adaptation work.
+                    "source_excerpt": {"type": "STRING"},
+                    "compression_note": {"type": "STRING"},
+                    "source_segment_id": {"type": "STRING"},
                     "characters_featured": {"type": "ARRAY", "items": {"type": "STRING"}},
                     "scene_purpose": {
                         "type": "STRING",
@@ -486,6 +491,18 @@ _OPEN_QUESTION_INSTRUCTION = """- openQuestionCount: 이 씬을 본 직후 시�
 - 위 두 값은 각색 품질을 측정하기 위한 관찰용 지표입니다. 이 숫자를 좋게 만들려고 각색 방식(씬 순서, adaptationAction, 클립 구성)을 바꾸지 마세요 — 각색은 위 원칙 그대로 수행하고, 그 결과를 있는 그대로 측정해 기입하세요."""
 
 
+# Source-provenance fields (#759, A4 sheet spec A4b_원작별_작성규칙). sourceSegmentId's
+# format and compressionNote's semantics both branch by source type — do not collapse
+# to one regex/sentence, the spec is explicit that this breaks parsing downstream.
+_SOURCE_PROVENANCE_INSTRUCTION_NOVEL = """- sourceExcerpt: 이 씬이 각색된 원작 발췌 구간을 원문 그대로 2~3문장 인용하세요. 요약하지 말고 원작 문장을 그대로 가져오세요.
+- compressionNote: 이 씬을 만들며 원작에서 무엇이 제거되었는지 한 줄로 요약하세요 (어떤 서술/묘사/문단이 생략되었는지). 아무것도 생략하지 않았다면(keep) "없음"으로 기입하세요.
+- sourceSegmentId: 이 씬이 원작 어디에서 왔는지 나타내는 식별자를 "seg_{episode}_{paragraph}" 형식으로 기입하세요 (예: seg_13_004 = 13화 4번째 문단). episode는 주어지지 않으면 1로 기입하고, paragraph는 원작 텍스트 내 문단 순번(1부터)입니다."""
+
+_SOURCE_PROVENANCE_INSTRUCTION_IMAGE = """- sourceExcerpt: 이 씬이 각색된 원작 컷들의 내용을 산문으로 서술하세요. 컷 안의 대사는 따옴표로 그대로 인용하세요.
+- compressionNote: 원작 컷 수가 이 씬에서 몇 개의 클립으로 압축되었는지 "N컷 → M컷" 형식으로 기입하세요 (예: "12컷 → 3컷"). 압축이 없었다면(keep) "없음"으로 기입하세요.
+- sourceSegmentId: 이 씬이 원작 어디에서 왔는지 나타내는 식별자를 "ep{episode}_c{cut}" 형식으로 기입하세요 (예: ep13_c042 = 13화 42번째 컷)."""
+
+
 def _build_animation_prompt(
     source_text: str,
     genre_hint: str,
@@ -496,6 +513,7 @@ def _build_animation_prompt(
     multi_shot_enabled: bool = False,
     open_question_fields_enabled: bool = False,
     clip_split_enabled: bool = False,
+    image_to_video: bool = False,
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -507,6 +525,9 @@ def _build_animation_prompt(
     shot_count_line = f"\n{_SHOTS_INSTRUCTION}" if (multi_shot_enabled or clip_split_enabled) else ""
     open_question_line = (
         f"\n{_OPEN_QUESTION_INSTRUCTION}" if open_question_fields_enabled else ""
+    )
+    source_provenance_line = (
+        f"\n{_SOURCE_PROVENANCE_INSTRUCTION_IMAGE}" if image_to_video else f"\n{_SOURCE_PROVENANCE_INSTRUCTION_NOVEL}"
     )
     classifier_section = build_classifier_context()
     return f"""당신은 숏폼 애니메이션 각색 전문가입니다.
@@ -568,6 +589,7 @@ def _build_animation_prompt(
 - sceneTier: 이 씬의 정보 밀도를 standard 또는 filler 중 하나로 태깅하세요 (핵심 반전·위기·클리프행어급 씬은 별도로 자동 분류되므로 여기서는 태깅하지 마세요)
   - standard: 고조·갈등·대화 등 일반적인 스토리 진행 씬
   - filler: 세계관 설명, 이동, 분위기 조성 등 정보 밀도가 낮은 씬{open_question_line}
+- 원작 출처 기록 (반드시 기입):{source_provenance_line}
 {classifier_section}
 
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
@@ -608,6 +630,7 @@ def _build_trailer_prompt(
     multi_shot_enabled: bool = False,
     open_question_fields_enabled: bool = False,
     clip_split_enabled: bool = False,
+    image_to_video: bool = False,
 ) -> str:
     genre_line = f"\n장르 힌트: {genre_hint}" if genre_hint else ""
     rag_section = f"\n{rag_context}\n" if rag_context else ""
@@ -619,6 +642,9 @@ def _build_trailer_prompt(
     shot_count_line = f"\n{_SHOTS_INSTRUCTION}" if (multi_shot_enabled or clip_split_enabled) else ""
     open_question_line = (
         f"\n{_OPEN_QUESTION_INSTRUCTION}" if open_question_fields_enabled else ""
+    )
+    source_provenance_line = (
+        f"\n{_SOURCE_PROVENANCE_INSTRUCTION_IMAGE}" if image_to_video else f"\n{_SOURCE_PROVENANCE_INSTRUCTION_NOVEL}"
     )
     classifier_section = build_classifier_context()
     return f"""당신은 숏폼 트레일러 각색 전문가입니다.
@@ -676,6 +702,7 @@ def _build_trailer_prompt(
 - sceneTier: 이 씬의 정보 밀도를 standard 또는 filler 중 하나로 태깅하세요 (핵심 반전·위기·클리프행어급 씬은 별도로 자동 분류되므로 여기서는 태깅하지 마세요)
   - standard: 고조·갈등·대화 등 일반적인 스토리 진행 씬
   - filler: 세계관 설명, 이동, 분위기 조성 등 정보 밀도가 낮은 씬{open_question_line}
+- 원작 출처 기록 (반드시 기입):{source_provenance_line}
 {classifier_section}
 
 클립 상세 작성 원칙 — 각 씬의 clips 배열에 적용:
@@ -717,10 +744,11 @@ def _build_prompt(
     multi_shot_enabled: bool = False,
     clip_split_enabled: bool = False,
     open_question_fields_enabled: bool = False,
+    image_to_video: bool = False,
 ) -> str:
     if adaptation_mode == "trailer":
-        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled, clip_split_enabled=clip_split_enabled)
-    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled, clip_split_enabled=clip_split_enabled)
+        return _build_trailer_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled, clip_split_enabled=clip_split_enabled, image_to_video=image_to_video)
+    return _build_animation_prompt(source_text, genre_hint, target_duration, custom_instruction, rag_context=rag_context, global_constraints=global_constraints, multi_shot_enabled=multi_shot_enabled, open_question_fields_enabled=open_question_fields_enabled, clip_split_enabled=clip_split_enabled, image_to_video=image_to_video)
     
 
 def _build_gate_feedback(current_share: float, target_share: float) -> str:
@@ -941,7 +969,7 @@ sound_design_hint}}, ...]}}를 JSON으로 출력하세요."""
 # can read `.version` instead of hardcoding a literal string. Versions match today's inline
 # literals exactly — no version is changing.
 ACTIVE_STORY_ADAPTATION_PROMPT = PromptTemplate(
-    id="story_adaptation", version="v1", model=MODEL_NAME, _render=_build_prompt,
+    id="story_adaptation", version="v2", model=MODEL_NAME, _render=_build_prompt,
 )
 ACTIVE_STORY_ADAPTATION_REASONING_PROMPT = PromptTemplate(
     id="story_adaptation_reasoning", version="v1", model=REASONING_MODEL_NAME, _render=_build_reasoning_prompt,

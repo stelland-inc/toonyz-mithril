@@ -20,6 +20,8 @@ interface SubmitJobParams {
   adaptationMode?: "animation" | "trailer";
   locationEntities?: Array<{ id: string; name: string; description: string }>;
   skipRag?: boolean;
+  // #759: picks sourceSegmentId's format on the backend (web-novel vs webtoon).
+  projectType?: string;
 }
 
 interface SubmitJobResponse {
@@ -148,6 +150,7 @@ export function useStoryAdaptationOrchestrator({
           locationEntities: params.locationEntities,
           skipRag: params.skipRag ?? false,
           apiKey: customApiKey,
+          projectType: params.projectType,
         }),
       });
 

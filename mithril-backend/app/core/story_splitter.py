@@ -231,3 +231,94 @@ def _solve(
         node = parent[k][node]
     chosen_nodes.reverse()
     return [events[i] for i in chosen_nodes]
+
+
+# --- Split metadata for Firestore (#763) -----------------------------------
+#
+# The split result itself lives in S3 (`split_result_s3_key`); the storySplits
+# document only ever held `{guidelines, jobId, resultKey}`, so the record of
+# *where each episode was cut and why* died with the job. That record is pure
+# metadata — episode number, char count, cliffhanger sentence and its reason —
+# and it is small enough to keep in Firestore next to the S3 pointer.
+#
+# It is written under `partsMetadata`, deliberately NOT `parts`: every existing
+# reader treats a non-empty `parts` as the whole split and reads `part.text`
+# off it (MithrilContext.tsx:686, getStorySplits, _load_story_split_parts,
+# whose StorySplitterPart requires `text`). Text-less entries under that key
+# would render empty episodes, not a degraded read.
+
+# Firestore's hard limit is 1 MiB per document, counting field names, the other
+# fields, and index overhead. Budget well under it: the metadata is the last
+# thing written and must never be what pushes the document over.
+MAX_SPLIT_METADATA_BYTES = 700_000
+
+# Scalars carried verbatim from the part dicts the handler builds. `text` and
+# anything else is dropped.
+_METADATA_SCALAR_FIELDS = ("episodeNumber", "cliffhangerSentence", "charCount", "eventCount")
+
+
+@dataclass(frozen=True)
+class SplitMetadata:
+    """Result of shrinking split parts down to their Firestore-safe metadata.
+
+    `parts` is None when even the scalars do not fit, in which case nothing
+    should be written and readers fall back to the S3 result key.
+    """
+
+    parts: list[dict] | None
+    dropped_cliffhangers: bool
+    size_bytes: int
+
+
+def _metadata_size_bytes(parts: list[dict]) -> int:
+    """Approximate the Firestore footprint of `parts`.
+
+    JSON with the keys included is a close over-estimate of Firestore's own
+    accounting (UTF-8 string bytes + 1, field name per map entry), which is the
+    direction an eviction guard should err in.
+    """
+    import json
+
+    return len(json.dumps(parts, ensure_ascii=False).encode("utf-8"))
+
+
+def _strip_parts(parts: list[dict], *, with_cliffhangers: bool) -> list[dict]:
+    stripped: list[dict] = []
+    for part in parts:
+        meta: dict = {
+            field: part[field]
+            for field in _METADATA_SCALAR_FIELDS
+            if part.get(field) is not None
+        }
+        if with_cliffhangers:
+            meta["cliffhangers"] = part.get("cliffhangers") or []
+        stripped.append(meta)
+    return stripped
+
+
+def build_split_metadata(
+    parts: list[dict],
+    max_bytes: int = MAX_SPLIT_METADATA_BYTES,
+) -> SplitMetadata:
+    """Reduce split parts to the metadata worth persisting, under a size cap.
+
+    Degrades in one step before giving up: `cliffhangers` is the only unbounded
+    field (an LLM-sized list of LLM-written `reason` strings, neither capped by
+    the schema), so dropping it keeps the episode boundaries — the numbers a
+    later reader cannot recompute — even for a split that would not otherwise
+    fit.
+    """
+    if not parts:
+        return SplitMetadata(parts=[], dropped_cliffhangers=False, size_bytes=0)
+
+    full = _strip_parts(parts, with_cliffhangers=True)
+    size = _metadata_size_bytes(full)
+    if size <= max_bytes:
+        return SplitMetadata(parts=full, dropped_cliffhangers=False, size_bytes=size)
+
+    scalars_only = _strip_parts(parts, with_cliffhangers=False)
+    size = _metadata_size_bytes(scalars_only)
+    if size <= max_bytes:
+        return SplitMetadata(parts=scalars_only, dropped_cliffhangers=True, size_bytes=size)
+
+    return SplitMetadata(parts=None, dropped_cliffhangers=True, size_bytes=size)

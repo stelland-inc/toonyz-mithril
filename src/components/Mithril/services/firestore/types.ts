@@ -134,11 +134,30 @@ export interface PartWithAnalysisDocument {
   charCount?: number;
 }
 
+/**
+ * A part's cut record without its text (#763), written by the backend
+ * story-splitter handler on completion.
+ *
+ * Deliberately a sibling of `parts` rather than a subset stored under it: every
+ * reader treats a non-empty `parts` as the whole split and reads `text` off it,
+ * so text-less entries there would render empty episodes. `text` for a
+ * multi-part split lives in S3 under `resultKey`.
+ *
+ * Absent when the split predates #763, or when it was too large to persist —
+ * `cliffhangers` is the first thing dropped, the whole array the second.
+ */
+export type PartMetadataDocument = Omit<Partial<PartWithAnalysisDocument>, 'text'> & {
+  /** QA: narrative events assigned to this part, classic fixed-num_parts path. */
+  eventCount?: number;
+};
+
 export interface StorySplitsDocument {
   guidelines: string;
   parts: PartWithAnalysisDocument[];
   generatedAt: Timestamp;
   jobId?: string;  // Active/last story splitter job ID
+  resultKey?: string;  // S3 key holding the full split result
+  partsMetadata?: PartMetadataDocument[];
 }
 
 // ============================================
@@ -389,6 +408,20 @@ export interface AdaptedScene {
   soundCue?: string;
   /** Authored editing rhythm. Falls back to `derive_pacing()` server-side when absent. */
   rhythm?: 'climax_explosive' | 'slow_burn' | 'fast_paced' | 'steady';
+  /**
+   * Source-provenance fields (#759, A4 sheet). All optional — absent on documents
+   * written before this landed. Populated by stage 05 from the source text it
+   * already consumes; not new work, just reporting what was used/dropped.
+   */
+  /** The source passage this scene was adapted from. Web novel: verbatim sentences
+   *  (2-3). Webtoon/manga: prose description of the cut contents, dialogue in quotes. */
+  sourceExcerpt?: string;
+  /** What was removed, one line. Web novel: which narration was dropped. Webtoon/manga:
+   *  how many cuts became how many cuts (e.g. "12컷 → 3컷"). */
+  compressionNote?: string;
+  /** Provenance id into the source. Format branches by source type: web novel
+   *  `seg_{episode}_{paragraph}`, webtoon `ep{episode}_c{cut}`, manga `v{volume}_p{page}_c{cut}`. */
+  sourceSegmentId?: string;
 }
 
 /** Episode Video Script (#704, spec Part B §5) — a projection over `adaptedScenes`,
@@ -485,6 +518,23 @@ export interface StoryAdaptationDocument {
   /** Job that produced `originalScenes`. Drives the write-once/re-seed decision. */
   originalJobId?: string;
   originalCapturedAt?: Timestamp;
+  /**
+   * The story split this adaptation was made from (#764). Without it the only link is
+   * positional — `storySplits.parts[partIndex]` against `parts/part_{partIndex}` — and a
+   * re-split with a different episode count (routine under `EPISODE_AUTO_SPLIT_ENABLED`)
+   * silently repoints every split-derived column in the workbook.
+   *
+   * Frozen alongside `originalScenes`: seeded when a generation job seeds the original,
+   * carried across director edits, dropped on JSON import. Absent on documents predating
+   * this and on projects whose split was never persisted.
+   */
+  sourceSplitJobId?: string;
+  /**
+   * `StorySplitsDocument.generatedAt` when this adaptation was generated. The load-bearing
+   * half of the pair: it catches a re-split that reused the same job id, which
+   * `sourceSplitJobId` alone cannot.
+   */
+  sourceSplitGeneratedAt?: Timestamp;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   jobId?: string;
@@ -557,6 +607,13 @@ export interface AdaptationPairDocument {
   targetDurationSeconds: number | null;
   /** Job that produced `original`. */
   originalJobId: string | null;
+  /**
+   * From A5's 채택 column (#761). A correction the team later rejected is not evidence the
+   * AI was wrong, and must not count toward a reason-code share — `aggregatePairs` excludes
+   * `adopted === false`. `undefined` means "not reviewed yet", not "rejected", so it still
+   * counts; only an explicit `false` is excluded.
+   */
+  adopted?: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }

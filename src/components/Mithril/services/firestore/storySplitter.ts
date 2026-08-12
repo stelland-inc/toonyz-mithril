@@ -6,19 +6,31 @@ const getStorySplitsRef = (projectId: string) =>
   doc(db, 'projects', projectId, 'storySplits', 'data');
 
 /**
+ * The stored document, exactly as Firestore holds it — no job-status fallback.
+ *
+ * `getStorySplits` below falls back to a *relative* `/api/...` fetch when `parts` is empty,
+ * which only resolves in a browser. Node callers (scripts/) must use this instead: there a
+ * relative URL throws `ERR_INVALID_URL`, and the caller is responsible for deciding whether
+ * to reach the backend itself.
+ */
+export async function getStorySplitsDocument(
+  projectId: string
+): Promise<StorySplitsDocument | null> {
+  const docSnap = await getDoc(getStorySplitsRef(projectId));
+  return docSnap.exists() ? (docSnap.data() as StorySplitsDocument) : null;
+}
+
+/**
  * Get story splits document
  */
 export async function getStorySplits(
   projectId: string
 ): Promise<StorySplitsDocument | null> {
-  const docRef = getStorySplitsRef(projectId);
-  const docSnap = await getDoc(docRef);
+  const data = await getStorySplitsDocument(projectId);
 
-  if (!docSnap.exists()) {
+  if (!data) {
     return null;
   }
-
-  const data = docSnap.data() as StorySplitsDocument;
 
   if (data.parts && data.parts.length > 0) {
     return data;

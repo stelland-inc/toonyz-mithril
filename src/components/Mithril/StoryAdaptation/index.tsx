@@ -368,6 +368,7 @@ export default function StoryAdaptation() {
       customInstruction: customInstruction.trim() || undefined,
       adaptationMode,
       skipRag,
+      projectType,
     });
 
     if (!response.success) {

@@ -1,5 +1,6 @@
 import {
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
@@ -11,6 +12,7 @@ import {
 import { nanoid } from 'nanoid';
 import { db } from '@/lib/firestore';
 import { StoryAdaptationDocument, AdaptedScene } from './types';
+import { getStorySplitsDocument } from './storySplitter';
 
 export type { AdaptedScene };
 
@@ -120,6 +122,57 @@ function resolveFrozenOriginal(
   };
 }
 
+type SplitProvenance = Pick<
+  StoryAdaptationDocument,
+  'sourceSplitJobId' | 'sourceSplitGeneratedAt'
+>;
+
+/** #764: record which story split this adaptation was made from.
+ *
+ *  Frozen on exactly the same schedule as the original (`resolveFrozenOriginal` above),
+ *  and for the same reason: the claim describes the generation, so a director edit must
+ *  not restamp it. Restamping is the bug — edit a part after a re-split and the document
+ *  would assert it came from a split it has never seen, which is precisely the silent
+ *  misattribution this field exists to catch.
+ *
+ *  Read live from `storySplits/data` rather than threaded through callers: there are ten
+ *  `saveStoryAdaptationResult` call sites across four stages, and a `setDoc` without merge
+ *  drops whatever any one of them forgets to pass.
+ */
+async function resolveSplitProvenance(
+  projectId: string,
+  jobId: string | undefined,
+  prev: StoryAdaptationDocument | null,
+  data: SaveInput
+): Promise<SplitProvenance> {
+  // JSON import — the scenes did not come from this project's split, so claim nothing.
+  if (jobId === undefined) return {};
+
+  if (prev?.originalJobId === jobId) {
+    return {
+      sourceSplitJobId: prev.sourceSplitJobId,
+      sourceSplitGeneratedAt: prev.sourceSplitGeneratedAt,
+    };
+  }
+
+  if (data.sourceSplitJobId !== undefined || data.sourceSplitGeneratedAt !== undefined) {
+    return {
+      sourceSplitJobId: data.sourceSplitJobId,
+      sourceSplitGeneratedAt: data.sourceSplitGeneratedAt,
+    };
+  }
+
+  // A failed read must not be recorded as "no split" — that reads as a JSON import to
+  // every consumer. Leave both absent and let the export report unknown provenance.
+  const splits = await getStorySplitsDocument(projectId).catch(() => null);
+  if (!splits) return {};
+
+  return {
+    sourceSplitJobId: splits.jobId,
+    sourceSplitGeneratedAt: splits.generatedAt,
+  };
+}
+
 /** A field a caller can actually pass — the three the save function owns are excluded, so
  *  a carried key is always readable off both the input and the previous document. */
 type SaveInput = Omit<StoryAdaptationDocument, 'createdAt' | 'updatedAt' | 'projectId'>;
@@ -213,6 +266,7 @@ export async function saveStoryAdaptation(
   const adaptedScenes = withSceneUids(data.adaptedScenes);
   // Seeded from the backfilled array so original and edited scenes share sceneUids.
   const frozenOriginal = resolveFrozenOriginal(data.jobId, adaptedScenes, prev);
+  const splitProvenance = await resolveSplitProvenance(projectId, data.jobId, prev, data);
 
   const written = {
     // Carry-forward goes first: it only ever fills keys the caller omitted, so the
@@ -221,6 +275,9 @@ export async function saveStoryAdaptation(
     ...stripUndefined(data),
     ...(adaptedScenes !== undefined ? { adaptedScenes } : {}),
     ...stripUndefined(frozenOriginal),
+    // After the caller's own fields: `resolveSplitProvenance` has already given a
+    // caller-supplied value precedence, so this is the resolved answer, not a default.
+    ...stripUndefined(splitProvenance),
     partIndex,
     projectId,
     createdAt: prev?.createdAt ?? Timestamp.now(),
@@ -233,6 +290,75 @@ export async function saveStoryAdaptation(
   await setDoc(projectRef, { updatedAt: Timestamp.now() }, { merge: true });
 
   return written;
+}
+
+export interface CaseSceneCount {
+  projectId: string;
+  partIndex: number;
+  /** `originalScenes.length` — the frozen AI draft, never `adaptedScenes` (which moves as
+   *  the director edits). This is the first-pass-rate denominator (#762, epic #733). */
+  sceneCount: number;
+  genre: string;
+}
+
+/**
+ * Every case's frozen-original scene count, cross-project — the denominator side of the
+ * first-pass rate (#762). Pure Firestore read; the rate itself is computed in
+ * `scripts/lib/adaptationPairStats.ts` so it stays unit-testable.
+ *
+ * A doc with no `originalScenes` (JSON import, or not re-saved since #734) cannot be
+ * scored — 100% would misreport "no corrections" as "not yet imported". Such docs are
+ * dropped from `cases` and counted in `excludedCases` instead of being silently skipped.
+ *
+ * Queries both storage shapes `getStoryAdaptations` reads: the current per-part
+ * `parts` subcollection, and the pre-multi-part legacy single `storyAdaptation/data` doc.
+ * A project cannot have both for the same `partIndex` in practice (the legacy doc is only
+ * ever written by the JSON-import path, which never creates `parts`), so no dedupe is
+ * needed between the two queries.
+ *
+ * `parts` is NOT a storyAdaptation-only collection name: `savePartMeta`
+ * (`services/firestore/storyboard.ts`) materializes `projects/{id}/storyboard/data/parts/
+ * part_N` as a real document. Those carry no `originalScenes`, so without the grandparent
+ * check below every storyboard part would land in `excludedCases` and the report would
+ * print a fabricated "not yet imported" count.
+ */
+export async function listAdaptationSceneCounts(): Promise<{
+  cases: CaseSceneCount[];
+  excludedCases: number;
+}> {
+  const [partsSnapshot, legacySnapshot] = await Promise.all([
+    getDocs(collectionGroup(db, 'parts')),
+    getDocs(collectionGroup(db, 'storyAdaptation')),
+  ]);
+
+  const cases: CaseSceneCount[] = [];
+  let excludedCases = 0;
+
+  const consume = (docSnapshot: (typeof partsSnapshot)['docs'][number]) => {
+    const data = docSnapshot.data() as StoryAdaptationDocument;
+    if (!Array.isArray(data.originalScenes)) {
+      excludedCases += 1;
+      return;
+    }
+    const partIndex = data.partIndex ?? Number(docSnapshot.id.replace('part_', ''));
+    cases.push({
+      projectId: data.projectId,
+      partIndex: Number.isNaN(partIndex) ? 0 : partIndex,
+      sceneCount: data.originalScenes.length,
+      genre: data.genre ?? '',
+    });
+  };
+
+  // projects/{projectId}/storyAdaptation/data/parts/part_N — the doc's parent is the
+  // `parts` collection, whose parent is the `data` doc, whose parent collection must be
+  // `storyAdaptation`. A storyboard part fails this and is dropped outright, never
+  // counted as excluded.
+  partsSnapshot.docs
+    .filter((docSnapshot) => docSnapshot.ref.parent.parent?.parent.id === 'storyAdaptation')
+    .forEach(consume);
+  legacySnapshot.docs.forEach(consume);
+
+  return { cases, excludedCases };
 }
 
 export async function deleteStoryAdaptation(projectId: string, partIndex?: number): Promise<void> {
