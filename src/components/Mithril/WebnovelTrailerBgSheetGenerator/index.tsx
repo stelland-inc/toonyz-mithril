@@ -37,6 +37,7 @@ import { getActiveProjectBgJobs, mapBgJobToAngleUpdate } from "../services/fires
 import type { Background, BgSheetResultMetadata, ReferenceAnalysis } from "./types";
 import { getBackgroundSlotNumber, getBackgroundLocationNumber } from "../shared/backgroundResolution";
 import { useLocationRegistry } from "../hooks/useLocationRegistry";
+import { useGlossaryStaleness } from "../hooks/useGlossaryStaleness";
 
 // 9 specialized camera angles matching storyboard production workflow
 const BACKGROUND_ANGLES = [
@@ -420,6 +421,7 @@ export default function BgSheetGenerator() {
   const { language, dictionary } = useLanguage();
   const { currentProjectId } = useProject();
   const { resolveMatchedLocationId } = useLocationRegistry();
+  const { getGlossaryVersion } = useGlossaryStaleness(currentProjectId);
   const { isAnalyzing, error: analysisError, result: contextResult } = bgSheetGenerator;
 
   // State from Stage 1
@@ -579,6 +581,7 @@ export default function BgSheetGenerator() {
               update.bgName,
               bgData?.description,
               matchedLocationId,
+              getGlossaryVersion(),
             )
           )
           .catch(console.error);
@@ -627,7 +630,7 @@ export default function BgSheetGenerator() {
       jobCompletionResolversRef.current.get(angleKey)?.();
       jobCompletionResolversRef.current.delete(angleKey);
     }
-  }, [toast, setBgSheetResult, setStageResult, currentProjectId, resolveMatchedLocationId]);
+  }, [toast, setBgSheetResult, setStageResult, currentProjectId, resolveMatchedLocationId, getGlossaryVersion]);
 
   // Initialize orchestrator hook
   const { submitJob: submitBgJob, submitBatch: submitBgBatch, cancelJob: cancelBgJob, pendingUpdates: bgPendingUpdates, clearPendingUpdates: clearBgPendingUpdates } = useBgOrchestrator({
@@ -840,7 +843,8 @@ export default function BgSheetGenerator() {
         prompt,
         background?.name,
         background?.description,
-        matchedLocationId
+        matchedLocationId,
+        getGlossaryVersion()
       );
 
       // 3. Update local state with S3 URL (with cache-busting)
@@ -886,7 +890,7 @@ export default function BgSheetGenerator() {
     } catch (error) {
       console.error("Auto-save failed for image:", error);
     }
-  }, [currentProjectId, setBgSheetResult, setStageResult, backgrounds, resolveMatchedLocationId]);
+  }, [currentProjectId, setBgSheetResult, setStageResult, backgrounds, resolveMatchedLocationId, getGlossaryVersion]);
 
   const handleAnalyze = useCallback(async () => {
     setError("");
@@ -1442,7 +1446,7 @@ export default function BgSheetGenerator() {
             // Upload to S3
             const imageUrl = await uploadBackgroundImage(currentProjectId, bg.id, img.angle, img.imageBase64);
             const matchedLocationId = await resolveMatchedLocationId(getBackgroundLocationNumber(bg));
-            await updateBackgroundAngleImage(currentProjectId, bg.id, img.angle, imageUrl, img.prompt, undefined, undefined, matchedLocationId);
+            await updateBackgroundAngleImage(currentProjectId, bg.id, img.angle, imageUrl, img.prompt, undefined, undefined, matchedLocationId, getGlossaryVersion());
             // Update local state with S3 URL
             updatedBackgrounds[bgIndex].images[imgIndex] = {
               ...img,
@@ -1497,7 +1501,7 @@ export default function BgSheetGenerator() {
     } finally {
       setIsSaving(false);
     }
-  }, [currentProjectId, backgrounds, styleKeyword, backgroundBasePrompt, setStageResult, setBgSheetResult, toast, dictionary, language, resolveMatchedLocationId]);
+  }, [currentProjectId, backgrounds, styleKeyword, backgroundBasePrompt, setStageResult, setBgSheetResult, toast, dictionary, language, resolveMatchedLocationId, getGlossaryVersion]);
 
   // === Master Reference Handlers ===
 

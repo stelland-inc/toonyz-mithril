@@ -62,6 +62,8 @@ import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { StyleWarningBadge } from "../shared/StyleWarningBadge";
 import { getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame } from "../shared/backgroundResolution";
+import { useGlossaryStaleness } from "../hooks/useGlossaryStaleness";
+import { GlossaryStaleBadge } from "../shared/GlossaryStaleBadge";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -117,6 +119,7 @@ const { language, dictionary } = useLanguage();
   const { currentProject } = useProject();
   const { toast } = useToast();
   const { trackImageGeneration, isClockedIn } = useCostTracker();
+  const { isBackgroundStale } = useGlossaryStaleness(currentProjectId);
 
   // Local state
   const [frames, setFrames] = useState<ImageGenFrame[]>([]);
@@ -2348,6 +2351,7 @@ const { language, dictionary } = useLanguage();
                         <span className="text-[8px] text-cyan-200 font-bold truncate block">
                           {slotLabel}
                         </span>
+                        {isBackgroundStale(bg.id) && <GlossaryStaleBadge compact />}
                       </div>
                     </div>
                   );

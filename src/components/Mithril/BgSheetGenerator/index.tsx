@@ -43,6 +43,8 @@ import { getActiveProjectBgJobs, mapBgJobToAngleUpdate } from "../services/fires
 import type { Background, BgSheetResultMetadata, ReferenceAnalysis } from "./types";
 import { getBackgroundSlotNumber, getBackgroundLocationNumber } from "../shared/backgroundResolution";
 import { useLocationRegistry } from "../hooks/useLocationRegistry";
+import { useGlossaryStaleness } from "../hooks/useGlossaryStaleness";
+import { GlossaryStaleBadge } from "../shared/GlossaryStaleBadge";
 
 // 9 specialized camera angles matching storyboard production workflow
 const BACKGROUND_ANGLES = [
@@ -437,6 +439,7 @@ export default function BgSheetGenerator() {
   const { currentProjectId } = useProject();
   const { isAnalyzing, error: analysisError, result: contextResult } = bgSheetGenerator;
   const { resolveMatchedLocationId } = useLocationRegistry();
+  const { isBackgroundStale, getGlossaryVersion } = useGlossaryStaleness(currentProjectId);
 
   // State from Stage 1
   const [originalText, setOriginalText] = useState<string>("");
@@ -580,6 +583,7 @@ export default function BgSheetGenerator() {
             update.bgName,
             bgData?.description,
             matchedLocationId,
+            getGlossaryVersion(),
           )
         )
         .catch(console.error);
@@ -644,7 +648,7 @@ export default function BgSheetGenerator() {
       jobCompletionResolversRef.current.get(angleKey)?.();
       jobCompletionResolversRef.current.delete(angleKey);
     }
-  }, [toast, currentProjectId, resolveMatchedLocationId]);
+  }, [toast, currentProjectId, resolveMatchedLocationId, getGlossaryVersion]);
 
   // Flush the deferred metadata sync raised by handleAngleUpdate. Runs after the
   // completion's state update has committed, so `backgrounds` is the post-update value
@@ -901,7 +905,8 @@ export default function BgSheetGenerator() {
         prompt,
         background?.name,
         background?.description,
-        matchedLocationId
+        matchedLocationId,
+        getGlossaryVersion()
       );
 
       // 3. Update local state with S3 URL (with cache-busting)
@@ -947,7 +952,7 @@ export default function BgSheetGenerator() {
     } catch (error) {
       console.error("Auto-save failed for image:", error);
     }
-  }, [currentProjectId, setBgSheetResult, setStageResult, backgrounds, resolveMatchedLocationId]);
+  }, [currentProjectId, setBgSheetResult, setStageResult, backgrounds, resolveMatchedLocationId, getGlossaryVersion]);
 
   const handleAnalyze = useCallback(async () => {
     setError("");
@@ -1523,7 +1528,7 @@ export default function BgSheetGenerator() {
             // Upload to S3
             const imageUrl = await uploadBackgroundImage(currentProjectId, bg.id, img.angle, img.imageBase64);
             const matchedLocationId = await resolveMatchedLocationId(getBackgroundLocationNumber(bg));
-            await updateBackgroundAngleImage(currentProjectId, bg.id, img.angle, imageUrl, img.prompt, undefined, undefined, matchedLocationId);
+            await updateBackgroundAngleImage(currentProjectId, bg.id, img.angle, imageUrl, img.prompt, undefined, undefined, matchedLocationId, getGlossaryVersion());
             // Update local state with S3 URL
             updatedBackgrounds[bgIndex].images[imgIndex] = {
               ...img,
@@ -1562,6 +1567,7 @@ export default function BgSheetGenerator() {
             bg.name,
             bg.description,
             matchedLocationId,
+            getGlossaryVersion(),
           );
         }
         if (bg.plannedPrompts && bg.plannedPrompts.length > 0) {
@@ -1618,7 +1624,7 @@ export default function BgSheetGenerator() {
     } finally {
       setIsSaving(false);
     }
-  }, [currentProjectId, backgrounds, styleKeyword, backgroundBasePrompt, setStageResult, setBgSheetResult, toast, dictionary, language, resolveMatchedLocationId]);
+  }, [currentProjectId, backgrounds, styleKeyword, backgroundBasePrompt, setStageResult, setBgSheetResult, toast, dictionary, language, resolveMatchedLocationId, getGlossaryVersion]);
 
   // === Master Reference Handlers ===
 
@@ -3456,6 +3462,12 @@ export default function BgSheetGenerator() {
                 key={bg.id}
                 className="bg-gray-100 dark:bg-gray-700 rounded-lg p-4 space-y-4"
               >
+                {isBackgroundStale(bg.id) && (
+                  <div className="flex">
+                    <GlossaryStaleBadge />
+                  </div>
+                )}
+
                 {bg.isReusable && bg.matchedLocationId && (
                   <div className="flex items-center gap-2 px-3 py-1.5 bg-green-500/10 text-green-600 dark:text-green-400 rounded-lg border border-green-500/20 text-xs font-medium">
                     <span>✓</span>

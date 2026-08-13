@@ -876,6 +876,8 @@ export interface BackgroundDocument {
   // Set by the B5-d backfill when `locationNumber` predates the series
   // registry (#769) and can't be resolved to a slug — flagged, not guessed.
   matchedLocationUnresolved?: boolean;
+  // Glossary version at the time this background was generated (#771 B2-c).
+  glossaryVersion?: number;
 }
 
 // ============================================
@@ -1400,6 +1402,7 @@ export interface SaveBackgroundInput {
   partIndex?: number;
   matchedLocationId?: string;
   locationNumber?: string;
+  glossaryVersion?: number;
 }
 
 export interface UpdateBackgroundInput {
@@ -1412,6 +1415,7 @@ export interface UpdateBackgroundInput {
   pushedAngles?: string[];
   matchedLocationId?: string;
   locationNumber?: string;
+  glossaryVersion?: number;
 }
 
 export interface SaveSceneInput {
@@ -1800,6 +1804,17 @@ export interface IdConverterChunk {
   status: IdConverterChunkStatus;
 }
 
+/**
+ * LOCATION-only variant-id churn between two glossary versions (#771 B2-b).
+ * `renamed` pairs an old id with the new id that replaced it; ids that could
+ * not be paired stay in `added` / `removed`.
+ */
+export interface LocationGlossaryDiff {
+  added: string[];
+  removed: string[];
+  renamed: { from: string; to: string }[];
+}
+
 export interface IdConverterDocument {
   fileName: string;
   originalFullText?: string;  // Deprecated: now stored in S3 (for backward compat)
@@ -1815,6 +1830,13 @@ export interface IdConverterDocument {
   // How many times a dead batch job has been auto-resubmitted on load. Caps the
   // silent recovery so a chunk that always fails stops burning credits.
   batchRetryCount?: number;
+  // Monotonic counter bumped on every glossary write (#771 B2-b). Downstream
+  // artifacts stamp the version they were generated against so a later glossary
+  // change can be detected.
+  glossaryVersion?: number;
+  glossaryUpdatedAt?: Timestamp;
+  glossaryPrevious?: IdConverterEntity[]; // one level of history, not a full log
+  glossaryDiff?: LocationGlossaryDiff;
 }
 
 export interface SaveIdConverterInput {
@@ -1840,6 +1862,10 @@ export interface UpdateIdConverterInput {
   glossaryJobId?: string;
   batchJobId?: string;
   batchRetryCount?: number;
+  glossaryVersion?: number;
+  glossaryUpdatedAt?: Timestamp;
+  glossaryPrevious?: IdConverterEntity[];
+  glossaryDiff?: LocationGlossaryDiff;
 }
 
 // ============================================

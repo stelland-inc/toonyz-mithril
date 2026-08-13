@@ -132,6 +132,9 @@ export async function saveBackground(
   if (input.locationNumber !== undefined) {
     docData.locationNumber = input.locationNumber;
   }
+  if (input.glossaryVersion !== undefined) {
+    docData.glossaryVersion = input.glossaryVersion;
+  }
 
   await setDoc(newDocRef, docData);
 
@@ -175,6 +178,9 @@ export async function saveBackgroundWithId(
   if (input.locationNumber !== undefined) {
     docData.locationNumber = input.locationNumber;
   }
+  if (input.glossaryVersion !== undefined) {
+    docData.glossaryVersion = input.glossaryVersion;
+  }
 
   await setDoc(docRef, docData);
 }
@@ -210,7 +216,8 @@ export async function updateBackgroundAngleImage(
   prompt: string,
   bgName?: string,
   bgDescription?: string,
-  matchedLocationId?: string | null
+  matchedLocationId?: string | null,
+  glossaryVersion?: number
 ): Promise<void> {
   const docRef = getBackgroundRef(projectId, bgId);
 
@@ -247,6 +254,9 @@ export async function updateBackgroundAngleImage(
     if (matchedLocationId !== undefined) {
       docData.matchedLocationId = matchedLocationId;
     }
+    if (glossaryVersion !== undefined) {
+      docData.glossaryVersion = glossaryVersion;
+    }
 
     // merge so the transaction creates the document when it does not exist yet
     transaction.set(docRef, docData, { merge: true });
@@ -271,7 +281,8 @@ export async function updateBackgroundAnglePrompts(
   entries: Array<{ angle: string; prompt: string }>,
   bgName?: string,
   bgDescription?: string,
-  matchedLocationId?: string | null
+  matchedLocationId?: string | null,
+  glossaryVersion?: number
 ): Promise<void> {
   if (entries.length === 0) return;
 
@@ -303,6 +314,9 @@ export async function updateBackgroundAnglePrompts(
     };
     if (matchedLocationId !== undefined) {
       docData.matchedLocationId = matchedLocationId;
+    }
+    if (glossaryVersion !== undefined) {
+      docData.glossaryVersion = glossaryVersion;
     }
 
     transaction.set(docRef, docData, { merge: true });

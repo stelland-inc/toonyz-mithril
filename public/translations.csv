@@ -1014,6 +1014,8 @@ bgsheet_no_images,이미지 없음,,No Images
 bgsheet_no_images_to_download,다운로드할 이미지가 없습니다,,No images available to download
 bgsheet_download_success,다운로드 시작,,Download Started
 bgsheet_images_in_zip,개 이미지 ZIP에 포함,,images in ZIP
+bgsheet_glossary_stale_badge,용어집 변경됨,,Glossary changed
+bgsheet_glossary_stale_tooltip,이 배경이 생성된 이후 용어집에서 해당 장소가 삭제되었습니다,,The location this background was matched to was removed from the glossary after it was generated
 mithril_gemini_api_key,이미지 생성용 키,, API Key for Image Generation
 mithril_gemini_video_api_key,비디오 생성용 키,, API Key for Video Generation
 mithril_gemini_api_key_placeholder, API 키 입력...,,Enter API key...

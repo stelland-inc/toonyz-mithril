@@ -2507,7 +2507,17 @@ async def _save_storyboard(
         result: Storyboard generation result
         job_id: The job ID
     """
-    from app.services.firestore import get_storyboard_service
+    from app.services.firestore import get_id_converter_service, get_storyboard_service
+
+    # Stamp the glossary the storyboard was built from (#771 B2-c) so the frontend
+    # can tell a re-scouted glossary has moved on from this storyboard.
+    glossary_version: int | None = None
+    try:
+        glossary_version = await get_id_converter_service().get_glossary_version(project_id)
+    except Exception:
+        logger.warning(
+            f"Failed to read glossary version for project {project_id}", exc_info=True
+        )
 
     storyboard_service = get_storyboard_service()
     await storyboard_service.save_storyboard(
@@ -2517,4 +2527,5 @@ async def _save_storyboard(
         character_id_summary=result.get("characterIdSummary", []),
         genre=result.get("genre", ""),
         job_id=job_id,
+        glossary_version=glossary_version,
     )
