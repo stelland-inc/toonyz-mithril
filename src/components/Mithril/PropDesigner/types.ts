@@ -248,7 +248,7 @@ export function getObjectDesignSheetPrompt(
  * 1. Naming a thing while forbidding it still conditions on it. Every token of
  *    "grid", "border", "box", "frame" is gone, along with the phrase "character
  *    design sheet" (the strongest gridded-sheet trigger). Panels are described
- *    positively, as floating on a shared white page.
+ *    positively, as floating on a shared page.
  * 2. Prose alone could not fix this — reworded prompts scored within noise of the
  *    original. What worked was pairing this with a blank page reference image,
  *    added backend-side in prop_design_sheet_generation.py. The two ship together;
@@ -257,6 +257,26 @@ export function getObjectDesignSheetPrompt(
  * Grids still appear on ~30% of runs. A retry gate is the intended follow-up.
  * Not fixed: the NIGHT panel draws itself a dark backdrop ~75% of the time,
  * unmoved by three separate prompt rewrites.
+ *
+ * Row two carries a neutral panel alongside smile: the pair is what makes the
+ * sheet a usable expression anchor, since a smile alone gives downstream stages
+ * no resting face to diff against. It replaced "worried" rather than extending
+ * the row, because the probe measured panel layout — the 5/5/4+3 geometry is the
+ * result, the expression identities were never the variable. Swapping within a
+ * row leaves the measured arm intact; adding a sixth panel would not.
+ *
+ * The page is neutral mid-grey, moved off white so the sheet reads as a lighting
+ * reference rather than a cutout. The colour is NOT prompt-only: the surface is
+ * `make_blank_page` in mithril-backend (`LAYOUT_PAGE_COLOR`), and the wording
+ * here narrates that exact image. Change one without the other and the prompt
+ * describes a page the model was not handed. They move together, always.
+ *
+ * Two consequences of the move are open and unmeasured. The 80-run A/B was won
+ * on white, so the ~30% residual grid rate above does not carry over until
+ * `probe_character_sheet_layout.py` is rerun against grey. And the NIGHT panel's
+ * self-drawn dark backdrop was diagnosable against white because the contrast was
+ * maximal; on grey that gap narrows, so the defect may be harder to see rather
+ * than less frequent.
  */
 export function buildCharacterIdentitySheetPrompt(args: {
   name: string;
@@ -285,7 +305,7 @@ export function buildCharacterIdentitySheetPrompt(args: {
   const anchorClause = args.identityAnchor
     ? ` Use the supplied identity anchor image as the PRIMARY reference for facial features, hair style, and hair color — it is this character's canonical appearance. The style-only rule still applies to every other image.`
     : "";
-  return `The first image is the page to draw on: one clean, unbroken white page. Everything you draw sits directly on it, and it stays unbroken white behind every panel. 2d anime character reference panels for "${name}", drawn on one continuous unbroken white page. Every panel floats directly on that shared white page, separated from its neighbours by empty white space alone. ${identityClause} ${styleClause}${anchorClause} Row one, a turnaround of the same character in one consistent outfit and proportions: front, left side, right side, back, and a solid black silhouette. The left-side view faces left and the right-side view faces right, facing opposite directions. Row two, five face close-ups: smile, surprise, angry, sad, worried. Row three, five face close-ups showing mouth shapes A, E, I, O, U. Row four, four full-body motion poses — walking, running, sitting, jumping — followed by the same standing pose full body under three lighting conditions: daylight, backlit, night, identical pose, on the same white page as every other panel, with only the light on the character changing. Label every panel in English only. In the top-right corner, print the words DO NOT CHANGE followed by: ${lockList}. Keep hair, eye color, facial features, outfit, and proportions identical across every panel.${desc ? ` ${desc}` : ""} ${genre}.`;
+  return `The first image is the page to draw on: one clean, unbroken neutral mid-grey page. Everything you draw sits directly on it, and it stays unbroken mid-grey behind every panel. 2d anime character reference panels for "${name}", drawn on one continuous unbroken mid-grey page. Every panel floats directly on that shared mid-grey page, separated from its neighbours by empty grey space alone. Light every panel with soft directional light, no hard shadows and no blown highlights. No studio, no equipment, no visible walls. No rim light. ${identityClause} ${styleClause}${anchorClause} Row one, a turnaround of the same character in one consistent outfit and proportions, each framed from the neck down with the head cropped out and both hands empty: front, left side, right side, back, and a solid black silhouette. The left-side view faces left and the right-side view faces right, facing opposite directions. Row two, five face close-ups: neutral, smile, surprise, angry, sad. Row three, five face close-ups showing mouth shapes A, E, I, O, U. Row four, four full-body motion poses with both hands empty — walking, running, sitting, jumping — followed by the same standing pose full body under three lighting conditions: daylight, backlit, night, identical pose, on the same mid-grey page as every other panel, with only the light on the character changing. Label every panel in English only. In the top-right corner, print the words DO NOT CHANGE followed by: ${lockList}. Keep hair, eye color, facial features, outfit, and proportions identical across every panel.${desc ? ` ${desc}` : ""} ${genre}.`;
 }
 
 /**
