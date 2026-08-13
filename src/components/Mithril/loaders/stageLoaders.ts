@@ -102,6 +102,7 @@ export async function loadBgSheet(
       name: bg.name,
       description: bg.description,
       partIndex: bg.partIndex,
+      locationNumber: bg.locationNumber,
       referenceImageUrl: bg.referenceImageRef,
       referenceAnalysis: bg.referenceAnalysis,
       plannedPrompts: bg.plannedPrompts,

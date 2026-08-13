@@ -90,6 +90,51 @@ export async function updateIdConverter(
   await setDoc(projectRef, { updatedAt: Timestamp.now() }, { merge: true });
 }
 
+export interface DetectedLocation {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export type LocationLoad =
+  | { status: 'ok'; locations: DetectedLocation[] }
+  | { status: 'empty' }
+  | { status: 'unavailable'; error: unknown };
+
+/**
+ * Single loader for the LOCATION entries a storyboard job needs from the
+ * IdConverter glossary (#768 / B3-a). Previously four call sites hand-copied
+ * this read with an empty `catch {}` that collapsed "no LOCATION entries" and
+ * "the read threw" into the same `undefined` — indistinguishable to the job
+ * that used it. Retries once on throw before reporting `unavailable`, since
+ * most failures are transient blips.
+ */
+export async function loadDetectedLocations(projectId: string): Promise<LocationLoad> {
+  const read = async (): Promise<LocationLoad> => {
+    const doc = await getIdConverter(projectId);
+    const locations = (doc?.glossary || [])
+      .filter((entity) => entity.type === 'LOCATION')
+      .flatMap((entity) =>
+        entity.variants.map((variant) => ({
+          id: variant.id,
+          name: entity.name,
+          description: variant.description,
+        }))
+      );
+    return locations.length > 0 ? { status: 'ok', locations } : { status: 'empty' };
+  };
+
+  try {
+    return await read();
+  } catch {
+    try {
+      return await read();
+    } catch (error) {
+      return { status: 'unavailable', error };
+    }
+  }
+}
+
 /**
  * Update glossary only
  */

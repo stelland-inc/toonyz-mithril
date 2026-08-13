@@ -35,6 +35,8 @@ import BgViewPromptModal from "./BgViewPromptModal";
 import { useBgOrchestrator, type AngleUpdate } from "./useBgOrchestrator";
 import { getActiveProjectBgJobs, mapBgJobToAngleUpdate } from "../services/firestore/jobQueue";
 import type { Background, BgSheetResultMetadata, ReferenceAnalysis } from "./types";
+import { getBackgroundSlotNumber, getBackgroundLocationNumber } from "../shared/backgroundResolution";
+import { useLocationRegistry } from "../hooks/useLocationRegistry";
 
 // 9 specialized camera angles matching storyboard production workflow
 const BACKGROUND_ANGLES = [
@@ -68,11 +70,6 @@ const getShotSuffix = (angleString: string): string => {
   // Check for direct format like "1-3"
   const idParts = angleString.split('-');
   return idParts.length >= 2 ? idParts[1] : "";
-};
-
-const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
-  const match = backgroundName.match(/background\s+(\d+)/i);
-  return match ? Number(match[1]) : fallbackIndex + 1;
 };
 
 // Person-exclusion principle (PD): every value describes only architecture,
@@ -422,6 +419,7 @@ export default function BgSheetGenerator() {
   const { toast } = useToast();
   const { language, dictionary } = useLanguage();
   const { currentProjectId } = useProject();
+  const { resolveMatchedLocationId } = useLocationRegistry();
   const { isAnalyzing, error: analysisError, result: contextResult } = bgSheetGenerator;
 
   // State from Stage 1
@@ -570,15 +568,20 @@ export default function BgSheetGenerator() {
         const baseUrl = update.imageUrl!.split('?')[0];
         const bgData = backgroundsRef.current.find(b => b.id === update.bgId);
         const imgData = bgData?.images.find(i => i.angle === update.angle);
-        updateBackgroundAngleImage(
-          currentProjectId,
-          update.bgId,
-          update.angle,
-          baseUrl,
-          imgData?.prompt || "",
-          update.bgName,
-          bgData?.description,
-        ).catch(console.error);
+        resolveMatchedLocationId(bgData ? getBackgroundLocationNumber(bgData) : undefined)
+          .then((matchedLocationId) =>
+            updateBackgroundAngleImage(
+              currentProjectId,
+              update.bgId,
+              update.angle,
+              baseUrl,
+              imgData?.prompt || "",
+              update.bgName,
+              bgData?.description,
+              matchedLocationId,
+            )
+          )
+          .catch(console.error);
       }
 
       // Sync to MithrilContext when job completes successfully (so navigation preserves new image)
@@ -589,6 +592,7 @@ export default function BgSheetGenerator() {
             name: b.name,
             description: b.description,
             partIndex: b.partIndex,
+            locationNumber: b.locationNumber,
             referenceImageUrl: b.referenceImageUrl,
             referenceAnalysis: b.referenceAnalysis,
             plannedPrompts: b.plannedPrompts,
@@ -623,7 +627,7 @@ export default function BgSheetGenerator() {
       jobCompletionResolversRef.current.get(angleKey)?.();
       jobCompletionResolversRef.current.delete(angleKey);
     }
-  }, [toast, setBgSheetResult, setStageResult, currentProjectId]);
+  }, [toast, setBgSheetResult, setStageResult, currentProjectId, resolveMatchedLocationId]);
 
   // Initialize orchestrator hook
   const { submitJob: submitBgJob, submitBatch: submitBgBatch, cancelJob: cancelBgJob, pendingUpdates: bgPendingUpdates, clearPendingUpdates: clearBgPendingUpdates } = useBgOrchestrator({
@@ -825,6 +829,9 @@ export default function BgSheetGenerator() {
       const imageUrl = await uploadBackgroundImage(currentProjectId, bgId, angle, imageBase64);
 
       // 2. Update Firestore (will create document if it doesn't exist)
+      const matchedLocationId = await resolveMatchedLocationId(
+        background ? getBackgroundLocationNumber(background) : undefined
+      );
       await updateBackgroundAngleImage(
         currentProjectId,
         bgId,
@@ -832,7 +839,8 @@ export default function BgSheetGenerator() {
         imageUrl,
         prompt,
         background?.name,
-        background?.description
+        background?.description,
+        matchedLocationId
       );
 
       // 3. Update local state with S3 URL (with cache-busting)
@@ -860,6 +868,7 @@ export default function BgSheetGenerator() {
             name: bg.name,
             description: bg.description,
             partIndex: bg.partIndex,
+            locationNumber: bg.locationNumber,
             images: bg.images.map((img) => ({
               angle: img.angle,
               prompt: img.prompt,
@@ -877,7 +886,7 @@ export default function BgSheetGenerator() {
     } catch (error) {
       console.error("Auto-save failed for image:", error);
     }
-  }, [currentProjectId, setBgSheetResult, setStageResult, backgrounds]);
+  }, [currentProjectId, setBgSheetResult, setStageResult, backgrounds, resolveMatchedLocationId]);
 
   const handleAnalyze = useCallback(async () => {
     setError("");
@@ -899,6 +908,7 @@ export default function BgSheetGenerator() {
           name: bg.name,
           description: bg.description,
           partIndex: bg.partIndex,
+          locationNumber: bg.locationNumber,
           images: bg.images.map((img) => ({
             angle: img.angle,
             prompt: img.prompt,
@@ -1431,7 +1441,8 @@ export default function BgSheetGenerator() {
           if (img.imageBase64 && !img.imageUrl) {
             // Upload to S3
             const imageUrl = await uploadBackgroundImage(currentProjectId, bg.id, img.angle, img.imageBase64);
-            await updateBackgroundAngleImage(currentProjectId, bg.id, img.angle, imageUrl, img.prompt);
+            const matchedLocationId = await resolveMatchedLocationId(getBackgroundLocationNumber(bg));
+            await updateBackgroundAngleImage(currentProjectId, bg.id, img.angle, imageUrl, img.prompt, undefined, undefined, matchedLocationId);
             // Update local state with S3 URL
             updatedBackgrounds[bgIndex].images[imgIndex] = {
               ...img,
@@ -1456,6 +1467,7 @@ export default function BgSheetGenerator() {
           name: bg.name,
           description: bg.description,
           partIndex: bg.partIndex,
+          locationNumber: bg.locationNumber,
           images: bg.images.map((img) => ({
             angle: img.angle,
             prompt: img.prompt,
@@ -1485,7 +1497,7 @@ export default function BgSheetGenerator() {
     } finally {
       setIsSaving(false);
     }
-  }, [currentProjectId, backgrounds, styleKeyword, backgroundBasePrompt, setStageResult, setBgSheetResult, toast, dictionary, language]);
+  }, [currentProjectId, backgrounds, styleKeyword, backgroundBasePrompt, setStageResult, setBgSheetResult, toast, dictionary, language, resolveMatchedLocationId]);
 
   // === Master Reference Handlers ===
 
@@ -2451,6 +2463,7 @@ export default function BgSheetGenerator() {
                 imageRef: img.imageUrl || "",
               })),
               partIndex: bg.partIndex ?? 0,
+              locationNumber: bg.locationNumber,
               referenceImageRef: bg.referenceImageUrl?.split("?")[0],
               referenceAnalysis: bg.referenceAnalysis,
               plannedPrompts: bg.plannedPrompts,
@@ -2464,6 +2477,7 @@ export default function BgSheetGenerator() {
               name: bg.name,
               description: bg.description,
               partIndex: bg.partIndex,
+              locationNumber: bg.locationNumber,
               images: bg.images.map(img => ({
                 angle: img.angle,
                 prompt: img.prompt || "",
@@ -2507,7 +2521,7 @@ export default function BgSheetGenerator() {
     }
 
     // Parse storyboard clips to extract background names and descriptions only
-    const bgMap = new Map<string, { name: string; description: string }>();
+    const bgMap = new Map<string, { name: string; description: string; locationNumber: string }>();
     const bgOrder: string[] = [];
 
     for (const scene of scenes) {
@@ -2525,7 +2539,9 @@ export default function BgSheetGenerator() {
         const bgName = `Background ${bgPrefix}`;
 
         if (!bgMap.has(bgName)) {
-          bgMap.set(bgName, { name: bgName, description: "" });
+          // locationNumber is the slot key frames resolve against (#768) — keep
+          // it on the sheet so a rename can't break the link.
+          bgMap.set(bgName, { name: bgName, description: "", locationNumber: bgPrefix });
           bgOrder.push(bgName);
         }
 
@@ -2554,6 +2570,7 @@ export default function BgSheetGenerator() {
         id: `bg-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         name: bgData.name,
         description: bgData.description,
+        locationNumber: bgData.locationNumber,
         partIndex: selectedPartIndex,
         images: BACKGROUND_ANGLES.map(angle => ({
           angle,
@@ -2589,6 +2606,7 @@ export default function BgSheetGenerator() {
           await saveBackgroundWithId(currentProjectId, bg.id, {
             name: bg.name,
             description: bg.description,
+            locationNumber: bg.locationNumber,
             partIndex: selectedPartIndex,
             angles: bg.images.map(img => ({
               angle: img.angle,
@@ -2605,6 +2623,7 @@ export default function BgSheetGenerator() {
             name: bg.name,
             description: bg.description,
             partIndex: bg.partIndex,
+            locationNumber: bg.locationNumber,
             images: bg.images.map(img => ({
               angle: img.angle,
               prompt: img.prompt || "",
@@ -2789,7 +2808,7 @@ export default function BgSheetGenerator() {
       // Create folder for each background
       const folderName = bg.name.replace(/[^a-z0-9-]/gi, "_").toLowerCase();
       const folder = zip.folder(folderName);
-      const bgNum = getBackgroundLocationNumber(bg.name, bgIdx);
+      const bgNum = getBackgroundSlotNumber(bg, bgIdx);
 
       for (const img of bg.images) {
         // Skip deactivated frames
@@ -3358,7 +3377,7 @@ export default function BgSheetGenerator() {
                     const isActive = img.isActive !== false;
                     const standardAngleIndex = BACKGROUND_ANGLES.indexOf(img.angle);
                     const slotLabel = standardAngleIndex >= 0
-                      ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
+                      ? `${getBackgroundSlotNumber(bg, bgSortedIndex)}-${standardAngleIndex + 1}`
                       : img.angle;
 
                     return (
@@ -3676,7 +3695,7 @@ export default function BgSheetGenerator() {
           .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
           .findIndex((b) => b.id === modalBg.id);
         const modalSlotLabel = standardAngleIndex >= 0
-          ? `${getBackgroundLocationNumber(modalBg.name, Math.max(sortedIndex, 0))}-${standardAngleIndex + 1}`
+          ? `${getBackgroundSlotNumber(modalBg, Math.max(sortedIndex, 0))}-${standardAngleIndex + 1}`
           : modalImg.angle;
         return (
           <BgViewPromptModal

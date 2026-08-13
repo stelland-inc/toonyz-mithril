@@ -11,12 +11,14 @@ import {
   getIdConverter,
   saveIdConverter,
   updateIdConverter,
+  updateIdConverterGlossary,
   deleteIdConverter,
   getChapter,
   saveChapter,
   getStorySplits,
   saveStorySplits,
   deleteStorySplits,
+  getBackgrounds,
 } from "./services/firestore";
 import type {
   IdConverterEntity,
@@ -28,6 +30,7 @@ import { JobErrorDetails, type JobErrorDetail } from "./IdConverter/JobErrorDeta
 import { useIdConverterOrchestrator, IdConverterJobUpdate } from "./IdConverter/hooks/useIdConverterOrchestrator";
 import { joinConvertedText } from "./IdConverter/idConverterChunks";
 import { guidelinesForGenre } from "./StorySplitter/genrePresets";
+import { ConfirmDeleteDialog } from "./shared/ConfirmDeleteDialog";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
@@ -367,6 +370,76 @@ export default function IdConverter() {
   // Ref to track glossary job ID synchronously (avoids race condition with state)
   const glossaryJobIdRef = useRef<string | null>(null);
 
+  // Snapshot of the glossary in Firestore before a rerun overwrites it (#768 / B2-d).
+  // Only set when the rerun starts from a non-empty glossary — a first upload has
+  // nothing to lose.
+  const prevGlossaryRef = useRef<IdConverterEntity[] | null>(null);
+
+  const [glossaryWarning, setGlossaryWarning] = useState<{
+    roomNames: string[];
+    onKeepNew: () => void;
+    onRevert: () => void;
+  } | null>(null);
+
+  // A glossary rerun completes by overwriting the IdConverter doc directly from
+  // the worker — there is no pre-write hook to intercept. Instead, diff the
+  // snapshot taken before submit against what landed, and if a LOCATION variant
+  // an existing background resolves to (`matchedLocationId`) got dropped, warn
+  // before adopting the change into the UI. Reverting is the explicit action:
+  // dismissing the dialog (ESC / backdrop / cancel) keeps the new glossary, so
+  // a stray click can never write to Firestore.
+  const checkGlossaryRegressionAndReload = useCallback(async () => {
+    if (!currentProjectId) return;
+    const prevGlossary = prevGlossaryRef.current;
+    prevGlossaryRef.current = null;
+
+    if (prevGlossary && prevGlossary.length > 0) {
+      try {
+        const newDoc = await getIdConverter(currentProjectId);
+        const newGlossary = newDoc?.glossary || [];
+
+        const locationVariantIds = (glossary: IdConverterEntity[]) =>
+          new Set(
+            glossary
+              .filter((e) => e.type === "LOCATION")
+              .flatMap((e) => e.variants.map((v) => v.id))
+          );
+
+        const prevIds = locationVariantIds(prevGlossary);
+        const newIds = locationVariantIds(newGlossary);
+        const removedIds = [...prevIds].filter((id) => !newIds.has(id));
+
+        if (removedIds.length > 0) {
+          const backgrounds = await getBackgrounds(currentProjectId);
+          const affected = backgrounds.filter(
+            (bg) => bg.matchedLocationId && removedIds.includes(bg.matchedLocationId)
+          );
+
+          if (affected.length > 0) {
+            setGlossaryWarning({
+              roomNames: affected.map((bg) => bg.name),
+              onKeepNew: () => {
+                setGlossaryWarning(null);
+                reloadData(0, true, true);
+              },
+              onRevert: async () => {
+                setGlossaryWarning(null);
+                setLoadingStatus("Restoring previous glossary...");
+                await updateIdConverterGlossary(currentProjectId, prevGlossary);
+                await reloadData(0, true, true);
+              },
+            });
+            return;
+          }
+        }
+      } catch (err) {
+        console.error("[IdConverter] Glossary regression check failed:", err);
+      }
+    }
+
+    reloadData(0, true, true);
+  }, [currentProjectId, reloadData]);
+
   // Handle job updates from orchestrator
   const handleJobUpdate = useCallback((update: IdConverterJobUpdate) => {
 
@@ -385,8 +458,10 @@ export default function IdConverter() {
         setError(null); // Clear any previous errors
         setLoadingStatus("Loading results...");
 
-        // Reload with expectGlossary=true to retry until data is ready
-        reloadData(0, true, true);
+        // Reload with expectGlossary=true to retry until data is ready, after
+        // checking whether this rerun silently dropped a location a background
+        // already resolves to.
+        checkGlossaryRegressionAndReload();
       } else if (update.status === "failed") {
         // Generic copy for the user, full detail behind the disclosure + console.
         // A raw "AI output validation failed (slot_validation): ..." string is
@@ -416,7 +491,7 @@ export default function IdConverter() {
       }
     }
     // Batch job updates are handled by ProcessingView
-  }, [reloadData, currentProjectId, dictionary, language]);
+  }, [checkGlossaryRegressionAndReload, currentProjectId, dictionary, language]);
 
   // Initialize orchestrator hook
   const { submitGlossaryJob, getJobStatus, cancelJob } = useIdConverterOrchestrator({
@@ -643,6 +718,14 @@ export default function IdConverter() {
         // New text file - clear old state first, then submit async glossary analysis job
         setLoadingStatus("Uploading file...");
 
+        // Snapshot the glossary about to be overwritten so the completion handler
+        // can diff and warn if this rerun drops a location a background uses.
+        // Read from Firestore rather than local `state` — this callback isn't
+        // recreated on every state change, so `state` here can be stale.
+        const existingDoc = await getIdConverter(currentProjectId);
+        prevGlossaryRef.current =
+          existingDoc?.glossary && existingDoc.glossary.length > 0 ? existingDoc.glossary : null;
+
         // Immediately clear old state (keep text in local state for UI)
         setState({
           fileName: name,
@@ -734,6 +817,12 @@ export default function IdConverter() {
           throw new Error("Failed to load file");
         }
         const text = await response.text();
+
+        // Same snapshot as the upload path (#768 / B2-d): loading a sample also
+        // reruns the glossary and can drop a location a background resolves to.
+        const existingDoc = await getIdConverter(currentProjectId);
+        prevGlossaryRef.current =
+          existingDoc?.glossary && existingDoc.glossary.length > 0 ? existingDoc.glossary : null;
 
         // Immediately clear old state (keep text in local state for UI)
         setState({
@@ -1583,6 +1672,23 @@ export default function IdConverter() {
           </div>
         </>
       )}
+
+      <ConfirmDeleteDialog
+        open={!!glossaryWarning}
+        title="Locations dropped from glossary"
+        message={
+          glossaryWarning
+            ? `This rerun removed location(s) from the glossary that the following background${
+                glossaryWarning.roomNames.length > 1 ? "s" : ""
+              } still resolve to:\n\n${glossaryWarning.roomNames.join(
+                "\n"
+              )}\n\nReverting restores the previous glossary. The converted text was already produced against the new one, so rerun the conversion after reverting.`
+            : undefined
+        }
+        confirmLabel="Revert Glossary"
+        onConfirm={() => glossaryWarning?.onRevert()}
+        onCancel={() => glossaryWarning?.onKeepNew()}
+      />
     </div>
   );
 }

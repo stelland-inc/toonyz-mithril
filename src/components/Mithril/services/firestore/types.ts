@@ -868,7 +868,14 @@ export interface BackgroundDocument {
   partIndex?: number; // Which storyboard part this background belongs to (0-based)
   pushedToAssets?: boolean;
   pushedAngles?: string[]; // Individual angles pushed to assets
-  matchedLocationId?: string; // L_ id from IdConverter glossary, if matched
+  matchedLocationId?: string | null; // L_ id from IdConverter glossary, if matched
+  // Storyboard location number — the leading "N" of a clip's "N-M" backgroundId.
+  // The only stable key linking a frame slot to this sheet; `id` is a random
+  // Firestore doc id and `name` is user-renameable (#768 / B5-b).
+  locationNumber?: string;
+  // Set by the B5-d backfill when `locationNumber` predates the series
+  // registry (#769) and can't be resolved to a slug — flagged, not guessed.
+  matchedLocationUnresolved?: boolean;
 }
 
 // ============================================
@@ -1392,6 +1399,7 @@ export interface SaveBackgroundInput {
   plannedPrompts?: string[];
   partIndex?: number;
   matchedLocationId?: string;
+  locationNumber?: string;
 }
 
 export interface UpdateBackgroundInput {
@@ -1403,6 +1411,7 @@ export interface UpdateBackgroundInput {
   pushedToAssets?: boolean;
   pushedAngles?: string[];
   matchedLocationId?: string;
+  locationNumber?: string;
 }
 
 export interface SaveSceneInput {

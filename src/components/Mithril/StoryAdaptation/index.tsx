@@ -9,7 +9,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import {
   getChapter,
   getEpisodeOverrides,
-  getIdConverter,
+  loadDetectedLocations,
   getMasterCharacters,
   resolveForModel,
 } from "../services/firestore";
@@ -719,22 +719,14 @@ export default function StoryAdaptation() {
     // Reuse canonical location entities from ID Converter so the backend can
     // keep the same physical place under a stable background ID.
     let detectedLocations: Array<{ id: string; name: string; description: string }> | undefined;
+    let locationsSource: "glossary" | "empty" | "unavailable" | undefined;
     if (currentProjectId) {
-      try {
-        const idConverterDoc = await getIdConverter(currentProjectId);
-        if (idConverterDoc?.glossary) {
-          detectedLocations = idConverterDoc.glossary
-            .filter((entity) => entity.type === "LOCATION")
-            .flatMap((entity) =>
-              entity.variants.map((variant) => ({
-                id: variant.id,
-                name: entity.name,
-                description: variant.description,
-              }))
-            );
-        }
-      } catch {
-        // Non-fatal: continue without location data if ID Converter data is unavailable.
+      const load = await loadDetectedLocations(currentProjectId);
+      if (load.status === "ok") {
+        detectedLocations = load.locations;
+        locationsSource = "glossary";
+      } else {
+        locationsSource = load.status;
       }
     }
 
@@ -803,6 +795,7 @@ export default function StoryAdaptation() {
       selectedTrailerScript: "",
       isTrailerMode: false,
       detectedLocations,
+      locationsSource,
       adaptedScenes: resultForPart.adaptedScenes ?? undefined,
       genre: resultForPart.genre ?? undefined,
       targetTime: resultForPart.estimatedTotalDuration

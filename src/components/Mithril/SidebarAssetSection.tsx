@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, User, Package, ImageIcon, Pencil, X } from "
 import { useMithril } from "./MithrilContext";
 import type { PropMetadata } from "./PropDesigner/types";
 import type { BackgroundMetadata } from "./BgSheetGenerator/types";
+import { getBackgroundSlotNumber } from "./shared/backgroundResolution";
 
 interface AssetCardProps {
   imageUrl: string;
@@ -12,11 +13,6 @@ interface AssetCardProps {
   onRename?: (newName: string) => Promise<void>;
   onRemove?: () => Promise<void>;
 }
-
-const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
-  const match = backgroundName.match(/background\s+(\d+)/i);
-  return match ? Number(match[1]) : fallbackIndex + 1;
-};
 
 function AssetCard({ imageUrl, name, onRename, onRemove }: AssetCardProps) {
   const [editing, setEditing] = useState(false);
@@ -147,7 +143,7 @@ export default function SidebarAssetSection() {
         .map(i => {
           const standardAngleIndex = BACKGROUND_ANGLES.indexOf(i.angle);
           const slotLabel = standardAngleIndex >= 0
-            ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
+            ? `${getBackgroundSlotNumber(bg, bgSortedIndex)}-${standardAngleIndex + 1}`
             : i.angle;
           return { bg, imageUrl: i.imageId ?? "", angle: i.angle, slotLabel };
         })

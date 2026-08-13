@@ -32,6 +32,7 @@ export interface Background {
   plannedPrompts?: string[];           // Array of 9 prompts (N-1 to N-9)
   isSequentiallyGenerating?: boolean;  // Whether batch generation is running
   partIndex?: number;                  // Which storyboard part this background belongs to (0-based)
+  locationNumber?: string;             // Storyboard "N" of an "N-M" backgroundId slot (#768)
 }
 
 // Legacy type - kept for backward compatibility
@@ -57,6 +58,7 @@ export interface BackgroundMetadata {
   referenceImageUrl?: string;          // S3 URL for master reference image
   referenceAnalysis?: ReferenceAnalysis; // Spatial analysis of reference
   plannedPrompts?: string[];           // Array of 9 prompts
+  locationNumber?: string;             // Storyboard "N" of an "N-M" backgroundId slot (#768)
 }
 
 export interface BgSheetResultMetadata {

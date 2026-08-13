@@ -61,6 +61,7 @@ import { useCostTracker } from "../CostContext";
 import { compressImage } from "../StoryboardGenerator/utils/imageUtils";
 import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-style";
 import { StyleWarningBadge } from "../shared/StyleWarningBadge";
+import { getBackgroundSlotNumber, parseBackgroundSlot, resolveBackgroundForFrame } from "../shared/backgroundResolution";
 
 // Shot group color utility for alternating group colors
 const getShotColor = (index: number) => {
@@ -91,11 +92,6 @@ const BACKGROUND_ANGLES = [
   "Over-Shoulder B",
   "Floor Close-up",
 ];
-
-const getBackgroundLocationNumber = (backgroundName: string, fallbackIndex: number): number => {
-  const match = backgroundName.match(/background\s+(\d+)/i);
-  return match ? Number(match[1]) : fallbackIndex + 1;
-};
 
 function aspectRatioToFormat(ar: string): "landscape" | "portrait" | "square" {
   if (ar === "9:16") return "portrait";
@@ -276,6 +272,7 @@ const { language, dictionary } = useLanguage();
           id: bg.id,
           name: bg.name,
           partIndex: bg.partIndex,
+          locationNumber: bg.locationNumber,
           angles: bg.images.map((img) => ({
             angle: img.angle,
             imageRef: img.imageId || "",
@@ -769,16 +766,15 @@ const { language, dictionary } = useLanguage();
             let matchedAngle: { angle: string; imageRef: string } | undefined;
             let matchedBgName = "";
 
-            const slotParts = frame.backgroundId.match(/^(\d+)-(\d+)$/);
-            if (slotParts) {
-              const bgIndex = parseInt(slotParts[1]) - 1;
-              const angleIndex = parseInt(slotParts[2]) - 1;
-              const sortedBgs = [...backgroundAssets].sort((a, b) =>
-                a.name.localeCompare(b.name, undefined, { numeric: true })
-              );
-              const matchedBg = sortedBgs[bgIndex];
-              if (matchedBg?.angles[angleIndex]?.imageRef) {
-                matchedAngle = matchedBg.angles[angleIndex];
+            const slot = parseBackgroundSlot(frame.backgroundId);
+            if (slot) {
+              const matchedBg = resolveBackgroundForFrame(
+                frame.backgroundId,
+                backgroundAssets,
+                frame.partIndex ?? 0
+              )[0];
+              if (matchedBg?.angles[slot.angleIndex]?.imageRef) {
+                matchedAngle = matchedBg.angles[slot.angleIndex];
                 matchedBgName = matchedBg.name;
               }
             } else {
@@ -2291,7 +2287,7 @@ const { language, dictionary } = useLanguage();
                 return allEntries.map(({ bg, bgSortedIndex, angle }, angleIndex) => {
                   const standardAngleIndex = BACKGROUND_ANGLES.indexOf(angle.angle);
                   const slotLabel = standardAngleIndex >= 0
-                    ? `${getBackgroundLocationNumber(bg.name, bgSortedIndex)}-${standardAngleIndex + 1}`
+                    ? `${getBackgroundSlotNumber(bg, bgSortedIndex)}-${standardAngleIndex + 1}`
                     : angle.angle;
                   const angleId = angle.angle;
                   const replaced = isAssetReplaced(angleId);

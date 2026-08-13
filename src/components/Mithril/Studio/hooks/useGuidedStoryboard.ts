@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMithril } from "../../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
-import { getIdConverter } from "../../services/firestore";
+import { loadDetectedLocations } from "../../services/firestore";
 import type { Scene } from "../../StoryboardGenerator/types";
 import { formatDurationSeconds } from "../guidedConfig";
 import { resolveStylePrompt, type GuidedStyleId } from "../styleConfig";
@@ -139,22 +139,14 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
     let detectedLocations:
       | Array<{ id: string; name: string; description: string }>
       | undefined;
+    let locationsSource: "glossary" | "empty" | "unavailable" | undefined;
     if (projectType === "text-to-video") {
-      try {
-        const idConverterDoc = await getIdConverter(projectId);
-        if (idConverterDoc?.glossary) {
-          detectedLocations = idConverterDoc.glossary
-            .filter((entity) => entity.type === "LOCATION")
-            .flatMap((entity) =>
-              entity.variants.map((variant) => ({
-                id: variant.id,
-                name: entity.name,
-                description: variant.description,
-              })),
-            );
-        }
-      } catch {
-        // Non-fatal: continue without location data if ID Converter is unavailable.
+      const load = await loadDetectedLocations(projectId);
+      if (load.status === "ok") {
+        detectedLocations = load.locations;
+        locationsSource = "glossary";
+      } else {
+        locationsSource = load.status;
       }
     }
 
@@ -183,6 +175,7 @@ export function useGuidedStoryboard(): UseGuidedStoryboard {
           selectedTrailerScript: "",
           isTrailerMode: isTrailer,
           detectedLocations: isTrailer ? undefined : detectedLocations,
+          locationsSource: isTrailer ? undefined : locationsSource,
           adaptedScenes,
           genre,
           adaptationVersion: isV2 ? "v2" : undefined,

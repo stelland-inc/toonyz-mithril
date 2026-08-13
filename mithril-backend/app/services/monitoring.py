@@ -65,6 +65,26 @@ METRIC_TYPES: dict[str, str] = {
 _MONITORING_SCOPES = ["https://www.googleapis.com/auth/monitoring.read"]
 
 
+def warn_locations_source(project_id: str, job_id: str, locations_source: str | None) -> None:
+    """
+    #768 / B3-c — telemetry for how often a storyboard job submits without a
+    populated location glossary. `locations_source` is 'glossary' when the
+    IdConverter glossary read something; 'empty' when the read succeeded but
+    had no LOCATION entries; 'unavailable' when the read failed; `None` on
+    trailer/legacy submits that don't attach location data at all.
+
+    Log-based metric only, no GCP call — count of non-'glossary' occurrences
+    over time answers whether the "location list availability" gate (spec
+    step 5) is worth building at all. If near zero, drop that phase.
+    """
+    if locations_source == "glossary":
+        return
+    logger.warning(
+        f"[locations_source] project={project_id} job={job_id} "
+        f"locations_source={locations_source or 'unset'}"
+    )
+
+
 def _parse_service_account(value: str) -> dict:
     value = value.strip()
     if value.startswith("{"):

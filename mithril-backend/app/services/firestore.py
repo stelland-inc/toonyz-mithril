@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -969,6 +970,7 @@ class JobQueueService:
             selected_trailer_script=request.selected_trailer_script,
             is_trailer_mode=request.is_trailer_mode,
             detected_locations=request.detected_locations,
+            locations_source=request.locations_source,
             adapted_scenes=request.adapted_scenes,
             prev_part_context=request.prev_part_context,
             genre_hint=request.genre_hint,
@@ -2710,6 +2712,177 @@ class SeriesVideoGuideService:
         }
         await self._doc_ref(series_id).set(data, merge=False)
         logger.info(f"[SERIES-VIDEO-GUIDE] {series_id}: saved guide version={version}")
+
+
+class LocationRegistryService:
+    """Series-scoped, persisted background-location numbering (#769).
+
+    Stops `_normalize_background_ids` from deriving location numbers per job —
+    the number for a given slug is looked up (and allocated once) in
+    `series/{series_id}/locationRegistry/map` so the same room resolves to the
+    same number across every episode/part of a series, `nextNumber` only
+    climbs (no recycling), and glossary reordering can't shift an existing
+    number. Read-modify-write is a real Firestore transaction because two
+    parts or two episodes of the same series can submit concurrently.
+
+    Jobs without a `series_id` (one-off/legacy) get an empty map back and fall
+    through to `_normalize_background_ids`' own first-appearance numbering,
+    which is exactly the pre-#769 behavior — in particular it leaves an
+    already-numeric location key on its own number instead of renumbering it.
+    """
+
+    COLLECTION = "series"
+
+    def __init__(self) -> None:
+        self.db = get_db()
+
+    def _doc_ref(self, series_id: str) -> DocumentReference:
+        return (
+            self.db.collection(self.COLLECTION)
+            .document(series_id)
+            .collection("locationRegistry")
+            .document("map")
+        )
+
+    @staticmethod
+    def normalize_key(raw: str) -> str:
+        """uppercase, strip leading L_, collapse -/spaces to _ (spec: key normalization)."""
+        key = (raw or "").strip().upper()
+        if key.startswith("L_"):
+            key = key[2:]
+        key = re.sub(r"[-\s]+", "_", key)
+        return key
+
+    @classmethod
+    def _apply(
+        cls, data: dict | None, raw_keys: list[str]
+    ) -> tuple[dict[str, int], dict | None]:
+        """Pure read-modify step: (registry doc, raw keys) -> (raw_key -> number, doc update).
+
+        Split out of `allocate` so the allocation rules are testable without a
+        Firestore transaction. Returns `None` as the update when nothing new was
+        allocated, so a job that only reuses known locations does no write.
+
+        Purely-numeric keys are skipped on purpose: a bare "3" is a location
+        *number*, not a slug identity, so it carries no meaning across episodes
+        (episode 1's "3" and episode 2's "3" are different rooms). Registering
+        it would both alias unrelated rooms onto one number and renumber a
+        project on re-run. Those keys fall through to the caller's local
+        numbering, which preserves them as-is.
+        """
+        data = data or {}
+        slugs: dict[str, int] = dict(data.get("slugs") or {})
+        aliases: dict[str, str] = dict(data.get("aliases") or {})
+        raw_variants: dict[str, list[str]] = {
+            k: list(v) for k, v in (data.get("rawVariants") or {}).items()
+        }
+        next_number = int(data.get("nextNumber") or 1)
+
+        result: dict[str, int] = {}
+        changed = False
+        for raw in dict.fromkeys(raw_keys):
+            if not raw or raw.isdigit():
+                continue
+            norm = cls.normalize_key(raw)
+            if not norm or norm.isdigit():
+                continue
+            resolved = aliases.get(norm, norm)
+            if resolved not in slugs:
+                slugs[resolved] = next_number
+                next_number += 1
+                changed = True
+            result[raw] = slugs[resolved]
+            variants = raw_variants.setdefault(resolved, [])
+            if raw not in variants:
+                variants.append(raw)
+                changed = True
+
+        if not changed:
+            return result, None
+
+        return result, {
+            "slugs": slugs,
+            "aliases": aliases,
+            "rawVariants": raw_variants,
+            "nextNumber": next_number,
+            "updatedAt": datetime.now(timezone.utc),
+        }
+
+    async def allocate(self, series_id: str | None, raw_keys: list[str]) -> dict[str, int]:
+        """Resolve each raw location key to a persisted number.
+
+        Returns {raw_key: number}. Unseen (normalized) keys allocate from
+        `nextNumber` and are written back atomically in the same transaction
+        that read them. An empty dict means "number these locally" — no series,
+        no slug-shaped keys, or nothing to allocate.
+        """
+        keys = [k for k in dict.fromkeys(raw_keys) if k and not k.isdigit()]
+        if not series_id or not keys:
+            return {}
+
+        doc_ref = self._doc_ref(series_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> dict[str, int]:
+            snapshot = await doc_ref.get(transaction=transaction)
+            data = snapshot.to_dict() if snapshot.exists else {}
+            result, update = self._apply(data, keys)
+            if update is not None:
+                transaction.set(doc_ref, update, merge=True)
+            return result
+
+        return await _txn(transaction)
+
+    async def get(self, series_id: str) -> dict | None:
+        """Read-only fetch of the registry doc, or None if the series has never
+        allocated a location number. No transaction — callers doing a lookup
+        (not a read-modify-write) don't need one."""
+        if not series_id:
+            return None
+        snapshot = await self._doc_ref(series_id).get()
+        return snapshot.to_dict() if snapshot.exists else None
+
+    async def seed_legacy(self, series_id: str, seed_data: dict) -> bool:
+        """One-time backfill entry point (#770 task 1, `scripts/backfill_location_registry.py`).
+
+        Seeds a series' registry from its newest episode's IdConverter glossary
+        + storyboard so numbers already burned into that series' existing
+        background docs keep resolving to the same plates. Never overwrites an
+        existing registry doc — a series a storyboard job has already run
+        against under #769 owns its own state, and re-seeding it would be a
+        data race with live jobs, not a backfill. Returns False (no write) when
+        one already exists, which is what makes re-running the script a no-op.
+        """
+        if not series_id:
+            return False
+        doc_ref = self._doc_ref(series_id)
+        snapshot = await doc_ref.get()
+        if snapshot.exists:
+            return False
+        await doc_ref.set(
+            {
+                "slugs": {},
+                "aliases": {},
+                "rawVariants": {},
+                "nextNumber": 1,
+                **seed_data,
+                "updatedAt": datetime.now(timezone.utc),
+                "seededFrom": "legacy-backfill",
+            }
+        )
+        return True
+
+
+_location_registry_service: "LocationRegistryService | None" = None
+
+
+def get_location_registry_service() -> LocationRegistryService:
+    """Get or create the LocationRegistryService singleton."""
+    global _location_registry_service
+    if _location_registry_service is None:
+        _location_registry_service = LocationRegistryService()
+    return _location_registry_service
 
 
 class StoryboardService:
