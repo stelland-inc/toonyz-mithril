@@ -92,7 +92,7 @@ def build_derive_prompt(
 
     4-2. **imagePromptA**: 오브젝/인서트컷(attentionDevice) 타입 — attentionDevice 항목을 소재로 사용. 극단적 클로즈업. 인물의 얼굴/표정을 포함하지 않음. B-roll 또는 인서트컷 스타일로 작성.
 
-    4-3. **imagePromptB**: 행동(attentionAction) 타입 — attentionAction 항목을 소재로 사용. 첫 단어는 카메라 거리+각도 (예: Eye-level Full Shot, High angle Bird's eye view, Low angle Side Close Up).
+    4-3. **imagePromptB**: 행동(attentionAction) 타입 — attentionAction 항목을 소재로 사용. 첫 단어는 카메라 거리+각도, 반드시 화각(°)을 괄호로 병기 (예: "Eye-level Full Shot (47°)", "High angle Bird's eye view (84°)", "Low angle Side Close Up (18°)").
 
     4-4. **imagePromptC**: 감정(attentionExpression) 타입 — attentionExpression 항목을 소재로 사용. 캐릭터의 얼굴, 눈, 동공 극단적 클로즈업으로 감정 강조. 배경은 단색(검정, 빨강, 진한 파랑 등)으로 처리.
 
@@ -139,7 +139,7 @@ def build_derive_prompt(
 
 ACTIVE_STORYBOARD_DERIVE_PROMPT = PromptTemplate(
     id="storyboard_derive",
-    version="v1",
+    version="v2",
     model="gemini-2.5-flash",
     _render=build_derive_prompt,
 )
