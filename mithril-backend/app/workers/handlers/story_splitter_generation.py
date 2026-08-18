@@ -22,8 +22,10 @@ from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.core.validators import validate_story_splitter_output
 from app.core.story_splitter import (
+    MAX_SPLIT_METADATA_BYTES,
     Candidate,
     SplitSelectionError,
+    build_split_metadata,
     select_split_points,
 )
 from app.models.job import JobDocument, JobStatus
@@ -229,11 +231,27 @@ async def process_story_splitter(
         await s3_service.upload_json_object(result_key, parts)
 
         logger.debug(f"[STORY-SPLITTER] {job_id} - Updating storySplits document in project")
+        metadata = build_split_metadata(parts)
+        if metadata.parts is None:
+            logger.warning(
+                f"[STORY-SPLITTER] {job_id} - Split metadata is {metadata.size_bytes} bytes, "
+                f"over the {MAX_SPLIT_METADATA_BYTES}-byte budget even without cliffhangers. "
+                f"Writing no partsMetadata; readers fall back to S3 ({result_key})."
+            )
+        elif metadata.dropped_cliffhangers:
+            logger.warning(
+                f"[STORY-SPLITTER] {job_id} - Split cliffhangers dropped from partsMetadata "
+                f"({metadata.size_bytes} bytes over budget with them). Episode boundaries kept; "
+                f"cliffhanger reasons remain in S3 ({result_key})."
+            )
         await _save_story_splits(
             job.project_id,
             job.guidelines or "",
             job_id,
             result_key=result_key,
+            # [] rather than None on the degraded path: merge=True would otherwise
+            # keep a previous split's boundaries next to this split's result key.
+            parts_metadata=metadata.parts if metadata.parts is not None else [],
         )
         logger.info(f"[STORY-SPLITTER] {job_id} - storySplits document updated")
 
@@ -1080,6 +1098,7 @@ async def _save_story_splits(
     guidelines: str,
     job_id: str,
     result_key: str | None = None,
+    parts_metadata: list[dict] | None = None,
 ) -> None:
     """
     Save story split metadata to Firestore.
@@ -1089,6 +1108,7 @@ async def _save_story_splits(
         guidelines: Guidelines used for splitting
         job_id: The job ID
         result_key: S3 key for the generated parts JSON
+        parts_metadata: Text-less per-part metadata (#763)
     """
     from app.services.firestore import get_story_splits_service
 
@@ -1098,6 +1118,7 @@ async def _save_story_splits(
         guidelines=guidelines,
         job_id=job_id,
         result_key=result_key,
+        parts_metadata=parts_metadata,
     )
 
 

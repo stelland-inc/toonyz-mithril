@@ -16,6 +16,13 @@ vi.mock('firebase/firestore', () => ({
 
 vi.mock('@/lib/firestore', () => ({ db: {} }));
 
+/** #764: the split the adaptation is stamped against. Its own `getDoc` would otherwise
+ *  read back the mocked adaptation document. */
+const mockGetStorySplitsDocument = vi.fn();
+vi.mock('../storySplitter', () => ({
+  getStorySplitsDocument: (...args: unknown[]) => mockGetStorySplitsDocument(...args),
+}));
+
 let uidCounter = 0;
 vi.mock('nanoid', () => ({ nanoid: () => `uid-${++uidCounter}` }));
 
@@ -61,6 +68,7 @@ function existingDoc(data: Partial<StoryAdaptationDocument> | null) {
 beforeEach(() => {
   vi.clearAllMocks();
   uidCounter = 0;
+  mockGetStorySplitsDocument.mockResolvedValue(null);
 });
 
 describe('saveStoryAdaptation — sceneUid backfill', () => {
@@ -304,5 +312,102 @@ describe('saveStoryAdaptation — backend-derived carry-forward', () => {
     const written = writtenPartDoc();
     expect(written.targetDurationSeconds).toBe(90);
     expect(written).not.toHaveProperty('shotPlan');
+  });
+});
+
+describe('saveStoryAdaptation — source split provenance (#764)', () => {
+  const splitDoc = { jobId: 'split-1', generatedAt: { seconds: 10, nanoseconds: 0 } };
+
+  it('stamps the current split when a new job result seeds the original', async () => {
+    existingDoc(null);
+    mockGetStorySplitsDocument.mockResolvedValue(splitDoc);
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-a' }));
+
+    const written = writtenPartDoc();
+    expect(written.sourceSplitJobId).toBe('split-1');
+    expect(written.sourceSplitGeneratedAt).toEqual(splitDoc.generatedAt);
+  });
+
+  it('carries the stamp across a director edit rather than restamping', async () => {
+    // The whole point: a re-split between generation and edit must not rewrite the claim,
+    // or the document asserts it came from a split it has never seen.
+    existingDoc({
+      jobId: 'job-a',
+      originalJobId: 'job-a',
+      originalScenes: [scene({ sceneUid: 'u1' })],
+      sourceSplitJobId: 'split-1',
+      sourceSplitGeneratedAt: { seconds: 10, nanoseconds: 0 } as never,
+    });
+    mockGetStorySplitsDocument.mockResolvedValue({
+      jobId: 'split-2',
+      generatedAt: { seconds: 20, nanoseconds: 0 },
+    });
+
+    await saveStoryAdaptation(
+      'p1',
+      saveInput({ jobId: 'job-a', adaptedScenes: [scene({ sceneUid: 'u1', sceneTitle: 'edited' })] })
+    );
+
+    const written = writtenPartDoc();
+    expect(written.sourceSplitJobId).toBe('split-1');
+    expect(written.sourceSplitGeneratedAt).toEqual({ seconds: 10, nanoseconds: 0 });
+  });
+
+  it('restamps when a new generation job re-seeds the original', async () => {
+    existingDoc({
+      jobId: 'job-a',
+      originalJobId: 'job-a',
+      originalScenes: [scene({ sceneUid: 'u1' })],
+      sourceSplitJobId: 'split-1',
+      sourceSplitGeneratedAt: { seconds: 10, nanoseconds: 0 } as never,
+    });
+    mockGetStorySplitsDocument.mockResolvedValue({
+      jobId: 'split-2',
+      generatedAt: { seconds: 20, nanoseconds: 0 },
+    });
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-b' }));
+
+    const written = writtenPartDoc();
+    expect(written.sourceSplitJobId).toBe('split-2');
+    expect(written.sourceSplitGeneratedAt).toEqual({ seconds: 20, nanoseconds: 0 });
+  });
+
+  it('claims no split on a JSON import', async () => {
+    existingDoc({
+      jobId: 'job-a',
+      originalJobId: 'job-a',
+      sourceSplitJobId: 'split-1',
+    });
+    mockGetStorySplitsDocument.mockResolvedValue(splitDoc);
+
+    await saveStoryAdaptation('p1', saveInput());
+
+    const written = writtenPartDoc();
+    expect(written).not.toHaveProperty('sourceSplitJobId');
+    expect(written).not.toHaveProperty('sourceSplitGeneratedAt');
+  });
+
+  it('lets a caller-supplied stamp win over the live split', async () => {
+    existingDoc(null);
+    mockGetStorySplitsDocument.mockResolvedValue(splitDoc);
+
+    await saveStoryAdaptation(
+      'p1',
+      saveInput({ jobId: 'job-a', sourceSplitJobId: 'split-explicit' })
+    );
+
+    expect(writtenPartDoc().sourceSplitJobId).toBe('split-explicit');
+  });
+
+  it('records nothing when the split document cannot be read', async () => {
+    // Absent reads as "unknown provenance" downstream; a wrong stamp would read as fact.
+    existingDoc(null);
+    mockGetStorySplitsDocument.mockRejectedValue(new Error('offline'));
+
+    await saveStoryAdaptation('p1', saveInput({ jobId: 'job-a' }));
+
+    expect(writtenPartDoc()).not.toHaveProperty('sourceSplitJobId');
   });
 });

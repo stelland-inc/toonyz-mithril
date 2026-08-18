@@ -39,7 +39,7 @@ import {
   resolveForModel,
   getChapter,
   getEpisodeOverrides,
-  getIdConverter,
+  loadDetectedLocations,
   getMasterCharacters,
 } from "../../services/firestore";
 import { getCharacters } from "../../services/firestore/characterSheet";
@@ -368,22 +368,14 @@ export default function StoryboardGenerator() {
 
     // Load location entities from ID Converter stage
     let detectedLocations: Array<{ id: string; name: string; description: string }> | undefined;
+    let locationsSource: "glossary" | "empty" | "unavailable" | undefined;
     if (currentProjectId) {
-      try {
-        const idConverterDoc = await getIdConverter(currentProjectId);
-        if (idConverterDoc?.glossary) {
-          detectedLocations = idConverterDoc.glossary
-            .filter((entity) => entity.type === 'LOCATION')
-            .flatMap((entity) =>
-              entity.variants.map((variant) => ({
-                id: variant.id,
-                name: entity.name,
-                description: variant.description,
-              }))
-            );
-        }
-      } catch {
-        // Non-fatal: continue without location data
+      const load = await loadDetectedLocations(currentProjectId);
+      if (load.status === "ok") {
+        detectedLocations = load.locations;
+        locationsSource = "glossary";
+      } else {
+        locationsSource = load.status;
       }
     }
 
@@ -453,6 +445,7 @@ export default function StoryboardGenerator() {
       negativeInstruction,
       videoInstruction,
       detectedLocations,
+      locationsSource,
       // Pass adapted scenes from Stage 4a for the same part index being generated
       adaptedScenes,
       // Genre from Stage 4a adaptation — selects the production template on the backend

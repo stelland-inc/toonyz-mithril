@@ -8,8 +8,8 @@
     "version": "v1"
   },
   "direction_analysis_video": {
-    "hash": "588c540cbea7",
-    "version": "v1"
+    "hash": "fec8b1e828a4",
+    "version": "v2"
   },
   "episode_batch_summary": {
     "hash": "c980a4abc1b4",
@@ -88,8 +88,8 @@
     "version": "v1"
   },
   "story_adaptation": {
-    "hash": "a40541158ccf",
-    "version": "v1"
+    "hash": "77da3a61eb27",
+    "version": "v2"
   },
   "story_adaptation_action_script": {
     "hash": "9aa2237c9288",
@@ -120,8 +120,8 @@
     "version": "v1"
   },
   "storyboard_derive": {
-    "hash": "bb88bc46129f",
-    "version": "v1"
+    "hash": "18ab4450c495",
+    "version": "v2"
   },
   "storyboard_editor_generate": {
     "hash": "44f135d9362b",
@@ -132,16 +132,16 @@
     "version": "v1"
   },
   "storyboard_free_form": {
-    "hash": "c337d1768cee",
-    "version": "v1"
+    "hash": "e6107aa371b7",
+    "version": "v2"
   },
   "storyboard_slot": {
-    "hash": "71c34a1274a2",
-    "version": "v1"
+    "hash": "d84726b699bc",
+    "version": "v2"
   },
   "storyboard_trailer": {
-    "hash": "8698b1330df5",
-    "version": "v1"
+    "hash": "e38a71db2bef",
+    "version": "v2"
   },
   "webtoon_bubble_detect": {
     "hash": "df26eb2b8402",

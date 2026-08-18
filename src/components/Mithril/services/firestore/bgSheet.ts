@@ -129,6 +129,12 @@ export async function saveBackground(
   if (input.matchedLocationId !== undefined) {
     docData.matchedLocationId = input.matchedLocationId;
   }
+  if (input.locationNumber !== undefined) {
+    docData.locationNumber = input.locationNumber;
+  }
+  if (input.glossaryVersion !== undefined) {
+    docData.glossaryVersion = input.glossaryVersion;
+  }
 
   await setDoc(newDocRef, docData);
 
@@ -169,6 +175,12 @@ export async function saveBackgroundWithId(
   if (input.matchedLocationId !== undefined) {
     docData.matchedLocationId = input.matchedLocationId;
   }
+  if (input.locationNumber !== undefined) {
+    docData.locationNumber = input.locationNumber;
+  }
+  if (input.glossaryVersion !== undefined) {
+    docData.glossaryVersion = input.glossaryVersion;
+  }
 
   await setDoc(docRef, docData);
 }
@@ -203,7 +215,9 @@ export async function updateBackgroundAngleImage(
   imageRef: string,
   prompt: string,
   bgName?: string,
-  bgDescription?: string
+  bgDescription?: string,
+  matchedLocationId?: string | null,
+  glossaryVersion?: number
 ): Promise<void> {
   const docRef = getBackgroundRef(projectId, bgId);
 
@@ -230,12 +244,22 @@ export async function updateBackgroundAngleImage(
       angles.push(newAngle);
     }
 
-    // merge so the transaction creates the document when it does not exist yet
-    transaction.set(docRef, {
+    const docData: Record<string, unknown> = {
       name: bgName || `Background ${bgId}`,
       description: bgDescription || '',
       angles,
-    }, { merge: true });
+    };
+    // Undefined = "couldn't resolve yet" — leave whatever's already stored alone.
+    // Only an explicit value (including null, #770 B5-d flag) overwrites it.
+    if (matchedLocationId !== undefined) {
+      docData.matchedLocationId = matchedLocationId;
+    }
+    if (glossaryVersion !== undefined) {
+      docData.glossaryVersion = glossaryVersion;
+    }
+
+    // merge so the transaction creates the document when it does not exist yet
+    transaction.set(docRef, docData, { merge: true });
   });
 }
 
@@ -256,7 +280,9 @@ export async function updateBackgroundAnglePrompts(
   bgId: string,
   entries: Array<{ angle: string; prompt: string }>,
   bgName?: string,
-  bgDescription?: string
+  bgDescription?: string,
+  matchedLocationId?: string | null,
+  glossaryVersion?: number
 ): Promise<void> {
   if (entries.length === 0) return;
 
@@ -281,11 +307,19 @@ export async function updateBackgroundAnglePrompts(
       }
     }
 
-    transaction.set(docRef, {
+    const docData: Record<string, unknown> = {
       name: bgName || `Background ${bgId}`,
       description: bgDescription || '',
       angles,
-    }, { merge: true });
+    };
+    if (matchedLocationId !== undefined) {
+      docData.matchedLocationId = matchedLocationId;
+    }
+    if (glossaryVersion !== undefined) {
+      docData.glossaryVersion = glossaryVersion;
+    }
+
+    transaction.set(docRef, docData, { merge: true });
   });
 }
 

@@ -312,6 +312,7 @@ class JobDocument(BaseModel):
     story_adaptation_mode: str | None = None  # "animation" or "trailer"
     story_adaptation_result: dict | None = None  # {adaptedScenes, genre, adaptationNotes, ...}
     cliffhanger_sentence: str | None = None  # #704: this part's cliffhanger, if the episode-split path produced one — steers emotionCurve's endpoint
+    project_type: str | None = None  # #759: frontend ProjectType, picks sourceSegmentId's format
 
     # Direction Analysis-specific fields (for type=DIRECTION_ANALYSIS)
     direction_analysis_clips_count: int | None = None
@@ -339,6 +340,7 @@ class JobDocument(BaseModel):
     skip_rag: bool = False  # When True, bypasses ChromaDB RAG context injection (for A/B evaluation)
     persist_result: bool = True  # When False, worker skips writing canonical storyAdaptation/data doc (comparison run)
     detected_locations: list[dict] | None = None  # Location entities from ID Converter [{id, name, description}]
+    locations_source: str | None = None  # 'glossary' | 'empty' | 'unavailable' — how detected_locations was obtained (#768)
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from story adaptation job
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
     storyboard_result: dict | None = None  # {scenes: [...], voicePrompts: [...]}
@@ -1111,6 +1113,7 @@ class StoryboardJobSubmitRequest(BaseModel):
     selected_trailer_script: str = ""  # JSON-stringified trailer script lines
     is_trailer_mode: bool = False  # True when submitted from WebnovelTrailerStoryboardGenerator
     detected_locations: list[dict] | None = None  # Location entities from ID Converter [{id, name, description}]
+    locations_source: str | None = None  # 'glossary' | 'empty' | 'unavailable' — how detected_locations was obtained (#768)
     adapted_scenes: list[dict] | None = None  # AdaptedScene list from Stage 4a; fallback to raw source_text if absent
     prev_part_context: dict | None = None  # Background registry + state from previous part for cross-part continuity
     genre_hint: str | None = None  # Genre (from Stage 4a adaptation); drives production-template selection
@@ -1338,6 +1341,11 @@ class StoryAdaptationJobSubmitRequest(BaseModel):
     # #702: series the episode belongs to. Only used to look up the frozen Series
     # Video Guide; absent series_id (or no guide) adapts exactly as before.
     series_id: str | None = None
+    # #759: frontend ProjectType (e.g. "text-to-video", "webtoon-to-video"). Only used to
+    # pick sourceSegmentId's format ("seg_{ep}_{para}" vs "ep{ep}_c{cut}") and
+    # compressionNote's semantics (dropped narration vs cut-count). Absent defaults to the
+    # web-novel form, matching every caller before this field existed.
+    project_type: str | None = None
     api_key: str | None = None
 
 
@@ -1407,6 +1415,11 @@ class AdaptedScene(CamelCompatModel):
     shot_transition: str | None = None  # clip transitionOut overrides
     sound_cue: str | None = None      # clip soundDesignHint overrides
     rhythm: str | None = None         # falls back to derive_pacing() when absent
+    # Source-provenance fields (#759, A4 sheet). All optional — absent on documents
+    # written before this landed.
+    source_excerpt: str | None = None
+    compression_note: str | None = None
+    source_segment_id: str | None = None
     clips: list[AdaptedClip] = []
 
 

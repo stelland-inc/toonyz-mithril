@@ -57,6 +57,9 @@ export * from './propDesigner';
 // Stage 6: Background Sheet
 export * from './bgSheet';
 
+// Series-scoped location number registry (#769/#770)
+export * from './locationRegistry';
+
 // Stage 7: ImageGen
 export * from './imageGen';
 

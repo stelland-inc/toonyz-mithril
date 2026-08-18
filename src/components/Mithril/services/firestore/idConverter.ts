@@ -1,9 +1,11 @@
 import { doc, getDoc, setDoc, deleteDoc, Timestamp } from 'firebase/firestore';
 import { db } from '@/lib/firestore';
 import {
+  BackgroundDocument,
   IdConverterDocument,
   IdConverterEntity,
   IdConverterChunk,
+  LocationGlossaryDiff,
   SaveIdConverterInput,
   UpdateIdConverterInput,
 } from './types';
@@ -80,6 +82,10 @@ export async function updateIdConverter(
   if (input.glossaryJobId !== undefined) updateData.glossaryJobId = input.glossaryJobId;
   if (input.batchJobId !== undefined) updateData.batchJobId = input.batchJobId;
   if (input.batchRetryCount !== undefined) updateData.batchRetryCount = input.batchRetryCount;
+  if (input.glossaryVersion !== undefined) updateData.glossaryVersion = input.glossaryVersion;
+  if (input.glossaryUpdatedAt !== undefined) updateData.glossaryUpdatedAt = input.glossaryUpdatedAt;
+  if (input.glossaryPrevious !== undefined) updateData.glossaryPrevious = input.glossaryPrevious;
+  if (input.glossaryDiff !== undefined) updateData.glossaryDiff = input.glossaryDiff;
   updateData.generatedAt = Timestamp.now();
 
 
@@ -90,14 +96,147 @@ export async function updateIdConverter(
   await setDoc(projectRef, { updatedAt: Timestamp.now() }, { merge: true });
 }
 
+export interface DetectedLocation {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export type LocationLoad =
+  | { status: 'ok'; locations: DetectedLocation[] }
+  | { status: 'empty' }
+  | { status: 'unavailable'; error: unknown };
+
 /**
- * Update glossary only
+ * Single loader for the LOCATION entries a storyboard job needs from the
+ * IdConverter glossary (#768 / B3-a). Previously four call sites hand-copied
+ * this read with an empty `catch {}` that collapsed "no LOCATION entries" and
+ * "the read threw" into the same `undefined` — indistinguishable to the job
+ * that used it. Retries once on throw before reporting `unavailable`, since
+ * most failures are transient blips.
+ */
+export async function loadDetectedLocations(projectId: string): Promise<LocationLoad> {
+  const read = async (): Promise<LocationLoad> => {
+    const doc = await getIdConverter(projectId);
+    const locations = (doc?.glossary || [])
+      .filter((entity) => entity.type === 'LOCATION')
+      .flatMap((entity) =>
+        entity.variants.map((variant) => ({
+          id: variant.id,
+          name: entity.name,
+          description: variant.description,
+        }))
+      );
+    return locations.length > 0 ? { status: 'ok', locations } : { status: 'empty' };
+  };
+
+  try {
+    return await read();
+  } catch {
+    try {
+      return await read();
+    } catch (error) {
+      return { status: 'unavailable', error };
+    }
+  }
+}
+
+const locationVariantNames = (glossary: IdConverterEntity[]): Map<string, string> => {
+  const map = new Map<string, string>();
+  for (const entity of glossary) {
+    if (entity.type !== 'LOCATION') continue;
+    for (const variant of entity.variants) {
+      map.set(variant.id, entity.name);
+    }
+  }
+  return map;
+};
+
+/**
+ * LOCATION-only variant-id churn between two glossary revisions (#771 B2-b).
+ *
+ * A rename is inferred from the entity name alone: an id that disappeared and
+ * an id that appeared under the same name are paired in array order. The
+ * backend also runs a description-similarity fallback for the unpaired
+ * remainder; this path only serves the revert flow, where the incoming
+ * glossary is a previously-stored one, so name matching is sufficient.
+ */
+export function diffLocationGlossary(
+  oldGlossary: IdConverterEntity[],
+  newGlossary: IdConverterEntity[]
+): LocationGlossaryDiff {
+  const oldNames = locationVariantNames(oldGlossary);
+  const newNames = locationVariantNames(newGlossary);
+
+  const removed = [...oldNames.keys()].filter((id) => !newNames.has(id));
+  const added = [...newNames.keys()].filter((id) => !oldNames.has(id));
+
+  const addedByName = new Map<string, string[]>();
+  for (const id of added) {
+    const name = newNames.get(id)!;
+    const bucket = addedByName.get(name);
+    if (bucket) bucket.push(id);
+    else addedByName.set(name, [id]);
+  }
+
+  const renamed: { from: string; to: string }[] = [];
+  const pairedRemoved = new Set<string>();
+  const pairedAdded = new Set<string>();
+  for (const from of removed) {
+    const bucket = addedByName.get(oldNames.get(from)!);
+    const to = bucket?.shift();
+    if (!to) continue;
+    renamed.push({ from, to });
+    pairedRemoved.add(from);
+    pairedAdded.add(to);
+  }
+
+  return {
+    added: added.filter((id) => !pairedAdded.has(id)),
+    removed: removed.filter((id) => !pairedRemoved.has(id)),
+    renamed,
+  };
+}
+
+/**
+ * Update glossary only.
+ *
+ * Mirrors the version/diff/history stamping the backend applies on the glossary
+ * job path (#771 B2-b) so a frontend-driven glossary write — today only the
+ * revert-on-regression flow — leaves downstream staleness detection intact.
  */
 export async function updateIdConverterGlossary(
   projectId: string,
   glossary: IdConverterEntity[]
 ): Promise<void> {
-  await updateIdConverter(projectId, { glossary });
+  const current = await getIdConverter(projectId);
+  const previous = current?.glossary || [];
+  const diff = diffLocationGlossary(previous, glossary);
+  const hasChurn =
+    diff.added.length > 0 || diff.removed.length > 0 || diff.renamed.length > 0;
+
+  await updateIdConverter(projectId, {
+    glossary,
+    glossaryVersion: (current?.glossaryVersion || 0) + 1,
+    glossaryUpdatedAt: Timestamp.now(),
+    ...(previous.length > 0 ? { glossaryPrevious: previous } : {}),
+    ...(hasChurn ? { glossaryDiff: diff } : {}),
+  });
+}
+
+/**
+ * Whether a background was generated against a glossary revision that has since
+ * dropped the location it was matched to (#771 B2-c). Advisory only — a stale
+ * background still renders, it just gets a badge.
+ */
+export function isBackgroundGlossaryStale(
+  glossaryDoc: Pick<IdConverterDocument, 'glossaryVersion' | 'glossaryDiff'> | null | undefined,
+  background: Pick<BackgroundDocument, 'glossaryVersion' | 'matchedLocationId'>
+): boolean {
+  if (!glossaryDoc?.glossaryVersion || !glossaryDoc.glossaryDiff) return false;
+  if (!background.matchedLocationId) return false;
+  if ((background.glossaryVersion ?? 0) >= glossaryDoc.glossaryVersion) return false;
+  return glossaryDoc.glossaryDiff.removed.includes(background.matchedLocationId);
 }
 
 /**

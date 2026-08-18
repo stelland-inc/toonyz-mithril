@@ -632,7 +632,7 @@ export default function InfoAndPictureComponent({
                                                         <Link href="/stars">
                                                             <span className="text-sm flex flex-row items-center gap-2">
                                                                 <Image
-                                                                    src="/images/N_logo.svg"
+                                                                    src="/images/M_logo.png"
                                                                     alt="Toonyz Logo"
                                                                     width={0}
                                                                     height={0}

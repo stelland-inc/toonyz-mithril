@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { aggregatePairs, filterPairs, renderReport } from '../lib/adaptationPairStats';
+import {
+  aggregatePairs,
+  computeFirstPassRate,
+  filterPairs,
+  renderFirstPassReport,
+  renderReport,
+} from '../lib/adaptationPairStats';
+import type { CaseSceneCount } from '../lib/adaptationPairStats';
 import type { AdaptationPairDocument } from '../../src/components/Mithril/services/firestore/types';
 
 function pair(overrides: Partial<AdaptationPairDocument> = {}): AdaptationPairDocument {
@@ -112,6 +119,29 @@ describe('aggregatePairs', () => {
 
     expect(stats).toMatchObject({ total: 0, coded: 0, uncoded: 0, byCode: [], byDirector: [], byGenre: [] });
   });
+
+  it('excludes adopted=false from every aggregate but still counts it separately (#761)', () => {
+    const stats = aggregatePairs([
+      pair({ reasonCode: 'CUT-01', directorName: 'Kim', genre: 'romance' }),
+      pair({ reasonCode: 'CUT-01', directorName: 'Kim', genre: 'romance', adopted: false }),
+      pair({ reasonCode: 'HOOK-01', directorName: 'Park', genre: 'action', adopted: true }),
+    ]);
+
+    expect(stats.total).toBe(2);
+    expect(stats.rejected).toBe(1);
+    expect(stats.byCode.find((entry) => entry.code === 'CUT-01')?.count).toBe(1);
+    expect(stats.byDirector).toEqual([
+      { key: 'Kim', count: 1 },
+      { key: 'Park', count: 1 },
+    ]);
+  });
+
+  it('treats adopted=undefined as counted, not rejected', () => {
+    const stats = aggregatePairs([pair({ reasonCode: 'CUT-01' })]);
+
+    expect(stats.total).toBe(1);
+    expect(stats.rejected).toBe(0);
+  });
 });
 
 describe('filterPairs', () => {
@@ -176,5 +206,153 @@ describe('renderReport', () => {
     expect(renderReport(aggregatePairs([]), { project: 'nope' })).toContain(
       'No adaptation pairs match.'
     );
+  });
+});
+
+function sceneCase(overrides: Partial<CaseSceneCount> = {}): CaseSceneCount {
+  return {
+    projectId: 'p1',
+    partIndex: 0,
+    sceneCount: 10,
+    genre: 'romance',
+    ...overrides,
+  };
+}
+
+describe('computeFirstPassRate', () => {
+  it('scores a case with no pairs as 100% passed', () => {
+    const stats = computeFirstPassRate([], [sceneCase({ sceneCount: 5 })], 0);
+
+    expect(stats).toMatchObject({ numerator: 5, denominator: 5, rate: 1, caseCount: 1 });
+  });
+
+  it('counts distinct sceneUid, not pair count — two corrections to one scene is one miss', () => {
+    const stats = computeFirstPassRate(
+      [
+        pair({ sceneUid: 's1', op: 'patch', reasonCode: null }),
+        pair({ sceneUid: 's1', op: 'patch', reasonCode: 'CUT-01' }),
+      ],
+      [sceneCase({ sceneCount: 10 })],
+      0
+    );
+
+    expect(stats).toMatchObject({ numerator: 9, denominator: 10, rate: 0.9 });
+  });
+
+  it('excludes adopted=false pairs from the touched set (#761)', () => {
+    const stats = computeFirstPassRate(
+      [pair({ sceneUid: 's1', adopted: false })],
+      [sceneCase({ sceneCount: 10 })],
+      0
+    );
+
+    expect(stats).toMatchObject({ numerator: 10, denominator: 10, rate: 1 });
+  });
+
+  it('returns null rate with zero scoreable cases, distinct from a 0% rate', () => {
+    const stats = computeFirstPassRate([], [], 3);
+
+    expect(stats.rate).toBeNull();
+    expect(stats.excludedCases).toBe(3);
+  });
+
+  it('attributes a case to its single director, and to (mixed) when pairs disagree', () => {
+    const stats = computeFirstPassRate(
+      [
+        pair({ projectId: 'p1', partIndex: 0, sceneUid: 's1', directorName: 'Kim' }),
+        pair({ projectId: 'p2', partIndex: 0, sceneUid: 's1', directorName: 'Kim' }),
+        pair({ projectId: 'p2', partIndex: 0, sceneUid: 's2', directorName: 'Park' }),
+      ],
+      [
+        sceneCase({ projectId: 'p1', partIndex: 0, sceneCount: 10 }),
+        sceneCase({ projectId: 'p2', partIndex: 0, sceneCount: 10 }),
+      ],
+      0
+    );
+
+    expect(stats.byDirector).toEqual([
+      { key: '(mixed)', passed: 8, total: 10, rate: 0.8 },
+      { key: 'Kim', passed: 9, total: 10, rate: 0.9 },
+    ]);
+  });
+
+  it('leaves a zero-pair case out of the by-director breakdown but keeps it in the overall rate', () => {
+    const stats = computeFirstPassRate(
+      [pair({ projectId: 'p1', partIndex: 0, sceneUid: 's1', directorName: 'Kim' })],
+      [
+        sceneCase({ projectId: 'p1', partIndex: 0, sceneCount: 10 }),
+        sceneCase({ projectId: 'p2', partIndex: 0, sceneCount: 5 }),
+      ],
+      0
+    );
+
+    expect(stats).toMatchObject({ numerator: 14, denominator: 15, caseCount: 2 });
+    expect(stats.byDirector).toEqual([{ key: 'Kim', passed: 9, total: 10, rate: 0.9 }]);
+  });
+
+  it('filters cases by project and genre directly', () => {
+    const stats = computeFirstPassRate(
+      [],
+      [
+        sceneCase({ projectId: 'p1', genre: 'romance', sceneCount: 10 }),
+        sceneCase({ projectId: 'p2', genre: 'action', sceneCount: 20 }),
+      ],
+      0,
+      { project: 'p1' }
+    );
+
+    expect(stats).toMatchObject({ denominator: 10, caseCount: 1 });
+
+    const byGenre = computeFirstPassRate(
+      [],
+      [
+        sceneCase({ projectId: 'p1', genre: 'romance', sceneCount: 10 }),
+        sceneCase({ projectId: 'p2', genre: 'action', sceneCount: 20 }),
+      ],
+      0,
+      { genre: 'ACTION' }
+    );
+    expect(byGenre).toMatchObject({ denominator: 20, caseCount: 1 });
+  });
+
+  it('filters cases by derived director, skipping unattributed and mismatched ones', () => {
+    const stats = computeFirstPassRate(
+      [
+        pair({ projectId: 'p1', partIndex: 0, sceneUid: 's1', directorName: 'Kim' }),
+        pair({ projectId: 'p2', partIndex: 0, sceneUid: 's1', directorName: 'Park' }),
+      ],
+      [
+        sceneCase({ projectId: 'p1', partIndex: 0, sceneCount: 10 }),
+        sceneCase({ projectId: 'p2', partIndex: 0, sceneCount: 10 }),
+        sceneCase({ projectId: 'p3', partIndex: 0, sceneCount: 10 }),
+      ],
+      0,
+      { director: 'Kim' }
+    );
+
+    expect(stats).toMatchObject({ numerator: 9, denominator: 10, caseCount: 1 });
+  });
+});
+
+describe('renderFirstPassReport', () => {
+  it('prints the rate, breakdowns, and case count', () => {
+    const report = renderFirstPassReport(
+      computeFirstPassRate(
+        [pair({ projectId: 'p1', partIndex: 0, sceneUid: 's1', directorName: 'Kim', genre: 'romance' })],
+        [sceneCase({ projectId: 'p1', partIndex: 0, sceneCount: 10, genre: 'romance' })],
+        2
+      )
+    );
+
+    expect(report).toContain('first-pass rate   90.0%   (target 80%)   9/10 scenes passed untouched');
+    expect(report).toContain('by director:  Kim 90.0% (9/10)');
+    expect(report).toContain('by genre:     romance 90.0% (9/10)');
+    expect(report).toContain('cases:        1 of 20');
+    expect(report).toContain('2 cases excluded — not yet imported');
+  });
+
+  it('reports n/a, not 0%, when nothing is scoreable', () => {
+    const report = renderFirstPassReport(computeFirstPassRate([], [], 0));
+    expect(report).toContain('n/a (no scoreable cases)');
   });
 });

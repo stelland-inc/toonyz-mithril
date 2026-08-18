@@ -49,7 +49,7 @@ from app.prompts.storyboard_derive import (
     build_derive_prompt,
 )
 from app.services.examples import query_storyboard_examples
-from app.services.firestore import get_job_queue_service
+from app.services.firestore import get_job_queue_service, get_location_registry_service
 from app.services.prompt_provenance import record_prompt_call
 from app.workers.handlers.series_video_guide import load_series_video_guide
 from app.providers.llm import Usage, get_llm_provider
@@ -650,7 +650,41 @@ def _split_background_id(background_id: str) -> tuple[str, str] | None:
     return bg_id, "1"
 
 
-def _normalize_background_ids(result: dict, detected_locations: list[dict] | None) -> int:
+def _collect_background_location_keys(
+    result: dict, detected_locations: list[dict] | None
+) -> list[str]:
+    """Distinct raw location keys referenced by a storyboard result, in first-appearance
+    order (detected_locations first, then whatever clips actually use). Pure — feeds the
+    registry allocator before any Firestore call happens."""
+    id_fields = ("backgroundId", "backgroundIdA", "backgroundIdB", "backgroundIdC", "backgroundIdD")
+    seen: set[str] = set()
+    keys: list[str] = []
+
+    for loc in (detected_locations or []):
+        key = str(loc.get("id", "")).strip()
+        if key and key not in seen:
+            seen.add(key)
+            keys.append(key)
+
+    for scene in result.get("scenes", []):
+        for clip in scene.get("clips", []):
+            for field in id_fields:
+                parsed = _split_background_id(clip.get(field, ""))
+                if parsed is None:
+                    continue
+                location_key = parsed[0]
+                if location_key not in seen:
+                    seen.add(location_key)
+                    keys.append(location_key)
+
+    return keys
+
+
+def _normalize_background_ids(
+    result: dict,
+    detected_locations: list[dict] | None,
+    seed_map: dict[str, int] | None = None,
+) -> tuple[int, dict[str, int]]:
     """
     Rewrite every backgroundId (and backgroundIdA/B/C/D) location key to a
     sequential integer, preserving the '{location}-{angle}' shape.
@@ -663,18 +697,20 @@ def _normalize_background_ids(result: dict, detected_locations: list[dict] | Non
     expect a numeric location scheme ('1-3'). This maps each distinct location
     key to a number, keeping that consistency intact.
 
-    The numbering is seeded from the detected_locations list order, which is the
-    full-novel location list passed identically to every part. That makes the
-    same location resolve to the same number across all parts of a multi-part
-    storyboard. Location keys not present in the list (already-numeric ids, or
-    slugs the model invented) are appended in first-appearance order.
+    `seed_map` is the series-scoped registry's already-allocated raw-key -> number
+    mapping (#769), built by the caller via `LocationRegistryService.allocate()` over
+    `_collect_background_location_keys()`. This function stays pure — no Firestore
+    access. Keys absent from seed_map fall back to local first-appearance numbering,
+    which is the whole story for a job with no series (the registry returns an empty
+    map) and for already-numeric keys (the registry never claims those, so a numeric
+    id keeps its own number instead of being renumbered).
 
-    Returns the number of id fields rewritten.
+    Returns (rewritten_field_count, location_to_number).
     """
     id_fields = ("backgroundId", "backgroundIdA", "backgroundIdB", "backgroundIdC", "backgroundIdD")
 
-    location_to_number: dict[str, int] = {}
-    used_numbers: set[int] = set()
+    location_to_number: dict[str, int] = dict(seed_map or {})
+    used_numbers: set[int] = set(location_to_number.values())
 
     def claim(location_key: str) -> int:
         if location_key in location_to_number:
@@ -691,8 +727,7 @@ def _normalize_background_ids(result: dict, detected_locations: list[dict] | Non
         used_numbers.add(num)
         return num
 
-    # Seed from the detected-locations order first, so numbering is stable
-    # across parts regardless of which locations a given part actually uses.
+    # detected_locations still seeds, but only for keys absent from seed_map.
     for loc in (detected_locations or []):
         key = str(loc.get("id", "")).strip()
         if key:
@@ -710,7 +745,7 @@ def _normalize_background_ids(result: dict, detected_locations: list[dict] | Non
                 if clip.get(field) != new_id:
                     clip[field] = new_id
                     rewritten += 1
-    return rewritten
+    return rewritten, location_to_number
 
 
 def _apply_cross_part_background_consistency(result: dict, prev_part_context: dict | None) -> int:
@@ -743,10 +778,18 @@ def _apply_cross_part_background_consistency(result: dict, prev_part_context: di
 def _fix_background_id_conflicts(result: dict) -> int:
     """
     Detect clips where the same backgroundId maps to a different physical location
-    and reassign a new unique location number to the conflicting clip.
+    and split the conflicting clip onto its own location key.
 
     Two prompts are considered the same location if their first sentences match,
     so atmosphere/vibe variations on the same space are not flagged as conflicts.
+
+    The split location is minted as a *slug* (``L_CAFE__SPLIT1``), not a number
+    (#769 B1-b). This pass runs before `_normalize_background_ids`, so a slug is
+    picked up by `_collect_background_location_keys` and numbered by the
+    series-scoped registry along with every other location — a job-local number
+    here would hand out a value the registry already owns for a different room in
+    another episode. Derived from the conflicting id, so re-running the same
+    episode resolves the split to the same registry number.
 
     Returns the number of conflicts fixed.
     """
@@ -756,15 +799,7 @@ def _fix_background_id_conflicts(result: dict) -> int:
         for clip in scene.get("clips", [])
     ]
 
-    # Find the highest location number already in use
-    max_location = 0
-    for clip in all_clips:
-        bg_id = clip.get("backgroundId", "").strip()
-        if bg_id and "-" in bg_id:
-            try:
-                max_location = max(max_location, int(bg_id.split("-")[0]))
-            except ValueError:
-                pass
+    split_seq = 0
 
     # First pass: build canonical {bg_id -> first sentence of first-seen prompt}
     id_to_first_sentence: dict[str, str] = {}
@@ -795,9 +830,10 @@ def _fix_background_id_conflicts(result: dict) -> int:
         # Conflict: same ID, different physical location
         key = (bg_id, clip_sentence)
         if key not in remap:
-            max_location += 1
-            angle = bg_id.split("-")[1] if "-" in bg_id else "1"
-            remap[key] = f"{max_location}-{angle}"
+            split_seq += 1
+            parsed = _split_background_id(bg_id)
+            location_key, angle = parsed if parsed else (bg_id, "1")
+            remap[key] = f"{location_key}__SPLIT{split_seq}-{angle}"
             logger.warning(
                 "[STORYBOARD] Background ID conflict on '%s': canonical='%s...' vs clip='%s...'. "
                 "Reassigning to '%s'.",
@@ -1544,8 +1580,13 @@ async def process_storyboard(
 
             # Normalize backgroundId location keys to numbers (see single-call
             # path below for rationale). Run on the merged result so every batch
-            # shares one consistent location→number map.
-            normalized = _normalize_background_ids(result, job.detected_locations)
+            # shares one consistent location→number map. Numbers come from the
+            # series-scoped registry (#769), not a per-job counter.
+            location_keys = _collect_background_location_keys(result, job.detected_locations)
+            seed_map = await get_location_registry_service().allocate(job.series_id, location_keys)
+            normalized, _location_to_number = _normalize_background_ids(
+                result, job.detected_locations, seed_map=seed_map
+            )
             if normalized:
                 logger.info(f"[STORYBOARD] {job_id} - Normalized {normalized} background id field(s) to numeric location keys")
 
@@ -1578,7 +1619,14 @@ async def process_storyboard(
             # location codes (e.g. "L_HANGYEOUL_NEWLYWED_HOME-3") when reusing
             # the ID-Converter location list; the rest of the pipeline and the
             # frontend expect the numeric "{location}-{angle}" scheme ("1-3").
-            normalized = _normalize_background_ids(result, job.detected_locations)
+            # Numbers come from the series-scoped registry (#769), not a
+            # per-job counter, so the same room gets the same number across
+            # every episode/part of the series.
+            location_keys = _collect_background_location_keys(result, job.detected_locations)
+            seed_map = await get_location_registry_service().allocate(job.series_id, location_keys)
+            normalized, _location_to_number = _normalize_background_ids(
+                result, job.detected_locations, seed_map=seed_map
+            )
             if normalized:
                 logger.info(f"[STORYBOARD] {job_id} - Normalized {normalized} background id field(s) to numeric location keys")
 
@@ -2201,6 +2249,8 @@ def _postprocess_storyboard_result(result: dict) -> None:
         bool(first_clip.get("imagePromptD")),
     )
 
+    # Conflict splits mint slug keys, not numbers — the registry numbers them in
+    # `_normalize_background_ids` downstream (#769 B1-b). See that function.
     fixed_count = _fix_background_id_conflicts(result)
     if fixed_count:
         logger.info("[STORYBOARD] Fixed %d background ID conflict(s).", fixed_count)
@@ -2457,7 +2507,17 @@ async def _save_storyboard(
         result: Storyboard generation result
         job_id: The job ID
     """
-    from app.services.firestore import get_storyboard_service
+    from app.services.firestore import get_id_converter_service, get_storyboard_service
+
+    # Stamp the glossary the storyboard was built from (#771 B2-c) so the frontend
+    # can tell a re-scouted glossary has moved on from this storyboard.
+    glossary_version: int | None = None
+    try:
+        glossary_version = await get_id_converter_service().get_glossary_version(project_id)
+    except Exception:
+        logger.warning(
+            f"Failed to read glossary version for project {project_id}", exc_info=True
+        )
 
     storyboard_service = get_storyboard_service()
     await storyboard_service.save_storyboard(
@@ -2467,4 +2527,5 @@ async def _save_storyboard(
         character_id_summary=result.get("characterIdSummary", []),
         genre=result.get("genre", ""),
         job_id=job_id,
+        glossary_version=glossary_version,
     )

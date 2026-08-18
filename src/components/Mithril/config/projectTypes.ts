@@ -27,6 +27,13 @@ export interface StageDefinition {
   id: number;
   key: string;           // Unique identifier (e.g., 'upload', 'image-splitter')
   labelKey: string;      // i18n key for stage label
+  /**
+   * i18n key for the one-line description shown under the stage title in StageRail.
+   * Optional — when unset, `getStageDescriptionKey` falls back to the shared
+   * description for this stage's `labelKey` (see STAGE_DESCRIPTION_KEYS). Set it
+   * explicitly only when a project type needs to diverge from that shared copy.
+   */
+  descriptionKey?: string;
   component: string;     // Component name for dynamic rendering
   /**
    * Visibility of this stage in the main pipeline stepper.
@@ -337,6 +344,47 @@ export const PROJECT_TYPE_CONFIGS: Record<ProjectType, ProjectTypeConfig> = {
  */
 export function getProjectTypeConfig(type: ProjectType): ProjectTypeConfig {
   return PROJECT_TYPE_CONFIGS[type] ?? PROJECT_TYPE_CONFIGS[getDefaultProjectType()];
+}
+
+/**
+ * Shared stage descriptions, keyed by `labelKey`.
+ *
+ * A stage's label is reused across project types (e.g. `mithril_stage6` is the image
+ * generator in every text-to-video variant), so the description belongs to the label,
+ * not to each of the 12 stage arrays. A stage may still override with its own
+ * `descriptionKey` when a project type needs different copy.
+ */
+const STAGE_DESCRIPTION_KEYS: Record<string, string> = {
+  mithril_stage_id_converter: 'mithril_stage_id_converter_desc',
+  mithril_stage2: 'mithril_stage2_desc',
+  mithril_stage3: 'mithril_stage3_desc',
+  mithril_stage_character_labeling: 'mithril_stage_character_labeling_desc',
+  mithril_stage_story_adaptation: 'mithril_stage_story_adaptation_desc',
+  mithril_stage_video_script: 'mithril_stage_video_script_desc',
+  mithril_stage4: 'mithril_stage4_desc',
+  mithril_stage_direction_analysis: 'mithril_stage_direction_analysis_desc',
+  mithril_stage5_prop: 'mithril_stage5_prop_desc',
+  mithril_stage5: 'mithril_stage5_desc',
+  mithril_stage5_3d_bg: 'mithril_stage5_3d_bg_desc',
+  mithril_stage6: 'mithril_stage6_desc',
+  mithril_stage7: 'mithril_stage7_desc',
+  mithril_i2v_stage1: 'mithril_i2v_stage1_desc',
+  mithril_i2v_stage2: 'mithril_i2v_stage2_desc',
+  mithril_i2v_stage2_colorizer: 'mithril_i2v_stage2_colorizer_desc',
+  mithril_i2v_stage3: 'mithril_i2v_stage3_desc',
+  mithril_i2v_stage4: 'mithril_i2v_stage4_desc',
+  mithril_i2v_stage5: 'mithril_i2v_stage5_desc',
+  mithril_i2v_stage_style_converter: 'mithril_i2v_stage_style_converter_desc',
+  mithril_i2v_stage_character_designer: 'mithril_i2v_stage_character_designer_desc',
+  mithril_i2v_stage_webtoon_reframe: 'mithril_i2v_stage_webtoon_reframe_desc',
+  mithril_i2v_stage_webtoon_composer: 'mithril_i2v_stage_webtoon_composer_desc',
+  mithril_v2v_stage1: 'mithril_v2v_stage1_desc',
+  mithril_v2v_stage2: 'mithril_v2v_stage2_desc',
+};
+
+/** i18n key for a stage's one-line description, or undefined when it has none. */
+export function getStageDescriptionKey(stage: StageDefinition): string | undefined {
+  return stage.descriptionKey ?? STAGE_DESCRIPTION_KEYS[stage.labelKey];
 }
 
 export function isPipelineStage(stage: StageDefinition): boolean {

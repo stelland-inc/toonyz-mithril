@@ -24,19 +24,31 @@ LAYOUT_PAGE_SIZES: dict[str, tuple[int, int]] = {
 }
 
 
+# Neutral mid-grey, the standard ~18%-reflectance ground used for lighting reference. The page was
+# #FFFFFF until character sheets moved to a mid-grey ground; the colour is paired with the wording in
+# buildCharacterIdentitySheetPrompt (PropDesigner/types.ts), which narrates this exact surface to the
+# model. The two must change together — a prompt describing a grey page over a white image is
+# contradictory conditioning, and is the reason this constant is named rather than inlined.
+LAYOUT_PAGE_COLOR = "#808080"
+
+
 def make_blank_page(aspect_ratio: str) -> bytes:
-    """Render an empty white page for the requested aspect ratio, as PNG bytes.
+    """Render an empty neutral mid-grey page for the requested aspect ratio, as PNG bytes.
 
     Sent to the model as a composition surface. It is intentionally featureless: the probe found
     that anything drawn on it (slot labels, tinted panel regions) either failed to improve layout
     or actively regressed it, while an empty page alone halved the rate of drawn panel grids.
+
+    That probe measured a WHITE page. The grey ground is a later, unmeasured change — the ~30%
+    residual grid rate it established does not carry over until
+    scripts/probe_character_sheet_layout.py is rerun against this colour.
     """
     size = LAYOUT_PAGE_SIZES.get(aspect_ratio)
     if size is None:
         raise ValueError(f"No layout page size for aspect ratio: {aspect_ratio}")
 
     buffer = io.BytesIO()
-    Image.new("RGB", size, "#FFFFFF").save(buffer, format="PNG")
+    Image.new("RGB", size, LAYOUT_PAGE_COLOR).save(buffer, format="PNG")
     return buffer.getvalue()
 
 

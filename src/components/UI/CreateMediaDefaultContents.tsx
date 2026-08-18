@@ -170,7 +170,7 @@ export default function CreateMediaDefaultContents({ source, webnovelId, chapter
                                                 <div className="absolute inset-0 rounded-full bg-white/10 backdrop-blur-md" />
                                                 <div className="absolute inset-4 rounded-full bg-white/20" />
                                                 <div className="absolute inset-8 rounded-full bg-white/30" />
-                                                <Image src='/images/N_logo.svg' alt='toonyz ai logo' width={20} height={20} className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 object-cover z-50" />
+                                                <Image src='/images/M_logo.png' alt='toonyz ai logo' width={20} height={20} className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 object-cover z-50" />
                                                 <div className="absolute inset-12 rounded-full bg-white/40" />
                                                 <div className="absolute inset-16 rounded-full bg-white/50" />
                                             </motion.div>

@@ -9,12 +9,6 @@ import { getUrlWithParams } from '@/utils/stringUtils';
 import Image from 'next/image';
 import { CalendarDays, Gift, Clapperboard, Star } from 'lucide-react';
 import { useTheme } from '@/contexts/providers';
-import dynamic from 'next/dynamic';
-
-const LottieLoader = dynamic(() => import('@/components/LottieLoader'), {
-    ssr: false,
-});
-
 const MenuItemsComponent = () => {
     const { dictionary, language } = useLanguage();
     const pathname = usePathname();

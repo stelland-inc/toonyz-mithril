@@ -77,16 +77,23 @@ LOCK_LIST = "hair color, eye color, and core costume design (ornaments, patterns
 # The "blank" template is generated in-memory, matching make_blank_page() in
 # app/services/image_processor.py (LAYOUT_PAGE_SIZES). It is NOT a file on disk — runtime never reads
 # one either — so the blank arms exercise the exact page the handler ships, not a stand-in.
+#
+# Values are duplicated rather than imported on purpose: this script stays free of the app's
+# Redis/config imports (see the module docstring). That makes them a drift risk — if the blank arms
+# are to mean anything, LAYOUT_PAGE_SIZES and LAYOUT_PAGE_COLOR must match image_processor.py.
 LAYOUT_PAGE_SIZES = {
     "16:9": (4096, 2304),
     "9:16": (2304, 4096),
     "1:1": (4096, 4096),
 }
+# Mirrors LAYOUT_PAGE_COLOR in app/services/image_processor.py. Was "#FFFFFF" for the original
+# 80-run measurement; the sheet has since moved to a neutral mid-grey ground.
+LAYOUT_PAGE_COLOR = "#808080"
 
 
 def blank_page_bytes(aspect: str) -> bytes:
     buffer = io.BytesIO()
-    Image.new("RGB", LAYOUT_PAGE_SIZES[aspect], "#FFFFFF").save(buffer, format="PNG")
+    Image.new("RGB", LAYOUT_PAGE_SIZES[aspect], LAYOUT_PAGE_COLOR).save(buffer, format="PNG")
     return buffer.getvalue()
 
 
@@ -116,6 +123,11 @@ def current_prompt(name: str, description: str, genre: str) -> str:
 
 def revised_prompt(name: str, description: str, genre: str, with_template: str | None, v2: bool = False) -> str:
     """Positive framing only.
+
+    STALE relative to what ships. This mirrors buildCharacterIdentitySheetPrompt as of the original
+    80-run measurement; the shipped prompt has since gained head-crop and hands-empty rules, swapped
+    the "worried" expression for "neutral", and moved the page from white to neutral mid-grey. Re-sync
+    this body against PropDesigner/types.ts before rerunning, or the arms measure a prompt nobody uses.
 
     Deliberately contains none of the tokens 'grid', 'border', 'box', 'frame', or the phrase
     'character design sheet' — naming a thing while forbidding it still conditions on it, and

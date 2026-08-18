@@ -147,8 +147,8 @@ function Sidebar({ children }: { children: React.ReactNode }) {
                 <ChevronFirst />
               ) : (
                 <Image
-                  src='/images/N_logo.svg'
-                  alt="N_logo"
+                  src='/images/M_logo.png'
+                  alt="Mithril Logo"
                   className="overflow-hidden transition-all duration-300 ease-in-out"
                   width={30}
                   height={30}

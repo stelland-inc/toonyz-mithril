@@ -134,11 +134,30 @@ export interface PartWithAnalysisDocument {
   charCount?: number;
 }
 
+/**
+ * A part's cut record without its text (#763), written by the backend
+ * story-splitter handler on completion.
+ *
+ * Deliberately a sibling of `parts` rather than a subset stored under it: every
+ * reader treats a non-empty `parts` as the whole split and reads `text` off it,
+ * so text-less entries there would render empty episodes. `text` for a
+ * multi-part split lives in S3 under `resultKey`.
+ *
+ * Absent when the split predates #763, or when it was too large to persist —
+ * `cliffhangers` is the first thing dropped, the whole array the second.
+ */
+export type PartMetadataDocument = Omit<Partial<PartWithAnalysisDocument>, 'text'> & {
+  /** QA: narrative events assigned to this part, classic fixed-num_parts path. */
+  eventCount?: number;
+};
+
 export interface StorySplitsDocument {
   guidelines: string;
   parts: PartWithAnalysisDocument[];
   generatedAt: Timestamp;
   jobId?: string;  // Active/last story splitter job ID
+  resultKey?: string;  // S3 key holding the full split result
+  partsMetadata?: PartMetadataDocument[];
 }
 
 // ============================================
@@ -389,6 +408,20 @@ export interface AdaptedScene {
   soundCue?: string;
   /** Authored editing rhythm. Falls back to `derive_pacing()` server-side when absent. */
   rhythm?: 'climax_explosive' | 'slow_burn' | 'fast_paced' | 'steady';
+  /**
+   * Source-provenance fields (#759, A4 sheet). All optional — absent on documents
+   * written before this landed. Populated by stage 05 from the source text it
+   * already consumes; not new work, just reporting what was used/dropped.
+   */
+  /** The source passage this scene was adapted from. Web novel: verbatim sentences
+   *  (2-3). Webtoon/manga: prose description of the cut contents, dialogue in quotes. */
+  sourceExcerpt?: string;
+  /** What was removed, one line. Web novel: which narration was dropped. Webtoon/manga:
+   *  how many cuts became how many cuts (e.g. "12컷 → 3컷"). */
+  compressionNote?: string;
+  /** Provenance id into the source. Format branches by source type: web novel
+   *  `seg_{episode}_{paragraph}`, webtoon `ep{episode}_c{cut}`, manga `v{volume}_p{page}_c{cut}`. */
+  sourceSegmentId?: string;
 }
 
 /** Episode Video Script (#704, spec Part B §5) — a projection over `adaptedScenes`,
@@ -485,6 +518,23 @@ export interface StoryAdaptationDocument {
   /** Job that produced `originalScenes`. Drives the write-once/re-seed decision. */
   originalJobId?: string;
   originalCapturedAt?: Timestamp;
+  /**
+   * The story split this adaptation was made from (#764). Without it the only link is
+   * positional — `storySplits.parts[partIndex]` against `parts/part_{partIndex}` — and a
+   * re-split with a different episode count (routine under `EPISODE_AUTO_SPLIT_ENABLED`)
+   * silently repoints every split-derived column in the workbook.
+   *
+   * Frozen alongside `originalScenes`: seeded when a generation job seeds the original,
+   * carried across director edits, dropped on JSON import. Absent on documents predating
+   * this and on projects whose split was never persisted.
+   */
+  sourceSplitJobId?: string;
+  /**
+   * `StorySplitsDocument.generatedAt` when this adaptation was generated. The load-bearing
+   * half of the pair: it catches a re-split that reused the same job id, which
+   * `sourceSplitJobId` alone cannot.
+   */
+  sourceSplitGeneratedAt?: Timestamp;
   createdAt: Timestamp;
   updatedAt: Timestamp;
   jobId?: string;
@@ -557,6 +607,13 @@ export interface AdaptationPairDocument {
   targetDurationSeconds: number | null;
   /** Job that produced `original`. */
   originalJobId: string | null;
+  /**
+   * From A5's 채택 column (#761). A correction the team later rejected is not evidence the
+   * AI was wrong, and must not count toward a reason-code share — `aggregatePairs` excludes
+   * `adopted === false`. `undefined` means "not reviewed yet", not "rejected", so it still
+   * counts; only an explicit `false` is excluded.
+   */
+  adopted?: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -811,7 +868,16 @@ export interface BackgroundDocument {
   partIndex?: number; // Which storyboard part this background belongs to (0-based)
   pushedToAssets?: boolean;
   pushedAngles?: string[]; // Individual angles pushed to assets
-  matchedLocationId?: string; // L_ id from IdConverter glossary, if matched
+  matchedLocationId?: string | null; // L_ id from IdConverter glossary, if matched
+  // Storyboard location number — the leading "N" of a clip's "N-M" backgroundId.
+  // The only stable key linking a frame slot to this sheet; `id` is a random
+  // Firestore doc id and `name` is user-renameable (#768 / B5-b).
+  locationNumber?: string;
+  // Set by the B5-d backfill when `locationNumber` predates the series
+  // registry (#769) and can't be resolved to a slug — flagged, not guessed.
+  matchedLocationUnresolved?: boolean;
+  // Glossary version at the time this background was generated (#771 B2-c).
+  glossaryVersion?: number;
 }
 
 // ============================================
@@ -1335,6 +1401,8 @@ export interface SaveBackgroundInput {
   plannedPrompts?: string[];
   partIndex?: number;
   matchedLocationId?: string;
+  locationNumber?: string;
+  glossaryVersion?: number;
 }
 
 export interface UpdateBackgroundInput {
@@ -1346,6 +1414,8 @@ export interface UpdateBackgroundInput {
   pushedToAssets?: boolean;
   pushedAngles?: string[];
   matchedLocationId?: string;
+  locationNumber?: string;
+  glossaryVersion?: number;
 }
 
 export interface SaveSceneInput {
@@ -1734,6 +1804,17 @@ export interface IdConverterChunk {
   status: IdConverterChunkStatus;
 }
 
+/**
+ * LOCATION-only variant-id churn between two glossary versions (#771 B2-b).
+ * `renamed` pairs an old id with the new id that replaced it; ids that could
+ * not be paired stay in `added` / `removed`.
+ */
+export interface LocationGlossaryDiff {
+  added: string[];
+  removed: string[];
+  renamed: { from: string; to: string }[];
+}
+
 export interface IdConverterDocument {
   fileName: string;
   originalFullText?: string;  // Deprecated: now stored in S3 (for backward compat)
@@ -1749,6 +1830,13 @@ export interface IdConverterDocument {
   // How many times a dead batch job has been auto-resubmitted on load. Caps the
   // silent recovery so a chunk that always fails stops burning credits.
   batchRetryCount?: number;
+  // Monotonic counter bumped on every glossary write (#771 B2-b). Downstream
+  // artifacts stamp the version they were generated against so a later glossary
+  // change can be detected.
+  glossaryVersion?: number;
+  glossaryUpdatedAt?: Timestamp;
+  glossaryPrevious?: IdConverterEntity[]; // one level of history, not a full log
+  glossaryDiff?: LocationGlossaryDiff;
 }
 
 export interface SaveIdConverterInput {
@@ -1774,6 +1862,10 @@ export interface UpdateIdConverterInput {
   glossaryJobId?: string;
   batchJobId?: string;
   batchRetryCount?: number;
+  glossaryVersion?: number;
+  glossaryUpdatedAt?: Timestamp;
+  glossaryPrevious?: IdConverterEntity[];
+  glossaryDiff?: LocationGlossaryDiff;
 }
 
 // ============================================

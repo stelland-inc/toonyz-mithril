@@ -239,7 +239,7 @@ export function Footer() {
           <hr className='w-screen border-t border-gray-300 my-4' />
           <div className='bg-white dark:bg-black px-4 absolute'>
             <Image
-              src="/images/N_logo.svg"
+              src="/images/M_logo.png"
               alt="logo"
               width={20}
               height={20}

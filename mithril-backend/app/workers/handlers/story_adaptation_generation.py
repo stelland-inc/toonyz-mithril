@@ -68,6 +68,17 @@ from app.services.prompt_provenance import record_prompt_call
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
+# #759: mirrors frontend isImageToVideoType (config/projectTypes.ts). StoryAdaptation is
+# currently a text-to-video-only stage, so job.project_type is normally absent/text-to-video
+# here — this exists so sourceSegmentId picks the webtoon format if the stage is ever wired
+# up for an image-to-video type.
+_IMAGE_TO_VIDEO_PROJECT_TYPES = frozenset({
+    "manga-to-video", "manga-to-video-nsfw",
+    "webtoon-to-video", "webtoon-to-video-nsfw",
+    "manga-to-webtoon", "manga-to-webtoon-nsfw",
+    "image-to-video",
+})
+
 # Targeted-reroll opt-in for Gate 4 QA rules (#664). MEASURE-FIRST: stays empty
 # until >=1 week of observe-only data shows a rule fires often enough to justify
 # the reroll cost. Add a rule's `item` name (e.g. "clip_count") here — and
@@ -562,6 +573,10 @@ def _to_camel_case_result(raw: dict, num_references: int = 0) -> dict:
             # and a genuine 0 must stay distinguishable for the Gate 4 judge and the A/B.
             "openQuestionCount": _parse_open_question_count(s.get("open_question_count")),
             "spoilerScore": _parse_spoiler_score(s.get("spoiler_score")),
+            # Source-provenance fields (#759, A4 sheet) — None when the model omits them.
+            "sourceExcerpt": s.get("source_excerpt") or None,
+            "compressionNote": s.get("compression_note") or None,
+            "sourceSegmentId": s.get("source_segment_id") or None,
             "environment": scene_env,
             "clips": clips,
         })
@@ -746,6 +761,7 @@ async def process_story_adaptation(
         multi_shot_enabled=settings.multi_shot_clips_enabled,
         open_question_fields_enabled=settings.story_adaptation_open_question_fields_enabled,
         clip_split_enabled=settings.clip_splitting_enabled,
+        image_to_video=job.project_type in _IMAGE_TO_VIDEO_PROJECT_TYPES,
     )
     adaptation_schema = build_story_adaptation_schema(
         settings.story_adaptation_open_question_fields_enabled

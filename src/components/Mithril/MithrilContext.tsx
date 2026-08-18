@@ -189,6 +189,9 @@ interface BgSheetBackground {
   partIndex?: number;
   matchedLocationId?: string;
   isReusable?: boolean;
+  // Storyboard "N" of an "N-M" backgroundId slot (#768). Analysis-derived
+  // sheets have none — they are named after the place, not "Background N".
+  locationNumber?: string;
   images: {
     angle: string;
     prompt: string;
@@ -231,6 +234,9 @@ interface GenerateStoryboardParams {
   isTrailerMode?: boolean;
   // ID Converter location data
   detectedLocations?: Array<{ id: string; name: string; description: string }>;
+  // Whether detectedLocations came from a populated glossary, an empty one, or
+  // a failed read — telemetry for how often the glossary read fails (#768 / B3-c)
+  locationsSource?: 'glossary' | 'empty' | 'unavailable';
   // Story Adaptation (Stage 4a) output
   adaptedScenes?: AdaptedScene[];
   // Genre (from Stage 4a adaptation) — drives production-template selection on the backend
@@ -1362,6 +1368,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
           selectedTrailerScript: params.selectedTrailerScript || "",
           isTrailerMode: params.isTrailerMode ?? false,
           detectedLocations: params.detectedLocations ?? null,
+          locationsSource: params.locationsSource ?? null,
           adaptedScenes: params.adaptedScenes ?? null,
           genre: params.genre,
           prevPartContext,
@@ -1942,6 +1949,8 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
               description: existing.description,
               partIndex: existing.partIndex,
               matchedLocationId: existing.matchedLocationId ?? (b.matchedLocationId || undefined),
+              // Keep the slot key a re-analysis would otherwise drop (#768).
+              locationNumber: existing.locationNumber,
               isReusable: reusable,
               images: BACKGROUND_ANGLES.map((angle) => {
                 const savedAngle = existing.angles.find((a) => a.angle === angle);

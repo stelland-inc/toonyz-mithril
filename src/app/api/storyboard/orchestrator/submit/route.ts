@@ -43,6 +43,9 @@ interface StoryboardSubmitRequest {
   isTrailerMode?: boolean;
   // ID Converter location data
   detectedLocations?: Array<{ id: string; name: string; description: string }>;
+  // Whether detectedLocations came from a populated glossary, an empty one, or
+  // a failed read (#768 / B3-c)
+  locationsSource?: 'glossary' | 'empty' | 'unavailable';
   // Story adaptation data (Stage 4a output)
   adaptedScenes?: AdaptedScene[];
   // Genre (from Stage 4a adaptation) — drives production-template selection on the backend
@@ -123,6 +126,7 @@ export async function POST(request: NextRequest) {
       selected_trailer_script: body.selectedTrailerScript || "",
       is_trailer_mode: body.isTrailerMode ?? false,
       detected_locations: body.detectedLocations ?? null,
+      locations_source: body.locationsSource ?? null,
       adapted_scenes: body.adaptedScenes ?? null,
       prev_part_context: body.prevPartContext ?? null,
       genre_hint: body.genre ?? null,
