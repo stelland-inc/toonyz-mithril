@@ -1623,7 +1623,7 @@ export default function BgSheetGenerator() {
     } finally {
       setIsSaving(false);
     }
-  }, [currentProjectId, backgrounds, styleKeyword, backgroundBasePrompt, setStageResult, setBgSheetResult, toast, dictionary, language, resolveMatchedLocationId, getGlossaryVersion, t]);
+  }, [currentProjectId, backgrounds, styleKeyword, backgroundBasePrompt, setStageResult, setBgSheetResult, toast, resolveMatchedLocationId, getGlossaryVersion, t]);
 
   // === Master Reference Handlers ===
 

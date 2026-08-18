@@ -789,8 +789,6 @@ project_type_video_to_video_nsfw,비디오 투 비디오 (NSFW),,Video to Video 
 project_type_video_to_video_nsfw_desc,실사 영상을 애니메 스타일로 리스타일합니다 (NSFW).,,Restyle live-action footage into an anime look (NSFW).
 project_type_image_to_video,이미지 투 비디오 (레거시),,Image to Video (Legacy)
 project_type_image_to_video_desc,기존 프로젝트를 위한 레거시 파이프라인입니다. 새 프로젝트에는 사용하지 않습니다.,,Legacy pipeline kept for existing projects. Not used for new ones.
-mithril_v2v_stage1,클립 업로드,,Clip Upload
-mithril_v2v_stage2,리스타일 검토,,Restyle Review
 id_converter_error,문제가 발생했습니다. 파일을 다시 업로드해 주세요.,,Something went wrong. Please upload the file again.
 id_converter_ready,스토리 준비 완료 — 다음 단계로 진행하세요,,Story ready — continue to the next stage
 id_converter_video_config,영상 구성,,Video Configuration
@@ -1923,3 +1921,21 @@ storysplitter_large_input_danger_title,대용량 입력 — 처리 시간이 길
 storysplitter_large_input_danger_body,"현재 입력({current}자)이 권장 한도({limit}자)를 초과합니다. 처리는 가능하지만 AI 분석 단계를 병렬로 나누어 실행하므로 완료까지 수 분이 소요될 수 있습니다. 안정적인 처리를 위해 에피소드당 8,000자 기준으로 분량을 확인해 주세요.",,"The current input ({current} characters) is over the recommended limit ({limit}). It will still run, but the AI analysis stage is split across parallel batches, so it can take several minutes. For a stable run, aim for about 8,000 characters per episode."
 storysplitter_large_input_warn_title,대용량 입력 — 처리 가능하나 주의 필요,,"Large input — workable, but worth a look"
 storysplitter_large_input_warn_body,"현재 입력({current}자)이 {limit}자를 초과합니다. 분할 및 분석은 정상적으로 진행되며, 파트 수를 늘릴수록 더 정확한 분석이 가능합니다.",,The current input ({current} characters) is over {limit}. Splitting and analysis run normally; raising the part count makes the analysis more accurate.
+mithril_stage_skipped_single_chapter,건너뜀 (단일 회차 업로드),,Skipped (Single Chapter upload)
+id_converter_glossary_dropped_title,용어집에서 삭제된 장소,,Locations dropped from glossary
+id_converter_glossary_dropped_body,"이번 재실행으로 용어집에서 장소가 삭제되었으나, 다음 배경이 해당 장소를 계속 참조하고 있습니다:
+
+{rooms}
+
+되돌리면 이전 용어집이 복원됩니다. 변환된 텍스트는 이미 새 용어집 기준으로 생성되었으므로, 되돌린 뒤 변환을 다시 실행해 주세요.",,"This rerun removed location(s) from the glossary that the following background(s) still resolve to:
+
+{rooms}
+
+Reverting restores the previous glossary. The converted text was already produced against the new one, so rerun the conversion after reverting."
+id_converter_glossary_revert_confirm,용어집 되돌리기,,Revert Glossary
+mithril_assets_section,에셋,,Assets
+mithril_assets_characters,캐릭터,,Characters
+mithril_assets_objects,오브젝트,,Objects
+mithril_assets_backgrounds,배경,,Backgrounds
+mithril_asset_rename,에셋 이름 변경,,Rename asset
+mithril_asset_remove,에셋에서 제거,,Remove from assets

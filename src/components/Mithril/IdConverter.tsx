@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
 import { Upload, Loader2, Save, FileUp, BookOpen, FileText, ChevronDown, ChevronRight, CheckCircle2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { interpolate } from "@/lib/i18n";
 import { useProject } from "@/contexts/ProjectContext";
 import { useMithril } from "./MithrilContext";
 import {
@@ -492,7 +493,7 @@ export default function IdConverter() {
       }
     }
     // Batch job updates are handled by ProcessingView
-  }, [checkGlossaryRegressionAndReload, currentProjectId, dictionary, language, t]);
+  }, [checkGlossaryRegressionAndReload, currentProjectId, t]);
 
   // Initialize orchestrator hook
   const { submitGlossaryJob, getJobStatus, cancelJob } = useIdConverterOrchestrator({
@@ -1661,17 +1662,15 @@ export default function IdConverter() {
 
       <ConfirmDeleteDialog
         open={!!glossaryWarning}
-        title="Locations dropped from glossary"
+        title={t("id_converter_glossary_dropped_title")}
         message={
           glossaryWarning
-            ? `This rerun removed location(s) from the glossary that the following background${
-                glossaryWarning.roomNames.length > 1 ? "s" : ""
-              } still resolve to:\n\n${glossaryWarning.roomNames.join(
-                "\n"
-              )}\n\nReverting restores the previous glossary. The converted text was already produced against the new one, so rerun the conversion after reverting.`
+            ? interpolate(t("id_converter_glossary_dropped_body"), {
+                rooms: glossaryWarning.roomNames.join("\n"),
+              })
             : undefined
         }
-        confirmLabel="Revert Glossary"
+        confirmLabel={t("id_converter_glossary_revert_confirm")}
         onConfirm={() => glossaryWarning?.onRevert()}
         onCancel={() => glossaryWarning?.onKeepNew()}
       />
