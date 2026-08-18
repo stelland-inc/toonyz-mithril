@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { ALL_TEMPLATES } from "./characterTemplates";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
 
@@ -43,7 +44,7 @@ const CheckIcon = ({ className }: { className: string }) => (
 );
 
 /**
- * The 템플릿 이미지 dialog (#595): a two-column template grid on the left and the
+ * The Template Images dialog (#595): a two-column template grid on the left and the
  * target character's detail pane on the right, so a pick can be judged against the
  * character and generated without leaving the dialog.
  *
@@ -64,6 +65,8 @@ export default function TemplateImageModal({
   onGenerate,
   isGenerating = false,
 }: TemplateImageModalProps) {
+  const { t } = useLanguage();
+
   if (!isOpen) return null;
 
   const handleCardClick = (path: string) => {
@@ -78,10 +81,10 @@ export default function TemplateImageModal({
   };
 
   const chips = [
-    prop?.role && `Role: ${prop.role}`,
-    prop?.age && `Age: ${prop.age}`,
-    prop?.gender && `Gender: ${prop.gender}`,
-    prop?.personality && `Personality: ${prop.personality}`,
+    prop?.role && `${t("propdesigner_role_prefix")}${prop.role}`,
+    prop?.age && `${t("propdesigner_age_prefix")}${prop.age}`,
+    prop?.gender && `${t("propdesigner_gender_prefix")}${prop.gender}`,
+    prop?.personality && `${t("propdesigner_personality_prefix")}${prop.personality}`,
   ].filter(Boolean) as string[];
 
   const card = (
@@ -122,7 +125,7 @@ export default function TemplateImageModal({
               onDelete();
             }}
             className="absolute top-2 left-2 w-5 h-5 bg-red-900/80 rounded-full text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-[11px] font-black"
-            title="Remove custom template"
+            title={t("propdesigner_remove_custom_template")}
           >
             &times;
           </button>
@@ -136,11 +139,11 @@ export default function TemplateImageModal({
       <div className="bg-[#1c1c1c] border border-gray-800 rounded-xl shadow-2xl w-full max-w-[96rem] h-[85vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 flex items-center justify-between border-b border-gray-800">
-          <h2 className="text-xl font-bold text-gray-100">Template Images</h2>
+          <h2 className="text-xl font-bold text-gray-100">{t("propdesigner_template_images")}</h2>
           <button
             onClick={onClose}
             className="w-8 h-8 flex items-center justify-center rounded hover:bg-gray-800 text-gray-300 text-lg font-bold"
-            title="Close"
+            title={t("propdesigner_close")}
           >
             &times;
           </button>
@@ -152,17 +155,17 @@ export default function TemplateImageModal({
             {customTemplates.length > 0 && (
               <>
                 <div className="text-[10px] font-black text-[#619CD1] uppercase tracking-widest mb-2">
-                  Custom
+                  {t("propdesigner_custom")}
                 </div>
                 <div className="grid grid-cols-2 gap-3 mb-5">
-                  {customTemplates.map((t) =>
-                    card(t.path, t.label, onDeleteCustomTemplate ? () => onDeleteCustomTemplate(t.id) : undefined),
+                  {customTemplates.map((tpl) =>
+                    card(tpl.path, tpl.label, onDeleteCustomTemplate ? () => onDeleteCustomTemplate(tpl.id) : undefined),
                   )}
                 </div>
               </>
             )}
             <div className="grid grid-cols-2 gap-3">
-              {ALL_TEMPLATES.map((t) => card(t.path, t.label))}
+              {ALL_TEMPLATES.map((tpl) => card(tpl.path, tpl.label))}
             </div>
           </div>
 
@@ -172,16 +175,16 @@ export default function TemplateImageModal({
               <div className="w-full aspect-[16/9] bg-gray-300 rounded flex items-center justify-center overflow-hidden">
                 {imageUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={imageUrl} alt={prop?.name || "Character"} className="w-full h-full object-contain" />
+                  <img src={imageUrl} alt={prop?.name || t("propdesigner_character")} className="w-full h-full object-contain" />
                 ) : (
-                  <span className="text-[11px] text-gray-500">No design sheet yet</span>
+                  <span className="text-[11px] text-gray-500">{t("propdesigner_no_design_sheet")}</span>
                 )}
               </div>
 
               <div className="flex items-center gap-2">
                 <span className="text-yellow-400 text-lg leading-none">★</span>
                 <span className="text-base font-bold text-gray-100 truncate">
-                  {prop?.name || "No character selected"}
+                  {prop?.name || t("propdesigner_no_character_selected")}
                 </span>
               </div>
 
@@ -196,7 +199,7 @@ export default function TemplateImageModal({
               )}
 
               <div>
-                <label className="block text-[11px] text-gray-400 mb-1">Character Design Prompt</label>
+                <label className="block text-[11px] text-gray-400 mb-1">{t("propdesigner_character_design_prompt")}</label>
                 <textarea
                   value={promptValue}
                   onChange={(e) => onPromptChange(e.target.value)}
@@ -213,10 +216,12 @@ export default function TemplateImageModal({
                 disabled={!prop || isGenerating}
                 className="w-full py-2.5 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-700 disabled:opacity-50 text-white text-sm font-bold rounded transition-colors"
               >
-                {isGenerating ? "Generating..." : "Generate Character"}
+                {isGenerating ? t("propdesigner_generating") : t("propdesigner_generate_character")}
               </button>
               <p className="mt-2 text-[10px] text-gray-500 text-center">
-                {selectedPaths.length > 0 ? `${selectedPaths.length}/2 templates selected` : "No template selected"}
+                {selectedPaths.length > 0
+                  ? `${selectedPaths.length}${t("propdesigner_templates_selected_suffix")}`
+                  : t("propdesigner_no_template_selected")}
               </p>
             </div>
           </div>

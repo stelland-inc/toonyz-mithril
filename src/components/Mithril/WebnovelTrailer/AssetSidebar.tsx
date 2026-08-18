@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { phrase } from "@/utils/phrases";
 import { useMithril } from "../MithrilContext";
 import { getStageIdByKey } from "../config/projectTypes";
 import { BACKGROUND_ANGLES } from "../services/firestore/types";
@@ -12,8 +11,9 @@ import type { CharacterAssetRef, BackgroundAssetRef } from "../ImageGenerator/ty
 import { getBackgroundSlotNumber } from "../shared/backgroundResolution";
 
 /**
- * #598: the video stage carries the same "캐릭터 & 아이템" / "배경" sidebar the
- * image stage has, so the reference assets stay visible while reviewing clips.
+ * #598: the video stage carries the same "Characters & Items" / "Backgrounds"
+ * sidebar the image stage has, so the reference assets stay visible while
+ * reviewing clips.
  *
  * Read-only on purpose — assets are authored in PropDesigner and BgSheetGenerator;
  * this stage only consumes them, so there is no upload/replace affordance here.
@@ -28,7 +28,7 @@ interface AssetSidebarProps {
 }
 
 export default function AssetSidebar({ partIndex, isOpen, children }: AssetSidebarProps) {
-  const { language, dictionary } = useLanguage();
+  const { t } = useLanguage();
   const { propDesignerGenerator, getStageResult, projectType } = useMithril();
 
   const [isCharacterOpen, setIsCharacterOpen] = useState(true);
@@ -39,8 +39,8 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
     [projectType]
   );
 
-  // A missing upstream result means the stage never completed — report 미완료
-  // instead of rendering an empty list that reads like "no assets exist".
+  // A missing upstream result means the stage never completed — report it as
+  // incomplete instead of rendering an empty list that reads like "no assets exist".
   const { characterAssets, charactersMissing } = useMemo(() => {
     const propResult = propDesignerGenerator.result;
     if (!propResult?.props) return { characterAssets: [] as CharacterAssetRef[], charactersMissing: true };
@@ -93,7 +93,7 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
       className="text-[9px] font-black text-rose-300 bg-rose-900/40 border border-rose-500/50 px-2 py-0.5 rounded-full"
       title={title}
     >
-      미완료
+      {t("trailer_assets_incomplete")}
     </span>
   );
 
@@ -105,7 +105,7 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
     >
       {children}
 
-      {/* 캐릭터 & 아이템 */}
+      {/* Characters & Items */}
       <div className="bg-slate-800/60 rounded-xl p-4 border border-yellow-500/30">
         <button
           type="button"
@@ -117,14 +117,14 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
             className={`w-3.5 h-3.5 text-yellow-500 transition-transform ${isCharacterOpen ? "rotate-180" : ""}`}
           />
           <h3 className="text-[10px] font-black text-yellow-500 uppercase">
-            {phrase(dictionary, "assets_characters_items", language) || "캐릭터 & 아이템"} ({characterAssets.length})
+            {t("trailer_assets_characters_items")} ({characterAssets.length})
           </h3>
-          {charactersMissing && incompleteBadge("Character design data could not be loaded from the Prop Designer stage")}
+          {charactersMissing && incompleteBadge(t("trailer_assets_characters_missing"))}
         </button>
 
         {isCharacterOpen && (characterAssets.length === 0 ? (
           <p className="text-[10px] text-slate-500 italic text-center py-2 mt-2">
-            {phrase(dictionary, "assets_characters_empty", language) || "캐릭터 시트 없음 — 캐릭터 & 아이템 단계에서 생성"}
+            {t("trailer_assets_characters_empty")}
           </p>
         ) : (
           <div className="grid grid-cols-3 gap-2 max-h-40 overflow-y-auto no-scrollbar mt-3">
@@ -139,7 +139,7 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
                     <img src={char.imageUrl} alt={char.name} className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center">
-                      <span className="text-[8px] text-slate-500">No img</span>
+                      <span className="text-[8px] text-slate-500">{t("trailer_no_image")}</span>
                     </div>
                   )}
                 </div>
@@ -150,7 +150,7 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
         ))}
       </div>
 
-      {/* 배경 */}
+      {/* Backgrounds */}
       <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30">
         <button
           type="button"
@@ -162,14 +162,14 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
             className={`w-3.5 h-3.5 text-cyan-400 transition-transform ${isBackgroundOpen ? "rotate-180" : ""}`}
           />
           <h3 className="text-[10px] font-black text-cyan-400 uppercase">
-            {phrase(dictionary, "assets_backgrounds", language) || "배경"} ({backgroundEntries.length})
+            {t("trailer_assets_backgrounds")} ({backgroundEntries.length})
           </h3>
-          {backgroundsMissing && incompleteBadge("Background sheet data could not be loaded from the BG Sheet stage")}
+          {backgroundsMissing && incompleteBadge(t("trailer_assets_backgrounds_missing"))}
         </button>
 
         {isBackgroundOpen && (backgroundEntries.length === 0 ? (
           <p className="text-[10px] text-slate-500 italic text-center py-2 mt-2">
-            {phrase(dictionary, "assets_backgrounds_empty", language) || "배경 없음 — 배경 단계에서 생성"}
+            {t("trailer_assets_backgrounds_empty")}
           </p>
         ) : (
           <div className="grid grid-cols-3 gap-2 max-h-48 overflow-y-auto no-scrollbar mt-3">
@@ -184,7 +184,7 @@ export default function AssetSidebar({ partIndex, isOpen, children }: AssetSideb
                     <img src={entry.imageRef} alt={entry.slotLabel} className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center">
-                      <span className="text-[8px] text-slate-500">No img</span>
+                      <span className="text-[8px] text-slate-500">{t("trailer_no_image")}</span>
                     </div>
                   )}
                 </div>

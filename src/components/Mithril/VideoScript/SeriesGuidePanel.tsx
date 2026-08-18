@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Compass, Loader2, Pencil, RefreshCw, X } from "lucide-react";
+import { useLanguage } from "@/contexts/LanguageContext";
 import type { SeriesVideoGuide } from "../services/firestore/types";
 
 /**
@@ -58,6 +59,7 @@ function splitLines(value: string): string[] {
 }
 
 export default function SeriesGuidePanel({ seriesId, projectId }: SeriesGuidePanelProps) {
+  const { t } = useLanguage();
   const [guide, setGuide] = useState<SeriesVideoGuide | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<"save" | "regenerate" | null>(null);
@@ -75,14 +77,14 @@ export default function SeriesGuidePanel({ seriesId, projectId }: SeriesGuidePan
     try {
       const res = await fetch(`/api/series-video-guide/${encodeURIComponent(seriesId)}`);
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to load series video guide");
+      if (!res.ok) throw new Error(data.error || t("video_script_load_failed"));
       setGuide(data.guide ?? null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load series video guide");
+      setError(err instanceof Error ? err.message : t("video_script_load_failed"));
     } finally {
       setLoading(false);
     }
-  }, [seriesId]);
+  }, [seriesId, t]);
 
   useEffect(() => {
     void loadGuide();
@@ -119,12 +121,12 @@ export default function SeriesGuidePanel({ seriesId, projectId }: SeriesGuidePan
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to save series video guide");
+      if (!res.ok) throw new Error(data.error || t("video_script_save_failed"));
       setGuide(data.guide);
       setIsEditing(false);
       setDraft(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save series video guide");
+      setError(err instanceof Error ? err.message : t("video_script_save_failed"));
     } finally {
       setBusy(null);
     }
@@ -141,12 +143,12 @@ export default function SeriesGuidePanel({ seriesId, projectId }: SeriesGuidePan
         body: JSON.stringify({ seriesId, projectId, genreHint: guide?.genre }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to regenerate series video guide");
+      if (!res.ok) throw new Error(data.error || t("video_script_regenerate_failed"));
       setGuide(data.guide);
       setIsEditing(false);
       setDraft(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to regenerate series video guide");
+      setError(err instanceof Error ? err.message : t("video_script_regenerate_failed"));
     } finally {
       setBusy(null);
     }
@@ -168,7 +170,7 @@ export default function SeriesGuidePanel({ seriesId, projectId }: SeriesGuidePan
         <div className="flex items-center gap-2">
           <Compass className="h-4 w-4 text-purple-500" />
           <h3 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-            Series Video Guide
+            {t("video_script_series_guide")}
           </h3>
           {guide && (
             <span className="rounded-full bg-purple-100 px-2 py-0.5 text-[11px] font-medium text-purple-700 dark:bg-purple-900/60 dark:text-purple-300">
@@ -178,7 +180,7 @@ export default function SeriesGuidePanel({ seriesId, projectId }: SeriesGuidePan
           {/* A.4: the edit affordance should be more prominent than an ordinary
               field, because this shapes every episode — hence the explicit label. */}
           <span className="text-[11px] text-purple-700/80 dark:text-purple-300/80">
-            affects all episodes in this series
+            {t("video_script_affects_all_episodes")}
           </span>
         </div>
 
@@ -190,21 +192,21 @@ export default function SeriesGuidePanel({ seriesId, projectId }: SeriesGuidePan
               className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-purple-700 transition-colors hover:bg-purple-100 dark:text-purple-300 dark:hover:bg-purple-900/40"
             >
               <Pencil className="h-3.5 w-3.5" />
-              Edit
+              {t("video_script_edit")}
             </button>
             <button
               type="button"
               onClick={handleRegenerate}
               disabled={busy !== null || !projectId}
               className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-800"
-              title="Re-judge the series' directing identity from the source material"
+              title={t("video_script_regenerate_title")}
             >
               {busy === "regenerate" ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <RefreshCw className="h-3.5 w-3.5" />
               )}
-              Regenerate
+              {t("video_script_regenerate")}
             </button>
           </div>
         )}
@@ -218,7 +220,7 @@ export default function SeriesGuidePanel({ seriesId, projectId }: SeriesGuidePan
               className="flex items-center gap-1 rounded bg-purple-600 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-purple-700 disabled:opacity-50"
             >
               {busy === "save" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Save
+              {t("video_script_save")}
             </button>
             <button
               type="button"
@@ -227,7 +229,7 @@ export default function SeriesGuidePanel({ seriesId, projectId }: SeriesGuidePan
               className="flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 disabled:opacity-50 dark:text-gray-400 dark:hover:bg-gray-800"
             >
               <X className="h-3.5 w-3.5" />
-              Cancel
+              {t("video_script_cancel")}
             </button>
           </div>
         )}
@@ -237,7 +239,7 @@ export default function SeriesGuidePanel({ seriesId, projectId }: SeriesGuidePan
         {loading && (
           <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Loading series video guide…
+            {t("video_script_loading_guide")}
           </div>
         )}
 
@@ -250,45 +252,44 @@ export default function SeriesGuidePanel({ seriesId, projectId }: SeriesGuidePan
         {guide && isEditing && draft && (
           <div className="space-y-3">
             <EditField
-              label="Series Title"
+              label={t("video_script_series_title")}
               value={draft.seriesTitle}
               onChange={(v) => setDraft({ ...draft, seriesTitle: v })}
             />
             <EditField
-              label="Genre"
+              label={t("video_script_genre")}
               value={draft.genre}
               onChange={(v) => setDraft({ ...draft, genre: v })}
             />
             <EditField
-              label="Directing Philosophy"
+              label={t("video_script_directing_philosophy")}
               value={draft.directingPhilosophy}
               onChange={(v) => setDraft({ ...draft, directingPhilosophy: v })}
               rows={4}
-              hint="Equipment and technique language — hold length, lens, cutting rhythm, blocking. Not adjectives."
+              hint={t("video_script_directing_philosophy_hint")}
             />
             <EditField
-              label="World Tone"
+              label={t("video_script_world_tone")}
               value={draft.worldTone}
               onChange={(v) => setDraft({ ...draft, worldTone: v })}
               rows={2}
             />
             <EditField
-              label="Recurring Visual Motifs"
+              label={t("video_script_visual_motifs")}
               value={draft.recurringVisualMotifs}
               onChange={(v) => setDraft({ ...draft, recurringVisualMotifs: v })}
               rows={3}
-              hint="One per line."
+              hint={t("video_script_hint_one_per_line")}
             />
             <EditField
-              label="Prohibitions"
+              label={t("video_script_prohibitions")}
               value={draft.prohibitions}
               onChange={(v) => setDraft({ ...draft, prohibitions: v })}
               rows={3}
-              hint="One per line. Negative, checkable constraints — these are the only field that can be linted."
+              hint={t("video_script_prohibitions_hint")}
             />
             <p className="text-[11px] italic text-gray-500 dark:text-gray-500">
-              Saving bumps the guide version; episodes generated before the change may
-              no longer match it.
+              {t("video_script_save_version_note")}
             </p>
           </div>
         )}
@@ -296,19 +297,19 @@ export default function SeriesGuidePanel({ seriesId, projectId }: SeriesGuidePan
         {guide && !isEditing && (
           <div className="space-y-3">
             {guide.directingPhilosophy && (
-              <ReadField label="Directing Philosophy" value={guide.directingPhilosophy} />
+              <ReadField label={t("video_script_directing_philosophy")} value={guide.directingPhilosophy} />
             )}
-            {guide.worldTone && <ReadField label="World Tone" value={guide.worldTone} />}
+            {guide.worldTone && <ReadField label={t("video_script_world_tone")} value={guide.worldTone} />}
             {(guide.seriesTitle || guide.genre) && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {guide.seriesTitle && <ReadField label="Series Title" value={guide.seriesTitle} />}
-                {guide.genre && <ReadField label="Genre" value={guide.genre} />}
+                {guide.seriesTitle && <ReadField label={t("video_script_series_title")} value={guide.seriesTitle} />}
+                {guide.genre && <ReadField label={t("video_script_genre")} value={guide.genre} />}
               </div>
             )}
-            {motifs.length > 0 && <ReadList label="Recurring Visual Motifs" items={motifs} />}
+            {motifs.length > 0 && <ReadList label={t("video_script_visual_motifs")} items={motifs} />}
             {characterNotes.length > 0 && (
               <div>
-                <FieldLabel>Character Directing Notes</FieldLabel>
+                <FieldLabel>{t("video_script_character_notes")}</FieldLabel>
                 <div className="space-y-1">
                   {characterNotes.map(([characterId, note]) => (
                     <div key={characterId} className="flex gap-2 text-sm">
@@ -321,7 +322,7 @@ export default function SeriesGuidePanel({ seriesId, projectId }: SeriesGuidePan
                 </div>
               </div>
             )}
-            {prohibitions.length > 0 && <ReadList label="Prohibitions" items={prohibitions} />}
+            {prohibitions.length > 0 && <ReadList label={t("video_script_prohibitions")} items={prohibitions} />}
           </div>
         )}
       </div>

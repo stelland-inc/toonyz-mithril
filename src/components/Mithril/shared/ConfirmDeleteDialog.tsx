@@ -3,11 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { phrase } from "@/utils/phrases";
 
 /**
- * #598: every delete in the Mithril pipeline has to confirm before it runs —
- * "삭제하시면 다시 되돌릴 수 없습니다. 정말 삭제하시겠습니까?".
+ * #598: every delete in the Mithril pipeline has to confirm before it runs.
  *
  * Plain overlay rather than shadcnUI/AlertDialog: the Radix dialog is themed for
  * the light/dark marketing surface, while the pipeline stages are fixed dark
@@ -34,7 +32,7 @@ export function ConfirmDeleteDialog({
   onConfirm,
   onCancel,
 }: ConfirmDeleteDialogProps) {
-  const { language, dictionary } = useLanguage();
+  const { t } = useLanguage();
 
   useEffect(() => {
     if (!open) return;
@@ -64,12 +62,10 @@ export function ConfirmDeleteDialog({
           </div>
           <div className="min-w-0">
             <h2 className="text-sm font-bold text-white">
-              {title || phrase(dictionary, "confirm_delete_title", language) || "삭제 확인"}
+              {title || t("confirm_delete_title")}
             </h2>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-400 whitespace-pre-wrap">
-              {message ||
-                phrase(dictionary, "confirm_delete_message", language) ||
-                "삭제하시면 다시 되돌릴 수 없습니다. 정말 삭제하시겠습니까?"}
+              {message || t("confirm_delete_message")}
             </p>
           </div>
         </div>
@@ -80,7 +76,7 @@ export function ConfirmDeleteDialog({
             onClick={onCancel}
             className="rounded-lg border border-slate-600 px-4 py-1.5 text-xs font-bold text-slate-300 transition-colors hover:bg-slate-800"
           >
-            {phrase(dictionary, "confirm_delete_cancel", language) || "취소"}
+            {t("confirm_delete_cancel")}
           </button>
           <button
             type="button"
@@ -88,7 +84,7 @@ export function ConfirmDeleteDialog({
             onClick={onConfirm}
             className="rounded-lg bg-red-600 px-4 py-1.5 text-xs font-bold text-white transition-colors hover:bg-red-500"
           >
-            {confirmLabel || phrase(dictionary, "confirm_delete_confirm", language) || "삭제"}
+            {confirmLabel || t("confirm_delete_confirm")}
           </button>
         </div>
       </div>

@@ -8,6 +8,8 @@ import {
   Loader2,
   X,
 } from 'lucide-react';
+import { useLanguage } from '@/contexts/LanguageContext';
+import type { TranslationKey, Translate } from '@/lib/i18n';
 import {
   approveCharacterLabelingProposals,
   CharacterLabelingApprovalDecision,
@@ -32,11 +34,19 @@ function getConfidenceBand(confidence: number, status: CharacterLabelingMatchSta
   return 'low';
 }
 
-function bandLabel(band: ConfidenceBand): string {
-  if (band === 'high') return 'High confidence';
-  if (band === 'ambiguous') return 'Needs review';
-  return 'Low confidence';
-}
+/** Explicit maps — a template-literal key would defeat the `TranslationKey` type check. */
+const BAND_LABEL_KEYS: Record<ConfidenceBand, TranslationKey> = {
+  high: 'charlabel_band_high',
+  ambiguous: 'charlabel_band_review',
+  low: 'charlabel_band_low',
+};
+
+const STATUS_LABEL_KEYS: Record<CharacterLabelingMatchStatus, TranslationKey> = {
+  new: 'charlabel_stat_new',
+  changed: 'charlabel_stat_changed',
+  unchanged: 'charlabel_stat_unchanged',
+  ambiguous: 'charlabel_stat_ambiguous',
+};
 
 function bandClassName(band: ConfidenceBand): string {
   const base = 'rounded px-2 py-0.5 text-xs font-medium';
@@ -70,12 +80,13 @@ export function CharacterLabelingReviewPanel({
   onApproved,
   onError,
 }: CharacterLabelingReviewPanelProps) {
+  const { t } = useLanguage();
   const [drafts, setDrafts] = useState<Record<string, DraftDecision>>({});
   const [isApproving, setIsApproving] = useState(false);
 
   const normalized = useMemo(
-    () => proposals.map((proposal, index) => normalizeProposal(proposal, index)),
-    [proposals]
+    () => proposals.map((proposal, index) => normalizeProposal(proposal, index, t)),
+    [proposals, t]
   );
 
   const stats = useMemo(() => {
@@ -119,7 +130,7 @@ export function CharacterLabelingReviewPanel({
       const result = await approveCharacterLabelingProposals(seriesId, projectId, decisions);
       onApproved?.(result);
     } catch (error) {
-      onError?.(error instanceof Error ? error.message : 'Failed to approve character labeling proposals');
+      onError?.(error instanceof Error ? error.message : t('charlabel_approve_failed'));
     } finally {
       setIsApproving(false);
     }
@@ -133,12 +144,12 @@ export function CharacterLabelingReviewPanel({
     <section className="w-full border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Character Labeling Review</h3>
+          <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">{t('charlabel_review_title')}</h3>
           <div className="mt-1 flex flex-wrap gap-2 text-xs text-gray-600 dark:text-gray-300">
-            <span>New {stats.new}</span>
-            <span>Changed {stats.changed}</span>
-            <span>Unchanged {stats.unchanged}</span>
-            <span>Ambiguous {stats.ambiguous}</span>
+            <span>{t('charlabel_stat_new')} {stats.new}</span>
+            <span>{t('charlabel_stat_changed')} {stats.changed}</span>
+            <span>{t('charlabel_stat_unchanged')} {stats.unchanged}</span>
+            <span>{t('charlabel_stat_ambiguous')} {stats.ambiguous}</span>
           </div>
         </div>
         <button
@@ -148,7 +159,7 @@ export function CharacterLabelingReviewPanel({
           className="inline-flex h-9 items-center gap-2 rounded-md bg-indigo-600 px-3 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isApproving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />}
-          Approve
+          {t('charlabel_approve')}
         </button>
       </div>
 
@@ -170,8 +181,8 @@ export function CharacterLabelingReviewPanel({
                   <div className="flex flex-wrap items-center gap-2">
                     {statusIcon(item.status)}
                     <h4 className="text-sm font-semibold text-gray-900 dark:text-gray-100">{item.name}</h4>
-                    <span className={statusClassName(item.status)}>{item.status}</span>
-                    <span className={bandClassName(band)}>{bandLabel(band)}</span>
+                    <span className={statusClassName(item.status)}>{t(STATUS_LABEL_KEYS[item.status])}</span>
+                    <span className={bandClassName(band)}>{t(BAND_LABEL_KEYS[band])}</span>
                     <span className="text-xs text-gray-500 dark:text-gray-400">
                       {Math.round(item.confidence * 100)}%
                     </span>
@@ -181,7 +192,7 @@ export function CharacterLabelingReviewPanel({
                   )}
                   {decisionPending && (
                     <p className="mt-1 text-xs font-medium text-amber-600 dark:text-amber-400">
-                      Decision required — will be skipped until a match is chosen or this is registered as new.
+                      {t('charlabel_decision_required')}
                     </p>
                   )}
                 </div>
@@ -194,7 +205,7 @@ export function CharacterLabelingReviewPanel({
                     aria-pressed={draft.action === 'approve'}
                   >
                     <Check size={14} />
-                    Approve
+                    {t('charlabel_approve')}
                   </button>
                   <button
                     type="button"
@@ -203,7 +214,7 @@ export function CharacterLabelingReviewPanel({
                     aria-pressed={draft.action === 'reject'}
                   >
                     <X size={14} />
-                    Reject
+                    {t('charlabel_reject')}
                   </button>
                 </div>
               </div>
@@ -211,28 +222,30 @@ export function CharacterLabelingReviewPanel({
               {ambiguous && (
                 <div className="mt-3">
                   <label className="block text-xs font-medium text-gray-700 dark:text-gray-200">
-                    Match
+                    {t('charlabel_match')}
                   </label>
                   <select
                     value={draft.resolvedCharacterId}
                     onChange={(event) => updateDraft(item.key, { resolvedCharacterId: event.target.value })}
                     className="mt-1 h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-950 dark:text-gray-100"
                   >
-                    <option value="">Choose character</option>
+                    <option value="">{t('charlabel_choose_character')}</option>
                     {item.candidates.map((candidate) => (
                       <option key={candidate.characterId} value={candidate.characterId}>
                         {candidate.name} ({Math.round(candidate.score * 100)}%)
                       </option>
                     ))}
                   </select>
-                  {topCandidate?.breakdown && <BreakdownPanel breakdown={topCandidate.breakdown} />}
+                  {topCandidate?.breakdown && (
+                    <BreakdownPanel breakdown={topCandidate.breakdown} title={t('charlabel_match_breakdown')} />
+                  )}
                 </div>
               )}
 
               {item.status === 'changed' && (
                 <div className="mt-3">
                   <label className="block text-xs font-medium text-gray-700 dark:text-gray-200">
-                    Fixed Trait Conflict
+                    {t('charlabel_fixed_trait_conflict')}
                   </label>
                   <select
                     value={draft.conflictPolicy}
@@ -241,16 +254,16 @@ export function CharacterLabelingReviewPanel({
                     }
                     className="mt-1 h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-950 dark:text-gray-100"
                   >
-                    <option value="episode_override">Episode override</option>
-                    <option value="propose_master_update">Master update</option>
-                    <option value="reject">Reject</option>
+                    <option value="episode_override">{t('charlabel_policy_episode_override')}</option>
+                    <option value="propose_master_update">{t('charlabel_policy_master_update')}</option>
+                    <option value="reject">{t('charlabel_policy_reject')}</option>
                   </select>
                 </div>
               )}
 
               <div className="mt-3 grid gap-3 md:grid-cols-2">
-                <DiffBlock title="Master" value={item.masterSummary} />
-                <DiffBlock title="Episode" value={item.overrideSummary} />
+                <DiffBlock title={t('charlabel_diff_master')} value={item.masterSummary} />
+                <DiffBlock title={t('charlabel_diff_episode')} value={item.overrideSummary} />
               </div>
             </article>
           );
@@ -284,13 +297,19 @@ function getDefaultDraft(item: {
   };
 }
 
-function BreakdownPanel({ breakdown }: { breakdown: CharacterLabelingSimilarityBreakdown }) {
+function BreakdownPanel({
+  breakdown,
+  title,
+}: {
+  breakdown: CharacterLabelingSimilarityBreakdown;
+  title: string;
+}) {
   const entries = Object.entries(breakdown);
   if (entries.length === 0) return null;
 
   return (
     <div className="mt-2 rounded-md bg-gray-50 p-2 dark:bg-gray-950">
-      <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-300">Match breakdown</p>
+      <p className="mb-1 text-xs font-medium text-gray-600 dark:text-gray-300">{title}</p>
       <div className="space-y-1">
         {entries.map(([feature, { weight, score }]) => (
           <div key={feature} className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
@@ -323,9 +342,10 @@ function DiffBlock({ title, value }: { title: string; value: string }) {
   );
 }
 
-function normalizeProposal(proposal: CharacterLabelingProposal, index: number) {
+function normalizeProposal(proposal: CharacterLabelingProposal, index: number, t: Translate) {
   const status = (proposal.match_status || proposal.matchStatus || 'new') as CharacterLabelingMatchStatus;
-  const name = proposal.character_name || proposal.characterName || `Character ${index + 1}`;
+  const name =
+    proposal.character_name || proposal.characterName || `${t('charlabel_character_fallback')} ${index + 1}`;
   const matchedCharacterId = proposal.matched_character_id || proposal.matchedCharacterId || '';
   const proposedCharacterId = proposal.proposed_character_id || proposal.proposedCharacterId || '';
   const masterPatch = (proposal.master_patch || proposal.masterPatch || {}) as Record<string, unknown>;

@@ -1,5 +1,7 @@
 "use client";
 
+import { useLanguage } from "@/contexts/LanguageContext";
+
 /**
  * Diagnostics for a failed ID-converter job. Never rendered inline — #593 turned
  * conversion into a background process, so the user gets one generic message; a
@@ -21,6 +23,8 @@ export const hasErrorDetail = (error?: JobErrorDetail | null): boolean =>
  * a bare failure keeps the clean generic surface.
  */
 export function JobErrorDetails({ error }: { error?: JobErrorDetail | null }) {
+  const { t } = useLanguage();
+
   if (!hasErrorDetail(error)) return null;
 
   const rows: Array<[string, string]> = [];
@@ -31,7 +35,7 @@ export function JobErrorDetails({ error }: { error?: JobErrorDetail | null }) {
   return (
     <details className="w-full max-w-xl text-left">
       <summary className="cursor-pointer text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 select-none">
-        세부 정보
+        {t("id_converter_error_details")}
       </summary>
       <div className="mt-2 p-3 rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 space-y-1">
         {rows.map(([label, value]) => (

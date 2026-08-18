@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { phrase } from "@/utils/phrases";
 import type { FrameCardProps } from "./types";
 
 const ImageIcon = () => (
@@ -46,7 +45,7 @@ export default function FrameCard({
   globalIdx,
   characterAssets,
 }: FrameCardProps) {
-  const { language, dictionary } = useLanguage();
+  const { t } = useLanguage();
   // #597: the prompt sits collapsed until clicked, then expands downward for editing.
   const [isPromptOpen, setIsPromptOpen] = useState(false);
   // #597: 재생성 is a dropdown — full regeneration vs partial (inpaint region).
@@ -91,7 +90,7 @@ export default function FrameCard({
           <div className="flex flex-col items-center gap-2">
             <Loader2 className={`w-8 h-8 animate-spin ${frame.status === 'retrying' ? 'text-orange-500' : 'text-cyan-500'}`} />
             {frame.status === 'retrying' && (
-              <span className="text-[10px] text-orange-400 font-bold">Retrying...</span>
+              <span className="text-[10px] text-orange-400 font-bold">{t("imagegen_retrying")}</span>
             )}
           </div>
         ) : frame.imageUrl ? (
@@ -117,7 +116,7 @@ export default function FrameCard({
           onClick={(e) => e.stopPropagation()}
         >
           <span className="text-[9px] font-bold text-slate-200">
-            {phrase(dictionary, "imagegen_bg_id", language) || "배경"}
+            {t("imagegen_bg_id")}
           </span>
           <input
             type="text"
@@ -131,13 +130,13 @@ export default function FrameCard({
             // `!text-[9px]` is required: globals.css sets `input[type='text'] { font-size: 1rem }`,
             // whose specificity (0,1,1) outranks a plain utility class (0,1,0).
             className="px-1.5 py-px rounded bg-slate-200 text-slate-900 !text-[9px] leading-[14px] font-bold text-center outline-none focus:ring-1 focus:ring-cyan-400"
-            title={phrase(dictionary, "imagegen_bg_id_tooltip", language) || "Background ID (e.g., bg-001-0). Format: bgId-angleIndex"}
+            title={t("imagegen_bg_id_tooltip")}
           />
         </div>
 
         {frame.status === 'retrying' && (
           <span className="absolute top-2 left-2 text-[10px] font-black text-orange-400 bg-orange-900/70 px-2 py-0.5 rounded animate-pulse">
-            RETRYING
+            {t("imagegen_retrying_badge")}
           </span>
         )}
       </div>
@@ -156,7 +155,7 @@ export default function FrameCard({
             <ChevronDown className="w-3 h-3 text-slate-400 flex-shrink-0" />
           )}
           <span className="text-[11px] font-bold text-slate-200 flex-shrink-0">
-            {phrase(dictionary, "imagegen_prompt", language) || "프롬프트"}
+            {t("imagegen_prompt")}
           </span>
           {!isPromptOpen && (
             <span className="text-[10px] text-slate-500 truncate min-w-0">{frame.prompt}</span>
@@ -172,9 +171,7 @@ export default function FrameCard({
               aria-expanded={isRegenMenuOpen}
               className="h-full px-3 text-[11px] bg-[#619CD1] text-white rounded font-bold hover:bg-[#4A84BA] transition-colors disabled:opacity-50 flex items-center justify-center gap-1"
             >
-              {frame.isLoading
-                ? "..."
-                : phrase(dictionary, "imagegen_regenerate", language) || "재생성"}
+              {frame.isLoading ? "..." : t("imagegen_regenerate")}
               <ChevronDown className="w-2.5 h-2.5" />
             </button>
 
@@ -191,10 +188,9 @@ export default function FrameCard({
                   }}
                   className="w-full px-2 py-1.5 text-left text-[10px] font-bold text-slate-200 hover:bg-slate-700 transition-colors"
                 >
-                  {phrase(dictionary, "imagegen_regenerate_full", language) || "전체 재생성"}
+                  {t("imagegen_regenerate_full")}
                   <span className="block text-[9px] font-normal text-slate-500">
-                    {phrase(dictionary, "imagegen_regenerate_full_hint", language) ||
-                      "프롬프트로 이미지 전체를 다시 생성"}
+                    {t("imagegen_regenerate_full_hint")}
                   </span>
                 </button>
                 <button
@@ -205,10 +201,9 @@ export default function FrameCard({
                   }}
                   className="w-full px-2 py-1.5 text-left text-[10px] font-bold text-blue-300 hover:bg-slate-700 transition-colors border-t border-slate-700"
                 >
-                  {phrase(dictionary, "imagegen_regenerate_partial", language) || "부분 재생성"}
+                  {t("imagegen_regenerate_partial")}
                   <span className="block text-[9px] font-normal text-slate-500">
-                    {phrase(dictionary, "imagegen_regenerate_partial_hint", language) ||
-                      "영역을 선택해 해당 부분만 다시 생성"}
+                    {t("imagegen_regenerate_partial_hint")}
                   </span>
                 </button>
               </div>
@@ -223,8 +218,8 @@ export default function FrameCard({
             {frame.isLoading
               ? "..."
               : canRegenerate
-                ? phrase(dictionary, "imagegen_regenerate", language) || "재생성"
-                : phrase(dictionary, "imagegen_generate", language) || "생성"}
+                ? t("imagegen_regenerate")
+                : t("imagegen_generate")}
           </button>
         )}
       </div>
@@ -233,7 +228,7 @@ export default function FrameCard({
       {isPromptOpen && (
         <div className="p-2 bg-slate-900/40 border border-slate-700 rounded space-y-2">
           <span className="text-[9px] font-bold text-slate-500 uppercase">
-            {phrase(dictionary, "imagegen_prompt_edit", language) || "프롬프트 수정"}
+            {t("imagegen_prompt_edit")}
           </span>
           <textarea
             value={frame.prompt}
@@ -248,14 +243,14 @@ export default function FrameCard({
               value={frame.refFrame}
               onChange={(e) => onRefChange(frame.id, e.target.value)}
               className="w-16 text-[10px] bg-slate-900/60 p-1.5 rounded border border-slate-700 text-slate-300 focus:border-cyan-500 outline-none"
-              placeholder={phrase(dictionary, "imagegen_ref", language) || "Ref#"}
-              title={phrase(dictionary, "imagegen_ref_tooltip", language) || "Reference frame label (e.g., 1A). Use this frame's image as reference."}
+              placeholder={t("imagegen_ref")}
+              title={t("imagegen_ref_tooltip")}
             />
             {frame.imageUrl && (
               <button
                 onClick={() => onDownload(frame.id)}
                 className="px-2 py-1.5 text-[10px] bg-slate-700 text-white rounded font-bold hover:bg-slate-600 transition-colors"
-                title={phrase(dictionary, "imagegen_download", language) || "Download"}
+                title={t("imagegen_download")}
               >
                 ⬇️
               </button>
@@ -281,16 +276,16 @@ export default function FrameCard({
                 <button
                   onClick={(e) => { e.stopPropagation(); onDownload(frame.id, false); }}
                   className="w-6 h-6 bg-slate-800/80 rounded flex items-center justify-center text-[10px] hover:bg-slate-700"
-                  title="Download Inpaint"
+                  title={t("imagegen_download_inpaint")}
                 >
                   ⬇️
                 </button>
                 <button
                   onClick={(e) => { e.stopPropagation(); onUseInpaint(frame.id); }}
                   className="px-1.5 h-6 bg-blue-600/90 rounded flex items-center justify-center text-[9px] font-bold text-white hover:bg-blue-500"
-                  title="Use as main frame image"
+                  title={t("imagegen_use_as_main")}
                 >
-                  Use
+                  {t("imagegen_use")}
                 </button>
               </div>
             )}
@@ -301,7 +296,7 @@ export default function FrameCard({
             />
             <div className="absolute bottom-0 left-0 right-0 bg-blue-500/80 py-0.5 text-center">
               <span className="text-[8px] font-black text-white uppercase tracking-widest">
-                Inpaint Result
+                {t("imagegen_inpaint_result")}
               </span>
             </div>
           </div>
@@ -311,7 +306,7 @@ export default function FrameCard({
       {/* 스토리 — narration carried from the storyboard clip */}
       <div className="space-y-1">
         <span className="text-[11px] font-bold text-slate-200 block">
-          {phrase(dictionary, "imagegen_story", language) || "스토리"}
+          {t("imagegen_story")}
         </span>
         <p className="w-full min-h-[64px] text-[10px] text-slate-400 bg-slate-900/60 p-2 rounded border border-slate-700 whitespace-pre-wrap overflow-y-auto max-h-24 no-scrollbar">
           {frame.story}

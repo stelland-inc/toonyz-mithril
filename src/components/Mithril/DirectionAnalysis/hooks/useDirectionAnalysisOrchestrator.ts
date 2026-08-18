@@ -8,6 +8,7 @@ import {
   DirectionAnalysisJobUpdate,
   DirectionAnalysisJobStatus,
 } from '../../services/firestore/jobQueue';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 export type { DirectionAnalysisJobUpdate, DirectionAnalysisJobStatus };
 
@@ -36,6 +37,7 @@ export function useDirectionAnalysisOrchestrator({
   onJobUpdate,
   enabled = true,
 }: UseDirectionAnalysisOrchestratorOptions) {
+  const { t } = useLanguage();
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const onJobUpdateRef = useRef(onJobUpdate);
   const activeJobIdRef = useRef<string | null>(null);
@@ -139,15 +141,15 @@ export function useDirectionAnalysisOrchestrator({
       const data = await response.json();
 
       if (!response.ok) {
-        return { success: false, error: data.error || 'Failed to submit direction analysis job' };
+        return { success: false, error: data.error || t('direction_analysis_submit_job_failed') };
       }
 
       activeJobIdRef.current = data.jobId;
       return { success: true, jobId: data.jobId, status: data.status, createdAt: data.createdAt };
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+      return { success: false, error: error instanceof Error ? error.message : t('direction_analysis_unknown_error') };
     }
-  }, [projectId, customApiKey]);
+  }, [projectId, customApiKey, t]);
 
   const cancelJob = useCallback(async (jobId: string): Promise<{ success: boolean; error?: string }> => {
     try {
@@ -160,15 +162,15 @@ export function useDirectionAnalysisOrchestrator({
       const data = await response.json();
 
       if (!response.ok) {
-        return { success: false, error: data.error || 'Failed to cancel job' };
+        return { success: false, error: data.error || t('direction_analysis_cancel_job_failed') };
       }
 
       activeJobIdRef.current = null;
       return { success: true };
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : 'Unknown error' };
+      return { success: false, error: error instanceof Error ? error.message : t('direction_analysis_unknown_error') };
     }
-  }, []);
+  }, [t]);
 
   return {
     submitJob,

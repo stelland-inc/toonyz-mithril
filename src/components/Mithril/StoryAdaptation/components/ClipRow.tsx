@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useLanguage } from "@/contexts/LanguageContext";
 import type { AdaptedClip } from "../../services/firestore/types";
 
 interface ClipRowProps {
@@ -18,6 +19,7 @@ interface CharacterEmotionEditorProps {
 }
 
 function CharacterEmotionEditor({ emotions, onChange }: CharacterEmotionEditorProps) {
+  const { t } = useLanguage();
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
 
@@ -45,7 +47,7 @@ function CharacterEmotionEditor({ emotions, onChange }: CharacterEmotionEditorPr
         <span
           key={char}
           className="inline-flex items-center gap-0.5 rounded border border-gray-300 bg-gray-50 px-1.5 py-0.5 text-[10px] dark:border-gray-700 dark:bg-gray-800 cursor-pointer hover:border-[#619CD1]"
-          title="Click to edit emotion"
+          title={t("story_adaptation_clip_edit_emotion")}
           onClick={() => handleStartEdit(char, emotion)}
         >
           <span className="font-semibold text-gray-700 dark:text-gray-300">{char}:</span>
@@ -69,6 +71,7 @@ function CharacterEmotionEditor({ emotions, onChange }: CharacterEmotionEditorPr
 }
 
 export function ClipRow({ clip, number, onChange }: ClipRowProps) {
+  const { t } = useLanguage();
   const [showMore, setShowMore] = useState(false);
 
   const inputCls =
@@ -88,7 +91,7 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
       {/* Primary fields — always visible */}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div className="sm:col-span-2">
-          <label className={labelCls}>Action</label>
+          <label className={labelCls}>{t("story_adaptation_clip_action")}</label>
           <textarea
             className={`${inputCls} min-h-[48px] resize-y`}
             rows={2}
@@ -99,19 +102,19 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
         </div>
 
         <div>
-          <label className={labelCls}>Dialogue</label>
+          <label className={labelCls}>{t("story_adaptation_clip_dialogue")}</label>
           <input
             type="text"
             className={inputCls}
             value={clip.dialogue ?? ""}
-            placeholder="Optional dialogue..."
+            placeholder={t("story_adaptation_clip_dialogue_placeholder")}
             onChange={(e) => onChange({ dialogue: e.target.value || undefined })}
             onBlur={(e) => onChange({ dialogue: e.target.value || undefined })}
           />
         </div>
 
         <div>
-          <label className={labelCls}>Emotional Beat</label>
+          <label className={labelCls}>{t("story_adaptation_clip_emotional_beat")}</label>
           <input
             type="text"
             className={inputCls}
@@ -129,7 +132,7 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
         className="flex items-center gap-1 text-[10px] font-medium text-[#619CD1] hover:underline"
         onClick={() => setShowMore((prev) => !prev)}
       >
-        {showMore ? "Less" : "More"}
+        {showMore ? t("story_adaptation_clip_less") : t("story_adaptation_clip_more")}
         <svg
           className={`h-3 w-3 transition-transform ${showMore ? "rotate-180" : ""}`}
           viewBox="0 0 12 12"
@@ -145,19 +148,19 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
       {showMore && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 border-t border-dashed border-gray-200 dark:border-gray-700 pt-2">
           <div>
-            <label className={labelCls}>Focus Character</label>
+            <label className={labelCls}>{t("story_adaptation_clip_focus_character")}</label>
             <input
               type="text"
               className={inputCls}
               value={clip.focusCharacter ?? ""}
-              placeholder="Optional..."
+              placeholder={t("story_adaptation_clip_optional_placeholder")}
               onChange={(e) => onChange({ focusCharacter: e.target.value || undefined })}
               onBlur={(e) => onChange({ focusCharacter: e.target.value || undefined })}
             />
           </div>
 
           <div>
-            <label className={labelCls}>Atmosphere</label>
+            <label className={labelCls}>{t("story_adaptation_clip_atmosphere")}</label>
             <input
               type="text"
               className={inputCls}
@@ -168,19 +171,19 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
           </div>
 
           <div>
-            <label className={labelCls}>Background Context</label>
+            <label className={labelCls}>{t("story_adaptation_clip_background_context")}</label>
             <input
               type="text"
               className={inputCls}
               value={clip.backgroundContext ?? ""}
-              placeholder="Optional..."
+              placeholder={t("story_adaptation_clip_optional_placeholder")}
               onChange={(e) => onChange({ backgroundContext: e.target.value || undefined })}
               onBlur={(e) => onChange({ backgroundContext: e.target.value || undefined })}
             />
           </div>
 
           <div className="sm:col-span-2">
-            <label className={labelCls}>Character Emotions</label>
+            <label className={labelCls}>{t("story_adaptation_clip_character_emotions")}</label>
             <CharacterEmotionEditor
               emotions={clip.characterEmotions}
               onChange={(emotions) => onChange({ characterEmotions: emotions })}
@@ -188,7 +191,7 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
           </div>
 
           <div className="sm:col-span-2">
-            <label className={labelCls}>Characters Featured</label>
+            <label className={labelCls}>{t("story_adaptation_clip_characters_featured")}</label>
             {clip.charactersFeatured.length === 0 ? (
               <span className="text-xs text-gray-400 dark:text-gray-600">—</span>
             ) : (
@@ -206,24 +209,24 @@ export function ClipRow({ clip, number, onChange }: ClipRowProps) {
           </div>
 
           <div className="sm:col-span-2">
-            <label className={labelCls}>Internal Thought</label>
+            <label className={labelCls}>{t("story_adaptation_clip_internal_thought")}</label>
             <input
               type="text"
               className={inputCls}
               value={clip.internalThought ?? ""}
-              placeholder="Optional..."
+              placeholder={t("story_adaptation_clip_optional_placeholder")}
               onChange={(e) => onChange({ internalThought: e.target.value || undefined })}
               onBlur={(e) => onChange({ internalThought: e.target.value || undefined })}
             />
           </div>
 
           <div className="sm:col-span-2">
-            <label className={labelCls}>Prop Notes</label>
+            <label className={labelCls}>{t("story_adaptation_clip_prop_notes")}</label>
             <input
               type="text"
               className={inputCls}
               value={clip.propNotes ?? ""}
-              placeholder="Optional..."
+              placeholder={t("story_adaptation_clip_optional_placeholder")}
               onChange={(e) => onChange({ propNotes: e.target.value || undefined })}
               onBlur={(e) => onChange({ propNotes: e.target.value || undefined })}
             />

@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { ChevronDown, ChevronRight, User, Package, ImageIcon, Pencil, X } from "lucide-react";
 import { useMithril } from "./MithrilContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import type { PropMetadata } from "./PropDesigner/types";
 import type { BackgroundMetadata } from "./BgSheetGenerator/types";
 import { getBackgroundSlotNumber } from "./shared/backgroundResolution";
@@ -15,6 +16,7 @@ interface AssetCardProps {
 }
 
 function AssetCard({ imageUrl, name, onRename, onRemove }: AssetCardProps) {
+  const { t } = useLanguage();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -58,7 +60,7 @@ function AssetCard({ imageUrl, name, onRename, onRemove }: AssetCardProps) {
           <button
             onClick={() => { setDraft(name); setEditing(true); }}
             className="text-gray-400 hover:text-gray-200 transition-colors"
-            title="Rename asset"
+            title={t("mithril_asset_rename")}
           >
             <Pencil className="h-3 w-3" />
           </button>
@@ -67,7 +69,7 @@ function AssetCard({ imageUrl, name, onRename, onRemove }: AssetCardProps) {
           <button
             onClick={onRemove}
             className="text-gray-400 hover:text-red-400 transition-colors"
-            title="Remove from assets"
+            title={t("mithril_asset_remove")}
           >
             <X className="h-3 w-3" />
           </button>
@@ -123,6 +125,7 @@ const BACKGROUND_ANGLES = [
 type BackgroundWithImage = { bg: BackgroundMetadata; imageUrl: string; angle: string; slotLabel: string };
 
 export default function SidebarAssetSection() {
+  const { t } = useLanguage();
   const { propDesignerGenerator, bgSheetGenerator, renameProp, unpushProp, unpushBg } = useMithril();
 
   const allProps = propDesignerGenerator.result?.props ?? [];
@@ -157,10 +160,10 @@ export default function SidebarAssetSection() {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-        Assets
+        {t("mithril_assets_section")}
       </p>
       {characters.length > 0 && (
-        <Subsection label="Characters" icon={<User className="h-3.5 w-3.5" />} count={characters.length}>
+        <Subsection label={t("mithril_assets_characters")} icon={<User className="h-3.5 w-3.5" />} count={characters.length}>
           {characters.map(p => (
             <AssetCard
               key={p.id}
@@ -173,7 +176,7 @@ export default function SidebarAssetSection() {
         </Subsection>
       )}
       {objects.length > 0 && (
-        <Subsection label="Objects" icon={<Package className="h-3.5 w-3.5" />} count={objects.length}>
+        <Subsection label={t("mithril_assets_objects")} icon={<Package className="h-3.5 w-3.5" />} count={objects.length}>
           {objects.map(p => (
             <AssetCard
               key={p.id}
@@ -186,7 +189,7 @@ export default function SidebarAssetSection() {
         </Subsection>
       )}
       {backgrounds.length > 0 && (
-        <Subsection label="Backgrounds" icon={<ImageIcon className="h-3.5 w-3.5" />} count={backgrounds.length}>
+        <Subsection label={t("mithril_assets_backgrounds")} icon={<ImageIcon className="h-3.5 w-3.5" />} count={backgrounds.length}>
           {backgrounds.map(({ bg, imageUrl, angle, slotLabel }) => (
             <AssetCard
               key={`${bg.id}-${angle}`}

@@ -3,7 +3,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import { Brush, Eraser, Undo2, X, Upload, Image as ImageIcon } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { phrase } from "@/utils/phrases";
 
 interface BgSheetImageEditorProps {
   initialImage: string | null;
@@ -28,7 +27,7 @@ export default function BgSheetImageEditor({
   onClose,
   onSave,
 }: BgSheetImageEditorProps) {
-  const { language, dictionary } = useLanguage();
+  const { t } = useLanguage();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [isDrawing, setIsDrawing] = useState(false);
@@ -212,13 +211,13 @@ export default function BgSheetImageEditor({
         {/* Sidebar */}
         <div className="w-full md:w-72 bg-gray-800 flex flex-col p-4 shrink-0 border-b md:border-b-0 md:border-r border-gray-700 overflow-y-auto" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
           <h3 className="text-[#619CD1] font-bold text-xl mb-4">
-            {phrase(dictionary, "editor_drawing_tools", language)}
+            {t("editor_drawing_tools")}
           </h3>
 
           {/* Color Picker */}
           <div className="mb-4">
             <label className="block text-gray-400 text-sm font-medium mb-2">
-              {phrase(dictionary, "editor_color", language)}
+              {t("editor_color")}
             </label>
             <div className="grid grid-cols-6 gap-2 mb-2">
               {colors.map((c) => (
@@ -254,7 +253,7 @@ export default function BgSheetImageEditor({
           {/* Brush Size */}
           <div className="mb-4">
             <label className="block text-gray-400 text-sm font-medium mb-2">
-              {phrase(dictionary, "editor_brush_size", language)}: {brushSize}px
+              {t("editor_brush_size")}: {brushSize}px
             </label>
             <input
               type="range"
@@ -272,13 +271,13 @@ export default function BgSheetImageEditor({
               onClick={handleUndo}
               className="w-full py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-gray-300 font-medium flex items-center justify-center gap-2 transition-colors text-sm"
             >
-              <Undo2 className="w-4 h-4" /> {phrase(dictionary, "editor_undo", language)}
+              <Undo2 className="w-4 h-4" /> {t("editor_undo")}
             </button>
             <button
               onClick={handleClear}
               className="w-full py-2 bg-red-900/30 hover:bg-red-900/50 border border-red-800/30 rounded-lg text-red-300 font-medium transition-colors text-sm"
             >
-              {phrase(dictionary, "editor_clear_all", language)}
+              {t("editor_clear_all")}
             </button>
             <div className="flex gap-2 mt-1">
               <button
@@ -289,7 +288,7 @@ export default function BgSheetImageEditor({
                     : "bg-gray-700 text-gray-400"
                 }`}
               >
-                <Brush className="w-4 h-4" /> {phrase(dictionary, "editor_brush", language)}
+                <Brush className="w-4 h-4" /> {t("editor_brush")}
               </button>
               <button
                 onClick={() => setTool("eraser")}
@@ -299,7 +298,7 @@ export default function BgSheetImageEditor({
                     : "bg-gray-700 text-gray-400"
                 }`}
               >
-                <Eraser className="w-4 h-4" /> {phrase(dictionary, "editor_eraser", language)}
+                <Eraser className="w-4 h-4" /> {t("editor_eraser")}
               </button>
             </div>
           </div>
@@ -307,16 +306,16 @@ export default function BgSheetImageEditor({
           {/* Style Reference */}
           <div className="mb-4 flex-1">
             <label className="text-gray-400 text-xs uppercase tracking-wider font-bold mb-2 flex items-center justify-between">
-              {phrase(dictionary, "editor_style_reference", language)}
+              {t("editor_style_reference")}
               <span className="text-[10px] bg-gray-700 px-2 py-0.5 rounded text-gray-500 normal-case font-normal">
-                {phrase(dictionary, "editor_optional", language)}
+                {t("editor_optional")}
               </span>
             </label>
             {!styleRef ? (
               <label className="flex flex-col items-center justify-center w-full h-20 border-2 border-gray-600 border-dashed rounded-lg cursor-pointer hover:bg-gray-700 transition group">
                 <Upload className="w-5 h-5 text-gray-500 group-hover:text-gray-300" />
                 <span className="text-xs text-gray-500 mt-1 group-hover:text-gray-300">
-                  {phrase(dictionary, "editor_upload_image", language)}
+                  {t("editor_upload_image")}
                 </span>
                 <input
                   type="file"
@@ -330,12 +329,12 @@ export default function BgSheetImageEditor({
                 <img
                   src={`data:image/jpeg;base64,${styleRef}`}
                   className="w-full h-full object-cover"
-                  alt="Style Ref"
+                  alt={t("editor_style_reference")}
                 />
                 <button
                   onClick={() => setStyleRef(null)}
                   className="absolute top-2 right-2 bg-black/70 p-1.5 rounded-full text-white hover:bg-red-500 transition opacity-0 group-hover:opacity-100"
-                  title={phrase(dictionary, "editor_remove_reference", language)}
+                  title={t("editor_remove_reference")}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -343,7 +342,7 @@ export default function BgSheetImageEditor({
             )}
             {styleRef && (
               <p className="text-[10px] text-gray-500 mt-1">
-                {phrase(dictionary, "editor_style_applied", language)}
+                {t("editor_style_applied")}
               </p>
             )}
           </div>
@@ -356,13 +355,13 @@ export default function BgSheetImageEditor({
               className="w-full py-3 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed text-white font-bold rounded-lg shadow-lg flex items-center justify-center gap-2 transition-transform active:scale-95"
             >
               {isSaving ? <LoadingSpinner /> : <ImageIcon className="w-5 h-5" />}
-              {isSaving ? phrase(dictionary, "editor_processing", language) : phrase(dictionary, "editor_apply_to_frame", language)}
+              {isSaving ? t("editor_processing") : t("editor_apply_to_frame")}
             </button>
             <button
               onClick={onClose}
               className="w-full py-3 bg-gray-700 hover:bg-gray-600 text-white font-bold rounded-lg transition-colors"
             >
-              {phrase(dictionary, "close", language)}
+              {t("close")}
             </button>
           </div>
         </div>

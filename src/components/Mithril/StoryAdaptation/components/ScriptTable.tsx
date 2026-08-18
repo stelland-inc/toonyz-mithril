@@ -2,7 +2,6 @@
 
 import { ChevronDown, ChevronRight, ArrowUp, ArrowDown, Trash2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { phrase } from "@/utils/phrases";
 import { SceneDetailPanel } from "./SceneDetailPanel";
 import { HookTypeBadge } from "./HookTypeBadge";
 import { DirectionArchetypeBadge } from "./DirectionArchetypeBadge";
@@ -56,21 +55,20 @@ export function ScriptTable({
   directionValidation,
   references,
 }: ScriptTableProps) {
-  const { language, dictionary } = useLanguage();
-  const t = (key: string, fallback: string) => phrase(dictionary, key, language) || fallback;
+  const { t } = useLanguage();
 
   return (
     <div className="overflow-hidden rounded-lg border border-gray-200 dark:border-gray-800">
       {/* Column header */}
       <div className="flex bg-gray-100 text-sm font-medium text-gray-700 dark:bg-gray-900/60 dark:text-gray-300">
         <div className="w-16 shrink-0 border-r border-gray-200 px-2 py-2 text-center dark:border-gray-800">
-          {t("story_adaptation_col_clip", "클립")}
+          {t("story_adaptation_col_clip")}
         </div>
         <div className="flex-1 border-r border-gray-200 px-3 py-2 text-center dark:border-gray-800">
-          {t("story_adaptation_col_story", "스토리")}
+          {t("story_adaptation_col_story")}
         </div>
         <div className="flex-1 px-3 py-2 text-center">
-          {t("story_adaptation_col_dialogue", "대사")}
+          {t("story_adaptation_col_dialogue")}
         </div>
       </div>
 
@@ -106,7 +104,7 @@ export function ScriptTable({
                 <div className="-my-1 flex shrink-0 flex-col">
                   <button
                     type="button"
-                    aria-label="Move scene up"
+                    aria-label={t("story_adaptation_move_scene_up")}
                     className="text-gray-400 hover:text-[#619CD1] disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
                     disabled={sceneIndex === 0}
                     onClick={(e) => {
@@ -118,7 +116,7 @@ export function ScriptTable({
                   </button>
                   <button
                     type="button"
-                    aria-label="Move scene down"
+                    aria-label={t("story_adaptation_move_scene_down")}
                     className="text-gray-400 hover:text-[#619CD1] disabled:cursor-not-allowed disabled:opacity-30 dark:text-gray-500"
                     disabled={sceneIndex === scenes.length - 1}
                     onClick={(e) => {
@@ -134,7 +132,7 @@ export function ScriptTable({
               {onDeleteScene && (
                 <button
                   type="button"
-                  aria-label="Delete scene"
+                  aria-label={t("story_adaptation_delete_scene")}
                   className="shrink-0 text-gray-400 hover:text-red-500 dark:text-gray-500"
                   onClick={(e) => {
                     e.stopPropagation();
@@ -150,7 +148,7 @@ export function ScriptTable({
               </span>
 
               <span className="flex-1 truncate text-sm font-bold text-gray-900 dark:text-gray-100">
-                {t("story_adaptation_scene", "장면")} {sceneIndex + 1}: {scene.sceneTitle}
+                {t("story_adaptation_scene")} {sceneIndex + 1}: {scene.sceneTitle}
               </span>
 
               <div className="flex shrink-0 items-center gap-2">
@@ -175,7 +173,10 @@ export function ScriptTable({
                   />
                 )}
                 <span className="rounded-full bg-[#619CD1]/15 px-2 py-0.5 text-[10px] font-semibold text-[#619CD1]">
-                  {clips.length} {clips.length === 1 ? "clip" : "clips"}
+                  {clips.length}{" "}
+                  {clips.length === 1
+                    ? t("story_adaptation_clip_singular")
+                    : t("story_adaptation_clips_suffix")}
                 </span>
                 {sceneMessages.map((msg, i) => (
                   <span
@@ -190,10 +191,10 @@ export function ScriptTable({
                     }`}
                   >
                     {msg.severity === "HARD"
-                      ? language === "ko" ? "경고" : "HARD"
+                      ? t("story_adaptation_severity_hard")
                       : msg.severity === "WARNING"
-                        ? language === "ko" ? "주의" : "WARN"
-                        : "INFO"}
+                        ? t("story_adaptation_severity_warn")
+                        : t("story_adaptation_severity_info")}
                   </span>
                 ))}
               </div>
@@ -208,7 +209,7 @@ export function ScriptTable({
               />
             ) : clips.length === 0 ? (
               <p className="px-3 py-3 text-xs text-gray-400 dark:text-gray-600">
-                {t("story_adaptation_no_clips", "이 장면에는 클립이 없습니다.")}
+                {t("story_adaptation_no_clips")}
               </p>
             ) : (
               clips.map((clip, clipIndex) => (
@@ -225,7 +226,7 @@ export function ScriptTable({
                   <div className="flex-1 whitespace-pre-wrap break-words px-3 py-2.5">
                     {clip.dialogue?.trim() || (
                       <span className="text-gray-400 dark:text-gray-600">
-                        {t("story_adaptation_empty", "비어있음")}
+                        {t("story_adaptation_empty")}
                       </span>
                     )}
                   </div>
