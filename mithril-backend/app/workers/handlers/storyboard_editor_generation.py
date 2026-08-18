@@ -17,6 +17,11 @@ from app.core.errors import (
 from app.core.retry import RetryState
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
+from app.prompts.storyboard_editor import (
+    ACTIVE_STORYBOARD_EDITOR_GENERATE_PROMPT,
+    ACTIVE_STORYBOARD_EDITOR_REMIX_PROMPT,
+)
+from app.providers.llm.gemini import log_ai_call
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import download_image, upload_image
 
@@ -264,20 +269,7 @@ async def _call_gemini_generate(
     """Call Gemini API for image generation (manga panel -> anime frame)."""
     final_prompt = _append_suffix(job.prompt)
 
-    system_instruction = f"""
-You are an expert anime production artist.
-GOAL: Generate a clean, high-quality anime screenshot (GENGA style).
-
-MANDATORY CLEANUP RULES:
-1. **DELETE ALL TEXT**: Strictly remove any and all speech bubbles, narration boxes, on-screen text, and typography.
-2. **DELETE SFX**: Remove all sound effect text (onomatopoeia).
-3. **DELETE BORDERS**: Remove all manga panel borders and frame lines.
-4. **COLOR CONSISTENCY**: Use the provided "Asset Reference" images for exact hair, skin, and outfit colors.
-5. **COMPOSITION**: If a manga panel is provided, maintain the EXACT pose and camera angle, but convert the art style into a polished anime frame.
-
-Output ONLY the clean visual frame.
-Current Scene: {final_prompt}
-"""
+    system_instruction = ACTIVE_STORYBOARD_EDITOR_GENERATE_PROMPT.render(final_prompt=final_prompt)
 
     parts: list = []
 
@@ -307,7 +299,18 @@ Current Scene: {final_prompt}
             ),
         )
 
+    import time as _time
+    _started = _time.monotonic()
     response = await asyncio.to_thread(_generate)
+    # #717 — prompt_version reaches a structured log line, same convention as
+    # app/providers/image/gemini.py.
+    log_ai_call(
+        stage=ACTIVE_STORYBOARD_EDITOR_GENERATE_PROMPT.id,
+        prompt_version=ACTIVE_STORYBOARD_EDITOR_GENERATE_PROMPT.version,
+        model="gemini-2.5-flash-image",
+        latency_ms=(_time.monotonic() - _started) * 1000,
+        status="success",
+    )
     return _extract_image_from_response(response)
 
 
@@ -321,13 +324,9 @@ async def _call_gemini_remix(
     if not original_image:
         raise VideoJobError.invalid_request("Original image is required for remix")
 
-    system_msg = f"""
-Modify the provided anime screenshot.
-Instruction: {job.remix_prompt}
-Context: {job.original_context}
-STRICTLY maintain character colors from Asset References and overall style.
-REMOVE all text, bubbles, and borders.
-"""
+    system_msg = ACTIVE_STORYBOARD_EDITOR_REMIX_PROMPT.render(
+        remix_prompt=job.remix_prompt, original_context=job.original_context
+    )
 
     parts: list = []
 
@@ -355,7 +354,18 @@ REMOVE all text, bubbles, and borders.
             ),
         )
 
+    import time as _time
+    _started = _time.monotonic()
     response = await asyncio.to_thread(_generate)
+    # #717 — prompt_version reaches a structured log line, same convention as
+    # app/providers/image/gemini.py.
+    log_ai_call(
+        stage=ACTIVE_STORYBOARD_EDITOR_REMIX_PROMPT.id,
+        prompt_version=ACTIVE_STORYBOARD_EDITOR_REMIX_PROMPT.version,
+        model="gemini-2.5-flash-image",
+        latency_ms=(_time.monotonic() - _started) * 1000,
+        status="success",
+    )
     return _extract_image_from_response(response)
 
 

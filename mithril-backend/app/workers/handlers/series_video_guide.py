@@ -17,8 +17,8 @@ from app.config import get_settings
 from app.core.series_video_guide import normalize_guide_output
 from app.core.series_video_guide import build_glossary_summary, sample_episode_slices
 from app.prompts.series_video_guide import (
+    ACTIVE_SERIES_VIDEO_GUIDE_PROMPT,
     SERIES_VIDEO_GUIDE_SCHEMA,
-    _build_series_video_guide_prompt,
 )
 from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
@@ -89,7 +89,9 @@ async def generate_series_video_guide(
 
     provider = get_llm_provider(settings.story_adaptation_llm_provider)
     model = settings.story_adaptation_reasoning_llm_model
-    prompt = _build_series_video_guide_prompt(glossary_summary, episode_samples, genre_hint)
+    prompt = ACTIVE_SERIES_VIDEO_GUIDE_PROMPT.render(
+        glossary_summary=glossary_summary, episode_samples=episode_samples, genre_hint=genre_hint,
+    )
 
     raw_data, usage = await provider.generate_structured(
         model,
@@ -98,7 +100,7 @@ async def generate_series_video_guide(
         api_key=resolved_api_key,
         temperature=0.3,
         max_retries=1,
-        meta={"stage": "series_video_guide", "prompt_version": "v1"},
+        meta={"stage": "series_video_guide", "prompt_version": ACTIVE_SERIES_VIDEO_GUIDE_PROMPT.version},
     )
 
     try:

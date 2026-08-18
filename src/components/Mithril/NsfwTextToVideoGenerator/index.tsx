@@ -5,6 +5,7 @@ import { Loader2, Trash2, ChevronDown, Video } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { getImageGenFrames } from "../services/firestore/imageGen";
+import { recordPromptProvenance } from "../services/firestore/promptProvenance";
 import {
   getT2VNsfwVideoMeta,
   getT2VNsfwClips,
@@ -361,7 +362,14 @@ export default function NsfwTextToVideoGenerator() {
         const err = await res.json();
         throw new Error(err.error || "Failed to revise prompt");
       }
-      const { revisedPrompt } = await res.json();
+      const { revisedPrompt, promptProvenance } = await res.json();
+
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, promptProvenance);
+      }
+
       setClips((prev) => prev.map((c) =>
         c.clipNumber === clipNumber ? { ...c, videoPrompt: revisedPrompt } : c
       ));
@@ -372,7 +380,7 @@ export default function NsfwTextToVideoGenerator() {
     } finally {
       setRevisingClips((prev) => { const s = new Set(prev); s.delete(clipNumber); return s; });
     }
-  }, [clips, toast]);
+  }, [clips, currentProjectId, toast]);
 
   const handleClear = useCallback(async () => {
     if (!confirm("Clear all video data for this project?")) return;

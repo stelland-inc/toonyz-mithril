@@ -19,17 +19,20 @@ from app.core.errors import (
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
 from app.prompts.i2v_action_script import (
+    ACTIVE_I2V_ACTION_SCRIPT_PROMPT,
     I2V_ACTION_SCRIPT_SCHEMA,
     _apply_i2v_action_script,
     _build_i2v_action_script_prompt,
 )
 from app.prompts.i2v_video_prompt import (
+    ACTIVE_I2V_VIDEO_PROMPT_PROMPT,
     I2V_VIDEO_PROMPT_SCHEMA,
     _apply_i2v_video_prompts,
     _build_i2v_video_prompt_prompt,
 )
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service
+from app.services.prompt_provenance import record_prompt_call
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -414,7 +417,7 @@ async def _generate_i2v_action_script(job: JobDocument, api_key: str, scenes: li
             api_key=api_key,
             temperature=0.4,
             max_retries=1,
-            meta={"stage": "i2v_action_script", "prompt_version": "v1"},
+            meta={"stage": "i2v_action_script", "prompt_version": ACTIVE_I2V_ACTION_SCRIPT_PROMPT.version},
         )
         from app.services.credits import get_credits_service, get_text_cost_from_usage
         await get_credits_service().record_credit(
@@ -422,6 +425,12 @@ async def _generate_i2v_action_script(job: JobDocument, api_key: str, scenes: li
             job_type=job.type.value, provider_id="gemini_text",
             cost_usd=get_text_cost_from_usage(model, _u),
         )
+        try:
+            await record_prompt_call(
+                get_job_queue_service(), job.id, ACTIVE_I2V_ACTION_SCRIPT_PROMPT, model
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job.id}", exc_info=True)
         items = raw_data.get("scenes", [])
         if isinstance(items, list):
             _apply_i2v_action_script(scenes, items)
@@ -448,7 +457,7 @@ async def _generate_i2v_video_prompts(job: JobDocument, api_key: str, result: di
             api_key=api_key,
             temperature=0.4,
             max_retries=1,
-            meta={"stage": "i2v_video_prompt", "prompt_version": "v1"},
+            meta={"stage": "i2v_video_prompt", "prompt_version": ACTIVE_I2V_VIDEO_PROMPT_PROMPT.version},
         )
         from app.services.credits import get_credits_service, get_text_cost_from_usage
         await get_credits_service().record_credit(
@@ -456,6 +465,12 @@ async def _generate_i2v_video_prompts(job: JobDocument, api_key: str, result: di
             job_type=job.type.value, provider_id="gemini_text",
             cost_usd=get_text_cost_from_usage(model, _u),
         )
+        try:
+            await record_prompt_call(
+                get_job_queue_service(), job.id, ACTIVE_I2V_VIDEO_PROMPT_PROMPT, model
+            )
+        except Exception:
+            logger.warning(f"Failed to record prompt provenance for job {job.id}", exc_info=True)
         items = raw_data.get("scenes", [])
         if isinstance(items, list):
             _apply_i2v_video_prompts(scenes, items)

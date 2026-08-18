@@ -6,6 +6,8 @@ import { CharacterRosterEntry, getPanelColorizerMeta, saveCharacterRoster, updat
 import { updateCharacterIdsAcrossPanels } from '../../services/firestore/imageSplitter';
 import { uploadI2VCharacterRefImage, uploadI2VCharacterSheetImage, deleteI2VCharacterSheetImage } from '../../services/s3/images';
 import { useCostTracker } from '../../CostContext';
+import { recordPromptProvenance } from '../../services/firestore';
+import type { PromptProvenance } from '@/lib/ai/prompts/provenance';
 
 interface UseCharacterRosterParams {
   projectId: string | null;
@@ -482,8 +484,18 @@ export function useCharacterRoster({
         throw new Error(err.error || 'Character sheet generation failed');
       }
 
-      const result = await res.json() as { imageBase64?: string; error?: string };
+      const result = await res.json() as {
+        imageBase64?: string;
+        error?: string;
+        promptProvenance?: PromptProvenance;
+      };
       if (!result.imageBase64) throw new Error(result.error || 'Character sheet generation returned no image');
+
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (projectId) {
+        await recordPromptProvenance(projectId, result.promptProvenance);
+      }
 
       trackImageGeneration();
 
@@ -571,8 +583,16 @@ export function useCharacterRoster({
         throw new Error(err.error || 'Palette suggestion failed');
       }
 
-      const result = await res.json() as { success: boolean; palettes: Array<{ character_id: string; colors: { role: string; hex: string }[] }> };
+      const result = await res.json() as {
+        success: boolean;
+        palettes: Array<{ character_id: string; colors: { role: string; hex: string }[] }>;
+        promptProvenance?: PromptProvenance;
+      };
       if (!result.success) throw new Error('Palette suggestion failed');
+
+      if (projectId) {
+        await recordPromptProvenance(projectId, result.promptProvenance);
+      }
 
       const patches = result.palettes.map((p) => ({ id: p.character_id, colors: p.colors }));
 

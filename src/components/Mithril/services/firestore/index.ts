@@ -38,6 +38,8 @@ export * from './storySplitter';
 
 // Stage 5: Story Adaptation — director correction pairs (#736)
 export * from './adaptationPairs';
+// Prompt provenance ledger (#712)
+export * from './promptProvenance';
 
 // Stage 3: Character Sheet
 export * from './characterSheet';

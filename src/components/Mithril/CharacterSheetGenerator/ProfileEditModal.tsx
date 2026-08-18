@@ -4,6 +4,9 @@ import React, { useState, useRef } from "react";
 import { X, Loader2, Sparkles } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 
+import { useProject } from "@/contexts/ProjectContext";
+import { recordPromptProvenance } from "../services/firestore";
+
 interface ProfileEditModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -32,6 +35,7 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
   customApiKey,
 }) => {
   const { t } = useLanguage();
+  const { currentProjectId } = useProject();
   const [editPrompt, setEditPrompt] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,6 +100,12 @@ export const ProfileEditModal: React.FC<ProfileEditModalProps> = ({
 
       if (!response.ok) {
         throw new Error(data.error || t("charsheet_edit_error_failed"));
+      }
+
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
       }
 
       if (data.imageBase64) {

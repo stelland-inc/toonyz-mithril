@@ -19,6 +19,8 @@ from app.core.errors import VideoJobError, classify_exception
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
 from app.prompts.direction_analysis import (
+    ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT,
+    ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT,
     STORY_ANALYSIS_SCHEMA,
     VIDEO_DIRECTION_SCHEMA,
     _build_story_prompt,
@@ -32,6 +34,7 @@ from app.providers.llm import get_llm_provider
 from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.examples import query_direction_examples
 from app.services.firestore import get_db, get_job_queue_service, get_storyboard_service
+from app.services.prompt_provenance import record_prompt_call
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -226,13 +229,19 @@ async def process_direction_analysis(
                 api_key=api_key,
                 temperature=1.0,
                 max_retries=1,
-                meta={"stage": "direction_analysis_story", "prompt_version": "v1"},
+                meta={"stage": "direction_analysis_story", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT.version},
             )
             await get_credits_service().record_credit(
                 user_id=job.user_id, project_id=job.project_id, job_id=job_id,
                 job_type=job.type.value, provider_id="gemini_text",
                 cost_usd=get_text_cost_from_usage(da_model, _u_story),
             )
+            try:
+                await record_prompt_call(
+                    job_queue_service, job_id, ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT, da_model
+                )
+            except Exception:
+                logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
             logger.info(f"[DIRECTION-ANALYSIS] Story Master parsed: {len(story_results)} items")
 
             refreshed = await job_queue_service.get_job(job_id)
@@ -272,7 +281,7 @@ async def process_direction_analysis(
                     temperature=1.0,
                     max_retries=1,
                     max_output_tokens=_VIDEO_MASTER_MAX_OUTPUT_TOKENS,
-                    meta={"stage": "direction_analysis_video", "prompt_version": "v1"},
+                    meta={"stage": "direction_analysis_video", "prompt_version": ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT.version},
                 )
                 results.extend(batch_results)
                 await get_credits_service().record_credit(
@@ -280,6 +289,12 @@ async def process_direction_analysis(
                     job_type=job.type.value, provider_id="gemini_text",
                     cost_usd=get_text_cost_from_usage(da_model, _u_video),
                 )
+                try:
+                    await record_prompt_call(
+                        job_queue_service, job_id, ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT, da_model
+                    )
+                except Exception:
+                    logger.warning(f"Failed to record prompt provenance for job {job_id}", exc_info=True)
                 logger.info(
                     f"[DIRECTION-ANALYSIS] Video Master batch {batch_no}/{len(batches)} "
                     f"parsed: {len(batch_results)} items ({len(clip_batch)} clips sent)"

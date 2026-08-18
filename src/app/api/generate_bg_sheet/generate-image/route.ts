@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertNoPersonAssoc } from "@/lib/ai/personExclusion";
+import { bgGenerateImageNegativeV1 } from '@/lib/ai/prompts/bg-sheet';
+import { buildPromptProvenance } from "@/lib/ai/prompts/provenance";
 
 const MODELSLAB_T2I_URL = "https://modelslab.com/api/v6/images/text2img";
 const MODEL_ID = "z-image-turbo";
@@ -14,8 +16,7 @@ interface GenerateImageRequest {
   negativePrompt?: string;
 }
 
-const BASE_NEGATIVE_PROMPT =
-  "text, speech bubbles, word balloons, captions, watermarks, borders, panel borders, letterbox bars, people, person, human, humans, man, woman, child, character, characters, face, faces, body, bodies, figure, figures, silhouette, silhouettes";
+const BASE_NEGATIVE_PROMPT = bgGenerateImageNegativeV1.render();
 
 function aspectRatioToDimensions(aspectRatio: string): { width: number; height: number } {
   const map: Record<string, { width: number; height: number }> = {
@@ -158,7 +159,13 @@ export async function POST(request: NextRequest) {
     }
 
     const imageBase64 = await downloadAsBase64(imageUrl);
-    return NextResponse.json({ imageBase64 });
+    return NextResponse.json({
+      imageBase64,
+      // Not a Gemini wrapper call, so there is no `meta` to carry a version --
+      // but the negative prompt is authored template text that shapes the
+      // output, so it belongs in the ledger like any other (#712).
+      promptProvenance: buildPromptProvenance(bgGenerateImageNegativeV1, MODEL_ID, 'bg-generate-image'),
+    });
   } catch (error: unknown) {
     console.error("Error in generate_bg_sheet/generate-image API:", error);
 

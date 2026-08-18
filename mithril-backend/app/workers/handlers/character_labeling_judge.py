@@ -19,6 +19,7 @@ import logging
 from typing import Any
 
 from app.config import get_settings
+from app.prompts.character_labeling_judge import ACTIVE_CHARACTER_LABELING_JUDGE_PROMPT
 from app.workers.handlers.judge_qa import run_judge_gate
 
 logger = logging.getLogger(__name__)
@@ -51,33 +52,16 @@ def _response_schema() -> dict:
 
 
 def _build_prompt(episode_text: str, extracted_characters: list[dict]) -> str:
+    """Build the Gate 3 judge prompt (text moved to app/prompts/character_labeling_judge.py, #717)."""
     character_lines = "\n".join(
         f"- {c.get('name', '?')}: role={c.get('role', '?')}, "
         f"isProtagonist={c.get('is_protagonist', False)}, "
         f"background={str(c.get('background_story', ''))[:200]}"
         for c in extracted_characters
     )
-    return f"""You are auditing a character role classification for a creative-writing pipeline.
-
-Each character below was assigned a role (protagonist, antagonist, supporting, or minor)
-by an automated extraction step. Judge ONLY whether the role reflects the character's
-EFFECT ON PLOT (drives decisions, causes consequences, central to conflict/resolution),
-NOT how often they appear or how much dialogue they have. A character who appears in
-every scene but never affects outcomes is still "minor"; a character who appears once
-but triggers the story's turning point is not "minor".
-
-Episode text:
----
-{episode_text[:20000]}
----
-
-Extracted characters and assigned roles:
-{character_lines}
-
-Return JSON only. "verdict" is "fail" if any character's role misrepresents their plot
-effect; otherwise "pass". List every misclassification in "misclassified" with the role
-you would suggest instead. Empty list when verdict is "pass".
-"""
+    return ACTIVE_CHARACTER_LABELING_JUDGE_PROMPT.render(
+        episode_text=episode_text, character_lines=character_lines
+    )
 
 
 async def _judge_fn(job_id: str) -> dict[str, Any]:
@@ -116,7 +100,11 @@ async def _judge_fn(job_id: str) -> dict[str, Any]:
         prompt,
         _response_schema(),
         max_output_tokens=4096,
-        meta={"stage": "gate3_character_labeling_role_judge", "job_id": job_id},
+        meta={
+            "stage": "gate3_character_labeling_role_judge",
+            "job_id": job_id,
+            "prompt_version": ACTIVE_CHARACTER_LABELING_JUDGE_PROMPT.version,
+        },
     )
 
     verdict = str(result.get("verdict") or "pass")

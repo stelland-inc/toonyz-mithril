@@ -29,6 +29,7 @@ import {
   saveStorySplits,
   deleteStorySplits,
   updateStorySplitsJobId,
+  recordPromptProvenance,
   saveCharacterSheetSettings,
   saveCharacter,
   clearCharacterSheet,
@@ -1509,6 +1510,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "API request failed");
 
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
+
       // Update Firestore with new imagePrompt and imagePromptEnd values
       if (currentProjectId) {
         for (let sceneIndex = 0; sceneIndex < data.scenes.length; sceneIndex++) {
@@ -1878,6 +1885,12 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
       });
 
       const data = await response.json();
+      // #712 — direct routes are the pipeline's only unversioned edge
+      // (logAICall is a prod no-op). Best-effort inside the helper.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
+
       if (!response.ok) throw new Error(data.error || "API request failed");
 
       const analyzedBackgrounds: {
@@ -2100,6 +2113,13 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
 
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "API request failed");
+
+      // #712 — direct routes are the only unversioned edge of the pipeline
+      // (logAICall is a prod no-op), so record which prompt produced this.
+      // Best-effort inside the helper; never throws.
+      if (currentProjectId) {
+        await recordPromptProvenance(currentProjectId, data.promptProvenance);
+      }
 
       // Create characters without IDs first
       const charactersFromApi = data.characters.map((c: { name: string; appearance: string; clothing: string; personality: string; backgroundStory: string }) => ({

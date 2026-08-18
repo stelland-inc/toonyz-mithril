@@ -15,6 +15,8 @@ the same shape glossary `variants` use (`id`, `description`) in
 returns.
 """
 
+from app.prompts.base import PromptTemplate
+
 MAX_GUIDE_MOTIFS = 6
 MAX_GUIDE_PROHIBITIONS = 8
 MAX_GUIDE_CHARACTER_NOTES = 10
@@ -206,3 +208,11 @@ def _build_series_video_guide_prompt(
 {episode_samples or "(샘플 없음)"}
 
 위 기준에 따라 JSON으로 출력하세요."""
+
+
+ACTIVE_SERIES_VIDEO_GUIDE_PROMPT = PromptTemplate(
+    id="series_video_guide",
+    version="v1",
+    model="",  # model is chosen at runtime via settings.story_adaptation_reasoning_llm_model
+    _render=_build_series_video_guide_prompt,
+)

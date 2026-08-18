@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { callGeminiImage, normalizeGeminiError } from '@/lib/ai/gemini';
 import { validateImageOutput } from '@/lib/ai/validators/image';
 import { AIOutputError } from '@/lib/ai/errors';
+import { bgFromSketchV1 } from '@/lib/ai/prompts/bg-sheet';
+import { buildPromptProvenance, type PromptProvenance } from "@/lib/ai/prompts/provenance";
+
+// Single-sourced so the model in `params` and the model reported as resolved
+// in provenance can't drift apart (#712).
+const MODEL = "gemini-3-pro-image-preview";
+const STAGE = "bg-generate-from-sketch";
 
 interface GenerateFromSketchRequest {
   sketchBase64: string;
@@ -62,6 +69,11 @@ export async function POST(request: NextRequest) {
     ];
 
     let finalPrompt = prompt;
+    let promptVersion: string | undefined;
+    // Stays undefined when no style reference was supplied — that path passes
+    // the caller's prompt straight through, so there is no authored template to
+    // attribute the output to (#712).
+    let provenance: PromptProvenance | undefined;
 
     if (styleReferenceBase64) {
       // Add style reference as second image
@@ -73,24 +85,9 @@ export async function POST(request: NextRequest) {
       });
 
       // Strict prompt engineering for style transfer
-      finalPrompt = `
-        [SYSTEM INSTRUCTION]
-        You are an expert digital artist.
-
-        INPUTS:
-        - Image 1 (First image provided): Content/Structure Reference. Maintain the pose, composition, and objects from this image exactly.
-        - Image 2 (Second image provided): Style Reference. Use the color palette, art style, lighting, and texture from this image.
-
-        TASK:
-        Redraw Image 1 using the art style of Image 2.
-
-        RULES:
-        1. **IGNORE Image 2's Content**: Do NOT copy the background, characters, or scene details from Image 2. Only copy the *aesthetic*.
-        2. **PRESERVE Image 1's Layout**: The output must look like Image 1 in terms of composition.
-        3. **Sketch Cleanup**: If Image 1 contains rough sketch lines, refine them into finished art.
-
-        User Description: ${prompt}
-      `;
+      finalPrompt = bgFromSketchV1.render({ prompt });
+      promptVersion = bgFromSketchV1.version;
+      provenance = buildPromptProvenance(bgFromSketchV1, MODEL, STAGE);
     }
 
     parts.push({ text: finalPrompt });
@@ -98,7 +95,7 @@ export async function POST(request: NextRequest) {
     const response = await callGeminiImage({
       apiKey,
       params: {
-        model: "gemini-3-pro-image-preview",
+        model: MODEL,
         contents: {
           parts: parts,
         },
@@ -109,7 +106,7 @@ export async function POST(request: NextRequest) {
           },
         },
       },
-      meta: { stage: 'bg-generate-from-sketch', routeKind: 'direct' },
+      meta: { stage: STAGE, routeKind: 'direct', promptVersion },
     });
 
     // Extract image from response
@@ -129,7 +126,7 @@ export async function POST(request: NextRequest) {
             }
             throw err;
           }
-          return NextResponse.json({ imageBase64 });
+          return NextResponse.json({ imageBase64, promptProvenance: provenance });
         }
       }
     }
