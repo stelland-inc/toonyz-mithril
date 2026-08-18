@@ -40,20 +40,20 @@
     "hash": "1fb29e6057f5"
   },
   "character-master-sheet-v1": {
-    "version": "2.0.0",
-    "hash": "53073ad07489"
+    "version": "2.1.0",
+    "hash": "0ac02c1d5d30"
   },
   "character-mode-v1": {
-    "version": "1.0.0",
-    "hash": "7e782d2e6d56"
+    "version": "1.1.0",
+    "hash": "4ee7cd710afa"
   },
   "manga-analyze-storyboard-v1": {
     "version": "1.0.0",
     "hash": "dc79361266fe"
   },
   "manga-character-sheet-v1": {
-    "version": "1.0.0",
-    "hash": "061af07f6b88"
+    "version": "1.1.0",
+    "hash": "0a27e16762f4"
   },
   "manga-detect-character-bbox-v1": {
     "version": "1.0.0",

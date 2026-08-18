@@ -284,7 +284,7 @@ Layer 1(Story Master)에서 각 클립의 `archetype_category`, `scene_archetype
 
 ## 각색 스타일 시드 (adaptation_style_seed) — [강제 상속, 재해석 금지]
 클립에 `adaptation_style_seed`가 포함된 경우, StoryAdaptation(stage 05) 연출 계획이 확정된 것입니다. 참고점이 아니라 상속 대상입니다.
-- `dynamic_description_X`: 시드의 `cinematicApproach`에 명시된 샷 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 **순서 그대로** 따르되, 각 비트를 해당 variant의 imagePrompt 내용에 맞는 구체적인 샷 크기(ECU/CU/MS/LS/WS)·카메라 모드(handheld/push-in/tracking/fixed 등)로 변환하세요.
+- `dynamic_description_X`: 시드의 `cinematicApproach`에 명시된 샷 시퀀스(Visual Hook → 핵심 액션 → 클리프행어/전환)를 **순서 그대로** 따르되, 각 비트를 해당 variant의 imagePrompt 내용에 맞는 구체적인 샷 크기(ECU 8-18° / CU 18-29° / MS 29-47° / LS 47-84° / WS 84-107°, 화각까지 병기)·카메라 모드(handheld/push-in/tracking/fixed 등)로 변환하세요.
 - `style_mood`: 시드의 `directionStyleMood` 톤을 유지하세요. 톤을 바꾸지 마세요.
 - **재해석은 예외적으로만** 허용됩니다: imagePrompt가 시드의 방향과 **명백히 모순**될 때만, 그리고 그 경우 `seed_override_reason` 필드에 사유를 명시하세요. 사유 없는 임의 재해석은 금지입니다.
 시드가 없는 클립은 `attention_X`와 imagePrompt만으로 추론하세요 (기존 동작 유지).
@@ -336,7 +336,7 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
   추론하세요 (기존 동작 유지) — 이 절은 해당 클립에 적용하지 마세요.
 
 각 `dynamic_description_X`는 2–3개의 순차적 샷을 현재형으로 묘사하세요. 각 샷은 반드시 다음 3요소를 모두 포함해야 합니다:
-- **샷 크기**: ECU / CU / MS / LS / WS 중 하나
+- **샷 크기**: ECU(8-18°) / CU(18-29°) / MS(29-47°) / LS(47-84°) / WS(84-107°) 중 하나 — 화각(°)까지 함께 표기
 - **카메라 모드**: handheld / slow push-in / tracking / fixed / slow pull-out / pan / orbit 중 하나
 - **모션 진폭**: micro(눈꺼풀·손가락 등 미세동작) / moderate(고개·상체 움직임) / large(전신 이동·격렬한 동작) 중 하나 — 반드시 명시
 
@@ -386,7 +386,7 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 
 ## 컷 규칙 (Cut Rules — Seedance 2.0)
 
-**Double Contrast**: 모든 컷은 샷 크기(ECU/CU/MS/LS/WS)와 카메라 모드(handheld/push-in/tracking/fixed 등) 둘 다 변경해야 합니다. 샷 크기만 바꾸거나 카메라 모드만 바꾸는 컷은 금지입니다.
+**Double Contrast**: 모든 컷은 샷 크기(ECU 8-18° / CU 18-29° / MS 29-47° / LS 47-84° / WS 84-107°, 화각까지 병기)와 카메라 모드(handheld/push-in/tracking/fixed 등) 둘 다 변경해야 합니다. 샷 크기만 바꾸거나 카메라 모드만 바꾸는 컷은 금지입니다.
 
 **Re-anchoring after 180°**: 180° 교차 컷(axis crossing) 이후 다음 컷은 반드시 공간 축(spatial axis)을 재확립하는 샷으로 시작해야 합니다.
 
@@ -416,13 +416,13 @@ imagePrompt에는 보이지 않더라도 clip_narrative가 요구하는 모션(�
 예시: "Low side-light from frame-left, warm amber, hard shadow cutting across the face."
 
 ## Negative Constraints 작성 규칙
-영상 생성 모델에 전달할 품질 방지 지시어를 작성하세요. 씬 특성에 맞게 선택적으로 추가하세요.
-기본 포함: "avoid jitter, avoid bent limbs"
-- 감정·정적 씬 추가: "avoid sudden cuts, avoid motion blur"
-- 전투·액션 씬 추가: "avoid floating objects, avoid physics errors"
-- 다수 인물 씬 추가: "avoid extra limbs, avoid merged figures"
+영상 생성 모델에 전달할 품질 지시어를 작성하세요. "avoid ~" 같은 부정형 대신, 원하는 결과를 긍정문으로 서술하세요. 씬 특성에 맞게 선택적으로 추가하세요.
+기본 포함: "smooth, continuous motion throughout; anatomically correct limbs with natural joint angles"
+- 감정·정적 씬 추가: "continuous unbroken motion within the shot; crisp, stable focus throughout"
+- 전투·액션 씬 추가: "every object maintains visible contact and weight with its surface; physically accurate motion with correct weight and momentum"
+- 다수 인물 씬 추가: "exactly the correct limb count per character, single coherent body; each character rendered as a distinct, clearly separated figure"
 - 입력에 `constraint_notes`(Layer 1에서 전달)가 있으면 반드시 그대로 병합하여 포함하세요.
-예시: "avoid jitter, avoid bent limbs, avoid floating objects, avoid physics errors"
+예시: "smooth, continuous motion throughout; anatomically correct limbs with natural joint angles; every object maintains visible contact and weight with its surface; physically accurate motion with correct weight and momentum"
 
 ## 표현 규칙
 - 마이크로 표정 = 물리 묘사 ("턱을 악물다" O, "화난 표정" X)
@@ -776,6 +776,6 @@ ACTIVE_DIRECTION_ANALYSIS_STORY_PROMPT = PromptTemplate(
     _hash_extra=(STORY_MASTER_SYSTEM_PROMPT,),
 )
 ACTIVE_DIRECTION_ANALYSIS_VIDEO_PROMPT = PromptTemplate(
-    id="direction_analysis_video", version="v1", model=MODEL_NAME, _render=_build_video_prompt_input,
+    id="direction_analysis_video", version="v2", model=MODEL_NAME, _render=_build_video_prompt_input,
     _hash_extra=(VIDEO_MASTER_SYSTEM_PROMPT, MULTI_SHOT_RULE_TEXT),
 )

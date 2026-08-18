@@ -103,15 +103,15 @@ export const characterDetectModesV1: PromptTemplate<CharacterDetectModesVars> = 
 
 export const characterMasterSheetV1: PromptTemplate<CharacterMasterSheetVars> = {
   id: 'character-master-sheet-v1',
-  version: '2.0.0',
+  version: '2.1.0',
   model: 'gemini-3-pro-image-preview',
-  render: ({ characterName, characterDetails }) => `Create a white background character IDENTITY SHEET for "${characterName}", using the reference image as the exact visual anchor.
+  render: ({ characterName, characterDetails }) => `Create a neutral mid-grey background character IDENTITY SHEET for "${characterName}", using the reference image as the exact visual anchor.
 
 This is a series-wide identity anchor — it must lock the character's design once, not compose a scene. Do not invent a pose or outfit beyond what the reference shows.
 
 Arrange a clean 16:9 grid with clearly separated panels, each panel labeled in both Korean and English (예: "정면 / Front", "측면 / Side"):
 
-TURNAROUND (7 panels, full body, same outfit and proportions in every panel):
+TURNAROUND (7 panels, full body, same outfit and proportions in every panel, HEAD CROPPED OUT — frame from the neck down only, hands empty holding nothing):
 1. 정면 / Front
 2. 3/4 정면 / 3/4 Front
 3. 측면 / Side
@@ -139,7 +139,9 @@ Stamp a legible "[DO NOT CHANGE / 변경 금지]" text block into a corner of th
 CRITICAL REQUIREMENTS:
 - Maintain EXACT consistency with the reference image for: hair length/style/color, eye color, facial features, core outfit, body proportions, across every panel
 - Do NOT invent props, bags, accessories, or objects that are not in the reference image or character details
-- White or clean neutral background, no scene/environment
+- Hands empty in every panel — no held props
+- Neutral mid-grey background, soft directional light, no hard shadows, no blown highlights, no scene/environment
+- No studio, no equipment, no visible walls. No rim light.
 - High detail on facial features in the expression panels
 
 Character details: ${characterDetails}`,
@@ -147,7 +149,7 @@ Character details: ${characterDetails}`,
 
 export const characterModeV1: PromptTemplate<CharacterModeVars> = {
   id: 'character-mode-v1',
-  version: '1.0.0',
+  version: '1.1.0',
   model: 'gemini-3-pro-image-preview',
   render: ({ modeName, modeDescription, characterDetails }) => `
 Create an alternate character design sheet for mode: "${modeName}"
@@ -157,8 +159,9 @@ Mode Description: ${modeDescription}
 REQUIREMENTS:
 1. MAINTAIN the character's facial features from the reference (hair, eyes, face shape)
 2. Show the character in this new mode/outfit/situation
-3. Include: Full body view + Close-up view
-4. White or clean neutral background
+3. Include: Full body view (head cropped out, framed from the neck down, hands empty) + Close-up view
+4. Neutral mid-grey background, soft directional light, no hard shadows, no blown highlights
+5. No studio, no equipment, no visible walls. No rim light.
 
 Character Details: ${characterDetails}
 
@@ -175,16 +178,17 @@ export interface MangaCharacterSheetVars {
 
 export const mangaCharacterSheetV1: PromptTemplate<MangaCharacterSheetVars> = {
   id: 'manga-character-sheet-v1',
-  version: '1.0.0',
+  version: '1.1.0',
   model: 'gemini-3-pro-image-preview',
   render: ({ name, description, artDirection, colors }) => {
     const palette = colors?.length
       ? colors.map((c) => `${c.role} ${c.hex}`).join(', ')
       : '';
     const lines = [
-      `Character turnaround sheet for "${name}" on a clean white background.`,
+      `Character turnaround sheet for "${name}" on a neutral mid-grey background, soft directional light, no hard shadows.`,
       'Use the reference image as the identity anchor; keep the same face, hair, and outfit.',
-      'Show four full-body views in one row: front, side, back, and 3/4.',
+      'Show four full-body views in one row: front, side, back, and 3/4 — heads cropped out on all four, hands empty in all four.',
+      'No studio, no equipment, no rim light.',
     ];
     if (description) lines.push(`Character: ${description}.`);
     if (artDirection) lines.push(`Style: ${artDirection}.`);
