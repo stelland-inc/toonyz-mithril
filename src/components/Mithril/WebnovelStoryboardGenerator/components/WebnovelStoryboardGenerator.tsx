@@ -4,8 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import * as XLSX from "xlsx";
 import { useMithril } from "../../MithrilContext";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { phrase } from "@/utils/phrases";
-import { Dictionary, Language } from "@/components/Types";
+import type { Translate } from "@/lib/i18n";
 import { useToast } from "@/hooks/use-toast";
 import {
   Download,
@@ -113,15 +112,14 @@ function parseCSV(text: string): string[][] {
 }
 
 interface LoaderProps {
-  dictionary: Dictionary;
-  language: Language;
+  t: Translate;
 }
 
-const Loader: React.FC<LoaderProps> = ({ dictionary, language }) => (
+const Loader: React.FC<LoaderProps> = ({ t }) => (
   <div className="flex flex-col items-center justify-center space-y-4 py-8">
     <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-[#619CD1]"></div>
     <p className="text-sm text-gray-500 dark:text-gray-400">
-      {phrase(dictionary, "storyboard_ai_generating", language)}
+      {t("storyboard_ai_generating")}
     </p>
   </div>
 );
@@ -151,7 +149,7 @@ export default function WebnovelStoryboardGenerator() {
   const { isGenerating, error, scenes, characterIdSummary, genre, activePartIndex } = storyboardGenerator;
   const { schemaScore } = useEvalScores(lastStoryboardJobId);
   const { toast } = useToast();
-  const { language, dictionary } = useLanguage();
+  const { t } = useLanguage();
   const { currentProjectId, currentProject } = useProject();
 
   // Directing style lives at the project root and is also settable from Story
@@ -260,7 +258,11 @@ export default function WebnovelStoryboardGenerator() {
         const raw = JSON.parse(ev.target?.result as string);
         const adaptedScenes: AdaptedScene[] = Array.isArray(raw.adaptedScenes) ? raw.adaptedScenes : [];
         if (adaptedScenes.length === 0) {
-          toast({ variant: "destructive", title: "Invalid file", description: "No adaptedScenes found in the imported JSON." });
+          toast({
+            variant: "destructive",
+            title: t("storyboard_import_invalid_file"),
+            description: t("storyboard_import_no_scenes"),
+          });
           return;
         }
         await saveStoryAdaptationResult({
@@ -271,21 +273,29 @@ export default function WebnovelStoryboardGenerator() {
           estimatedTotalDuration: raw.estimatedTotalDuration ?? "",
           characterSummary: Array.isArray(raw.characterSummary) ? raw.characterSummary : [],
         });
-        toast({ variant: "success", title: "Story Adaptation imported", description: `${adaptedScenes.length} scenes loaded for Part ${selectedSourcePartIndex + 1}.` });
+        toast({
+          variant: "success",
+          title: t("storyboard_adaptation_imported"),
+          description: `${adaptedScenes.length} ${t("storyboard_scenes")} — ${t("storysplitter_part")} ${selectedSourcePartIndex + 1}`,
+        });
       } catch {
-        toast({ variant: "destructive", title: "Import failed", description: "Could not parse the JSON file." });
+        toast({
+          variant: "destructive",
+          title: t("storyboard_import_failed"),
+          description: t("storyboard_import_parse_failed"),
+        });
       }
     };
     reader.readAsText(file);
     e.target.value = "";
-  }, [selectedSourcePartIndex, saveStoryAdaptationResult, toast]);
+  }, [selectedSourcePartIndex, saveStoryAdaptationResult, toast, t]);
 
   const handleGenerate = useCallback(async () => {
     if (splitParts.length === 0) {
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "storysplitter_error", language).replace(":", ""),
-        description: phrase(dictionary, "storyboard_toast_no_parts", language),
+        title: t("storysplitter_error").replace(":", ""),
+        description: t("storyboard_toast_no_parts"),
       });
       return;
     }
@@ -294,8 +304,8 @@ export default function WebnovelStoryboardGenerator() {
     if (!sourceText) {
       toast({
         variant: "destructive",
-        title: phrase(dictionary, "storysplitter_error", language).replace(":", ""),
-        description: phrase(dictionary, "storyboard_toast_empty_part", language),
+        title: t("storysplitter_error").replace(":", ""),
+        description: t("storyboard_toast_empty_part"),
       });
       return;
     }
@@ -403,8 +413,8 @@ export default function WebnovelStoryboardGenerator() {
     if (!storyboardGenerator.error && storyboardGenerator.scenes.length > 0) {
       toast({
         variant: "success",
-        title: phrase(dictionary, "storyboard_toast_generated", language),
-        description: `${storyboardGenerator.scenes.length} ${phrase(dictionary, "storyboard_toast_created_scenes", language)}`,
+        title: t("storyboard_toast_generated"),
+        description: `${storyboardGenerator.scenes.length} ${t("storyboard_toast_created_scenes")}`,
       });
     }
   }, [
@@ -428,8 +438,7 @@ export default function WebnovelStoryboardGenerator() {
     startStoryboardGeneration,
     storyboardGenerator,
     toast,
-    dictionary,
-    language,
+    t,
     skipRag,
   ]);
 
@@ -655,8 +664,8 @@ export default function WebnovelStoryboardGenerator() {
         if (rows.length < 2) {
           toast({
             variant: "destructive",
-            title: phrase(dictionary, "storysplitter_error", language).replace(":", ""),
-            description: phrase(dictionary, "storyboard_csv_import_invalid", language),
+            title: t("storysplitter_error").replace(":", ""),
+            description: t("storyboard_csv_import_invalid"),
           });
           return;
         }
@@ -670,6 +679,10 @@ export default function WebnovelStoryboardGenerator() {
           );
         };
 
+        // Korean spellings here are *input* data, not UI: they match column headers in
+        // operator-supplied CSV/XLSX storyboards. They have to stay literal in both
+        // languages, so they are not translation keys.
+        /* eslint-disable mithril/no-raw-hangul */
         const idx = {
           scene: findIdx(["Scene", "씬", "시나리오"]),
           clip: findIdx(["Clip", "클립", "번호"]),
@@ -707,6 +720,7 @@ export default function WebnovelStoryboardGenerator() {
           trailerScriptKo: findIdx(["Trailer Script (Ko)", "트레일러 스크립트 (Ko)"]),
           trailerScriptEn: findIdx(["Trailer Script (En)", "트레일러 스크립트 (En)"]),
         };
+        /* eslint-enable mithril/no-raw-hangul */
 
         // Detect if this is the new A/B/C/D format
         const hasAbcdFormat = idx.imgA1 !== -1;
@@ -786,38 +800,38 @@ export default function WebnovelStoryboardGenerator() {
           const totalClips = parsedScenes.reduce((acc, s) => acc + s.clips.length, 0);
           toast({
             variant: "success",
-            title: phrase(dictionary, "storyboard_import_success", language),
-            description: `${parsedScenes.length} ${phrase(dictionary, "storyboard_scenes", language)}, ${totalClips} ${phrase(dictionary, "storyboard_clips", language)}`,
+            title: t("storyboard_import_success"),
+            description: `${parsedScenes.length} ${t("storyboard_scenes")}, ${totalClips} ${t("storyboard_clips")}`,
           });
         } else {
           toast({
             variant: "destructive",
-            title: phrase(dictionary, "storysplitter_error", language).replace(":", ""),
-            description: phrase(dictionary, "storyboard_csv_import_invalid", language),
+            title: t("storysplitter_error").replace(":", ""),
+            description: t("storyboard_csv_import_invalid"),
           });
         }
       } catch {
         toast({
           variant: "destructive",
-          title: phrase(dictionary, "storysplitter_error", language).replace(":", ""),
-          description: phrase(dictionary, "storyboard_import_failed", language),
+          title: t("storysplitter_error").replace(":", ""),
+          description: t("storyboard_import_failed"),
         });
       }
     };
 
     reader.readAsText(file);
     event.target.value = "";
-  }, [importStoryboard, toast, dictionary, language, activePartIndex]);
+  }, [importStoryboard, toast, t, activePartIndex]);
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="text-center">
         <h2 className="text-2xl font-bold mb-2">
-          {phrase(dictionary, "storyboard_title", language)}
+          {t("storyboard_title")}
         </h2>
         <p className="text-gray-500 dark:text-gray-400 text-sm">
-          {phrase(dictionary, "storyboard_subtitle", language)}
+          {t("storyboard_subtitle")}
         </p>
       </div>
 
@@ -825,7 +839,7 @@ export default function WebnovelStoryboardGenerator() {
       {splitParts.length > 0 ? (
         <div className="space-y-3">
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-            {phrase(dictionary, "storyboard_select_part", language)}
+            {t("storyboard_select_part")}
           </label>
           <div className="flex flex-wrap gap-2">
             {splitParts.map((_, index) => (
@@ -841,7 +855,7 @@ export default function WebnovelStoryboardGenerator() {
                     : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
                 }`}
               >
-                {phrase(dictionary, "storysplitter_part", language)} {index + 1}
+                {t("storysplitter_part")} {index + 1}
               </button>
             ))}
           </div>
@@ -849,11 +863,11 @@ export default function WebnovelStoryboardGenerator() {
           <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg">
             <div className="flex justify-between items-center mb-2">
               <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                {`${phrase(dictionary, "storysplitter_part", language)} ${selectedSourcePartIndex + 1} ${phrase(dictionary, "storyboard_part_preview", language)}`}
+                {`${t("storysplitter_part")} ${selectedSourcePartIndex + 1} ${t("storyboard_part_preview")}`}
               </span>
               <span className="text-xs text-gray-500 dark:text-gray-400">
                 {(splitParts[selectedSourcePartIndex]?.length ?? 0).toLocaleString()}{" "}
-                {phrase(dictionary, "chars", language)}
+                {t("chars")}
               </span>
             </div>
             <div className="max-h-24 overflow-y-auto scrollbar-hide">
@@ -868,7 +882,7 @@ export default function WebnovelStoryboardGenerator() {
         // No StorySplitter result in context, but multiple parts exist in Firestore — show tabs for navigation
         <div className="space-y-3">
           <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-            {phrase(dictionary, "storyboard_select_part", language)}
+            {t("storyboard_select_part")}
           </label>
           <div className="flex flex-wrap gap-2">
             {getGeneratedPartIndices().map((partIdx) => (
@@ -884,7 +898,7 @@ export default function WebnovelStoryboardGenerator() {
                     : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600"
                 }`}
               >
-                {phrase(dictionary, "storysplitter_part", language)} {partIdx + 1}
+                {t("storysplitter_part")} {partIdx + 1}
               </button>
             ))}
           </div>
@@ -893,8 +907,8 @@ export default function WebnovelStoryboardGenerator() {
         <div className="p-4 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg">
           <p className="text-sm text-yellow-700 dark:text-yellow-400">
             {isStageSkipped(2)
-              ? phrase(dictionary, "storyboard_no_upload", language)
-              : phrase(dictionary, "storyboard_no_parts", language)}
+              ? t("storyboard_no_upload")
+              : t("storyboard_no_parts")}
           </p>
         </div>
       )}
@@ -903,7 +917,7 @@ export default function WebnovelStoryboardGenerator() {
       <div className="border border-gray-200 dark:border-gray-700 rounded-lg p-4 bg-white dark:bg-gray-800 space-y-4">
         <h3 className="font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-2">
           <Settings className="w-5 h-5 text-[#619CD1]" />
-          {phrase(dictionary, "storyboard_config_title", language) || "Generation Configuration"}
+          {t("storyboard_config_title")}
         </h3>
 
         {/* Clip count and Directing Style selectors moved to Story Adaptation
@@ -918,7 +932,7 @@ export default function WebnovelStoryboardGenerator() {
             className="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300"
           >
             {advancedSettingsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            Advanced Settings
+            {t("storyboard_advanced_settings")}
           </button>
 
           {advancedSettingsOpen && (
@@ -927,13 +941,13 @@ export default function WebnovelStoryboardGenerator() {
               <div>
                 <label className="flex items-center gap-2 mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
                   <BookOpen className="w-4 h-4 text-[#619CD1]" />
-                  {phrase(dictionary, "storyboard_story_guide", language) || "Story Guide"}
+                  {t("storyboard_story_guide")}
                 </label>
                 <textarea
                   rows={3}
                   value={customInstruction}
                   onChange={(e) => setCustomInstruction(e.target.value)}
-                  placeholder={phrase(dictionary, "storyboard_story_guide_placeholder", language) || "What to emphasize, what to omit, what narrative to extend..."}
+                  placeholder={t("storyboard_story_guide_placeholder")}
                   className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
                 />
               </div>
@@ -948,7 +962,7 @@ export default function WebnovelStoryboardGenerator() {
                     className="h-4 w-4 rounded border-gray-300 text-[#619CD1] focus:ring-[#619CD1]"
                   />
                   <span className="text-sm text-gray-600 dark:text-gray-400">
-                    No dataset context <span className="text-xs text-gray-400 dark:text-gray-500">(A/B evaluation — disables example injection)</span>
+                    {t("storyboard_skip_rag")} <span className="text-xs text-gray-400 dark:text-gray-500">{t("storyboard_skip_rag_hint")}</span>
                   </span>
                 </label>
               </div>
@@ -971,9 +985,9 @@ export default function WebnovelStoryboardGenerator() {
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <CheckCircle className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
                   {isV2Active ? (
-                    <span className="font-medium text-green-800 dark:text-green-300">Translation mode</span>
+                    <span className="font-medium text-green-800 dark:text-green-300">{t("storyboard_translation_mode")}</span>
                   ) : (
-                    <span className="font-medium text-green-800 dark:text-green-300">Story Adaptation active</span>
+                    <span className="font-medium text-green-800 dark:text-green-300">{t("storyboard_adaptation_active")}</span>
                   )}
                   {selectedStoryAdaptation.genre && (
                     <>
@@ -983,9 +997,9 @@ export default function WebnovelStoryboardGenerator() {
                   )}
                   <span className="text-green-400 dark:text-green-600">·</span>
                   {isV2Active ? (
-                    <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{adaptedScenesArr.length} scenes · {totalClipCount} clips</span>
+                    <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{adaptedScenesArr.length} {t("storyboard_scenes")} · {totalClipCount} {t("storyboard_clips")}</span>
                   ) : (
-                    <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{adaptedScenesArr.length} scenes</span>
+                    <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/60 dark:text-green-300">{adaptedScenesArr.length} {t("storyboard_scenes")}</span>
                   )}
                 </div>
                 <div className="mt-1.5 flex flex-wrap gap-1">
@@ -993,7 +1007,7 @@ export default function WebnovelStoryboardGenerator() {
                     <span key={i} className="rounded border border-green-200 bg-white px-2 py-0.5 text-xs text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300">{scene.sceneTitle}</span>
                   ))}
                   {adaptedScenesArr.length > 4 && (
-                    <span className="text-xs text-green-600 dark:text-green-400">+{adaptedScenesArr.length - 4} more</span>
+                    <span className="text-xs text-green-600 dark:text-green-400">+{adaptedScenesArr.length - 4} {t("storyboard_more_suffix")}</span>
                   )}
                 </div>
                 {/* Action Script — read-only continuous action-line prose (Pass A).
@@ -1005,7 +1019,7 @@ export default function WebnovelStoryboardGenerator() {
                       return actionScript.trim() ? (
                         <details key={i} className="rounded border border-green-200 bg-white px-2.5 py-1.5 dark:border-green-800 dark:bg-green-950/40">
                           <summary className="cursor-pointer text-xs font-semibold text-green-700 dark:text-green-300">
-                            {i + 1}. {scene.sceneTitle} — Action Script
+                            {i + 1}. {scene.sceneTitle} — {t("storyboard_action_script")}
                           </summary>
                           <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-green-800 dark:text-green-200">
                             {actionScript}
@@ -1019,7 +1033,7 @@ export default function WebnovelStoryboardGenerator() {
               {allClipsEmpty && (
                 <div className="rounded-lg border border-yellow-200 bg-yellow-50 px-3 py-2 dark:border-yellow-800 dark:bg-yellow-950/40">
                   <p className="text-xs text-yellow-700 dark:text-yellow-400">
-                    Clip specs missing — storyboard AI will generate clip content freely.
+                    {t("storyboard_clip_specs_missing")}
                   </p>
                 </div>
               )}
@@ -1029,7 +1043,7 @@ export default function WebnovelStoryboardGenerator() {
       ) : (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 dark:border-red-800 dark:bg-red-950/40">
           <p className="mb-2.5 text-sm font-medium text-red-800 dark:text-red-300">
-            Story Adaptation is required before generating the storyboard.
+            {t("storyboard_adaptation_required")}
           </p>
           <div className="flex flex-wrap gap-2">
             <button
@@ -1037,14 +1051,14 @@ export default function WebnovelStoryboardGenerator() {
               className="inline-flex items-center gap-1.5 rounded-md bg-[#619CD1] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#4A84BA]"
             >
               <Sparkles className="h-3.5 w-3.5" />
-              Go to Story Adaptation
+              {t("storyboard_go_to_adaptation")}
             </button>
             <button
               onClick={() => adaptationFileInputRef.current?.click()}
               className="inline-flex items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-50 dark:border-red-700 dark:bg-red-950 dark:text-red-300 dark:hover:bg-red-900/60"
             >
               <Upload className="h-3.5 w-3.5" />
-              Import JSON
+              {t("storyboard_json_import")}
             </button>
           </div>
           <input
@@ -1066,7 +1080,7 @@ export default function WebnovelStoryboardGenerator() {
           className="flex items-center gap-2 px-6 py-3 bg-[#619CD1] hover:bg-[#4A84BA] text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Sparkles className="w-5 h-5" />
-          {isGenerating ? phrase(dictionary, "storyboard_generating", language) : phrase(dictionary, "storyboard_generate", language)}
+          {isGenerating ? t("storyboard_generating") : t("storyboard_generate")}
         </button>
         <button
           onClick={async () => {
@@ -1074,13 +1088,13 @@ export default function WebnovelStoryboardGenerator() {
               await cancelStoryboardGeneration();
               toast({
                 variant: "success",
-                title: "Storyboard generation cancelled",
+                title: t("storyboard_toast_cancelled"),
               });
             } catch (err: unknown) {
               toast({
                 variant: "destructive",
-                title: "Failed to cancel storyboard generation",
-                description: err instanceof Error ? err.message : "An unknown error occurred.",
+                title: t("storyboard_toast_cancel_failed"),
+                description: err instanceof Error ? err.message : t("storyboard_unknown_error"),
               });
             }
           }}
@@ -1088,7 +1102,7 @@ export default function WebnovelStoryboardGenerator() {
           className="flex items-center gap-2 px-4 py-3 bg-red-600 hover:bg-red-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Ban className="w-5 h-5" />
-          Cancel Generation
+          {t("storyboard_cancel_generation")}
         </button>
 
         <input
@@ -1104,7 +1118,7 @@ export default function WebnovelStoryboardGenerator() {
           className="hidden items-center gap-2 px-4 py-3 bg-orange-600 hover:bg-orange-700 text-white font-medium rounded-lg transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <FileSpreadsheet className="w-5 h-5" />
-          {phrase(dictionary, "storyboard_csv_import", language)}
+          {t("storyboard_csv_import")}
         </button>
       </div>
 
@@ -1114,13 +1128,13 @@ export default function WebnovelStoryboardGenerator() {
           className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 px-4 py-3 rounded-lg"
           role="alert"
         >
-          <strong className="font-bold">{phrase(dictionary, "storysplitter_error", language)} </strong>
+          <strong className="font-bold">{t("storysplitter_error")} </strong>
           <span>{error}</span>
         </div>
       )}
 
       {/* Loader */}
-      {isGenerating && <Loader dictionary={dictionary} language={language} />}
+      {isGenerating && <Loader t={t} />}
 
       {/* Results */}
       {scenes.length > 0 && !isGenerating && (
@@ -1129,8 +1143,8 @@ export default function WebnovelStoryboardGenerator() {
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-lg font-bold text-gray-900 dark:text-gray-100">
-                  {phrase(dictionary, "storyboard_generated", language)} ({scenes.length} {phrase(dictionary, "storyboard_scenes", language)},{" "}
-                  {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {phrase(dictionary, "storyboard_clips", language)})
+                  {t("storyboard_generated")} ({scenes.length} {t("storyboard_scenes")},{" "}
+                  {scenes.reduce((acc, s) => acc + s.clips.length, 0)} {t("storyboard_clips")})
                 </h3>
                 <EvalBadge schemaScore={schemaScore} />
               </div>
@@ -1140,17 +1154,17 @@ export default function WebnovelStoryboardGenerator() {
                 <DropdownMenuTrigger asChild>
                   <button className="flex items-center gap-2 px-3 py-2 text-sm bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg transition-colors">
                     <Download className="w-4 h-4" />
-                    Export
+                    {t("storyboard_export")}
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
                   <DropdownMenuItem onClick={handleDownloadCSV}>
                     <Download className="w-4 h-4 mr-2" />
-                    {phrase(dictionary, "storyboard_csv_download", language) || "CSV"}
+                    {t("storyboard_csv_download")}
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={handleDownloadXLSX}>
                     <FileSpreadsheet className="w-4 h-4 mr-2" />
-                    {phrase(dictionary, "storyboard_xlsx_download", language) || "XLSX"}
+                    {t("storyboard_xlsx_download")}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -1159,7 +1173,7 @@ export default function WebnovelStoryboardGenerator() {
                 className="hidden items-center gap-2 px-3 py-2 text-sm bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors"
               >
                 <Trash2 className="w-4 h-4" />
-                Clear This Part
+                {t("storyboard_clear_part")}
               </button>
               {scenes.length > 0 && (
                 <button
@@ -1168,7 +1182,7 @@ export default function WebnovelStoryboardGenerator() {
                   className="flex items-center gap-2 px-3 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors disabled:opacity-50 text-sm"
                 >
                   <Trash2 className="w-5 h-5" />
-                  {phrase(dictionary, "storysplitter_clear", language)}
+                  {t("storysplitter_clear")}
                 </button>
               )}
             </div>
@@ -1183,13 +1197,15 @@ export default function WebnovelStoryboardGenerator() {
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-semibold text-indigo-900 dark:text-indigo-200">
-                {pendingDatasets.length > 1 ? `Datasets Ready for Review (${pendingDatasets.length})` : "Dataset Ready for Review"}
+                {pendingDatasets.length > 1
+                  ? `${t("storyboard_datasets_ready")} (${pendingDatasets.length})`
+                  : t("storyboard_dataset_ready")}
               </h3>
               <p className="text-sm text-indigo-700 dark:text-indigo-400 mt-0.5">
-                {activePendingDataset.d1.shots.length} shots &middot;{" "}
-                {activePendingDataset.d1.adaptation_log.length} adaptation entries &middot;{" "}
-                {activePendingDataset.d1.characters.length} characters &middot;{" "}
-                Part {activePendingDataset.partIndex + 1}
+                {activePendingDataset.d1.shots.length} {t("storyboard_dataset_shots")} &middot;{" "}
+                {activePendingDataset.d1.adaptation_log.length} {t("storyboard_dataset_adaptation_entries")} &middot;{" "}
+                {activePendingDataset.d1.characters.length} {t("storyboard_dataset_characters")} &middot;{" "}
+                {t("storysplitter_part")} {activePendingDataset.partIndex + 1}
               </p>
             </div>
             <div className="flex gap-2">
@@ -1199,9 +1215,16 @@ export default function WebnovelStoryboardGenerator() {
                   setDatasetApproving(true);
                   try {
                     await approveDataset(reviewPartIndex);
-                    toast({ title: "Dataset saved to S3", description: `D1 + D2 for Part ${reviewPartIndex + 1}` });
+                    toast({
+                      title: t("storyboard_dataset_saved"),
+                      description: `D1 + D2 — ${t("storysplitter_part")} ${reviewPartIndex + 1}`,
+                    });
                   } catch {
-                    toast({ title: "Save failed", description: "Could not upload dataset to S3", variant: "destructive" });
+                    toast({
+                      title: t("storyboard_dataset_save_failed"),
+                      description: t("storyboard_dataset_save_failed_desc"),
+                      variant: "destructive",
+                    });
                   } finally {
                     setDatasetApproving(false);
                   }
@@ -1209,14 +1232,14 @@ export default function WebnovelStoryboardGenerator() {
                 disabled={datasetApproving}
                 className="px-4 py-2 text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-colors disabled:opacity-50"
               >
-                {datasetApproving ? "Saving…" : "Save Dataset"}
+                {datasetApproving ? t("storyboard_saving") : t("storyboard_dataset_save")}
               </button>
               <button
                 onClick={() => rejectDataset(activePendingDataset.partIndex)}
                 disabled={datasetApproving}
                 className="px-4 py-2 text-sm font-medium bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200 rounded-lg transition-colors disabled:opacity-50"
               >
-                Discard
+                {t("storyboard_dataset_discard")}
               </button>
             </div>
           </div>
@@ -1229,7 +1252,7 @@ export default function WebnovelStoryboardGenerator() {
                   onClick={() => setSelectedPendingDatasetPartIndex(dataset.partIndex)}
                   className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${dataset.partIndex === activePendingDataset.partIndex ? "bg-indigo-600 text-white" : "bg-white dark:bg-gray-800 text-indigo-600 dark:text-indigo-400 border border-indigo-300 dark:border-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30"}`}
                 >
-                  Part {dataset.partIndex + 1}
+                  {t("storysplitter_part")} {dataset.partIndex + 1}
                 </button>
               ))}
             </div>
@@ -1239,7 +1262,7 @@ export default function WebnovelStoryboardGenerator() {
             onClick={() => setDatasetPreviewOpen(v => !v)}
             className="flex items-center gap-1 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
           >
-            {datasetPreviewOpen ? "▲" : "▼"} {datasetPreviewOpen ? "Hide" : "Preview"} JSON
+            {datasetPreviewOpen ? "▲" : "▼"} {datasetPreviewOpen ? t("storyboard_hide") : t("storyboard_preview")} JSON
           </button>
 
           {datasetPreviewOpen && (

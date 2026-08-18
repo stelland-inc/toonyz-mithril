@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { X, Loader2, AlertTriangle, ArrowDown, ArrowUp, Minus } from "lucide-react";
 import { AdaptedStoryTable } from "./AdaptedStoryTable";
 import { RagProvenancePanel } from "./RagProvenancePanel";
@@ -81,25 +82,26 @@ function MetricsColumn({
   title: string;
   metrics: SummaryMetrics;
 }) {
+  const { t } = useLanguage();
   return (
     <div className="space-y-2 rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-900/40">
       <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
         {title}
       </div>
       <div className="space-y-1 text-sm text-gray-700 dark:text-gray-300">
-        <div>Scenes: <strong>{metrics.sceneCount}</strong></div>
-        <div>Clips: <strong>{metrics.totalClips}</strong></div>
+        <div>{t("story_adaptation_cmp_scenes")}: <strong>{metrics.sceneCount}</strong></div>
+        <div>{t("story_adaptation_cmp_clips")}: <strong>{metrics.totalClips}</strong></div>
         <div>
-          Est. duration:{" "}
+          {t("story_adaptation_cmp_est_duration")}:{" "}
           <strong>
             {metrics.estTotalDurationLabel || formatDuration(metrics.estDurationSeconds)}
           </strong>
         </div>
       </div>
       <div className="space-y-1 border-t border-dashed border-gray-200 pt-2 dark:border-gray-800">
-        <div className="text-[11px] font-semibold text-gray-500 dark:text-gray-500">Hook types</div>
+        <div className="text-[11px] font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_cmp_hook_types")}</div>
         <DistChips dist={metrics.hookTypeDist} />
-        <div className="text-[11px] font-semibold text-gray-500 dark:text-gray-500">Direction archetypes</div>
+        <div className="text-[11px] font-semibold text-gray-500 dark:text-gray-500">{t("story_adaptation_cmp_archetypes")}</div>
         <DistChips dist={metrics.directionArchetypeDist} />
       </div>
     </div>
@@ -115,12 +117,16 @@ function StatusBanner({
   error?: string;
   side: string;
 }) {
+  const { t } = useLanguage();
   if (status === "failed" || status === "cancelled") {
     return (
       <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-200">
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
         <span>
-          {side} {status === "cancelled" ? "was cancelled" : "failed"}
+          {side}{" "}
+          {status === "cancelled"
+            ? t("story_adaptation_cmp_cancelled")
+            : t("story_adaptation_cmp_failed")}
           {error ? `: ${error}` : "."}
         </span>
       </div>
@@ -129,7 +135,10 @@ function StatusBanner({
   return (
     <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-200">
       <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-      <span>Generating {side}...</span>
+      <span>
+        {t("story_adaptation_cmp_generating")}
+        {side}...
+      </span>
     </div>
   );
 }
@@ -214,6 +223,7 @@ export function AdaptationComparisonView({
   skipError,
   onClose,
 }: AdaptationComparisonViewProps) {
+  const { t } = useLanguage();
   const bothResolved = Boolean(withResult) && Boolean(skipResult);
   const anyFailed =
     withStatus === "failed" ||
@@ -230,11 +240,10 @@ export function AdaptationComparisonView({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="font-semibold text-gray-800 dark:text-gray-200">
-            Compare with/without context
+            {t("story_adaptation_compare")}
           </h3>
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            The with-context version has been saved as your adaptation. The without-context
-            version is shown for comparison only and is not saved.
+            {t("story_adaptation_cmp_desc")}
           </p>
         </div>
         <button
@@ -242,7 +251,7 @@ export function AdaptationComparisonView({
           onClick={onClose}
         >
           <X className="h-4 w-4" />
-          Close
+          {t("story_adaptation_cmp_close")}
         </button>
       </div>
 
@@ -250,16 +259,16 @@ export function AdaptationComparisonView({
       {bothResolved ? (
         <div className="space-y-3">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            <MetricsColumn title="Without context" metrics={diff.left} />
-            <MetricsColumn title="With context (saved)" metrics={diff.right} />
+            <MetricsColumn title={t("story_adaptation_cmp_without")} metrics={diff.left} />
+            <MetricsColumn title={t("story_adaptation_cmp_with_saved")} metrics={diff.right} />
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-900/40 dark:text-gray-300">
             <span className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-              Delta (with − without)
+              {t("story_adaptation_cmp_delta")}
             </span>
-            <span className="inline-flex items-center gap-1">Scenes <DeltaBadge delta={diff.deltas.sceneCount} /></span>
-            <span className="inline-flex items-center gap-1">Clips <DeltaBadge delta={diff.deltas.totalClips} /></span>
-            <span className="inline-flex items-center gap-1">Est. seconds <DeltaBadge delta={diff.deltas.estDurationSeconds} /></span>
+            <span className="inline-flex items-center gap-1">{t("story_adaptation_cmp_scenes")} <DeltaBadge delta={diff.deltas.sceneCount} /></span>
+            <span className="inline-flex items-center gap-1">{t("story_adaptation_cmp_clips")} <DeltaBadge delta={diff.deltas.totalClips} /></span>
+            <span className="inline-flex items-center gap-1">{t("story_adaptation_cmp_est_seconds")} <DeltaBadge delta={diff.deltas.estDurationSeconds} /></span>
           </div>
         </div>
       ) : (
@@ -267,12 +276,12 @@ export function AdaptationComparisonView({
           {anyFailed ? (
             <>
               <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
-              <span>One run did not complete — the summary comparison needs both runs.</span>
+              <span>{t("story_adaptation_cmp_incomplete")}</span>
             </>
           ) : (
             <>
               <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-              <span>Waiting for both runs to finish before comparing...</span>
+              <span>{t("story_adaptation_cmp_waiting")}</span>
             </>
           )}
         </div>
@@ -281,20 +290,20 @@ export function AdaptationComparisonView({
       {/* Two columns */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <ResultColumn
-          title="Without context (preview)"
-          subtitle="Throwaway run with RAG disabled — not saved."
+          title={t("story_adaptation_cmp_without_preview")}
+          subtitle={t("story_adaptation_cmp_without_subtitle")}
           result={skipResult}
           status={skipStatus}
           error={skipError}
-          side="Without-context run"
+          side={t("story_adaptation_cmp_side_without")}
         />
         <ResultColumn
-          title="With context (saved)"
-          subtitle="Canonical adaptation grounded in PD-approved references."
+          title={t("story_adaptation_cmp_with_saved")}
+          subtitle={t("story_adaptation_cmp_with_subtitle")}
           result={withResult}
           status={withStatus}
           error={withError}
-          side="With-context run"
+          side={t("story_adaptation_cmp_side_with")}
           idPrefix="cmp-"
           showProvenance
         />

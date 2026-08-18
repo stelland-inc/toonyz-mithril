@@ -5,7 +5,7 @@ import { v4 as uuidv4 } from "uuid";
 import { Loader2, Image as ImageIcon, ChevronDown, Trash2, Sparkles } from "lucide-react";
 import { useMithril } from "../MithrilContext";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { phrase } from "@/utils/phrases";
+import type { TranslationKey } from "@/lib/i18n";
 import { useToast } from "@/hooks/use-toast";
 import type { Scene, Continuity } from "../StoryboardGenerator/types";
 import type { PropDesignerResultMetadata } from "../PropDesigner/types";
@@ -60,10 +60,10 @@ const getShotColor = (index: number) => {
   return colors[index % colors.length];
 };
 
-const aspectRatios = [
-  { value: "16:9", label: "Landscape (16:9)" },
-  { value: "9:16", label: "Portrait (9:16)" },
-  { value: "1:1", label: "Square (1:1)" },
+const aspectRatios: { value: string; labelKey: TranslationKey }[] = [
+  { value: "16:9", labelKey: "imagegen_aspect_landscape" },
+  { value: "9:16", labelKey: "imagegen_aspect_portrait" },
+  { value: "1:1", labelKey: "imagegen_aspect_square" },
 ];
 
 export default function NsfwImageGenerator() {
@@ -77,7 +77,7 @@ export default function NsfwImageGenerator() {
     propDesignerGenerator,
   } = useMithril();
   const { currentProject } = useProject();
-  const { language, dictionary } = useLanguage();
+  const { t } = useLanguage();
   const { toast } = useToast();
   const { trackImageGeneration, isClockedIn } = useCostTracker();
 
@@ -188,7 +188,7 @@ export default function NsfwImageGenerator() {
   const loadFramesFromStoryboard = useCallback(() => {
     const storyboardData = getStageResult(4) as { scenes: Scene[] } | null;
     if (!storyboardData?.scenes || storyboardData.scenes.length === 0) {
-      setError("No storyboard data found. Please complete Stage 4 first.");
+      setError(t("imagegen_error_no_storyboard"));
       return [];
     }
 
@@ -252,7 +252,7 @@ export default function NsfwImageGenerator() {
     });
 
     return newFrames;
-  }, [getStageResult]);
+  }, [getStageResult, t]);
 
   // Load data from Firestore or initialize from storyboard
   useEffect(() => {
@@ -518,14 +518,14 @@ export default function NsfwImageGenerator() {
         setHasLoaded(true);
       } catch (err) {
         console.error("Error loading ImageGen data:", err);
-        setError("Failed to load data. Please try again.");
+        setError(t("imagegen_error_load_failed"));
       } finally {
         setIsLoadingData(false);
       }
     };
 
     loadData();
-  }, [currentStage, currentProjectId, isContextLoading, hasLoaded, loadAssets, loadFramesFromStoryboard, setStageResult, settings]);
+  }, [currentStage, currentProjectId, isContextLoading, hasLoaded, loadAssets, loadFramesFromStoryboard, setStageResult, settings, t]);
 
   // Group frames by shotGroup for display
   const groupedFrames = useMemo(() => {
@@ -544,8 +544,8 @@ export default function NsfwImageGenerator() {
       // Require clock-in to generate images
       if (!isClockedIn) {
         toast({
-          title: "Clock In Required",
-          description: "Please clock in to start generating images.",
+          title: t("imagegen_toast_clock_in_required"),
+          description: t("imagegen_toast_clock_in_desc"),
           variant: "destructive",
         });
         return;
@@ -909,8 +909,8 @@ export default function NsfwImageGenerator() {
             console.error("[ImageGen] Error uploading to S3 or saving to Firestore:", uploadErr);
             // Keep the base64 URL as fallback but warn user
             toast({
-              title: "Save Warning",
-              description: "Image generated but failed to save. Click 'Save All' to retry.",
+              title: t("imagegen_toast_save_warning"),
+              description: t("imagegen_toast_save_warning_desc"),
               variant: "destructive",
             });
           }
@@ -952,13 +952,13 @@ export default function NsfwImageGenerator() {
           )
         );
         toast({
-          title: "Generation Failed",
+          title: t("imagegen_toast_generation_failed"),
           description: err.message,
           variant: "destructive",
         });
       }
     },
-    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, currentProject, toast, setStageResult, trackImageGeneration, isClockedIn]
+    [frames, backgroundAssets, characterAssets, localAssets, settings, customApiKey, currentProjectId, currentProject, toast, setStageResult, trackImageGeneration, isClockedIn, t]
   );
 
   // Parse batch range string
@@ -993,8 +993,8 @@ export default function NsfwImageGenerator() {
 
     if (framesToProcess.length === 0) {
       toast({
-        title: "No Frames to Process",
-        description: "All frames in the specified range already have images.",
+        title: t("imagegen_toast_no_frames_to_process"),
+        description: t("imagegen_toast_no_frames_to_process_desc"),
         variant: "default",
       });
       return;
@@ -1023,11 +1023,11 @@ export default function NsfwImageGenerator() {
     setBatchProgress(null);
 
     toast({
-      title: "Batch Generation Complete",
-      description: `Generated ${framesToProcess.length} images.`,
+      title: t("imagegen_toast_batch_complete"),
+      description: `${t("imagegen_toast_generated_prefix")}${framesToProcess.length}${t("imagegen_toast_generated_suffix")}`,
       variant: "default",
     });
-  }, [frames, batchRange, customApiKey, generateFrame, toast]);
+  }, [frames, batchRange, customApiKey, generateFrame, toast, t]);
 
   // Stop batch generation
   const handleStopBatch = useCallback(() => {
@@ -1147,23 +1147,23 @@ export default function NsfwImageGenerator() {
       });
 
       toast({
-        title: "Saved",
-        description: "Settings and frames saved successfully.",
+        title: t("imagegen_toast_saved"),
+        description: t("imagegen_toast_saved_desc"),
         variant: "default",
       });
     } catch (err) {
       console.error("Error saving:", err);
       toast({
-        title: "Save Failed",
-        description: "Failed to save settings. Please try again.",
+        title: t("imagegen_toast_save_failed"),
+        description: t("imagegen_toast_save_failed_desc"),
         variant: "destructive",
       });
     }
-  }, [currentProjectId, settings, frames, localAssets, setStageResult, toast]);
+  }, [currentProjectId, settings, frames, localAssets, setStageResult, toast, t]);
 
   // Clear all data
   const handleClear = useCallback(async () => {
-    if (!confirm("Are you sure you want to clear all generated images?")) return;
+    if (!confirm(t("imagegen_confirm_clear"))) return;
 
     if (currentProjectId) {
       try {
@@ -1179,11 +1179,11 @@ export default function NsfwImageGenerator() {
     setStageResult(7, null);
 
     toast({
-      title: "Cleared",
-      description: "All generated images have been cleared.",
+      title: t("imagegen_toast_cleared"),
+      description: t("imagegen_toast_cleared_desc"),
       variant: "default",
     });
-  }, [currentProjectId, loadFramesFromStoryboard, setStageResult, toast]);
+  }, [currentProjectId, loadFramesFromStoryboard, setStageResult, toast, t]);
 
   // Apply from storyboard - creates fresh frames and saves to Firestore
   const handleApplyFromStoryboard = useCallback(async () => {
@@ -1253,11 +1253,11 @@ export default function NsfwImageGenerator() {
     }
 
     toast({
-      title: "Storyboard Applied",
-      description: `Loaded ${freshFrames.length} frames from storyboard.`,
+      title: t("imagegen_toast_storyboard_applied"),
+      description: `${t("imagegen_toast_frames_loaded_sb_prefix")}${freshFrames.length}${t("imagegen_toast_frames_loaded_sb_suffix")}`,
       variant: "default",
     });
-  }, [currentProjectId, loadFramesFromStoryboard, settings, setStageResult, toast]);
+  }, [currentProjectId, loadFramesFromStoryboard, settings, setStageResult, toast, t]);
 
   // Toggle finalization for a frame variant (only one finalized per clipNumber)
   const handleFinalizeFrame = useCallback((frameId: string) => {
@@ -1313,11 +1313,11 @@ export default function NsfwImageGenerator() {
       prev.map((f) => ({ ...f, backgroundId: bulkBackgroundId }))
     );
     toast({
-      title: "Applied",
-      description: `Background ID "${bulkBackgroundId}" applied to all frames.`,
+      title: t("imagegen_toast_applied"),
+      description: `${t("imagegen_toast_applied_prefix")}"${bulkBackgroundId}"${t("imagegen_toast_applied_suffix")}`,
       variant: "default",
     });
-  }, [bulkBackgroundId, toast]);
+  }, [bulkBackgroundId, toast, t]);
 
   // Handle CSV file upload
   const handleCsvFileUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1331,14 +1331,14 @@ export default function NsfwImageGenerator() {
         setCsvHeaders(headers);
         setParsedCsvData(data);
         toast({
-          title: "CSV Loaded",
-          description: `Found ${data.length} rows with ${headers.length} columns.`,
+          title: t("imagegen_toast_csv_loaded"),
+          description: `${t("imagegen_toast_csv_found_prefix")}${data.length}${t("imagegen_toast_csv_found_mid")}${headers.length}${t("imagegen_toast_csv_found_suffix")}`,
           variant: "default",
         });
       } catch (err: any) {
         toast({
-          title: "CSV Parse Error",
-          description: err.message || "Failed to parse CSV file.",
+          title: t("imagegen_toast_csv_parse_error"),
+          description: err.message || t("imagegen_toast_csv_parse_error_desc"),
           variant: "destructive",
         });
       }
@@ -1346,14 +1346,14 @@ export default function NsfwImageGenerator() {
     reader.readAsText(file);
     // Reset input so same file can be re-uploaded
     if (e.target) e.target.value = "";
-  }, [toast]);
+  }, [toast, t]);
 
   // Load storyboard frames from CSV (A/B/C variants per clip)
   const handleLoadCsvStoryboard = useCallback(() => {
     if (!parsedCsvData) {
       toast({
-        title: "Missing Data",
-        description: "Please upload a CSV file.",
+        title: t("imagegen_toast_missing_data"),
+        description: t("imagegen_toast_missing_data_desc_csv"),
         variant: "destructive",
       });
       return;
@@ -1375,8 +1375,8 @@ export default function NsfwImageGenerator() {
 
     if (!aHeader) {
       toast({
-        title: "Invalid Column",
-        description: "Prompt A column not found in CSV headers.",
+        title: t("imagegen_toast_invalid_column"),
+        description: t("imagegen_toast_invalid_column_desc_a"),
         variant: "destructive",
       });
       return;
@@ -1449,8 +1449,8 @@ export default function NsfwImageGenerator() {
 
     if (newFrames.length === 0) {
       toast({
-        title: "No Frames Created",
-        description: "No valid prompts found in the specified range.",
+        title: t("imagegen_toast_no_frames_created"),
+        description: t("imagegen_toast_no_frames_created_desc"),
         variant: "destructive",
       });
       return;
@@ -1461,11 +1461,11 @@ export default function NsfwImageGenerator() {
     setError(null);
 
     toast({
-      title: "Storyboard Loaded",
-      description: `Created ${newFrames.length} frames from CSV (${Math.max(...newFrames.map(f => f.clipNumber || 0))} clips).`,
+      title: t("imagegen_toast_storyboard_loaded"),
+      description: `${t("imagegen_toast_created_prefix")}${newFrames.length}${t("imagegen_toast_created_clips_mid")}${Math.max(...newFrames.map(f => f.clipNumber || 0))}${t("imagegen_toast_created_clips_suffix")}`,
       variant: "default",
     });
-  }, [parsedCsvData, csvHeaders, csvStartRow, csvPromptACol, csvPromptBCol, csvPromptCCol, csvBgIdCol, toast]);
+  }, [parsedCsvData, csvHeaders, csvStartRow, csvPromptACol, csvPromptBCol, csvPromptCCol, csvBgIdCol, toast, t]);
 
   // Handle asset file upload (characters or backgrounds)
   const handleAssetUpload = useCallback(
@@ -1497,8 +1497,8 @@ export default function NsfwImageGenerator() {
         const newIds = new Set(newAssets.map((a) => a.id));
         setLocalAssets((prev) => [...prev.filter((a) => !newIds.has(a.id)), ...newAssets]);
         toast({
-          title: "Assets Uploaded",
-          description: `Added ${newAssets.length} ${category} asset(s).`,
+          title: t("imagegen_toast_assets_uploaded"),
+          description: `${t("imagegen_toast_assets_added_prefix")}${newAssets.length}${t("imagegen_toast_assets_added_suffix")}`,
           variant: "default",
         });
       }
@@ -1506,7 +1506,7 @@ export default function NsfwImageGenerator() {
       // Reset input so same files can be re-uploaded
       if (e.target) e.target.value = "";
     },
-    [toast]
+    [toast, t]
   );
 
   // Remove a local asset
@@ -1568,15 +1568,15 @@ export default function NsfwImageGenerator() {
           },
         ]);
         toast({
-          title: "Asset Replaced",
-          description: `"${assetName}" has been replaced with your uploaded image.`,
+          title: t("imagegen_toast_asset_replaced"),
+          description: `"${assetName}"${t("imagegen_toast_asset_replaced_suffix")}`,
           variant: "default",
         });
       } catch (err) {
         console.error("Error replacing asset:", err);
         toast({
-          title: "Replace Failed",
-          description: "Failed to replace asset. Please try again.",
+          title: t("imagegen_toast_replace_failed"),
+          description: t("imagegen_toast_replace_failed_desc"),
           variant: "destructive",
         });
       }
@@ -1584,7 +1584,7 @@ export default function NsfwImageGenerator() {
       // Reset input
       if (e.target) e.target.value = "";
     },
-    [toast]
+    [toast, t]
   );
 
   // Remove original PropDesigner character/prop image (can be restored later)
@@ -1620,11 +1620,11 @@ export default function NsfwImageGenerator() {
     }
 
     toast({
-      title: "Original Hidden",
-      description: `"${assetName}" will no longer be used as a reference image.`,
+      title: t("imagegen_toast_original_hidden"),
+      description: `"${assetName}"${t("imagegen_toast_original_hidden_suffix")}`,
       variant: "default",
     });
-  }, [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio, toast]);
+  }, [localAssets, currentProjectId, settings.stylePrompt, settings.aspectRatio, toast, t]);
 
   // Check if an asset has been replaced
   const isAssetReplaced = useCallback(
@@ -1662,7 +1662,7 @@ export default function NsfwImageGenerator() {
     return (
       <div className="flex flex-col items-center justify-center py-16 space-y-4">
         <Loader2 className="w-12 h-12 animate-spin text-cyan-500" />
-        <p className="text-sm text-slate-400">{phrase(dictionary, "mithril_loading", language)}</p>
+        <p className="text-sm text-slate-400">{t("mithril_loading")}</p>
       </div>
     );
   }
@@ -1679,7 +1679,7 @@ export default function NsfwImageGenerator() {
           }}
           className="px-4 py-2 bg-cyan-600 text-white rounded-lg hover:bg-cyan-500"
         >
-          Retry
+          {t("imagegen_retry")}
         </button>
       </div>
     );
@@ -1692,12 +1692,12 @@ export default function NsfwImageGenerator() {
         {/* Style Section */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50">
           <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-2">
-            Style Prompt
+            {t("imagegen_style_prompt")}
           </label>
           <textarea
             value={settings.stylePrompt}
             onChange={(e) => setSettings((prev) => ({ ...prev, stylePrompt: e.target.value }))}
-            placeholder="2D Anime, High Quality, Cinematic Lighting..."
+            placeholder={t("imagegen_style_prompt_placeholder")}
             className="w-full h-20 bg-slate-900/80 border border-slate-700 rounded-lg p-3 text-sm text-slate-200 focus:border-cyan-500 outline-none resize-none"
           />
         </div>
@@ -1705,7 +1705,7 @@ export default function NsfwImageGenerator() {
         {/* Aspect Ratio */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-slate-700/50">
           <label className="text-[10px] font-bold text-yellow-500 uppercase block mb-2">
-            Aspect Ratio
+            {t("imagegen_aspect_ratio")}
           </label>
           <div className="grid grid-cols-3 gap-2">
             {aspectRatios.map((r) => (
@@ -1718,7 +1718,7 @@ export default function NsfwImageGenerator() {
                     : "bg-slate-900 text-slate-400 border-slate-700 hover:border-slate-600"
                 }`}
               >
-                {r.label}
+                {t(r.labelKey)}
               </button>
             ))}
           </div>
@@ -1730,7 +1730,7 @@ export default function NsfwImageGenerator() {
             onClick={() => setIsCsvPanelOpen(!isCsvPanelOpen)}
             className="w-full flex justify-between items-center text-[10px] font-bold text-emerald-400 uppercase"
           >
-            <span>CSV Storyboard Import</span>
+            <span>{t("imagegen_csv_import")}</span>
             <ChevronDown
               className={`w-4 h-4 transition-transform ${isCsvPanelOpen ? "rotate-180" : ""}`}
             />
@@ -1741,7 +1741,7 @@ export default function NsfwImageGenerator() {
               {/* File Upload */}
               <div>
                 <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                  Upload CSV File
+                  {t("imagegen_csv_upload")}
                 </label>
                 <input
                   type="file"
@@ -1751,7 +1751,7 @@ export default function NsfwImageGenerator() {
                 />
                 {parsedCsvData && (
                   <p className="text-[9px] text-emerald-400 mt-1">
-                    Loaded: {parsedCsvData.length} rows, {csvHeaders.length} columns
+                    {t("imagegen_csv_loaded_prefix")}{parsedCsvData.length}{t("imagegen_csv_rows_suffix")}, {csvHeaders.length}{t("imagegen_csv_columns_suffix")}
                   </p>
                 )}
               </div>
@@ -1760,7 +1760,7 @@ export default function NsfwImageGenerator() {
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    Start Row
+                    {t("imagegen_csv_start_row")}
                   </label>
                   <input
                     type="number"
@@ -1772,7 +1772,7 @@ export default function NsfwImageGenerator() {
                 </div>
                 <div>
                   <label className="text-[9px] font-bold text-slate-500 uppercase block mb-1">
-                    BG ID Col
+                    {t("imagegen_csv_bg_id_col_plain")}
                   </label>
                   <input
                     type="text"
@@ -1784,7 +1784,7 @@ export default function NsfwImageGenerator() {
                 </div>
                 <div>
                   <label className="text-[9px] font-bold text-emerald-500 uppercase block mb-1">
-                    Prompt A Col
+                    {t("imagegen_csv_prompt_a_col")}
                   </label>
                   <input
                     type="text"
@@ -1796,7 +1796,7 @@ export default function NsfwImageGenerator() {
                 </div>
                 <div>
                   <label className="text-[9px] font-bold text-emerald-500 uppercase block mb-1">
-                    Prompt B Col
+                    {t("imagegen_csv_prompt_b_col")}
                   </label>
                   <input
                     type="text"
@@ -1808,7 +1808,7 @@ export default function NsfwImageGenerator() {
                 </div>
                 <div className="col-span-2">
                   <label className="text-[9px] font-bold text-emerald-500 uppercase block mb-1">
-                    Prompt C Col
+                    {t("imagegen_csv_prompt_c_col")}
                   </label>
                   <input
                     type="text"
@@ -1826,13 +1826,13 @@ export default function NsfwImageGenerator() {
                 disabled={!parsedCsvData}
                 className="w-full py-2 bg-emerald-600 text-white text-[10px] font-bold rounded-lg hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
-                Load Storyboard from CSV
+                {t("imagegen_csv_load_storyboard")}
               </button>
 
               {/* Help Text */}
               <p className="text-[9px] text-slate-500 italic">
-                CSV should have headers in row 1. Each data row creates up to 3 frames (A/B/C) from the specified columns.
-                BG ID column sets the background reference.
+                {t("imagegen_csv_help_abc")}
+                {t("imagegen_csv_help_bg_id")}
               </p>
             </div>
           )}
@@ -1842,10 +1842,10 @@ export default function NsfwImageGenerator() {
         <div className="bg-slate-800/60 rounded-xl p-4 border border-yellow-500/30">
           <div className="flex justify-between items-center mb-3">
             <h3 className="text-[10px] font-black text-yellow-500 uppercase">
-              Characters & Props ({visibleCharacterAssets.length + localCharacterAssets.length})
+              {t("imagegen_characters_props")} ({visibleCharacterAssets.length + localCharacterAssets.length})
             </h3>
             <label className="cursor-pointer bg-yellow-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-yellow-400 transition-colors">
-              UPLOAD
+              {t("imagegen_upload")}
               <input
                 type="file"
                 multiple
@@ -1857,7 +1857,7 @@ export default function NsfwImageGenerator() {
           </div>
           {visibleCharacterAssets.length === 0 && localCharacterAssets.length === 0 ? (
             <p className="text-[10px] text-slate-500 italic text-center py-2">
-              No assets - upload or use Prop Designer
+              {t("imagegen_no_assets")}
             </p>
           ) : (
             <div className="grid grid-cols-3 gap-2 max-h-40 overflow-y-auto no-scrollbar">
@@ -1892,14 +1892,14 @@ export default function NsfwImageGenerator() {
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center bg-slate-800">
-                          <span className="text-[10px] text-slate-500">No img</span>
+                          <span className="text-[10px] text-slate-500">{t("imagegen_no_img")}</span>
                         </div>
                       )}
                       {replaced ? (
                         <button
                           onClick={() => handleRemoveAsset(char.id)}
                           className="absolute top-1 right-1 w-4 h-4 bg-red-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                          title={removed ? "Restore original image" : "Remove replacement"}
+                          title={removed ? t("imagegen_restore_original") : t("imagegen_remove_replacement")}
                         >
                           ×
                         </button>
@@ -1908,12 +1908,12 @@ export default function NsfwImageGenerator() {
                           <button
                             onClick={() => handleRemoveOriginalCharacterAsset(char.id, char.name)}
                             className="absolute top-1 left-1 w-4 h-4 bg-red-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                            title="Remove original image"
+                            title={t("imagegen_remove_original")}
                           >
                             x
                           </button>
                           <label className="absolute top-1 right-1 w-4 h-4 bg-blue-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
-                          title="Replace with your image"
+                          title={t("imagegen_replace_with_your_image")}
                         >
                           ↑
                           <input
@@ -1927,7 +1927,7 @@ export default function NsfwImageGenerator() {
                       )}
                       {replaced && (
                         <div className={`absolute bottom-0 left-0 right-0 py-0.5 text-center ${removed ? "bg-red-600/80" : "bg-green-600/80"}`}>
-                          <span className="text-[7px] font-black text-white uppercase">{removed ? "Removed" : "Replaced"}</span>
+                          <span className="text-[7px] font-black text-white uppercase">{removed ? t("imagegen_removed") : t("imagegen_replaced")}</span>
                         </div>
                       )}
                     </div>
@@ -1960,7 +1960,7 @@ export default function NsfwImageGenerator() {
                       <button
                         onClick={() => handleRemoveAsset(asset.id)}
                         className="absolute top-1 right-1 w-4 h-4 bg-red-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                        title="Remove"
+                        title={t("imagegen_remove")}
                       >
                         ×
                       </button>
@@ -1981,10 +1981,10 @@ export default function NsfwImageGenerator() {
         <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30">
           <div className="flex justify-between items-center mb-3">
             <h3 className="text-[10px] font-black text-cyan-400 uppercase">
-              Backgrounds ({backgroundAssets.reduce((acc, bg) => acc + (bg.angles?.length || 0), 0) + localBackgroundAssets.length})
+              {t("imagegen_backgrounds")} ({backgroundAssets.reduce((acc, bg) => acc + (bg.angles?.length || 0), 0) + localBackgroundAssets.length})
             </h3>
             <label className="cursor-pointer bg-cyan-500 text-slate-900 text-[9px] font-black px-3 py-1 rounded-full hover:bg-cyan-400 transition-colors">
-              UPLOAD
+              {t("imagegen_upload")}
               <input
                 type="file"
                 multiple
@@ -1996,7 +1996,7 @@ export default function NsfwImageGenerator() {
           </div>
           {backgroundAssets.length === 0 && localBackgroundAssets.length === 0 ? (
             <p className="text-[10px] text-slate-500 italic text-center py-2">
-              No backgrounds - upload or complete Stage 4
+              {t("imagegen_no_backgrounds")}
             </p>
           ) : (
             <div className="grid grid-cols-3 gap-2 max-h-48 overflow-y-auto no-scrollbar">
@@ -2028,20 +2028,20 @@ export default function NsfwImageGenerator() {
                           />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center bg-slate-800">
-                            <span className="text-[8px] text-slate-500">No img</span>
+                            <span className="text-[8px] text-slate-500">{t("imagegen_no_img")}</span>
                           </div>
                         )}
                         {replaced ? (
                           <button
                             onClick={() => handleRemoveAsset(angleId)}
                             className="absolute top-1 right-1 w-4 h-4 bg-red-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                            title="Remove replacement"
+                            title={t("imagegen_remove_replacement")}
                           >
                             ×
                           </button>
                         ) : (
                           <label className="absolute top-1 right-1 w-4 h-4 bg-blue-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
-                            title="Replace with your image"
+                            title={t("imagegen_replace_with_your_image")}
                           >
                             ↑
                             <input
@@ -2054,7 +2054,7 @@ export default function NsfwImageGenerator() {
                         )}
                         {replaced && (
                           <div className="absolute bottom-0 left-0 right-0 bg-green-600/80 py-0.5 text-center">
-                            <span className="text-[7px] font-black text-white uppercase">Replaced</span>
+                            <span className="text-[7px] font-black text-white uppercase">{t("imagegen_replaced")}</span>
                           </div>
                         )}
                       </div>
@@ -2088,7 +2088,7 @@ export default function NsfwImageGenerator() {
                       <button
                         onClick={() => handleRemoveAsset(asset.id)}
                         className="absolute top-1 right-1 w-4 h-4 bg-red-600 text-white rounded-full text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                        title="Remove"
+                        title={t("imagegen_remove")}
                       >
                         ×
                       </button>
@@ -2108,13 +2108,13 @@ export default function NsfwImageGenerator() {
         {/* Batch Controls */}
         <div className="bg-slate-800/60 rounded-xl p-4 border border-cyan-500/30 space-y-3">
           <label className="text-[10px] font-bold text-cyan-400 uppercase block">
-            Batch Range (e.g., 1-10, 15)
+            {t("imagegen_batch_range")}
           </label>
           <input
             type="text"
             value={batchRange}
             onChange={(e) => setBatchRange(e.target.value)}
-            placeholder="Leave empty for all pending"
+            placeholder={t("imagegen_batch_range_placeholder")}
             className="w-full p-2 bg-slate-900/80 border border-slate-700 rounded-lg text-[11px] text-cyan-100 outline-none placeholder-slate-500 focus:border-cyan-500"
           />
           <button
@@ -2125,10 +2125,10 @@ export default function NsfwImageGenerator() {
             {isBatchRunning ? (
               <span className="flex items-center justify-center gap-2">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Generating ({batchProgress?.current}/{batchProgress?.total})
+                {t("imagegen_generating")} ({batchProgress?.current}/{batchProgress?.total})
               </span>
             ) : (
-              "BATCH START"
+              t("imagegen_batch_start")
             )}
           </button>
           {isBatchRunning && (
@@ -2136,7 +2136,7 @@ export default function NsfwImageGenerator() {
               onClick={handleStopBatch}
               className="w-full py-1.5 text-[10px] text-rose-400 hover:text-rose-300 transition-colors"
             >
-              STOP BATCH
+              {t("imagegen_stop_batch")}
             </button>
           )}
         </div>
@@ -2156,7 +2156,7 @@ export default function NsfwImageGenerator() {
           onClick={handleSaveSettings}
           className="w-full py-2 bg-green-700 text-white text-[10px] font-bold rounded-lg hover:bg-green-600 transition-colors"
         >
-          Save All
+          {t("imagegen_save_all")}
         </button>
 
         {/* Error Display */}
@@ -2173,13 +2173,13 @@ export default function NsfwImageGenerator() {
         <div className="flex-shrink-0 bg-slate-900/95 backdrop-blur-md border-b border-slate-700/50 p-4">
           <div className="flex justify-between items-center">
             <h2 className="text-xl font-black text-cyan-400 uppercase tracking-widest">
-              Storyboard
+              {t("imagegen_storyboard")}
             </h2>
             <div className="flex items-center gap-2">
               <div className="flex items-center gap-3 bg-slate-800/80 p-1.5 rounded-xl border border-slate-700">
                 <input
                   type="text"
-                  placeholder="Bulk BG ID"
+                  placeholder={t("imagegen_bulk_bg_id_placeholder")}
                   value={bulkBackgroundId}
                   onChange={(e) => setBulkBackgroundId(e.target.value)}
                   className="p-1.5 text-[10px] bg-slate-900 border border-slate-700 rounded-lg w-24 outline-none text-slate-300 placeholder-slate-500"
@@ -2188,7 +2188,7 @@ export default function NsfwImageGenerator() {
                   onClick={handleApplyBulkBg}
                   className="px-3 py-1.5 text-[10px] bg-purple-600 text-white rounded-lg font-black hover:bg-purple-500 transition-all"
                 >
-                  APPLY ALL
+                  {t("imagegen_apply_all")}
                 </button>
               </div>
               <button
@@ -2197,7 +2197,7 @@ export default function NsfwImageGenerator() {
                   setStageResult(7, null);
                 }}
                 className="p-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors"
-                title="Clear all frames"
+                title={t("imagegen_clear_all_frames")}
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -2212,10 +2212,10 @@ export default function NsfwImageGenerator() {
               <div className="opacity-30">
                 <ImageIcon className="w-20 h-20 text-slate-600 mx-auto" />
                 <h2 className="text-xl font-black text-slate-500 uppercase tracking-widest mt-4">
-                  No Frames
+                  {t("imagegen_no_frames")}
                 </h2>
                 <p className="text-sm text-slate-600 mt-2 text-center">
-                  Please complete Stage 5 (Storyboard) first
+                  {t("imagegen_no_frames_hint")}
                 </p>
               </div>
               <button
@@ -2224,11 +2224,11 @@ export default function NsfwImageGenerator() {
                 className="mt-6 px-8 py-3 bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-all duration-200 flex items-center justify-center gap-2"
               >
                 <Sparkles className="w-5 h-5" />
-                Apply From Storyboard
+                {t("imagegen_apply_from_storyboard")}
               </button>
               {!getStageResult(4) && (
                 <p className="text-xs text-gray-400 mt-2">
-                  Complete Stage 5 (Storyboard) to enable this option
+                  {t("imagegen_apply_disabled_hint")}
                 </p>
               )}
             </div>
@@ -2241,11 +2241,11 @@ export default function NsfwImageGenerator() {
                 {/* Clip Badge */}
                 <div className="absolute -top-3 left-6 flex items-center gap-2">
                   <span className="px-3 py-1 bg-slate-800 text-slate-400 text-[10px] font-black rounded-full border border-slate-700 shadow-xl tracking-widest uppercase">
-                    Clip {groupId}
+                    {t("imagegen_clip")} {groupId}
                   </span>
                   {groupFrames.some((f) => f.isFinalized) && (
                     <span className="px-2 py-1 bg-green-700 text-white text-[9px] font-black rounded-full border border-green-500 shadow-xl uppercase">
-                      ✓ {groupFrames.find((f) => f.isFinalized)?.promptVariant} Selected
+                      ✓ {groupFrames.find((f) => f.isFinalized)?.promptVariant}{t("imagegen_selected_suffix")}
                     </span>
                   )}
                 </div>

@@ -291,7 +291,7 @@ function MithrilContent() {
   const prevLabel = phrase(dictionary, "mithril_previous", language);
   const nextLabel = phrase(dictionary, "mithril_next", language);
   const finishLabel = phrase(dictionary, "mithril_finish", language);
-  const pipelineLabel = projectTypeConfig ? phrase(dictionary, projectTypeConfig.labelKey, language) : "Pipeline";
+  const pipelineLabel = (projectTypeConfig ? phrase(dictionary, projectTypeConfig.labelKey, language) : "") || "Pipeline";
   const settingsLabel = phrase(dictionary, "mithril_settings", language) || "Settings";
   const currentStageIndex = stages.findIndex((stage) => stage.id === currentStage);
 

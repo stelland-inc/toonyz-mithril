@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Sparkles, X, ChevronRight, Loader2, Download } from "lucide-react";
 import { useMithril } from "../MithrilContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useToast } from "@/hooks/use-toast";
 import { useDirectionAnalysisOrchestrator } from "./hooks/useDirectionAnalysisOrchestrator";
@@ -19,6 +20,7 @@ export default function DirectionAnalysis() {
 
   const { currentProjectId } = useProject();
   const { toast } = useToast();
+  const { t } = useLanguage();
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,14 +40,14 @@ export default function DirectionAnalysis() {
       void reloadFromFirestore();
     } else if (update.status === "failed") {
       setIsGenerating(false);
-      setError(update.error || "Direction analysis failed.");
+      setError(update.error || t("direction_analysis_failed"));
     } else if (update.status === "generating" || update.status === "pending" || update.status === "retrying") {
       setIsGenerating(true);
       if (update.clipsCount) {
         setProgress({ completed: update.completedCount ?? 0, total: update.clipsCount });
       }
     }
-  }, [reloadFromFirestore]);
+  }, [reloadFromFirestore, t]);
 
   const { submitJob, cancelJob, pendingCompletedUpdates, clearPendingUpdates } =
     useDirectionAnalysisOrchestrator({
@@ -64,7 +66,7 @@ export default function DirectionAnalysis() {
   const handleGenerate = useCallback(async () => {
     if (!currentProjectId) return;
     if (storyboardGenerator.scenes.length === 0) {
-      toast({ title: "Storyboard missing", description: "Complete Stage 4b first.", variant: "destructive" });
+      toast({ title: t("direction_analysis_storyboard_missing_title"), description: t("direction_analysis_storyboard_missing_desc"), variant: "destructive" });
       return;
     }
 
@@ -75,13 +77,13 @@ export default function DirectionAnalysis() {
 
     if (!response.success) {
       setIsGenerating(false);
-      setError(response.error || "Job submission failed.");
-      toast({ title: "Submission failed", description: response.error, variant: "destructive" });
+      setError(response.error || t("direction_analysis_submit_failed"));
+      toast({ title: t("direction_analysis_submit_failed_title"), description: response.error, variant: "destructive" });
       return;
     }
 
     activeJobIdRef.current = response.jobId ?? null;
-  }, [currentProjectId, storyboardGenerator.scenes, storyboardGenerator.activePartIndex, submitJob, toast]);
+  }, [currentProjectId, storyboardGenerator.scenes, storyboardGenerator.activePartIndex, submitJob, toast, t]);
 
   const handleCancel = useCallback(async () => {
     if (!activeJobIdRef.current) return;
@@ -96,6 +98,8 @@ export default function DirectionAnalysis() {
 
     const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
+    // Export column names, not UI copy — kept English so downstream tooling reading
+    // the CSV sees stable headers regardless of the UI language.
     const headers = [
       "Scene", "Clip", "Length", "Accumulated Time",
       "Background ID", "Bg ID (A)", "Bg ID (B)", "Bg ID (C)", "Bg ID (D)",
@@ -182,14 +186,14 @@ export default function DirectionAnalysis() {
       <section className="rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
         <div className="flex flex-col gap-3 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Direction Analysis</h3>
+            <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">{t("direction_analysis_title")}</h3>
             <div className="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400">
-              <span>Archetype tagging and direction prompt generation</span>
+              <span>{t("direction_analysis_subtitle")}</span>
               {allClipsCount > 0 && (
                 <>
                   <span>·</span>
                   <span>
-                    Completed: <strong className="text-gray-900 dark:text-gray-100">{analyzedCount}/{allClipsCount}</strong>
+                    {t("direction_analysis_completed_label")}<strong className="text-gray-900 dark:text-gray-100">{analyzedCount}/{allClipsCount}</strong>
                   </span>
                 </>
               )}
@@ -209,7 +213,7 @@ export default function DirectionAnalysis() {
           ) : (
             <Sparkles className="h-4 w-4" />
           )}
-          Run Direction Analysis
+          {t("direction_analysis_run")}
         </button>
 
         {isGenerating && (
@@ -218,7 +222,7 @@ export default function DirectionAnalysis() {
             onClick={handleCancel}
           >
             <X className="h-4 w-4" />
-            Cancel
+            {t("direction_analysis_cancel")}
           </button>
         )}
 
@@ -228,7 +232,7 @@ export default function DirectionAnalysis() {
             onClick={handleDownloadCSV}
           >
             <Download className="h-3.5 w-3.5" />
-            Download CSV
+            {t("direction_analysis_download_csv")}
           </button>
         )}
       </div>
@@ -237,7 +241,7 @@ export default function DirectionAnalysis() {
         <div className="flex items-center gap-3 text-sm">
           <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#619CD1]" />
           <span className="text-gray-700 dark:text-gray-300">
-            Analyzing clips... {progress.completed}/{progress.total}
+            {t("direction_analysis_analyzing_clips")} {progress.completed}/{progress.total}
           </span>
           <div className="h-2 w-full max-w-xs overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800">
             <div
@@ -251,7 +255,7 @@ export default function DirectionAnalysis() {
       {isGenerating && !progress && (
         <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-200">
           <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-          <span>Running analysis for all clips...</span>
+          <span>{t("direction_analysis_running_all")}</span>
         </div>
       )}
 
@@ -264,7 +268,7 @@ export default function DirectionAnalysis() {
       {storyboardGenerator.scenes.length > 0 && (
         <section className="rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900">
           <div className="flex flex-col gap-4 p-4">
-            <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Clip Analysis</h3>
+            <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">{t("direction_analysis_clip_analysis")}</h3>
             <DirectionAnalysisTable
               scenes={storyboardGenerator.scenes}
               isCompleted={isCompleted}
@@ -275,7 +279,7 @@ export default function DirectionAnalysis() {
 
       {storyboardGenerator.scenes.length === 0 && (
         <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-900/60 dark:text-gray-300">
-          <span>Complete Stage 4b storyboard generation first.</span>
+          <span>{t("direction_analysis_storyboard_required")}</span>
         </div>
       )}
     </div>

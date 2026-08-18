@@ -3,6 +3,7 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { Prop, DetectedId, DetectionSession, getCharacterDesignSheetPrompt, getObjectDesignSheetPrompt, getEasyModeCharacterPrompt, isIdentitySheetPrompt } from "./types";
 import type { IdConverterEntity } from "../services/firestore/types";
 import { getSuggestedTemplates } from "./characterTemplates";
@@ -145,6 +146,7 @@ const areDetectedIdsEqual = (left: DetectedId[], right: DetectedId[]): boolean =
 };
 
 export default function PropDesigner() {
+  const { t } = useLanguage();
   const { currentProjectId, currentProject } = useProject();
   const {
     storyboardGenerator,
@@ -351,6 +353,8 @@ export default function PropDesigner() {
         sfxEn: getIdx(["SFX (En)"]),
         bgm: getIdx(["BGM (Ko)"]),
         bgmEn: getIdx(["BGM (En)"]),
+        // Input CSV column header, not UI copy — has to stay literal in both languages.
+        // eslint-disable-next-line mithril/no-raw-hangul
         refFileName: getIdx(["Reference Filename", "Reference Image", "Ref Image", "참조 이미지"]),
       };
 
@@ -395,6 +399,8 @@ export default function PropDesigner() {
         const row = rows[i];
         if (!row || row.length === 0) continue;
         const firstCol = row[0]?.trim() || "";
+        // Input CSV row label, not UI copy.
+        // eslint-disable-next-line mithril/no-raw-hangul
         if (firstCol.toLowerCase().includes("genre") || firstCol.toLowerCase().includes("장르")) {
           if (row.length > 1 && row[1]?.trim()) {
             parsedGenre = row[1].trim();
@@ -1275,7 +1281,7 @@ export default function PropDesigner() {
 
       await createSessionFromDetection(newCharacters, "character");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to detect characters");
+      setError(err instanceof Error ? err.message : t("propdesigner_detect_characters_failed"));
     } finally {
       setIsAnalyzingCharacters(false);
     }
@@ -1288,6 +1294,7 @@ export default function PropDesigner() {
     createSessionFromDetection,
     idDescriptions,
     isEasyMode,
+    t,
   ]);
 
   // Detect objects using AI
@@ -1368,7 +1375,7 @@ export default function PropDesigner() {
 
       await createSessionFromDetection(newObjects, "object");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to detect objects");
+      setError(err instanceof Error ? err.message : t("propdesigner_detect_objects_failed"));
     } finally {
       setIsAnalyzingObjects(false);
     }
@@ -1380,6 +1387,7 @@ export default function PropDesigner() {
     allProps,
     createSessionFromDetection,
     styleKeyword,
+    t,
   ]);
 
   // Detect all characters and objects in one pass. Runs sequentially so the two
@@ -1790,13 +1798,13 @@ export default function PropDesigner() {
 
         setError(null);
       } catch (err) {
-        setError("Failed to parse session file: " + (err instanceof Error ? err.message : "Unknown error"));
+        setError(t("propdesigner_parse_session_failed_prefix") + (err instanceof Error ? err.message : t("propdesigner_unknown_error")));
       }
     };
 
     reader.readAsText(file);
     if (e.target) e.target.value = "";
-  }, []);
+  }, [t]);
 
   // Check if storyboard is available (from context or imported CSV)
   const hasStoryboard = activeScenes && activeScenes.length > 0;
@@ -1811,10 +1819,10 @@ export default function PropDesigner() {
       <div className="flex justify-between items-center">
         <div>
           <h2 className="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-[#619CD1] via-teal-400 to-cyan-500">
-            Character & Prop Designer
+            {t("propdesigner_page_title")}
           </h2>
           <p className="text-sm text-gray-400 mt-1">
-            Detect and design characters and props from your storyboard
+            {t("propdesigner_page_subtitle")}
           </p>
         </div>
 
@@ -1847,7 +1855,7 @@ export default function PropDesigner() {
                   d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"
                 />
               </svg>
-              Import CSV
+              {t("propdesigner_import_csv")}
             </button>
           </div>
 
@@ -1857,7 +1865,7 @@ export default function PropDesigner() {
               onClick={handleExportSession}
               disabled={sessions.length === 0}
               className="px-2 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:bg-gray-800 disabled:text-gray-600 text-gray-300 border border-gray-600 rounded text-xs font-bold transition-colors flex items-center gap-1"
-              title="Export session as JSON"
+              title={t("propdesigner_export_session_title")}
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -1873,7 +1881,7 @@ export default function PropDesigner() {
                   d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"
                 />
               </svg>
-              Export
+              {t("propdesigner_export")}
             </button>
             <input
               ref={jsonInputRef}
@@ -1885,7 +1893,7 @@ export default function PropDesigner() {
             <button
               onClick={() => jsonInputRef.current?.click()}
               className="px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600 rounded text-xs font-bold transition-colors flex items-center gap-1"
-              title="Import session from JSON"
+              title={t("propdesigner_import_session_title")}
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -1901,7 +1909,7 @@ export default function PropDesigner() {
                   d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"
                 />
               </svg>
-              Import
+              {t("propdesigner_import")}
             </button>
           </div>
         </div>
@@ -1916,7 +1924,7 @@ export default function PropDesigner() {
         >
           <span className="text-sm font-bold text-gray-200 flex items-center gap-2">
             <Settings2 className="w-4 h-4" />
-            Advanced Settings
+            {t("propdesigner_advanced_settings")}
           </span>
           <ChevronDown
             className={`w-4 h-4 text-gray-400 transition-transform ${showAdvancedSettings ? "rotate-180" : ""}`}
@@ -1930,28 +1938,28 @@ export default function PropDesigner() {
                 <button
                   onClick={() => setCurrentStage(characterLabelingStageId)}
                   className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 border border-gray-600 rounded text-sm font-bold transition-colors flex items-center gap-2"
-                  title="Jump to the Character Labeling tool to sync this series' master characters against an episode"
+                  title={t("propdesigner_character_labeling_hint")}
                 >
                   <Tag className="w-4 h-4" />
-                  Character Labeling
+                  {t("propdesigner_character_labeling")}
                 </button>
               )}
 
               <div className="flex items-center gap-2">
-                <label className="text-xs font-bold text-gray-500 uppercase">Genre:</label>
+                <label className="text-xs font-bold text-gray-500 uppercase">{t("propdesigner_genre_prefix")}</label>
                 <input
                   type="text"
                   value={genre}
                   onChange={(e) => setGenre(e.target.value)}
                   className="bg-gray-800 border border-gray-700 rounded px-3 py-1.5 text-sm text-gray-300 focus:ring-1 focus:ring-teal-500 outline-none w-40"
-                  placeholder="e.g., High Fantasy"
+                  placeholder={t("propdesigner_genre_placeholder")}
                 />
               </div>
             </div>
 
             {/* Add manual ID */}
             <div>
-              <label className="text-xs font-bold text-gray-500 uppercase block mb-1.5">Add Manual ID</label>
+              <label className="text-xs font-bold text-gray-500 uppercase block mb-1.5">{t("propdesigner_add_manual_id")}</label>
               <div className="flex items-center gap-2">
                 <input
                   type="text"
@@ -1974,9 +1982,9 @@ export default function PropDesigner() {
                       ? "bg-blue-900/40 border-blue-600 text-blue-300"
                       : "bg-teal-900/40 border-teal-700 text-teal-300"
                   }`}
-                  title="Toggle category"
+                  title={t("propdesigner_toggle_category")}
                 >
-                  {newIdCategory === "character" ? "Character" : "Object"}
+                  {newIdCategory === "character" ? t("propdesigner_characters") : t("propdesigner_items")}
                 </button>
                 <button
                   onClick={() => {
@@ -1988,10 +1996,10 @@ export default function PropDesigner() {
                   disabled={!newIdInput.trim()}
                   className="px-2 py-1.5 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-300 rounded text-xs font-bold transition-colors"
                 >
-                  + Add
+                  {t("propdesigner_add")}
                 </button>
               </div>
-              <p className="text-[9px] text-gray-600 mt-1">Manually add IDs missing from the IDConverter glossary.</p>
+              <p className="text-[9px] text-gray-600 mt-1">{t("propdesigner_add_manual_id_hint")}</p>
             </div>
 
             {/* Style Profile Panel */}
@@ -2014,7 +2022,7 @@ export default function PropDesigner() {
             onClick={() => setError(null)}
             className="ml-4 text-red-400 hover:text-red-300"
           >
-            Dismiss
+            {t("propdesigner_dismiss")}
           </button>
         </div>
       )}
@@ -2038,9 +2046,9 @@ export default function PropDesigner() {
                 d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z"
               />
             </svg>
-            <p className="text-lg font-bold text-gray-300 mb-2">No Storyboard Data</p>
+            <p className="text-lg font-bold text-gray-300 mb-2">{t("propdesigner_no_storyboard_data")}</p>
             <p className="text-sm text-gray-500 mb-4">
-              Generate a storyboard or import a CSV file with storyboard data.
+              {t("propdesigner_no_storyboard_hint")}
             </p>
           </div>
           <button
@@ -2061,7 +2069,7 @@ export default function PropDesigner() {
                 d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"
               />
             </svg>
-            Import Storyboard CSV
+            {t("propdesigner_import_storyboard_csv")}
           </button>
         </div>
       )}
@@ -2071,11 +2079,11 @@ export default function PropDesigner() {
         <div className="bg-teal-900/30 border border-teal-700 rounded-lg px-4 py-2 text-teal-300 text-sm flex items-center justify-between">
           <div className="flex items-center gap-4">
             <span>
-              Using imported CSV data ({totalClips} clips)
+              {t("propdesigner_using_imported_csv_prefix")}{totalClips}{t("propdesigner_using_imported_csv_suffix")}
             </span>
             {csvGenre && (
               <span className="text-xs text-teal-400">
-                • Genre: {csvGenre}
+                • {t("propdesigner_genre_prefix")}{csvGenre}
               </span>
             )}
           </div>
@@ -2088,7 +2096,7 @@ export default function PropDesigner() {
             }}
             className="text-teal-400 hover:text-teal-300 text-xs font-bold"
           >
-            Clear Import
+            {t("propdesigner_clear_import")}
           </button>
         </div>
       )}
@@ -2101,7 +2109,7 @@ export default function PropDesigner() {
               onClick={handleDetectAll}
               disabled={isAnalyzingCharacters || isAnalyzingObjects || detectedIds.length === 0}
               className="px-3 py-1.5 bg-purple-700 hover:bg-purple-600 disabled:bg-gray-700 disabled:opacity-50 text-white rounded text-xs font-bold transition-colors flex items-center gap-1.5"
-              title="Run detection for all characters and objects"
+              title={t("propdesigner_detect_all_hint")}
             >
               {isAnalyzingCharacters || isAnalyzingObjects ? (
                 <>
@@ -2109,27 +2117,27 @@ export default function PropDesigner() {
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                   </svg>
-                  Analyzing...
+                  {t("propdesigner_analyzing")}
                 </>
               ) : (
                 <>
                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456Z" />
                   </svg>
-                  Generate Sheets ({detectedIds.length})
+                  {t("propdesigner_generate_sheets")} ({detectedIds.length})
                 </>
               )}
             </button>
             <button
               onClick={async () => {
-                if (!confirm("Clear all PropDesigner data? This deletes Firestore props and S3 images.")) return;
+                if (!confirm(t("propdesigner_clear_all_confirm"))) return;
                 await handleClearAll();
               }}
               disabled={sessions.length === 0}
               className="hidden px-3 py-1.5 bg-red-900/30 hover:bg-red-900/50 disabled:bg-gray-800 disabled:text-gray-600 text-red-300 border border-red-900/50 disabled:border-gray-700 rounded text-sm font-bold transition-colors"
-              title="Clear all PropDesigner data (Firestore + S3)"
+              title={t("propdesigner_clear_all_title")}
             >
-              Clear All
+              {t("propdesigner_clear_all")}
             </button>
           </div>
 
@@ -2173,7 +2181,7 @@ export default function PropDesigner() {
             onSetReferenceImages={(propId, images) => handleSetReferenceImages(sessionIdByPropId.get(propId)!, propId, images)}
             onUpdateProp={(propId, updates) => handleUpdateProp(sessionIdByPropId.get(propId)!, propId, updates)}
             onSaveName={(propId, newName) => handleRenameProp(sessionIdByPropId.get(propId)!, propId, newName)}
-            title="캐릭터 & 아이템"
+            title={t("propdesigner_characters_and_items")}
             accentColor="purple"
             isEasyMode={isEasyMode}
             onToggleEasyMode={setIsEasyMode}
