@@ -30,7 +30,6 @@ import {
 } from "../services/firestore/adaptationPairs";
 import { remapValidationAfterDelete, remapOpenSceneAfterDelete } from "./utils/sceneDelete";
 import { useLanguage } from "../../../contexts/LanguageContext";
-import { phrase } from "@/utils/phrases";
 import { ALL_STYLE_IDS, resolveStyle } from "@/lib/ai/directing-style";
 import { useDirectingStyle } from "../hooks/useDirectingStyle";
 import { getClipCountLimits, getClipCountOptions, resolveClipCount } from "../config/clipCount";
@@ -87,11 +86,7 @@ export default function StoryAdaptation() {
   const { currentProjectId, currentProject } = useProject();
   const { user } = useMithrilAuth();
   const { toast } = useToast();
-  const { language, dictionary } = useLanguage();
-  const t = useCallback(
-    (key: string, fallback: string) => phrase(dictionary, key, language) || fallback,
-    [dictionary, language]
-  );
+  const { t } = useLanguage();
 
   const [splitParts, setSplitParts] = useState<string[]>([]);
   const [selectedPartIndex, setSelectedPartIndex] = useState(storyAdaptation.activePartIndex);
@@ -205,11 +200,11 @@ export default function StoryAdaptation() {
         jobId: update.jobId,
       });
     } else if (update.status === "failed") {
-      setStoryAdaptationGenerating(false, update.error || "Story adaptation failed.");
+      setStoryAdaptationGenerating(false, update.error || t("story_adaptation_failed"));
     } else if (update.status === "generating" || update.status === "pending" || update.status === "retrying") {
       setStoryAdaptationGenerating(true);
     }
-  }, [saveStoryAdaptationResult, selectedPartIndex, setStoryAdaptationGenerating]);
+  }, [saveStoryAdaptationResult, selectedPartIndex, setStoryAdaptationGenerating, t]);
 
   const { submitJob, cancelJob, pendingCompletedUpdates, clearPendingUpdates } =
     useStoryAdaptationOrchestrator({
@@ -292,8 +287,8 @@ export default function StoryAdaptation() {
     const sourceText = splitParts[selectedPartIndex];
     if (!sourceText?.trim()) {
       toast({
-        title: "No source text",
-        description: "Upload story text first or complete Stage 2 splitting.",
+        title: t("story_adaptation_no_source_title"),
+        description: t("story_adaptation_no_source_desc"),
         variant: "destructive",
       });
       return;
@@ -310,8 +305,15 @@ export default function StoryAdaptation() {
     });
 
     if (!response.success) {
-      setStoryAdaptationGenerating(false, response.error || "Comparison submission failed.");
-      toast({ title: "Comparison failed", description: response.error, variant: "destructive" });
+      setStoryAdaptationGenerating(
+        false,
+        response.error || t("story_adaptation_comparison_failed")
+      );
+      toast({
+        title: t("story_adaptation_comparison_failed_title"),
+        description: response.error,
+        variant: "destructive",
+      });
     }
   }, [
     splitParts,
@@ -324,6 +326,7 @@ export default function StoryAdaptation() {
     startComparison,
     setStoryAdaptationGenerating,
     toast,
+    t,
   ]);
 
   const comparisonActive = comparisonRun !== null;
@@ -341,8 +344,8 @@ export default function StoryAdaptation() {
 
     if (!sourceText?.trim()) {
       toast({
-        title: "No source text",
-        description: "Upload story text first or complete Stage 2 splitting.",
+        title: t("story_adaptation_no_source_title"),
+        description: t("story_adaptation_no_source_desc"),
         variant: "destructive",
       });
       return;
@@ -372,8 +375,12 @@ export default function StoryAdaptation() {
     });
 
     if (!response.success) {
-      setStoryAdaptationGenerating(false, response.error || "Job submission failed.");
-      toast({ title: "Submission failed", description: response.error, variant: "destructive" });
+      setStoryAdaptationGenerating(false, response.error || t("story_adaptation_submit_failed"));
+      toast({
+        title: t("story_adaptation_submit_failed_title"),
+        description: response.error,
+        variant: "destructive",
+      });
       // Nothing is running — put the config back so the user can retry.
       setConfigRevealed(true);
       return;
@@ -393,6 +400,7 @@ export default function StoryAdaptation() {
     setStoryAdaptationGenerating,
     submitJob,
     toast,
+    t,
   ]);
 
   const handleCancel = useCallback(async () => {
@@ -592,12 +600,10 @@ export default function StoryAdaptation() {
     const scenes = result.adaptedScenes;
     if (sceneIndex < 0 || sceneIndex >= scenes.length) return;
 
-    const title = scenes[sceneIndex]?.sceneTitle || `Scene ${sceneIndex + 1}`;
-    if (!confirm(
-      language === "ko"
-        ? `"${title}" 씬을 삭제할까요? 되돌릴 수 없습니다.`
-        : `Delete scene "${title}"? This cannot be undone.`
-    )) {
+    const title =
+      scenes[sceneIndex]?.sceneTitle || `${t("story_adaptation_scene")} ${sceneIndex + 1}`;
+    if (!confirm(`"${title}"
+${t("story_adaptation_delete_scene_confirm")}`)) {
       return;
     }
 
@@ -624,7 +630,7 @@ export default function StoryAdaptation() {
       jobId: result.jobId,
     });
     await capturePair(saved, 'delete', deletedSceneUid, null);
-  }, [result, selectedPartIndex, saveStoryAdaptationResult, language, capturePair]);
+  }, [result, selectedPartIndex, saveStoryAdaptationResult, t, capturePair]);
 
   const totalClips = result?.adaptedScenes.reduce((sum, scene) => sum + (scene.clips?.length ?? 0), 0) ?? 0;
   const estimatedTotalDurationSeconds = result?.adaptedScenes.reduce(
@@ -710,8 +716,8 @@ export default function StoryAdaptation() {
     if (!sourceText?.trim()) {
       toast({
         variant: "destructive",
-        title: "No source text",
-        description: "Upload story text first or complete Stage 2 splitting.",
+        title: t("story_adaptation_no_source_title"),
+        description: t("story_adaptation_no_source_desc"),
       });
       return;
     }
@@ -809,8 +815,8 @@ export default function StoryAdaptation() {
 
     toast({
       variant: "success",
-      title: "Storyboard generation started",
-      description: "You'll see progress once the job completes.",
+      title: t("story_adaptation_storyboard_started_title"),
+      description: t("story_adaptation_storyboard_started_desc"),
     });
   }, [
     resultForPart,
@@ -824,6 +830,7 @@ export default function StoryAdaptation() {
     skipRag,
     startStoryboardGeneration,
     toast,
+    t,
   ]);
 
   /**
@@ -842,15 +849,16 @@ export default function StoryAdaptation() {
   const handleCancelStoryboard = useCallback(async () => {
     try {
       await cancelStoryboardGeneration();
-      toast({ variant: "success", title: "Storyboard generation cancelled" });
+      toast({ variant: "success", title: t("story_adaptation_storyboard_cancelled") });
     } catch (err: unknown) {
       toast({
         variant: "destructive",
-        title: "Failed to cancel storyboard generation",
-        description: err instanceof Error ? err.message : "An unknown error occurred.",
+        title: t("story_adaptation_storyboard_cancel_failed"),
+        description:
+          err instanceof Error ? err.message : t("story_adaptation_unknown_error"),
       });
     }
-  }, [cancelStoryboardGeneration, toast]);
+  }, [cancelStoryboardGeneration, toast, t]);
 
   return (
     <div className="space-y-6">
@@ -858,7 +866,7 @@ export default function StoryAdaptation() {
       <div className="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-300">
         <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" />
         <span>
-          <strong>You can start here directly.</strong> No need to run earlier stages first — just import your story as a .txt file below, then run the adaptation. The result will automatically be applied when you generate the storyboard.
+          <strong>{t("story_adaptation_tip_title")}</strong> {t("story_adaptation_tip_body")}
         </span>
       </div>
 
@@ -882,7 +890,7 @@ export default function StoryAdaptation() {
                 setOpenSceneIndex(null);
               }}
             >
-              Part {index + 1}
+              {t("story_adaptation_part")} {index + 1}
             </button>
           ))}
         </div>
@@ -892,14 +900,14 @@ export default function StoryAdaptation() {
         <div className="space-y-3">
           {/* ── 생성 조건 ── source part + the Stage 1 pipeline settings ── */}
           <CollapsibleBar
-            title={t("story_adaptation_conditions", "생성 조건")}
+            title={t("story_adaptation_conditions")}
             open={showConditions && !isGenerating}
             onToggle={() => setShowConditions((prev) => !prev)}
           >
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                  {t("story_adaptation_source_text", "원문")}
+                  {t("story_adaptation_source_text")}
                 </label>
                 <button
                   className="inline-flex items-center gap-1.5 rounded-md border border-sky-400 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-700 transition-colors hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-300 dark:hover:bg-sky-900"
@@ -907,7 +915,7 @@ export default function StoryAdaptation() {
                   disabled={isGenerating}
                 >
                   <Upload className="h-3.5 w-3.5" />
-                  {t("story_adaptation_import_txt", "Import .txt")}
+                  {t("story_adaptation_import_txt")}
                 </button>
                 <input
                   type="file"
@@ -923,10 +931,12 @@ export default function StoryAdaptation() {
                   <div className="p-4 bg-gray-100 dark:bg-gray-700 rounded-lg">
                     <div className="flex justify-between items-center mb-2">
                       <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                        Part {selectedPartIndex + 1} Preview
+                        {t("story_adaptation_part")} {selectedPartIndex + 1}{" "}
+                        {t("story_adaptation_preview")}
                       </span>
                       <span className="text-xs text-gray-500 dark:text-gray-400">
-                        {(splitParts[selectedPartIndex]?.length ?? 0).toLocaleString()} chars
+                        {(splitParts[selectedPartIndex]?.length ?? 0).toLocaleString()}{" "}
+                        {t("story_adaptation_chars")}
                       </span>
                     </div>
                     <div className="max-h-24 overflow-y-auto scrollbar-hide">
@@ -938,19 +948,19 @@ export default function StoryAdaptation() {
                   </div>
                 ) : (
                   <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-                    Source text for this saved part is not loaded right now. You can still switch parts and review the saved adaptation below, or import a .txt file to regenerate it.
+                    {t("story_adaptation_source_missing")}
                   </div>
                 )
               ) : (
                 <p className="text-sm text-gray-500 dark:text-gray-400">
-                  Import a .txt file above to get started — or complete Stage 2 (Story Splitter) first if you prefer the full pipeline flow.
+                  {t("story_adaptation_no_parts_hint")}
                 </p>
               )}
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-                    {t("story_adaptation_target_duration", "목표 시간")}
+                    {t("story_adaptation_target_duration")}
                   </label>
                   <div className="flex flex-wrap gap-2">
                     {durationOptions.map((option) => (
@@ -973,7 +983,7 @@ export default function StoryAdaptation() {
 
                 <div>
                   <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-                    {t("story_adaptation_genre", "장르")}
+                    {t("story_adaptation_genre")}
                   </label>
                   <select
                     className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
@@ -981,7 +991,7 @@ export default function StoryAdaptation() {
                     onChange={(e) => setGenreHint(e.target.value)}
                     disabled={isGenerating}
                   >
-                    <option value="">{t("story_adaptation_genre_auto", "자동 감지")}</option>
+                    <option value="">{t("story_adaptation_genre_auto")}</option>
                     {genreOptions.map((option) => (
                       <option key={option} value={option}>{option}</option>
                     ))}
@@ -993,7 +1003,7 @@ export default function StoryAdaptation() {
 
           {/* ── 생성 구성 ── */}
           <CollapsibleBar
-            title={t("story_adaptation_composition", "생성 구성")}
+            title={t("story_adaptation_composition")}
             open={showComposition && !isGenerating}
             onToggle={() => setShowComposition((prev) => !prev)}
           >
@@ -1001,7 +1011,7 @@ export default function StoryAdaptation() {
               <div className="flex flex-wrap items-end gap-6">
                 <div>
                   <label className="block mb-1.5 text-sm font-medium text-gray-700 dark:text-gray-300">
-                    {t("story_adaptation_cut_count", "총 컷 갯수")}
+                    {t("story_adaptation_cut_count")}
                   </label>
                   <select
                     value={totalCutCount}
@@ -1014,16 +1024,13 @@ export default function StoryAdaptation() {
                     ))}
                   </select>
                   <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    {t(
-                      "story_adaptation_cut_count_hint",
-                      "누적 시간에 관계없이 정확히 이 수만큼 클립을 생성합니다 (스토리 보드 단계에 적용)"
-                    )}
+                    {t("story_adaptation_cut_count_hint")}
                   </p>
                 </div>
 
                 <div className="min-w-[16rem] flex-1">
                   <label className="block mb-1.5 text-sm font-medium text-gray-700 dark:text-gray-300">
-                    {t("story_adaptation_directing_style", "디렉팅 스타일 (스토리보드 힌트)")}
+                    {t("story_adaptation_directing_style")}
                   </label>
                   <select
                     className="block w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm text-gray-900 focus:border-[#619CD1] focus:outline-none focus:ring-[#619CD1] dark:border-gray-600 dark:bg-gray-700 dark:text-gray-200"
@@ -1031,7 +1038,7 @@ export default function StoryAdaptation() {
                     onChange={(e) => setDirectingStyleId(e.target.value || undefined)}
                     disabled={isGenerating}
                   >
-                    <option value="">{t("story_adaptation_directing_style_none", "선택 안 함")}</option>
+                    <option value="">{t("story_adaptation_directing_style_none")}</option>
                     {ALL_STYLE_IDS.map((styleId) => (
                       <option key={styleId} value={styleId}>{styleLabel(styleId)}</option>
                     ))}
@@ -1041,24 +1048,26 @@ export default function StoryAdaptation() {
 
               {/* ── 추가 설정 ── unchanged from the previous Advanced Settings ── */}
               <CollapsibleBar
-                title={t("story_adaptation_additional_settings", "추가 설정")}
+                title={t("story_adaptation_additional_settings")}
                 open={showAdvancedSettings}
                 onToggle={() => setShowAdvancedSettings((prev) => !prev)}
                 headerAside={
                   (customInstruction.trim() || skipRag) ? (
-                    <span className="text-xs font-normal text-sky-600 dark:text-sky-400">active</span>
+                    <span className="text-xs font-normal text-sky-600 dark:text-sky-400">
+                      {t("story_adaptation_active")}
+                    </span>
                   ) : null
                 }
               >
                 <div className="space-y-4">
                   <div>
                     <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Custom Instructions (optional)
+                      {t("story_adaptation_custom_instructions")}
                     </label>
                     <textarea
                       rows={3}
                       className="block w-full p-2.5 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
-                      placeholder="Add extra guidance for the adaptation model..."
+                      placeholder={t("story_adaptation_custom_instructions_placeholder")}
                       value={customInstruction}
                       onChange={(e) => setCustomInstruction(e.target.value)}
                       disabled={isGenerating}
@@ -1067,7 +1076,7 @@ export default function StoryAdaptation() {
 
                   <div>
                     <label className="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Evaluation
+                      {t("story_adaptation_evaluation")}
                     </label>
                     <label className="flex items-center gap-2.5 cursor-pointer select-none">
                       <input
@@ -1078,7 +1087,10 @@ export default function StoryAdaptation() {
                         className="h-4 w-4 rounded border-gray-300 text-[#619CD1] focus:ring-[#619CD1]"
                       />
                       <span className="text-sm text-gray-600 dark:text-gray-400">
-                        No dataset context <span className="text-xs text-gray-400 dark:text-gray-500">(A/B evaluation — disables example injection)</span>
+                        {t("story_adaptation_skip_rag")}{" "}
+                        <span className="text-xs text-gray-400 dark:text-gray-500">
+                          {t("story_adaptation_skip_rag_hint")}
+                        </span>
                       </span>
                     </label>
                   </div>
@@ -1095,7 +1107,7 @@ export default function StoryAdaptation() {
                 onClick={handleCancel}
               >
                 <X className="h-4 w-4" />
-                {t("story_adaptation_cancel", "생성 취소")}
+                {t("story_adaptation_cancel")}
               </button>
             ) : (
               <button
@@ -1105,8 +1117,8 @@ export default function StoryAdaptation() {
               >
                 <Sparkles className="h-4 w-4" />
                 {resultForPart
-                  ? t("story_adaptation_regenerate_script", "스토리 각색 재생성")
-                  : t("story_adaptation_generate_script", "스토리 각색 생성")}
+                  ? t("story_adaptation_regenerate_adaptation")
+                  : t("story_adaptation_generate_script")}
               </button>
             )}
 
@@ -1115,14 +1127,14 @@ export default function StoryAdaptation() {
                 className="inline-flex items-center gap-2 rounded-md border border-[#619CD1] bg-white px-4 py-2 text-sm font-medium text-[#619CD1] transition-colors hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-900 dark:hover:bg-gray-800"
                 onClick={handleCompare}
                 disabled={isGenerating || comparisonInFlight || !hasSourceText}
-                title="Run the adaptation twice — with and without dataset context — to compare the difference."
+                title={t("story_adaptation_compare_hint")}
               >
                 {comparisonInFlight ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <GitCompare className="h-4 w-4" />
                 )}
-                Compare with/without context
+                {t("story_adaptation_compare")}
               </button>
             )}
           </div>
@@ -1140,7 +1152,7 @@ export default function StoryAdaptation() {
         <div className="flex flex-col items-center justify-center gap-5 py-16">
           <Loader2 className="h-20 w-20 animate-spin text-[#619CD1]" strokeWidth={1.5} />
           <p className="text-sm text-gray-600 dark:text-gray-300">
-            {t("story_adaptation_generating", "스크립트 생성 중")}
+            {t("story_adaptation_generating")}
           </p>
         </div>
       )}
@@ -1164,9 +1176,9 @@ export default function StoryAdaptation() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <h3 className="text-xl font-bold text-gray-900 dark:text-gray-100">
-                {t("story_adaptation_script", "스크립트")}
+                {t("story_adaptation_script")}
                 <span className="ml-2 text-sm font-normal text-gray-500 dark:text-gray-400">
-                  ({resultForPart.adaptedScenes.length} {t("story_adaptation_scenes_suffix", "장면")}, {totalClips} {t("story_adaptation_clips_suffix", "클립")})
+                  ({resultForPart.adaptedScenes.length} {t("story_adaptation_scenes_suffix")}, {totalClips} {t("story_adaptation_clips_suffix")})
                 </span>
               </h3>
               <EvalBadge schemaScore={schemaScore} />
@@ -1174,10 +1186,10 @@ export default function StoryAdaptation() {
                 <button
                   onClick={() => setCurrentStage(videoScriptStageId)}
                   className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 rounded text-sm font-bold transition-colors flex items-center gap-2 dark:bg-gray-700 dark:hover:bg-gray-600 dark:text-gray-300 dark:border-gray-600"
-                  title="Read this episode's Video Script — directing intent, action script and dialogue per scene"
+                  title={t("story_adaptation_video_script_hint")}
                 >
                   <FileText className="w-4 h-4" />
-                  Video Script
+                  {t("story_adaptation_video_script")}
                 </button>
               )}
             </div>
@@ -1187,38 +1199,39 @@ export default function StoryAdaptation() {
                 className="rounded-md bg-[#619CD1] px-4 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#4A84BA]"
                 onClick={() => setConfigRevealed((prev) => !prev)}
               >
-                {t("story_adaptation_regenerate_script", "스크립트 재생성")}
+                {t("story_adaptation_regenerate_script")}
               </button>
               <button
                 className="inline-flex items-center gap-1 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
                 onClick={handleExportJSON}
               >
                 <Download className="h-4 w-4" />
-                {t("story_adaptation_download", "다운로드")}
+                {t("story_adaptation_download")}
               </button>
               <button
                 className="inline-flex items-center gap-1 rounded-md bg-[#B4514F] px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#9C4341]"
                 onClick={handleClear}
               >
                 <Trash2 className="h-4 w-4" />
-                {t("story_adaptation_delete", "삭제")}
+                {t("story_adaptation_delete")}
               </button>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 text-sm text-gray-600 dark:text-gray-400">
-            <span>Genre: <strong className="text-gray-900 dark:text-gray-100">{resultForPart.genre}</strong></span>
+            <span>{t("story_adaptation_meta_genre")}<strong className="text-gray-900 dark:text-gray-100">{resultForPart.genre}</strong></span>
             <span>·</span>
-            <span>Total Duration: <strong className="text-gray-900 dark:text-gray-100">{resultForPart.estimatedTotalDuration}</strong></span>
+            <span>{t("story_adaptation_meta_total_duration")}<strong className="text-gray-900 dark:text-gray-100">{resultForPart.estimatedTotalDuration}</strong></span>
             <span>·</span>
-            <span>Est. Clip Duration: <strong className="text-gray-900 dark:text-gray-100">{formatDuration(estimatedTotalDurationSeconds)}</strong></span>
+            <span>{t("story_adaptation_meta_est_clip_duration")}<strong className="text-gray-900 dark:text-gray-100">{formatDuration(estimatedTotalDurationSeconds)}</strong></span>
           </div>
 
           {!!resultForPart.budgetOvershoot && (
             <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-              Over target by {formatDuration(resultForPart.budgetOvershoot ?? 0)} — {formatDuration(resultForPart.totalDurationSeconds ?? 0)} actual vs.
-              {" "}{formatDuration(resultForPart.targetDurationSeconds ?? 0)} target. Split clips are pinned at the grid floor and can&apos;t be
-              shortened further to close the gap.
+              {t("story_adaptation_budget_over")} {formatDuration(resultForPart.budgetOvershoot ?? 0)} —{" "}
+              {t("story_adaptation_budget_actual")} {formatDuration(resultForPart.totalDurationSeconds ?? 0)} /{" "}
+              {t("story_adaptation_budget_target")} {formatDuration(resultForPart.targetDurationSeconds ?? 0)}.{" "}
+              {t("story_adaptation_budget_note")}
             </p>
           )}
 
@@ -1233,10 +1246,10 @@ export default function StoryAdaptation() {
             for (const m of resultForPart.directionValidation!) counts[m.severity]++;
             return (
               <div className="flex flex-wrap gap-2 items-center text-xs">
-                <span className="text-gray-500 dark:text-gray-400">{language === 'ko' ? '연출 문법 검증:' : 'Direction validation:'}</span>
-                {counts.HARD > 0 && <span className="rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 px-2 py-0.5 font-semibold">{counts.HARD} HARD</span>}
-                {counts.WARNING > 0 && <span className="rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 px-2 py-0.5 font-semibold">{counts.WARNING} {language === 'ko' ? '주의' : 'WARN'}</span>}
-                {counts.INFO > 0 && <span className="rounded-full bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400 px-2 py-0.5">{counts.INFO} INFO</span>}
+                <span className="text-gray-500 dark:text-gray-400">{t("story_adaptation_direction_validation")}</span>
+                {counts.HARD > 0 && <span className="rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 px-2 py-0.5 font-semibold">{counts.HARD} {t("story_adaptation_severity_hard")}</span>}
+                {counts.WARNING > 0 && <span className="rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300 px-2 py-0.5 font-semibold">{counts.WARNING} {t("story_adaptation_severity_warn")}</span>}
+                {counts.INFO > 0 && <span className="rounded-full bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400 px-2 py-0.5">{counts.INFO} {t("story_adaptation_severity_info")}</span>}
               </div>
             );
           })()}
@@ -1256,11 +1269,7 @@ export default function StoryAdaptation() {
           />
 
           {/* #736 — asks why, after the fact. Never gates the edit. */}
-          <ReasonCodePrompt
-            pairs={pendingPairs}
-            language={language}
-            onSubmit={handleSubmitReason}
-          />
+          <ReasonCodePrompt pairs={pendingPairs} onSubmit={handleSubmitReason} />
         </div>
       )}
 
@@ -1275,17 +1284,23 @@ export default function StoryAdaptation() {
             onClick={handleCancelStoryboard}
           >
             <X className="h-4 w-4" />
-            {t("story_adaptation_cancel_storyboard", "스크립트 생성 취소")}
+            {t("story_adaptation_cancel_storyboard")}
           </button>
         ) : (
           <button
             className="inline-flex items-center gap-2 rounded-full border border-[#619CD1] bg-white px-8 py-2.5 text-sm font-semibold text-[#619CD1] transition-colors hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-900 dark:hover:bg-gray-800"
             onClick={handleGenerateStoryboard}
             disabled={!resultForPart || isGenerating}
-            title={!resultForPart ? "Generate a script above first" : isGenerating ? "Script is regenerating" : undefined}
+            title={
+              !resultForPart
+                ? t("story_adaptation_storyboard_needs_script")
+                : isGenerating
+                  ? t("story_adaptation_storyboard_script_regenerating")
+                  : undefined
+            }
           >
             <Sparkles className="h-4 w-4" />
-            {t("storyboard_generate", "Generate Script")}
+            {t("story_adaptation_generate_storyboard")}
           </button>
         )}
       </div>
@@ -1294,14 +1309,14 @@ export default function StoryAdaptation() {
       {storyboardGenerator.isGenerating && (
         <div className="flex items-center justify-center gap-2 text-sm text-gray-600 dark:text-gray-300">
           <Loader2 className="h-4 w-4 animate-spin text-[#619CD1]" />
-          <span>{t("storyboard_generating", "스크립트 생성 중")}</span>
+          <span>{t("story_adaptation_storyboard_generating")}</span>
         </div>
       )}
 
       {!storyboardGenerator.isGenerating && storyboardGenerator.error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
           <strong className="font-semibold">
-            {t("storyboard_failed", "스크립트 생성 실패")}:{" "}
+            {t("story_adaptation_storyboard_failed")}:{" "}
           </strong>
           <span>{storyboardGenerator.error}</span>
         </div>
@@ -1313,9 +1328,9 @@ export default function StoryAdaptation() {
           <div className="flex flex-wrap items-center justify-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-200">
             <CheckCircle className="h-4 w-4 shrink-0 text-green-600 dark:text-green-400" />
             <span>
-              {t("storyboard_generated", "스크립트 생성 완료")} —{" "}
-              {storyboardScenesForPart.length} {t("story_adaptation_scenes_suffix", "장면")},{" "}
-              {storyboardClipCount} {t("story_adaptation_clips_suffix", "클립")}
+              {t("story_adaptation_storyboard_generated")} —{" "}
+              {storyboardScenesForPart.length} {t("story_adaptation_scenes_suffix")},{" "}
+              {storyboardClipCount} {t("story_adaptation_clips_suffix")}
             </span>
           </div>
         )}

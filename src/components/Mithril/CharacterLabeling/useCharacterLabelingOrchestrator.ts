@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLanguage } from '@/contexts/LanguageContext';
 import {
   CharacterLabelingJobUpdate,
   JobQueueDocument,
@@ -38,6 +39,7 @@ export function useCharacterLabelingOrchestrator({
   onJobUpdate,
   enabled = true,
 }: UseCharacterLabelingOrchestratorOptions) {
+  const { t } = useLanguage();
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const onJobUpdateRef = useRef(onJobUpdate);
   const activeJobIdRef = useRef<string | null>(null);
@@ -112,11 +114,11 @@ export function useCharacterLabelingOrchestrator({
 
   const submitJob = useCallback(async (params: SubmitCharacterLabelingParams): Promise<SubmitJobResponse> => {
     if (!projectId) {
-      return { success: false, error: 'No project ID' };
+      return { success: false, error: t('charlabel_error_no_project') };
     }
 
     if (!params.episodeText && !params.episodeTextS3Key) {
-      return { success: false, error: 'Episode text or S3 key is required' };
+      return { success: false, error: t('charlabel_error_no_text') };
     }
 
     try {
@@ -135,7 +137,7 @@ export function useCharacterLabelingOrchestrator({
 
       const data = await response.json();
       if (!response.ok) {
-        return { success: false, error: data.error || 'Failed to submit character labeling job' };
+        return { success: false, error: data.error || t('charlabel_submit_failed') };
       }
 
       activeJobIdRef.current = data.jobId;
@@ -150,10 +152,10 @@ export function useCharacterLabelingOrchestrator({
     } catch (error) {
       return {
         success: false,
-        error: error instanceof Error ? error.message : 'Failed to submit character labeling job',
+        error: error instanceof Error ? error.message : t('charlabel_submit_failed'),
       };
     }
-  }, [projectId, customApiKey]);
+  }, [projectId, customApiKey, t]);
 
   const cancelJob = useCallback(async (jobId: string): Promise<void> => {
     const response = await fetch('/api/character-labeling/orchestrator/cancel', {
@@ -166,20 +168,20 @@ export function useCharacterLabelingOrchestrator({
     if (!response.ok) {
       const message: string = data.error || '';
       if (message.includes('cannot be cancelled') || message.includes('already')) return;
-      throw new Error(message || 'Failed to cancel character labeling job');
+      throw new Error(message || t('charlabel_cancel_failed'));
     }
-  }, []);
+  }, [t]);
 
   const getJobStatus = useCallback(async (jobId: string) => {
     const response = await fetch(`/api/character-labeling/orchestrator/status?jobId=${encodeURIComponent(jobId)}`);
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || 'Failed to get character labeling job status');
+      throw new Error(data.error || t('charlabel_status_failed'));
     }
 
     return data;
-  }, []);
+  }, [t]);
 
   return {
     submitJob,

@@ -1,8 +1,10 @@
+import type { TranslationKey } from "@/lib/i18n";
+
 export interface Card {
   id: string;
   filmTitle: string;
   /** translations.csv key for the localized display title (falls back to filmTitle) */
-  titleKey: string;
+  titleKey: TranslationKey;
   aspect: string;
   palette: string[];
   lightingBias: string;

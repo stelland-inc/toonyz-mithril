@@ -211,6 +211,7 @@ async def process_glossary_analysis(
             glossary=entities,
             current_step="analysis",
             glossary_job_id=job_id,
+            series_id=getattr(job, "series_id", None),
         )
         logger.info(f"[ID-CONV-GLOSSARY] {job_id} - ✓ idConverter document updated")
 

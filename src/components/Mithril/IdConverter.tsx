@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
 import { Upload, Loader2, Save, FileUp, BookOpen, FileText, ChevronDown, ChevronRight, CheckCircle2 } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { phrase } from "@/utils/phrases";
+import { interpolate } from "@/lib/i18n";
 import { useProject } from "@/contexts/ProjectContext";
 import { useMithril } from "./MithrilContext";
 import {
@@ -34,7 +34,11 @@ import { ConfirmDeleteDialog } from "./shared/ConfirmDeleteDialog";
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
-// Sample files from UploadManager
+// Sample files from UploadManager.
+// The names are the Korean web novels' own titles — content, not UI chrome — and they have to
+// match the filenames in public/samples. Translating them would break the lookup and mislabel
+// the work. Same list, same reason, in UploadManager.tsx.
+/* eslint-disable mithril/no-raw-hangul */
 const SAMPLE_FILES = [
   {
     name: "내 딸이 검술천재",
@@ -87,6 +91,7 @@ const SAMPLE_FILES = [
     thumbnail: "/samples/thumbnails/주인공들이 동물센터로 쳐들어왔다.jpg",
   },
 ];
+/* eslint-enable mithril/no-raw-hangul */
 
 interface ProjectState {
   fileName: string;
@@ -135,7 +140,7 @@ const INITIAL_STATE: ProjectState = {
 };
 
 export default function IdConverter() {
-  const { language, dictionary } = useLanguage();
+  const { t } = useLanguage();
   const { currentProjectId } = useProject();
   const {
     customApiKey,
@@ -456,7 +461,7 @@ export default function IdConverter() {
         glossaryJobIdRef.current = null;
         setGlossaryJobId(null);
         setError(null); // Clear any previous errors
-        setLoadingStatus("Loading results...");
+        setLoadingStatus(t("id_converter_status_loading_results"));
 
         // Reload with expectGlossary=true to retry until data is ready, after
         // checking whether this rerun silently dropped a location a background
@@ -475,23 +480,20 @@ export default function IdConverter() {
           jobId: update.jobId,
           ...detail,
         });
-        setError(
-          phrase(dictionary, "id_converter_error", language) ||
-            "문제가 발생했습니다. 파일을 다시 업로드해 주세요."
-        );
+        setError(t("id_converter_error"));
         setErrorDetail(detail);
         setIsLoading(false);
         setLoadingStatus("");
         glossaryJobIdRef.current = null;
         setGlossaryJobId(null);
       } else if (update.status === "generating") {
-        setLoadingStatus("Analyzing narrative entities...");
+        setLoadingStatus(t("id_converter_status_analyzing"));
         setError(null); // Clear errors when job starts processing
         setErrorDetail(null);
       }
     }
     // Batch job updates are handled by ProcessingView
-  }, [checkGlossaryRegressionAndReload, currentProjectId, dictionary, language]);
+  }, [checkGlossaryRegressionAndReload, currentProjectId, t]);
 
   // Initialize orchestrator hook
   const { submitGlossaryJob, getJobStatus, cancelJob } = useIdConverterOrchestrator({
@@ -559,7 +561,7 @@ export default function IdConverter() {
             glossaryJobIdRef.current = jobId;
             setGlossaryJobId(jobId);
             setIsLoading(true);
-            setLoadingStatus("Analyzing narrative entities...");
+            setLoadingStatus(t("id_converter_status_analyzing"));
 
             // Manually fetch job status to handle the race condition where
             // the Firestore subscription fired before we restored the jobId
@@ -580,10 +582,7 @@ export default function IdConverter() {
                   jobId,
                   ...(jobStatus.error ?? {}),
                 });
-                setError(
-                  phrase(dictionary, "id_converter_error", language) ||
-                    "문제가 발생했습니다. 파일을 다시 업로드해 주세요."
-                );
+                setError(t("id_converter_error"));
                 setErrorDetail({
                   message: jobStatus.error?.message,
                   code: jobStatus.error?.code,
@@ -612,7 +611,7 @@ export default function IdConverter() {
     };
 
     loadData();
-  }, [currentProjectId, getJobStatus, reloadData]);
+  }, [currentProjectId, getJobStatus, reloadData, t]);
 
   /**
    * Tell the worker to stop before we throw away the doc it is writing into.
@@ -642,19 +641,19 @@ export default function IdConverter() {
   const processFile = useCallback(
     async (file: File) => {
       if (!currentProjectId) {
-        setError("No project selected. Please go back to project list.");
+        setError(t("id_converter_no_project"));
         return;
       }
 
       // Validate file type
       if (!file.name.endsWith(".txt") && !file.name.endsWith(".json") && file.type !== "text/plain") {
-        setError(phrase(dictionary, "upload_invalid_file_type", language) || "Invalid file type. Please upload a .txt or .json file.");
+        setError(t("id_converter_invalid_file_type"));
         return;
       }
 
       // Validate file size
       if (file.size > MAX_FILE_SIZE) {
-        setError(phrase(dictionary, "upload_file_too_large", language) || "File is too large. Maximum size is 10MB.");
+        setError(t("id_converter_file_too_large"));
         return;
       }
 
@@ -682,7 +681,7 @@ export default function IdConverter() {
             setState(loadedState);
 
             // Upload text to S3 first (to avoid Firestore 1MB limit)
-            setLoadingStatus("Uploading file...");
+            setLoadingStatus(t("id_converter_status_uploading"));
             const s3Response = await fetch("/api/mithril/s3/text", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -709,14 +708,14 @@ export default function IdConverter() {
             setLoadingStatus("");
             return;
           } catch {
-            setError("Invalid JSON file");
+            setError(t("id_converter_invalid_json"));
             setIsLoading(false);
             return;
           }
         }
 
         // New text file - clear old state first, then submit async glossary analysis job
-        setLoadingStatus("Uploading file...");
+        setLoadingStatus(t("id_converter_status_uploading"));
 
         // Snapshot the glossary about to be overwritten so the completion handler
         // can diff and warn if this rerun drops a location a background uses.
@@ -749,7 +748,7 @@ export default function IdConverter() {
         const textFileUrl = s3Data.url;
 
         // Save initial state to Firestore (with S3 URL, not the actual text)
-        setLoadingStatus("Submitting for analysis...");
+        setLoadingStatus(t("id_converter_status_submitting"));
         await saveIdConverter(currentProjectId, {
           fileName: name,
           textFileUrl,
@@ -760,7 +759,7 @@ export default function IdConverter() {
         });
 
         // Submit glossary analysis job via orchestrator
-        setLoadingStatus("Analyzing narrative entities...");
+        setLoadingStatus(t("id_converter_status_analyzing"));
         const result = await submitGlossaryJob({ originalText: text });
 
         if (!result.success) {
@@ -780,19 +779,19 @@ export default function IdConverter() {
         // The loading state will be cleared when the job completes (in handleJobUpdate)
       } catch (err) {
         console.error("Error processing file:", err);
-        setError(err instanceof Error ? err.message : "Failed to process file");
+        setError(err instanceof Error ? err.message : t("id_converter_process_failed"));
         setIsLoading(false);
         setLoadingStatus("");
       }
     },
-    [currentProjectId, dictionary, language, submitGlossaryJob, cancelInFlightJobs]
+    [currentProjectId, t, submitGlossaryJob, cancelInFlightJobs]
   );
 
   // Handle sample file selection using async job orchestrator
   const handleFileSelect = useCallback(
     async (file: (typeof SAMPLE_FILES)[0]) => {
       if (!currentProjectId) {
-        setError("No project selected. Please go back to project list.");
+        setError(t("id_converter_no_project"));
         return;
       }
 
@@ -807,7 +806,7 @@ export default function IdConverter() {
       setError(null);
       setErrorDetail(null);
       setIsLoading(true);
-      setLoadingStatus("Loading file...");
+      setLoadingStatus(t("id_converter_status_loading_file"));
       glossaryJobIdRef.current = null;
       setGlossaryJobId(null);
 
@@ -835,7 +834,7 @@ export default function IdConverter() {
         });
 
         // Upload text to S3 first (to avoid Firestore 1MB limit)
-        setLoadingStatus("Uploading file...");
+        setLoadingStatus(t("id_converter_status_uploading"));
         const s3Response = await fetch("/api/mithril/s3/text", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -848,7 +847,7 @@ export default function IdConverter() {
         const textFileUrl = s3Data.url;
 
         // Save initial state to Firestore (with S3 URL, not the actual text)
-        setLoadingStatus("Submitting for analysis...");
+        setLoadingStatus(t("id_converter_status_submitting"));
         await saveIdConverter(currentProjectId, {
           fileName: file.name,
           textFileUrl,
@@ -859,7 +858,7 @@ export default function IdConverter() {
         });
 
         // Submit glossary analysis job via orchestrator
-        setLoadingStatus("Analyzing narrative entities...");
+        setLoadingStatus(t("id_converter_status_analyzing"));
         const result = await submitGlossaryJob({ originalText: text });
 
         if (!result.success) {
@@ -878,13 +877,13 @@ export default function IdConverter() {
         // Job is now running in background - UI will update via Firestore subscription
       } catch (err) {
         console.error("Error loading file:", err);
-        setError(err instanceof Error ? err.message : "Failed to load file");
+        setError(err instanceof Error ? err.message : t("id_converter_load_failed"));
         setSelectedFile("");
         setIsLoading(false);
         setLoadingStatus("");
       }
     },
-    [currentProjectId, submitGlossaryJob, setUploadType, cancelInFlightJobs]
+    [currentProjectId, submitGlossaryJob, setUploadType, cancelInFlightJobs, t]
   );
 
   // Drag and drop handlers
@@ -1121,12 +1120,7 @@ export default function IdConverter() {
       splitPending ||
       (state.currentStep !== "upload" && state.currentStep !== "completed");
 
-    setNextStageBlockedReason(
-      blocked
-        ? phrase(dictionary, "id_converter_next_blocked", language) ||
-            "스토리 준비가 끝나면 다음 단계로 진행할 수 있습니다"
-        : null
-    );
+    setNextStageBlockedReason(blocked ? t("id_converter_next_blocked") : null);
   }, [
     isInitialLoading,
     isLoading,
@@ -1135,8 +1129,7 @@ export default function IdConverter() {
     storySplitter.isLoading,
     storySplitter.result,
     setNextStageBlockedReason,
-    dictionary,
-    language,
+    t,
   ]);
 
   // Release the gate on unmount so it can't outlive this stage
@@ -1185,7 +1178,7 @@ export default function IdConverter() {
 
   // Reset handler
   const handleReset = useCallback(async () => {
-    if (!confirm("Are you sure? Unsaved progress will be lost.")) return;
+    if (!confirm(t("id_converter_reset_confirm"))) return;
 
     // Stop the worker before deleting the doc: its chunk writes are merge-writes
     // and would recreate what deleteIdConverter removes.
@@ -1204,7 +1197,7 @@ export default function IdConverter() {
     if (currentProjectId) {
       await deleteIdConverter(currentProjectId);
     }
-  }, [currentProjectId, cancelInFlightJobs]);
+  }, [currentProjectId, cancelInFlightJobs, t]);
 
   // Show loading state while fetching initial data
   if (isInitialLoading) {
@@ -1226,18 +1219,17 @@ export default function IdConverter() {
       {/* Upload Section - Always visible */}
       <div>
         <h2 className="text-2xl font-bold text-center mb-4">
-          {phrase(dictionary, "id_converter_title", language) || "ID Converter"}
+          {t("id_converter_title")}
         </h2>
         <p className="text-gray-500 dark:text-gray-400 text-center mb-6">
-          {phrase(dictionary, "id_converter_subtitle", language) ||
-            "Convert original source to storyboard scripts with character IDs"}
+          {t("id_converter_subtitle")}
         </p>
 
         <div className="space-y-6">
           {/* Upload Type Toggle */}
           <div className="flex flex-col items-center gap-3">
             <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-              {phrase(dictionary, "upload_type_label", language) || "Content Type"}
+              {t("upload_type_label")}
             </label>
             <div className="flex gap-2">
               <button
@@ -1250,8 +1242,8 @@ export default function IdConverter() {
               >
                 <BookOpen className="w-5 h-5" />
                 <div className="text-left">
-                  <div className="font-medium">{phrase(dictionary, "upload_type_novel", language) || "Novel"}</div>
-                  <div className="text-xs opacity-70">{phrase(dictionary, "upload_type_novel_desc", language) || "Multiple chapters, needs splitting"}</div>
+                  <div className="font-medium">{t("upload_type_novel")}</div>
+                  <div className="text-xs opacity-70">{t("upload_type_novel_desc")}</div>
                 </div>
               </button>
               <button
@@ -1264,8 +1256,8 @@ export default function IdConverter() {
               >
                 <FileText className="w-5 h-5" />
                 <div className="text-left">
-                  <div className="font-medium">{phrase(dictionary, "upload_type_chapter", language) || "Chapter"}</div>
-                  <div className="text-xs opacity-70">{phrase(dictionary, "upload_type_chapter_desc", language) || "Single chapter, skip splitting"}</div>
+                  <div className="font-medium">{t("upload_type_chapter")}</div>
+                  <div className="text-xs opacity-70">{t("upload_type_chapter_desc")}</div>
                 </div>
               </button>
             </div>
@@ -1297,8 +1289,7 @@ export default function IdConverter() {
                   }`}
                 />
                 <p className="mb-2 text-sm text-gray-500 dark:text-gray-400">
-                  {phrase(dictionary, "upload_dropzone_title", language) ||
-                    "Drop your file here or "}
+                  {t("upload_dropzone_title")}
                   <span
                     className={`font-semibold transition-colors ${
                       dragActive
@@ -1306,16 +1297,15 @@ export default function IdConverter() {
                         : "text-gray-700 dark:text-gray-300"
                     }`}
                   >
-                    {phrase(dictionary, "upload_dropzone_subtitle", language) ||
-                      "click to browse"}
+                    {t("upload_dropzone_subtitle")}
                   </span>
                 </p>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  .txt (Korean Novel) or .json (Saved Project)
+                  {t("id_converter_dropzone_hint")}
                 </p>
                 {state.fileName && (
                   <p className="mt-2 text-sm text-[#619CD1] font-medium">
-                    Current: {state.fileName}
+                    {t("id_converter_current_file")}: {state.fileName}
                   </p>
                 )}
               </>
@@ -1333,7 +1323,7 @@ export default function IdConverter() {
             <div className="flex items-center justify-center gap-2 py-2 text-green-600 dark:text-green-400">
               <CheckCircle2 className="w-5 h-5" />
               <p className="text-sm font-medium">
-                {phrase(dictionary, "id_converter_ready", language) || "스토리 준비 완료 — 다음 단계로 진행하세요"}
+                {t("id_converter_ready")}
               </p>
             </div>
           )}
@@ -1346,7 +1336,7 @@ export default function IdConverter() {
               className="w-full flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-gray-800/50 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
             >
               <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">
-                {phrase(dictionary, "id_converter_video_config", language) || "영상 구성"}
+                {t("id_converter_video_config")}
               </span>
               {isVideoConfigOpen ? (
                 <ChevronDown className="w-4 h-4 text-gray-500" />
@@ -1360,7 +1350,7 @@ export default function IdConverter() {
                 <div className="flex flex-wrap items-center gap-4">
                   <div>
                     <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                      {phrase(dictionary, "id_converter_target_duration", language) || "목표 시간"}
+                      {t("id_converter_target_duration")}
                     </label>
                     <select
                       value={targetDuration}
@@ -1375,7 +1365,7 @@ export default function IdConverter() {
 
                   <div>
                     <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                      {phrase(dictionary, "id_converter_genre", language) || "장르"}
+                      {t("id_converter_genre")}
                     </label>
                     <select
                       value={genreHint}
@@ -1383,7 +1373,7 @@ export default function IdConverter() {
                       className="p-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 rounded-lg border border-gray-300 dark:border-gray-600 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none"
                     >
                       <option value="">
-                        {phrase(dictionary, "id_converter_genre_auto", language) || "자동 감지"}
+                        {t("id_converter_genre_auto")}
                       </option>
                       {genreOptions.map((opt) => (
                         <option key={opt} value={opt}>{opt}</option>
@@ -1398,7 +1388,7 @@ export default function IdConverter() {
                   {uploadType !== 'chapter' && !episodeModeEnabled && (
                     <div>
                       <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                        {phrase(dictionary, "id_converter_episode_count", language) || "몇 화"}
+                        {t("id_converter_episode_count")}
                       </label>
                       <input
                         type="number"
@@ -1424,7 +1414,7 @@ export default function IdConverter() {
                   {uploadType !== 'chapter' && episodeModeEnabled && (
                     <div>
                       <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                        {phrase(dictionary, "id_converter_series_id", language) || "시리즈 ID (선택 사항)"}
+                        {t("id_converter_series_id")}
                       </label>
                       <input
                         type="text"
@@ -1438,7 +1428,7 @@ export default function IdConverter() {
 
                 <div>
                   <label className="block mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                    {phrase(dictionary, "id_converter_custom_instruction", language) || "맞춤형 지침 (선택 사항)"}
+                    {t("id_converter_custom_instruction")}
                   </label>
                   <textarea
                     rows={2}
@@ -1455,13 +1445,12 @@ export default function IdConverter() {
                 <div className="flex items-center justify-end gap-3">
                   {!canGenerateStoryAdaptation && !storySplitter.isLoading && (
                     <span className="text-xs text-gray-500 dark:text-gray-400">
-                      {phrase(dictionary, "id_converter_next_blocked", language) ||
-                        "스토리 준비가 끝나면 다음 단계로 진행할 수 있습니다"}
+                      {t("id_converter_next_blocked")}
                     </span>
                   )}
                   {settingsSaved && (
                     <span className="text-xs text-green-600 dark:text-green-400">
-                      {phrase(dictionary, "id_converter_settings_saved", language) || "Saved"}
+                      {t("id_converter_settings_saved")}
                     </span>
                   )}
                   <button
@@ -1472,10 +1461,10 @@ export default function IdConverter() {
                   >
                     {storySplitter.isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
                     {storySplitter.isLoading
-                      ? phrase(dictionary, "id_converter_splitting", language) || "스토리 분할 중..."
+                      ? t("id_converter_splitting")
                       : splitParts.length > 0
-                        ? phrase(dictionary, "id_converter_regenerate_split", language) || "다시 생성"
-                        : phrase(dictionary, "id_converter_generate_story_adaptation", language) || "스토리 각색 생성"}
+                        ? t("id_converter_regenerate_split")
+                        : t("id_converter_generate_story_adaptation")}
                   </button>
                 </div>
               </div>
@@ -1490,10 +1479,10 @@ export default function IdConverter() {
             <div className="border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
               <div className="flex items-center justify-between px-4 py-3 bg-gray-50 dark:bg-gray-800/50">
                 <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">
-                  {phrase(dictionary, "id_converter_split_result", language) || "스토리 분할 결과"}
+                  {t("id_converter_split_result")}
                   <span className="ml-2 font-normal text-gray-500 dark:text-gray-400">
                     {splitParts.length}
-                    {phrase(dictionary, "id_converter_parts_suffix", language) || "개 파트"}
+                    {t("id_converter_parts_suffix")}
                   </span>
                 </span>
                 <button
@@ -1501,7 +1490,7 @@ export default function IdConverter() {
                   onClick={goToNextStage}
                   className="px-4 py-1.5 bg-[#619CD1] hover:bg-[#4A84BA] text-white text-sm font-medium rounded-lg transition-all duration-200"
                 >
-                  {phrase(dictionary, "id_converter_continue", language) || "다음 단계"}
+                  {t("id_converter_continue")}
                 </button>
               </div>
 
@@ -1512,11 +1501,11 @@ export default function IdConverter() {
                       <span className="text-xs font-bold uppercase tracking-widest text-[#619CD1]">
                         {part.episodeNumber
                           ? `EP ${part.episodeNumber}`
-                          : `${phrase(dictionary, "id_converter_part", language) || "PART"} ${idx + 1}`}
+                          : `${t("id_converter_part")} ${idx + 1}`}
                       </span>
                       <span className="text-xs text-gray-500 dark:text-gray-400">
                         {(part.charCount ?? part.text.length).toLocaleString()}{" "}
-                        {phrase(dictionary, "chars", language) || "자"}
+                        {t("chars")}
                       </span>
                     </div>
 
@@ -1539,7 +1528,7 @@ export default function IdConverter() {
 
                     <details className="group">
                       <summary className="cursor-pointer text-xs font-medium text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
-                        {phrase(dictionary, "storysplitter_view_text", language) || "본문 보기"}
+                        {t("storysplitter_view_text")}
                       </summary>
                       <pre className="mt-2 max-h-64 overflow-y-auto scrollbar-hide text-xs text-gray-600 dark:text-gray-300 whitespace-pre-wrap break-words">
                         {part.text}
@@ -1558,8 +1547,7 @@ export default function IdConverter() {
             </div>
             <div className="relative flex justify-center text-sm">
               <span className="px-3 bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400">
-                {phrase(dictionary, "upload_or_select_sample", language) ||
-                  "or select a sample"}
+                {t("upload_or_select_sample")}
               </span>
             </div>
           </div>
@@ -1567,8 +1555,7 @@ export default function IdConverter() {
           {/* Thumbnail Grid Selection */}
           <div hidden>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">
-              {phrase(dictionary, "upload_select_label", language) ||
-                "Sample Webnovels"}
+              {t("upload_select_label")}
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
               {SAMPLE_FILES.map((file) => (
@@ -1658,14 +1645,14 @@ export default function IdConverter() {
             <button
               onClick={saveProject}
               className="bg-gray-800 hover:bg-gray-700 text-[#619CD1] p-3 rounded-full shadow-lg border border-gray-700"
-              title="Save Project JSON"
+              title={t("id_converter_save_project")}
             >
               <Save size={24} />
             </button>
             <button
               onClick={handleReset}
               className="bg-gray-800 hover:bg-red-900/30 text-gray-400 hover:text-red-400 p-3 rounded-full shadow-lg border border-gray-700"
-              title="Reset / New File"
+              title={t("id_converter_reset")}
             >
               <FileUp size={24} />
             </button>
@@ -1675,17 +1662,15 @@ export default function IdConverter() {
 
       <ConfirmDeleteDialog
         open={!!glossaryWarning}
-        title="Locations dropped from glossary"
+        title={t("id_converter_glossary_dropped_title")}
         message={
           glossaryWarning
-            ? `This rerun removed location(s) from the glossary that the following background${
-                glossaryWarning.roomNames.length > 1 ? "s" : ""
-              } still resolve to:\n\n${glossaryWarning.roomNames.join(
-                "\n"
-              )}\n\nReverting restores the previous glossary. The converted text was already produced against the new one, so rerun the conversion after reverting.`
+            ? interpolate(t("id_converter_glossary_dropped_body"), {
+                rooms: glossaryWarning.roomNames.join("\n"),
+              })
             : undefined
         }
-        confirmLabel="Revert Glossary"
+        confirmLabel={t("id_converter_glossary_revert_confirm")}
         onConfirm={() => glossaryWarning?.onRevert()}
         onCancel={() => glossaryWarning?.onKeepNew()}
       />

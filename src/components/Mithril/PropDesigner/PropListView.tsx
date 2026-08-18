@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { Prop, getEasyModeCharacterPrompt, getObjectDesignSheetPrompt, getCharacterDesignSheetPrompt, isIdentitySheetPrompt } from "./types";
 import { usePropImageOrchestrator, PropJobStatus, PropUpdate } from "./usePropImageOrchestrator";
-import PropStyleDebugPanel from "./PropStyleDebugPanel";
 import { updatePropDesignSheetImage } from "../services/firestore";
 import TemplateImageModal from "./TemplateImageModal";
 import type { CustomMannequinTemplate } from "../services/firestore/mannequinTemplates";
@@ -12,20 +12,22 @@ import type { MasterCharacterDocument } from "../services/firestore/types";
 
 // Status badge component for job statuses
 function JobStatusBadge({ status }: { status: PropJobStatus | null }) {
+  const { t } = useLanguage();
+
   if (!status) return null;
 
   const statusConfig: Record<
     PropJobStatus,
     { bg: string; text: string; label: string; animate?: boolean }
   > = {
-    pending: { bg: "bg-yellow-900/50", text: "text-yellow-400", label: "Queued" },
-    preparing: { bg: "bg-blue-900/50", text: "text-blue-400", label: "Preparing", animate: true },
-    generating: { bg: "bg-purple-900/50", text: "text-purple-400", label: "Generating", animate: true },
-    uploading: { bg: "bg-cyan-900/50", text: "text-cyan-400", label: "Uploading", animate: true },
-    completed: { bg: "bg-green-900/50", text: "text-green-400", label: "Done" },
-    failed: { bg: "bg-red-900/50", text: "text-red-400", label: "Failed" },
-    cancelled: { bg: "bg-gray-900/50", text: "text-gray-400", label: "Cancelled" },
-    retrying: { bg: "bg-orange-900/50", text: "text-orange-400", label: "Retrying", animate: true },
+    pending: { bg: "bg-yellow-900/50", text: "text-yellow-400", label: t("propdesigner_status_queued") },
+    preparing: { bg: "bg-blue-900/50", text: "text-blue-400", label: t("propdesigner_status_preparing"), animate: true },
+    generating: { bg: "bg-purple-900/50", text: "text-purple-400", label: t("propdesigner_status_generating"), animate: true },
+    uploading: { bg: "bg-cyan-900/50", text: "text-cyan-400", label: t("propdesigner_status_uploading"), animate: true },
+    completed: { bg: "bg-green-900/50", text: "text-green-400", label: t("propdesigner_status_done") },
+    failed: { bg: "bg-red-900/50", text: "text-red-400", label: t("propdesigner_status_failed") },
+    cancelled: { bg: "bg-gray-900/50", text: "text-gray-400", label: t("propdesigner_status_cancelled") },
+    retrying: { bg: "bg-orange-900/50", text: "text-orange-400", label: t("propdesigner_status_retrying"), animate: true },
   };
 
   const config = statusConfig[status];
@@ -141,7 +143,7 @@ export default function PropListView({
   onSetReferenceImages,
   onUpdateProp,
   onSaveName,
-  title = "Design Sheet Generator",
+  title,
   accentColor = "cyan",
   sessionId,
   isEasyMode: isEasyModeProp,
@@ -154,6 +156,9 @@ export default function PropListView({
   masterCharacters,
   onLinkMasterCharacter,
 }: PropListViewProps) {
+  const { t } = useLanguage();
+  const resolvedTitle = title ?? t("propdesigner_title");
+
   // Sort props: Protagonist first, then other defaults, then variants
   const sortedProps = useMemo(() => {
     const rolePriority = (p: Prop): number => {
@@ -927,10 +932,10 @@ export default function PropListView({
         <div className="p-4 border-b border-gray-700 flex justify-between items-center bg-gray-800/50">
           <div>
             <h2 className={`text-xl font-bold ${accentColor === "purple" ? "text-[#619CD1]" : "text-cyan-400"}`}>
-              {title}
+              {resolvedTitle}
             </h2>
             <p className="text-[10px] text-gray-400 mt-0.5 uppercase tracking-wider">
-              {accentColor === "purple" ? "Character Design & Reference Management" : "Prop Design & Reference Management"}
+              {accentColor === "purple" ? t("propdesigner_subtitle_character") : t("propdesigner_subtitle_prop")}
             </p>
           </div>
           <div className="flex items-center gap-4">
@@ -941,7 +946,7 @@ export default function PropListView({
                   isEasyMode ? "text-green-400" : "text-gray-500"
                 }`}
               >
-                Easy Mode
+                {t("propdesigner_easy_mode")}
               </span>
               <button
                 onClick={() => toggleEasyMode(!isEasyMode)}
@@ -967,7 +972,7 @@ export default function PropListView({
                     ? "bg-[#619CD1] hover:bg-[#4A84BA] disabled:bg-[#619CD1]/30"
                     : "bg-cyan-700 hover:bg-cyan-600 disabled:bg-cyan-900/50"
                 } text-white text-[10px] font-bold rounded transition-colors flex items-center gap-1.5 disabled:cursor-not-allowed disabled:opacity-50`}
-                title="Generate all missing design sheets"
+                title={t("propdesigner_generate_all_missing")}
               >
                 {isBatchGenerating ? (
                   <>
@@ -994,7 +999,7 @@ export default function PropListView({
                     <span>
                       {batchProgress
                         ? `${batchProgress.completed}/${batchProgress.total}`
-                        : "Processing..."}
+                        : t("propdesigner_processing")}
                     </span>
                   </>
                 ) : (
@@ -1013,7 +1018,7 @@ export default function PropListView({
                         d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 2.25 0 0 1 13.5 18v-2.25Z"
                       />
                     </svg>
-                    <span>Generate All</span>
+                    <span>{t("propdesigner_generate_all")}</span>
                   </>
                 )}
               </button>
@@ -1052,11 +1057,11 @@ export default function PropListView({
                         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                       </svg>
                       <span className="text-sm capitalize">
-                        {jobStatus === "preparing" ? "Preparing..." :
-                         jobStatus === "generating" ? "Generating..." :
-                         jobStatus === "uploading" ? "Uploading..." :
-                         jobStatus === "retrying" ? "Retrying..." :
-                         "Processing..."}
+                        {jobStatus === "preparing" ? t("propdesigner_preparing") :
+                         jobStatus === "generating" ? t("propdesigner_generating") :
+                         jobStatus === "uploading" ? t("propdesigner_uploading") :
+                         jobStatus === "retrying" ? t("propdesigner_retrying") :
+                         t("propdesigner_processing")}
                       </span>
                     </div>
                   ) : jobStatus === "failed" ? (
@@ -1064,7 +1069,7 @@ export default function PropListView({
                       <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-10 h-10 mb-1 opacity-50">
                         <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
                       </svg>
-                      <p className="text-[10px] font-bold uppercase">Generation Failed</p>
+                      <p className="text-[10px] font-bold uppercase">{t("propdesigner_generation_failed")}</p>
                     </div>
                   ) : imageUrl ? (
                     <img src={imageUrl} alt={prop.name} className="w-full h-full object-contain block" />
@@ -1080,14 +1085,14 @@ export default function PropListView({
                         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                       </svg>
-                      Cancel
+                      {t("propdesigner_cancel")}
                     </button>
                   ) : jobStatus === "failed" ? (
                     <button
                       onClick={(e) => { e.stopPropagation(); handleRetry(prop.id); }}
                       className="absolute bottom-3 px-8 py-2 bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold rounded-full transition-colors"
                     >
-                      Retry
+                      {t("propdesigner_retry")}
                     </button>
                   ) : (
                     <button
@@ -1103,7 +1108,11 @@ export default function PropListView({
                           : "bg-cyan-600 hover:bg-cyan-500"
                       }`}
                     >
-                      {imageUrl ? "Regenerate" : isCharacter ? "Generate Character" : "Generate"}
+                      {imageUrl
+                        ? t("propdesigner_regenerate")
+                        : isCharacter
+                        ? t("propdesigner_generate_character")
+                        : t("propdesigner_generate")}
                     </button>
                   )}
                 </div>
@@ -1119,7 +1128,7 @@ export default function PropListView({
                         value={editDraftName}
                         onChange={e => setEditDraftName(e.target.value)}
                         className="flex-1 px-2 py-0.5 bg-black/60 border border-cyan-700 rounded text-sm font-bold text-gray-100 focus:outline-none focus:ring-1 focus:ring-cyan-500"
-                        placeholder="Display Name"
+                        placeholder={t("propdesigner_display_name")}
                         autoFocus
                         onKeyDown={e => { if (e.key === "Enter") saveEditProp(prop.id); if (e.key === "Escape") cancelEditProp(); }}
                       />
@@ -1127,7 +1136,7 @@ export default function PropListView({
                         onClick={() => saveEditProp(prop.id)}
                         className="px-2 py-1 bg-cyan-700 hover:bg-cyan-600 text-white text-[9px] font-bold rounded transition-colors shrink-0"
                       >
-                        Save
+                        {t("propdesigner_save")}
                       </button>
                       <button
                         onClick={cancelEditProp}
@@ -1167,7 +1176,7 @@ export default function PropListView({
                       <button
                         onClick={e => { e.stopPropagation(); startEditProp(prop); }}
                         className="p-0.5 text-gray-600 hover:text-cyan-400 transition-colors shrink-0"
-                        title="Edit name"
+                        title={t("propdesigner_edit_name")}
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
                           <path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125" />
@@ -1181,7 +1190,7 @@ export default function PropListView({
                     {imageUrl && (
                       <button
                         onClick={(e) => { e.stopPropagation(); downloadImage(imageUrl, prop.name); }}
-                        title="Download design sheet"
+                        title={t("propdesigner_download_design_sheet")}
                         className="p-1.5 rounded bg-gray-700 hover:bg-gray-600 text-gray-200 transition-colors"
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
@@ -1193,9 +1202,9 @@ export default function PropListView({
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (confirm(`Delete "${prop.name}"?`)) onDeleteProp(prop.id);
+                          if (confirm(`${t("propdesigner_delete_confirm_prefix")}${prop.name}${t("propdesigner_delete_confirm_suffix")}`)) onDeleteProp(prop.id);
                         }}
-                        title="Delete prop"
+                        title={t("propdesigner_delete_prop")}
                         className="p-1.5 rounded bg-red-900/40 hover:bg-red-900/70 text-red-400 transition-colors"
                       >
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
@@ -1216,7 +1225,7 @@ export default function PropListView({
                 <div className="hidden grid-cols-1 md:grid-cols-2 gap-3 bg-black/10 p-2 rounded border border-gray-700/50">
                   <div className="space-y-1">
                     <span className="text-[8px] font-black text-gray-500 uppercase tracking-widest block">
-                      Visual Description (EN)
+                      {t("propdesigner_visual_description_en")}
                     </span>
                     <p
                       className="text-[10px] text-gray-400 leading-snug italic line-clamp-3"
@@ -1227,7 +1236,7 @@ export default function PropListView({
                   </div>
                   <div className="space-y-1 border-l border-gray-700/50 pl-3">
                     <span className="text-[8px] font-black text-cyan-700 uppercase tracking-widest block">
-                      Purpose/Context (KO)
+                      {t("propdesigner_purpose_context_ko")}
                     </span>
                     <p
                       className="text-[10px] text-cyan-200 leading-snug line-clamp-3"
@@ -1242,16 +1251,16 @@ export default function PropListView({
                 {isCharacter && prop.role && (
                   <div className="flex flex-wrap gap-x-4 gap-y-1 bg-black/40 rounded px-3 py-2 text-[10px] text-gray-400">
                     <span>
-                      Role: <b className="text-gray-200">{prop.role}</b>
+                      {t("propdesigner_role_prefix")}<b className="text-gray-200">{prop.role}</b>
                     </span>
                     <span>
-                      Age: <b className="text-gray-200">{prop.age}</b>
+                      {t("propdesigner_age_prefix")}<b className="text-gray-200">{prop.age}</b>
                     </span>
                     <span>
-                      Gender: <b className="text-gray-200">{prop.gender}</b>
+                      {t("propdesigner_gender_prefix")}<b className="text-gray-200">{prop.gender}</b>
                     </span>
                     <span>
-                      Personality: <b className="text-gray-200">{prop.personality}</b>
+                      {t("propdesigner_personality_prefix")}<b className="text-gray-200">{prop.personality}</b>
                     </span>
                   </div>
                 )}
@@ -1273,7 +1282,7 @@ export default function PropListView({
                         }
                       }}
                       className="flex items-center gap-2 px-2 py-1 rounded hover:bg-gray-700/40 transition-colors"
-                      title="Use template images as a reference for this character"
+                      title={t("propdesigner_template_reference_hint")}
                     >
                       <span
                         className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center transition-colors ${
@@ -1282,7 +1291,7 @@ export default function PropListView({
                             : "bg-transparent border-gray-500"
                         }`}
                       />
-                      <span className="text-[11px] font-bold text-gray-200">Template Reference</span>
+                      <span className="text-[11px] font-bold text-gray-200">{t("propdesigner_template_reference")}</span>
                     </button>
                     {(startingImages[prop.id] || []).length > 0 && (
                       <button
@@ -1293,7 +1302,7 @@ export default function PropListView({
                         }}
                         className="text-[10px] text-gray-400 hover:text-gray-200 transition-colors"
                       >
-                        ({(startingImages[prop.id] || []).length}/2 — change)
+                        ({(startingImages[prop.id] || []).length}{t("propdesigner_template_change_suffix")})
                       </button>
                     )}
                   </div>
@@ -1305,12 +1314,12 @@ export default function PropListView({
                     onClick={(e) => { e.stopPropagation(); fileInputRefs.current[prop.id]?.click(); }}
                     disabled={isAnyLoading}
                     className="px-2 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed text-white text-[10px] font-bold rounded transition-colors flex items-center gap-1"
-                    title="Upload Reference Images (Multiple)"
+                    title={t("propdesigner_upload_reference_images")}
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
                     </svg>
-                    <span>Reference Image</span>
+                    <span>{t("propdesigner_col_reference_image")}</span>
                   </button>
                   <input
                     type="file"
@@ -1330,7 +1339,7 @@ export default function PropListView({
                           key={rIdx}
                           className="relative w-16 h-16 rounded border border-cyan-900 group overflow-hidden"
                         >
-                          <img src={refImg} alt={`Reference ${rIdx + 1}`} className="w-full h-full object-cover" />
+                          <img src={refImg} alt={`${t("propdesigner_reference_alt_prefix")}${rIdx + 1}`} className="w-full h-full object-cover" />
                           <button
                             type="button"
                             onClick={(event) => {
@@ -1339,7 +1348,7 @@ export default function PropListView({
                               removeReference(prop.id, rIdx);
                             }}
                             className="absolute top-0 right-0 p-1 bg-red-900/80 text-white rounded-bl opacity-0 group-hover:opacity-100 transition-opacity"
-                            aria-label={`Remove reference ${rIdx + 1}`}
+                            aria-label={`${t("propdesigner_remove_reference_prefix")}${rIdx + 1}`}
                           >
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-2.5 h-2.5">
                               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
@@ -1359,7 +1368,7 @@ export default function PropListView({
                       className="w-full flex items-center justify-between px-2 py-1 text-left hover:bg-gray-800/40 transition-colors rounded"
                     >
                       <span className="text-[8px] font-black text-gray-500 uppercase tracking-widest">
-                        Advanced Settings
+                        {t("propdesigner_advanced_settings")}
                       </span>
                       <svg
                         xmlns="http://www.w3.org/2000/svg"
@@ -1387,17 +1396,17 @@ export default function PropListView({
                           return (
                           <div className="flex items-center gap-2">
                             <span className="text-[8px] font-black text-indigo-400 uppercase tracking-widest shrink-0">
-                              Character Master:
+                              {t("propdesigner_character_master")}
                             </span>
                             <select
                               value={linkedId}
                               onChange={(e) => onLinkMasterCharacter(prop.id, e.target.value)}
                               className="flex-1 h-8 bg-slate-900 border border-indigo-800/50 rounded text-[10px] text-gray-200 px-2 [color-scheme:dark] [appearance:auto] ![background-image:none]"
-                              title="Link this character to a series character master, seeding its appearance and recording this ID for prompt matching"
+                              title={t("propdesigner_character_master_hint")}
                             >
-                              <option value="">Not linked</option>
+                              <option value="">{t("propdesigner_not_linked")}</option>
                               {!isKnown && (
-                                <option value={linkedId}>⚠ {linkedId} (not in this series)</option>
+                                <option value={linkedId}>⚠ {linkedId}{t("propdesigner_not_in_series_suffix")}</option>
                               )}
                               {masterCharacters.map((master) => (
                                 <option key={master.id} value={master.id}>
@@ -1413,13 +1422,13 @@ export default function PropListView({
                         {isEasyMode && (startingImages[prop.id]?.length ?? 0) > 0 && (
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-[8px] font-black text-green-700 uppercase tracking-widest shrink-0">
-                              Starting Ref:
+                              {t("propdesigner_starting_ref")}
                             </span>
                             {startingImages[prop.id].map((path, idx) => (
                               <div key={idx} className="relative group">
                                 <img
                                   src={path}
-                                  alt={`Template ${idx + 1}`}
+                                  alt={`${t("propdesigner_template_alt_prefix")}${idx + 1}`}
                                   className="h-8 w-8 object-contain rounded border border-green-800 bg-black/40"
                                 />
                                 <button
@@ -1446,12 +1455,12 @@ export default function PropListView({
                           <button
                             onClick={(e) => { e.stopPropagation(); onAddToTemplates(prop); }}
                             className="px-2 py-1.5 bg-[#619CD1]/20 hover:bg-[#619CD1]/40 text-[#619CD1] text-[10px] font-bold rounded transition-colors flex items-center gap-1"
-                            title="Add to Templates"
+                            title={t("propdesigner_add_to_templates")}
                           >
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5">
                               <path strokeLinecap="round" strokeLinejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" />
                             </svg>
-                            <span>Save Template</span>
+                            <span>{t("propdesigner_save_template")}</span>
                           </button>
                         )}
                       </div>
@@ -1463,30 +1472,30 @@ export default function PropListView({
                 {isCharacter && prop.isVariant && (prop.variantDetails || prop.variantVisuals || variantBaseMap.has(prop.id)) && (
                   <div className="bg-[#619CD1]/5 border border-[#619CD1]/30 rounded p-2 text-[9px] space-y-1">
                     <span className="text-[8px] font-black text-[#619CD1] uppercase tracking-widest">
-                      Variant Information
+                      {t("propdesigner_variant_information")}
                     </span>
                     {variantBaseMap.has(prop.id) && (() => {
                       const base = variantBaseMap.get(prop.id)!;
                       return (
                         <p className="text-[#619CD1]/80 flex items-center gap-1">
-                          <b>Based on:</b> {base.name}
+                          <b>{t("propdesigner_based_on")}</b> {base.name}
                           {base.designSheetImageUrl && (
-                            <span className="text-green-500 font-bold">✓ ref linked</span>
+                            <span className="text-green-500 font-bold">{t("propdesigner_ref_linked")}</span>
                           )}
                           {!base.designSheetImageUrl && (
-                            <span className="text-yellow-600 italic">no design sheet yet</span>
+                            <span className="text-yellow-600 italic">{t("propdesigner_no_design_sheet")}</span>
                           )}
                         </p>
                       );
                     })()}
                     {prop.variantDetails && (
                       <p className="text-[#619CD1]/70">
-                        <b>Type:</b> {prop.variantDetails}
+                        <b>{t("propdesigner_variant_type")}</b> {prop.variantDetails}
                       </p>
                     )}
                     {prop.variantVisuals && (
                       <p className="text-[#619CD1]/50 italic">
-                        <b>Visual Changes:</b> {prop.variantVisuals}
+                        <b>{t("propdesigner_visual_changes")}</b> {prop.variantVisuals}
                       </p>
                     )}
                   </div>
@@ -1496,7 +1505,7 @@ export default function PropListView({
                 {false && prop.contextPrompts && prop.contextPrompts.length > 0 && (
                   <div className="space-y-1">
                     <span className="text-[8px] font-black text-gray-500 uppercase tracking-widest">
-                      Appearing Scenes Context
+                      {t("propdesigner_appearing_scenes_context")}
                     </span>
                     <div className="max-h-24 overflow-y-auto bg-black/20 rounded p-1.5 border border-gray-700/30">
                       {prop.contextPrompts.slice(0, 5).map((ctx, cIdx) => (
@@ -1515,7 +1524,7 @@ export default function PropListView({
                       ))}
                       {prop.contextPrompts.length > 5 && (
                         <div className="text-[8px] text-gray-600">
-                          +{prop.contextPrompts.length - 5} more...
+                          +{prop.contextPrompts.length - 5}{t("propdesigner_more_suffix")}
                         </div>
                       )}
                     </div>
@@ -1527,12 +1536,12 @@ export default function PropListView({
                   <div className="flex justify-between items-end">
                     <span className="text-[8px] font-black text-gray-500 uppercase tracking-widest">
                       {isEasyMode && isCharacter
-                        ? "Design Sheet Prompt (Easy Mode)"
-                        : "Design Sheet Prompt (Advanced)"}
+                        ? t("propdesigner_design_sheet_prompt_easy")
+                        : t("propdesigner_design_sheet_prompt_advanced")}
                     </span>
                     {isEasyMode && isCharacter && (
                       <span className="text-[8px] text-green-500 animate-pulse">
-                        Template Applied
+                        {t("propdesigner_template_applied")}
                       </span>
                     )}
                   </div>
@@ -1547,13 +1556,11 @@ export default function PropListView({
                     rows={3}
                   />
                   <div className="hidden items-center gap-2 text-[9px] text-gray-600">
-                    <span>Genre: {genre}</span>
+                    <span>{t("propdesigner_genre_prefix")}{genre}</span>
                     <span>|</span>
-                    <span>Style: {styleKeyword}</span>
+                    <span>{t("propdesigner_style_prefix")}{styleKeyword}</span>
                   </div>
                 </div>
-
-                {false && <PropStyleDebugPanel prop={prop} />}
 
               </div>
 
@@ -1565,7 +1572,7 @@ export default function PropListView({
         {/* Section Footer */}
         <div className="p-3 bg-gray-900 border-t border-gray-700 flex justify-between items-center">
           <div className="text-[10px] text-gray-500">
-            {props.length} items | Genre: {genre}
+            {props.length}{t("propdesigner_items_suffix")} | {t("propdesigner_genre_prefix")}{genre}
           </div>
         </div>
       </div>

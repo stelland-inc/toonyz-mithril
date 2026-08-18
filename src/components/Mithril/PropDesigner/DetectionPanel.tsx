@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useCallback } from "react";
+import { useLanguage } from "@/contexts/LanguageContext";
 import { DetectedId } from "./types";
 
 interface DetectionPanelProps {
@@ -31,6 +32,7 @@ export default function DetectionPanel({
   isCollapsed,
   onToggleCollapse,
 }: DetectionPanelProps) {
+  const { t } = useLanguage();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [newIdInput, setNewIdInput] = useState("");
   const [newIdCategory, setNewIdCategory] = useState<"character" | "object">("character");
@@ -94,14 +96,14 @@ export default function DetectionPanel({
         <button
           onClick={() => onToggleCollapse(false)}
           className="w-7 h-7 flex items-center justify-center rounded border border-gray-700 hover:bg-gray-800 text-gray-300"
-          title="Expand detected IDs"
+          title={t("propdesigner_detected_ids_expand")}
         >
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
             <path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
           </svg>
         </button>
         <span className="mt-3 text-[9px] font-black text-gray-400 uppercase tracking-widest [writing-mode:vertical-rl]">
-          Detected IDs
+          {t("propdesigner_detected_ids")}
         </span>
       </div>
       </div>
@@ -118,15 +120,15 @@ export default function DetectionPanel({
       {/* Header */}
       <div className="px-4 pt-4 flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-lg font-bold text-gray-100">Detected Character IDs</h3>
+          <h3 className="text-lg font-bold text-gray-100">{t("propdesigner_detected_character_ids")}</h3>
           <p className="text-[10px] text-gray-500 mt-0.5">
-            {detectedIds.length} IDs across {totalClips} clips
+            {detectedIds.length}{t("propdesigner_detected_summary_mid")}{totalClips}{t("propdesigner_detected_summary_suffix")}
           </p>
         </div>
         <button
           onClick={() => onToggleCollapse(true)}
           className="shrink-0 w-7 h-7 flex items-center justify-center rounded border border-gray-700 hover:bg-gray-800 text-gray-300"
-          title="Collapse"
+          title={t("propdesigner_detected_ids_collapse")}
         >
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" strokeWidth={2} stroke="currentColor" className="w-4 h-4">
             <path strokeLinecap="round" strokeLinejoin="round" d="m15.75 19.5-7.5-7.5 7.5-7.5" />
@@ -140,7 +142,7 @@ export default function DetectionPanel({
           onClick={() => setIsAddingId((v) => !v)}
           className="px-3 py-1 rounded-full bg-[#8FA9D8] hover:bg-[#7E9BD0] text-[11px] font-black text-gray-900 transition-colors"
         >
-          + NEW ID
+          {t("propdesigner_new_id")}
         </button>
       </div>
 
@@ -152,19 +154,19 @@ export default function DetectionPanel({
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-sm font-bold text-gray-100">
-            Characters ({characters.length})
+            {t("propdesigner_characters")} ({characters.length})
           </span>
           <button
             onClick={() => toggleSelectAll(characters.map((d) => d.id))}
             disabled={characters.length === 0}
             className="text-[10px] text-gray-400 hover:text-gray-200 disabled:opacity-40 transition-colors"
           >
-            Select All
+            {t("propdesigner_select_all")}
           </button>
         </div>
         <div className="space-y-2">
           {characters.length === 0 ? (
-            <span className="text-xs text-gray-600 italic">No character IDs detected</span>
+            <span className="text-xs text-gray-600 italic">{t("propdesigner_no_character_ids")}</span>
           ) : (
             characters.map((d) => (
               <IdRow
@@ -175,7 +177,7 @@ export default function DetectionPanel({
                 onToggleSelect={() => toggleSelect(d.id)}
                 onToggleCategory={() => onToggleCategory(d.id)}
                 onRemove={() => handleRemove(d.id)}
-                categoryHint="Click to move to Items."
+                categoryHint={t("propdesigner_move_to_items")}
               />
             ))
           )}
@@ -186,19 +188,19 @@ export default function DetectionPanel({
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-sm font-bold text-gray-100">
-            Items ({objects.length})
+            {t("propdesigner_items")} ({objects.length})
           </span>
           <button
             onClick={() => toggleSelectAll(objects.map((d) => d.id))}
             disabled={objects.length === 0}
             className="text-[10px] text-gray-400 hover:text-gray-200 disabled:opacity-40 transition-colors"
           >
-            Select All
+            {t("propdesigner_select_all")}
           </button>
         </div>
         <div className="space-y-2">
           {objects.length === 0 ? (
-            <span className="text-xs text-gray-600 italic">No item IDs detected</span>
+            <span className="text-xs text-gray-600 italic">{t("propdesigner_no_item_ids")}</span>
           ) : (
             objects.map((d) => (
               <IdRow
@@ -209,7 +211,7 @@ export default function DetectionPanel({
                 onToggleSelect={() => toggleSelect(d.id)}
                 onToggleCategory={() => onToggleCategory(d.id)}
                 onRemove={() => handleRemove(d.id)}
-                categoryHint="Click to move to Characters."
+                categoryHint={t("propdesigner_move_to_characters")}
               />
             ))
           )}
@@ -236,16 +238,16 @@ export default function DetectionPanel({
               ? "bg-blue-900/40 border-blue-600 text-blue-300"
               : "bg-teal-900/40 border-teal-700 text-teal-300"
           }`}
-          title="Toggle category"
+          title={t("propdesigner_toggle_category")}
         >
-          {newIdCategory === "character" ? "Character" : "Item"}
+          {newIdCategory === "character" ? t("propdesigner_characters") : t("propdesigner_items")}
         </button>
         <button
           onClick={handleAddId}
           disabled={!newIdInput.trim()}
           className="ml-auto px-3 py-1 bg-gray-700 hover:bg-gray-600 disabled:opacity-40 text-gray-300 rounded text-xs font-bold transition-colors"
         >
-          + Add
+          {t("propdesigner_add")}
         </button>
         </div>
       </div>
@@ -264,12 +266,12 @@ export default function DetectionPanel({
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
               </svg>
-              Analyzing...
+              {t("propdesigner_analyzing")}
             </>
           ) : (
             selectedCharacters.length > 0
-              ? `Detect Selected Characters (${selectedCharacters.length})`
-              : `Detect All Characters (${characters.length})`
+              ? `${t("propdesigner_detect_selected_characters")} (${selectedCharacters.length})`
+              : `${t("propdesigner_detect_all_characters")} (${characters.length})`
           )}
         </button>
         <button
@@ -283,12 +285,12 @@ export default function DetectionPanel({
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
               </svg>
-              Analyzing...
+              {t("propdesigner_analyzing")}
             </>
           ) : (
             selectedObjects.length > 0
-              ? `Detect Selected Items (${selectedObjects.length})`
-              : `Detect All Items (${objects.length})`
+              ? `${t("propdesigner_detect_selected_items")} (${selectedObjects.length})`
+              : `${t("propdesigner_detect_all_items")} (${objects.length})`
           )}
         </button>
       </div>
@@ -316,9 +318,10 @@ function IdRow({
   onRemove: () => void;
   categoryHint: string;
 }) {
+  const { t } = useLanguage();
   return (
     <div className="group flex items-center gap-2 rounded-full bg-[#DCE9F8] hover:bg-[#CFE0F5] pl-2 pr-1 py-1.5 transition-colors">
-      <button onClick={onToggleSelect} className="shrink-0 flex items-center" title={isSelected ? "Deselect" : "Select for detection"}>
+      <button onClick={onToggleSelect} className="shrink-0 flex items-center" title={isSelected ? t("propdesigner_deselect") : t("propdesigner_select_for_detection")}>
         <span
           className={`w-4 h-4 rounded-sm border-2 flex items-center justify-center transition-colors ${
             isSelected ? "bg-[#3B6FB5] border-[#3B6FB5]" : "bg-white border-gray-400"
@@ -334,14 +337,14 @@ function IdRow({
       <button
         onClick={onToggleCategory}
         className="flex-1 min-w-0 text-center text-[11px] font-bold text-gray-800 truncate"
-        title={`Appears in ${occurrences} clip(s). ${categoryHint}`}
+        title={`${t("propdesigner_appears_in_prefix")}${occurrences}${t("propdesigner_appears_in_suffix")}${categoryHint}`}
       >
         {id}
       </button>
       <button
         onClick={onRemove}
         className="shrink-0 w-5 h-5 rounded-full opacity-0 group-hover:opacity-100 hover:bg-red-500/20 text-gray-600 hover:text-red-700 text-[11px] font-black transition-all"
-        title="Remove from detection"
+        title={t("propdesigner_remove_from_detection")}
       >
         &times;
       </button>

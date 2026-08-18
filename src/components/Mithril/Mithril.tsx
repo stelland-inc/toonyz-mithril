@@ -232,7 +232,7 @@ function MithrilContent() {
     nextStageBlockedReason,
   } = useMithril();
   const { setSidebarNode } = useStageSidebar();
-  const { language, dictionary } = useLanguage();
+  const { language, dictionary, t } = useLanguage();
 
   const pipelineStages = useMemo(() => getPipelineStages(projectType), [projectType]);
   const stages = useMemo(
@@ -328,7 +328,7 @@ function MithrilContent() {
           currentStage={currentStage}
           onSelect={setCurrentStage}
           isStageSkipped={isStageSkipped}
-          skippedHint="Skipped (Single Chapter upload)"
+          skippedHint={t("mithril_stage_skipped_single_chapter")}
           title={currentStageConfig?.label ?? ""}
           description={currentStageDescription}
           nav={stageNav}
@@ -370,7 +370,7 @@ function MithrilContent() {
             currentStage={currentStage}
             onSelect={setCurrentStage}
             isStageSkipped={isStageSkipped}
-            skippedHint="Skipped (Single Chapter upload)"
+            skippedHint={t("mithril_stage_skipped_single_chapter")}
             title={currentStageConfig?.label ?? ""}
             description={currentStageDescription}
           />

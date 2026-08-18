@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, FileUp, Link2, Loader2, Play, X } from 'lucide-react';
 import { useMithril } from '../MithrilContext';
 import { useProject } from '@/contexts/ProjectContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { getSeries, updateProject } from '../services/firestore';
 import { CharacterLabelingReviewPanel } from './CharacterLabelingReviewPanel';
 import { MasterPromotionReviewPanel } from './MasterPromotionReviewPanel';
@@ -32,6 +33,7 @@ function isReviewImport(value: unknown): value is CharacterLabelingReviewImport 
 export default function CharacterLabeling() {
   const { currentProjectId, customApiKey, previousStage, setCurrentStage } = useMithril();
   const { currentProject, setCurrentProject } = useProject();
+  const { t } = useLanguage();
   const [seriesId, setSeriesId] = useState('');
   const [episodeLabel, setEpisodeLabel] = useState('');
   const [episodeText, setEpisodeText] = useState('');
@@ -102,18 +104,18 @@ export default function CharacterLabeling() {
       }
       if (!trimmed) {
         setLinkedSeriesName(null);
-        setLinkMessage('Cleared the series link for this project.');
+        setLinkMessage(t('charlabel_link_cleared'));
         return;
       }
       const series = await getSeries(trimmed);
       setLinkedSeriesName(series?.name ?? null);
       setLinkMessage(
         series
-          ? `Linked to series "${series.name}".`
-          : 'Linked. New series — no master characters yet.'
+          ? `${t('charlabel_linked_prefix')}"${series.name}"${t('charlabel_linked_suffix')}`
+          : t('charlabel_linked_new_series')
       );
     } catch (err) {
-      setLinkMessage(err instanceof Error ? err.message : 'Failed to link series');
+      setLinkMessage(err instanceof Error ? err.message : t('charlabel_link_failed'));
     } finally {
       setIsLinking(false);
     }
@@ -130,7 +132,7 @@ export default function CharacterLabeling() {
     });
 
     if (!response.success) {
-      setError(response.error || 'Failed to submit character labeling job');
+      setError(response.error || t('charlabel_submit_failed'));
       return;
     }
 
@@ -161,7 +163,7 @@ export default function CharacterLabeling() {
     try {
       const parsed: unknown = JSON.parse(await file.text());
       if (!isReviewImport(parsed)) {
-        throw new Error('File does not look like a character labeling review JSON (missing "proposedUpserts" array).');
+        throw new Error(t('charlabel_invalid_review_json'));
       }
 
       if (parsed.seriesId) setSeriesId(parsed.seriesId);
@@ -177,7 +179,7 @@ export default function CharacterLabeling() {
         proposals: parsed.proposedUpserts ?? [],
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load review JSON');
+      setError(err instanceof Error ? err.message : t('charlabel_load_review_failed'));
     }
   };
 
@@ -193,13 +195,13 @@ export default function CharacterLabeling() {
           className="inline-flex w-fit items-center gap-1.5 rounded-md border border-gray-300 px-2.5 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
         >
           <ArrowLeft size={16} />
-          Back
+          {t('charlabel_back')}
         </button>
       )}
       <section className="w-full border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
         <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto]">
           <label className="block">
-            <span className="text-xs font-medium text-gray-700 dark:text-gray-200">Series ID</span>
+            <span className="text-xs font-medium text-gray-700 dark:text-gray-200">{t('charlabel_series_id')}</span>
             <div className="mt-1 flex gap-2">
               <input
                 value={seriesId}
@@ -211,23 +213,23 @@ export default function CharacterLabeling() {
                 type="button"
                 onClick={handleLinkSeries}
                 disabled={isLinking || !currentProjectId}
-                title="Persist this Series ID onto the project so prompt-assembly stages use its master characters"
+                title={t('charlabel_link_tooltip')}
                 className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-indigo-300 px-2.5 text-sm font-medium text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-indigo-500/50 dark:text-indigo-300"
               >
                 {isLinking ? <Loader2 size={14} className="animate-spin" /> : <Link2 size={14} />}
-                Link to Project
+                {t('charlabel_link_to_project')}
               </button>
             </div>
             {currentProject?.seriesId ? (
               <span className="mt-1 block text-xs text-emerald-600 dark:text-emerald-300">
-                Linked to series: {currentProject.seriesId}
+                {t('charlabel_linked_to_series')} {currentProject.seriesId}
                 {linkedSeriesName
                   ? ` (${linkedSeriesName})`
-                  : ' (series not created yet)'}
+                  : ` ${t('charlabel_series_not_created')}`}
               </span>
             ) : (
               <span className="mt-1 block text-xs text-gray-400 dark:text-gray-500">
-                Not linked to a project series
+                {t('charlabel_not_linked')}
               </span>
             )}
             {linkMessage && (
@@ -235,12 +237,12 @@ export default function CharacterLabeling() {
             )}
           </label>
           <label className="block">
-            <span className="text-xs font-medium text-gray-700 dark:text-gray-200">Episode</span>
+            <span className="text-xs font-medium text-gray-700 dark:text-gray-200">{t('charlabel_episode')}</span>
             <input
               value={episodeLabel}
               onChange={(event) => setEpisodeLabel(event.target.value)}
               className="mt-1 h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-950 dark:text-gray-100"
-              placeholder="1화"
+              placeholder={t('charlabel_episode_placeholder')}
             />
           </label>
           <div className="flex items-end gap-2">
@@ -251,7 +253,7 @@ export default function CharacterLabeling() {
               className="inline-flex h-9 items-center gap-2 rounded-md bg-indigo-600 px-3 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isRunning ? <Loader2 size={16} className="animate-spin" /> : <Play size={16} />}
-              Run
+              {t('charlabel_run')}
             </button>
             {isRunning && (
               <button
@@ -260,7 +262,7 @@ export default function CharacterLabeling() {
                 className="inline-flex h-9 items-center gap-2 rounded-md border border-gray-300 px-3 text-sm font-medium text-gray-700 dark:border-gray-600 dark:text-gray-200"
               >
                 <X size={16} />
-                Cancel
+                {t('charlabel_cancel')}
               </button>
             )}
             <input
@@ -274,17 +276,17 @@ export default function CharacterLabeling() {
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={isRunning}
-              title="Load a character-qa-xlsx-to-json.ts review JSON directly into the panel below, skipping the AI extraction job"
+              title={t('charlabel_load_review_json_tooltip')}
               className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-gray-300 px-2.5 text-sm font-medium text-gray-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:text-gray-200"
             >
               <FileUp size={14} />
-              Load Review JSON
+              {t('charlabel_load_review_json')}
             </button>
           </div>
         </div>
 
         <label className="mt-3 block">
-          <span className="text-xs font-medium text-gray-700 dark:text-gray-200">Episode Text</span>
+          <span className="text-xs font-medium text-gray-700 dark:text-gray-200">{t('charlabel_episode_text')}</span>
           <textarea
             value={episodeText}
             onChange={(event) => setEpisodeText(event.target.value)}
@@ -309,7 +311,7 @@ export default function CharacterLabeling() {
           disabled={!currentProjectId || !seriesId.trim()}
           onApproved={(result) => {
             setApprovalMessage(
-              `Approved ${result.approved}; rejected ${result.rejected}; unresolved ${result.skippedAmbiguous}.`
+              `${t('charlabel_result_approved')} ${result.approved}; ${t('charlabel_result_rejected')} ${result.rejected}; ${t('charlabel_result_unresolved')} ${result.skippedAmbiguous}.`
             );
             setActiveJob((prev) => (prev ? { ...prev, proposals: [] } : prev));
           }}
@@ -322,7 +324,9 @@ export default function CharacterLabeling() {
           seriesId={seriesId.trim()}
           disabled={!currentProjectId}
           onCommitted={(proposal) =>
-            setApprovalMessage(`Promoted "${proposal.attributeName}" to master for ${proposal.characterName}.`)
+            setApprovalMessage(
+              `${t('charlabel_promoted_prefix')}${proposal.characterName}${t('charlabel_promoted_middle')}"${proposal.attributeName}"${t('charlabel_promoted_suffix')}`
+            )
           }
           onError={setError}
         />

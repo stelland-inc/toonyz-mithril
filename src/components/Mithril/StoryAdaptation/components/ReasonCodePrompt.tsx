@@ -2,20 +2,21 @@
 
 import { useCallback, useState } from "react";
 import { Check, Loader2, X } from "lucide-react";
+import { useLanguage } from "@/contexts/LanguageContext";
+import type { TranslationKey } from "@/lib/i18n";
 import { REASON_CODES } from "../constants/reasonCodes";
 import type { AdaptationPairDocument, ReasonCode } from "../../services/firestore/types";
 
 interface ReasonCodePromptProps {
   /** Pairs still missing a reason code. */
   pairs: AdaptationPairDocument[];
-  language: string;
   onSubmit: (pairId: string, reasonCode: ReasonCode, reasonNote: string) => Promise<void>;
 }
 
-const OP_LABEL: Record<AdaptationPairDocument["op"], { en: string; ko: string }> = {
-  delete: { en: "deleted", ko: "삭제" },
-  reorder: { en: "reordered", ko: "순서 변경" },
-  patch: { en: "edited", ko: "수정" },
+const OP_LABEL_KEY: Record<AdaptationPairDocument["op"], TranslationKey> = {
+  delete: "story_adaptation_reason_op_delete",
+  reorder: "story_adaptation_reason_op_reorder",
+  patch: "story_adaptation_reason_op_patch",
 };
 
 /**
@@ -28,8 +29,8 @@ const OP_LABEL: Record<AdaptationPairDocument["op"], { en: string; ko: string }>
  * The one-line sentence is not overhead: the code gives the count, the sentence tells you
  * whether that count is one pattern or five unrelated calls in the same bucket.
  */
-export function ReasonCodePrompt({ pairs, language, onSubmit }: ReasonCodePromptProps) {
-  const ko = language === "ko";
+export function ReasonCodePrompt({ pairs, onSubmit }: ReasonCodePromptProps) {
+  const { t } = useLanguage();
   const [dismissed, setDismissed] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, { code: string; note: string }>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -61,20 +62,17 @@ export function ReasonCodePrompt({ pairs, language, onSubmit }: ReasonCodePrompt
     <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 dark:border-amber-900 dark:bg-amber-950/30">
       <div className="mb-2 flex items-start justify-between gap-2">
         <div className="text-sm text-amber-900 dark:text-amber-200">
-          <strong className="font-semibold">
-            {ko ? "수정 이유를 남겨주세요" : "Why did you change this?"}
-          </strong>{" "}
+          <strong className="font-semibold">{t("story_adaptation_reason_title")}</strong>{" "}
           <span className="text-amber-800/80 dark:text-amber-200/70">
-            {ko
-              ? `${pairs.length}건 · 선택 사항이며 건너뛰어도 수정은 이미 저장되었습니다.`
-              : `${pairs.length} pending · optional — your edits are already saved.`}
+            {pairs.length}
+            {t("story_adaptation_reason_pending_suffix")}
           </span>
         </div>
         <button
           type="button"
           className="shrink-0 rounded p-1 text-amber-700 transition-colors hover:bg-amber-100 dark:text-amber-300 dark:hover:bg-amber-900/40"
           onClick={() => setDismissed(true)}
-          title={ko ? "닫기" : "Dismiss"}
+          title={t("story_adaptation_reason_dismiss")}
         >
           <X className="h-4 w-4" />
         </button>
@@ -85,7 +83,7 @@ export function ReasonCodePrompt({ pairs, language, onSubmit }: ReasonCodePrompt
           const draft = drafts[pair.pairId];
           const title =
             pair.edited?.sceneTitle || pair.original?.sceneTitle || pair.sceneUid;
-          const op = OP_LABEL[pair.op];
+          const opKey = OP_LABEL_KEY[pair.op];
           return (
             <div
               key={pair.pairId}
@@ -93,7 +91,7 @@ export function ReasonCodePrompt({ pairs, language, onSubmit }: ReasonCodePrompt
             >
               <span className="min-w-0 flex-1 truncate text-xs text-gray-700 dark:text-gray-300">
                 <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-gray-600 dark:bg-gray-800 dark:text-gray-400">
-                  {ko ? op.ko : op.en}
+                  {t(opKey)}
                 </span>{" "}
                 {title}
               </span>
@@ -103,14 +101,10 @@ export function ReasonCodePrompt({ pairs, language, onSubmit }: ReasonCodePrompt
                 value={draft?.code ?? ""}
                 onChange={(e) => setDraft(pair.pairId, { code: e.target.value })}
               >
-                <option value="">{ko ? "이유 선택" : "Pick a reason"}</option>
+                <option value="">{t("story_adaptation_reason_pick")}</option>
                 {REASON_CODES.map((option) => (
-                  <option
-                    key={option.code}
-                    value={option.code}
-                    title={ko ? option.hintKo : option.hintEn}
-                  >
-                    {option.code} — {ko ? option.labelKo : option.labelEn}
+                  <option key={option.code} value={option.code} title={t(option.hintKey)}>
+                    {option.code} — {t(option.labelKey)}
                   </option>
                 ))}
               </select>
@@ -118,9 +112,7 @@ export function ReasonCodePrompt({ pairs, language, onSubmit }: ReasonCodePrompt
               <input
                 type="text"
                 className="min-w-[12rem] flex-[2] rounded-md border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800 placeholder:text-gray-400 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
-                placeholder={
-                  ko ? "한 문장으로 이유를 적어주세요" : "One sentence — why?"
-                }
+                placeholder={t("story_adaptation_reason_note_placeholder")}
                 value={draft?.note ?? ""}
                 onChange={(e) => setDraft(pair.pairId, { note: e.target.value })}
                 onKeyDown={(e) => {
@@ -139,7 +131,7 @@ export function ReasonCodePrompt({ pairs, language, onSubmit }: ReasonCodePrompt
                 ) : (
                   <Check className="h-3 w-3" />
                 )}
-                {ko ? "저장" : "Save"}
+                {t("story_adaptation_reason_save")}
               </button>
             </div>
           );

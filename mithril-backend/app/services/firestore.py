@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import difflib
 import hashlib
 import json
 import logging
@@ -2432,6 +2433,86 @@ class PropDesignSheetService:
         )
 
 
+RENAME_SIMILARITY_THRESHOLD = 0.6
+
+
+def _location_variants(glossary: list[dict] | None) -> dict[str, tuple[str, str]]:
+    """{variant_id: (entity_name, description)} for LOCATION entities, in glossary order."""
+    out: dict[str, tuple[str, str]] = {}
+    for entity in glossary or []:
+        if not isinstance(entity, dict):
+            continue
+        if str(entity.get("type") or "").strip().upper() != "LOCATION":
+            continue
+        name = str(entity.get("name") or "").strip()
+        for variant in entity.get("variants") or []:
+            if not isinstance(variant, dict):
+                continue
+            variant_id = variant.get("id")
+            if not variant_id or variant_id in out:
+                continue
+            out[variant_id] = (name, str(variant.get("description") or "").strip())
+    return out
+
+
+def _diff_location_glossary(
+    old_glossary: list[dict] | None, new_glossary: list[dict] | None
+) -> tuple[dict[str, list], dict[str, str]]:
+    """LOCATION-only glossary diff plus the alias pairs it implies (#771 B2-a/B2-b).
+
+    Returns ``({"added", "removed", "renamed"}, {new_id: old_id})``. A rename is a
+    disappeared id paired with an appeared id — same LOCATION entity name first
+    (1:1 in glossary order), then description similarity for whatever is left. A
+    renamed id is *not* also reported as added/removed: the room didn't change,
+    only its label, and the alias is what keeps its location number stable.
+    """
+    old = _location_variants(old_glossary)
+    new = _location_variants(new_glossary)
+
+    removed = [i for i in old if i not in new]
+    added = [i for i in new if i not in old]
+
+    renames: list[tuple[str, str]] = []
+
+    by_name_new: dict[str, list[str]] = {}
+    for new_id in added:
+        by_name_new.setdefault(new[new_id][0], []).append(new_id)
+    by_name_old: dict[str, list[str]] = {}
+    for old_id in removed:
+        by_name_old.setdefault(old[old_id][0], []).append(old_id)
+    for name, old_ids in by_name_old.items():
+        if not name:
+            continue
+        renames.extend(zip(old_ids, by_name_new.get(name, [])))
+
+    matched_old = {o for o, _ in renames}
+    matched_new = {n for _, n in renames}
+
+    candidates: list[tuple[float, str, str]] = []
+    for old_id in removed:
+        if old_id in matched_old or not old[old_id][1]:
+            continue
+        for new_id in added:
+            if new_id in matched_new or not new[new_id][1]:
+                continue
+            ratio = difflib.SequenceMatcher(None, old[old_id][1], new[new_id][1]).ratio()
+            if ratio >= RENAME_SIMILARITY_THRESHOLD:
+                candidates.append((ratio, old_id, new_id))
+    for _ratio, old_id, new_id in sorted(candidates, key=lambda c: (-c[0], c[1], c[2])):
+        if old_id in matched_old or new_id in matched_new:
+            continue
+        renames.append((old_id, new_id))
+        matched_old.add(old_id)
+        matched_new.add(new_id)
+
+    diff = {
+        "added": [i for i in added if i not in matched_new],
+        "removed": [i for i in removed if i not in matched_old],
+        "renamed": [{"from": o, "to": n} for o, n in renames],
+    }
+    return diff, {n: o for o, n in renames}
+
+
 class IdConverterService:
     """Service for updating ID converter data in project Firestore."""
 
@@ -2453,24 +2534,68 @@ class IdConverterService:
         glossary: list[dict],
         current_step: str | None = None,
         glossary_job_id: str | None = None,
+        series_id: str | None = None,
     ) -> None:
         """
         Update glossary entities in project's idConverter document.
+
+        Every write bumps `glossaryVersion` and stamps `glossaryUpdatedAt`, keeps the
+        outgoing glossary as `glossaryPrevious` (one level, not a history), and — when
+        the LOCATION ids actually moved — records `glossaryDiff`. Renames detected in
+        that diff are registered as series-level location aliases so a re-scouted novel
+        keeps its existing location numbers (#771 B2-a/B2-b).
 
         Args:
             project_id: The project ID
             glossary: List of entity objects with variants
             current_step: Optional step to update ("analysis", "processing", etc.)
             glossary_job_id: Optional job ID for tracking
+            series_id: Optional series ID; required to register rename aliases
         """
-        updates: dict[str, Any] = {"glossary": glossary}
+        snapshot = await self._doc_ref(project_id).get()
+        existing = (snapshot.to_dict() if snapshot.exists else None) or {}
+        previous = existing.get("glossary")
+
+        updates: dict[str, Any] = {
+            "glossary": glossary,
+            "glossaryVersion": int(existing.get("glossaryVersion") or 0) + 1,
+            "glossaryUpdatedAt": datetime.now(timezone.utc),
+        }
+        if previous:
+            updates["glossaryPrevious"] = previous
         if current_step is not None:
             updates["currentStep"] = current_step
         if glossary_job_id is not None:
             updates["glossaryJobId"] = glossary_job_id
 
+        diff, alias_pairs = _diff_location_glossary(previous, glossary)
+        if any(diff.values()):
+            updates["glossaryDiff"] = diff
+
         await self._doc_ref(project_id).set(updates, merge=True)
-        logger.debug(f"Updated glossary in project {project_id} ({len(glossary)} entities)")
+        logger.debug(
+            f"Updated glossary in project {project_id} ({len(glossary)} entities, "
+            f"version {updates['glossaryVersion']})"
+        )
+
+        if alias_pairs and series_id:
+            try:
+                added = await get_location_registry_service().add_aliases(series_id, alias_pairs)
+                logger.info(
+                    f"[LOCATION-ALIAS] {series_id}: registered {added} alias(es) from "
+                    f"{len(alias_pairs)} glossary rename(s) in project {project_id}"
+                )
+            except Exception:
+                logger.warning(
+                    f"Failed to register location aliases for series {series_id}", exc_info=True
+                )
+
+    async def get_glossary_version(self, project_id: str) -> int | None:
+        """Current `glossaryVersion` for a project, or None if never versioned."""
+        snapshot = await self._doc_ref(project_id).get()
+        if not snapshot.exists:
+            return None
+        return (snapshot.to_dict() or {}).get("glossaryVersion")
 
     async def update_chunks(
         self,
@@ -2843,6 +2968,51 @@ class LocationRegistryService:
         snapshot = await self._doc_ref(series_id).get()
         return snapshot.to_dict() if snapshot.exists else None
 
+    async def add_aliases(self, series_id: str | None, alias_pairs: dict[str, str]) -> int:
+        """Register `{new_key: old_key}` location renames as aliases (#771 B2-a).
+
+        Aliases are append-only: an existing entry is never re-pointed, so a later
+        re-scout can't silently move a room that jobs have already numbered. The old
+        side is resolved through any existing alias chain first, so every alias points
+        at the canonical slug rather than an intermediate hop. Returns the number of
+        pairs actually added; nothing added means no write.
+        """
+        if not series_id or not alias_pairs:
+            return 0
+
+        doc_ref = self._doc_ref(series_id)
+        transaction = self.db.transaction()
+
+        @firestore.async_transactional
+        async def _txn(transaction: firestore.AsyncTransaction) -> int:
+            snapshot = await doc_ref.get(transaction=transaction)
+            data = (snapshot.to_dict() if snapshot.exists else None) or {}
+            aliases: dict[str, str] = dict(data.get("aliases") or {})
+
+            added = 0
+            for new_raw, old_raw in alias_pairs.items():
+                new_norm = self.normalize_key(new_raw)
+                old_norm = self.normalize_key(old_raw)
+                if not new_norm or not old_norm or new_norm == old_norm:
+                    continue
+                if new_norm in aliases:
+                    continue
+                root = aliases.get(old_norm, old_norm)
+                if root == new_norm:
+                    continue
+                aliases[new_norm] = root
+                added += 1
+
+            if added:
+                transaction.set(
+                    doc_ref,
+                    {"aliases": aliases, "updatedAt": datetime.now(timezone.utc)},
+                    merge=True,
+                )
+            return added
+
+        return await _txn(transaction)
+
     async def seed_legacy(self, series_id: str, seed_data: dict) -> bool:
         """One-time backfill entry point (#770 task 1, `scripts/backfill_location_registry.py`).
 
@@ -2941,6 +3111,7 @@ class StoryboardService:
         character_id_summary: list[dict] | None = None,
         genre: str | None = None,
         job_id: str | None = None,
+        glossary_version: int | None = None,
     ) -> None:
         """
         Save storyboard results to Firestore.
@@ -2958,6 +3129,7 @@ class StoryboardService:
             character_id_summary: List of character ID summary objects
             genre: Detected genre string
             job_id: Optional job ID for tracking
+            glossary_version: Glossary version this storyboard was generated from (#771 B2-c)
         """
         from google.cloud.firestore_v1 import SERVER_TIMESTAMP
 
@@ -2972,6 +3144,8 @@ class StoryboardService:
             storyboard_data["characterIdSummary"] = character_id_summary
         if genre is not None:
             storyboard_data["genre"] = genre
+        if glossary_version is not None:
+            storyboard_data["glossaryVersion"] = glossary_version
 
         await self._storyboard_ref(project_id).set(storyboard_data, merge=True)
         logger.debug(f"Saved storyboard metadata for project {project_id}")

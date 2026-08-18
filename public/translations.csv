@@ -4,14 +4,12 @@ en,영어,英語,English,英語,英语,ภาษาอังกฤษ,Bahasa Ing
 nickname,닉네임,ニックネーム,Nickname,暱稱,昵称,ชื่อเล่น,Nama panggilan,Tên người dùng,الاسم المستعار
 intro,소개를 입력하세요.,紹介,Type your bio here.,介紹,介绍,แนะนำ,Perkenalan,Giới thiệu,مقدمة
 register,등록,登録,Register,註冊,注册,สมัครสมาชิก,Daftar,Đăng ký,تسجيل
-noSearchResults,검색결과가 없습니다,検索結果がありません,No search results,搜尋結果為空,搜索结果为空,ไม่พบผลลัพธ์การค้นหา,Tidak ada hasil pencarian,Không có kết quả tìm kiếm,لا توجد نتائج بحث
-login,로그인 ,ログイン,Login,登入,登录,เข้าสู่ระบบ,Masuk,Đăng nhập,تسجيل الدخول
+login,로그인,ログイン,Login,登入,登录,เข้าสู่ระบบ,Masuk,Đăng nhập,تسجيل الدخول
 loginOrSignup,로그인,ログイン,Sign in,登入,登录,เข้าสู่ระบบ,Masuk,Đăng nhập,تسجيل الدخول
-newChapter,새 글 쓰기,新しい章を書く,Write New Chapter,寫新章節,写新章节,เขียนตอนใหม่,Tulis Bab Baru,Viết Chương Mới,كتابة فصل جديد
 chapterTitle,글 제목,題名,Chapter Title,章節標題,章节标题,ชื่อบท,Judul Bab,Tiêu đề Chương,عنوان الفصل
 content,내용,内容,Content,內容,内容,เนื้อหา,Konten,Nội dung,المحتوى
 uploadNewWebnovel,새 작품 등록,新しい作品を書く,Upload New Webnovel,寫新作品,写新作品,อัพโหลดนิยายใหม่,Unggah Novel Baru,Tải Lên Tiểu Thuyết Mới,رفع رواية جديدة
-webnovelTitle,작품 제목,作品タイトル,Webnovel Title,作品標題,作品标题,ชื่อเรื่อง,Judul Novel,Tiêu đề Tiểu Thuyết,عنوان الرواية
+webnovelTitle,작품명,作品名,Webnovel Title,作品名稱,作品名称,ชื่อเรื่อง,Judul Novel,Tiêu đề Tiểu Thuyết,عنوان الرواية
 genre,장르,ジャンル,Genre,類型,类型,แนว,Genre,Thể loại,النوع
 all,전체,全体,All,全部,全部,ทั้งหมด,Semua,Tất cả,الكل
 romanceFantasy,로판,ロマンスファンタジー,Romance Fantasy,浪漫奇幻,浪漫奇幻,แฟนตาซีโรแมนซ์,Fantasi Romantis,Lãng Mạn Huyền Bí,رومانسية فانتازيا
@@ -33,20 +31,14 @@ arabic,아랍어,アラビア語,Arabic,阿拉伯語,阿拉伯语,ภาษา�
 save,저장하기,保存,Save,儲存,保存,บันทึก,Simpan,Lưu,حفظ
 description,작품 소개,作品紹介,Description,作品介紹,作品介绍,คำบรรยาย,Deskripsi,Mô Tả,وصف
 number,회차,話,Number,話,回合,หมายเลขตอน,Nomor,Số,الرقم
-webnovelTitle,작품명,作品名,Webnovel Title,作品名稱,作品名称,ชื่อเรื่อง,Judul Novel,Tiêu đề Tiểu Thuyết,عنوان الرواية
-uploadDate,날짜,日付,Date,日期,日期,วันที่,Tanggal,Ngày,تاريخ
 works,작품,作品,Works,作品,作品,นิยาย,Novel,Tiểu thuyết,الروايات
 views,조회,閲覧,Views,瀏覽量,浏览量,การดู,Tampilan,Lượt Xem,المشاهدات
 likes,좋아요,いいね,Likes,喜歡,喜欢,ถูกใจ,Suka,Thích,إعجاب
-numberOfWebnovels,작품수,作品数,Number of Webnovels,作品數,作品数,จำนวนนิยาย,Jumlah Novel,Số Lượng Tiểu Thuyết,عدد الروايات
-numTotalChapters,총 연재 글수,総連載文字数,Total Number of Chapters,總連載章節數,总连载章节数,จำนวนตอนรวม,Total Jumlah Bab,Tổng Số Chương,إجمالي عدد الفصول
-authorBio,작가 소개,作家紹介,Author Bio,作者介紹,作者介绍,ประวัติผู้แต่ง,Biografi Penulis,Giới Thiệu Tác Giả,نبذة عن المؤلف
 userBio,자기 소개,ユーザー紹介,User Bio,用戶介紹,用户介绍,คำบรรยายผู้ใช้งาน,Deskripsi Pengguna,Giới Thiệu Người Dùng,وصف المستخدم
-viewWebnovel,작품 보기,作品を見る,View Webnovel,查看作品,查看作品,ดูนิยาย,Lihat Novel,Xem Tiểu Thuyết,عرض الروايات
 list,목록,目次,List,列表,列表,รายการ,Daftar,Danh Sách,قائمة
 myLibrary,내 서재,私の書斎,My Library,我的書房,我的书架,ห้องสมุดของฉัน,Perpustakaan Saya,Thư Viện Của Tôi,مكتبتي
 comments,댓글,コメント,Comments,評論,评论,ความคิดเห็น,Komentar,Nhận Xét,تعليقات
-viewSettings,보기 설정,表示設定,View Settings,顯示設定,查看设置,การตั้งค่าการแสดงผล,Pengaturan Tampilan,Cài Đặt Hiển Thị,إعدادات العرض
+viewSettings,뷰어 설정,表示設定,View Settings,顯示設定,查看设置,การตั้งค่าการแสดงผล,Pengaturan Tampilan,Cài Đặt Hiển Thị,إعدادات العرض
 uploadNewChapter,새 챕터 업로드하기,新しい章を投稿,Upload New Chapter,上傳新章節,上传新章节,อัพโหลดตอนใหม่,Unggah Bab Baru,Tải Chương Mới,رفع فصل جديد
 deleteWebnovel,이 작품 삭제하기,作品削除,Delete Webnovel,刪除作品,删除作品,ลบนิยาย,Hapus Novel,Xóa,حذف الرواية
 language,언어,言語,Language,語言,语言,ภาษา,bahasa,ngôn ngữ,لغة
@@ -57,28 +49,21 @@ library,내 서재,書斎,Library,我的書房,我的书房,ห้องสม�
 profile,프로필,プロフィール,Profile,個人資料,个人资料,โปรไฟล์,Profile,Hồ sơ,الملف الشخص
 myProfile,내 프로필,私のプロフィール,My Profile,我的個人資料,我的个人资料,โปรไฟล์ของฉัน,Profil Saya,Hồ sơ của tôi,الملف الشخصي الخاص بي
 logout,로그아웃,ログアウト,Log out,登出,登出,ออกจากระบบ,Keluar,Đăng xuất,تسجيل الخروج
-whoseWebnovels,님의 작품,さんの作品,'s Webnovels,的作品,的作品,ผลงานของ,Karya,Tác phẩm của,روايات الويب الخاصة بـ
 selectFile,파일 선택,ファイル選択,Select File,選擇文件,选择文件,เลือกไฟล์,Pilih File,Chọn tệp,اختيار ملف
-noSelectedFiles,선택된 파일 없음,選択されたファイルがありません,No Selected Files,沒有選擇的文件,没有选择的文件,ไม่มีไฟล์ที่เลือก,Tidak ada file yang dipilih,Không có tệp nào được chọn,لا توجد ملفات محددة
 webnovels,웹소설,ウェブ小説,NOVELS,網絡小說,网络小说,นิยายเว็บ,Novel Web,Tiểu thuyết web,روايات الويب
 manhwa,만화,マンガ,Manhwa,漫畫,漫画,มังงะ,Manga,Truyện tranh,مانغا
 chars,글자수,文字数,Characters,字數,字数,จำนวนตัวอักษร,Jumlah Karakter,Số ký tự,عدد الأحرف
-popularWebnovels,실시간 인기작,人気小説,Popular Webnovels,受歡迎的網絡小說,受欢迎的网络小说,นิยายเว็บยอดนิยม,Novel Web Populer,Tiểu thuyết mạng phổ biến,الروايات الشبكية الشعبية
-likedWebnovels,많이 좋아한 웹소설,いいねが多い小説,Most Liked Webnovels,最受歡迎的網絡小說,最受欢迎的网络小说,นิยายเว็บที่ชื่นชอบมากที่สุด,Novel web yang paling disukai,Những tiểu thuyết trên web được yêu thích nhất,أكثر الروايات على الإنترنت إعجابًا
-latestWebnovels,최신 웹소설,最新の小説,Latest Webnovels,最新的網絡小說,最新的网络小说,นิยายเว็บล่าสุด,Novel web terbaru,Những tiểu thuyết trên web mới nhất,أحدث الروايات على الإنترنت
-news,뉴스,ニュース,News,新聞,新闻,ข่าว,berita,tin tức,أخبار
 preparing,이 기능은 아직 사용할 수 없습니다.,この機能はまだ利用できません。,This feature is not available yet., 此功能尚不可用。,此功能尚不可用。,ฟีเจอร์นี้ยังไม่พร้อมใช้งาน,Fitur ini belum tersedia.,Tính năng này chưa khả dụng.,هذه الميزة غير متوفرة بعد.
 deleteAccount,계정 삭제,アカウント削除,Delete Account,刪除帳號,删除账号,ลบบัญชี,Hapus Akun,Xóa tài khoản,حذف الحساب
 original,원문,原文,Original,原文,原文,ต้นฉบับ,Asli,Nguyên văn,النص الأصلي
-inputAllInfo,항목을 모두 입력해 주세요,,Please enter all fields,
-ok,확인,,OK,
-all,전체,,All
-properNouns,고유명사,,Proper Nouns,
+inputAllInfo,항목을 모두 입력해 주세요,,Please enter all fields
+ok,확인,,OK
+properNouns,고유명사,,Proper Nouns
 properNounsDescription,"소설의 캐릭터, 지명 등 고유명사를 입력해 주세요. 입력하지 않으시면 AI가 고유명사를 추출하나, 직접 입력해주시면 더 정확할 수 있습니다.",,"Please enter proper nouns in your novel such as character names and location names. If you do not enter them, our AI will automatically detect them, but it can be more accurate if you enter them."
 aieditor,AI 에디터,,AI Editor
-noProfileFound,프로필이 없습니다,,Profile not found,
-promotion,프로모션 코드가 있으세요?,,Promotion Code,
-emailExists,같은 이메일로 등록된 계정이 이미 존재합니다,,An account registered with this email already exists,
+noProfileFound,프로필이 없습니다,,Profile not found
+promotion,프로모션 코드가 있으세요?,,Promotion Code
+emailExists,같은 이메일로 등록된 계정이 이미 존재합니다,,An account registered with this email already exists
 characters,캐릭터,,Characters
 analyze,분석,,Analyze
 sort_theFirstChapter,첫화부터 보기,,Sort the first
@@ -106,48 +91,25 @@ deleteWebnovelConfirm,정말로 소설을 삭제하시겠습니까?,,Are you sur
 stars,별 충전,スター充電,Stars Shop
 curriculum,커리큘럼,,Curriculum
 typeYourComment,댓글을 입력해주세요. 타인을 비방하는 내용은 삼가해주세요.,,Type your comment here. Please be nice to each other.
-typeYourPrompt,프롬프트를 입력해주세요.,ここにプロンプトを入力してください,Type your prompt here..
-generateAgain,다시 생성,,Generate again
 makeVideo,비디오 만들기,,Make a video
 slideshow,슬라이드 쇼,,Slideshow
 generatingPrompt,생성중..,,Making..
-generatePrompt,생성,,Make
-worldviewSetting,세계관 설정,,Worldview Setting
-genresAndKeyword,장르 및 키워드,,Genres and Keywords
-genrePlaceholder,작품의 장르를 입력해주세요,,Please type genres here..
 keyword,키워드,,Keyword
-keywordPlaceholder,키워드를 입력해주세요,,Please type keyword here
-generatingLogline,로그라인 생성,,Generating Logline
 generateAll,전체 생성,,Generating All
-logline,로그 라인,,Logline
-createMainCharacter,주인공 만들기,,Create Main Character
-characterSetting,캐릭터 설정,,Character Setting
-createSubCharacter,조연 만들기,,Create Sub Character
 synopsis,줄거리,,Synopsis
-createMainCharacterSentence,주연 줄거리 만들기,,Generate Main character sentence
-createSubCharacterSentence,조연 줄거리 만들기,,Generate Sub character sentence
-createEpisode,에피소드 만들기,,Generate Episode
-createSynopsis,시놉시스 만들기,,Generate Synopsis
-createTreatment,트리트먼트 만들기,,Generate Treatment
-createScenario,시나리오 만들기,,Generate Scenario
-author,작가,作者,Author,作者,作者,
-viewByGenre,장르별로 보기,ジャンル別に見る,View by Genre
+author,작가,作者,Author,作者,作者
 downloadImage,이미지를 다운로드 하시겠습니까?,画像をダウンロードしますか?,Download the image?
 free,자유연재,自由連載,Community
 community_series,자유연재,自由連載,Community
 premium,프리미엄,プレミアム,Premium
 pleaseLogin,로그인해 주세요.,ログインしてください。,Please login.
 pleaseLogin_description,투니즈 포스트를 보려면 로그인해 주세요.,Toonyz Post를 見るにはログインしてください。,Please login to see your Toonyz Posts.
-pleaseLogin_all_contents,모든 콘텐츠를 보려면 로그인해 주세요.,すべてのコンテンツを見るにはログインしてください。,Please login to see all contents.
 error,일시적인 오류입니다. 잠시 후에 다시 시도해주세요.,一時的なエラーです。しばらくしてから再度お試しください。,Temporary error. Please try again in a short while.
-newAndTrends,인기작,最新と人気の作品,New and Trends
-romanticComedy,로맨스 코미디,ロマンスコメディ,Romantic Comedy
 drama,드라마,ドラマ,Drama
 loveComedy,러브 코미디,ラブコメディ,Love Comedy
 cancel,취소,キャンセル,Cancel
 uploadCoverArt,커버 등록,カバー登録,Upload Cover Art
 uploadCoverArtDescription,작품의 표지를 등록해 주세요.,作品のカバーを登録してください。,Please upload the cover art for your novel.
-webnovelTitle,작품명,作品名,Webnovel Title,作品名稱,作品名称,ชื่อเรื่อง,Judul Novel,Tiêu đề Tiểu Thuyết,عنوان الرواية
 webnovelTitleDescription,작품명은 30자 이상 입력하실 수 없습니다.,作品名は30文字以上入力できません。,The title of your novel cannot be longer than 30 characters.
 webnovelAuthor,작가명,作者名,Author Name,作者名稱,作者名称,ชื่อผู้แต่ง,Nama Penulis,Tên Tác Giả,اسم المؤلف
 webnovelAuthorDescription,작가명은 가입하셨을 때 닉네임과 동일합니다.,作者名は、登録時のニックネームと同じです。,The author's name is the same as your nickname when you registered.
@@ -156,75 +118,61 @@ languageDescription,언어를 선택해 주세요.,言語選択,Language Selecti
 descriptionDescription,작품소개는 500자 이상 입력하실 수 없습니다.,作品紹介は500文字以上入力できません。,The description of your novel cannot be longer than 500 characters.
 created_at,연재 시작일,,Created At
 noChaptersAvailable,연재 중인 글이 없습니다.,連載中の章がありません。,No chapters available.
-chapters,연재글,連載中の章,Chapters,
+chapters,연재글,連載中の章,Chapters
 deleteChapterConfirm,정말로 연재글을 삭제하시겠습니까?,連載中の章を削除しますか?,Are you sure you want to delete the chapter?
 noComments,댓글이 없습니다.,コメントがありません。,There are no comments.
 signup,회원가입,,Welcome to Mithril
 do_signup,로그인 · 회원가입,,Sign up or Login
-agree_terms,투니즈의 이용약관 및 개인정보 처리방침에 동의합니다,,I agree to the terms & privacy policy
-agree_marketing,마케팅 및 프로모션 이메일 수신에 동의합니다.,,I agree to receive marketing and promotional emails
-agree_submit,등록하시면 이메일 정보가 수집됩니다.,,Your email will be collected at signup.
 addChapter,새 글 쓰기,新しい章を書く,Add Chapter
 editChapter,챕터 수정 하기,編集,Edit Chapter
 contentDescription,소설 내용을 입력해주세요.,小説の内容を入力してください。,Please enter the content of the novel.
 draft,임시 저장글,ドラフト,Draft
-total,총,合計,Total,
-terms,이용약관,,Terms of use,
-privacy,개인정보 처리방침,,Privacy policy,
-youth_terms,청소년 보호 정책,,Youth protection policy,
+total,총,合計,Total
+terms,이용약관,,Terms of use
+privacy,개인정보 처리방침,,Privacy policy
+youth_terms,청소년 보호 정책,,Youth protection policy
 contact,고객지원,,Contact
 delete,삭제,,Delete
 deletePost,게시글을 삭제하시겠습니까?,投稿を削除しますか?,Are you sure you want to delete this post?
 edit,수정,,Edit
 editPost,게시글을 수정하시겠습니까?,投稿を編集しますか?,Are you sure you want to edit this post?
-viewSettings,뷰어 설정,,View Settings
 defaultFont,기본,,Default
 batangFont,바탕체,,Batang
 gothicFont,고딕체,,Gothic
-theme,테마,,Theme,
-font,글꼴,,Font,
-fontSize,글자 크기,,Font Size,
-lineHeight,줄 간격,,Line Height,
-paragraphSpacing,문단 여백,,Paragraph Spacing,
-scrollType,넘김 방식,,Scroll Type,
+theme,테마,,Theme
+font,글꼴,,Font
+fontSize,글자 크기,,Font Size
+lineHeight,줄 간격,,Line Height
+scrollType,넘김 방식,,Scroll Type
 welcome,환영합니다,,Welcome
 recentSearch,최근 검색어,,Recent Search
-popularSearch,인기 검색어,,Popular Search
 noRecentSearch,최근 검색어가 없습니다.,,No recent search
-noPopularSearch,인기 검색어가 없습니다.,,No popular search
 searchTurnOff,최근 검색어 끄기,,Turn off search history
 searchTurnOn,최근 검색어 켜기,,Turn on search history
-searchPlaceholder,작품 제목으로 검색하세요,,Search by title 
-popularWebnovels,인기작 추천,,Popular Webnovels
+searchPlaceholder,작품 제목으로 검색하세요,,Search by title
 more,더 보기,,More
 less,닫기,,Less
 toonyz,투니즈,,Toonyz
-toonyzHot,실시간 베스트,,BEST on Toonyz,
+toonyzHot,실시간 베스트,,BEST on Toonyz
 currentPromotion,진행중인 이벤트,,Current Event
-ranking,투니즈 인기작,Toonyz's Top Series
+ranking,투니즈 인기작,,Toonyz's Top Series
 promotionInsta,인스타그램 팔로우하고 선물 받자!,,Follow our Instagram and receive gifts!
-promotionApplyAuthor,투니즈만의 작가가 되어보세요,,Join Toonyz as an Author and earn money!
 up,UP,,UP
 new,NEW,,NEW
 ongoing,연재중,,ONGOING
-promotionApp,앱으로도 투니즈를 즐겨보세요!,,Begin exploring with the app today!
 LightMode,라이트 모드,,Light Mode
 DarkMode,다크 모드,,Dark Mode
 viewSettings_scroll,스크롤,,Scroll
 viewSettings_page,페이지,,Page
-webnovelCurriculum,웹소설 커리큘럼,Webnovel カリキュラム,Webnovel Curriculum
-toonyzStudioPlay,투니즈 스튜디오와 함께 여러분의 이야기를 그려 보세요,Toonyz Studio Play,Create magic with Toonyz Studio Play
 numchapters,화,,Chapters
-totalchapters,총,,,
-Billboard_header,여러분의 꿈을 Toonyz와 함께 하세요!,,Your Dream with Toonyz
-Billboard_subheader,Your Favorite Story Universe Toonyz,,Your Favorite Story Universe Toonyz
+totalchapters,총,,Total
 help,도움말,,Help
 follow,팔로우,,Follow
 share,공유하기,,Share
 share_profile,프로필 공유를 해보세요,,Share Profile with your friends
 editPrompt,프롬프트 수정,,Edit Prompt
 prompt,프롬프트,,Prompt
-report,신고,,Report
+report,신고하기,,Report
 wouldYouLikeToReport,신고하시겠습니까?,,Would you like to report this user?
 reportReason,신고 사유,,Report Reason
 reportSuccess,신고가 접수되었습니다.,,Report has been submitted.
@@ -241,31 +189,15 @@ block,차단,,Block
 wouldYouLikeToBlock,차단하시겠습니까?,,Would you like to block this user?
 blockSuccess,차단되었습니다.,,User has been blocked.
 startToRead,읽어보기,,Read Episode 1
-unlockNextEpisode,유료 다음 화 보기,,View Author's Other Works 
-viewAnotherWorks,다른 작품 보기,,View More Works by the Author 
-peopleAlsoLike,추천 작품,,People Also Like
 episodes,에피소드,,Episodes
 start_to_read_episode_1,첫 화 보기,,Read Episode 1
-total_chapters,총 회차,,Total Chapters
 readingForFree,무료,,Free
 chapter_list,회차 목록,,Chapter List
-toonyzOnly,오리지널,,Toonyz Only
 event,이벤트,,Event
-toonyzCut,투니즈컷,,TOONYZ CUT 
-sort_latest,최신 순,,Sort Latest
-sort_oldest,오래된 순,,Sort Oldest
-youMightLikeThis,이런 작품 어떠세요?,,You might like this
-custom_signin,이메일로 로그인,,Sign in with Email
-youMightLikeThis,이런 작품 어떠세요?,,You might like this
-report,신고하기,,Report
-help,도움말,,Help
-share,공유하기,,Share   
-noNovelsYet,작품이 없습니다,,No Novels Yet
+toonyzCut,투니즈컷,,TOONYZ CUT
 welcome_to_toonyz,Toonyz 회원가입을 환영 합니다!,,Welcome to Toonyz!
-enjoy_variety_of_stories,다양한 이야기를 즐겨보세요,,Enjoy variety of stories with us
 signedup_first_time_user,첫 회원가입 별 구매하고 혜택 받기,,Buy stars and get benefits
 check_out_toonyz_works,Toonyz 작품 확인하러 가기,,Check out Toonyz works
-Billboard_subheader,Your Favorite Story Universe Toonyz,,Your Favorite Story Universe Toonyz
 noWebnovelsFound_subtitle,새로운 작품을 작성해 보세요,,Would you like to write a new webnovel?
 writeYourStory,새 웹소설 쓰기,,Write your webnovel
 writeNewChapter,아직 연재 중인 글이 없어요. 새 챕터를 작성해 보세요.,,No chapters available. Write a new chapter.
@@ -274,35 +206,9 @@ writeNewChapterToday_mobile,새 챕터를 작성하세요,,Write a new chapter
 discoverStories,작품 둘러보기,,Browse webnovels
 noViewingWebnovelsFound,보고 있는 작품이 없어요,,No webnovels in your library
 noViewingWebnovelsFound_subtitle,다양한 작품들을 찾아보세요,,Discover other webnovels
-freeTrial,무료 체험,,Free Trial
-haveYouEnjoyed,Toonyz Studio 재미있게 즐기셨다면,,Have you enjoyed Toonyz Studio?
-youCanUnlock,크레딧 충전하러 가기,,You can unlock your free trial
-GotoonyzStoryboard,투니즈 스튜디오 가기,,Toonyz Studio Play
-moreToonyzStudio,더 많은 투니즈 스튜디오를 즐기고 싶다면?,,More Toonyz Studio
-toonyzTrailers,투니즈 공개예정작,,Toonyz Trailers
 trailers_title,신작 예고편,,New Trailers
 trailers_description,투니즈 최신 예고편을 모아봤어요,,The latest trailers from Toonyz
-toonyzcut_submit_title,작품 등록 요청하기,,Submit Your Webnovel
 toonyzcut_offer_proposal,작품 신청하기,,offer your proposal
-toonyzcut_submit_description,투니즈컷에 작품을 등록하시면 크리에이터와 영상 제작사를 직접 연결해 드립니다.,,If you submit your webnovel to Toonyz Cut we will directly connect you with creators and video production companies.
-toonyzcut_submit_title_placeholder,작품 제목을 적어주세요.,,Please enter the title of your webnovel.
-toonyzcut_submit_email_placeholder,연락 받으실 이메일을 적어주세요.,,Please enter your email address to receive updates.
-toonyzcut_submit_link_placeholder,작품 링크를 적어주세요.,,Please enter the link to your webnovel.
-toonyzcut_submit_platform_placeholder,연재 중인 플랫폼을 적어주세요.,,Please enter the platform where your webnovel is published.
-toonyzcut_submit_genre_placeholder,장르를 적어주세요.,,Please enter the genres of your webnovel.
-toonyzcut_submit_cover_placeholder,작품 표지를 등록해주세요.,,Please upload the cover art for your webnovel.
-toonyzcut_submit_description_placeholder,작품 소개를 적어주세요.,,Please enter the description of your webnovel.
-toonyzcut_submit_submit_button,제출하기,,Submit
-toonyzcut_submit_language_placeholder,선호 하시는 언어를 적어주세요.,,Please enter the language you prefer.
-toonyzcut_submit_title_label,작품 제목,,Webnovel Title
-toonyzcut_submit_email_label,이메일 주소,,Email Address
-toonyzcut_submit_link_label,작품 링크,,Webnovel Link
-toonyzcut_submit_platform_label,연재 중인 플랫폼,,Platform
-toonyzcut_submit_language_label,선호 하시는 언어,,Language
-toonyzcut_submit_genre_label,장르,,Genre
-toonyzcut_submit_cover_label,작품 표지,,Cover Art
-toonyzcut_submit_cover_description,표지 이미지를 등록해 주세요.,,Please upload the cover art for your webnovel.
-toonyzcut_submit_description_label,작품 소개,,Description
 toonyzCut_how_to_proceed,위 작품에 대해서 제안을 공유해 주세요.,,How do you want to proceed with this webnovel?
 readmore,더 보기,,Read More
 submit_proposal,제안 제출하기,,Submit Proposal
@@ -317,16 +223,14 @@ full_description,프로젝트 대한 자세한 설명을 적어주세요,,Please
 reply,답글,,Reply
 confirm,확인,,Confirm
 close,닫기,,Close
-learnMore,더 알아보기,,Learn More
 coverArtRegister,표지 등록,,Cover Art Register
 pleaseAgreeToTerms,모든 약관에 동의해 주세요.,,Please agree to all terms.
 guideToRegisteringYourWork,작품 등록 규칙,,Guide to Registering Your Work
 pleaseUploadTheCoverArt,작품의 표지를 등록해 주세요.,,Please upload the cover art for your webnovel.
 coverArtMustBeInA53AspectRatio,표지 사이즈는 5:3 비율을 권장합니다.,,The cover art must be in a 5:3 aspect ratio.
-coverArtSize,이미지는 1500 x 900 픽셀이 가장 좋습니다. PNG\, GIF\, JPG\, WEBP 파일 포맷을 사용해주세요. 파일 용량은 10MB 이하로 사용해주세요.,,The image should ideally be sized at 1500 x 900px. It must be in PNG\, GIF\, JPG\, or WEBP format, and smaller than 10MB.
+coverArtSize,"이미지는 1500 x 900 픽셀이 가장 좋습니다. PNG, GIF, JPG, WEBP 파일 포맷을 사용해주세요. 파일 용량은 10MB 이하로 사용해주세요.",,"The image should ideally be sized at 1500 x 900px. It must be in PNG, GIF, JPG, or WEBP format", and smaller than 10MB.
 matureContentAndCoverArtViolenceRules,표지 규칙,,Cover Art Rules
-bookCoverMustBeSafeForAllAges,표지는 모든 연령대에 적합해야 합니다. 폭력적\, 성적\, 혐오적 표지는 금지됩니다.,,The cover art must be safe for all ages. Violent\, sexual\, and hateful covers are prohibited.
-doYouNeedAGuideLineForCoverArt,책 표지 가이드라인이 필요하신가요?,,Do you need guidelines for the cover art?
+bookCoverMustBeSafeForAllAges,"표지는 모든 연령대에 적합해야 합니다. 폭력적, 성적, 혐오적 표지는 금지됩니다.",,"The cover art must be safe for all ages. Violent, sexual, and hateful covers are prohibited."
 agree_writing_terms,모든 연재 작품 작품의 저작권은 전적으로 연재 작가에게 속한다는 것에 동의하시나요?,,Do you agree that the copyright of all serialized works including fan fiction and parodies belongs entirely to the serial writer?
 agree_writing_terms_2,투니즈 포스트 2차 저작권 사용 규칙에 동의하시나요?,,Do you agree to follow the 'Toonyz Post 2nd Copyright Usage Rules' in the webnovel registration guide?
 pleaseLoginFirst,서비스를 이용하시려면 로그인을 해주세요,,Please login first and try again.
@@ -335,30 +239,17 @@ userBlocked,차단되었습니다,,User blocked
 userBlocked_subtitle,이 사용자는 차단되었습니다.,,You have blocked this user.
 unblock,차단 해제,,Unblock
 upload,직접 업로드,,Upload
-starsTransaction,충전 내역,,Transactions,
 latest,최신순,,Latest
-mostLiked,좋아요순,,Likes
-mostSubscribed,구독순,,Subscribe
 applyCreator,투니즈의 크리에이터가 되어보세요!,,Join Toonyz as an Author!
 applyCreator_button,지금 신청하기,,Apply Now
-starsTransaction,충전 내역,,Transactions
-purchase,구매하기,,Purchase,
+purchase,구매하기,,Purchase
 buy_more_stars,달라진 스타샵을 둘러보세요!,,Buy more stars! Comes with a bonus!
 buy_more_stars_mobile,더 많은 별을 구매하세요!,,Buy more stars today!
 authorWorkList,작가의 다른 작품,,Author's Other Works
 starShop,별 충전,,Star Shop
-apple_signin,애플로 로그인,,Continue with Apple
 star,별,,Stars
 ticket,티켓,,Tickets
 starShop_title,보유한 별,,Your Stars
-requestAccountDeletion,계정 삭제 요청,,Request Account Deletion
-requestAccountDeletionDescription,계정 삭제를 요청하려면 다음 버튼을 눌러주세요. 로그인 후 사용하실 수 있습니다.,,Request account deletion by clicking the button below. You must be logged in to request account deletion.
-requestAccountDeletionButton,계정 삭제 요청하기,,Request Account Deletion
-requestAccountDeletionDeletedInfo,이메일\, 연재글\, 댓글\, 좋아요 기록\, 차단 목록\, 별 사용 내역\, 등 모든 저장된 정보가 삭제됩니다.,,All saved information such as email\, webnovels\, comments\, like history\, block list\, star usage history\, etc. will be deleted.
-requestAccountDeletionSuccess,계정 삭제 요청이 접수되었습니다.,Account deletion request has been submitted.,Account deletion request has been submitted.
-requestAccountDeletionError,계정 삭제 요청에 실패했습니다.,Account deletion request failed.,Account deletion request failed.
-toonyzcut_phrase_1,크리에이터님의 소중한 작품이 영상화 될 수 있는 기회를 잡으세요.,,Seize the opportunity for your precious works to become a video.,,,คว้าโอกาสให้ผลงานล้ำค่าของคุณกลายเป็นวิดีโอ
-toonyzcut_phrase_2,투니즈가 글로벌 영상 제작자와의 매칭을 연결해 드립니다.,,Global storytelling: bringing a creative fusion of videos and stories.,,,การเล่าเรื่องระดับโลก: สร้างการผสมผสานที่สร้างสรรค์ระหว่างวิดีโอและเรื่องราว
 home,추천,,Home
 features,추천,,Features
 feed,피드,,Feed
@@ -367,139 +258,96 @@ allmenu,더보기,,More
 shop,선물함,,Gift
 action,액션,,Action
 orientalfantasy,무협,,Oriental Fantasy
-commentSubmit,등록,,Submit
 buyStars,별 구매하기,,Buy Stars
 buyTickets,티켓 구매하기,,Buy Tickets
 buyStars_promotion,투니즈 포스트를 마음껏 즐겨보세요,,Enjoy Toonyz post with no hassle
 deduct,티켓 사용,,Use tickets
-payment_success,결제가 완료되었습니다.,Payment completed.,Payment completed.
-payment_processing,결제가 처리 중입니다.,Payment is processing.,Payment is processing.
-payment_failed,결제가 실패했습니다.,Payment failed.,Payment failed.
-payment_error,결제 오류가 발생했습니다.,Payment error.,Payment error.
 back,돌아가기,,Back
-dontShowAgain,다시 보지 않기,,Don't show again,,
-selectAtLeastOneGenre,장르를 선택해 주세요,,Please select at least one genre,,
+dontShowAgain,다시 보지 않기,,Don't show again
 purchaseChapter,구매하기,,Purchase Chapter
 wouldYouLikeToPurchaseChapter,해당 챕터를 구매하시겠습니까?,,Would you like to purchase this chapter?
-noTransactions,충전 내역이 없습니다.,,No transactions yet
-noTransactions_subtitle,구매 내역을 확인하려면 별을 구매해 주세요.,,Purchase stars to view your transaction history.
 view_transaction_history,구매 내역 확인,,View transaction history
 redeem_code,쿠폰 등록,,Redeem code
-redeem_code_subtitle,쿠폰을 등록해 주세요,,Redeem your code and enjoy!
-apply_code,쿠폰 등록하기,,Apply code
-enter_code,쿠폰 번호를 입력해 주세요,,Enter code
-continueReading,이 읽던 작품이에요,,Continue Reading for,,
-searchResult,검색 결과,,Search results for,,
-shareLink,공유하기,,Share,
-copyLink,링크 복사,,Copy link,,
-copied,복사 완료,,Copied,,
-nextChapterView,다음 화 보기,,Next Chapter,,
+continueReading,이 읽던 작품이에요,,Continue Reading for
+shareLink,공유하기,,Share
+copyLink,링크 복사,,Copy link
+copied,복사 완료,,Copied
 viewnow,보러 가기,,View
 download,다운로드,,Download
 next,다음,,Next
-allgenres,전체 장르,,All Genres,,
-title,제목,,Title,,
-content_placeholder,투니즈 포스트로 공유 해주실 내용을 입력해 주세요,,Enter your content to share as a Toonyz Post,,
-tags,태그,,Tags,,
-tags_placeholder,태그를 입력하세요,,Enter tags,,
-shareAsPostImage,게시물 이미지로 공유하기,,Share as Post Image,,
-shareAsPostVideo,게시물 비디오로 공유하기,,Share as Post Video,,
-shareAsPost,게시물로 공유하기,,Share as Post,,
-mode,모드,,Mode,,
-setting,설정,,Setting,,
-helpCenter,도움말,,Help Center,,
-noPosts,투니즈 포스트 게시물이 없습니다,,No Toonyz Posts,,
-createVideo,숏폼 영상 만들기,,Create Short-form Video,,
-noPosts,투니즈 포스트 게시물이 없습니다,,No Toonyz Posts,,
-ToonyzPost,투니즈 포스트,,Toonyz Posts,,
-special_deal,스페셜 딜,,Special Deal,,
-regular_bundles,일반 번들,,Regular Bundles,,
-shareAsToonyzPost,투니즈 포스트로 공유하기,,Share as Toonyz Post,,
-post,포스트,,Post,,
-discoverPosts,전세계 투니즈 포스트 게시물을 둘러보세요,,Discover Toonyz Posts from other users,,
-shareYourInfiniteImagination,무한한 상상력을 모두와 함께 공유하세요,,Share your infinite imagination with everyone,,
-watchTutorial,튜토리얼 보기,,Watch Tutorial,,
-bringStoriesToLife,이야기를 현실로 만드세요,,Bring Stories to Life,,
-selectTextAndLetAI,텍스트를 드래그해서 선택하고 AI로 멋진 이미지\, 비디오\, 슬라이드쇼를 만들어 보세요,,Drag text to select it and let AI generate stunning images\, videos\, and slideshows,,
-letAIGenerateForFull,투니즈 AI 미스릴을 사용해 웹소설을 멋진 이미지\, 비디오\, 슬라이드쇼로 만들어 보세요.,,Let Toonyz's AI\, Mithril\, generate stunning images\, videos\, and slideshows of the webnovel.,,
-confirmGeneration,정말로 이미지를 생성하시겠습니까?,,Are you sure you want to generate images?,,
-confirmGenerationDescription2Tickets,이 작업은 티켓 2장을 소모합니다.,,This will use 2 tickets.,,
-generateButton,생성하기,,Generate,,
-shareAsToonyzPost,투니즈 포스트로 공유하기,,Share as Toonyz Post,,
-ICreatedVisualizations,선택하신 내용으로 그림을 그려보았습니다.,,I created visualizations for you by transforming the selected text into a vivid interpretation of the scene.,,
-notEnoughStars,별이 부족합니다.,,You don't have enough stars.,,
-notEnoughTickets,티켓이 부족합니다.,,You don't have enough tickets.,,
-count,개,,,,
-countTickets,장,,,,
-languageNotAvailable,이 웹소설은 이 언어로 제공되지 않습니다.,,This webnovel is not available in this language.,,
-engaged,반응,,engaged,,
-editProfile,프로필 수정,,Edit Profile,,
-editProfileDescription,프로필 정보를 수정하세요.,,Edit your profile information,,
-newNickname,새 닉네임,,New Nickname,,
-saveChanges,저장하기,,Save Changes,,
-saving,저장 중...,,Saving,,
-invalid_promo_code,유효하지 않은 쿠폰 코드입니다.,,Invalid promo code,,
-promo_code_applied,쿠폰이 적용되었습니다.,,Promo code applied,,
-already_applied_promo_code,이미 적용된 쿠폰 코드입니다.,,Already applied promo code,,
-cantCreateVideosForThisOne,이 작품은 비디오 생성을 허용하지 않습니다.,,This webnovel does not allow video generation,,
-notEnoughStarsWouldYouLikeToPurchase,별이 부족합니다. 별을 구매하시겠습니까?,,You don't have enough stars. Would you like to purchase more?
-favoriteAuthors,좋아하는 작가,,Favorite Authors,,
-newToonyzPostsFromYourLibrary,의 읽던 작품의 새로운 투니즈 포스트 입니다,,New Toonyz Posts From Your Library,,
+allgenres,전체 장르,,All Genres
+title,제목,,Title
+content_placeholder,투니즈 포스트로 공유 해주실 내용을 입력해 주세요,,Enter your content to share as a Toonyz Post
+tags,태그,,Tags
+tags_placeholder,태그를 입력하세요,,Enter tags
+mode,모드,,Mode
+setting,설정,,Setting
+helpCenter,도움말,,Help Center
+noPosts,투니즈 포스트 게시물이 없습니다,,No Toonyz Posts
+createVideo,숏폼 영상 만들기,,Create Short-form Video
+ToonyzPost,투니즈 포스트,,Toonyz Posts
+regular_bundles,일반 번들,,Regular Bundles
+shareAsToonyzPost,투니즈 포스트로 공유하기,,Share as Toonyz Post
+post,포스트,,Post
+selectTextAndLetAI,"텍스트를 드래그해서 선택하고 AI로 멋진 이미지, 비디오, 슬라이드쇼를 만들어 보세요",,"Drag text to select it and let AI generate stunning images, videos, and slideshows"
+letAIGenerateForFull,"투니즈 AI 미스릴을 사용해 웹소설을 멋진 이미지, 비디오, 슬라이드쇼로 만들어 보세요.",,"Let Toonyz's AI, Mithril, generate stunning images, videos, and slideshows of the webnovel."
+confirmGeneration,정말로 이미지를 생성하시겠습니까?,,Are you sure you want to generate images?
+confirmGenerationDescription2Tickets,이 작업은 티켓 2장을 소모합니다.,,This will use 2 tickets.
+generateButton,생성하기,,Generate
+ICreatedVisualizations,선택하신 내용으로 그림을 그려보았습니다.,,I created visualizations for you by transforming the selected text into a vivid interpretation of the scene.
+notEnoughStars,별이 부족합니다.,,You don't have enough stars.
+notEnoughTickets,티켓이 부족합니다.,,You don't have enough tickets.
+count,개,, items
+countTickets,장,, Tickets
+languageNotAvailable,이 웹소설은 이 언어로 제공되지 않습니다.,,This webnovel is not available in this language.
+engaged,반응,,engaged
+editProfile,프로필 수정,,Edit Profile
+editProfileDescription,프로필 정보를 수정하세요.,,Edit your profile information
+newNickname,새 닉네임,,New Nickname
+saveChanges,저장하기,,Save Changes
+saving,저장 중...,,Saving
+cantCreateVideosForThisOne,이 작품은 비디오 생성을 허용하지 않습니다.,,This webnovel does not allow video generation
+favoriteAuthors,좋아하는 작가,,Favorite Authors
+newToonyzPostsFromYourLibrary,의 읽던 작품의 새로운 투니즈 포스트 입니다,,New Toonyz Posts From Your Library
 findYourFavoriteWebnovelsAudiobookAndMore,좋아하는 웹소설을 오디오북으로도 들어보세요!,,Find your favorite webnovels' audiobook and more
 goToSpotify,투니즈 Spotify 가기,,Go to Toonyz Spotify
-noFavoriteAuthorsYet,좋아하는 작가가 없습니다,,No Favorite Authors Yet,,
-YouMightLike,이런 작품 어떠세요?,,You might like this
-newReleasesWebnovels,🚀 위클리 데뷔작 ,,🚀 Weekly Launches
+noFavoriteAuthorsYet,좋아하는 작가가 없습니다,,No Favorite Authors Yet
+newReleasesWebnovels,🚀 위클리 데뷔작,,🚀 Weekly Launches
 recommendedWebnovels,🏆 몰입감 순삭 인기작,,🏆 Best Reads
 TOP_SEVEN_WEBNOVELS,⭐ TOP 7,,⭐ TOP 7
 romanceWebnovels,💘 설렘가득 로맨스,,💘 Modern Romance
 fantasyWebnovels,⚠️ 무적의 판타지,,⚠️ Sci-Fi & Fantasy
 BLWebnovels,🌈 경계없는 사랑,,🌈 BL/GL/LGBTQ+
-Sci-FiWebnovels,🚀 인기 SF 추천작,,🚀 Best Sci-Fi Now
 orientalFantasy,무협,,Wuxia
 orientalFantasyWebnovels,⚔️ 고독한 무림,,⚔️ Wuxia
 romanceFantasyWebnovels,💐 운명의 로맨스 판타지,,💐 Romance Fantasy
 communityWebnovels,📝 모두의 이야기: 자유연재,,📝 Tales by You
-toonyzPost_title,투니즈 포스트 쇼케이스,,Starburst- TOONYZ Post,
-complementary_stars_added,가입 축하 무료 별을 받으셨습니다.,,You have received free stars as a welcome gift.,,,
-complementary_stars_added_subtitle,웹소설을 구매하거나 이미지로 만들어보세요!,,Purchase a webnovel or create an image!,,,
-download_free_writing_guide,무료 웹소설 작법서 다운받기,,Download Free Writing Guide,,
-reset,초기화,,Reset,,
-history,지난 기록 확인,,History,,
+toonyzPost_title,투니즈 포스트 쇼케이스,,Starburst- TOONYZ Post
+complementary_stars_added,가입 축하 무료 별을 받으셨습니다.,,You have received free stars as a welcome gift.
+complementary_stars_added_subtitle,웹소설을 구매하거나 이미지로 만들어보세요!,,Purchase a webnovel or create an image!
+download_free_writing_guide,무료 웹소설 작법서 다운받기,,Download Free Writing Guide
+reset,초기화,,Reset
+history,지난 기록 확인,,History
 signup_description,회원 가입 하고 무료로 별 받아가세요!,,Sign up and get free stars!
-moreOptions,더보기,,More Options
 notice,공지사항,,Notice
-inquiry,연재문의,,Inquiry
-inquiry_description,연재문의 및 IP 라이선스에 관한 자세한 내용은 lisa@stelland.io 로 이메일 해 주세요. 그 외 문의는 hello@stelland.io 로 이메일 해 주세요. ,,If you have an inquiry about serializing or IP licensing\, please email lisa@stelland.io. For other inquiries\, please email hello@stelland.io.
-charge_stars_description,더 푸짐한 혜택이 기다려요!,,More generous benefits are waiting for you!
-charge_stars,별 충전,,Charge stars
-go_to_charge,하러가기,,and enjoy!
-stars_free,무료,,Free
 my_posts,내가 올린 포스트,,My Posts
 posts_history,기록,,Full History
-go_to_dashboard,대시보드 가기,,Go to Dashboard,,
-uploadProfilePicture,프로필 사진 업로드,,Upload Profile Picture,,
-noBioYet,자기소개가 없습니다,,No Bio Yet,,
-preview,미리보기,,Preview,,
-previewSubtitle,서버 문제가 발생할 수가 있습니다 정기적으로 글쓰기를 저장하고 백업하세요!,,Please save your draft regularly incase the server issues\, and make sure to back it up. 
-uploadToonyzPost,투니즈 포스트 업로드,,Upload Toonyz Post,,
-confirmDeleteComments,댓글을 삭제하시겠습니까?,,Are you sure you want to delete this comment?,,
-viewPost,포스트 보기,,View Post,,
-ToonyzPlatformGuid,투니즈 플랫폼 가이드,,Toonyz Platform Guide,,
-HelpGuid,투니즈 이용가이드,,Help Guide,,
-sendMessage,메시지 보내기,,Send Message,,
-MayIHelpYou,무엇을 도와드릴까요?,,May I help you?,,
-emailUs,이메일을 보내주세요. 신속한 답변을 드리도록 하겠습니다.,,Welcome! Don't hesitate to contact us,,
-WhatIsToonyzPost,투니즈 포스트는 무엇 인가요?,,What is a Toonyz Post?,,
-HowDoIGenerateImagesOrVideos,이미지/비디오 생성은 무료인가요? 어떻게 하나요?,,Is image/video generation free? How do I do it?,,
-WhereCanISeeMyGeneratedImages,내가 만든 이미지는 어디서 볼 수 있나요?,,Where can I see my generated images?,,
-IsThereAnyCopyrightIssues,저작권 상에 문제가 있나요?,,Is there any copyright issue?,,
-HowToSubmitOrPublish,연재 및 투고 방법,,How to submit or publish,,
-ToonyzPlatformGuideTitle,투니즈 플랫폼 가이드,,Toonyz Platform Guide,,
-ToonyzAIGenerateImageGuideTitle,투니즈 AI 이미지 생성 가이드,,Toonyz AI Image Generation Guide,,
-HelpGuideLink_ImageGenerationTutorial,🎥 이미지 생성 강의/매뉴얼,,🎥 Image Generation Tutorial,,
-HelpGuideLink_CustomerSupport,💬 고객 지원 & FAQ,,💬 Help Center & FAQ,,
-toonyzAI,투니즈 AI,,Toonyz AI,,
+go_to_dashboard,대시보드 가기,,Go to Dashboard
+uploadProfilePicture,프로필 사진 업로드,,Upload Profile Picture
+noBioYet,자기소개가 없습니다,,No Bio Yet
+preview,미리보기,,Preview
+uploadToonyzPost,투니즈 포스트 업로드,,Upload Toonyz Post
+confirmDeleteComments,댓글을 삭제하시겠습니까?,,Are you sure you want to delete this comment?
+viewPost,포스트 보기,,View Post
+ToonyzPlatformGuid,투니즈 플랫폼 가이드,,Toonyz Platform Guide
+HelpGuid,투니즈 이용가이드,,Help Guide
+sendMessage,메시지 보내기,,Send Message
+MayIHelpYou,무엇을 도와드릴까요?,,May I help you?
+emailUs,이메일을 보내주세요. 신속한 답변을 드리도록 하겠습니다.,,Welcome! Don't hesitate to contact us
+ToonyzPlatformGuideTitle,투니즈 플랫폼 가이드,,Toonyz Platform Guide
+HelpGuideLink_ImageGenerationTutorial,🎥 이미지 생성 강의/매뉴얼,,🎥 Image Generation Tutorial
+HelpGuideLink_CustomerSupport,💬 고객 지원 & FAQ,,💬 Help Center & FAQ
+toonyzAI,투니즈 AI,,Toonyz AI
 sidebar_home,홈,,Home
 sidebar_feed,피드,,Feed
 sidebar_create,작품 업로드,,Create
@@ -509,78 +357,33 @@ write_your_nickname_here,닉네임을 입력하세요,,Write your nickname here
 bio,자기소개를 입력해주세요,,Write your bio here
 edit_bio,자기소개 수정,,Edit bio
 write_your_promotion_code,프로모션 코드를 입력하세요,,Write your promo code here
-choose_topics,좋아하는 장르를 선택해 주세요,,Choose genres you like
-new_chapter_preview_noTitle,제목이 없습니다,,No title yet
 new_chapter_preview_noContent,내용이 없습니다,,No content yet
 matureContent,성인물,,Mature Content
 isAdultStory,성인물 여부를 선택해 주세요,,Select if the story is adult content
-add_new_webnovel_error,웹소설 발행에 실패했습니다. 다시 시도해 주세요. 문제가 지속되면 고객센터로 문의해 주세요. ,,Webnovel publication failed. Please try again. If the problem persists\, please contact the customer support.
+add_new_webnovel_error,웹소설 발행에 실패했습니다. 다시 시도해 주세요. 문제가 지속되면 고객센터로 문의해 주세요.,,"Webnovel publication failed. Please try again. If the problem persists, please contact the customer support."
 add_new_webnovel_success,웹소설 발행에 성공했습니다. 연재를 시작해 보세요.,,Webnovel publication successful. Start writing your series now!
 allContent,전체 이용가,,For all
 adultContent,성인물,,For mature content
 deleteChapterConfirmDescription,확인을 누르시면 이 챕터는 영구적으로 삭제되며 복구할 수 없습니다.,,Are you sure you want to delete this webnovel? This action cannot be undone. This will permanently delete your story.
-recommendedRomanceWebnovels,🔥 실시간 인기 로맨스,,🔥 Hot Romance Webnovels
 recommendedCommunityWebnovels,🎆 지금 뜨는 작품,,🎆 Popular in Community
-recommendedRomanceFantasyWebnovels,🔮 TOP 로맨스 판타지,,🔮 Hot Romance Fantasy
-recommendedFantasyWebnovels,인기 판타지 웹소설,,Hot Fantasy Webnovels
-recommendedOrientalFantasyWebnovels,인기 무림 웹소설,,Hot Oriental Fantasy Webnovels
-adult_series,19,,Mature Series
-recommendedAdultWebnovels,🔞 성인물 웹소설,,🔞 Mature Webnovels
 recommendedBLWebnovels,🌈 경계없는 사랑 - BL,,🌈 Boys Love
 notEnoughStarsDescription,별이 부족합니다. 별을 구매하시겠습니까?,,Would you like to purchase more?
 setting_language_description,사용하는 언어를 선택해 주세요.,,Select your language
 pleaseLoginDescription,로그인 후 이용할 수 있습니다.,,Login to use it.
 sidebar_shorts,투니즈 쇼츠,,Toonyz Shorts
 toonyz_shorts,쇼츠,,Shorts
-toonyz_shorts_help,위 아래로 화면을 이동해 보세요,,Swipe up or scroll down for next video
-askToAuthor,질문하기,,Ask the author
 relatedToonyzPosts,이 작품의 관련 투니즈 포스트,,Related Toonyz Posts
 view_webnovels_learnMore,더보기,,Learn More
-view_webnovels_askToAuthor,이 작가에게 질문하기,,Ask the author
-sign_in_to_receive_stars,투니즈 별을 받으려면 로그인하세요!,,Sign in to receive Toonyz Stars!
-marketing_please_agree_title,마케팅 이메일에 동의해 주세요,,Please agree to marketing emails
-marketing_checkbox_required,진행하려면 체크박스를 선택해야 합니다.,,You need to check the checkbox to proceed.
-marketing_update_success,성공!,,Success!
-marketing_preferences_updated,마케팅 설정이 업데이트되었습니다.,,Your marketing preferences have been updated.
-marketing_update_error,오류,,Error
-marketing_update_failed,설정을 업데이트하지 못했습니다. 다시 시도해 주세요.,,Failed to update your preferences. Please try again.
-marketing_copied_title,복사 완료!,,Copied!
-marketing_promo_copied,프로모션 코드가 클립보드에 복사되었습니다.,,Promo code copied to clipboard.
-marketing_thank_you,감사합니다!,,Thank You!
-marketing_all_set,최신 업데이트와 특별 혜택을 받을 준비가 완료되었습니다.,,You're all set to receive our latest updates and exclusive offers.
-marketing_welcome_gift,환영 선물!,,Your Welcome Gift!
-marketing_promo_code_label,프로모션 코드:,,Promo Code:
-marketing_promo_description,다음 구매 시 특별 할인을 위해 이 코드를 사용하세요!,,Use this code for special discounts on your next purchase!
-marketing_continue_toonyz,투니즈로 계속하기,,Continue to Toonyz
-marketing_stay_in_loop,투니즈 별 받아가세요!,,Stay in the Loop!
-marketing_get_updates,최신 업데이트와 특별 혜택\, 그리고 특별한 콘텐츠를 받아보세요.,,Get the latest updates\, exclusive offers\, and special content delivered to your inbox.
-marketing_what_receive,받으실 내용:,,What you'll receive:
-marketing_free_stars,투니즈 별 10개,,10 Toonyz Stars
-marketing_chapter_notifications,새 챕터 알림,,New chapter notifications
-marketing_exclusive_discounts,독점 할인 및 프로모션,,Exclusive discounts and promotions
-marketing_author_updates,작가 업데이트 및 비하인드 스토리,,Author updates and behind-the-scenes content
-marketing_early_access,새로운 기능 미리 체험,,Early access to new features
-marketing_consent_text,투니즈 마케팅 이메일 수신 동의,,I agree to receive marketing emails from Toonyz. 
-marketing_sign_me_up,네\, 가입할게요!,,Yes\, Sign Me Up!
-marketing_processing,처리 중...,,Processing...
-marketing_skip_for_now,거절,,I Do Not Consent
-redeem_now,쿠폰 등록하러 가기,,Redeem Now
 welcomeToToonyzAI,투니즈 AI를 소개합니다,,Welcome to Toonyz AI
 recentPosts,최근 투니즈 포스트,,Recent Toonyz Posts
 communityHighlights,인기있는 투니즈 포스트,,Community Highlights
 toonyz_explore,더보기,,Explore
 createNewImage,새로운 이미지 만들기,,Create New Image
 createNewImageDescription,새로운 이미지를 만들어 보세요!,,Create a new image!
-toonyzPostRanking,투니즈 포스트 랭킹,,Toonyz Post Ranking
-toonyzPostRankingDescription,투니즈 포스트 랭킹을 확인해 보세요!,,Check out the most popular rankers from the community.
 recentToonyzPosts,최신 투니즈 포스트,,Trending Toonyz Posts
 recentToonyzPostsDescription,투니즈 AI로 만든 투니즈 포스트들을 만나보세요,,Meet the latest Toonyz Posts!
-topVotedPosts,가장 인기있는 투니즈 포스트,,The Top Voted Toonyz Posts
-chapter_view_viewer_settings,설정,,Settings
-chapter_view_tableOfContents,목차,,List
 toonyz_post_home,메인,,Home
 toonyz_post_feed,최신 피드,,Feed
-toonyz_post_ranking,순위,,Ranking
 toonyz_post_service_preparing,이 서비스는 준비중 입니다.,,This feature is currently in development.
 choose_pictures,영상화할 그림을 고르세요,,Choose pictures to make a video
 storysplitter_title,클리프행어 스토리 분할기,,Cliffhanger Story Splitter
@@ -590,7 +393,6 @@ storysplitter_ai_guidelines,AI 가이드라인,,AI Guidelines
 storysplitter_analyzing,분석 중...,,Analyzing...
 storysplitter_split_story,스토리 분할,,Split Story
 storysplitter_ai_analyzing,AI가 최적의 분할 지점을 분석하고 있습니다...,,AI is analyzing the best split points...
-storysplitter_split_results,분할 결과,,Split Results
 storysplitter_parts,파트,,Parts
 storysplitter_download_zip,ZIP 다운로드,,Download ZIP
 storysplitter_clear,초기화,,Clear
@@ -603,7 +405,6 @@ storysplitter_episode_mode_note,AI가 원고를 읽고 회차 수를 직접 정�
 storysplitter_series_id,시리즈 ID (선택),,Series ID (optional)
 storysplitter_series_id_placeholder,예: my-webnovel-s1,,e.g. my-webnovel-s1
 storysplitter_series_id_hint,연재 중인 시리즈의 회차 번호를 이어서 매깁니다. 비워두면 1회차부터 시작합니다.,,Continues episode numbering for an ongoing series. Leave empty to start at episode 1.
-storysplitter_more_chars,개의 문자가 더 있습니다,,more characters
 storysplitter_error,오류:,,Error:
 storyboard_title,AI 애니메이션 스토리보드 생성기,,AI Animation Storyboard Generator
 storyboard_subtitle,분할된 스토리 파트에서 상세한 애니메이션 스토리보드를 생성합니다,,Generate detailed animation storyboards from your split story parts
@@ -618,9 +419,7 @@ storyboard_video_conditions,비디오 조건,,Video conditions
 storyboard_sound_conditions,사운드 조건,,Sound conditions
 storyboard_additional_guide,추가 가이드 프롬프트 (선택사항),,Additional guide prompts (optional)
 storyboard_image_guide,이미지 가이드,,Image guide
-storyboard_video_guide,비디오 가이드,,Video guide
 storyboard_image_guide_placeholder,추가 이미지 생성 가이드라인...,,Additional image generation guidelines...
-storyboard_video_guide_placeholder,추가 비디오 생성 가이드라인...,,Additional video generation guidelines...
 storyboard_generating,생성 중...,,Generating...
 storyboard_generate,스토리보드 생성,,Generate Storyboard
 storyboard_drive_settings,드라이브 설정,,Drive Settings
@@ -644,14 +443,10 @@ table_clip,클립,,Clip
 table_length,길이,,Length
 table_accumulated_time,누적 시간,,Accumulated Time
 table_background_id,배경 ID,,Background ID
-table_character_info,캐릭터 정보,,Character Info
 table_story,스토리,,Story
-table_image_prompt,이미지 프롬프트,,Image Prompt
-table_image_prompt_end,이미지 프롬프트 (End),,Image Prompt (End)
 table_video_prompt,비디오 프롬프트,,Video Prompt
 table_sora_video_prompt,Dialog 비디오 프롬프트,,Dialog Video Prompt
 table_veo_video_prompt,Veo 비디오 프롬프트,,Veo Video Prompt
-table_pixai_prompt,PixAI 프롬프트,,PixAI Prompt
 table_dialogue_ko,대사 (Ko),,Dialogue (Ko)
 table_dialogue_en,대사 (En),,Dialogue (En)
 table_narration_ko,나레이션 (Ko),,Narration (Ko)
@@ -684,18 +479,16 @@ bgsheet_global_config,전역 설정,,Global Configuration
 bgsheet_base_prompt,배경 기본 프롬프트,,Background Base Prompt
 bgsheet_base_prompt_placeholder,배경 기본 프롬프트...,,Base prompt for backgrounds...
 bgsheet_style_keywords,스타일 키워드 (전체 적용),,Style Keywords (Applied to all)
-bgsheet_style_placeholder,예: 애니메이션 스타일\, 포토리얼리스틱\, 수채화,,e.g.\, anime style\, photorealistic\, watercolor
+bgsheet_style_placeholder,"예: 애니메이션 스타일, 포토리얼리스틱, 수채화",,"e.g., anime style, photorealistic, watercolor"
 bgsheet_reference_image,참조 이미지 (화면 비율용),,Reference Image (for Aspect Ratio)
 bgsheet_upload_optional,이미지 업로드 (선택사항),,Upload Image (Optional)
 bgsheet_ai_analyzing,AI가 스토리를 분석 중입니다...,,AI is analyzing the story...
-bgsheet_analyze_text,텍스트 분석,,Analyze Text
 bgsheet_backgrounds,배경,,Backgrounds
 bgsheet_saving,저장 중...,,Saving...
 bgsheet_saved,저장됨,,Saved
 bgsheet_save,저장,,Save
 bgsheet_generate_all,전체 생성,,Generate All
 bgsheet_export_csv,CSV 내보내기,,Export CSV
-bgsheet_location_name,장소 이름,,Location Name
 bgsheet_visual_description,시각적 설명,,Visual Description
 bgsheet_reference_views,참조 뷰,,Reference Views
 bgsheet_generate_all_views,모든 뷰 생성,,Generate All Views
@@ -716,25 +509,12 @@ editor_style_reference,스타일 참조,,Style Reference
 editor_optional,선택사항,,Optional
 editor_upload_image,이미지 업로드,,Upload Image
 editor_remove_reference,참조 제거,,Remove Reference
-editor_style_applied,선\, 색상 및 스타일이 그림에 적용됩니다.,,Line\, color\, and style will be applied to your drawing.
+editor_style_applied,"선, 색상 및 스타일이 그림에 적용됩니다.",,"Line, color, and style will be applied to your drawing."
 editor_processing,처리 중...,,Processing...
 editor_apply_to_frame,프레임에 적용,,Apply to Frame
-analyzer_title,스토리 분석기,,Story Analyzer
-analyzer_subtitle,AI가 웹소설의 구조\, A라인\, 핵심 스토리 포인트를 분석합니다.,,AI analyzes your web novel's structure\, A-line\, and key story points.
-analyzer_no_file,파일이 업로드되지 않았습니다. 1단계로 돌아가서 파일을 업로드해 주세요.,,No file uploaded. Please go back to Stage 1 and upload a file.
-analyzer_conditions,분석 조건 (선택사항),,Analysis Conditions (Optional)
-analyzer_conditions_placeholder,예: 주인공의 감정 변화에 집중\, 특정 조연만 분석...,,e.g.\, Focus on the protagonist's emotional arc\, analyze only certain supporting characters...
-analyzer_mode,분석 모드,,Analysis Mode
-analyzer_plot,플롯 구조 분석,,Plot Structure Analysis
-analyzer_episode,에피소드 기반 분석,,Episode-based Analysis
-analyzer_analyzing,분석 중...,,Analyzing...
-analyzer_analyze,스토리 분석,,Analyze Story
-analyzer_result,AI 스토리 구조 분석 결과,,AI Story Structure Analysis Result
-analyzer_download,다운로드 (.txt),,Download (.txt)
 upload_title,스토리 선택기,,Story Selector
 upload_subtitle,시작하려면 스토리 파일을 선택하세요,,Select a story file to get started
 upload_select_label,스토리 파일 선택,,Select a Story File
-upload_select_placeholder,-- 파일 선택 --,,-- Select a file --
 upload_loading,파일 불러오는 중...,,Loading file...
 upload_error,선택한 파일을 불러오지 못했습니다. 다시 시도해 주세요.,,Failed to load the selected file. Please try again.
 upload_clear,지우기,,Clear
@@ -746,37 +526,6 @@ upload_dropzone_hint,.txt 파일만 지원 (최대 5MB),,Only .txt files support
 upload_invalid_file_type,텍스트 파일(.txt)만 업로드할 수 있습니다,,Please upload a text file (.txt)
 upload_file_too_large,파일이 너무 큽니다 (최대 5MB),,File is too large (max 5MB)
 upload_or_select_sample,또는 샘플에서 선택,,Or select from samples
-nano_title,Nano Banana 이미지 생성기,,Nano Banana Image Creator
-nano_saved,저장됨,,Saved
-nano_style_prompt,스타일 프롬프트,,Style Prompt
-nano_style_placeholder,스타일 키워드 입력 (예: 2D 애니메이션\, 수채화 등),,Enter style keywords (e.g.\, 2D anime\, watercolor\, etc.)
-nano_reference_images,Bg Sheet Generator의 참조 이미지,,Reference Images from Bg Sheet Generator
-nano_selected,선택됨,,selected
-nano_no_references,참조 이미지가 없습니다.,,No reference images available.
-nano_generate_bg_first,먼저 Bg Sheet Generator에서 배경을 생성하세요.,,Generate backgrounds in Bg Sheet Generator first.
-nano_scene_prompt,장면 프롬프트,,Scene Prompt
-nano_scene_placeholder,생성하려는 장면을 설명하세요...,,Describe the scene you want to generate...
-nano_aspect_ratio,화면 비율,,Aspect Ratio
-nano_combined_preview,통합 프롬프트 미리보기,,Combined Prompt Preview
-nano_enter_prompts,미리보기할 프롬프트를 입력하세요...,,Enter prompts above to preview...
-nano_generating,생성 중...,,Generating...
-nano_generate_image,이미지 생성,,Generate Image
-nano_generated_result,생성된 결과,,Generated Result
-nano_ai_generating,AI가 이미지를 생성 중입니다...,,AI is generating your image...
-nano_result_placeholder,생성된 이미지가 여기에 표시됩니다,,Generated image will appear here
-nano_saving,저장 중...,,Saving...
-nano_save_result,결과 저장,,Save Result
-nano_loading_data,데이터 불러오는 중...,,Loading data...
-nano_toast_error,오류,,Error
-nano_toast_load_failed,데이터베이스에서 참조 이미지를 불러오지 못했습니다.,,Failed to load reference images from database.
-nano_toast_enter_prompt,프롬프트를 입력하거나 참조 이미지를 선택해 주세요.,,Please enter a prompt or select reference images.
-nano_toast_success,성공,,Success
-nano_toast_generated,이미지가 성공적으로 생성되었습니다!,,Image generated successfully!
-nano_toast_nothing,저장할 내용 없음,,Nothing to save
-nano_toast_generate_first,먼저 이미지를 생성하세요.,,Generate an image first.
-nano_toast_saved,저장됨,,Saved
-nano_toast_saved_desc,결과가 성공적으로 저장되었습니다!,,Result saved successfully!
-nano_toast_save_failed,결과 저장에 실패했습니다.,,Failed to save result.
 mithril_stage1,스토리 선택기,,Story Selector
 mithril_stage_id_converter,ID 변환기,,ID Converter
 id_converter_title,웹소설 ID 변환기,,ID Converter
@@ -843,29 +592,20 @@ charsheet_global_config,전역 설정,,Global Configuration
 charsheet_base_prompt,캐릭터 기본 프롬프트,,Character Base Prompt
 charsheet_base_prompt_placeholder,캐릭터 생성을 위한 기본 프롬프트...,,Base prompt for characters...
 charsheet_style_keywords,스타일 키워드 (전체 적용),,Style Keywords (Applied to all)
-charsheet_style_placeholder,예: 애니메 스타일, 사실적, 수채화,,e.g., anime style, photorealistic, watercolor
-charsheet_reference_image,참조 이미지 (가로세로 비율),,Reference Image (for Aspect Ratio)
-charsheet_upload_optional,이미지 업로드 (선택사항),,Upload Image (Optional)
+charsheet_style_placeholder,"예: 애니메 스타일, 사실적, 수채화",,"e.g., anime style, photorealistic, watercolor"
 charsheet_analyze_text,텍스트 분석,,Analyze Text
 charsheet_ai_analyzing,AI가 캐릭터를 분석하고 있습니다...,,AI is analyzing characters...
 charsheet_loading,데이터 로딩 중...,,Loading data...
 charsheet_characters,캐릭터,,Characters
 charsheet_generate_all,모두 생성,,Generate All
-charsheet_generate_sheet,시트 생성,,Generate Sheet
-charsheet_regenerate_sheet,시트 재생성,,Regenerate Sheet
-charsheet_character_name,캐릭터 이름,,Character Name
 charsheet_appearance,외모,,Appearance
 charsheet_clothing,의상,,Clothing
 charsheet_personality,성격,,Personality
 charsheet_background_story,배경 스토리,,Background Story
-charsheet_export_csv,CSV 내보내기,,Export CSV
 charsheet_save,저장,,Save
 charsheet_saving,저장 중...,,Saving...
 charsheet_saved,저장됨,,Saved
-charsheet_no_image,이미지 없음,,No Image
-charsheet_generating,시트 생성 중...,,Generating Sheet...
 charsheet_toast_image_failed,이미지 생성 실패,,Image generation failed
-charsheet_toast_edit_failed,편집 실패,,Edit failed
 charsheet_toast_saved,저장됨,,Saved
 charsheet_toast_saved_desc,캐릭터 시트가 성공적으로 저장되었습니다!,,Character sheet saved successfully!
 charsheet_toast_save_failed,저장 실패,,Save failed
@@ -873,7 +613,6 @@ charsheet_toast_save_failed_desc,캐릭터 시트 저장에 실패했습니다.,
 sora_title,비디오 생성기,,Video Generator
 sora_subtitle,각 스토리보드 클립에 대한 비디오를 생성합니다,,Generate videos for each storyboard clip
 sora_loading,데이터 로딩 중...,,Loading data...
-sora_no_storyboard,스토리보드 데이터가 없습니다. 먼저 스토리보드를 생성하세요.,,No storyboard data found. Please generate a storyboard first.
 sora_aspect_ratio,화면 비율,,Aspect Ratio
 sora_stop,중지,,Stop
 sora_generate_all,전체 생성,,Generate All
@@ -894,22 +633,6 @@ sora_toast_save_failed,결과 저장에 실패했습니다.,,Failed to save resu
 sora_toast_no_videos,다운로드할 완료된 비디오가 없습니다.,,No completed videos to download
 sora_toast_zip_downloaded,ZIP 파일이 다운로드되었습니다.,,ZIP file downloaded successfully
 sora_toast_zip_failed,ZIP 파일 생성에 실패했습니다.,,Failed to create ZIP file
-sora_save_to_s3,S3에 저장,,Save to S3
-sora_saving_to_s3,저장 중...,,Saving...
-sora_load_from_s3,S3에서 불러오기,,Load from S3
-sora_loading_from_s3,불러오는 중...,,Loading...
-sora_toast_s3_saved,세션이 S3에 저장되었습니다.,,Session saved to S3
-sora_toast_s3_loaded,세션이 S3에서 불러왔습니다.,,Session loaded from S3
-sora_toast_s3_no_session,S3에 저장된 세션이 없습니다.,,No saved session found in S3
-sora_toast_s3_no_data,저장할 세션 데이터가 없습니다.,,No session data to save
-storyboard_save_to_s3,S3에 저장,,Save to S3
-storyboard_saving_to_s3,저장 중...,,Saving...
-storyboard_load_from_s3,S3에서 불러오기,,Load from S3
-storyboard_loading_from_s3,불러오는 중...,,Loading...
-storyboard_toast_s3_saved,스토리보드가 S3에 저장되었습니다.,,Storyboard saved to S3
-storyboard_toast_s3_loaded,스토리보드를 S3에서 불러왔습니다.,,Storyboard loaded from S3
-storyboard_toast_s3_no_session,S3에 저장된 스토리보드가 없습니다.,,No saved storyboard found in S3
-storyboard_toast_s3_no_data,저장할 스토리보드 데이터가 없습니다.,,No storyboard data to save
 sora_downloading_zip,ZIP 생성 중...,,Creating ZIP...
 sora_status_pending,대기 중,,Pending
 sora_status_generating,생성 중...,,Generating...
@@ -917,7 +640,6 @@ sora_status_done,완료,,Done
 sora_status_failed,실패,,Failed
 sora_status_retrying,재시도 중...,,Retrying...
 sora_clip_download,다운로드,,Download
-sora_clip_generating,생성 중...,,Generating...
 sora_clip_generate,생성,,Generate
 sora_clip_regenerate,재생성,,Regenerate
 mithril_passcode_title,Mithril 액세스,,Mithril Access
@@ -926,29 +648,6 @@ mithril_passcode_placeholder,비밀번호 입력,,Enter passcode
 mithril_passcode_unlock,잠금 해제,,Unlock
 mithril_passcode_error,비밀번호가 올바르지 않습니다,,Incorrect passcode
 mithril_passcode_goback,← 뒤로 가기,,← Go Back
-storyboard_bg_selection,배경 선택,,Background Selection
-storyboard_generated_image,생성된 이미지,,Generated Image
-storyboard_generate_all,전체 이미지 생성,,Generate All Images
-storyboard_generating_all,생성 중...,,Generating...
-storyboard_bg_selected,배경이 선택되었습니다,,backgrounds selected
-storyboard_images_generated,이미지가 생성되었습니다,,generated
-storyboard_select_all_bg,전체 이미지 생성을 활성화하려면 모든 클립에 배경을 선택하세요,,Please select a background for all clips to enable Generate All
-storyboard_no_bg_available,배경이 없습니다,,No backgrounds available
-storyboard_select_bg,배경 선택...,,Select background...
-storyboard_clear_selection,선택 해제,,Clear selection
-storyboard_regenerate,다시 생성,,Regenerate
-storyboard_generate_single,생성,,Generate
-storyboard_select_bg_first,먼저 배경을 선택하세요,,Select BG first
-storyboard_scene_style,장면 이미지 스타일 프롬프트,,Scene Image Style Prompt
-storyboard_scene_style_placeholder,예: 2D 애니메이션 스타일\, 깔끔한 선화...,,e.g.\, 2D anime style\, clean linework...
-storyboard_scene_style_hint,이 스타일은 장면 이미지 생성 시 각 클립의 이미지 프롬프트와 결합됩니다,,This style will be combined with each clip's image prompt when generating scene images
-storyboard_char_reference,캐릭터 시트 생성기의 참조 이미지,,Reference Images from Character Sheet Generator
-storyboard_char_reference_hint,캐릭터는 이미지 프롬프트에서 이름으로 자동 매칭됩니다,,Characters are automatically matched by name in the image prompt
-storyboard_no_char_available,캐릭터 이미지가 없습니다. 먼저 캐릭터 시트를 생성하세요.,,No character images available. Generate character sheets first.
-storyboard_chars_selected,캐릭터가 선택되었습니다,,character(s) selected
-storyboard_aspect_ratio,화면 비율,,Aspect Ratio
-storyboard_landscape,가로,,Landscape
-storyboard_portrait,세로,,Portrait
 storyboard_edit_save,저장,,Save
 storyboard_edit_save_hint,저장 (Ctrl+Enter),,Save (Ctrl+Enter)
 storyboard_edit_reset,초기화,,Reset
@@ -956,43 +655,14 @@ storyboard_edit_reset_hint,원래대로 되돌리기,,Reset to original
 storyboard_edit_button,편집,,Edit
 storyboard_edit_modified,수정됨,,Modified
 storyboard_edit_empty,비어있음,,Empty
-storyboard_edit_image_prompt_placeholder,이미지 프롬프트 입력...,,Enter image prompt...
-storyboard_edit_image_prompt_end_placeholder,이미지 프롬프트 (End) 입력...,,Enter image prompt (End)...
 storyboard_edit_video_prompt_placeholder,비디오 프롬프트 입력...,,Enter video prompt...
-storyboard_loading,로딩 중...,,Loading...
 storyboard_edit_dialogue_placeholder,대사 입력...,,Enter dialogue...
 storyboard_edit_dialogue_en_placeholder,대사(영어) 입력...,,Enter dialogue (English)...
 storyboard_edit_sfx_placeholder,효과음 입력...,,Enter SFX...
 storyboard_edit_sfx_en_placeholder,효과음(영어) 입력...,,Enter SFX (English)...
 storyboard_edit_bgm_placeholder,배경음악 입력...,,Enter BGM...
 storyboard_edit_bgm_en_placeholder,배경음악(영어) 입력...,,Enter BGM (English)...
-storyboard_generation_error,생성 오류,生成エラー,Generation Error,生成錯誤,生成错误,ข้อผิดพลาดในการสร้าง,Kesalahan Pembuatan,Lỗi tạo,خطأ في الإنشاء
-storyboard_click_to_view_error,전체 오류 보기,クリックして詳細を表示,Click to view full error,點擊查看完整錯誤,点击查看完整错误,คลิกเพื่อดูข้อผิดพลาดทั้งหมด,Klik untuk melihat kesalahan lengkap,Nhấp để xem lỗi đầy đủ,انقر لعرض الخطأ الكامل
 dismiss,닫기,閉じる,Dismiss,關閉,关闭,ปิด,Tutup,Đóng,إغلاق
-storysplitter_save_to_s3,Save to S3,,Save to S3
-storysplitter_load_from_s3,Load from S3,,Load from S3
-storysplitter_saving_to_s3,Saving to S3...,,Saving to S3...
-storysplitter_loading_from_s3,Loading from S3...,,Loading from S3...
-storysplitter_toast_s3_saved,S3에 저장되었습니다,,Saved to S3
-storysplitter_toast_s3_loaded,S3에서 불러왔습니다. 페이지를 새로고침합니다.,,Loaded from S3. Refreshing page.
-storysplitter_toast_s3_no_session,저장된 세션이 없습니다,,No saved session found
-storysplitter_toast_s3_error,S3 저장에 실패했습니다,,Failed to save to S3
-charsheet_save_to_s3,Save to S3,,Save to S3
-charsheet_load_from_s3,Load from S3,,Load from S3
-charsheet_saving_to_s3,Saving to S3...,,Saving to S3...
-charsheet_loading_from_s3,Loading from S3...,,Loading from S3...
-charsheet_toast_s3_saved,캐릭터 시트가 S3에 저장되었습니다,,Character sheet saved to S3
-charsheet_toast_s3_loaded,S3에서 캐릭터 시트를 불러왔습니다. 페이지를 새로고침합니다.,,Character sheet loaded from S3. Refreshing page.
-charsheet_toast_s3_no_session,저장된 캐릭터 시트 세션이 없습니다,,No saved character sheet session found
-charsheet_toast_s3_error,캐릭터 시트 S3 저장에 실패했습니다,,Failed to save character sheet to S3
-bgsheet_save_to_s3,Save to S3,,Save to S3
-bgsheet_load_from_s3,Load from S3,,Load from S3
-bgsheet_saving_to_s3,Saving to S3...,,Saving to S3...
-bgsheet_loading_from_s3,Loading from S3...,,Loading from S3...
-bgsheet_toast_s3_saved,배경 시트가 S3에 저장되었습니다,,Background sheet saved to S3
-bgsheet_toast_s3_loaded,S3에서 배경 시트를 불러왔습니다. 페이지를 새로고침합니다.,,Background sheet loaded from S3. Refreshing page.
-bgsheet_toast_s3_no_session,저장된 배경 시트 세션이 없습니다,,No saved background sheet session found
-bgsheet_toast_s3_error,배경 시트 S3 저장에 실패했습니다,,Failed to save background sheet to S3
 bgsheet_import_storyboard,스토리보드에서 가져오기,,Import from Storyboard
 bgsheet_no_storyboard_hint,먼저 스토리보드를 생성하여 배경을 가져오세요,,Generate a storyboard first to import backgrounds
 bgsheet_no_storyboard,스토리보드 데이터가 없습니다. 먼저 스토리보드를 생성하세요.,,No storyboard data available. Please generate a storyboard first.
@@ -1014,6 +684,8 @@ bgsheet_no_images,이미지 없음,,No Images
 bgsheet_no_images_to_download,다운로드할 이미지가 없습니다,,No images available to download
 bgsheet_download_success,다운로드 시작,,Download Started
 bgsheet_images_in_zip,개 이미지 ZIP에 포함,,images in ZIP
+bgsheet_glossary_stale_badge,용어집 변경됨,,Glossary changed
+bgsheet_glossary_stale_tooltip,이 배경이 생성된 이후 용어집에서 해당 장소가 삭제되었습니다,,The location this background was matched to was removed from the glossary after it was generated
 mithril_gemini_api_key,이미지 생성용 키,, API Key for Image Generation
 mithril_gemini_video_api_key,비디오 생성용 키,, API Key for Video Generation
 mithril_gemini_api_key_placeholder, API 키 입력...,,Enter API key...
@@ -1031,7 +703,6 @@ storysplitter_analysis_strategy,분석 전략,,Analysis Strategy
 storysplitter_no_analysis,클리프행어 분석이 없습니다.,,No cliffhanger analysis available.
 storysplitter_check_download,다운로드한 파일에서 전체 스크립트를 확인하세요.,,Please check the downloaded file for the full script.
 storysplitter_view_text,텍스트 보기,,View Text
-storyboard_select_preset,프리셋 선택,,Select Preset
 storyboard_preset_applied,프리셋 적용됨,,Preset Applied
 genre_modern_romance,현대 로맨스,,Modern Romance
 genre_medieval_action_fantasy,중세 액션 판타지,,Medieval Action Fantasy
@@ -1055,12 +726,8 @@ preset_delete,삭제,,Delete
 preset_add_new,새 프리셋 추가,,Add New Preset
 preset_save,저장,,Save
 preset_select_to_edit,편집할 프리셋을 선택하세요,,Select a preset to edit
-storyboard_split_frames,Start/End 프레임 분리,,Split Start/End Frames
-storyboard_split_complete,프레임 분리 완료,,Frame Split Complete
-storyboard_split_description,이미지 프롬프트가 Start/End 프레임으로 분리되었습니다,,Image prompts have been split into Start/End frames
 storyboard_json_import,JSON 불러오기,,Import JSON
 storyboard_import_success,불러오기 완료,,Import Successful
-storyboard_import_description,스토리보드 데이터를 성공적으로 불러왔습니다,,Storyboard data has been successfully imported
 storyboard_import_invalid,잘못된 JSON 형식입니다. scenes와 voicePrompts가 필요합니다,,Invalid JSON format. scenes and voicePrompts are required
 storyboard_import_failed,불러오기 실패,,Import Failed
 storyboard_csv_import,CSV 불러오기,,Import CSV
@@ -1072,11 +739,12 @@ upload_type_novel_desc,여러 챕터로 분할이 필요한 소설,,Novel that n
 upload_type_chapter,단일 챕터,,Single Chapter
 upload_type_chapter_desc,분할 없이 바로 사용할 챕터,,Chapter ready to use without splitting
 storysplitter_skipped_notice,단일 챕터 모드가 선택되어 스토리 분할이 필요하지 않습니다.,,Story splitting is not needed for single chapter mode.
-storysplitter_go_to_next_stage,다음 단계로 이동,,Go to Next Stagecsv_step1_title,CSV 스크립트 가져오기,,Import Script (CSV)
+storysplitter_go_to_next_stage,다음 단계로 이동,,Go to Next Stage
+csv_step1_title,CSV 스크립트 가져오기,,Import Script (CSV)
 csv_step2_title,참조 이미지 업로드,,Upload Reference Images
 csv_step3_title,스토리보드,,Storyboard
 csv_import_upload_label,CSV 파일을 클릭하여 업로드,,Click to upload CSV Script
-csv_import_upload_hint,필요한 열: 프레임 번호, 프롬프트, 파일명 (선택: 대사, 효과음),,Expected columns: Frame Number, Prompt, Filename, (Optional) Dialogue, SFX
+csv_import_upload_hint,"필요한 열: 프레임 번호, 프롬프트, 파일명 (선택: 대사, 효과음)",,"Expected columns: Frame Number, Prompt, Filename, (Optional) Dialogue, SFX"
 csv_import_mapping_hint,CSV 열을 매핑해 주세요. 기본값은 템플릿 기준으로 자동 선택됩니다.,,Map your CSV columns. Defaults are auto-selected based on your template.
 csv_import_confirm,스토리보드 생성,,Create Storyboard
 csv_match_upload_label,이미지를 클릭하여 업로드 또는 교체,,Click to upload or replace images
@@ -1095,3 +763,1179 @@ directing_style_title_ryokuin,공간감 형성,,Spatial Depth Formation
 directing_style_title_daredare,효과 강조,,Effect Emphasis
 directing_style_title_jamamono,속도감 연출,,Pace Direction
 directing_style_title_osusume,다양한 크기 샷 연결,,Varied Shot-Size Linking
+project_type_text_to_video,텍스트 투 비디오,,Text to Video
+project_type_text_to_video_desc,웹소설 텍스트를 스토리보드와 영상으로 변환합니다.,,Turn webnovel text into a storyboard and a video.
+project_type_text_to_video_nsfw,텍스트 투 비디오 (NSFW),,Text to Video (NSFW)
+project_type_text_to_video_nsfw_desc,웹소설 텍스트를 스토리보드와 영상으로 변환합니다 (NSFW).,,Turn webnovel text into a storyboard and a video (NSFW).
+project_type_text_to_video_3d_bg,텍스트 투 비디오 (3D 배경),,Text to Video (3D Background)
+project_type_text_to_video_3d_bg_desc,3D 애니메 배경 스튜디오를 사용해 텍스트를 영상으로 변환합니다.,,Turn text into a video using the 3D anime background studio.
+project_type_text_to_video_nsfw_3d_bg,텍스트 투 비디오 (NSFW · 3D 배경),,Text to Video (NSFW · 3D Background)
+project_type_text_to_video_nsfw_3d_bg_desc,3D 애니메 배경 스튜디오를 사용해 텍스트를 영상으로 변환합니다 (NSFW).,,Turn text into a video using the 3D anime background studio (NSFW).
+project_type_manga_to_video,망가 투 비디오,,Manga to Video
+project_type_manga_to_video_desc,망가 패널을 분할하고 대본을 만들어 영상으로 변환합니다.,,Split manga panels and write a script to generate a video.
+project_type_manga_to_video_nsfw,망가 투 비디오 (NSFW),,Manga to Video (NSFW)
+project_type_manga_to_video_nsfw_desc,망가 패널을 분할하고 대본을 만들어 영상으로 변환합니다 (NSFW).,,Split manga panels and write a script to generate a video (NSFW).
+project_type_webtoon_to_video,웹툰 투 비디오,,Webtoon to Video
+project_type_webtoon_to_video_desc,웹툰 패널에서 스토리보드를 만들고 영상으로 변환합니다.,,Build a storyboard from webtoon panels and generate a video.
+project_type_webtoon_to_video_nsfw,웹툰 투 비디오 (NSFW),,Webtoon to Video (NSFW)
+project_type_webtoon_to_video_nsfw_desc,웹툰 패널에서 스토리보드를 만들고 영상으로 변환합니다 (NSFW).,,Build a storyboard from webtoon panels and generate a video (NSFW).
+project_type_webnovel_trailer,웹소설 트레일러,,Webnovel Trailer
+project_type_webnovel_trailer_desc,웹소설로 짧은 홍보 트레일러 영상을 만듭니다.,,Create a short promotional trailer video from a webnovel.
+project_type_webnovel_trailer_nsfw,웹소설 트레일러 (NSFW),,Webnovel Trailer (NSFW)
+project_type_webnovel_trailer_nsfw_desc,웹소설로 짧은 홍보 트레일러 영상을 만듭니다 (NSFW).,,Create a short promotional trailer video from a webnovel (NSFW).
+project_type_video_to_video,비디오 투 비디오,,Video to Video
+project_type_video_to_video_desc,실사 영상을 애니메 스타일로 리스타일합니다.,,Restyle live-action footage into an anime look.
+project_type_video_to_video_nsfw,비디오 투 비디오 (NSFW),,Video to Video (NSFW)
+project_type_video_to_video_nsfw_desc,실사 영상을 애니메 스타일로 리스타일합니다 (NSFW).,,Restyle live-action footage into an anime look (NSFW).
+project_type_image_to_video,이미지 투 비디오 (레거시),,Image to Video (Legacy)
+project_type_image_to_video_desc,기존 프로젝트를 위한 레거시 파이프라인입니다. 새 프로젝트에는 사용하지 않습니다.,,Legacy pipeline kept for existing projects. Not used for new ones.
+id_converter_error,문제가 발생했습니다. 파일을 다시 업로드해 주세요.,,Something went wrong. Please upload the file again.
+id_converter_ready,스토리 준비 완료 — 다음 단계로 진행하세요,,Story ready — continue to the next stage
+id_converter_video_config,영상 구성,,Video Configuration
+id_converter_target_duration,목표 시간,,Target Duration
+id_converter_genre,장르,,Genre
+id_converter_genre_auto,자동 감지,,Auto-detect
+id_converter_episode_count,몇 화,,Episodes
+id_converter_series_id,시리즈 ID (선택 사항),,Series ID (optional)
+id_converter_custom_instruction,맞춤형 지침 (선택 사항),,Custom Instruction (optional)
+id_converter_next_blocked,스토리 준비가 끝나면 다음 단계로 진행할 수 있습니다,,You can continue to the next stage once the story is ready
+id_converter_settings_saved,저장됨,,Saved
+id_converter_splitting,스토리 분할 중...,,Splitting story...
+id_converter_regenerate_split,다시 생성,,Regenerate
+id_converter_generate_story_adaptation,스토리 각색 생성,,Generate Story Adaptation
+id_converter_split_result,스토리 분할 결과,,Split Results
+id_converter_parts_suffix,개 파트,," parts"
+id_converter_continue,다음 단계,,Continue
+id_converter_part,파트,,PART
+id_converter_status_loading_results,결과를 불러오는 중...,,Loading results...
+id_converter_status_analyzing,등장인물과 배경을 분석하고 있습니다...,,Analyzing narrative entities...
+id_converter_status_uploading,파일 업로드 중...,,Uploading file...
+id_converter_status_submitting,분석 요청 중...,,Submitting for analysis...
+id_converter_status_loading_file,파일 불러오는 중...,,Loading file...
+id_converter_no_project,선택된 프로젝트가 없습니다. 프로젝트 목록으로 돌아가 주세요.,,No project selected. Please go back to the project list.
+id_converter_invalid_json,잘못된 JSON 파일입니다.,,Invalid JSON file
+id_converter_process_failed,파일을 처리하지 못했습니다.,,Failed to process file
+id_converter_load_failed,파일을 불러오지 못했습니다.,,Failed to load file
+id_converter_dropzone_hint,.txt (한국어 소설) 또는 .json (저장된 프로젝트),,.txt (Korean Novel) or .json (Saved Project)
+id_converter_current_file,현재 파일,,Current
+id_converter_reset_confirm,정말 초기화하시겠습니까? 저장하지 않은 진행 상황이 사라집니다.,,Are you sure? Unsaved progress will be lost.
+id_converter_save_project,프로젝트 JSON 저장,,Save Project JSON
+id_converter_reset,초기화 / 새 파일,,Reset / New File
+id_converter_processing_error,문제가 발생했습니다. 다시 시도해 주세요.,,Something went wrong. Please try again.
+id_converter_retry,다시 시도,,Retry
+id_converter_preparing,스토리를 준비하고 있습니다...,,Preparing your story...
+id_converter_error_details,세부 정보,,Details
+id_converter_invalid_file_type,.txt 또는 .json 파일만 업로드할 수 있습니다,,Please upload a .txt or .json file
+id_converter_file_too_large,파일이 너무 큽니다 (최대 10MB),,File is too large (max 10MB)
+storyboard_config_title,생성 설정,,Generation Configuration
+storyboard_story_guide,스토리 가이드,,Story Guide
+storyboard_story_guide_placeholder,"강조할 부분, 생략할 부분, 확장할 서사...",,"What to emphasize, what to omit, what narrative to extend..."
+storyboard_xlsx_download,XLSX 다운로드,,XLSX
+storyboard_advanced_settings,고급 설정,,Advanced Settings
+storyboard_skip_rag,데이터셋 컨텍스트 미사용,,No dataset context
+storyboard_skip_rag_hint,(A/B 평가 — 예시 주입 비활성화),,(A/B evaluation — disables example injection)
+storyboard_cancel_generation,생성 취소,,Cancel Generation
+storyboard_toast_cancelled,스토리보드 생성이 취소되었습니다,,Storyboard generation cancelled
+storyboard_toast_cancel_failed,스토리보드 생성을 취소하지 못했습니다,,Failed to cancel storyboard generation
+storyboard_unknown_error,알 수 없는 오류가 발생했습니다.,,An unknown error occurred.
+storyboard_export,내보내기,,Export
+storyboard_clear_part,이 파트 지우기,,Clear This Part
+storyboard_import_invalid_file,잘못된 파일,,Invalid file
+storyboard_import_no_scenes,가져온 JSON에 adaptedScenes가 없습니다.,,No adaptedScenes found in the imported JSON.
+storyboard_adaptation_imported,스토리 각색을 불러왔습니다,,Story Adaptation imported
+storyboard_import_parse_failed,JSON 파일을 해석하지 못했습니다.,,Could not parse the JSON file.
+storyboard_translation_mode,번역 모드,,Translation mode
+storyboard_adaptation_active,스토리 각색 적용됨,,Story Adaptation active
+storyboard_action_script,액션 스크립트,,Action Script
+storyboard_more_suffix,개 더,,more
+storyboard_clip_specs_missing,클립 스펙이 없습니다 — 스토리보드 AI가 클립 내용을 자유롭게 생성합니다.,,Clip specs missing — storyboard AI will generate clip content freely.
+storyboard_adaptation_required,스토리보드를 생성하려면 스토리 각색이 먼저 필요합니다.,,Story Adaptation is required before generating the storyboard.
+storyboard_go_to_adaptation,스토리 각색으로 이동,,Go to Story Adaptation
+storyboard_dataset_ready,검토 대기 중인 데이터셋,,Dataset Ready for Review
+storyboard_datasets_ready,검토 대기 중인 데이터셋,,Datasets Ready for Review
+storyboard_dataset_shots,샷,,shots
+storyboard_dataset_adaptation_entries,각색 항목,,adaptation entries
+storyboard_dataset_characters,캐릭터,,characters
+storyboard_dataset_save,데이터셋 저장,,Save Dataset
+storyboard_dataset_discard,버리기,,Discard
+storyboard_dataset_saved,데이터셋이 S3에 저장되었습니다,,Dataset saved to S3
+storyboard_dataset_save_failed,저장 실패,,Save failed
+storyboard_dataset_save_failed_desc,데이터셋을 S3에 업로드하지 못했습니다,,Could not upload dataset to S3
+storyboard_hide,숨기기,,Hide
+storyboard_preview,미리보기,,Preview
+bgsheet_click_to_generate,클릭하여 생성,,Click to generate
+bgsheet_export,내보내기,,Export
+bgsheet_generate_reference,마스터 레퍼런스 생성,,Generate Master Reference
+bgsheet_generating,생성 중...,,Generating...
+bgsheet_master_reference,마스터 레퍼런스,,Master Reference
+bgsheet_prompt,프롬프트,,Prompt
+bgsheet_prompts_ready,개 프롬프트 준비 완료,," prompts ready"
+bgsheet_regenerate_reference,마스터 레퍼런스 재생성,,Regenerate Master Reference
+bgsheet_remix,수정,,Remix
+bgsheet_remix_placeholder,예시) 밤 시간대로 설정해줘.,,e.g. make it night time.
+bgsheet_set_as_reference,레퍼런스로 지정,,Set as Reference
+bgsheet_stop,중지,,Stop
+bgsheet_toast_planning_failed,프롬프트 계획 실패,,Planning Failed
+bgsheet_toast_prompts_planned,프롬프트 계획 완료,,Prompts Planned
+bgsheet_toast_ref_generated,레퍼런스 생성됨,,Reference Generated
+bgsheet_upload_reference,클릭하여 파일 업로드,,Click to upload a file
+bgsheet_upload,업로드,,Upload
+bgsheet_generate,생성,,Generate
+bgsheet_regenerate,재생성,,Regenerate
+bgsheet_generate_selected,선택 생성,,Generate Selected
+bgsheet_regenerate_selected,선택 재생성,,Regenerate Selected
+bgsheet_regenerate_all,전체 재생성,,Regenerate All
+bgsheet_panel_title,탐지된 배경 ID,,Detected Background IDs
+bgsheet_panel_rail_title,배경 ID,,Background IDs
+bgsheet_panel_expand,탐지된 배경 펼치기,,Expand detected backgrounds
+bgsheet_panel_collapse,접기,,Collapse
+bgsheet_panel_count_suffix,개 배경,," backgrounds"
+bgsheet_panel_new_id,+ 새 ID,,+ NEW ID
+bgsheet_panel_add,+ 추가,,+ Add
+bgsheet_panel_new_id_placeholder,Location 7,,Location 7
+bgsheet_select_all,전체 선택,,Select All
+bgsheet_none_detected,탐지된 배경이 없습니다,,No backgrounds detected
+bgsheet_no_reference_note,마스터 레퍼런스가 없습니다 — 카드에서 먼저 생성하세요,,No master reference — generate one on the card first
+bgsheet_skipped_suffix,개 배경 건너뜀,," backgrounds skipped"
+bgsheet_skipped_previous_part,개는 이전 파트에 이미 있어 건너뜀,," skipped — already in a previous part"
+bgsheet_remove_background,배경 삭제,,Remove background
+bgsheet_view_modal_hint,프롬프트를 수정하고 이 뷰를 다시 생성합니다,,Edit the prompt and regenerate this view
+bgsheet_no_image_yet,아직 이미지가 없습니다,,No image yet
+bgsheet_view_prompt_placeholder,이 뷰를 설명하세요...,,Describe this view…
+bgsheet_clear_images,이미지 초기화,,Clear Images
+bgsheet_reusable_detected,"기존 배경이 감지되었습니다 — 재사용하며 생성을 건너뜁니다",,"Existing background detected — reusable, generation skipped"
+bgsheet_download_background,이 배경 다운로드,,Download this background
+bgsheet_delete_background,이 배경 삭제,,Delete this background
+bgsheet_download_reference,레퍼런스 다운로드,,Download reference
+bgsheet_remove_reference,레퍼런스 제거,,Remove reference
+bgsheet_clear_panel_images,이 패널의 생성된 이미지를 모두 지웁니다,,Clear all generated images in this panel
+bgsheet_remix_title,Gemini로 레퍼런스 수정,,Remix reference with Gemini
+bgsheet_push_to_assets,애셋으로 보내기,,Push to Assets
+bgsheet_pushing,보내는 중...,,Pushing…
+bgsheet_push_to_assets_title,이 파트에서 생성된 배경을 모두 애셋 사이드바로 보냅니다,,Push all generated backgrounds in this part to the asset sidebar
+bgsheet_click_activate,클릭하여 활성화,,click to activate
+bgsheet_click_deactivate,클릭하여 비활성화,,click to deactivate
+bgsheet_csv_mapping_title,CSV 열 매핑,,CSV Column Mapping
+bgsheet_csv_col_background_id,배경 ID,,Background ID
+bgsheet_csv_col_background_prompt,배경 프롬프트,,Background Prompt
+bgsheet_csv_col_image_prompt,이미지 프롬프트,,Image Prompt
+bgsheet_csv_column,열,,Column
+bgsheet_csv_default,기본값,,Default
+bgsheet_csv_rows,행,,rows
+bgsheet_import,가져오기,,Import
+bgsheet_toast_generation_failed,생성 실패,,Generation Failed
+bgsheet_unknown_error,알 수 없는 오류가 발생했습니다,,Unknown error occurred
+bgsheet_toast_no_remix_ref,수정할 레퍼런스 이미지가 없습니다,,No reference image to remix
+bgsheet_toast_ref_remixed,레퍼런스 수정됨,,Reference Remixed
+bgsheet_toast_set_ref_failed,레퍼런스 지정 실패,,Failed to set reference
+bgsheet_toast_process_image_failed,이미지를 처리하지 못했습니다,,Could not process the image
+bgsheet_toast_load_image_failed,이미지를 불러오지 못했습니다,,Could not load the image
+bgsheet_toast_submit_failed,작업 제출 실패,,Failed to submit job
+imagegen_bg_id,배경,,BG
+imagegen_bg_id_tooltip,"배경 ID (예: bg-001-0). 형식: bgId-angleIndex",,"Background ID (e.g., bg-001-0). Format: bgId-angleIndex"
+imagegen_prompt,프롬프트,,Prompt
+imagegen_prompt_edit,프롬프트 수정,,Edit Prompt
+imagegen_generate,생성,,Generate
+imagegen_regenerate,재생성,,Regenerate
+imagegen_regenerate_full,전체 재생성,,Regenerate All
+imagegen_regenerate_full_hint,프롬프트로 이미지 전체를 다시 생성,,Regenerate the whole image from the prompt
+imagegen_regenerate_partial,부분 재생성,,Partial Regenerate
+imagegen_regenerate_partial_hint,영역을 선택해 해당 부분만 다시 생성,,Select a region and regenerate only that part
+imagegen_ref,Ref#,,Ref#
+imagegen_ref_tooltip,"레퍼런스 프레임 라벨 (예: 1A). 이 프레임의 이미지를 레퍼런스로 사용합니다.",,"Reference frame label (e.g., 1A). Use this frame's image as reference."
+imagegen_download,다운로드,,Download
+imagegen_story,스토리,,Story
+imagegen_retrying,재시도 중...,,Retrying...
+imagegen_retrying_badge,재시도,,RETRYING
+imagegen_download_inpaint,인페인트 다운로드,,Download Inpaint
+imagegen_use_as_main,메인 프레임 이미지로 사용,,Use as main frame image
+imagegen_use,사용,,Use
+imagegen_inpaint_result,인페인트 결과,,Inpaint Result
+imagegen_retry,다시 시도,,Retry
+imagegen_directing_style,연출 스타일,,Directing Style
+imagegen_clear_preset,프리셋 해제,,Clear preset
+imagegen_style_prompt,스타일 프롬프트,,Style Prompt
+imagegen_style_prompt_override_suffix, (재정의),, (override)
+imagegen_style_prompt_placeholder,"2D 애니메이션, 고품질, 시네마틱 조명...",,"2D Anime, High Quality, Cinematic Lighting..."
+imagegen_aspect_ratio,화면 비율,,Aspect Ratio
+imagegen_csv_import,CSV 스토리보드 가져오기,,CSV Storyboard Import
+imagegen_csv_upload,CSV 파일 업로드,,Upload CSV File
+imagegen_csv_loaded_prefix,불러옴: ,,"Loaded: "
+imagegen_csv_rows_suffix,행,," rows"
+imagegen_csv_columns_suffix,열,," columns"
+imagegen_csv_start_cell,"시작 셀 (예: H2)",,"Start Cell (e.g., H2)"
+imagegen_csv_end_cell,"종료 셀 (예: H50)",,"End Cell (e.g., H50)"
+imagegen_csv_end_frame_col,"엔드 프레임 열 (예: I)",,"End Frame Col (e.g., I)"
+imagegen_csv_bg_id_col,"배경 ID 열 (예: E)",,"BG ID Col (e.g., E)"
+imagegen_csv_load_storyboard,CSV에서 스토리보드 불러오기,,Load Storyboard from CSV
+imagegen_csv_help,"CSV 1행에 헤더가 있어야 합니다. 프롬프트 열의 시작/종료 셀을 지정하세요 (예: H2:H50).",,"CSV should have headers in row 1. Specify prompt column start/end cells (e.g., H2:H50)."
+imagegen_csv_help_frames,엔드 프레임 열은 A/B 프레임을 만들고 배경 ID 열은 배경 레퍼런스를 지정합니다.,,End Frame column creates A/B frames. BG ID column sets background reference.
+imagegen_characters_props,캐릭터 & 소품,,Characters & Props
+imagegen_upload,업로드,,UPLOAD
+imagegen_no_assets,애셋 없음 - 업로드하거나 프롭 디자이너를 사용하세요,,No assets - upload or use Prop Designer
+imagegen_no_img,이미지 없음,,No img
+imagegen_restore_original,원본 이미지 복원,,Restore original image
+imagegen_remove_replacement,교체 이미지 제거,,Remove replacement
+imagegen_remove_original,원본 이미지 제거,,Remove original image
+imagegen_replace_with_your_image,내 이미지로 교체,,Replace with your image
+imagegen_removed,제거됨,,Removed
+imagegen_replaced,교체됨,,Replaced
+imagegen_remove,제거,,Remove
+imagegen_double_click_rename,더블클릭하여 이름 변경,,Double-click to rename
+imagegen_backgrounds,배경,,Backgrounds
+imagegen_no_backgrounds,배경 없음 - 업로드하거나 4단계를 완료하세요,,No backgrounds - upload or complete Stage 4
+imagegen_batch_range,"배치 범위 (예: 1-10, 15)",,"Batch Range (e.g., 1-10, 15)"
+imagegen_batch_range_placeholder,비워두면 대기 중인 전체,,Leave empty for all pending
+imagegen_batch_start,배치 시작,,BATCH START
+imagegen_generating,생성 중,,Generating
+imagegen_stop,중지,,STOP
+imagegen_stop_batch,배치 중지,,STOP BATCH
+imagegen_save_all,전체 저장,,Save All
+imagegen_part,파트,,Part
+imagegen_storyboard,스토리보드,,Storyboard
+imagegen_bulk_bg_id_placeholder,일괄 배경 ID,,Bulk BG ID
+imagegen_apply_all,전체 적용,,APPLY ALL
+imagegen_clear_all_frames,모든 프레임 삭제,,Clear all frames
+imagegen_no_frames,프레임 없음,,No Frames
+imagegen_no_frames_hint,먼저 5단계(스토리보드)를 완료하세요,,Please complete Stage 5 (Storyboard) first
+imagegen_no_frames_hint_orch,사이드바에서 스토리보드를 적용하거나 CSV로 가져오세요,,Apply from Storyboard or import via CSV in the sidebar
+imagegen_apply_from_storyboard,스토리보드에서 적용,,Apply From Storyboard
+imagegen_apply_disabled_hint,5단계(스토리보드)를 완료하면 사용할 수 있습니다,,Complete Stage 5 (Storyboard) to enable this option
+imagegen_apply_disabled_hint_orch,스토리보드 단계를 완료하거나 사이드바의 CSV 가져오기를 사용하세요,,"Complete Storyboard stage to enable this, or use CSV Import in the sidebar"
+imagegen_sequence,시퀀스,,Sequence
+imagegen_scene,장면,,Scene
+imagegen_close_settings,설정 패널 닫기,,Close settings panel
+imagegen_open_settings,설정 패널 열기,,Open settings panel
+imagegen_orchestrator_mode,오케스트레이터 모드 (실시간 업데이트),,Orchestrator Mode (Real-time Updates)
+imagegen_advanced_settings,고급 설정,,Advanced Settings
+imagegen_incomplete,미완료,,Incomplete
+imagegen_characters_load_failed,프롭 디자이너 단계에서 캐릭터 디자인 데이터를 불러오지 못했습니다,,Character design data could not be loaded from the Prop Designer stage
+imagegen_backgrounds_load_failed,BG 시트 단계에서 배경 시트 데이터를 불러오지 못했습니다,,Background sheet data could not be loaded from the BG Sheet stage
+imagegen_detected_ids,감지된 캐릭터 / ID,,Detected Characters / IDs
+imagegen_detected_ids_suffix,개 ID,," IDs"
+imagegen_sheet_found,애셋 매니저에서 캐릭터 시트를 찾았습니다,,Character sheet found in Asset Manager
+imagegen_no_sheet,캐릭터 시트 없음,,No character sheet
+imagegen_detected_ids_note,"* 프레임 프롬프트에서 추출되며, PropDesigner의 ID로 제한됩니다.",,"* Extracted from frame prompts, but limited to IDs from PropDesigner."
+imagegen_create_thumbnail,썸네일 생성,,Create Thumbnail
+imagegen_downloading,다운로드 중...,,Downloading...
+imagegen_download_all,다운로드,,Download
+imagegen_modal_alt,전체 크기 미리보기,,Full size preview
+imagegen_error_no_storyboard,스토리보드 데이터를 찾을 수 없습니다. 먼저 4단계를 완료하세요.,,No storyboard data found. Please complete Stage 4 first.
+imagegen_error_load_failed,데이터를 불러오지 못했습니다. 다시 시도하세요.,,Failed to load data. Please try again.
+imagegen_confirm_clear,생성된 이미지를 모두 삭제하시겠습니까?,,Are you sure you want to clear all generated images?
+imagegen_toast_image_generated,이미지 생성됨,,Image Generated
+imagegen_toast_frame_prefix,프레임 ,,"Frame "
+imagegen_toast_frame_completed_suffix, 완료,," completed successfully"
+imagegen_toast_generation_failed,생성 실패,,Generation Failed
+imagegen_toast_partial_regen_complete,부분 재생성 완료,,Partial Regeneration Complete
+imagegen_toast_partial_regen_desc,마스크 영역이 다시 생성되었습니다.,,The masked region has been rewritten.
+imagegen_toast_inpaint_failed,인페인트 실패,,Inpaint Failed
+imagegen_toast_inpaint_failed_desc,인페인트 작업이 실패했습니다.,,Inpaint job failed.
+imagegen_toast_clock_in_required,출근 필요,,Clock In Required
+imagegen_toast_clock_in_desc,이미지 생성을 시작하려면 출근하세요.,,Please clock in to start generating images.
+imagegen_toast_project_required,프로젝트 필요,,Project Required
+imagegen_toast_project_desc,먼저 프로젝트를 저장하세요.,,Please save your project first.
+imagegen_toast_no_frames_to_process,처리할 프레임 없음,,No Frames to Process
+imagegen_toast_no_frames_to_process_desc,지정한 범위의 모든 프레임에 이미 이미지가 있습니다.,,All frames in the specified range already have images.
+imagegen_toast_batch_submitted,배치 제출 완료,,Batch Submission Complete
+imagegen_toast_submitted_prefix,이미지 생성 작업 ,,"Submitted "
+imagegen_toast_submitted_suffix,개를 제출했습니다.,," image generation jobs."
+imagegen_toast_batch_complete,배치 생성 완료,,Batch Generation Complete
+imagegen_toast_generated_prefix,이미지 ,,"Generated "
+imagegen_toast_generated_suffix,개를 생성했습니다.,," images."
+imagegen_toast_batch_stopped,배치 중지됨,,Batch Stopped
+imagegen_toast_batch_stopped_desc,대기 중인 모든 작업이 취소되었습니다.,,All pending jobs have been cancelled.
+imagegen_toast_saved,저장됨,,Saved
+imagegen_toast_saved_desc,설정과 프레임이 저장되었습니다.,,Settings and frames saved successfully.
+imagegen_toast_save_failed,저장 실패,,Save Failed
+imagegen_toast_save_failed_desc,설정 저장에 실패했습니다. 다시 시도하세요.,,Failed to save settings. Please try again.
+imagegen_toast_save_failed_persist,변경사항을 저장할 수 없습니다.,,Could not persist the change.
+imagegen_toast_save_warning,저장 경고,,Save Warning
+imagegen_toast_save_warning_desc,이미지는 생성되었지만 저장에 실패했습니다. 전체 저장을 눌러 다시 시도하세요.,,Image generated but failed to save. Click Save All to retry.
+imagegen_toast_cleared,초기화됨,,Cleared
+imagegen_toast_cleared_desc,생성된 이미지가 모두 삭제되었습니다.,,All generated images have been cleared.
+imagegen_toast_storyboard_applied,스토리보드 적용됨,,Storyboard Applied
+imagegen_toast_frames_loaded_prefix,파트 ,,"Part "
+imagegen_toast_frames_loaded_mid,에서 ,," — loaded "
+imagegen_toast_frames_loaded_suffix,개 프레임을 불러왔습니다.,," frames."
+imagegen_toast_applied,적용됨,,Applied
+imagegen_toast_applied_prefix,배경 ID ,,"Background ID "
+imagegen_toast_applied_suffix,을(를) 모든 프레임에 적용했습니다.,," applied to all frames."
+imagegen_toast_no_images,이미지 없음,,No Images
+imagegen_toast_no_images_desc,다운로드할 생성 이미지가 없습니다.,,No generated images to download.
+imagegen_toast_download_failed,다운로드 실패,,Download Failed
+imagegen_toast_download_failed_desc,이미지를 가져오지 못했습니다.,,Could not fetch any images.
+imagegen_toast_csv_loaded,CSV 불러옴,,CSV Loaded
+imagegen_toast_csv_found_prefix,CSV: ,,"Found "
+imagegen_toast_csv_found_mid,행 / ,," rows with "
+imagegen_toast_csv_found_suffix,열,," columns."
+imagegen_toast_csv_parse_error,CSV 파싱 오류,,CSV Parse Error
+imagegen_toast_csv_parse_error_desc,CSV 파일을 파싱하지 못했습니다.,,Failed to parse CSV file.
+imagegen_toast_missing_data,데이터 누락,,Missing Data
+imagegen_toast_missing_data_desc,CSV 파일을 업로드하고 시작 셀을 지정하세요.,,Please upload a CSV file and specify the start cell.
+imagegen_toast_invalid_cell,잘못된 셀 참조,,Invalid Cell Reference
+imagegen_toast_invalid_cell_desc,"시작 셀 형식이 올바르지 않습니다 (예: H2).",,"Start cell format is invalid (e.g., H2)."
+imagegen_toast_invalid_column,잘못된 열,,Invalid Column
+imagegen_toast_invalid_column_desc,CSV 헤더에서 메인 프롬프트 열을 찾을 수 없습니다.,,Main prompt column not found in CSV headers.
+imagegen_toast_no_frames_created,생성된 프레임 없음,,No Frames Created
+imagegen_toast_no_frames_created_desc,지정한 범위에서 유효한 프롬프트를 찾지 못했습니다.,,No valid prompts found in the specified range.
+imagegen_toast_storyboard_loaded,스토리보드 불러옴,,Storyboard Loaded
+imagegen_toast_created_prefix,CSV에서 ,,"Created "
+imagegen_toast_created_suffix,개 프레임을 생성했습니다.,," frames from CSV."
+imagegen_toast_assets_uploaded,애셋 업로드됨,,Assets Uploaded
+imagegen_toast_assets_added_prefix,애셋 ,,"Added "
+imagegen_toast_assets_added_suffix,개를 추가했습니다.,," asset(s)."
+imagegen_toast_asset_replaced,애셋 교체됨,,Asset Replaced
+imagegen_toast_asset_replaced_suffix,이(가) 업로드한 이미지로 교체되었습니다.,," has been replaced with your uploaded image."
+imagegen_toast_replace_failed,교체 실패,,Replace Failed
+imagegen_toast_replace_failed_desc,애셋 교체에 실패했습니다. 다시 시도하세요.,,Failed to replace asset. Please try again.
+imagegen_toast_original_hidden,원본 숨김,,Original Hidden
+imagegen_toast_original_hidden_suffix,은(는) 더 이상 레퍼런스 이미지로 사용되지 않습니다.,," will no longer be used as a reference image."
+mithril_loading,불러오는 중...,,Loading...
+imagegen_bg_id_placeholder,배경 ID,,BG ID
+imagegen_original_prompt,원본 프롬프트,,Original Prompt
+imagegen_close_remix,리믹스 패널 닫기,,Close Remix Panel
+imagegen_open_remix,리믹스 / 인비트윈 열기,,Open Remix / In-Between
+imagegen_download_remix,리믹스 다운로드,,Download Remix
+imagegen_remix_result,리믹스 결과,,Remix Result
+imagegen_remix_prompt,리믹스 프롬프트 (원본 이미지 참조),,Remix Prompt (Reference original image)
+imagegen_remix_placeholder,변경 사항이나 인비트윈 동작을 입력하세요...,,Enter changes or in-between action...
+imagegen_remixing,리믹스 중...,,Remixing...
+imagegen_run_remix,리믹스 실행,,Run Remix
+imagegen_edit,드로잉 도구로 편집,,Edit with Drawing Tools
+imagegen_finalize,클릭하여 확정,,Click to finalize
+imagegen_unfinalize,클릭하여 확정 해제,,Click to un-finalize
+imagegen_finalized_undo,확정됨 · 클릭하여 취소,,FINALIZED · CLICK TO UNDO
+imagegen_finalize_as_prefix,확정: ,,"Finalize as "
+imagegen_use_prefix,사용 ,,"USE "
+imagegen_selected_suffix, 선택됨,," Selected"
+imagegen_clip,클립,,Clip
+imagegen_thumbnail_creator,썸네일 크리에이터,,Thumbnail Creator
+imagegen_detected_ids_note_caps,* 프레임 프롬프트의 대문자 단어에서 추출. 초록색 = 일치하는 캐릭터 애셋 있음.,,* Extracted from ALL CAPS words in frame prompts. Green = matching character asset found.
+imagegen_toast_generation_failed_desc,이미지 생성에 실패했습니다,,Image generation failed
+imagegen_toast_frames_loaded_sb_prefix,스토리보드에서 ,,"Loaded "
+imagegen_toast_frames_loaded_sb_suffix,개 프레임을 불러왔습니다.,," frames from storyboard."
+imagegen_toast_missing_data_desc_csv,CSV 파일을 업로드하세요.,,Please upload a CSV file.
+imagegen_toast_invalid_column_desc_a,CSV 헤더에서 프롬프트 A 열을 찾을 수 없습니다.,,Prompt A column not found in CSV headers.
+imagegen_toast_created_clips_mid,개 프레임 / ,," frames from CSV ("
+imagegen_toast_created_clips_suffix,개 클립을 생성했습니다.,," clips)."
+imagegen_csv_start_row,시작 행,,Start Row
+imagegen_csv_bg_id_col_plain,배경 ID 열,,BG ID Col
+imagegen_csv_prompt_a_col,프롬프트 A 열,,Prompt A Col
+imagegen_csv_prompt_b_col,프롬프트 B 열,,Prompt B Col
+imagegen_csv_prompt_c_col,프롬프트 C 열,,Prompt C Col
+imagegen_csv_help_abc,CSV 1행에 헤더가 있어야 합니다. 각 데이터 행은 지정한 열에서 최대 3개 프레임(A/B/C)을 만듭니다.,,CSV should have headers in row 1. Each data row creates up to 3 frames (A/B/C) from the specified columns.
+imagegen_csv_help_bg_id,배경 ID 열이 배경 레퍼런스를 지정합니다.,,BG ID column sets the background reference.
+imagegen_aspect_landscape,가로 (16:9),,Landscape (16:9)
+imagegen_aspect_portrait,세로 (9:16),,Portrait (9:16)
+imagegen_aspect_square,정사각 (1:1),,Square (1:1)
+charlabel_back,뒤로,,Back
+charlabel_series_id,시리즈 ID,,Series ID
+charlabel_link_to_project,프로젝트에 연결,,Link to Project
+charlabel_link_tooltip,이 시리즈 ID를 프로젝트에 저장해 프롬프트 조립 단계에서 마스터 캐릭터를 사용하도록 합니다,,Persist this Series ID onto the project so prompt-assembly stages use its master characters
+charlabel_linked_to_series,연결된 시리즈:,,Linked to series:
+charlabel_series_not_created,(아직 생성되지 않은 시리즈),,(series not created yet)
+charlabel_not_linked,프로젝트 시리즈에 연결되지 않음,,Not linked to a project series
+charlabel_link_cleared,이 프로젝트의 시리즈 연결을 해제했습니다.,,Cleared the series link for this project.
+charlabel_linked_prefix,시리즈 ,,Linked to series 
+charlabel_linked_suffix,에 연결되었습니다.,,.
+charlabel_linked_new_series,연결되었습니다. 새 시리즈 — 마스터 캐릭터가 아직 없습니다.,,Linked. New series — no master characters yet.
+charlabel_link_failed,시리즈 연결에 실패했습니다,,Failed to link series
+charlabel_episode,에피소드,,Episode
+charlabel_run,실행,,Run
+charlabel_cancel,취소,,Cancel
+charlabel_load_review_json,리뷰 JSON 불러오기,,Load Review JSON
+charlabel_load_review_json_tooltip,character-qa-xlsx-to-json.ts 리뷰 JSON을 AI 추출 작업 없이 아래 패널로 바로 불러옵니다,,"Load a character-qa-xlsx-to-json.ts review JSON directly into the panel below, skipping the AI extraction job"
+charlabel_episode_text,에피소드 텍스트,,Episode Text
+charlabel_submit_failed,캐릭터 라벨링 작업 제출에 실패했습니다,,Failed to submit character labeling job
+charlabel_cancel_failed,캐릭터 라벨링 작업 취소에 실패했습니다,,Failed to cancel character labeling job
+charlabel_status_failed,캐릭터 라벨링 작업 상태 조회에 실패했습니다,,Failed to get character labeling job status
+charlabel_error_no_project,프로젝트 ID가 없습니다,,No project ID
+charlabel_error_no_text,에피소드 텍스트 또는 S3 키가 필요합니다,,Episode text or S3 key is required
+charlabel_invalid_review_json,"캐릭터 라벨링 리뷰 JSON 형식이 아닙니다 (""proposedUpserts"" 배열이 없습니다).",,"File does not look like a character labeling review JSON (missing ""proposedUpserts"" array)."
+charlabel_load_review_failed,리뷰 JSON 불러오기에 실패했습니다,,Failed to load review JSON
+charlabel_result_approved,승인,,Approved
+charlabel_result_rejected,거부,,rejected
+charlabel_result_unresolved,미해결,,unresolved
+charlabel_promoted_prefix,캐릭터 ,,For character 
+charlabel_promoted_middle,의 ,,", promoted "
+charlabel_promoted_suffix, 항목을 마스터로 승격했습니다.,, to master.
+charlabel_review_title,캐릭터 라벨링 검토,,Character Labeling Review
+charlabel_stat_new,신규,,New
+charlabel_stat_changed,변경,,Changed
+charlabel_stat_unchanged,유지,,Unchanged
+charlabel_stat_ambiguous,모호,,Ambiguous
+charlabel_band_high,높은 신뢰도,,High confidence
+charlabel_band_review,검토 필요,,Needs review
+charlabel_band_low,낮은 신뢰도,,Low confidence
+charlabel_approve,승인,,Approve
+charlabel_reject,거부,,Reject
+charlabel_decision_required,결정이 필요합니다 — 매칭을 선택하거나 신규로 등록할 때까지 건너뜁니다.,,Decision required — will be skipped until a match is chosen or this is registered as new.
+charlabel_match,매칭,,Match
+charlabel_choose_character,캐릭터 선택,,Choose character
+charlabel_fixed_trait_conflict,고정 속성 충돌,,Fixed Trait Conflict
+charlabel_policy_episode_override,에피소드 오버라이드,,Episode override
+charlabel_policy_master_update,마스터 업데이트,,Master update
+charlabel_policy_reject,거부,,Reject
+charlabel_diff_master,마스터,,Master
+charlabel_diff_episode,에피소드,,Episode
+charlabel_match_breakdown,매칭 상세,,Match breakdown
+charlabel_approve_failed,캐릭터 라벨링 제안 승인에 실패했습니다,,Failed to approve character labeling proposals
+charlabel_character_fallback,캐릭터,,Character
+charlabel_promotion_title,마스터 승격 제안,,Master Promotion Proposals
+charlabel_promotion_desc_prefix,이 속성 값들은 ,,These attribute values repeat across 
+charlabel_promotion_desc_suffix,"개 이상의 에피소드 오버라이드에서 반복되어 마스터 레코드에 속할 수 있습니다. 커밋하면 정본으로 기록되고, 거절해도 마스터는 그대로 유지됩니다.",,+ episode overrides and may belong on the master record. Committing writes canonical; declining leaves the master untouched.
+charlabel_episodes_count_suffix,개 에피소드,, episodes
+charlabel_commit_to_master,마스터에 커밋,,Commit to master
+charlabel_decline,거절,,Decline
+charlabel_promotion_scan_failed,마스터 승격 후보 조회에 실패했습니다,,Failed to scan for master promotions
+charlabel_promotion_commit_failed,마스터 승격 커밋에 실패했습니다,,Failed to commit master promotion
+charsheet_genre_label,장르,,Genre
+charsheet_genre_fantasy,판타지,,Fantasy
+charsheet_genre_scifi,SF,,Sci-Fi
+charsheet_genre_romance,로맨스,,Romance
+charsheet_genre_action,액션,,Action
+charsheet_genre_slice_of_life,일상,,Slice of Life
+charsheet_genre_horror,호러,,Horror
+charsheet_genre_mystery,미스터리,,Mystery
+charsheet_genre_isekai,이세계,,Isekai
+charsheet_add_character,캐릭터 추가,,Add Character
+charsheet_add_character_title,캐릭터를 직접 추가합니다,,Add character manually
+charsheet_add,추가,,Add
+charsheet_add_new_character_title,새 캐릭터 추가,,Add new character
+charsheet_export,내보내기,,Export
+charsheet_export_json_title,JSON으로 내보내기,,Export to JSON
+charsheet_import,가져오기,,Import
+charsheet_import_json_title,JSON에서 가져오기,,Import from JSON
+charsheet_toast_delete_failed,삭제 실패,,Delete Failed
+charsheet_toast_unknown_error,알 수 없는 오류,,Unknown error
+charsheet_toast_unknown_error_occurred,알 수 없는 오류가 발생했습니다,,Unknown error occurred
+charsheet_toast_save_image_failed,이미지 저장에 실패했습니다,,Failed to save image
+charsheet_toast_profile_updated,프로필이 업데이트되었습니다,,Profile Updated
+charsheet_toast_profile_updated_desc,편집한 프로필이 저장되었습니다.,,Your edited profile has been saved.
+charsheet_toast_save_edited_profile_failed,편집한 프로필 저장에 실패했습니다,,Failed to save edited profile
+charsheet_toast_warning,경고,,Warning
+charsheet_toast_no_project_desc,선택된 프로젝트가 없습니다. 새로고침하면 변경사항이 유지되지 않습니다.,,No project selected. Changes will not persist after refresh.
+charsheet_toast_series_sheet,시리즈 아이덴티티 시트 사용,,Using Series Identity Sheet
+charsheet_toast_series_sheet_desc_suffix,의 시트를 시리즈 마스터에서 불러왔습니다 — 재생성하지 않았습니다.,,'s sheet was loaded from the series master — not regenerated.
+charsheet_toast_profile_required,프로필 이미지 필요,,Profile Required
+charsheet_toast_profile_required_desc,캐릭터 일관성을 위해 먼저 프로필 이미지를 생성하세요.,,Please generate a profile image first for character consistency.
+charsheet_error_profile_load_failed,프로필 이미지를 불러오지 못했습니다. 프로필을 다시 생성해 보세요.,,Failed to load profile image. Please try regenerating the profile.
+charsheet_toast_link_failed,연결 실패,,Link Failed
+charsheet_toast_link_failed_desc,연결 저장에 실패했습니다,,Failed to save the link
+charsheet_toast_promoted,시리즈 마스터로 승격됨,,Promoted to Series Master
+charsheet_toast_promoted_desc_suffix,의 시트가 이 시리즈의 공유 아이덴티티 기준이 되었습니다.,,'s sheet is now the shared identity anchor for this series.
+charsheet_toast_promote_failed,승격 실패,,Promote Failed
+charsheet_toast_promote_failed_desc,시트 승격에 실패했습니다,,Failed to promote sheet
+charsheet_toast_master_sheet_required,마스터 시트 필요,,Master Sheet Required
+charsheet_toast_master_sheet_required_desc,캐릭터 일관성을 위해 먼저 마스터 시트를 생성하세요.,,Please generate a master sheet first for character consistency.
+charsheet_error_master_sheet_load_failed,마스터 시트 이미지를 불러오지 못했습니다. 마스터 시트를 다시 생성해 보세요.,,Failed to load master sheet image. Please try regenerating the master sheet.
+charsheet_toast_character_added,캐릭터가 추가되었습니다,,Character Added
+charsheet_toast_character_added_desc,새 캐릭터 슬롯이 생성되었습니다. 아래에서 세부 정보를 입력하세요.,,New character slot created. Fill in the details below.
+charsheet_toast_add_character_failed,캐릭터 추가 실패,,Failed to Add Character
+charsheet_toast_modes_detected,모드 감지됨,,Modes Detected
+charsheet_toast_modes_found_prefix,모드 ,,Found 
+charsheet_toast_modes_found_middle,개를 찾았습니다. 캐릭터: ,, mode(s) for 
+charsheet_toast_modes_found_suffix,.,,.
+charsheet_toast_no_modes,모드 없음,,No Modes Found
+charsheet_toast_no_modes_desc_prefix,텍스트에서 ,,No specific modes/variations found for 
+charsheet_toast_no_modes_desc_suffix,의 특정 모드/변형을 찾지 못했습니다.,, in the text.
+charsheet_toast_detection_failed,감지 실패,,Detection Failed
+charsheet_toast_no_project,선택된 프로젝트가 없습니다,,No project selected
+charsheet_toast_import_success,가져오기 완료,,Import Successful
+charsheet_toast_import_desc_prefix,캐릭터 ,,Imported 
+charsheet_toast_import_desc_suffix,개를 가져왔습니다.,, character(s).
+charsheet_toast_import_failed,가져오기 실패,,Import Failed
+charsheet_error_invalid_json,잘못된 JSON: characters 배열이 없습니다,,Invalid JSON: missing characters array
+charsheet_error_invalid_json_file,잘못된 JSON 파일입니다,,Invalid JSON file
+charsheet_error_read_file_failed,파일을 읽지 못했습니다,,Failed to read file
+charsheet_no_characters,아직 추출된 캐릭터가 없습니다,,No characters extracted yet
+charsheet_no_characters_hint,스토리 텍스트를 분석해 캐릭터를 추출하세요.,,Analyze the story text to extract characters.
+charsheet_generate_sheet_first,먼저 캐릭터의 디자인 시트를 생성하세요,,Generate the character's design sheet first
+charsheet_generate_profile_first,먼저 프로필 이미지를 생성하세요 (고급 설정),,Generate a profile image first (Advanced Settings)
+charsheet_regenerate,재생성,,Regenerate
+charsheet_generate_character,캐릭터 생성,,Generate Character
+charsheet_badge_series,시리즈,,Series
+charsheet_badge_local,로컬,,Local
+charsheet_edit_name,이름 수정,,Edit name
+charsheet_download,다운로드,,Download
+charsheet_confirm_delete_mode_prefix,모드 ,,Delete mode 
+charsheet_confirm_delete_mode_suffix, 을(를) 삭제할까요?,,?
+charsheet_confirm_delete_character_prefix,캐릭터 ,,Delete 
+charsheet_confirm_delete_character_suffix, 및 모든 모드를 삭제할까요?,, and all its modes?
+charsheet_delete_mode,모드 삭제,,Delete mode
+charsheet_delete_character,캐릭터 삭제,,Delete character
+charsheet_field_role,역할,,Role
+charsheet_field_age,나이,,Age
+charsheet_field_gender,성별,,Gender
+charsheet_field_traits,"특징 (머리, 눈, 이목구비)",,"Traits (hair, eyes, features)"
+charsheet_based_on,기반 캐릭터:,,Based on:
+charsheet_sheet_linked,시트 연결됨,,sheet linked
+charsheet_no_sheet_yet,아직 디자인 시트 없음,,no design sheet yet
+charsheet_template_reference,템플릿 참조,,Template Reference
+charsheet_template_reference_title,이 캐릭터의 참조로 템플릿 이미지를 사용합니다,,Use template images as a reference for this character
+charsheet_template_change,변경,,change
+charsheet_reference_image_btn,참조 이미지,,Reference Image
+charsheet_upload_reference_title,참조 이미지 업로드,,Upload reference images
+charsheet_reference_alt,참조,,Reference
+charsheet_remove_reference,참조 제거,,Remove reference
+charsheet_profile_alt,프로필,,profile
+charsheet_mode_prompt,모드 프롬프트,,Mode Prompt
+charsheet_character_design_prompt,캐릭터 디자인 프롬프트,,Character Design Prompt
+charsheet_blocked_mode_hint,먼저 캐릭터의 디자인 시트를 생성하세요 — 모드는 이를 참조로 사용합니다.,,Generate the character's design sheet first — modes use it as their reference.
+charsheet_blocked_char_hint,디자인 시트를 생성하려면 먼저 프로필 이미지가 필요합니다 — 고급 설정을 여세요.,,Profile image required before generating the design sheet — open Advanced Settings.
+charsheet_advanced_settings,고급 설정,,Advanced Settings
+charsheet_no_profile,프로필 없음,,No profile
+charsheet_profile_image_label,프로필 이미지 (1:1),,Profile Image (1:1)
+charsheet_generating_short,생성 중...,,Generating...
+charsheet_regenerate_profile,프로필 재생성,,Regenerate Profile
+charsheet_generate_profile,프로필 생성,,Generate Profile
+charsheet_edit,편집,,Edit
+charsheet_character_master,캐릭터 마스터,,Character Master
+charsheet_not_linked,연결 안 됨,,Not linked
+charsheet_promoting,승격 중...,,Promoting...
+charsheet_promote_to_series,시리즈 마스터로 승격,,Promote to Series Master
+charsheet_role_unknown,미정,,Unknown
+charsheet_role_protagonist,주인공,,Protagonist
+charsheet_role_antagonist,적대자,,Antagonist
+charsheet_role_supporting,조연,,Supporting
+charsheet_role_minor,단역,,Minor
+charsheet_modes_label,모드,,Modes
+charsheet_detect_from_text,텍스트에서 감지,,Detect from Text
+charsheet_add_mode,모드 추가,,Add Mode
+charsheet_mode_name_placeholder,"모드 이름 (예: ""전투 갑옷"")",,"Mode name (e.g. ""Battle Armor"")"
+charsheet_mode_desc_placeholder,"의상, 포즈, 상황을 설명하세요...",,"Describe the outfit, pose, or situation..."
+charsheet_cancel,취소,,Cancel
+charsheet_edit_profile_title,프로필 편집,,Edit Profile
+charsheet_edit_prompt_label,무엇을 바꾸고 싶으신가요?,,What do you want to change?
+charsheet_edit_prompt_placeholder,"예: 머리색을 파란색으로, 눈을 초록색으로, 뺨에 흉터 추가, 의상을 빨간 드레스로...",,"e.g., Change hair color to blue, Make eyes green, Add a scar on the cheek, Change outfit to a red dress..."
+charsheet_edit_prompt_hint,바꾸고 싶은 부분을 구체적으로 적어주세요. AI는 나머지를 그대로 유지하려고 합니다.,,Be specific about what you want to change. The AI will try to preserve everything else.
+charsheet_edit_prompt_required,무엇을 바꿀지 설명하는 편집 프롬프트를 입력하세요,,Please enter an edit prompt describing what you want to change
+charsheet_processing,처리 중...,,Processing...
+charsheet_apply_edit,편집 적용,,Apply Edit
+charsheet_edit_error_load,처리를 위한 이미지 로드에 실패했습니다,,Failed to load image for processing
+charsheet_edit_error_convert,이미지 변환에 실패했습니다,,Failed to convert image
+charsheet_edit_error_failed,이미지 편집에 실패했습니다,,Failed to edit image
+charsheet_edit_error_no_image,API에서 이미지가 반환되지 않았습니다,,No image returned from API
+charsheet_edit_error_unexpected,예기치 않은 오류가 발생했습니다,,An unexpected error occurred
+charsheet_style_slots_label,스타일 참조 슬롯,,Style Reference Slots
+charsheet_style_slots_hint,스타일 참조 이미지를 업로드하세요. 선택한 스타일이 모든 캐릭터 생성에 적용됩니다.,,Upload style reference images. The selected style will be applied to all character generations.
+charsheet_style_click_select,클릭해 선택,,Click to select
+charsheet_style_slot_prefix,스타일,,Style
+charsheet_style_select_hint,스타일 이미지를 클릭해 활성 참조로 선택하세요.,,Click on a style image to select it as the active reference.
+charlabel_episode_placeholder,1화,,Ep. 1
+trailer_assets_incomplete,미완료,,Incomplete
+trailer_assets_characters_items,캐릭터 & 아이템,,Characters & Items
+trailer_assets_characters_empty,캐릭터 시트 없음 — 캐릭터 & 아이템 단계에서 생성,,No character sheets — generate them in the Characters & Items stage
+trailer_assets_characters_missing,프롭 디자이너 단계에서 캐릭터 디자인 데이터를 불러오지 못했습니다,,Character design data could not be loaded from the Prop Designer stage
+trailer_assets_backgrounds,배경,,Backgrounds
+trailer_assets_backgrounds_empty,배경 없음 — 배경 단계에서 생성,,No backgrounds — generate them in the Background stage
+trailer_assets_backgrounds_missing,배경 시트 단계에서 배경 데이터를 불러오지 못했습니다,,Background sheet data could not be loaded from the BG Sheet stage
+trailer_no_image,이미지 없음,,No img
+trailer_clip,클립,,Clip
+trailer_video_prompt,영상 프롬프트,,Video Prompt
+trailer_provider_default,기본값,,Default
+trailer_duration_label,시간,,Duration
+trailer_confirm_delete_clip_prefix,클립 #,,Delete clip #
+trailer_confirm_delete_clip_suffix, 을(를) 삭제할까요?,,?
+trailer_delete_clip,클립 삭제,,Delete clip
+trailer_variant,베리에이션,,Variant
+trailer_replace_image,이미지 교체,,Replace image
+trailer_upload_image,이미지 업로드,,Upload image
+trailer_cancel_generation,생성 취소,,Cancel generation
+trailer_regenerate_video,영상 재생성,,Regenerate video
+trailer_generate_video,영상 생성,,Generate video
+trailer_confirm_delete_image_prefix,이미지 ,,Delete image 
+trailer_confirm_delete_image_suffix, 을(를) 삭제할까요?,,?
+trailer_remove_image,이미지 삭제,,Remove image
+trailer_done_editing,편집 완료,,Done editing
+trailer_edit_prompt,프롬프트 편집,,Edit prompt
+trailer_hide_context,컨텍스트 숨기기,,Hide context
+trailer_context,컨텍스트,,Context
+trailer_fallback,대체,,Fallback
+trailer_context_story,스토리,,Story
+trailer_context_dialogue,대사,,Dialogue
+trailer_context_sfx,효과음,,SFX
+trailer_seedance_detected, 감지 — 플랫폼에서 생성 ↗,, detected — generate on the platform ↗
+trailer_retrying,재시도 중...,,Retrying...
+trailer_generating,생성 중...,,Generating...
+trailer_failed,실패,,Failed
+trailer_retry,재시도,,Retry
+trailer_ready,준비됨,,Ready
+trailer_regenerate_full_hint,프롬프트로 영상 전체를 다시 생성,,Regenerate the whole video from the prompt
+trailer_generate_all_variants,4개 베리에이션 모두 생성,,Generate all 4 variants
+trailer_all,전체,,All
+trailer_toast_import_csv_first,CSV를 먼저 불러오세요,,Import a CSV first
+trailer_toast_import_csv_first_desc,파일을 더 추가하기 전에 열 매핑을 설정하세요.,,Set up the column mapping before appending more files.
+trailer_toast_no_clips,클립을 찾지 못했습니다,,No clips found
+trailer_toast_no_clips_append_desc,선택한 CSV에서 유효한 클립을 만들지 못했습니다.,,The selected CSV(s) produced no valid clips.
+trailer_toast_clips_appended,클립 추가됨,,Clips appended
+trailer_toast_clips_appended_prefix,클립 ,,Added 
+trailer_toast_clips_appended_mid,개를 파일 ,, clip(s) from 
+trailer_toast_clips_appended_suffix,개에서 추가했습니다.,, file(s).
+trailer_toast_missing_column,필수 열이 없습니다,,Missing required column
+trailer_toast_missing_column_desc,영상 프롬프트(공통 또는 베리에이션) 또는 이미지 프롬프트 열 중 하나 이상을 매핑하세요.,,Please map at least a Video Prompt (generic or variant) or one of the Image Prompt columns.
+trailer_toast_no_clips_mapping_desc,CSV에서 유효한 클립을 만들지 못했습니다. 프롬프트 열에 내용이 있는지 확인하세요.,,CSV produced no valid clips. Check that your prompt column has content.
+trailer_toast_no_match,일치하는 이미지가 없습니다,,No matching images found
+trailer_toast_no_match_desc,"frame1_A, frame1_B, frame2_C 같은 파일명을 사용해 이미지를 클립 베리에이션에 매핑하세요.",,"Use filenames like frame1_A, frame1_B, frame2_C to map images to clip variants."
+trailer_toast_local_assign,이미지를 로컬에 할당했습니다,,Images assigned locally
+trailer_toast_matched_prefix,파일명으로 파일 ,,Matched 
+trailer_toast_matched_suffix,개를 매칭했습니다.,, file(s) by filename.
+trailer_summary_matched_prefix,매칭 ,,matched: 
+trailer_summary_matched_suffix,개 파일,, file(s)
+trailer_summary_invalid_prefix,잘못된 파일명 ,,invalid: 
+trailer_summary_invalid_suffix,개,, name(s)
+trailer_summary_unmatched_prefix,매칭되지 않은 프레임 ,,unmatched: 
+trailer_summary_unmatched_suffix,개,, frame(s)
+trailer_summary_duplicate_prefix,덮어쓴 중복 ,,overwritten: 
+trailer_summary_duplicate_suffix,개,, duplicate(s)
+trailer_toast_images_uploaded,이미지 업로드 완료,,Images uploaded
+trailer_toast_edit_applied,편집 적용됨,,Edit applied
+trailer_toast_edit_applied_desc,편집된 영상을 이 클립에 저장했습니다.,,The edited video was saved to this clip.
+trailer_toast_upload_failed,업로드 실패,,Upload failed
+trailer_toast_upload_failed_start_desc,시작 이미지를 저장하지 못했습니다.,,Could not save the start image.
+trailer_toast_upload_failed_variant_prefix,베리에이션 ,,Could not save variant 
+trailer_toast_upload_failed_variant_suffix, 이미지를 저장하지 못했습니다.,, image.
+trailer_error_upload_start_image,시작 이미지를 스토리지에 업로드하지 못했습니다.,,Failed to upload start image to storage
+trailer_error_no_image_prefix,베리에이션 ,,No image for variant 
+trailer_error_no_image_suffix,에 이미지가 없습니다. 생성 전에 이미지를 업로드하세요.,,. Please upload an image before generating.
+trailer_error_no_prompt_prefix,베리에이션 ,,No prompt for variant 
+trailer_error_no_prompt_suffix,에 프롬프트가 없습니다. 생성 전에 연출 분석을 실행하거나 프롬프트를 입력하세요.,,. Run Direction Analysis (or provide a prompt) before generating.
+trailer_error_unknown,알 수 없는 오류,,Unknown error
+trailer_toast_clip_added_prefix,클립 #,,Clip #
+trailer_toast_clip_added_suffix, 추가됨,, added
+trailer_toast_save_failed,저장 실패,,Save failed
+trailer_confirm_clear_part_prefix,파트 ,,Part 
+trailer_confirm_clear_part_suffix, 클립 전체를 삭제할까요?,, — delete all clips?
+trailer_toast_export_desc,프로젝트를 내보냈습니다.,,Project exported successfully.
+trailer_toast_invalid_project,잘못된 프로젝트 파일,,Invalid project file
+trailer_toast_invalid_project_desc,파일에 유효한 프레임 데이터가 없습니다.,,The file does not contain valid frame data.
+trailer_toast_imported_prefix,클립 ,,Imported 
+trailer_toast_imported_suffix,개를 불러왔습니다.,, clips.
+trailer_toast_import_failed,불러오기 실패,,Import failed
+trailer_toast_import_failed_desc,프로젝트 파일을 해석하지 못했습니다.,,Could not parse the project file.
+trailer_loading,불러오는 중...,,Loading...
+trailer_close_asset_panel,애셋 패널 닫기,,Close asset panel
+trailer_open_asset_panel,애셋 패널 열기,,Open asset panel
+trailer_settings,설정,,Settings
+trailer_directing_style,연출 스타일,,Directing Style
+trailer_style_none,스타일: 없음,,Style: None
+trailer_aspect_ratio,화면 비율,,Aspect Ratio
+trailer_export,내보내기,,Export
+trailer_import_images_csv,이미지 / CSV 불러오기,,Import Images / CSV
+trailer_variant_images,베리에이션 이미지,,Variant Images
+trailer_variant_images_hint,"frame1_A, frame1_B, frame2_C 형식의 파일명 — 파일명 순으로 정렬됩니다.",,"Named frame1_A, frame1_B, frame2_C — sorted by filename."
+trailer_append_csv,CSV 추가,,Append CSV
+trailer_append_csv_hint_prefix,이 파트의 기존 클립 ,,Clips are appended after the existing 
+trailer_append_csv_hint_suffix,개 뒤에 추가됩니다.,, in this part.
+trailer_part,파트,,Part
+trailer_step_1,1단계,,Step 1
+trailer_load_clips,클립 불러오기,,Load Clips
+trailer_no_clips_hint_prefix,파트 ,,No Storyboard clips found for Part 
+trailer_no_clips_hint_suffix,의 스토리보드 클립이 아직 없습니다. 스토리보드 생성을 완료하거나 아래에서 프로젝트 JSON을 불러오세요.,, yet. Complete Storyboard generation or import a Project JSON below.
+trailer_or,또는,,or
+trailer_import_json,프로젝트 JSON에서 불러오기,,Import from Project JSON
+trailer_csv_map_hint,CSV 열을 매핑하세요. 공통 프롬프트와 베리에이션별 영상 프롬프트를 모두 지원합니다.,,Map your CSV columns. Supports both generic and per-variant video prompts.
+trailer_select_column,-- 열 선택 --,,-- Select Column --
+trailer_auto_row_index,-- 자동 (행 번호) --,,-- Auto (row index) --
+trailer_none,-- 없음 --,,-- None --
+trailer_default_col,기본값: 열,,Default: Col
+trailer_frame_number_optional,프레임 번호 (선택),,Frame Number (Optional)
+trailer_dialogue_optional,대사 (선택),,Dialogue (Optional)
+trailer_sfx_optional,효과음 (선택),,Sound Effect (Optional)
+trailer_clip_length_optional,클립 길이 (선택),,Clip Length (Optional)
+trailer_video_api_optional,영상 API (선택),,Video API (Optional)
+trailer_image_variants_optional,이미지 베리에이션 (선택),,Image Variants (Optional)
+trailer_image_prompt,이미지 프롬프트,,Image Prompt
+trailer_video_prompt_variants_optional,영상 프롬프트 베리에이션 (선택),,Video Prompt Variants (Optional)
+trailer_provider_prompts_optional,프로바이더별 프롬프트 (선택),,Provider-Specific Prompts (Optional)
+trailer_prompt,프롬프트,,Prompt
+trailer_back,뒤로,,Back
+trailer_create_storyboard,스토리보드 만들기,,Create Storyboard
+trailer_add_clip,클립 추가,,Add Clip
+trailer_add_clip_tooltip,빈 클립 추가,,Add a blank clip
+trailer_download_zip_tooltip,모든 영상을 ZIP으로 다운로드,,Download all videos as ZIP
+trailer_clear_tooltip,모든 클립을 지우고 처음부터 시작,,Clear all clips and start over
+trailer_edit_video_title,영상 편집,,Edit Video
+trailer_inpaint_warning_prefix,영상 인페인팅은 현재 ,,Video inpainting currently only supports 
+trailer_inpaint_warning_strong,8초 클립,,8-second clips
+trailer_inpaint_warning_suffix,만 지원합니다. 다른 길이의 클립은 거부될 수 있습니다.,,. Clips of other lengths may be rejected.
+propdesigner_detected_ids,감지된 ID,,Detected IDs
+propdesigner_detected_ids_expand,감지된 ID 펼치기,,Expand detected IDs
+propdesigner_detected_ids_collapse,접기,,Collapse
+propdesigner_detected_character_ids,감지된 캐릭터 ID,,Detected Character IDs
+propdesigner_detected_summary_mid,개 ID · 클립 ,, IDs across 
+propdesigner_detected_summary_suffix,개,, clips
+propdesigner_new_id,+ 새 ID,,+ NEW ID
+propdesigner_characters,캐릭터,,Characters
+propdesigner_items,아이템,,Items
+propdesigner_select_all,전체 선택,,Select All
+propdesigner_no_character_ids,감지된 캐릭터 ID 없음,,No character IDs detected
+propdesigner_no_item_ids,감지된 아이템 ID 없음,,No item IDs detected
+propdesigner_move_to_items,클릭하면 아이템으로 이동합니다.,,Click to move to Items.
+propdesigner_move_to_characters,클릭하면 캐릭터로 이동합니다.,,Click to move to Characters.
+propdesigner_toggle_category,분류 전환,,Toggle category
+propdesigner_add,+ 추가,,+ Add
+propdesigner_analyzing,분석 중...,,Analyzing...
+propdesigner_detect_selected_characters,선택 캐릭터 감지,,Detect Selected Characters
+propdesigner_detect_all_characters,전체 캐릭터 감지,,Detect All Characters
+propdesigner_detect_selected_items,선택 아이템 감지,,Detect Selected Items
+propdesigner_detect_all_items,전체 아이템 감지,,Detect All Items
+propdesigner_deselect,선택 해제,,Deselect
+propdesigner_select_for_detection,감지 대상으로 선택,,Select for detection
+propdesigner_appears_in_prefix,클립 ,,Appears in 
+propdesigner_appears_in_suffix,개에 등장. ,, clip(s). 
+propdesigner_remove_from_detection,감지 목록에서 제거,,Remove from detection
+propdesigner_style_profile,스타일 프로필,,Style Profile
+propdesigner_anchor_count_suffix,개 앵커,, anchors
+propdesigner_style_profile_updated_prefix,업데이트 ,,Updated 
+propdesigner_saving,저장 중…,,saving…
+propdesigner_style_profile_hint,프로젝트의 비주얼 스타일을 정의하는 레퍼런스 이미지를 2~4장 업로드하세요. 이 앵커는 모든 프롭 생성에 앞서 전달되며 생성 후 점수 평가 기준으로도 사용됩니다.,,Upload 2–4 reference images that define the project's visual style. These anchors are prepended to every prop generation and scored against after generation.
+propdesigner_anchor_alt_prefix,앵커 ,,Anchor 
+propdesigner_remove_anchor,앵커 제거,,Remove anchor
+propdesigner_add_anchor_image,앵커 이미지 추가,,Add anchor image
+propdesigner_add_short,추가,,Add
+propdesigner_style_rules,스타일 규칙,,Style Rules
+propdesigner_style_rules_placeholder,"예: 플랫 컬러, 두꺼운 검은 외곽선, 그라데이션 없음, 셀 셰이딩",,"e.g. flat fills, thick black outlines, no gradients, cel-shaded"
+propdesigner_save_failed,저장 실패,,Save failed
+propdesigner_upload_failed,업로드 실패,,Upload failed
+propdesigner_upload_failed_status_prefix,업로드 실패 (,,Upload failed (
+propdesigner_upload_failed_status_suffix,),,)
+propdesigner_template_images,템플릿 이미지,,Template Images
+propdesigner_close,닫기,,Close
+propdesigner_custom,커스텀,,Custom
+propdesigner_remove_custom_template,커스텀 템플릿 제거,,Remove custom template
+propdesigner_role_prefix,역할: ,,Role: 
+propdesigner_age_prefix,나이: ,,Age: 
+propdesigner_gender_prefix,성별: ,,Gender: 
+propdesigner_personality_prefix,성격: ,,Personality: 
+propdesigner_character,캐릭터,,Character
+propdesigner_no_design_sheet,아직 디자인 시트가 없습니다,,No design sheet yet
+propdesigner_no_character_selected,선택된 캐릭터 없음,,No character selected
+propdesigner_character_design_prompt,캐릭터 디자인 프롬프트,,Character Design Prompt
+propdesigner_generating,생성 중...,,Generating...
+propdesigner_generate_character,캐릭터 생성,,Generate Character
+propdesigner_templates_selected_suffix,/2개 템플릿 선택됨,,/2 templates selected
+propdesigner_no_template_selected,선택된 템플릿 없음,,No template selected
+propdesigner_storyboard_data,스토리보드 데이터,,Storyboard Data
+propdesigner_clip_count_suffix,개 클립,, clips
+propdesigner_cols,열,,Cols
+propdesigner_click_to_regenerate,클릭하면 재생성합니다,,Click to regenerate
+propdesigner_gen,생성,,GEN
+propdesigner_col_clip,클립,,Clip
+propdesigner_col_visual,비주얼,,Visual
+propdesigner_col_length,길이,,Length
+propdesigner_col_accumulated_time,누적 시간,,Accumulated Time
+propdesigner_col_background_id,배경 ID,,Background ID
+propdesigner_col_background_prompt,배경 프롬프트,,Background Prompt
+propdesigner_col_story,스토리,,Story
+propdesigner_col_image_prompt_start,이미지 프롬프트 (시작),,Image Prompt (Start)
+propdesigner_col_image_prompt_end,이미지 프롬프트 (끝),,Image Prompt (End)
+propdesigner_col_video_prompt,비디오 프롬프트,,Video Prompt
+propdesigner_col_sora_video_prompt,Sora 비디오 프롬프트,,Sora Video Prompt
+propdesigner_col_reference_image,레퍼런스 이미지,,Reference Image
+propdesigner_col_dialogue_ko,대사 (Ko),,Dialogue (Ko)
+propdesigner_col_dialogue_en,대사 (En),,Dialogue (En)
+propdesigner_col_sfx_ko,효과음 (Ko),,SFX (Ko)
+propdesigner_col_sfx_en,효과음 (En),,SFX (En)
+propdesigner_col_bgm_ko,BGM (Ko),,BGM (Ko)
+propdesigner_col_bgm_en,BGM (En),,BGM (En)
+propdesigner_title,디자인 시트 생성기,,Design Sheet Generator
+propdesigner_subtitle_character,캐릭터 디자인 및 레퍼런스 관리,,Character Design & Reference Management
+propdesigner_subtitle_prop,프롭 디자인 및 레퍼런스 관리,,Prop Design & Reference Management
+propdesigner_easy_mode,간편 모드,,Easy Mode
+propdesigner_generate_all_missing,없는 디자인 시트를 모두 생성합니다,,Generate all missing design sheets
+propdesigner_generate_all,전체 생성,,Generate All
+propdesigner_processing,처리 중...,,Processing...
+propdesigner_preparing,준비 중...,,Preparing...
+propdesigner_uploading,업로드 중...,,Uploading...
+propdesigner_retrying,재시도 중...,,Retrying...
+propdesigner_generation_failed,생성 실패,,Generation Failed
+propdesigner_cancel,취소,,Cancel
+propdesigner_retry,재시도,,Retry
+propdesigner_regenerate,재생성,,Regenerate
+propdesigner_generate,생성,,Generate
+propdesigner_display_name,표시 이름,,Display Name
+propdesigner_save,저장,,Save
+propdesigner_edit_name,이름 수정,,Edit name
+propdesigner_download_design_sheet,디자인 시트 다운로드,,Download design sheet
+propdesigner_delete_prop,프롭 삭제,,Delete prop
+propdesigner_delete_confirm_prefix,"""",,"Delete """
+propdesigner_delete_confirm_suffix,"""을(를) 삭제하시겠습니까?",,"""?"
+propdesigner_visual_description_en,비주얼 설명 (EN),,Visual Description (EN)
+propdesigner_purpose_context_ko,용도/맥락 (KO),,Purpose/Context (KO)
+propdesigner_template_reference_hint,템플릿 이미지를 이 캐릭터의 레퍼런스로 사용합니다,,Use template images as a reference for this character
+propdesigner_template_reference,템플릿 레퍼런스,,Template Reference
+propdesigner_template_change_suffix,/2 — 변경,,/2 — change
+propdesigner_upload_reference_images,레퍼런스 이미지 업로드 (여러 장),,Upload Reference Images (Multiple)
+propdesigner_reference_alt_prefix,레퍼런스 ,,Reference 
+propdesigner_remove_reference_prefix,레퍼런스 제거 ,,Remove reference 
+propdesigner_advanced_settings,고급 설정,,Advanced Settings
+propdesigner_character_master,캐릭터 마스터:,,Character Master:
+propdesigner_character_master_hint,이 캐릭터를 시리즈 캐릭터 마스터에 연결합니다. 외형이 시드로 적용되고 프롬프트 매칭을 위해 해당 ID가 기록됩니다.,,"Link this character to a series character master, seeding its appearance and recording this ID for prompt matching"
+propdesigner_not_linked,연결 안 됨,,Not linked
+propdesigner_not_in_series_suffix, (이 시리즈에 없음),, (not in this series)
+propdesigner_starting_ref,시작 레퍼런스:,,Starting Ref:
+propdesigner_template_alt_prefix,템플릿 ,,Template 
+propdesigner_add_to_templates,템플릿에 추가,,Add to Templates
+propdesigner_save_template,템플릿 저장,,Save Template
+propdesigner_variant_information,배리언트 정보,,Variant Information
+propdesigner_based_on,기준:,,Based on:
+propdesigner_ref_linked,✓ 레퍼런스 연결됨,,✓ ref linked
+propdesigner_variant_type,유형:,,Type:
+propdesigner_visual_changes,비주얼 변경:,,Visual Changes:
+propdesigner_appearing_scenes_context,등장 장면 맥락,,Appearing Scenes Context
+propdesigner_more_suffix,개 더...,, more...
+propdesigner_design_sheet_prompt_easy,디자인 시트 프롬프트 (간편 모드),,Design Sheet Prompt (Easy Mode)
+propdesigner_design_sheet_prompt_advanced,디자인 시트 프롬프트 (고급),,Design Sheet Prompt (Advanced)
+propdesigner_template_applied,템플릿 적용됨,,Template Applied
+propdesigner_genre_prefix,장르: ,,Genre: 
+propdesigner_style_prefix,스타일: ,,Style: 
+propdesigner_items_suffix,개 항목,, items
+propdesigner_status_queued,대기 중,,Queued
+propdesigner_status_preparing,준비 중,,Preparing
+propdesigner_status_generating,생성 중,,Generating
+propdesigner_status_uploading,업로드 중,,Uploading
+propdesigner_status_done,완료,,Done
+propdesigner_status_failed,실패,,Failed
+propdesigner_status_cancelled,취소됨,,Cancelled
+propdesigner_status_retrying,재시도 중,,Retrying
+propdesigner_characters_and_items,캐릭터 & 아이템,,Characters & Items
+propdesigner_page_title,캐릭터 & 프롭 디자이너,,Character & Prop Designer
+propdesigner_page_subtitle,스토리보드에서 캐릭터와 프롭을 감지하고 디자인합니다,,Detect and design characters and props from your storyboard
+propdesigner_import_csv,CSV 가져오기,,Import CSV
+propdesigner_export_session_title,세션을 JSON으로 내보내기,,Export session as JSON
+propdesigner_export,내보내기,,Export
+propdesigner_import_session_title,JSON에서 세션 가져오기,,Import session from JSON
+propdesigner_import,가져오기,,Import
+propdesigner_character_labeling_hint,캐릭터 라벨링 도구로 이동해 이 시리즈의 마스터 캐릭터를 에피소드와 대조합니다,,Jump to the Character Labeling tool to sync this series' master characters against an episode
+propdesigner_character_labeling,캐릭터 라벨링,,Character Labeling
+propdesigner_genre_placeholder,예: 하이 판타지,,"e.g., High Fantasy"
+propdesigner_add_manual_id,수동 ID 추가,,Add Manual ID
+propdesigner_add_manual_id_hint,IDConverter 용어집에 없는 ID를 직접 추가합니다.,,Manually add IDs missing from the IDConverter glossary.
+propdesigner_dismiss,닫기,,Dismiss
+propdesigner_no_storyboard_data,스토리보드 데이터 없음,,No Storyboard Data
+propdesigner_no_storyboard_hint,스토리보드를 생성하거나 스토리보드 데이터가 담긴 CSV 파일을 가져오세요.,,Generate a storyboard or import a CSV file with storyboard data.
+propdesigner_import_storyboard_csv,스토리보드 CSV 가져오기,,Import Storyboard CSV
+propdesigner_using_imported_csv_prefix,가져온 CSV 데이터 사용 중 (클립 ,,Using imported CSV data (
+propdesigner_using_imported_csv_suffix,개),, clips)
+propdesigner_clear_import,가져오기 해제,,Clear Import
+propdesigner_detect_all_hint,모든 캐릭터와 아이템에 대해 감지를 실행합니다,,Run detection for all characters and objects
+propdesigner_generate_sheets,시트 생성,,Generate Sheets
+propdesigner_clear_all_confirm,프롭 디자이너 데이터를 모두 삭제할까요? Firestore 프롭과 S3 이미지가 삭제됩니다.,,Clear all PropDesigner data? This deletes Firestore props and S3 images.
+propdesigner_clear_all_title,프롭 디자이너 데이터 전체 삭제 (Firestore + S3),,Clear all PropDesigner data (Firestore + S3)
+propdesigner_clear_all,전체 삭제,,Clear All
+propdesigner_detect_characters_failed,캐릭터 감지에 실패했습니다,,Failed to detect characters
+propdesigner_detect_objects_failed,아이템 감지에 실패했습니다,,Failed to detect objects
+propdesigner_parse_session_failed_prefix,"세션 파일을 읽지 못했습니다: ",,"Failed to parse session file: "
+propdesigner_unknown_error,알 수 없는 오류,,Unknown error
+direction_analysis_title,연출 분석,,Direction Analysis
+direction_analysis_subtitle,아키타입 태깅 및 연출 프롬프트 생성,,Archetype tagging and direction prompt generation
+direction_analysis_completed_label,"완료: ",,"Completed: "
+direction_analysis_run,연출 분석 실행,,Run Direction Analysis
+direction_analysis_cancel,취소,,Cancel
+direction_analysis_download_csv,CSV 다운로드,,Download CSV
+direction_analysis_analyzing_clips,클립 분석 중...,,Analyzing clips...
+direction_analysis_running_all,모든 클립에 대해 분석을 실행하는 중입니다...,,Running analysis for all clips...
+direction_analysis_clip_analysis,클립 분석,,Clip Analysis
+direction_analysis_storyboard_required,4b 단계의 스토리보드 생성을 먼저 완료해 주세요.,,Complete Stage 4b storyboard generation first.
+direction_analysis_storyboard_missing_title,스토리보드 없음,,Storyboard missing
+direction_analysis_storyboard_missing_desc,4b 단계를 먼저 완료해 주세요.,,Complete Stage 4b first.
+direction_analysis_failed,연출 분석에 실패했습니다.,,Direction analysis failed.
+direction_analysis_submit_failed_title,제출 실패,,Submission failed
+direction_analysis_submit_failed,작업 제출에 실패했습니다.,,Job submission failed.
+direction_analysis_table_scene,씬,,Scene
+direction_analysis_table_clip,클립,,Clip
+direction_analysis_table_story,스토리,,Story
+direction_analysis_table_direction,연출 분석,,Direction Analysis
+direction_analysis_table_status,상태,,Status
+direction_analysis_table_empty,4b 단계에서 스토리보드 생성을 먼저 완료해 주세요.,,Complete storyboard generation in Stage 4b first.
+direction_analysis_no_result,분석 결과 없음,,No analysis result
+direction_analysis_pending,대기 중...,,Pending...
+direction_analysis_category,"카테고리: ",,"Category: "
+direction_analysis_archetype,"아키타입: ",,"Archetype: "
+direction_analysis_dynamic,다이내믹,,Dynamic
+direction_analysis_static_description,정적 묘사,,Static Description
+direction_analysis_lighting,조명,,Lighting
+direction_analysis_avoid,제외 요소,,Avoid
+direction_analysis_audio_notes,오디오 노트,,Audio Notes
+direction_analysis_video_prompt_a,비디오 프롬프트 (A),,Video Prompt (A)
+direction_analysis_archetype_pursuit,추격,,Pursuit
+direction_analysis_archetype_duel,대결,,Duel
+direction_analysis_archetype_impact,충격,,Impact
+direction_analysis_archetype_journey,여정,,Journey
+direction_analysis_archetype_atmosphere,분위기,,Atmosphere
+direction_analysis_archetype_reveal,반전,,Reveal
+direction_analysis_archetype_confrontation,대치,,Confrontation
+direction_analysis_archetype_interrogation,심문,,Interrogation
+direction_analysis_archetype_negotiation,협상,,Negotiation
+video_script_title,영상 대본,,Video Script
+video_script_back,뒤로,,Back
+video_script_back_title,이전 단계로 돌아가기,,Back to the previous stage
+video_script_part_prefix,파트,,Part
+video_script_description,"이 에피소드를 감독 시점으로 읽습니다 — ""이 시리즈를 어떻게 연출하는가""에서 ""이 씬을 어떻게 컷하는가""까지.",,"Director-level read of this episode — from ""how this series is directed"" down to ""how this scene is cut""."
+video_script_no_adaptation,이 파트에는 아직 스토리 각색이 없습니다 — 스토리 각색을 먼저 완료해 주세요.,,No story adaptation for this part yet — complete Story Adaptation first.
+video_script_episode_goal,에피소드 목표,,Episode Goal
+video_script_emotion_curve,감정 곡선,,Emotion Curve
+video_script_directing_intent,연출 의도,,Directing Intent
+video_script_emotion,감정,,Emotion
+video_script_rhythm,리듬,,Rhythm
+video_script_camera_strategy,카메라 전략,,Camera Strategy
+video_script_action_script,액션 스크립트,,Action Script
+video_script_dialogue,대사,,Dialogue
+video_script_shot_breakdown,샷 분해,,Shot Breakdown
+video_script_shot,샷,,Shot
+video_script_size,사이즈,,Size
+video_script_duration,길이,,Duration
+video_script_content,내용,,Content
+video_script_transition,전환,,Transition
+video_script_no_fields,이 씬에는 아직 기록된 연출 정보가 없습니다.,,No directorial fields recorded for this scene yet.
+video_script_series_guide,시리즈 영상 가이드,,Series Video Guide
+video_script_affects_all_episodes,이 시리즈의 모든 에피소드에 적용됩니다,,affects all episodes in this series
+video_script_edit,편집,,Edit
+video_script_regenerate,재생성,,Regenerate
+video_script_regenerate_title,원본 자료를 기준으로 시리즈의 연출 정체성을 다시 판단합니다,,Re-judge the series' directing identity from the source material
+video_script_save,저장,,Save
+video_script_cancel,취소,,Cancel
+video_script_loading_guide,시리즈 영상 가이드를 불러오는 중…,,Loading series video guide…
+video_script_load_failed,시리즈 영상 가이드를 불러오지 못했습니다,,Failed to load series video guide
+video_script_save_failed,시리즈 영상 가이드를 저장하지 못했습니다,,Failed to save series video guide
+video_script_regenerate_failed,시리즈 영상 가이드를 재생성하지 못했습니다,,Failed to regenerate series video guide
+video_script_series_title,시리즈 제목,,Series Title
+video_script_genre,장르,,Genre
+video_script_directing_philosophy,연출 철학,,Directing Philosophy
+video_script_directing_philosophy_hint,"장비와 기법의 언어로 작성하세요 — 홀드 길이, 렌즈, 커팅 리듬, 블로킹. 형용사는 쓰지 마세요.",,"Equipment and technique language — hold length, lens, cutting rhythm, blocking. Not adjectives."
+video_script_world_tone,세계관 톤,,World Tone
+video_script_visual_motifs,반복 비주얼 모티프,,Recurring Visual Motifs
+video_script_hint_one_per_line,한 줄에 하나씩 입력하세요.,,One per line.
+video_script_prohibitions,금지 사항,,Prohibitions
+video_script_prohibitions_hint,"한 줄에 하나씩 입력하세요. 부정형의 검증 가능한 제약 — 자동 검사가 가능한 유일한 항목입니다.",,"One per line. Negative, checkable constraints — these are the only field that can be linted."
+video_script_save_version_note,저장하면 가이드 버전이 올라갑니다. 변경 전에 생성된 에피소드는 더 이상 가이드와 일치하지 않을 수 있습니다.,,Saving bumps the guide version; episodes generated before the change may no longer match it.
+video_script_character_notes,캐릭터 연출 노트,,Character Directing Notes
+direction_analysis_submit_job_failed,연출 분석 작업 제출에 실패했습니다,,Failed to submit direction analysis job
+direction_analysis_cancel_job_failed,작업 취소에 실패했습니다,,Failed to cancel job
+direction_analysis_unknown_error,알 수 없는 오류,,Unknown error
+story_adaptation_tip_title,여기서 바로 시작할 수 있습니다.,,You can start here directly.
+story_adaptation_tip_body,"이전 단계를 먼저 실행할 필요가 없습니다. 아래에서 .txt 파일로 원고를 가져온 뒤 각색을 실행하세요. 결과는 스토리보드를 생성할 때 자동으로 적용됩니다.",,"No need to run earlier stages first — just import your story as a .txt file below, then run the adaptation. The result will automatically be applied when you generate the storyboard."
+story_adaptation_part,파트,,Part
+story_adaptation_preview,미리보기,,Preview
+story_adaptation_chars,자,,chars
+story_adaptation_source_missing,"이 파트의 원문이 지금은 불러와 있지 않습니다. 파트를 전환해 저장된 각색을 검토하거나, .txt 파일을 가져와 다시 생성할 수 있습니다.",,"Source text for this saved part is not loaded right now. You can still switch parts and review the saved adaptation below, or import a .txt file to regenerate it."
+story_adaptation_no_parts_hint,위에서 .txt 파일을 가져와 시작하세요 — 전체 파이프라인 흐름을 원한다면 2단계(스토리 분할)를 먼저 완료해 주세요.,,Import a .txt file above to get started — or complete Stage 2 (Story Splitter) first if you prefer the full pipeline flow.
+story_adaptation_conditions,생성 조건,,Generation Conditions
+story_adaptation_source_text,원문,,Source Text
+story_adaptation_import_txt,.txt 가져오기,,Import .txt
+story_adaptation_target_duration,목표 시간,,Target Duration
+story_adaptation_genre,장르,,Genre
+story_adaptation_genre_auto,자동 감지,,Auto-detect
+story_adaptation_composition,생성 구성,,Generation Setup
+story_adaptation_cut_count,총 컷 갯수,,Total Cut Count
+story_adaptation_cut_count_hint,누적 시간에 관계없이 정확히 이 수만큼 클립을 생성합니다 (스토리 보드 단계에 적용),,Generates exactly this many clips regardless of total duration (applied at the storyboard stage)
+story_adaptation_directing_style,디렉팅 스타일 (스토리보드 힌트),,Directing Style (storyboard hint)
+story_adaptation_directing_style_none,선택 안 함,,None
+story_adaptation_additional_settings,추가 설정,,Additional Settings
+story_adaptation_active,사용 중,,active
+story_adaptation_custom_instructions,커스텀 지시문 (선택),,Custom Instructions (optional)
+story_adaptation_custom_instructions_placeholder,각색 모델에 전달할 추가 지침을 입력하세요...,,Add extra guidance for the adaptation model...
+story_adaptation_evaluation,평가,,Evaluation
+story_adaptation_skip_rag,데이터셋 컨텍스트 미사용,,No dataset context
+story_adaptation_skip_rag_hint,(A/B 평가 — 예시 주입을 비활성화합니다),,(A/B evaluation — disables example injection)
+story_adaptation_cancel,생성 취소,,Cancel Generation
+story_adaptation_generate_script,스토리 각색 생성,,Generate Adaptation
+story_adaptation_regenerate_adaptation,스토리 각색 재생성,,Regenerate Adaptation
+story_adaptation_regenerate_script,스크립트 재생성,,Regenerate Script
+story_adaptation_compare,컨텍스트 사용/미사용 비교,,Compare with/without context
+story_adaptation_compare_hint,데이터셋 컨텍스트를 사용한 경우와 사용하지 않은 경우로 각색을 두 번 실행해 차이를 비교합니다.,,Run the adaptation twice — with and without dataset context — to compare the difference.
+story_adaptation_generating,스크립트 생성 중,,Generating script
+story_adaptation_script,스크립트,,Script
+story_adaptation_scenes_suffix,장면,,scenes
+story_adaptation_clips_suffix,클립,,clips
+story_adaptation_clip_singular,클립,,clip
+story_adaptation_video_script,비디오 스크립트,,Video Script
+story_adaptation_video_script_hint,"이 에피소드의 비디오 스크립트를 확인합니다 — 장면별 연출 의도, 액션 스크립트, 대사",,"Read this episode's Video Script — directing intent, action script and dialogue per scene"
+story_adaptation_download,다운로드,,Download
+story_adaptation_delete,삭제,,Delete
+story_adaptation_meta_genre,"장르: ",,"Genre: "
+story_adaptation_meta_total_duration,"총 길이: ",,"Total Duration: "
+story_adaptation_meta_est_clip_duration,"예상 클립 길이: ",,"Est. Clip Duration: "
+story_adaptation_budget_over,목표 시간 초과,,Over target by
+story_adaptation_budget_actual,실제,,actual
+story_adaptation_budget_target,목표,,target
+story_adaptation_budget_note,분할된 클립은 최소 길이에 고정되어 더 이상 줄일 수 없습니다.,,Split clips are pinned at the grid floor and cannot be shortened further to close the gap.
+story_adaptation_direction_validation,연출 문법 검증:,,Direction validation:
+story_adaptation_severity_hard,경고,,HARD
+story_adaptation_severity_warn,주의,,WARN
+story_adaptation_severity_info,정보,,INFO
+story_adaptation_generate_storyboard,스크립트 생성,,Generate Script
+story_adaptation_cancel_storyboard,스크립트 생성 취소,,Cancel Script Generation
+story_adaptation_storyboard_generating,스크립트 생성 중,,Generating script...
+story_adaptation_storyboard_failed,스크립트 생성 실패,,Script generation failed
+story_adaptation_storyboard_generated,스크립트 생성 완료,,Script generated
+story_adaptation_storyboard_needs_script,먼저 위에서 스크립트를 생성하세요,,Generate a script above first
+story_adaptation_storyboard_script_regenerating,스크립트를 재생성하는 중입니다,,Script is regenerating
+story_adaptation_no_source_title,원문 없음,,No source text
+story_adaptation_no_source_desc,먼저 원고를 가져오거나 2단계 분할을 완료해 주세요.,,Upload story text first or complete Stage 2 splitting.
+story_adaptation_submit_failed_title,제출 실패,,Submission failed
+story_adaptation_submit_failed,작업 제출에 실패했습니다.,,Job submission failed.
+story_adaptation_failed,스토리 각색에 실패했습니다.,,Story adaptation failed.
+story_adaptation_comparison_failed_title,비교 실패,,Comparison failed
+story_adaptation_comparison_failed,비교 작업 제출에 실패했습니다.,,Comparison submission failed.
+story_adaptation_delete_scene_confirm,이 장면을 삭제할까요? 되돌릴 수 없습니다.,,Delete this scene? This cannot be undone.
+story_adaptation_storyboard_started_title,스토리보드 생성을 시작했습니다,,Storyboard generation started
+story_adaptation_storyboard_started_desc,작업이 완료되면 진행 상황이 표시됩니다.,,You will see progress once the job completes.
+story_adaptation_storyboard_cancelled,스토리보드 생성을 취소했습니다,,Storyboard generation cancelled
+story_adaptation_storyboard_cancel_failed,스토리보드 생성 취소에 실패했습니다,,Failed to cancel storyboard generation
+story_adaptation_unknown_error,알 수 없는 오류가 발생했습니다.,,An unknown error occurred.
+story_adaptation_col_clip,클립,,Clip
+story_adaptation_col_story,스토리,,Story
+story_adaptation_col_dialogue,대사,,Dialogue
+story_adaptation_scene,장면,,Scene
+story_adaptation_no_clips,이 장면에는 클립이 없습니다.,,No clips in this scene.
+story_adaptation_empty,비어있음,,Empty
+story_adaptation_move_scene_up,장면 위로 이동,,Move scene up
+story_adaptation_move_scene_down,장면 아래로 이동,,Move scene down
+story_adaptation_delete_scene,장면 삭제,,Delete scene
+story_adaptation_detail_saved,저장됨,,Saved
+story_adaptation_detail_save,저장,,Save
+story_adaptation_detail_close,닫기,,Close
+story_adaptation_action_script,액션 스크립트,,Action Script
+story_adaptation_detail_background,배경,,Background
+story_adaptation_detail_focus_points,주목지점,,Focus Points
+story_adaptation_detail_focus_subject,인물/아이템,,Character / Item
+story_adaptation_detail_subject_placeholder,인물 / 아이템,,Character / Item
+story_adaptation_detail_focus_action,행동,,Action
+story_adaptation_detail_focus_expression,표정,,Expression
+story_adaptation_detail_emotions_placeholder,"이름: 감정, 이름: 감정",,"name: emotion, name: emotion"
+story_adaptation_detail_focus_mood,분위기,,Mood
+story_adaptation_detail_narration,나레이션,,Narration
+story_adaptation_detail_trailer_script,트레일러 스크립트,,Trailer Script
+story_adaptation_expand_all,전체 펼치기,,Expand all
+story_adaptation_collapse_all,전체 접기,,Collapse all
+story_adaptation_beat,"비트: ",,"Beat: "
+story_adaptation_cinematic,"연출: ",,"Cinematic: "
+story_adaptation_clip_action,행동,,Action
+story_adaptation_clip_dialogue,대사,,Dialogue
+story_adaptation_clip_dialogue_placeholder,대사 (선택),,Optional dialogue...
+story_adaptation_clip_emotional_beat,감정 비트,,Emotional Beat
+story_adaptation_clip_more,더보기,,More
+story_adaptation_clip_less,접기,,Less
+story_adaptation_clip_focus_character,주요 인물,,Focus Character
+story_adaptation_clip_atmosphere,분위기,,Atmosphere
+story_adaptation_clip_background_context,배경 설명,,Background Context
+story_adaptation_clip_character_emotions,캐릭터 감정,,Character Emotions
+story_adaptation_clip_characters_featured,등장 인물,,Characters Featured
+story_adaptation_clip_internal_thought,내면 독백,,Internal Thought
+story_adaptation_clip_prop_notes,소품 메모,,Prop Notes
+story_adaptation_clip_optional_placeholder,선택 사항...,,Optional...
+story_adaptation_clip_edit_emotion,클릭해 감정을 수정합니다,,Click to edit emotion
+story_adaptation_reasoning,근거,,Reasoning
+story_adaptation_reasoning_confidence,확신도,,confidence
+story_adaptation_reasoning_goal,"목표: ",,"Goal: "
+story_adaptation_reasoning_arc,"감정선: ",,"Arc: "
+story_adaptation_reasoning_must_notice,"필수 인지: ",,"Must notice: "
+story_adaptation_reasoning_question,"관객 질문: ",,"Question: "
+story_adaptation_reasoning_primary_focus,주요 초점,,Primary Focus
+story_adaptation_reasoning_primary_focus_placeholder,관객이 반드시 봐야 할 대상...,,Who or what the audience must see...
+story_adaptation_reasoning_ignore,무시,,Ignore
+story_adaptation_reasoning_ignore_placeholder,"예: 배경, 소품",,"e.g. background, props"
+story_adaptation_rag_skipped,사용된 참고 사례 없음 (RAG 건너뜀),,No references used (RAG skipped)
+story_adaptation_rag_grounded_prefix,PD 승인 참고 사례,,Grounded in
+story_adaptation_rag_grounded_suffix,건에 근거함,," PD-approved references"
+story_adaptation_rag_case,사례,,Case
+story_adaptation_rag_slot,"슬롯: ",,"Slot: "
+story_adaptation_rag_hook,"훅: ",,"Hook: "
+story_adaptation_rag_hook_strength,"훅 강도: ",,"Hook strength: "
+story_adaptation_rag_action,"각색 액션: ",,"Action: "
+story_adaptation_rag_key_line,"핵심 대사: ",,"Key line: "
+story_adaptation_rag_transition,"전환: ",,"Transition: "
+story_adaptation_rag_mg_scene_type,"MG 장면 유형: ",,"MG scene type: "
+story_adaptation_rag_mg_direction,"MG 연출: ",,"MG direction: "
+story_adaptation_hook_opening_hook,도입 훅,,Opening Hook
+story_adaptation_hook_escalation,고조,,Escalation
+story_adaptation_hook_cliffhanger,클리프행어,,Cliffhanger
+story_adaptation_hook_reveal,반전,,Reveal
+story_adaptation_hook_climax,절정,,Climax
+story_adaptation_hook_resolution,마무리,,Resolution
+story_adaptation_goal_shock,충격,,Shock
+story_adaptation_goal_tension,긴장,,Tension
+story_adaptation_goal_emotion,감정,,Emotion
+story_adaptation_goal_none,패턴 없음,,no pattern
+story_adaptation_goal_select,목표 선택…,,Select goal…
+story_adaptation_pattern_select,패턴 선택…,,Select pattern…
+story_adaptation_reason_cut01,불필요한 씬,,Unnecessary scene
+story_adaptation_reason_cut01_hint,화면에 남길 가치가 없어 삭제했습니다.,,The scene earns no screen time and was removed.
+story_adaptation_reason_hook01,약한 도입 훅,,Weak opening hook
+story_adaptation_reason_hook01_hint,도입부가 시청자를 충분히 빠르게 붙잡지 못합니다.,,The opening does not grab the viewer fast enough.
+story_adaptation_reason_order01,씬 순서 오류,,Wrong scene order
+story_adaptation_reason_order01_hint,인과 또는 감정 흐름의 순서가 어긋났습니다.,,Beats arrive out of causal or emotional order.
+story_adaptation_reason_emo01,감정선 이탈,,Emotion curve off
+story_adaptation_reason_emo01_hint,감정의 고조가 평탄하거나 급하거나 잘못 잡혔습니다.,,"The emotional build is flat, rushed, or misjudged."
+story_adaptation_reason_char01,캐릭터 불일치,,Character inconsistency
+story_adaptation_reason_char01_hint,캐릭터의 행동·대사·외형이 설정과 다릅니다.,,"A character acts, speaks, or looks off-model."
+story_adaptation_reason_src01,원작 오독,,Source misread
+story_adaptation_reason_src01_hint,각색이 원작 내용과 어긋납니다.,,The adaptation contradicts the source text.
+story_adaptation_reason_end01,약한 엔딩·클리프행어,,Weak ending / cliffhanger
+story_adaptation_reason_end01_hint,마무리가 힘이 없거나 다음 편으로 끌어당기지 못합니다.,,The closing beat does not land or does not pull forward.
+story_adaptation_reason_len01,분량·호흡,,Length / pacing
+story_adaptation_reason_len01_hint,해당 위치에 비해 분량이 길거나 짧습니다.,,The scene runs long or short for its place in the episode.
+story_adaptation_reason_title,수정 이유를 남겨주세요,,Why did you change this?
+story_adaptation_reason_pending_suffix,건 · 선택 사항이며 건너뛰어도 수정은 이미 저장되었습니다.,," pending · optional — your edits are already saved."
+story_adaptation_reason_dismiss,닫기,,Dismiss
+story_adaptation_reason_pick,이유 선택,,Pick a reason
+story_adaptation_reason_note_placeholder,한 문장으로 이유를 적어주세요,,One sentence — why?
+story_adaptation_reason_save,저장,,Save
+story_adaptation_reason_op_delete,삭제,,deleted
+story_adaptation_reason_op_reorder,순서 변경,,reordered
+story_adaptation_reason_op_patch,수정,,edited
+story_adaptation_cmp_desc,컨텍스트를 사용한 버전이 각색으로 저장되었습니다. 컨텍스트 미사용 버전은 비교용으로만 표시되며 저장되지 않습니다.,,The with-context version has been saved as your adaptation. The without-context version is shown for comparison only and is not saved.
+story_adaptation_cmp_close,닫기,,Close
+story_adaptation_cmp_without,컨텍스트 미사용,,Without context
+story_adaptation_cmp_with_saved,컨텍스트 사용 (저장됨),,With context (saved)
+story_adaptation_cmp_scenes,장면,,Scenes
+story_adaptation_cmp_clips,클립,,Clips
+story_adaptation_cmp_est_duration,예상 길이,,Est. duration
+story_adaptation_cmp_hook_types,훅 유형,,Hook types
+story_adaptation_cmp_archetypes,연출 아키타입,,Direction archetypes
+story_adaptation_cmp_delta,차이 (사용 − 미사용),,Delta (with − without)
+story_adaptation_cmp_est_seconds,예상 초,,Est. seconds
+story_adaptation_cmp_incomplete,한쪽 실행이 완료되지 않았습니다 — 요약 비교에는 두 실행이 모두 필요합니다.,,One run did not complete — the summary comparison needs both runs.
+story_adaptation_cmp_waiting,두 실행이 모두 끝나기를 기다리는 중입니다...,,Waiting for both runs to finish before comparing...
+story_adaptation_cmp_without_preview,컨텍스트 미사용 (미리보기),,Without context (preview)
+story_adaptation_cmp_without_subtitle,RAG를 끈 일회성 실행 — 저장되지 않습니다.,,Throwaway run with RAG disabled — not saved.
+story_adaptation_cmp_with_subtitle,PD 승인 참고 사례에 근거한 정식 각색본.,,Canonical adaptation grounded in PD-approved references.
+story_adaptation_cmp_side_without,컨텍스트 미사용,,Without-context run
+story_adaptation_cmp_side_with,컨텍스트 사용,,With-context run
+story_adaptation_cmp_cancelled,실행이 취소되었습니다,,was cancelled
+story_adaptation_cmp_failed,실행이 실패했습니다,,failed
+story_adaptation_cmp_generating,"생성 중: ",,"Generating "
+
+confirm_delete_title,삭제 확인,,Confirm delete
+confirm_delete_message,삭제하시면 다시 되돌릴 수 없습니다. 정말 삭제하시겠습니까?,,This cannot be undone. Delete anyway?
+confirm_delete_cancel,취소,,Cancel
+confirm_delete_confirm,삭제,,Delete
+storysplitter_upload_txt_only,텍스트 파일(.txt)만 업로드할 수 있습니다.,,Only .txt files can be uploaded.
+storysplitter_upload_too_large,파일이 너무 큽니다 (최대 10MB),,File is too large (10MB max)
+storysplitter_upload_read_error,파일을 읽는 중 오류가 발생했습니다.,,Something went wrong while reading the file.
+storysplitter_recommended_limit,권장 한도,,recommended limit
+storysplitter_large_input_danger_title,대용량 입력 — 처리 시간이 길어질 수 있습니다,,Large input — processing may take a while
+storysplitter_large_input_danger_body,"현재 입력({current}자)이 권장 한도({limit}자)를 초과합니다. 처리는 가능하지만 AI 분석 단계를 병렬로 나누어 실행하므로 완료까지 수 분이 소요될 수 있습니다. 안정적인 처리를 위해 에피소드당 8,000자 기준으로 분량을 확인해 주세요.",,"The current input ({current} characters) is over the recommended limit ({limit}). It will still run, but the AI analysis stage is split across parallel batches, so it can take several minutes. For a stable run, aim for about 8,000 characters per episode."
+storysplitter_large_input_warn_title,대용량 입력 — 처리 가능하나 주의 필요,,"Large input — workable, but worth a look"
+storysplitter_large_input_warn_body,"현재 입력({current}자)이 {limit}자를 초과합니다. 분할 및 분석은 정상적으로 진행되며, 파트 수를 늘릴수록 더 정확한 분석이 가능합니다.",,The current input ({current} characters) is over {limit}. Splitting and analysis run normally; raising the part count makes the analysis more accurate.
+mithril_stage_skipped_single_chapter,건너뜀 (단일 회차 업로드),,Skipped (Single Chapter upload)
+id_converter_glossary_dropped_title,용어집에서 삭제된 장소,,Locations dropped from glossary
+id_converter_glossary_dropped_body,"이번 재실행으로 용어집에서 장소가 삭제되었으나, 다음 배경이 해당 장소를 계속 참조하고 있습니다:
+
+{rooms}
+
+되돌리면 이전 용어집이 복원됩니다. 변환된 텍스트는 이미 새 용어집 기준으로 생성되었으므로, 되돌린 뒤 변환을 다시 실행해 주세요.",,"This rerun removed location(s) from the glossary that the following background(s) still resolve to:
+
+{rooms}
+
+Reverting restores the previous glossary. The converted text was already produced against the new one, so rerun the conversion after reverting."
+id_converter_glossary_revert_confirm,용어집 되돌리기,,Revert Glossary
+mithril_assets_section,에셋,,Assets
+mithril_assets_characters,캐릭터,,Characters
+mithril_assets_objects,오브젝트,,Objects
+mithril_assets_backgrounds,배경,,Backgrounds
+mithril_asset_rename,에셋 이름 변경,,Rename asset
+mithril_asset_remove,에셋에서 제거,,Remove from assets

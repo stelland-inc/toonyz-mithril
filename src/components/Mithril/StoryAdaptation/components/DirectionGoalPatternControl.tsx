@@ -2,14 +2,18 @@
 
 import { useState, useRef, useEffect } from "react";
 import { ChevronDown } from "lucide-react";
+import { useLanguage } from "@/contexts/LanguageContext";
+import type { TranslationKey } from "@/lib/i18n";
 import type { DirectionGoal } from "../../config/directionGrammar";
 import { getPatternsByGoal, getPattern } from "../../config/directionGrammar";
 
-const GOAL_CONFIG: Record<DirectionGoal, { label: string; className: string }> = {
-  shock:   { label: "Shock",   className: "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300" },
-  tension: { label: "Tension", className: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300" },
-  emotion: { label: "Emotion", className: "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-900 dark:bg-violet-950/60 dark:text-violet-300" },
+const GOAL_CONFIG: Record<DirectionGoal, { labelKey: TranslationKey; className: string }> = {
+  shock:   { labelKey: "story_adaptation_goal_shock",   className: "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300" },
+  tension: { labelKey: "story_adaptation_goal_tension", className: "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300" },
+  emotion: { labelKey: "story_adaptation_goal_emotion", className: "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-900 dark:bg-violet-950/60 dark:text-violet-300" },
 };
+
+const GOAL_ORDER: DirectionGoal[] = ["shock", "tension", "emotion"];
 
 interface Props {
   goal?: DirectionGoal;
@@ -18,6 +22,7 @@ interface Props {
 }
 
 export function DirectionGoalPatternControl({ goal, patternId, onChange }: Props) {
+  const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [pendingGoal, setPendingGoal] = useState<DirectionGoal | undefined>(undefined);
   const ref = useRef<HTMLDivElement>(null);
@@ -71,7 +76,9 @@ export function DirectionGoalPatternControl({ goal, patternId, onChange }: Props
             : "border-gray-200 bg-gray-50 text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400"
         } ${onChange ? "cursor-pointer hover:opacity-80" : "cursor-default"}`}
       >
-        {goal && patternId ? `${goal} · ${patternId}` : "no pattern"}
+        {goal && patternId && config
+          ? `${t(config.labelKey)} · ${patternId}`
+          : t("story_adaptation_goal_none")}
         {onChange && <ChevronDown className="h-2.5 w-2.5 opacity-60" />}
       </button>
 
@@ -85,10 +92,10 @@ export function DirectionGoalPatternControl({ goal, patternId, onChange }: Props
             onChange={handleGoalChange}
             className="w-full rounded border border-gray-300 bg-white px-2 py-1 text-xs dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
           >
-            <option value="" disabled>Select goal…</option>
-            <option value="shock">Shock</option>
-            <option value="tension">Tension</option>
-            <option value="emotion">Emotion</option>
+            <option value="" disabled>{t("story_adaptation_goal_select")}</option>
+            {GOAL_ORDER.map((goalId) => (
+              <option key={goalId} value={goalId}>{t(GOAL_CONFIG[goalId].labelKey)}</option>
+            ))}
           </select>
 
           {pendingGoal && (
@@ -97,7 +104,7 @@ export function DirectionGoalPatternControl({ goal, patternId, onChange }: Props
               onChange={handlePatternChange}
               className="w-full rounded border border-gray-300 bg-white px-2 py-1 text-xs dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
             >
-              <option value="" disabled>Select pattern…</option>
+              <option value="" disabled>{t("story_adaptation_pattern_select")}</option>
               {patternsForGoal.map((p) => (
                 <option key={p.id} value={p.id} title={p.mithrilUsage}>
                   {p.id} — {p.patternName}
