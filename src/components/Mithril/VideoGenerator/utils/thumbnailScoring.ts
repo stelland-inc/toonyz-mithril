@@ -11,6 +11,10 @@ export interface ScoredCandidate extends ThumbnailClip {
   score: number;
 }
 
+// The Korean entries below are match terms scanned against `videoPrompt`, not UI copy:
+// they are compared, never rendered, so translating them would silently stop the
+// scorer from matching Korean prompts.
+/* eslint-disable mithril/no-raw-hangul */
 const TENSION_KEYWORDS = [
   // English
   'confronts', 'reveals', 'screams', 'runs', 'collapses', 'stares',
@@ -31,6 +35,7 @@ const TRANSITION_KEYWORDS = [
   'fade in', 'fade out', 'dissolve', 'cut to black', 'transition',
   'establishing shot', '전환', '페이드',
 ];
+/* eslint-enable mithril/no-raw-hangul */
 
 function scoreClip(clip: ThumbnailClip, isLastInScene: boolean): number {
   let score = 0;

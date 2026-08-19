@@ -1957,6 +1957,8 @@ export const TRANSLATIONS = {
   i2v_source_text_upload: { ko: "원본 텍스트 파일 업로드 (.txt)", en: "Upload source text file (.txt)" },
   i2v_custom_instructions_placeholder: { ko: "강조하거나 누락하고 싶은 흐름을 적어주세요...", en: "Note any beats you want emphasised or left out..." },
   i2v_csv_video_platform_detected: { ko: "감지 — 플랫폼에서 생성 ↗", en: "detected — generate on the platform ↗" },
+  storyboard_pending_direction_analysis: { ko: "연출 분석 후 생성됨", en: "Generated after direction analysis" },
+  styleconverter_image_weight: { ko: "이미지 가중치", en: "Image weight" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

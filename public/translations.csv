@@ -1963,3 +1963,5 @@ i2v_preset_modern_action_fantasy_desc,현대 도시 배경의 게이트/헌터 �
 i2v_source_text_upload,원본 텍스트 파일 업로드 (.txt),,Upload source text file (.txt)
 i2v_custom_instructions_placeholder,강조하거나 누락하고 싶은 흐름을 적어주세요...,,Note any beats you want emphasised or left out...
 i2v_csv_video_platform_detected,감지 — 플랫폼에서 생성 ↗,,detected — generate on the platform ↗
+storyboard_pending_direction_analysis,연출 분석 후 생성됨,,Generated after direction analysis
+styleconverter_image_weight,이미지 가중치,,Image weight

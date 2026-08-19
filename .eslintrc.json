@@ -23,10 +23,7 @@
         "src/components/Mithril/ModelsLabStyleConverter/**",
         "src/components/Mithril/NsfwTextToVideoGenerator/**",
         "src/components/Mithril/QaReview/**",
-        "src/components/Mithril/StoryboardGenerator/**",
         "src/components/Mithril/Studio/**",
-        "src/components/Mithril/StyleConverter/**",
-        "src/components/Mithril/VideoGenerator/**",
         "src/components/Mithril/VideoInpaint/**",
         "src/components/Mithril/VideoToVideo/**"
       ],
