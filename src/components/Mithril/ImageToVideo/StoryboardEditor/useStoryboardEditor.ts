@@ -682,6 +682,10 @@ export function useStoryboardEditor() {
           );
         };
 
+        // Column-header aliases for an imported CSV, not UI copy: the Korean strings
+        // are the header text a user's own file may carry, so they are matched, never
+        // rendered. Translating them would break import of existing sheets.
+        /* eslint-disable mithril/no-raw-hangul */
         const idx = {
           scene: findIdx(['Scene', '씬']),
           clip: findIdx(['Clip', '클립']),
@@ -702,6 +706,7 @@ export function useStoryboardEditor() {
           bgmEn: findIdx(['BGM (En)']),
           refImg: findIdx(['Reference Image', '레퍼런스 이미지']),
         };
+        /* eslint-enable mithril/no-raw-hangul */
 
         const scenes: Scene[] = [];
         let currentScene: Scene | null = null;

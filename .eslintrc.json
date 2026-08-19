@@ -19,7 +19,6 @@
       "files": [
         "src/components/Mithril/AnimeBgStudio/**",
         "src/components/Mithril/GuidedFlow/**",
-        "src/components/Mithril/ImageToVideo/**",
         "src/components/Mithril/KreaStyleConverter/**",
         "src/components/Mithril/ModelsLabStyleConverter/**",
         "src/components/Mithril/NsfwTextToVideoGenerator/**",

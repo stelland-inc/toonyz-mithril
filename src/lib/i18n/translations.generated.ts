@@ -1948,6 +1948,15 @@ export const TRANSLATIONS = {
   mithril_mg_scene_n06: { ko: "공간묘사", en: "Spatial description" },
   mithril_mg_scene_n07: { ko: "내적독백(이탤릭체)", en: "Inner monologue (italics)" },
   mithril_mg_scene_n08: { ko: "복선/암시 문장", en: "Foreshadowing / hint line" },
+  i2v_preset_modern_romance_name: { ko: "현대 로맨스", en: "Modern Romance" },
+  i2v_preset_modern_romance_desc: { ko: "감정선과 관계 변화를 중심으로 한 현대 로맨스", en: "Modern romance centred on emotional beats and shifting relationships" },
+  i2v_preset_medieval_fantasy_name: { ko: "중세 액션 판타지", en: "Medieval Action Fantasy" },
+  i2v_preset_medieval_fantasy_desc: { ko: "중세 배경의 전투와 마법이 있는 액션 판타지", en: "Action fantasy with medieval combat and magic" },
+  i2v_preset_modern_action_fantasy_name: { ko: "현대 액션 판타지", en: "Modern Action Fantasy" },
+  i2v_preset_modern_action_fantasy_desc: { ko: "현대 도시 배경의 게이트/헌터 액션 판타지", en: "Gate/hunter action fantasy set in a modern city" },
+  i2v_source_text_upload: { ko: "원본 텍스트 파일 업로드 (.txt)", en: "Upload source text file (.txt)" },
+  i2v_custom_instructions_placeholder: { ko: "강조하거나 누락하고 싶은 흐름을 적어주세요...", en: "Note any beats you want emphasised or left out..." },
+  i2v_csv_video_platform_detected: { ko: "감지 — 플랫폼에서 생성 ↗", en: "detected — generate on the platform ↗" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */
