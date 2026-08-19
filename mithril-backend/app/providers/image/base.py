@@ -24,6 +24,10 @@ class ImageGenerateRequest(BaseModel):
     reference_images: list[bytes] = []    # Prop-specific references — define the subject
     negative_reference_images: list[bytes] = []  # Previous failed outputs (Gemini only)
     layout_page_image: bytes | None = None  # Blank page to compose on — suppresses drawn grids (Gemini only)
+    # A finished image to EDIT rather than take inspiration from. Sent unlabelled: the
+    # reference_images path prefixes a caption that reframes the image as a style/subject
+    # reference, which is the wrong instruction for an edit pass. (Gemini only)
+    edit_image: bytes | None = None
     aspect_ratio: Literal["16:9", "9:16", "1:1"] = "16:9"
     # True when the subject is a character. Characters take identity from the prompt text,
     # so their reference images are pose/proportion scaffolds, not subjects to reproduce.

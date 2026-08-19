@@ -2369,6 +2369,7 @@ class PropDesignSheetService:
         s3FileName: str | None = None,
         jobId: str | None = None,
         error: str | None = None,
+        headlessSheetImageRef: str | None = None,
     ) -> None:
         """
         Update prop design sheet in project Firestore.
@@ -2385,6 +2386,9 @@ class PropDesignSheetService:
             s3FileName: S3 file path
             jobId: Job ID for tracking
             error: Error message if failed
+            headlessSheetImageRef: S3 URL of the head-cropped variant, when the opt-in
+                head-crop pass ran and was accepted. Additive — never replaces
+                designSheetImageRef, so the original sheet stays recoverable.
         """
         result_ref = self._result_ref(project_id)
         result_doc = await result_ref.get()
@@ -2411,6 +2415,8 @@ class PropDesignSheetService:
                         props[i]["designSheetImageRef"] = designSheetImageRef
                     if designSheetPrompt is not None:
                         props[i]["designSheetPrompt"] = designSheetPrompt
+                    if headlessSheetImageRef is not None:
+                        props[i]["headlessSheetImageRef"] = headlessSheetImageRef
                 elif status == "failed":
                     props[i]["isGenerating"] = False
                     props[i]["generationError"] = error
