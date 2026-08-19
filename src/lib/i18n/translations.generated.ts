@@ -1933,6 +1933,21 @@ export const TRANSLATIONS = {
   mithril_assets_backgrounds: { ko: "배경", en: "Backgrounds" },
   mithril_asset_rename: { ko: "에셋 이름 변경", en: "Rename asset" },
   mithril_asset_remove: { ko: "에셋에서 제거", en: "Remove from assets" },
+  mithril_mg_scene_i01: { ko: "감정선 컷 (표정)", en: "Emotion beat cut (expression)" },
+  mithril_mg_scene_i02: { ko: "액션선(집중선)", en: "Action lines (speed lines)" },
+  mithril_mg_scene_i03: { ko: "말풍선 대사", en: "Speech bubble dialogue" },
+  mithril_mg_scene_i04: { ko: "침묵 컷(무대사)", en: "Silent cut (no dialogue)" },
+  mithril_mg_scene_i05: { ko: "다중분할 컷", en: "Multi-panel split cut" },
+  mithril_mg_scene_i06: { ko: "배경 전환 컷", en: "Background transition cut" },
+  mithril_mg_scene_i07: { ko: "크기변화 컷(원근)", en: "Scale change cut (perspective)" },
+  mithril_mg_scene_i08: { ko: "효과음 텍스트", en: "Sound effect text" },
+  mithril_mg_scene_n01: { ko: "내레이션(1인칭)", en: "Narration (first person)" },
+  mithril_mg_scene_n02: { ko: "서술(3인칭 관찰)", en: "Narration (third-person observer)" },
+  mithril_mg_scene_n03: { ko: "대사(직접화법)", en: "Dialogue (direct speech)" },
+  mithril_mg_scene_n04: { ko: "감정 서술 절정", en: "Emotional narration climax" },
+  mithril_mg_scene_n06: { ko: "공간묘사", en: "Spatial description" },
+  mithril_mg_scene_n07: { ko: "내적독백(이탤릭체)", en: "Inner monologue (italics)" },
+  mithril_mg_scene_n08: { ko: "복선/암시 문장", en: "Foreshadowing / hint line" },
 } as const;
 
 /** Every key defined in public/translations.csv. A typo here is a compile error. */

@@ -1939,3 +1939,18 @@ mithril_assets_objects,오브젝트,,Objects
 mithril_assets_backgrounds,배경,,Backgrounds
 mithril_asset_rename,에셋 이름 변경,,Rename asset
 mithril_asset_remove,에셋에서 제거,,Remove from assets
+mithril_mg_scene_i01,감정선 컷 (표정),,Emotion beat cut (expression)
+mithril_mg_scene_i02,액션선(집중선),,Action lines (speed lines)
+mithril_mg_scene_i03,말풍선 대사,,Speech bubble dialogue
+mithril_mg_scene_i04,침묵 컷(무대사),,Silent cut (no dialogue)
+mithril_mg_scene_i05,다중분할 컷,,Multi-panel split cut
+mithril_mg_scene_i06,배경 전환 컷,,Background transition cut
+mithril_mg_scene_i07,크기변화 컷(원근),,Scale change cut (perspective)
+mithril_mg_scene_i08,효과음 텍스트,,Sound effect text
+mithril_mg_scene_n01,내레이션(1인칭),,Narration (first person)
+mithril_mg_scene_n02,서술(3인칭 관찰),,Narration (third-person observer)
+mithril_mg_scene_n03,대사(직접화법),,Dialogue (direct speech)
+mithril_mg_scene_n04,감정 서술 절정,,Emotional narration climax
+mithril_mg_scene_n06,공간묘사,,Spatial description
+mithril_mg_scene_n07,내적독백(이탤릭체),,Inner monologue (italics)
+mithril_mg_scene_n08,복선/암시 문장,,Foreshadowing / hint line
