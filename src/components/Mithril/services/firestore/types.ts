@@ -915,6 +915,7 @@ export interface PropDocument {
   contextPrompts: PropContextDocument[];
   designSheetPrompt: string;
   designSheetImageRef: string; // S3 URL
+  headlessSheetImageRef?: string; // S3 URL — head-cropped variant from the opt-in backend pass
   referenceImageRef?: string; // S3 URL (legacy single reference)
   referenceImageRefs?: string[]; // S3 URLs (multiple references)
 
@@ -969,6 +970,7 @@ export interface SavePropInput {
   contextPrompts?: PropContextDocument[];
   designSheetPrompt?: string;
   designSheetImageRef?: string;
+  headlessSheetImageRef?: string; // S3 URL — head-cropped variant from the opt-in backend pass
   referenceImageRef?: string; // Legacy single reference
   referenceImageRefs?: string[]; // Multiple references
 
@@ -1005,6 +1007,7 @@ export interface UpdatePropInput {
   contextPrompts?: PropContextDocument[];
   designSheetPrompt?: string;
   designSheetImageRef?: string;
+  headlessSheetImageRef?: string; // S3 URL — head-cropped variant from the opt-in backend pass
   referenceImageRef?: string; // Legacy single reference
   referenceImageRefs?: string[]; // Multiple references
 

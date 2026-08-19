@@ -117,6 +117,13 @@ class GeminiImageProvider(ImageProvider):
         parts.append(types.Part.from_text(text=full_prompt))
         logger.debug(f"[GEMINI-IMAGE] Added text prompt part")
 
+        # Edit source — the image being modified in place. Deliberately unlabelled and placed
+        # immediately after the instruction: any caption here competes with the edit prompt.
+        if request.edit_image:
+            logger.info(f"[GEMINI-IMAGE] Adding edit source ({len(request.edit_image)} bytes)")
+            parts.append(types.Part.from_bytes(
+                data=request.edit_image, mime_type=_detect_mime_type(request.edit_image)))
+
         # Layout page — a blank white page the model composes onto. Measured on character design
         # sheets (80 runs, .probe/): panels separated by whitespace alone rose from 35% to 70% of
         # runs, while every prompt-level rewording was statistically noise. The page carries no

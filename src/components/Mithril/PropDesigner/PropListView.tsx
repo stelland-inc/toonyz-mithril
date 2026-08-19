@@ -287,6 +287,7 @@ export default function PropListView({
       if (update.status === "completed" && update.imageUrl) {
         onUpdateProp(update.propId, {
           designSheetImageUrl: update.imageUrl,
+          ...(update.headlessImageUrl ? { headlessSheetImageUrl: update.headlessImageUrl } : {}),
           isGenerating: false,
           pushedToAssets: true
         });
@@ -905,8 +906,16 @@ export default function PropListView({
     }
   }, []);
 
+  // Which sheet variant each prop is showing. Absent = the head-cropped variant when one exists,
+  // so the second pass is visible without hunting for it; this tracks the opt-OUT back to the
+  // original. The original is never deleted — the toggle always has somewhere to go back to.
+  const [showOriginal, setShowOriginal] = useState<Record<string, boolean>>({});
+
   // Get image URL for a prop
   const getImageUrl = (prop: Prop) => {
+    if (prop.headlessSheetImageUrl && !showOriginal[prop.id]) {
+      return prop.headlessSheetImageUrl;
+    }
     return (
       prop.designSheetImageUrl ||
       (prop.designSheetImageBase64
@@ -1069,6 +1078,24 @@ export default function PropListView({
                   ) : imageUrl ? (
                     <img src={imageUrl} alt={prop.name} className="w-full h-full object-contain block" />
                   ) : null}
+
+                  {/* Which sheet variant is on screen. Only rendered when the head-crop pass
+                      actually produced one, so ordinary sheets are unchanged. */}
+                  {prop.headlessSheetImageUrl && imageUrl && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowOriginal((prev) => ({ ...prev, [prop.id]: !prev[prop.id] }));
+                      }}
+                      className="absolute top-2 right-2 px-2 py-1 bg-black/70 hover:bg-black/90 text-gray-200 text-[10px] font-bold rounded transition-colors flex items-center gap-1"
+                      title="Switch between the head-cropped sheet and the original"
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3 h-3">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 12c0-1.232-.046-2.453-.138-3.662a4.006 4.006 0 0 0-3.7-3.7 48.678 48.678 0 0 0-7.324 0 4.006 4.006 0 0 0-3.7 3.7c-.017.22-.032.441-.046.662M19.5 12l3-3m-3 3-3-3m-12 3c0 1.232.046 2.453.138 3.662a4.006 4.006 0 0 0 3.7 3.7 48.656 48.656 0 0 0 7.324 0 4.006 4.006 0 0 0 3.7-3.7c.017-.22.032-.441.046-.662M4.5 12l3 3m-3-3-3 3" />
+                      </svg>
+                      <span>{showOriginal[prop.id] ? "Original" : "Head-cropped"}</span>
+                    </button>
+                  )}
 
                   {/* Primary action, centered on the placeholder / pinned to the bottom of a finished sheet */}
                   {isAsyncLoading ? (

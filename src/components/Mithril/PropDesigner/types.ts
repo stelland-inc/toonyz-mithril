@@ -43,6 +43,7 @@ export interface Prop {
   designSheetPrompt: string;
   designSheetImageBase64?: string; // For newly generated images
   designSheetImageUrl?: string; // S3 URL for persisted images
+  headlessSheetImageUrl?: string; // S3 URL — head-cropped variant, shown behind a toggle
   isGenerating: boolean;
 
   // Reference image support (user can upload) - supports multiple images
@@ -118,6 +119,7 @@ export interface PropMetadata {
   contextPrompts?: PropContext[];
   designSheetPrompt: string;
   designSheetImageRef: string; // S3 URL
+  headlessSheetImageRef?: string; // S3 URL — head-cropped variant from the opt-in backend pass
   referenceImageRef?: string; // S3 URL (legacy single)
   referenceImageRefs?: string[]; // S3 URLs (multiple references)
 
