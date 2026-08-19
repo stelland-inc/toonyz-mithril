@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { logout } from '@/lib/mithrilAuth';
 
+import * as Sentry from "@sentry/nextjs";
 export async function POST() {
   try {
     await logout();
@@ -9,6 +10,7 @@ export async function POST() {
       success: true,
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error('Logout error:', error);
     return NextResponse.json(
       { error: 'An error occurred during logout' },

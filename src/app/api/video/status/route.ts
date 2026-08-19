@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkSoraStatus } from "../providers/sora";
 import { checkVeo3Status } from "../providers/veo3";
 
+import * as Sentry from "@sentry/nextjs";
 export const maxDuration = 120; // Allow up to 2 minutes for status check + S3 upload
 
 export async function GET(request: NextRequest) {
@@ -22,6 +23,7 @@ export async function GET(request: NextRequest) {
           const result = await checkSoraStatus(jobId, customApiKey);
           return NextResponse.json(result);
         } catch (error) {
+          Sentry.captureException(error);
           if (error instanceof Error) {
             if (error.message.includes("not found")) {
               return NextResponse.json(
@@ -40,6 +42,7 @@ export async function GET(request: NextRequest) {
           const result = await checkVeo3Status(jobId, customApiKey);
           return NextResponse.json(result);
         } catch (error) {
+          Sentry.captureException(error);
           if (error instanceof Error) {
             if (error.message.includes("not found") || error.message.includes("NOT_FOUND")) {
               return NextResponse.json(

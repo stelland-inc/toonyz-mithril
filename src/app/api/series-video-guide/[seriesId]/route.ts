@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 import { correlationHeaders } from "@/lib/observability/correlation";
 
+import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
@@ -50,7 +51,8 @@ export async function GET(
     let data;
     try {
       data = JSON.parse(responseText);
-    } catch {
+    } catch (error) {
+      Sentry.captureException(error);
       return NextResponse.json(
         { error: `Backend returned invalid JSON: ${responseText.substring(0, 200)}` },
         { status: 502 }
@@ -67,6 +69,7 @@ export async function GET(
     // The guide body is already camelCase (it is the frozen Firestore shape).
     return NextResponse.json({ guide: data.guide ?? null });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Error loading series video guide:", error);
 
     if (error instanceof Error) {

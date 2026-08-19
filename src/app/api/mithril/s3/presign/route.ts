@@ -4,6 +4,7 @@ import { PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 
+import * as Sentry from "@sentry/nextjs";
 export const dynamic = "force-dynamic";
 
 const BUCKET_NAME = process.env.NEXT_PUBLIC_AWS_BUCKET_NAME;
@@ -44,6 +45,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ presignedUrl, fileUrl });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("[presign] Error:", error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to generate presigned URL" },
@@ -82,6 +84,7 @@ export async function DELETE(request: NextRequest) {
     await s3Client.send(new DeleteObjectCommand({ Bucket: BUCKET_NAME, Key: key }));
     return NextResponse.json({ success: true });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("[presign] Delete error:", error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to delete file" },

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertAllowedUrl } from "@/utils/urlSafety";
 
+import * as Sentry from "@sentry/nextjs";
 const WORLDLABS_BASE = "https://api.worldlabs.ai/marble/v1";
 const WORLDLABS_IMAGE_ALLOWED_HOSTNAMES = new Set<string>([
   // Replace with the exact bucket/CDN hosts this endpoint is expected to fetch from.
@@ -168,6 +169,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ operationId });
   } catch (err) {
+    Sentry.captureException(err);
     console.error("[WorldLabs generate]", err);
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Internal error" },

@@ -4,6 +4,7 @@ import { GetObjectCommand } from "@aws-sdk/client-s3";
 import JSZip from "jszip";
 import { processWithConcurrency } from "@/utils/concurrency";
 
+import * as Sentry from "@sentry/nextjs";
 export const maxDuration = 300; // 5 minutes max for large collections
 
 const VIDEOS_BUCKET_NAME = process.env.VIDEOS_BUCKET_NAME;
@@ -92,6 +93,7 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Error creating ZIP:", error);
     return NextResponse.json(
       { error: "Failed to create ZIP file" },

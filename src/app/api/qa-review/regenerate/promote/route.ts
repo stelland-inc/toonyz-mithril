@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 
+import * as Sentry from "@sentry/nextjs";
 const BACKEND_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
@@ -67,6 +68,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(data);
   } catch (err) {
+    Sentry.captureException(err);
     console.error("[qa-review regenerate promote proxy] fetch error:", err);
     return NextResponse.json({ error: "Failed to reach backend" }, { status: 502 });
   }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 import { correlationHeaders } from "@/lib/observability/correlation";
 
+import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL =
   process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
@@ -45,6 +46,7 @@ export async function POST(request: NextRequest) {
         body: JSON.stringify(backendPayload),
       });
     } catch (fetchError) {
+      Sentry.captureException(fetchError);
       console.error("[anime-bg] Failed to connect to backend:", fetchError);
       return NextResponse.json(
         {
@@ -58,7 +60,8 @@ export async function POST(request: NextRequest) {
     let data;
     try {
       data = JSON.parse(responseText);
-    } catch {
+    } catch (error) {
+      Sentry.captureException(error);
       return NextResponse.json(
         { error: "Backend returned invalid JSON" },
         { status: 502 }
@@ -74,6 +77,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ imageUrl: data.image_url });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("[anime-bg] Unexpected error:", error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Unexpected error" },

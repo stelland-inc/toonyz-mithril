@@ -3,6 +3,7 @@ import { getCurrentSession } from "@/lib/mithrilAuth";
 import { assertSafePathSegment, buildInternalServiceUrl } from "@/utils/urlSafety";
 import { correlationHeaders } from "@/lib/observability/correlation";
 
+import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
@@ -42,7 +43,8 @@ export async function GET(request: NextRequest) {
     let data;
     try {
       data = JSON.parse(responseText);
-    } catch {
+    } catch (error) {
+      Sentry.captureException(error);
       return NextResponse.json(
         { error: `Backend returned invalid JSON: ${responseText.substring(0, 200)}` },
         { status: 502 }
@@ -72,6 +74,7 @@ export async function GET(request: NextRequest) {
       completedAt: data.completed_at,
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Error getting character labeling job status:", error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "An unexpected error occurred" },

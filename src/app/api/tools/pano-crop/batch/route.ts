@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 import { correlationHeaders } from "@/lib/observability/correlation";
 
+import * as Sentry from "@sentry/nextjs";
 const BACKEND_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
@@ -44,6 +45,7 @@ export async function POST(request: NextRequest) {
         body: JSON.stringify(backendPayload),
       });
     } catch (fetchError) {
+      Sentry.captureException(fetchError);
       return NextResponse.json(
         { error: `Cannot connect to backend: ${fetchError instanceof Error ? fetchError.message : fetchError}` },
         { status: 502 }
@@ -54,7 +56,8 @@ export async function POST(request: NextRequest) {
     let data;
     try {
       data = JSON.parse(responseText);
-    } catch {
+    } catch (error) {
+      Sentry.captureException(error);
       return NextResponse.json(
         { error: `Backend returned invalid JSON: ${responseText.substring(0, 200)}` },
         { status: 502 }
@@ -73,6 +76,7 @@ export async function POST(request: NextRequest) {
       cameraParams: data.camera_params,
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("[pano-crop] Error:", error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "An unexpected error occurred" },

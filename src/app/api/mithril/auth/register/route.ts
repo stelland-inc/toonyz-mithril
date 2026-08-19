@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { register } from '@/lib/mithrilAuth';
 
+import * as Sentry from "@sentry/nextjs";
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
@@ -30,6 +31,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, pendingApproval: true });
   } catch (error) {
+    Sentry.captureException(error);
     console.error('Registration error:', error);
     return NextResponse.json({ error: 'An error occurred during registration' }, { status: 500 });
   }

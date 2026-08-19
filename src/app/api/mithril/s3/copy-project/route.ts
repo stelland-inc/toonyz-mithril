@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { s3Client } from "@/utils/s3";
+import * as Sentry from "@sentry/nextjs";
 import {
   CopyObjectCommand,
   ListObjectsV2Command,
@@ -114,6 +115,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<CopyProje
       copiedCount: picturesCount + videosCount,
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Error copying project files in S3:", error);
     return NextResponse.json(
       { success: false, copiedCount: 0, error: "Failed to copy project files" },

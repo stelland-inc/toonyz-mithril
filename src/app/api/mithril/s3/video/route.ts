@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { s3Client } from "@/utils/s3";
 import { PutObjectCommand, DeleteObjectsCommand } from "@aws-sdk/client-s3";
 import { assertAllowedUrl } from "@/utils/urlSafety";
+import * as Sentry from "@sentry/nextjs";
 import {
   UploadVideoRequest,
   UploadVideoResponse,
@@ -84,6 +85,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadVid
       url,
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Error uploading video to S3:", error);
     return NextResponse.json(
       { success: false, s3Key: "", url: "", error: "Failed to upload video to S3" },
@@ -124,6 +126,7 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<DeleteV
       deletedKey: s3Key,
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Error deleting video from S3:", error);
     return NextResponse.json(
       { success: false, deletedKey: "", error: "Failed to delete video from S3" },

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 
+import * as Sentry from "@sentry/nextjs";
 interface RepairRequest {
   sourceText: string;
   adaptedScenes: { sceneTitle: string; narrativeBeat: string; charactersFeatured: string[] }[];
@@ -97,6 +98,7 @@ Return corrected want and need for each character.`;
     const data = JSON.parse(text) as { repairs: { name: string; want: string; need: string }[] };
     return NextResponse.json({ repairs: data.repairs ?? [] });
   } catch (err) {
+    Sentry.captureException(err);
     console.error("[datasets/repair] Gemini error:", err);
     return NextResponse.json({ error: "Repair failed" }, { status: 500 });
   }

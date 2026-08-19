@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 import { correlationHeaders } from "@/lib/observability/correlation";
 
+import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
@@ -49,6 +50,7 @@ export async function GET(request: NextRequest) {
       completedAt: data.completed_at ?? null,
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Error fetching video inpaint job status:", error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Unexpected error" },

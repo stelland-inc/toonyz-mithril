@@ -7,6 +7,7 @@ import { processWithConcurrency } from '@/utils/concurrency';
 import { synthesizeDialogue } from '@/utils/audio/tts';
 import { muxVideoAudio } from '@/utils/audio/mux';
 
+import * as Sentry from "@sentry/nextjs";
 export const maxDuration = 300;
 
 const VIDEOS_BUCKET_NAME = process.env.VIDEOS_BUCKET_NAME ?? '';
@@ -130,6 +131,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       },
     });
   } catch (err) {
+    Sentry.captureException(err);
     console.error('[audio/export-with-audio] Error:', err);
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Export failed' },

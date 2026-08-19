@@ -3,6 +3,7 @@ import { getCurrentSession } from "@/lib/mithrilAuth";
 import { assertSafePathSegment, buildInternalServiceUrl } from "@/utils/urlSafety";
 import { correlationHeaders } from "@/lib/observability/correlation";
 
+import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
@@ -61,6 +62,7 @@ export async function POST(request: NextRequest) {
       previousStatus: data.previous_status,
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Error cancelling panel colorizer job:", error);
 
     if (error instanceof Error) {

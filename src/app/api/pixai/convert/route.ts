@@ -3,6 +3,7 @@ import { s3Client } from "@/utils/s3";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 
+import * as Sentry from "@sentry/nextjs";
 export const maxDuration = 120;
 
 const BUCKET_NAME = process.env.NEXT_PUBLIC_AWS_BUCKET_NAME;
@@ -202,6 +203,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ resultUrl });
   } catch (error) {
+    Sentry.captureException(error);
     const message = error instanceof Error ? error.message : "Unknown error";
     console.error("[pixai/convert]", message);
     return NextResponse.json({ error: message }, { status: 500 });
