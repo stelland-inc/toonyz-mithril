@@ -3,6 +3,7 @@
 import logging
 import socket
 
+from app.observability import isolate_job_scope
 from app.workers.broker import broker
 
 logger = logging.getLogger(__name__)
@@ -15,6 +16,7 @@ def get_worker_id() -> str:
 
 
 @broker.task
+@isolate_job_scope
 async def process_video_job(job_id: str, api_key: str | None = None) -> dict:
     """
     Main video generation task.

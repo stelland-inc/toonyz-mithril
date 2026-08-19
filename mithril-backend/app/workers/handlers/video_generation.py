@@ -15,6 +15,7 @@ from app.core.retry import RetryState, get_retry_config
 from app.core.state_machine import JobStateMachine
 from app.models.job import JobDocument, JobStatus
 from app.models.provider import VideoSubmitRequest
+from app.observability import bind_job_context, maybe_raise_smoke_test
 from app.providers import get_provider
 from app.services.firestore import get_job_queue_service, get_video_clip_service
 from app.services.s3 import generate_video_filename, upload_video
@@ -78,6 +79,12 @@ async def process_video_generation(
         logger.error(f"Job {job_id} not found")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    # Rebind the submitting request's correlation ID onto this worker context.
+    # Taskiq carries no trace context over Redis, so the job document is the
+    # only channel joining a handler exception back to the request that caused
+    # it. Everything logged or reported to Sentry below now carries that ID.
+    bind_job_context(job)
+
     if job.correlation_id:
         logger.info(f"[VIDEO-GEN] correlation_id={job.correlation_id} job_id={job_id} project_id={job.project_id}")
 
@@ -88,6 +95,11 @@ async def process_video_generation(
     await job_queue_service.update_job(job_id, worker_id=worker_id)
 
     try:
+        # No-op unless SENTRY_SMOKE_TEST is set. Inside the try on purpose: the
+        # point is to exercise this handler's own except clauses, not tasks.py's
+        # outer catch-all.
+        maybe_raise_smoke_test(f"video job {job_id}")
+
         # === CHECKPOINT 1: Before submitting to provider ===
         await check_cancellation(job_id)
 

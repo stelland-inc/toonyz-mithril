@@ -92,6 +92,19 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     max_concurrent_jobs_per_project: int = 10
 
+    # Sentry error monitoring. Empty DSN disables it entirely, so an unset
+    # deploy behaves exactly as before. API and worker share one project and
+    # are separated by the `service` tag — see app/observability.py.
+    sentry_dsn: str = ""
+    sentry_environment: str = "development"
+    sentry_release: str = ""              # Commit SHA or version; blank = untagged
+    sentry_traces_sample_rate: float = 0.0  # Performance tracing off; errors only
+    sentry_scrub_content: bool = True    # Drop user prompts/story text from events
+    # Forces a video job to fail so the Sentry wiring can be verified.
+    # "" = off (default), "handled" = VideoJobError (tagged message event),
+    # "unhandled" = RuntimeError (full stack trace). Ignored in production.
+    sentry_smoke_test: str = ""
+
     # Per-slot template validation (template-driven storyboard generation)
     slot_validation_enabled: bool = True       # Gate generated shots against their slot contract
     slot_validation_max_retries: int = 2       # Extra slot regenerations after the first attempt
