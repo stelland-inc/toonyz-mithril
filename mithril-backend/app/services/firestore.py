@@ -49,6 +49,7 @@ from app.models.job import (
 )
 from app.prompts.storyboard import STORYBOARD_PROMPT_ENGINE_VERSION
 from app.services.s3 import get_story_splitter_input_key, upload_text_object
+from app.observability import current_correlation_id
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -201,7 +202,7 @@ class JobQueueService:
             updated_at=now,
             user_id=user_id,
             batch_id=batch_id,
-            correlation_id=request.correlation_id,
+            correlation_id=request.correlation_id or current_correlation_id(),
             is_trailer_mode=request.is_trailer_mode,
         )
 
@@ -252,7 +253,7 @@ class JobQueueService:
             frame_id=request.frame_id,
             frame_label=request.frame_label,
             max_retries=2,  # Fewer retries for images
-            correlation_id=request.correlation_id,
+            correlation_id=request.correlation_id or current_correlation_id(),
         )
 
         # Store in Firestore
@@ -305,6 +306,7 @@ class JobQueueService:
             bg_name=request.bg_name,
             reference_urls=reference_urls,  # Master reference image for style consistency
             max_retries=2,  # Fewer retries for backgrounds
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -360,6 +362,7 @@ class JobQueueService:
             identity_anchors_used=request.identity_anchor_urls,
             style_rules=request.style_rules,
             max_style_retries=request.max_style_retries,
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -416,6 +419,7 @@ class JobQueueService:
             inpaint_width=request.inpaint_width,
             inpaint_height=request.inpaint_height,
             max_retries=2,  # Fewer retries for panels
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -471,6 +475,7 @@ class JobQueueService:
             inpaint_width=request.inpaint_width,
             inpaint_height=request.inpaint_height,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -519,6 +524,7 @@ class JobQueueService:
             pixai_prompts=request.prompts,
             pixai_image_weight=request.image_weight,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -555,6 +561,7 @@ class JobQueueService:
             source_mime_type=request.mime_type,
             krea_prompts=request.prompts,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -592,6 +599,7 @@ class JobQueueService:
             modelslab_prompts=request.prompts,
             modelslab_reference_images=request.reference_image_urls,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -635,6 +643,7 @@ class JobQueueService:
             original_text=request.original_text,
             file_uri=request.file_uri,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -693,6 +702,7 @@ class JobQueueService:
             completed_chunks=0,
             current_chunk_index=0,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -750,6 +760,7 @@ class JobQueueService:
             episode_min_chars=request.episode_min_chars,
             episode_max_chars=request.episode_max_chars,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -795,6 +806,7 @@ class JobQueueService:
             character_labeling_text=request.episode_text,
             character_labeling_text_s3_key=request.episode_text_s3_key,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -848,6 +860,7 @@ class JobQueueService:
             # NOTE: image_url is passed through task queue (not stored here);
             # the handler downloads the image from S3 directly
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -903,6 +916,7 @@ class JobQueueService:
                 file_name=request.file_name,
                 reading_direction=request.reading_direction,
                 max_retries=3,
+                correlation_id=current_correlation_id(),
             )
             jobs.append(job)
 
@@ -979,7 +993,7 @@ class JobQueueService:
             series_id=request.series_id,
             skip_rag=request.skip_rag,
             max_retries=3,
-            correlation_id=request.correlation_id,
+            correlation_id=request.correlation_id or current_correlation_id(),
             prompt_engine_version=STORYBOARD_PROMPT_ENGINE_VERSION,
             character_appearances=request.character_appearances,
             direction_pattern_id=request.direction_pattern_id,
@@ -1040,6 +1054,7 @@ class JobQueueService:
             negative_instruction=request.negative_instruction,
             video_instruction=request.video_instruction,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -1089,6 +1104,7 @@ class JobQueueService:
             original_context=request.original_context,
             remix_prompt=request.remix_prompt,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -1138,6 +1154,7 @@ class JobQueueService:
             mask_gcs_uri=request.mask_gcs_uri,
             negative_prompt=request.negative_prompt,
             max_retries=1,  # Video inpainting is expensive; limit retries
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -1185,6 +1202,7 @@ class JobQueueService:
             bubble_page_image_ref=request.page_image_ref,
             bubble_panel_bboxes=request.panel_bboxes,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -1310,6 +1328,7 @@ class JobQueueService:
             webtoon_previous_reframed_ref=request.previous_reframed_ref,
             webtoon_is_nsfw=request.is_nsfw,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -1780,6 +1799,7 @@ class JobQueueService:
             series_id=request.series_id,
             project_type=request.project_type,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -1896,6 +1916,7 @@ class JobQueueService:
             part_index=request.part_index,
             skip_rag=request.skip_rag,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -1996,6 +2017,7 @@ class JobQueueService:
             audio_mode=request.audio_mode.value,
             style_prompt=request.style_prompt,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -2045,6 +2067,7 @@ class JobQueueService:
             model_override=request.model_override,
             audio_mode=request.audio_mode.value,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -2091,6 +2114,7 @@ class JobQueueService:
             audio_url=request.audio_url,
             audio_mode=request.audio_mode.value,
             max_retries=1,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))

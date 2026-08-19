@@ -12,6 +12,7 @@ from app.models.job import JobDocument, JobStatus
 from app.providers import vertex_inpaint
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import generate_video_filename, upload_video
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -51,6 +52,7 @@ async def process_video_inpaint_generation(
         logger.error(f"Job {job_id} not found")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     state_machine = JobStateMachine(job_id, job.status)
     await job_queue_service.update_job(job_id, worker_id=worker_id)
 

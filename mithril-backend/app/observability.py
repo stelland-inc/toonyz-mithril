@@ -213,6 +213,17 @@ def isolate_job_scope(fn: "Callable[..., Any]") -> "Callable[..., Any]":
     return wrapper
 
 
+def current_correlation_id() -> str | None:
+    """The ID bound to this request, or None outside one.
+
+    Lets job creation stamp the submitting request's ID onto the job document
+    without every route having to declare an `X-Correlation-ID` header
+    parameter — the middleware already bound it for the whole request.
+    """
+    value = correlation_id_var.get()
+    return value if value and value != "-" else None
+
+
 def bind_job_context(job: "JobDocument") -> None:
     """Bind a job's identity to the current context, worker side.
 

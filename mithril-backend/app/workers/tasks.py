@@ -55,6 +55,7 @@ async def process_video_job(job_id: str, api_key: str | None = None) -> dict:
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -86,6 +87,7 @@ async def retry_failed_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_image_job(job_id: str, api_key: str | None = None) -> dict:
     """
     Main image generation task.
@@ -123,6 +125,7 @@ async def process_image_job(job_id: str, api_key: str | None = None) -> dict:
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_image_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -154,6 +157,7 @@ async def retry_failed_image_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_bg_job(job_id: str, api_key: str | None = None) -> dict:
     """
     Main background generation task.
@@ -191,6 +195,7 @@ async def process_bg_job(job_id: str, api_key: str | None = None) -> dict:
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_bg_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -222,6 +227,7 @@ async def retry_failed_bg_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_prop_design_sheet_job(job_id: str, api_key: str | None = None) -> dict:
     """
     Main prop design sheet generation task.
@@ -259,6 +265,7 @@ async def process_prop_design_sheet_job(job_id: str, api_key: str | None = None)
 
 
 @broker.task
+@isolate_job_scope
 async def retry_style_prop_design_sheet_job(
     job_id: str,
     api_key: str | None = None,
@@ -283,6 +290,7 @@ async def retry_style_prop_design_sheet_job(
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_prop_design_sheet_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -314,6 +322,7 @@ async def retry_failed_prop_design_sheet_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_panel_job(
     job_id: str,
     image_base64: str,
@@ -357,6 +366,7 @@ async def process_panel_job(
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_panel_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -392,6 +402,7 @@ async def retry_failed_panel_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_style_converter_job(
     job_id: str,
     image_base64: str,
@@ -431,6 +442,7 @@ async def process_style_converter_job(
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_style_converter_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -449,6 +461,7 @@ async def retry_failed_style_converter_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_krea_style_converter_job(
     job_id: str,
     image_base64: str,
@@ -487,6 +500,7 @@ async def process_krea_style_converter_job(
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_krea_style_converter_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -505,6 +519,7 @@ async def retry_failed_krea_style_converter_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_modelslab_style_converter_job(
     job_id: str,
     image_base64: str,
@@ -544,6 +559,7 @@ async def process_modelslab_style_converter_job(
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_modelslab_style_converter_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -562,6 +578,7 @@ async def retry_failed_modelslab_style_converter_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_id_converter_glossary_job(job_id: str, api_key: str | None = None) -> dict:
     """
     ID Converter glossary analysis task.
@@ -599,6 +616,7 @@ async def process_id_converter_glossary_job(job_id: str, api_key: str | None = N
 
 
 @broker.task
+@isolate_job_scope
 async def process_id_converter_batch_job(job_id: str, api_key: str | None = None) -> dict:
     """
     ID Converter batch chunk conversion task.
@@ -640,6 +658,7 @@ async def process_id_converter_batch_job(job_id: str, api_key: str | None = None
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_id_converter_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -690,6 +709,7 @@ async def retry_failed_id_converter_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_story_splitter_job(job_id: str, api_key: str | None = None) -> dict:
     """
     Story splitter task.
@@ -726,6 +746,7 @@ async def process_story_splitter_job(job_id: str, api_key: str | None = None) ->
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_story_splitter_job(
     job_id: str,
     delay_seconds: int = 0,
@@ -752,6 +773,7 @@ async def retry_failed_story_splitter_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_character_labeling_job(job_id: str, api_key: str | None = None) -> dict:
     """
     Character labeling task.
@@ -779,6 +801,7 @@ async def process_character_labeling_job(job_id: str, api_key: str | None = None
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_character_labeling_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -800,6 +823,7 @@ async def retry_failed_character_labeling_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_storyboard_job(job_id: str, api_key: str | None = None) -> dict:
     """
     Storyboard generation task.
@@ -836,6 +860,7 @@ async def process_storyboard_job(job_id: str, api_key: str | None = None) -> dic
 
 
 @broker.task
+@isolate_job_scope
 async def process_storyboard_reference_job(job_id: str, api_key: str | None = None) -> dict:
     """
     Storyboard generation task (reference-style prompt variant).
@@ -862,6 +887,7 @@ async def process_storyboard_reference_job(job_id: str, api_key: str | None = No
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_storyboard_job(
     job_id: str,
     delay_seconds: int = 0,
@@ -888,6 +914,7 @@ async def retry_failed_storyboard_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_i2v_storyboard_job(job_id: str, api_key: str | None = None) -> dict:
     """
     I2V storyboard generation task.
@@ -926,6 +953,7 @@ async def process_i2v_storyboard_job(job_id: str, api_key: str | None = None) ->
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_i2v_storyboard_job(
     job_id: str,
     delay_seconds: int = 0,
@@ -949,6 +977,7 @@ async def retry_failed_i2v_storyboard_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_panel_splitter_job(
     job_id: str,
     image_url: str,
@@ -992,6 +1021,7 @@ async def process_panel_splitter_job(
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_panel_splitter_job(
     job_id: str,
     image_url: str,
@@ -1019,6 +1049,7 @@ async def retry_failed_panel_splitter_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_video_splitter_job(
     job_id: str,
     s3_video_url: str,
@@ -1073,6 +1104,7 @@ async def process_video_splitter_job(
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_video_splitter_job(
     job_id: str,
     s3_video_url: str,
@@ -1102,6 +1134,7 @@ async def retry_failed_video_splitter_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_panel_colorizer_job(
     job_id: str,
     image_base64: str,
@@ -1151,6 +1184,7 @@ async def process_panel_colorizer_job(
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_panel_colorizer_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -1180,6 +1214,7 @@ async def retry_failed_panel_colorizer_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_storyboard_editor_job(job_id: str, api_key: str | None = None) -> dict:
     """
     Storyboard editor generation/remix task.
@@ -1219,6 +1254,7 @@ async def process_storyboard_editor_job(job_id: str, api_key: str | None = None)
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_storyboard_editor_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -1238,6 +1274,7 @@ async def retry_failed_storyboard_editor_job(
 # Video Inpaint Tasks
 
 @broker.task
+@isolate_job_scope
 async def process_video_inpaint_job(job_id: str) -> dict:
     """
     Video inpainting (object insertion) task using Vertex AI Veo 2.
@@ -1268,6 +1305,7 @@ async def process_video_inpaint_job(job_id: str) -> dict:
         logger.exception(f"[{worker_id}] Unhandled error in video inpaint job {job_id}")
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_video_inpaint_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -1288,6 +1326,7 @@ async def retry_failed_video_inpaint_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_video_restyle_job(job_id: str, api_key: str | None = None) -> dict:
     """
     Video restyle (style-transfer) task using Seedance reference-to-video.
@@ -1329,6 +1368,7 @@ async def process_video_restyle_job(job_id: str, api_key: str | None = None) -> 
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_video_restyle_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -1352,6 +1392,7 @@ async def retry_failed_video_restyle_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_video_assemble_job(job_id: str) -> dict:
     """
     Video assemble task: concat restyled segments + conditional audio mux.
@@ -1389,6 +1430,7 @@ async def process_video_assemble_job(job_id: str) -> dict:
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_video_assemble_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -1406,6 +1448,7 @@ async def retry_failed_video_assemble_job(
 # ============================================================================
 
 @broker.task
+@isolate_job_scope
 async def process_story_adaptation_job(job_id: str, api_key: str | None = None) -> dict:
     """Story adaptation task: restructures story for short-form animation pacing."""
     from app.workers.handlers.story_adaptation_generation import process_story_adaptation
@@ -1421,6 +1464,7 @@ async def process_story_adaptation_job(job_id: str, api_key: str | None = None) 
         return {"job_id": job_id, "status": "error", "error": str(e)}
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_story_adaptation_job(
     job_id: str,
     delay_seconds: int = 0,
@@ -1441,6 +1485,7 @@ async def retry_failed_story_adaptation_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_direction_analysis_job(job_id: str, api_key: str | None = None) -> dict:
     """Direction analysis task: classifies archetypes and generates Seedance-style video prompts."""
     from app.workers.handlers.direction_analysis_generation import process_direction_analysis
@@ -1457,6 +1502,7 @@ async def process_direction_analysis_job(job_id: str, api_key: str | None = None
 
 
 @broker.task
+@isolate_job_scope
 async def retry_failed_direction_analysis_job(
     job_id: str,
     delay_seconds: int = 0,
@@ -1477,6 +1523,7 @@ async def retry_failed_direction_analysis_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_webtoon_bubble_detect_job(
     job_id: str,
     api_key: str | None = None,
@@ -1515,6 +1562,7 @@ async def process_webtoon_bubble_detect_job(
 
 
 @broker.task
+@isolate_job_scope
 async def retry_webtoon_bubble_detect_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -1536,6 +1584,7 @@ async def retry_webtoon_bubble_detect_job(
 
 
 @broker.task
+@isolate_job_scope
 async def process_webtoon_reframe_job(
     job_id: str,
     api_key: str | None = None,
@@ -1578,6 +1627,7 @@ async def process_webtoon_reframe_job(
 
 
 @broker.task
+@isolate_job_scope
 async def retry_webtoon_reframe_job(
     job_id: str,
     delay_seconds: float = 0,
@@ -1599,6 +1649,7 @@ async def retry_webtoon_reframe_job(
 
 
 @broker.task
+@isolate_job_scope
 async def cleanup_stale_jobs() -> dict:
     """
     Periodic task to clean up stale jobs.
@@ -1623,6 +1674,7 @@ async def cleanup_stale_jobs() -> dict:
 
 
 @broker.task
+@isolate_job_scope
 async def process_dlq_job(dlq_id: str) -> dict:
     """
     Process a job from the dead letter queue.
@@ -1652,6 +1704,7 @@ async def process_dlq_job(dlq_id: str) -> dict:
 
 
 @broker.task
+@isolate_job_scope
 async def run_live_eval_job(job_id: str, job_type: str, result_dict: dict) -> dict:
     """
     Fire-and-forget live eval task.
@@ -1692,6 +1745,7 @@ async def run_live_eval_job(job_id: str, job_type: str, result_dict: dict) -> di
 
 
 @broker.task
+@isolate_job_scope
 async def run_gate7_judge_job(job_id: str) -> dict:
     """
     Fire-and-forget Gate 7 PropDesigner style/identity judge task (#674).
@@ -1717,6 +1771,7 @@ async def run_gate7_judge_job(job_id: str) -> dict:
 
 
 @broker.task
+@isolate_job_scope
 async def run_gate2_judge_job(job_id: str) -> dict:
     """
     Fire-and-forget Gate 2 episode-ending curiosity judge task (#679).
@@ -1742,6 +1797,7 @@ async def run_gate2_judge_job(job_id: str) -> dict:
 
 
 @broker.task
+@isolate_job_scope
 async def run_gate3_judge_job(job_id: str) -> dict:
     """
     Fire-and-forget Gate 3 CharacterLabeling role-classification judge task (#675).
@@ -1767,6 +1823,7 @@ async def run_gate3_judge_job(job_id: str) -> dict:
 
 
 @broker.task
+@isolate_job_scope
 async def run_gate10_judge_job(job_id: str) -> dict:
     """
     Fire-and-forget Gate 10 WebnovelTrailer frame-sample camera judge task (#676).
@@ -1792,6 +1849,7 @@ async def run_gate10_judge_job(job_id: str) -> dict:
 
 
 @broker.task
+@isolate_job_scope
 async def run_gate4_judge_job(job_id: str) -> dict:
     """
     Fire-and-forget Gate 4 StoryAdaptation dual-model story-break judge task (#677 B5b).

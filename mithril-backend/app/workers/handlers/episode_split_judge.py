@@ -18,6 +18,7 @@ from typing import Any
 from app.config import get_settings
 from app.prompts.episode_split_judge import ACTIVE_EPISODE_SPLIT_JUDGE_PROMPT
 from app.workers.handlers.judge_qa import run_judge_gate
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,7 @@ async def _judge_fn(job_id: str) -> dict[str, Any]:
     if job is None:
         return {"verdict": "error", "reason": "job not found", "model": None}
 
+    bind_job_context(job)
     episodes = job.episodes or []
     if not episodes:
         return {"verdict": "pass", "reason": "no episodes to judge", "model": None}

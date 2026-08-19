@@ -33,6 +33,7 @@ from app.providers.llm.gemini import log_ai_call
 from app.services.credits import get_credits_service, get_credit_cost
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import get_webtoon_reframe_key, upload_image, download_image
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -409,6 +410,7 @@ async def process_webtoon_reframe_generation(
         logger.error(f"[WEBTOON-REFRAME] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(
         f"[WEBTOON-REFRAME] Job {job_id}: project={job.project_id}, "
         f"page={job.page_index}, panel={job.clip_index}"

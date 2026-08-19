@@ -43,6 +43,7 @@ from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service
 from app.services.prompt_provenance import record_prompt_call
 from app.services import s3 as s3_service
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -130,6 +131,7 @@ async def process_story_splitter(
         logger.error(f"[STORY-SPLITTER] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     story_text = job.story_text or ""
     story_text_s3_key = getattr(job, "story_text_s3_key", None)
     if story_text_s3_key:

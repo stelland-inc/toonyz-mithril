@@ -17,6 +17,7 @@ from app.prompts.panel import ACTIVE_PANEL_BACKGROUND_PROMPT, ACTIVE_PANEL_TRANS
 from app.providers.llm.gemini import log_ai_call
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import generate_panel_filename, upload_image
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -285,6 +286,7 @@ async def process_panel_generation(
         logger.error(f"[PANEL-GEN] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(f"[PANEL-GEN] Job {job_id} loaded: type={job.type}, session={job.session_id}, panel={job.panel_id}, status={job.status}")
     logger.info(f"[PANEL-GEN] File: {job.file_name}, Aspect ratio: {job.aspect_ratio}")
     logger.info(f"[PANEL-GEN] Refinement mode: {job.refinement_mode}")
