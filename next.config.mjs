@@ -76,7 +76,13 @@ export default withSentryConfig(config, {
     org: process.env.SENTRY_ORG,
     project: process.env.SENTRY_PROJECT,
     silent: !process.env.CI,
-    disableLogger: true,
+    // Tree-shakes the SDK's debug logging out of the client bundle.
+    // Replaces the deprecated top-level `disableLogger`.
+    webpack: {
+        treeshake: {
+            removeDebugLogging: true,
+        },
+    },
     // Route the SDK's requests through our own origin so ad blockers do not
     // eat frontend error reports.
     tunnelRoute: '/monitoring-tunnel',
