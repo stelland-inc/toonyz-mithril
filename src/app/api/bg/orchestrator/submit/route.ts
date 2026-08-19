@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
+import { correlationHeaders } from "@/lib/observability/correlation";
 
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
@@ -69,6 +70,7 @@ async function handleSingleSubmit(
       "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
       "X-User-Id": session.userId,
       "X-User-Email": session.email || "",
+      ...correlationHeaders(),
     },
     body: JSON.stringify({
       project_id: body.projectId,
@@ -121,6 +123,7 @@ async function handleBatchSubmit(
       "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
       "X-User-Id": session.userId,
       "X-User-Email": session.email || "",
+      ...correlationHeaders(),
     },
     body: JSON.stringify({
       project_id: body.projectId,
