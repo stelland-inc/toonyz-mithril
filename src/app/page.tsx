@@ -4,11 +4,12 @@ import { motion, AnimatePresence, useInView, useScroll, useTransform } from 'fra
 import Link from 'next/link'
 import Image from 'next/image'
 import { useRef, useState, useEffect } from 'react'
-import { Cinzel, DM_Sans, Exo_2 } from 'next/font/google'
+import { Instrument_Sans } from 'next/font/google'
 
-const cinzel = Cinzel({ subsets: ['latin'], weight: ['400', '700', '900'] })
-const dmSans = DM_Sans({ subsets: ['latin'], weight: ['300', '400', '500'] })
-const exo2 = Exo_2({ subsets: ['latin'], weight: ['700', '800'] })
+const instrumentSans = Instrument_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'] })
+const cinzel = instrumentSans
+const dmSans = instrumentSans
+const exo2 = instrumentSans
 
 // ── Cover art infinite scroll columns ──────────────────────────────────────
 
@@ -200,6 +201,51 @@ const CONTACT = [
   { label: 'Office', value: '12th Floor, 503 Teheran-ro, Gangnam-gu, Seoul' },
 ]
 
+// ── Hero chat mockup: typewriter cycling randomly between KO/EN prompts ─────
+
+const HERO_CHAT_PROMPTS = [
+  '웹소설을 업로드하거나 스토리 아이디어를 입력하세요. 미쓰릴이 기획하고 영상을 제작합니다.',
+  'Upload a web novel or enter your story idea. Mithril plans it and produces the video.',
+]
+
+function nextRandomIndex(current: number, length: number) {
+  if (length <= 1) return 0
+  let next = Math.floor(Math.random() * length)
+  while (next === current) next = Math.floor(Math.random() * length)
+  return next
+}
+
+function HeroChatTyping() {
+  const [text, setText] = useState('')
+  const [promptIndex, setPromptIndex] = useState(() => Math.floor(Math.random() * HERO_CHAT_PROMPTS.length))
+
+  useEffect(() => {
+    let charIndex = 0
+    let timeout: ReturnType<typeof setTimeout>
+    const full = HERO_CHAT_PROMPTS[promptIndex]
+
+    const type = () => {
+      charIndex++
+      setText(full.slice(0, charIndex))
+      timeout = charIndex < full.length
+        ? setTimeout(type, 34)
+        : setTimeout(() => { setText(''); setPromptIndex(i => nextRandomIndex(i, HERO_CHAT_PROMPTS.length)) }, 2600)
+    }
+    timeout = setTimeout(type, 34)
+    return () => clearTimeout(timeout)
+  }, [promptIndex])
+
+  return <>{text || ' '}</>
+}
+
+// ── Side menu ─────────────────────────────────────────────────────────────
+
+const VIDEO_MENU_ITEMS = [
+  { label: 'Novel to Video', href: '/projects?category=novel-to-video' },
+  { label: 'Manga to Video', href: '/projects?category=manga-to-video' },
+  { label: 'Webtoon to Video', href: '/projects?category=webtoon-to-video' },
+]
+
 // Billing rhythm marker — the one thing that separates the three offers
 function Cadence({ children }: { children: React.ReactNode }) {
   return (
@@ -220,6 +266,7 @@ export default function HomePage() {
   const heroOpacity = useTransform(scrollYProgress, [0, 0.8], [1, 0])
   const heroY = useTransform(scrollYProgress, [0, 1], [0, 60])
   const [mounted, setMounted] = useState(false)
+  const [videoMenuOpen, setVideoMenuOpen] = useState(false)
   // Active feature card whose preview slider is revealed (hover on desktop, tap on mobile)
   const [activeFeature, setActiveFeature] = useState<number | null>(null)
   const sliderRef = useRef<HTMLDivElement>(null)
@@ -229,7 +276,7 @@ export default function HomePage() {
   useEffect(() => setMounted(true), [])
 
   return (
-    <div className="bg-[#080808] text-[#E2DED8] overflow-x-hidden">
+    <div className="bg-[#080808] text-[#E2DED8] overflow-x-hidden md:pl-[220px]">
       <style>{`
         @keyframes grain {
           0%,100%{transform:translate(0,0)}
@@ -276,6 +323,88 @@ export default function HomePage() {
           </Link>
         </div>
       </header>
+
+      {/* ── Side menu ── */}
+      <aside className="fixed left-0 top-16 bottom-0 z-40 hidden md:flex md:flex-col w-[220px] bg-[#0A0A0A] border-r border-white/[0.08] px-3 py-5">
+        <nav className="flex flex-col gap-1">
+          <div
+            className="relative"
+            onMouseEnter={() => setVideoMenuOpen(true)}
+            onMouseLeave={() => setVideoMenuOpen(false)}
+          >
+            <button
+              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors duration-200 ${
+                videoMenuOpen ? 'bg-white/[0.08] text-white' : 'text-[#9A9490] hover:text-white hover:bg-white/[0.05]'
+              }`}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
+                <rect x="2" y="3" width="20" height="18" rx="2" ry="2" />
+                <line x1="7" y1="3" x2="7" y2="21" />
+                <line x1="17" y1="3" x2="17" y2="21" />
+                <line x1="2" y1="8" x2="7" y2="8" />
+                <line x1="2" y1="16" x2="7" y2="16" />
+                <line x1="17" y1="8" x2="22" y2="8" />
+                <line x1="17" y1="16" x2="22" y2="16" />
+              </svg>
+              <span className={`${dmSans.className} text-[13px] font-medium flex-1 text-left`}>Video</span>
+              <svg
+                width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
+                className={`flex-shrink-0 transition-transform duration-200 ${videoMenuOpen ? 'rotate-90' : ''}`}
+              >
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </button>
+
+            <AnimatePresence>
+              {videoMenuOpen && (
+                <motion.div
+                  initial={{ opacity: 0, x: -8 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -8 }}
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  className="absolute left-full top-0 ml-2 w-60 rounded-xl border border-white/[0.1] bg-[#0E0E0E]/95 backdrop-blur-xl overflow-hidden shadow-[0_20px_60px_rgba(0,0,0,0.5)] py-1.5"
+                >
+                  {VIDEO_MENU_ITEMS.map((item, i) => (
+                    <Link
+                      key={item.label}
+                      href={item.href}
+                      className={`${dmSans.className} flex items-center gap-2.5 px-3.5 py-2.5 text-[13px] text-[#9A9490] hover:text-white hover:bg-white/[0.06] transition-colors duration-150`}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
+                        {i === 0 && <>
+                          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                        </>}
+                        {i === 1 && <>
+                          <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                          <circle cx="8.5" cy="8.5" r="1.5" />
+                          <polyline points="21 15 16 10 5 21" />
+                        </>}
+                        {i === 2 && <>
+                          <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                          <polyline points="2 17 12 22 22 17" />
+                          <polyline points="2 12 12 17 22 12" />
+                        </>}
+                      </svg>
+                      {item.label}
+                    </Link>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          <Link
+            href="/projects?category=webnovel-trailer"
+            className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[#9A9490] hover:text-white hover:bg-white/[0.05] transition-colors duration-200"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
+              <polygon points="5 3 19 12 5 21 5 3" />
+            </svg>
+            <span className={`${dmSans.className} text-[13px] font-medium`}>Trailer</span>
+          </Link>
+        </nav>
+      </aside>
 
       {/* ── Hero ── */}
       <section ref={heroRef} className="relative min-h-[82vh] flex items-center justify-center overflow-hidden">
@@ -348,6 +477,40 @@ export default function HomePage() {
           </motion.p>
 
           <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.8, delay: 0.44, ease: [0.16, 1, 0.3, 1] }}
+            className="w-full max-w-xl mx-auto mb-10 text-left"
+          >
+            <div className="border border-white/[0.14] rounded-2xl bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)]">
+              <div className="flex items-center gap-4 px-5 py-3.5 border-b border-white/[0.08]">
+                <span className={`${exo2.className} text-[14px] font-semibold text-white`}>Mithril</span>
+                <span className="text-[14px] text-[#7A7672]">Drama studio</span>
+              </div>
+
+              <div className="px-[22px] pt-5 pb-2 min-h-[68px] flex items-start gap-0.5">
+                <span className={`${dmSans.className} min-w-0 text-[16px] md:text-[17px] leading-[1.5] text-[#8A8480]`}>
+                  <HeroChatTyping />
+                </span>
+                <span className="inline-block w-[1.5px] h-[22px] bg-[#619CD1] animate-pulse flex-shrink-0 mt-0.5" />
+              </div>
+
+              <div className="flex items-center gap-2.5 px-4 pb-4 pt-3.5">
+                <span className="flex items-center justify-center w-[38px] h-[38px] border border-white/[0.14] rounded-[10px] text-[19px] font-light text-white/70 flex-shrink-0">+</span>
+                <span className="flex items-center gap-2 px-4 py-2.5 border border-white/[0.14] rounded-[10px] text-[14px] text-white/80 whitespace-nowrap">
+                  Seedance 2.5 <span className="text-[9px] text-white/40">▾</span>
+                </span>
+                <span className="flex-1" />
+                <span className="group flex items-center justify-center w-[38px] h-[38px] rounded-full bg-[#619CD1] hover:bg-[#4A85BA] transition-colors duration-200 flex-shrink-0 cursor-pointer">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="group-hover:-translate-y-0.5 transition-transform duration-200">
+                    <path d="M12 19V5M12 5L5.5 11.5M12 5L18.5 11.5" stroke="white" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </span>
+              </div>
+            </div>
+          </motion.div>
+
+          <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.7, delay: 0.52 }}
@@ -411,7 +574,7 @@ export default function HomePage() {
           <FadeIn className="mb-16 max-w-2xl">
             <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">What it does</p>
             <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(20px, 2.4vw, 36px)', letterSpacing: '-0.03em' }}>
-              A complete pipeline, <em>from source to draft.</em>
+              A complete pipeline, <span>from source to draft.</span>
             </h2>
           </FadeIn>
 
@@ -590,7 +753,7 @@ export default function HomePage() {
             <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">The Process</p>
             <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
               Simple steps to<br />
-              <em>your animated story.</em>
+              <span>your animated story.</span>
             </h2>
           </FadeIn>
 
@@ -669,7 +832,7 @@ export default function HomePage() {
             <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">Who it&apos;s for</p>
             <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
               Built for every<br />
-              <em>kind of storyteller.</em>
+              <span>kind of storyteller.</span>
             </h2>
           </FadeIn>
 
@@ -697,7 +860,7 @@ export default function HomePage() {
             <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">Pricing</p>
             <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
               Pay by the delivery,<br />
-              <em>the month, or the year.</em>
+              <span>the month, or the year.</span>
             </h2>
           </FadeIn>
 
@@ -862,7 +1025,7 @@ export default function HomePage() {
                 style={{ fontSize: 'clamp(40px, 7vw, 72px)', letterSpacing: '-0.03em' }}
               >
                 Start your<br />
-                <em>first draft.</em>
+                <span>first draft.</span>
               </h2>
               <p className={`${dmSans.className} text-[#6A6663] text-[16px] mb-10 max-w-sm mx-auto leading-[1.3]`}>
                 Turn your original into a structured short animation draft — faster than any traditional pre-production pipeline.
