@@ -6,6 +6,7 @@ import difflib
 import hashlib
 import json
 import logging
+import random
 import re
 import uuid
 from datetime import datetime, timezone
@@ -49,7 +50,8 @@ from app.models.job import (
 )
 from app.prompts.storyboard import STORYBOARD_PROMPT_ENGINE_VERSION
 from app.services.s3 import get_story_splitter_input_key, upload_text_object
-from app.observability import current_correlation_id
+from app.observability import current_correlation_id, current_job_context
+from app.services import health_metrics
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -1496,9 +1498,39 @@ class JobQueueService:
             updates["submitted_at"] = datetime.now(timezone.utc).isoformat()
         elif status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
             updates["completed_at"] = datetime.now(timezone.utc).isoformat()
+            self._emit_terminal_health_metrics(status, kwargs.get("error_code"))
 
         await self.update_job(job_id, **updates)
         logger.info(f"Job {job_id} status changed to {status.value}")
+
+    def _emit_terminal_health_metrics(self, status: JobStatus, error_code: str | None) -> None:
+        """Fire-and-forget health metrics for a terminal status write (#784).
+
+        Reads job_type/provider_id/queue-wait/processing-start off the
+        worker's ContextVar (`bind_job_context` populates it per handler) so
+        this costs zero Firestore reads. Scheduled as a background task, not
+        awaited, so a slow or unavailable Redis never delays the job write
+        that matters.
+        """
+        ctx = current_job_context()
+        queue_wait = ctx.get("queue_wait_seconds") if ctx else None
+        processing_seconds = health_metrics.monotonic_seconds_since(
+            ctx.get("processing_start_monotonic") if ctx else None
+        )
+        asyncio.ensure_future(
+            health_metrics.record_terminal_job(
+                job_type=ctx.get("job_type") if ctx else None,
+                status=status.value,
+                error_code=error_code,
+                queue_wait_seconds=queue_wait,
+                processing_seconds=processing_seconds,
+            )
+        )
+        # Piggyback queue-depth sampling on terminal writes rather than a
+        # separate scheduler — self-throttled inside sample_queue_depth so
+        # this stays cheap regardless of terminal-write volume.
+        if random.random() < 0.1:
+            asyncio.ensure_future(health_metrics.sample_queue_depth())
 
     async def append_prompt_provenance(
         self,

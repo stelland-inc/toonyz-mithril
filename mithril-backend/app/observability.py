@@ -18,6 +18,8 @@ from __future__ import annotations
 import contextvars
 import functools
 import logging
+import time
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -41,6 +43,14 @@ CORRELATION_HEADER = "X-Correlation-ID"
 # can pick the ID up without every call site threading it through.
 correlation_id_var: contextvars.ContextVar[str] = contextvars.ContextVar(
     "correlation_id", default="-"
+)
+
+# Bound alongside the correlation ID, worker side only. Lets
+# `update_job_status` (the single terminal-write choke point, #784) read
+# job_type/provider_id/project_id and the queue-wait/processing clocks for
+# free instead of paying a Firestore read per terminal write.
+job_context_var: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
+    "job_context", default=None
 )
 
 _initialized = False
@@ -197,6 +207,7 @@ def isolate_job_scope(fn: "Callable[..., Any]") -> "Callable[..., Any]":
         # Reset first so a task that fails before bind_job_context cannot
         # report under whatever ID happened to be in the parent context.
         correlation_id_var.set("-")
+        job_context_var.set(None)
 
         if not _initialized:
             return await fn(*args, **kwargs)
@@ -231,15 +242,46 @@ def bind_job_context(job: "JobDocument") -> None:
     exception raised from that point on carries the same `correlation_id` the
     submitting HTTP request did, which is the only thing joining a worker
     stack trace back to the request that caused it.
+
+    Also stashes job_type/provider_id/project_id plus queue-wait and a
+    monotonic processing-start clock into `job_context_var` (#784), so
+    `update_job_status` can emit health metrics at the terminal write without
+    an extra Firestore read.
     """
     bind_correlation_id(getattr(job, "correlation_id", None))
-    _set_tag("job_id", getattr(job, "job_id", None))
-    _set_tag("job_type", getattr(job, "job_type", None))
+    _set_tag("job_id", getattr(job, "id", None))
+    _set_tag("job_type", getattr(job, "type", None))
     _set_tag("project_id", getattr(job, "project_id", None))
 
     provider_id = getattr(job, "provider_id", None)
     if provider_id:
         _set_tag("provider", provider_id)
+
+    job_type = getattr(job, "type", None)
+    created_at = getattr(job, "created_at", None)
+    queue_wait_seconds: float | None = None
+    if isinstance(created_at, datetime):
+        created_at_utc = created_at if created_at.tzinfo else created_at.replace(tzinfo=timezone.utc)
+        queue_wait_seconds = max(0.0, (datetime.now(timezone.utc) - created_at_utc).total_seconds())
+
+    job_context_var.set(
+        {
+            "job_type": job_type.value if hasattr(job_type, "value") else job_type,
+            "provider_id": provider_id,
+            "project_id": getattr(job, "project_id", None),
+            "queue_wait_seconds": queue_wait_seconds,
+            "processing_start_monotonic": time.monotonic(),
+        }
+    )
+
+
+def current_job_context() -> dict[str, Any] | None:
+    """The job metadata bound by `bind_job_context`, or None outside a job.
+
+    Read by `update_job_status` at the terminal branch to emit health
+    metrics without a Firestore read (#784).
+    """
+    return job_context_var.get()
 
 
 # ---------------------------------------------------------------------------
