@@ -1589,6 +1589,41 @@ class JobQueueService:
         logger.info(f"Cancellation requested for job {job_id}")
         return True
 
+    async def get_oldest_pending_job_age_seconds(self) -> float | None:
+        """Age of the longest-waiting `pending` job, or None if the queue is empty (#785).
+
+        Single-field equality query (`status == "pending"`, no `order_by`) so it
+        never needs a composite index. Capped at 50 docs — enough to find the
+        min `created_at` in any queue depth this app has actually seen without
+        turning into a qa-report-style scan.
+        """
+        query = (
+            self.db.collection(self.COLLECTION)
+            .where("status", "==", JobStatus.PENDING.value)
+            .select(["created_at"])
+            .limit(50)
+        )
+        docs = await query.get()
+        if not docs:
+            return None
+
+        oldest: datetime | None = None
+        for doc in docs:
+            data = doc.to_dict() or {}
+            created_at = data.get("created_at")
+            if created_at is None:
+                continue
+            if isinstance(created_at, str):
+                created_at = datetime.fromisoformat(created_at)
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=timezone.utc)
+            if oldest is None or created_at < oldest:
+                oldest = created_at
+
+        if oldest is None:
+            return None
+        return max(0.0, (datetime.now(timezone.utc) - oldest).total_seconds())
+
     async def get_project_jobs(
         self,
         project_id: str,

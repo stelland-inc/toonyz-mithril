@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 
 from app.api.deps import AuthenticatedUser
+from app.services import health_metrics
 from app.services.firestore import get_job_queue_service
 from app.services.monitoring import (
     RANGE_CONFIG,
@@ -44,6 +45,49 @@ async def get_firestore_metrics(
         raise HTTPException(
             status_code=502,
             detail=f"Failed to fetch metrics from Google Cloud Monitoring: {type(e).__name__}: {e}",
+        )
+
+
+@router.get("/job-metrics")
+async def get_job_metrics(
+    user: AuthenticatedUser,
+    range: Annotated[str, Query()] = "60m",
+) -> dict:
+    """Per-job_type health rollup read from phase 1's Redis counters (#785).
+
+    Unlike `/monitoring/qa-report`, this never scans Firestore job docs — it
+    reads the pre-aggregated counters `update_job_status` writes at the
+    terminal branch (#784). The one Firestore call in the response path is
+    `oldest_pending_job_age_seconds`, a single capped equality query with no
+    `order_by`, so it needs no composite index and costs at most 50 reads.
+    """
+    if range not in RANGE_CONFIG:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid range '{range}'. Must be one of: {VALID_RANGES}",
+        )
+
+    cache_key = f"job-metrics:{range}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    try:
+        minutes = RANGE_CONFIG[range]["minutes"]
+        service = get_job_queue_service()
+        result = await health_metrics.get_job_metrics(range, minutes)
+        result["oldest_pending_job_age_seconds"] = (
+            await service.get_oldest_pending_job_age_seconds()
+        )
+        _cache_set(cache_key, result)
+        return result
+    except Exception as e:
+        import traceback
+        logger.error(f"Failed to fetch job metrics: {type(e).__name__}: {e}")
+        logger.error(traceback.format_exc())
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to fetch job metrics: {type(e).__name__}: {e}",
         )
 
 

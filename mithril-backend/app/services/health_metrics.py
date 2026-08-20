@@ -10,15 +10,22 @@ duration samples, not durable history. ~7 day retention via key TTL. If longer r
 wanted later, ship the hourly buckets outward (e.g. to Cloud Monitoring) rather than swapping
 the store.
 
-Nothing here is read yet — that's phase 2 (#788).
+Read side (`get_job_metrics`, #785) rolls the hourly buckets a range spans back up
+into per-job_type completed/failed/cancelled counts, failure rate, and queue-wait /
+processing percentiles, plus the global queue depth (live `LLEN`) and DLQ size
+(latest stored sample). No Firestore scan — the one Firestore call in this module's
+orbit is `JobQueueService.get_oldest_pending_job_age_seconds`, a single capped
+equality query the route calls alongside this.
 """
 
 from __future__ import annotations
 
 import logging
+import math
 import random
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import Any
 
 import redis.asyncio as aioredis
 
@@ -66,6 +73,10 @@ def _duration_key(bucket: str, job_type: str, kind: str) -> str:
 
 def _depth_key(bucket: str) -> str:
     return f"mithril:health:{bucket}:depth"
+
+
+def _dlq_key(bucket: str) -> str:
+    return f"mithril:health:{bucket}:dlq_size"
 
 
 async def record_terminal_job(
@@ -137,7 +148,7 @@ async def sample_queue_depth() -> None:
             dlq_size = agg[0][0].value if agg and agg[0] else 0
 
             pipe = r.pipeline(transaction=False)
-            dlq_key = f"mithril:health:{bucket}:dlq_size"
+            dlq_key = _dlq_key(bucket)
             pipe.lpush(dlq_key, dlq_size)
             pipe.ltrim(dlq_key, 0, _DURATION_SAMPLE_CAP - 1)
             pipe.expire(dlq_key, _RETENTION_SECONDS)
@@ -151,3 +162,133 @@ def monotonic_seconds_since(start: float | None) -> float | None:
     if start is None:
         return None
     return max(0.0, time.monotonic() - start)
+
+
+# ---------------------------------------------------------------------------
+# Read side (#785) — /monitoring/job-metrics
+# ---------------------------------------------------------------------------
+
+# DLQ size is sampled at 5%, so a bucket right at the edge of the requested
+# range may have no sample. Look back further than the range to find the
+# freshest one — this is the one query that intentionally ignores `range`.
+_DLQ_LOOKBACK_HOURS = 48
+
+
+def _buckets_for_range(minutes: int) -> list[str]:
+    """Hour buckets from `minutes` ago through now, oldest first."""
+    now = datetime.now(timezone.utc)
+    start = now - timedelta(minutes=minutes)
+    cur = start.replace(minute=0, second=0, microsecond=0)
+    buckets = []
+    while cur <= now:
+        buckets.append(cur.strftime("%Y%m%d%H"))
+        cur += timedelta(hours=1)
+    return buckets
+
+
+def _percentile(samples: list[float], p: float) -> float | None:
+    """Nearest-rank percentile. None on an empty sample set."""
+    if not samples:
+        return None
+    ordered = sorted(samples)
+    idx = max(0, min(len(ordered) - 1, math.ceil(p / 100 * len(ordered)) - 1))
+    return ordered[idx]
+
+
+async def _latest_dlq_size(r: aioredis.Redis) -> int | None:
+    now = datetime.now(timezone.utc)
+    buckets = [
+        (now - timedelta(hours=i)).strftime("%Y%m%d%H") for i in range(_DLQ_LOOKBACK_HOURS)
+    ]
+    pipe = r.pipeline(transaction=False)
+    for bucket in buckets:
+        pipe.lindex(_dlq_key(bucket), 0)
+    results = await pipe.execute()
+    for value in results:
+        if value is not None:
+            return int(value)
+    return None
+
+
+async def get_job_metrics(range_key: str, minutes: int) -> dict[str, Any]:
+    """Roll up the hourly buckets a range spans into per-job_type stats + globals.
+
+    Reads only — the counters and duration samples `record_terminal_job` already
+    wrote. No Firestore call in here; `queue_depth` is a live Redis `LLEN`
+    (effectively free) and `dlq_size` is the freshest stored sample rather than
+    a fresh aggregate-count read.
+    """
+    buckets = _buckets_for_range(minutes)
+    r = _get_redis()
+
+    count_pipe = r.pipeline(transaction=False)
+    for bucket in buckets:
+        count_pipe.hgetall(_counter_key(bucket))
+    for bucket in buckets:
+        count_pipe.hgetall(_error_key(bucket))
+    count_results = await count_pipe.execute()
+    counter_maps = count_results[: len(buckets)]
+    error_maps = count_results[len(buckets) :]
+
+    status_totals: dict[str, dict[str, int]] = {}
+    for field_map in counter_maps:
+        for field, value in field_map.items():
+            job_type, status = field.rsplit(":", 1)
+            status_totals.setdefault(job_type, {}).setdefault(status, 0)
+            status_totals[job_type][status] += int(value)
+
+    error_totals: dict[str, dict[str, int]] = {}
+    for field_map in error_maps:
+        for field, value in field_map.items():
+            job_type, error_code = field.rsplit(":", 1)
+            error_totals.setdefault(job_type, {}).setdefault(error_code, 0)
+            error_totals[job_type][error_code] += int(value)
+
+    job_types = sorted(status_totals.keys())
+
+    duration_pipe = r.pipeline(transaction=False)
+    for job_type in job_types:
+        for bucket in buckets:
+            duration_pipe.lrange(_duration_key(bucket, job_type, "queue_wait"), 0, -1)
+        for bucket in buckets:
+            duration_pipe.lrange(_duration_key(bucket, job_type, "processing"), 0, -1)
+    duration_results = await duration_pipe.execute() if job_types else []
+
+    per_type: dict[str, Any] = {}
+    idx = 0
+    for job_type in job_types:
+        queue_wait_lists = duration_results[idx : idx + len(buckets)]
+        idx += len(buckets)
+        processing_lists = duration_results[idx : idx + len(buckets)]
+        idx += len(buckets)
+
+        queue_wait_samples = [float(v) for lst in queue_wait_lists for v in lst]
+        processing_samples = [float(v) for lst in processing_lists for v in lst]
+
+        counts = status_totals[job_type]
+        completed = counts.get("completed", 0)
+        failed = counts.get("failed", 0)
+        cancelled = counts.get("cancelled", 0)
+        resolved = completed + failed + cancelled
+
+        per_type[job_type] = {
+            "completed": completed,
+            "failed": failed,
+            "cancelled": cancelled,
+            "failure_rate": (failed / resolved) if resolved else None,
+            "processing_p50_seconds": _percentile(processing_samples, 50),
+            "processing_p95_seconds": _percentile(processing_samples, 95),
+            "queue_wait_p50_seconds": _percentile(queue_wait_samples, 50),
+            "queue_wait_p95_seconds": _percentile(queue_wait_samples, 95),
+            "errors": error_totals.get(job_type, {}),
+        }
+
+    queue_depth = await r.llen("mithril_jobs")
+    dlq_size = await _latest_dlq_size(r)
+
+    return {
+        "range": range_key,
+        "job_types": per_type,
+        "queue_depth": queue_depth,
+        "dlq_size": dlq_size,
+    }
