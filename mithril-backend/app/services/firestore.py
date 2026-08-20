@@ -1524,7 +1524,6 @@ class JobQueueService:
                 error_code=error_code,
                 queue_wait_seconds=queue_wait,
                 processing_seconds=processing_seconds,
-                provider_id=ctx.get("provider_id") if ctx else None,
             )
         )
         # Piggyback queue-depth sampling on terminal writes rather than a

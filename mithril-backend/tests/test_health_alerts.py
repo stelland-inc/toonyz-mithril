@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 
 from app.config import Settings
-from app.services import health_alerts, health_metrics
+from app.services import health_alerts, health_metrics, provider_metrics
 
 
 class FakeRedis:
@@ -217,16 +217,12 @@ async def test_provider_success_rate_breach_tags_provider():
         health_provider_success_rate_min_sample=1,
     )
 
-    with patch.object(health_metrics, "_get_redis", return_value=fake):
+    with patch.object(provider_metrics, "_get_redis", return_value=fake):
         for _ in range(4):
-            await health_metrics.record_terminal_job(
-                job_type="video", status="failed", error_code="provider_error",
-                queue_wait_seconds=1.0, processing_seconds=1.0, provider_id="seedance",
+            await provider_metrics.record_provider_attempt(
+                "seedance", success=False, error_code="provider_error"
             )
-        await health_metrics.record_terminal_job(
-            job_type="video", status="completed", error_code=None,
-            queue_wait_seconds=1.0, processing_seconds=1.0, provider_id="seedance",
-        )
+        await provider_metrics.record_provider_attempt("seedance", success=True)
 
         with patch.object(health_alerts, "capture_health_alert") as mock_capture:
             await health_alerts._check_provider_success_rate(fake, settings)
@@ -244,7 +240,9 @@ async def test_evaluate_thresholds_healthy_system_produces_nothing():
 
     with patch.object(health_alerts, "_get_redis", return_value=fake), patch.object(
         health_metrics, "_get_redis", return_value=fake
-    ), patch.object(health_alerts, "capture_health_alert") as mock_capture:
+    ), patch.object(provider_metrics, "_get_redis", return_value=fake), patch.object(
+        health_alerts, "capture_health_alert"
+    ) as mock_capture:
         await health_alerts.evaluate_thresholds()
 
     mock_capture.assert_not_called()

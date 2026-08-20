@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 
 from app.api.deps import AuthenticatedUser
-from app.services import health_metrics
+from app.services import health_metrics, provider_metrics
 from app.services.firestore import get_job_queue_service
 from app.services.monitoring import (
     RANGE_CONFIG,
@@ -88,6 +88,47 @@ async def get_job_metrics(
         raise HTTPException(
             status_code=502,
             detail=f"Failed to fetch job metrics: {type(e).__name__}: {e}",
+        )
+
+
+@router.get("/provider-metrics")
+async def get_provider_metrics_rollup(
+    user: AuthenticatedUser,
+    range: Annotated[str, Query()] = "60m",
+) -> dict:
+    """Per-provider health rollup: attempt success rate, error breakdown by
+    ErrorCode, and request / submit-to-complete latency percentiles (#787).
+
+    Reads phase 4's Redis counters, written by `ProviderMetricsProxy`
+    (`app/providers/registry.py`) at every submit_job/check_status/
+    download_video call — no Firestore access at all.
+    """
+    if range not in RANGE_CONFIG:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid range '{range}'. Must be one of: {VALID_RANGES}",
+        )
+
+    cache_key = f"provider-metrics:{range}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    try:
+        minutes = RANGE_CONFIG[range]["minutes"]
+        result = {
+            "range": range,
+            "providers": await provider_metrics.get_provider_metrics(minutes),
+        }
+        _cache_set(cache_key, result)
+        return result
+    except Exception as e:
+        import traceback
+        logger.error(f"Failed to fetch provider metrics: {type(e).__name__}: {e}")
+        logger.error(traceback.format_exc())
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to fetch provider metrics: {type(e).__name__}: {e}",
         )
 
 

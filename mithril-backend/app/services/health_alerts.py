@@ -23,7 +23,7 @@ import time
 
 from app.config import get_settings
 from app.observability import capture_health_alert
-from app.services import health_metrics
+from app.services import health_metrics, provider_metrics
 from app.services.health_metrics import _get_redis  # same-package reuse, see monitoring.py route
 
 logger = logging.getLogger(__name__)
@@ -107,14 +107,19 @@ async def _check_dlq_growth(r, settings) -> None:
 
 
 async def _check_provider_success_rate(r, settings) -> None:
-    providers = await health_metrics.get_provider_metrics(
+    """Sourced from phase 4's per-attempt provider rollup (#787), not phase
+    1's job-terminal counters — a provider attempt is one submit-to-terminal
+    sequence, which is what "provider is noisy" actually means; job-level
+    retries each count as their own attempt (see provider_metrics.py).
+    """
+    providers = await provider_metrics.get_provider_metrics(
         settings.health_provider_success_rate_window_minutes
     )
-    for provider, counts in providers.items():
-        resolved = counts["completed"] + counts["failed"]
-        if resolved < settings.health_provider_success_rate_min_sample:
+    for provider, stats in providers.items():
+        resolved = stats["submit_count"]
+        success_rate = stats["success_rate"]
+        if success_rate is None or resolved < settings.health_provider_success_rate_min_sample:
             continue
-        success_rate = counts["completed"] / resolved
         if success_rate >= settings.health_provider_success_rate_threshold:
             continue
         if await _should_fire(
