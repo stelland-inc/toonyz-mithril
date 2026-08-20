@@ -41,10 +41,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # TODO: Initialize Firebase Admin SDK
     # TODO: Initialize Redis connection pool
 
+    from app.services.scheduler import start_background_tasks, stop_background_tasks
+
+    background_tasks = start_background_tasks()
+
     yield
 
     # Shutdown
     logger.info("Shutting down Mithril Backend...")
+    await stop_background_tasks(background_tasks)
     # TODO: Close Redis connections
 
 

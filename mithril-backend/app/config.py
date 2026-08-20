@@ -227,6 +227,33 @@ class Settings(BaseSettings):
     # StorySplitter handler, never a Taskiq task (A.6).
     series_video_guide_enabled: bool = False
 
+    # Health alerting (#786) — periodic threshold checker over the phase 1/2
+    # Redis counters (#784/#785). Default OFF: every threshold below is a
+    # placeholder until a week of real traffic calibrates it — same
+    # measure-first discipline as the grid retry gate / BG depth gate probes.
+    # An alert nobody trusts is worse than no alert.
+    health_alerting_enabled: bool = False
+    health_check_interval_seconds: int = 300     # gap between threshold evaluations
+    health_alert_cooldown_seconds: int = 1800    # suppress repeat Sentry events per breach
+
+    health_queue_depth_threshold: int = 500
+    health_queue_depth_sustained_seconds: int = 300  # must stay breached this long before firing
+
+    health_failure_rate_window_minutes: int = 15
+    health_failure_rate_threshold: float = 0.25      # share of resolved jobs failing
+    health_failure_rate_min_sample: int = 10         # ignore job_types below this resolved count
+
+    health_dlq_growth_window_hours: int = 1
+    health_dlq_growth_threshold: int = 20
+
+    health_provider_success_rate_window_minutes: int = 60
+    health_provider_success_rate_threshold: float = 0.70
+    health_provider_success_rate_min_sample: int = 10
+
+    # Maintenance scheduler (#786) — cleanup_stale_jobs (app/workers/tasks.py) had
+    # no invoker until now. Runs unconditionally, not gated by health_alerting_enabled.
+    stale_job_cleanup_interval_seconds: int = 1800   # matches the 30-min stale threshold
+
     @property
     def heldout_project_ids(self) -> frozenset[str]:
         return frozenset(x.strip() for x in self.heldout_project_ids_csv.split(",") if x.strip())

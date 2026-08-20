@@ -63,6 +63,10 @@ def _counter_key(bucket: str) -> str:
     return f"mithril:health:{bucket}:status_count"
 
 
+def _provider_counter_key(bucket: str) -> str:
+    return f"mithril:health:{bucket}:provider_status_count"
+
+
 def _error_key(bucket: str) -> str:
     return f"mithril:health:{bucket}:error_count"
 
@@ -86,6 +90,7 @@ async def record_terminal_job(
     error_code: str | None,
     queue_wait_seconds: float | None,
     processing_seconds: float | None,
+    provider_id: str | None = None,
 ) -> None:
     """Record one terminal job status change (completed/failed/cancelled).
 
@@ -101,6 +106,10 @@ async def record_terminal_job(
 
         pipe.hincrby(_counter_key(bucket), f"{job_type}:{status}", 1)
         pipe.expire(_counter_key(bucket), _RETENTION_SECONDS)
+
+        if provider_id:
+            pipe.hincrby(_provider_counter_key(bucket), f"{provider_id}:{status}", 1)
+            pipe.expire(_provider_counter_key(bucket), _RETENTION_SECONDS)
 
         if error_code:
             pipe.hincrby(_error_key(bucket), f"{job_type}:{error_code}", 1)
@@ -292,3 +301,55 @@ async def get_job_metrics(range_key: str, minutes: int) -> dict[str, Any]:
         "queue_depth": queue_depth,
         "dlq_size": dlq_size,
     }
+
+
+# ---------------------------------------------------------------------------
+# Phase 3 helpers (#786) — provider rollup + DLQ growth lookback
+# ---------------------------------------------------------------------------
+
+
+async def get_provider_metrics(minutes: int) -> dict[str, dict[str, int]]:
+    """Per-provider completed/failed counts over the window.
+
+    Feeds the provider-success-rate threshold check — sibling of the
+    per-job_type rollup in `get_job_metrics`, kept separate since not every
+    caller needs both.
+    """
+    buckets = _buckets_for_range(minutes)
+    r = _get_redis()
+    pipe = r.pipeline(transaction=False)
+    for bucket in buckets:
+        pipe.hgetall(_provider_counter_key(bucket))
+    results = await pipe.execute()
+
+    totals: dict[str, dict[str, int]] = {}
+    for field_map in results:
+        for field, value in field_map.items():
+            provider, status = field.rsplit(":", 1)
+            totals.setdefault(provider, {}).setdefault(status, 0)
+            totals[provider][status] += int(value)
+
+    return {
+        provider: {"completed": counts.get("completed", 0), "failed": counts.get("failed", 0)}
+        for provider, counts in totals.items()
+    }
+
+
+async def dlq_size_hours_ago(r: aioredis.Redis, hours: int) -> int | None:
+    """Nearest DLQ sample at or before `hours` ago, or None if nothing that old exists.
+
+    Mirrors `_latest_dlq_size`'s backward scan but anchored `hours` in the past
+    instead of now, so DLQ-growth can diff "now" against "then".
+    """
+    start = datetime.now(timezone.utc) - timedelta(hours=hours)
+    buckets = [
+        (start - timedelta(hours=i)).strftime("%Y%m%d%H") for i in range(_DLQ_LOOKBACK_HOURS)
+    ]
+    pipe = r.pipeline(transaction=False)
+    for bucket in buckets:
+        pipe.lindex(_dlq_key(bucket), 0)
+    results = await pipe.execute()
+    for value in results:
+        if value is not None:
+            return int(value)
+    return None

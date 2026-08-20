@@ -284,6 +284,25 @@ def current_job_context() -> dict[str, Any] | None:
     return job_context_var.get()
 
 
+def capture_health_alert(message: str, level: str, tags: dict[str, Any]) -> None:
+    """Emit a threshold-breach event to Sentry, tagged for existing alert rules to
+    route (health monitoring phase 3, #786). Always logged too, so a breach is
+    visible in worker/API logs even when SENTRY_DSN is unset locally.
+    """
+    log_fn = logger.error if level == "error" else logger.warning
+    log_fn("[health-alert] %s | tags=%s", message, tags)
+
+    if not _initialized:
+        return
+
+    import sentry_sdk
+
+    with sentry_sdk.push_scope() as scope:
+        for key, value in tags.items():
+            scope.set_tag(key, value)
+        sentry_sdk.capture_message(message, level=level)
+
+
 # ---------------------------------------------------------------------------
 # Smoke test
 # ---------------------------------------------------------------------------
