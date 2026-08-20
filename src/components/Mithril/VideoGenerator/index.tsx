@@ -263,6 +263,8 @@ export default function VideoGenerator() {
                   videoPrompt: storyboardClip.videoPrompt || "",
                   soraVideoPrompt: storyboardClip.soraVideoPrompt || "",
                   veoVideoPrompt: storyboardClip.veoVideoPrompt || "",
+                  // `Clip.length` is persisted as "4초" — a stored data format, not a label.
+                  // eslint-disable-next-line mithril/no-raw-hangul
                   length: storyboardClip.length || "4초",
                   imageBase64: imageUrl, // May be null if image not generated yet
                   videoUrl: savedClip?.videoRef || null,
@@ -311,6 +313,8 @@ export default function VideoGenerator() {
                   videoPrompt: clip.videoPrompt || "",
                   soraVideoPrompt: clip.soraVideoPrompt || "",
                   veoVideoPrompt: clip.veoVideoPrompt || "",
+                  // `Clip.length` is persisted as "4초" — a stored data format, not a label.
+                  // eslint-disable-next-line mithril/no-raw-hangul
                   length: clip.length || "4초",
                   imageBase64: imageUrl,
                   videoUrl: savedClip?.videoRef || null,
@@ -335,6 +339,8 @@ export default function VideoGenerator() {
                 videoPrompt: savedClip.videoPrompt || "",
                 soraVideoPrompt: "",
                 veoVideoPrompt: "",
+                // `Clip.length` is persisted as "4초" — a stored data format, not a label.
+                // eslint-disable-next-line mithril/no-raw-hangul
                 length: savedClip.length || "4초",
                 imageBase64: imageUrl,
                 videoUrl: savedClip.videoRef || null,

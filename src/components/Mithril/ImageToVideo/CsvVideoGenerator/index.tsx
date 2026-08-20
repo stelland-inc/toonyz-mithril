@@ -89,7 +89,7 @@ function StoryboardItemCard({
   onUpdateDuration,
   onUpdateVideoApi,
 }: StoryboardItemCardProps) {
-  const { language, dictionary } = useLanguage();
+  const { language, dictionary, t } = useLanguage();
 
   const canGenerate = !!(frame.imageData || frame.imageUrl) && !!frame.veoPrompt;
   const isProcessing =
@@ -320,7 +320,7 @@ function StoryboardItemCard({
                   rel="noopener noreferrer"
                   className="flex items-center gap-1 mt-1 text-[10px] text-yellow-400 hover:text-yellow-300 font-mono transition-colors"
                 >
-                  ⚔ {label} 감지 — 플랫폼에서 생성 ↗
+                  ⚔ {label} {t("i2v_csv_video_platform_detected")}
                 </a>
               );
             })()}
@@ -728,6 +728,9 @@ export default function CsvVideoGenerator() {
               sceneTitle:        `Frame ${frame.frameNumber}`,
               videoPrompt:       frame.veoPrompt,
               referenceFilename: frame.referenceFilename,
+              // `Clip.length` is persisted as "5초" — a stored data format read back by
+              // the video stages, not a rendered label.
+              // eslint-disable-next-line mithril/no-raw-hangul
               length:            `${frame.clipLength || '5'}초`,
               videoApi:          frame.videoApi ?? null,
               imageUrl:          frame.imageUrl ?? null,
@@ -904,6 +907,8 @@ export default function CsvVideoGenerator() {
     setFrames((prev) => {
       const updated = prev.map((f) => (f.id === id ? { ...f, clipLength: duration } : f));
       const frame = updated.find((f) => f.id === id);
+      // `Clip.length` is persisted as "5초" — a stored data format, not a label.
+      // eslint-disable-next-line mithril/no-raw-hangul
       if (frame) debounceSaveClip(frame, { length: `${duration}초` });
       return updated;
     });
@@ -1018,6 +1023,8 @@ export default function CsvVideoGenerator() {
           sceneTitle:        `Frame ${frame.frameNumber}`,
           videoPrompt:       frame.veoPrompt,
           referenceFilename: frame.referenceFilename,
+          // `Clip.length` is persisted as "5초" — a stored data format, not a label.
+          // eslint-disable-next-line mithril/no-raw-hangul
           length:            `${frame.clipLength || '5'}초`,
           imageUrl:          resolvedImageUrl,
         });
@@ -1149,6 +1156,8 @@ export default function CsvVideoGenerator() {
         sceneTitle: `Frame ${newFrame.frameNumber}`,
         videoPrompt: '',
         referenceFilename: '',
+        // `Clip.length` is persisted as "5초" — a stored data format, not a label.
+        // eslint-disable-next-line mithril/no-raw-hangul
         length: '5초',
         videoApi: null,
         imageUrl: null,

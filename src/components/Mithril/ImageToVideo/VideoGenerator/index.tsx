@@ -296,6 +296,8 @@ export default function I2VVideoGenerator() {
                   sfxEn: clip.sfxEn || "",
                   bgm: clip.bgm || "",
                   bgmEn: clip.bgmEn || "",
+                  // `Clip.length` is persisted as "4초" — a stored data format, not a label.
+                  // eslint-disable-next-line mithril/no-raw-hangul
                   length: clip.length || "4초",
                   accumulatedTime: clip.accumulatedTime || "",
                   backgroundPrompt: clip.backgroundPrompt || "",
@@ -368,6 +370,8 @@ export default function I2VVideoGenerator() {
                   videoPrompt: storyboardClip.videoPrompt || "",
                   soraVideoPrompt: storyboardClip.soraVideoPrompt || "",
                   veoVideoPrompt: storyboardClip.veoVideoPrompt || "",
+                  // `Clip.length` is persisted as "4초" — a stored data format, not a label.
+                  // eslint-disable-next-line mithril/no-raw-hangul
                   length: storyboardClip.length || "4초",
                   imageBase64: imageUrl,
                   imageEndBase64: imageEndUrl,
