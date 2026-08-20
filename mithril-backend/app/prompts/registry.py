@@ -45,6 +45,7 @@ from app.prompts.panel_colorizer import (
     ACTIVE_PANEL_COLORIZER_PROMPT,
 )
 from app.prompts.panel_splitter import ACTIVE_PANEL_SPLITTER_DETECT_PROMPT
+from app.prompts.prop_head_crop import ACTIVE_PROP_HEAD_CROP_PROMPT
 from app.prompts.webtoon_bubble_detect import ACTIVE_WEBTOON_BUBBLE_DETECT_PROMPT
 from app.prompts.webtoon_reframe import ACTIVE_WEBTOON_REFRAME_CLEANUP_PROMPT
 from app.prompts.storyboard_editor import (
@@ -89,6 +90,7 @@ ALL_PROMPT_TEMPLATES: list[PromptTemplate] = [
     ACTIVE_PANEL_COLORIZER_CLEANUP_PROMPT,
     ACTIVE_PANEL_COLORIZER_PALETTE_TEXT,
     ACTIVE_PANEL_SPLITTER_DETECT_PROMPT,
+    ACTIVE_PROP_HEAD_CROP_PROMPT,
     ACTIVE_WEBTOON_BUBBLE_DETECT_PROMPT,
     ACTIVE_WEBTOON_REFRAME_CLEANUP_PROMPT,
     ACTIVE_STORYBOARD_EDITOR_GENERATE_PROMPT,

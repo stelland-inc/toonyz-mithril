@@ -540,6 +540,7 @@ export default function PropDesigner() {
         contextPrompts: p.contextPrompts || [],
         designSheetPrompt: p.designSheetPrompt || "",
         designSheetImageUrl: p.designSheetImageRef,
+        headlessSheetImageUrl: p.headlessSheetImageRef,
         referenceImageUrl: p.referenceImageRef,
         referenceImages: p.referenceImageRefs,
         age: p.age,
@@ -579,6 +580,7 @@ export default function PropDesigner() {
             contextPrompts: p.contextPrompts || [],
             designSheetPrompt: p.designSheetPrompt || "",
             designSheetImageUrl: p.designSheetImageRef,
+            headlessSheetImageUrl: p.headlessSheetImageRef,
             referenceImageUrl: p.referenceImageRef,
             referenceImages: p.referenceImageRefs,
             age: p.age,
@@ -802,6 +804,7 @@ export default function PropDesigner() {
     contextPrompts: p.contextPrompts,
     designSheetPrompt: p.designSheetPrompt,
     designSheetImageRef: p.designSheetImageUrl || "",
+    headlessSheetImageRef: p.headlessSheetImageUrl,
     referenceImageRef: p.referenceImageUrl,
     referenceImageRefs: p.referenceImages,
     age: p.age,
@@ -856,6 +859,7 @@ export default function PropDesigner() {
         })),
         designSheetPrompt: prop.designSheetPrompt,
         designSheetImageRef: prop.designSheetImageUrl,
+        headlessSheetImageRef: prop.headlessSheetImageUrl,
         referenceImageRef: prop.referenceImageUrl,
         referenceImageRefs: prop.referenceImages?.filter((img) =>
           img.startsWith("http://") || img.startsWith("https://")
