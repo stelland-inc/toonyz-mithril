@@ -192,7 +192,14 @@ export default function ProjectListPage() {
 
   // In simple (guided) mode the create entry point is the guided Home at
   // /mithril/studio; in expert mode it's the full category/variant picker.
+  // When a category is already selected (e.g. arriving via /projects?category=...),
+  // skip straight to that category's variant picker instead of the guided Home
+  // or the full category grid.
   function handleNewProject() {
+    if (selectedCategory) {
+      router.push(`/mithril/new-project?category=${selectedCategory}`);
+      return;
+    }
     router.push(uiMode === 'simple' ? '/mithril/studio' : '/mithril/new-project');
   }
 

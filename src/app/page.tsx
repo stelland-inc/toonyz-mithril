@@ -3,8 +3,12 @@
 import { motion, AnimatePresence, useInView, useScroll, useTransform } from 'framer-motion'
 import Link from 'next/link'
 import Image from 'next/image'
+import { useRouter } from 'next/navigation'
 import { useRef, useState, useEffect } from 'react'
 import { Instrument_Sans } from 'next/font/google'
+import { useMithrilAuth } from '@/components/Mithril/auth'
+import { createProject } from '@/components/Mithril/services/firestore'
+import { savePipelineSettings } from '@/components/Mithril/services/firestore/pipelineSettings'
 
 const instrumentSans = Instrument_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'] })
 const cinzel = instrumentSans
@@ -208,6 +212,14 @@ const HERO_CHAT_PROMPTS = [
   'Upload a web novel or enter your story idea. Mithril plans it and produces the video.',
 ]
 
+// Mirrors the real Stage 1 (ID Converter) options — src/components/Mithril/IdConverter.tsx
+const QUICKSTART_DURATIONS = [
+  { value: '30s', label: '30초' },
+  { value: '90s', label: '90초' },
+  { value: '180s', label: '180초' },
+]
+const QUICKSTART_EPISODE_DEFAULT = 8
+
 function nextRandomIndex(current: number, length: number) {
   if (length <= 1) return 0
   let next = Math.floor(Math.random() * length)
@@ -215,7 +227,8 @@ function nextRandomIndex(current: number, length: number) {
   return next
 }
 
-function HeroChatTyping() {
+/** Cycles the hero chat box's placeholder between KO/EN prompts, typewriter-style. */
+function useHeroChatPlaceholder() {
   const [text, setText] = useState('')
   const [promptIndex, setPromptIndex] = useState(() => Math.floor(Math.random() * HERO_CHAT_PROMPTS.length))
 
@@ -235,16 +248,41 @@ function HeroChatTyping() {
     return () => clearTimeout(timeout)
   }, [promptIndex])
 
-  return <>{text || ' '}</>
+  return text
 }
 
 // ── Side menu ─────────────────────────────────────────────────────────────
 
-const VIDEO_MENU_ITEMS = [
-  { label: 'Novel to Video', href: '/projects?category=novel-to-video' },
-  { label: 'Manga to Video', href: '/projects?category=manga-to-video' },
-  { label: 'Webtoon to Video', href: '/projects?category=webtoon-to-video' },
+type SideNavIcon = 'book' | 'image' | 'layers' | 'play'
+
+const SIDE_NAV_ITEMS: { label: string; href: string; icon: SideNavIcon }[] = [
+  { label: 'Novel to Video', href: '/projects?category=novel-to-video', icon: 'book' },
+  { label: 'Manga to Video', href: '/projects?category=manga-to-video', icon: 'image' },
+  { label: 'Webtoon to Video', href: '/projects?category=webtoon-to-video', icon: 'layers' },
+  { label: 'Trailer', href: '/projects?category=webnovel-trailer', icon: 'play' },
 ]
+
+function SideNavIconSvg({ icon }: { icon: SideNavIcon }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
+      {icon === 'book' && <>
+        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+      </>}
+      {icon === 'image' && <>
+        <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+        <circle cx="8.5" cy="8.5" r="1.5" />
+        <polyline points="21 15 16 10 5 21" />
+      </>}
+      {icon === 'layers' && <>
+        <polygon points="12 2 2 7 12 12 22 7 12 2" />
+        <polyline points="2 17 12 22 22 17" />
+        <polyline points="2 12 12 17 22 12" />
+      </>}
+      {icon === 'play' && <polygon points="5 3 19 12 5 21 5 3" />}
+    </svg>
+  )
+}
 
 // Billing rhythm marker — the one thing that separates the three offers
 function Cadence({ children }: { children: React.ReactNode }) {
@@ -261,19 +299,126 @@ function Cadence({ children }: { children: React.ReactNode }) {
 // ── Page ────────────────────────────────────────────────────────────────────
 
 export default function HomePage() {
+  const router = useRouter()
+  const { user, isAuthenticated, login } = useMithrilAuth()
   const heroRef = useRef<HTMLDivElement>(null)
   const { scrollYProgress } = useScroll({ target: heroRef, offset: ['start start', 'end start'] })
   const heroOpacity = useTransform(scrollYProgress, [0, 0.8], [1, 0])
   const heroY = useTransform(scrollYProgress, [0, 1], [0, 60])
   const [mounted, setMounted] = useState(false)
-  const [videoMenuOpen, setVideoMenuOpen] = useState(false)
+  const [chatMode, setChatMode] = useState<'Video' | 'Trailer'>('Video')
+  const [chatModeOpen, setChatModeOpen] = useState(false)
+  const [uploadedFile, setUploadedFile] = useState<File | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const heroPlaceholder = useHeroChatPlaceholder()
   // Active feature card whose preview slider is revealed (hover on desktop, tap on mobile)
   const [activeFeature, setActiveFeature] = useState<number | null>(null)
   const sliderRef = useRef<HTMLDivElement>(null)
   const scrollSlider = (dir: number) =>
     sliderRef.current?.scrollBy({ left: dir * 460, behavior: 'smooth' })
 
+  // ── Quick-start: chat box → project creation ────────────────────────────
+  const [storyText, setStoryText] = useState('')
+  const [uploadType, setUploadType] = useState<'novel' | 'chapter'>('novel')
+  const [quickstartOpen, setQuickstartOpen] = useState(false)
+  const [targetDuration, setTargetDuration] = useState(QUICKSTART_DURATIONS[0].value)
+  const [episodeCount, setEpisodeCount] = useState(QUICKSTART_EPISODE_DEFAULT)
+  const [customInstruction, setCustomInstruction] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [loginOpen, setLoginOpen] = useState(false)
+  const [loginEmail, setLoginEmail] = useState('')
+  const [loginPassword, setLoginPassword] = useState('')
+  const [loginError, setLoginError] = useState<string | null>(null)
+  const [loginSubmitting, setLoginSubmitting] = useState(false)
+  const pendingSubmitRef = useRef(false)
+
   useEffect(() => setMounted(true), [])
+
+  async function createQuickstartProject() {
+    if (!user) return
+    setSubmitting(true)
+    setSubmitError(null)
+    try {
+      const projectId = await createProject({
+        name: storyText.trim().slice(0, 40) || 'New project',
+        projectType: 'text-to-video',
+        ownerId: user.id,
+      })
+      // Firestore's setDoc rejects explicit `undefined` field values, so only
+      // include the optional ones when they actually have a value.
+      await savePipelineSettings(projectId, {
+        targetDuration,
+        ...(uploadType === 'novel' ? { episodeCount } : {}),
+        ...(customInstruction.trim() ? { customInstruction: customInstruction.trim() } : {}),
+      })
+      sessionStorage.setItem(
+        `mithril_quickstart_text_${projectId}`,
+        JSON.stringify({ text: storyText, fileName: uploadedFile?.name || 'Story text' })
+      )
+      router.push(`/mithril/quickstart?project=${projectId}`)
+    } catch (err) {
+      console.error('Failed to start quick project:', err)
+      setSubmitError('프로젝트 생성에 실패했습니다. 다시 시도해주세요.')
+      setSubmitting(false)
+    }
+  }
+
+  function handleSendClick() {
+    if (!storyText.trim()) {
+      setSubmitError('원고 텍스트를 입력하거나 파일을 업로드해주세요.')
+      return
+    }
+    setSubmitError(null)
+    setQuickstartOpen(true)
+  }
+
+  function handleQuickstartSubmit() {
+    if (!isAuthenticated) {
+      pendingSubmitRef.current = true
+      setLoginOpen(true)
+      return
+    }
+    void createQuickstartProject()
+  }
+
+  async function handleLoginSubmit() {
+    if (!loginEmail.trim() || !loginPassword) {
+      setLoginError('이메일과 비밀번호를 입력해주세요.')
+      return
+    }
+    setLoginSubmitting(true)
+    setLoginError(null)
+    const result = await login(loginEmail.trim(), loginPassword)
+    setLoginSubmitting(false)
+    if (!result.success) {
+      setLoginError(result.error || '로그인에 실패했습니다.')
+      return
+    }
+    setLoginOpen(false)
+    setLoginEmail('')
+    setLoginPassword('')
+  }
+
+  // Once login succeeds while a submit was pending, continue automatically.
+  useEffect(() => {
+    if (isAuthenticated && pendingSubmitRef.current) {
+      pendingSubmitRef.current = false
+      void createQuickstartProject()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated])
+
+  async function handleFileSelected(file: File | null) {
+    setUploadedFile(file)
+    if (!file) return
+    try {
+      const text = await file.text()
+      setStoryText(text)
+    } catch {
+      // Non-text files (e.g. images) are left for the user to describe via the textarea.
+    }
+  }
 
   return (
     <div className="bg-[#080808] text-[#E2DED8] overflow-x-hidden md:pl-[220px]">
@@ -302,7 +447,7 @@ export default function HomePage() {
 
       {/* ── Navbar ── */}
       <header className="fixed top-0 left-0 right-0 z-50" style={{ background: 'linear-gradient(to bottom, rgba(8,8,8,0.96) 0%, transparent 100%)' }}>
-        <div className="max-w-7xl mx-auto px-6 md:px-10 h-16 flex items-center justify-between">
+        <div className="max-w-7xl mx-auto pl-3 pr-6 md:pl-5 md:pr-10 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
             <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
             <span className="text-[11px] font-medium tracking-[0.18em] text-[#619CD1] border border-[#619CD140] px-1.5 py-0.5 rounded uppercase">Studio</span>
@@ -327,87 +472,21 @@ export default function HomePage() {
       {/* ── Side menu ── */}
       <aside className="fixed left-0 top-16 bottom-0 z-40 hidden md:flex md:flex-col w-[220px] bg-[#0A0A0A] border-r border-white/[0.08] px-3 py-5">
         <nav className="flex flex-col gap-1">
-          <div
-            className="relative"
-            onMouseEnter={() => setVideoMenuOpen(true)}
-            onMouseLeave={() => setVideoMenuOpen(false)}
-          >
-            <button
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors duration-200 ${
-                videoMenuOpen ? 'bg-white/[0.08] text-white' : 'text-[#9A9490] hover:text-white hover:bg-white/[0.05]'
-              }`}
+          {SIDE_NAV_ITEMS.map(item => (
+            <Link
+              key={item.label}
+              href={item.href}
+              className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[#9A9490] hover:text-white hover:bg-white/[0.05] transition-colors duration-200"
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
-                <rect x="2" y="3" width="20" height="18" rx="2" ry="2" />
-                <line x1="7" y1="3" x2="7" y2="21" />
-                <line x1="17" y1="3" x2="17" y2="21" />
-                <line x1="2" y1="8" x2="7" y2="8" />
-                <line x1="2" y1="16" x2="7" y2="16" />
-                <line x1="17" y1="8" x2="22" y2="8" />
-                <line x1="17" y1="16" x2="22" y2="16" />
-              </svg>
-              <span className={`${dmSans.className} text-[13px] font-medium flex-1 text-left`}>Video</span>
-              <svg
-                width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
-                className={`flex-shrink-0 transition-transform duration-200 ${videoMenuOpen ? 'rotate-90' : ''}`}
-              >
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
-            </button>
-
-            <AnimatePresence>
-              {videoMenuOpen && (
-                <motion.div
-                  initial={{ opacity: 0, x: -8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -8 }}
-                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                  className="absolute left-full top-0 ml-2 w-60 rounded-xl border border-white/[0.1] bg-[#0E0E0E]/95 backdrop-blur-xl overflow-hidden shadow-[0_20px_60px_rgba(0,0,0,0.5)] py-1.5"
-                >
-                  {VIDEO_MENU_ITEMS.map((item, i) => (
-                    <Link
-                      key={item.label}
-                      href={item.href}
-                      className={`${dmSans.className} flex items-center gap-2.5 px-3.5 py-2.5 text-[13px] text-[#9A9490] hover:text-white hover:bg-white/[0.06] transition-colors duration-150`}
-                    >
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
-                        {i === 0 && <>
-                          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                          <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                        </>}
-                        {i === 1 && <>
-                          <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
-                          <circle cx="8.5" cy="8.5" r="1.5" />
-                          <polyline points="21 15 16 10 5 21" />
-                        </>}
-                        {i === 2 && <>
-                          <polygon points="12 2 2 7 12 12 22 7 12 2" />
-                          <polyline points="2 17 12 22 22 17" />
-                          <polyline points="2 12 12 17 22 12" />
-                        </>}
-                      </svg>
-                      {item.label}
-                    </Link>
-                  ))}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
-          <Link
-            href="/projects?category=webnovel-trailer"
-            className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[#9A9490] hover:text-white hover:bg-white/[0.05] transition-colors duration-200"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
-              <polygon points="5 3 19 12 5 21 5 3" />
-            </svg>
-            <span className={`${dmSans.className} text-[13px] font-medium`}>Trailer</span>
-          </Link>
+              <SideNavIconSvg icon={item.icon} />
+              <span className={`${dmSans.className} text-[13px] font-medium`}>{item.label}</span>
+            </Link>
+          ))}
         </nav>
       </aside>
 
       {/* ── Hero ── */}
-      <section ref={heroRef} className="relative min-h-[82vh] flex items-center justify-center overflow-hidden">
+      <section ref={heroRef} className="relative min-h-screen pt-16 flex items-center justify-center overflow-hidden">
 
         {/* Scrolling cover art columns */}
         {mounted && (
@@ -444,7 +523,7 @@ export default function HomePage() {
         {/* Hero content */}
         <motion.div
           style={{ opacity: heroOpacity, y: heroY }}
-          className="relative z-10 text-center px-6 max-w-5xl mx-auto"
+          className="relative z-10 text-center px-6 w-full max-w-6xl mx-auto"
         >
           <motion.div
             initial={{ opacity: 0, y: 16 }}
@@ -480,32 +559,126 @@ export default function HomePage() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.44, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full max-w-xl mx-auto mb-10 text-left"
+            className="w-full max-w-[1000px] mx-auto mb-10 text-left"
           >
             <div className="border border-white/[0.14] rounded-2xl bg-[#0E0E0E]/90 backdrop-blur-xl overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.55)]">
               <div className="flex items-center gap-4 px-5 py-3.5 border-b border-white/[0.08]">
                 <span className={`${exo2.className} text-[14px] font-semibold text-white`}>Mithril</span>
-                <span className="text-[14px] text-[#7A7672]">Drama studio</span>
+
+                <div className="relative">
+                  <button
+                    onClick={() => setChatModeOpen(v => !v)}
+                    className="flex items-center gap-1.5 text-[14px] text-[#7A7672] hover:text-white transition-colors duration-150"
+                  >
+                    {chatMode}
+                    <svg
+                      width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
+                      className={`transition-transform duration-200 ${chatModeOpen ? 'rotate-180' : ''}`}
+                    >
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                  </button>
+
+                  <AnimatePresence>
+                    {chatModeOpen && (
+                      <motion.div
+                        initial={{ opacity: 0, y: -6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        transition={{ duration: 0.15 }}
+                        className="absolute left-0 top-full mt-2 w-36 rounded-xl border border-white/[0.14] bg-[#141416] backdrop-blur-xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.5)] z-10"
+                      >
+                        {(['Video', 'Trailer'] as const).map(mode => (
+                          <button
+                            key={mode}
+                            onClick={() => { setChatMode(mode); setChatModeOpen(false) }}
+                            className={`${dmSans.className} w-full text-left px-4 py-2.5 text-[13px] transition-colors duration-150 ${
+                              mode === chatMode ? 'text-white bg-white/[0.06]' : 'text-[#9A9490] hover:text-white hover:bg-white/[0.06]'
+                            }`}
+                          >
+                            {mode}
+                          </button>
+                        ))}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
               </div>
 
-              <div className="px-[22px] pt-5 pb-2 min-h-[68px] flex items-start gap-0.5">
-                <span className={`${dmSans.className} min-w-0 text-[16px] md:text-[17px] leading-[1.5] text-[#8A8480]`}>
-                  <HeroChatTyping />
-                </span>
-                <span className="inline-block w-[1.5px] h-[22px] bg-[#619CD1] animate-pulse flex-shrink-0 mt-0.5" />
+              <div className="px-[22px] pt-5 pb-2">
+                <textarea
+                  value={storyText}
+                  onChange={(e) => setStoryText(e.target.value)}
+                  placeholder={heroPlaceholder || ' '}
+                  rows={2}
+                  className={`${dmSans.className} w-full resize-none bg-transparent min-w-0 text-[16px] md:text-[17px] leading-[1.5] text-white placeholder:text-[#8A8480] outline-none focus:outline-none focus:ring-0 focus:shadow-none border-0`}
+                  style={{ outline: 'none', boxShadow: 'none' }}
+                />
               </div>
 
-              <div className="flex items-center gap-2.5 px-4 pb-4 pt-3.5">
-                <span className="flex items-center justify-center w-[38px] h-[38px] border border-white/[0.14] rounded-[10px] text-[19px] font-light text-white/70 flex-shrink-0">+</span>
+              {uploadedFile && (
+                <div className="px-[22px] pb-2">
+                  <span className={`${dmSans.className} inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-white/[0.14] bg-white/[0.04] text-[12px] text-white/70 max-w-full`}>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="flex-shrink-0">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                      <polyline points="14 2 14 8 20 8" />
+                    </svg>
+                    <span className="truncate max-w-[220px]">{uploadedFile.name}</span>
+                    <button onClick={() => { setUploadedFile(null); if (fileInputRef.current) fileInputRef.current.value = '' }} className="text-white/40 hover:text-white flex-shrink-0">✕</button>
+                  </span>
+                </div>
+              )}
+
+              {submitError && (
+                <div className="px-[22px] pb-2">
+                  <p className={`${dmSans.className} text-[12px] text-red-400`}>{submitError}</p>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2.5 px-4 pb-4 pt-3.5 flex-wrap">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => void handleFileSelected(e.target.files?.[0] ?? null)}
+                />
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex items-center justify-center w-[38px] h-[38px] border border-white/[0.14] rounded-[10px] text-[19px] font-light text-white/70 hover:text-white hover:border-white/[0.3] transition-colors duration-150 flex-shrink-0"
+                >
+                  +
+                </button>
                 <span className="flex items-center gap-2 px-4 py-2.5 border border-white/[0.14] rounded-[10px] text-[14px] text-white/80 whitespace-nowrap">
                   Seedance 2.5 <span className="text-[9px] text-white/40">▾</span>
                 </span>
                 <span className="flex-1" />
-                <span className="group flex items-center justify-center w-[38px] h-[38px] rounded-full bg-[#619CD1] hover:bg-[#4A85BA] transition-colors duration-200 flex-shrink-0 cursor-pointer">
+
+                {/* 전체 소설 / 단일 챕터 — mirrors Stage 1's upload-type toggle */}
+                <div className="flex items-center rounded-[10px] border border-white/[0.14] p-0.5">
+                  {([
+                    { value: 'novel', label: '전체 소설' },
+                    { value: 'chapter', label: '단일 챕터' },
+                  ] as const).map(opt => (
+                    <button
+                      key={opt.value}
+                      onClick={() => setUploadType(opt.value)}
+                      className={`px-3 py-[7px] rounded-[8px] text-[12px] font-medium whitespace-nowrap transition-colors duration-150 ${
+                        uploadType === opt.value ? 'bg-[#619CD1] text-white' : 'text-white/50 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  onClick={handleSendClick}
+                  className="group flex items-center justify-center w-[38px] h-[38px] rounded-full bg-[#619CD1] hover:bg-[#4A85BA] transition-colors duration-200 flex-shrink-0"
+                >
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="group-hover:-translate-y-0.5 transition-transform duration-200">
                     <path d="M12 19V5M12 5L5.5 11.5M12 5L18.5 11.5" stroke="white" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
-                </span>
+                </button>
               </div>
             </div>
           </motion.div>
@@ -548,6 +721,161 @@ export default function HomePage() {
           />
         </motion.div>
       </section>
+
+      {/* ── Quick-start popup: Stage 1 inputs before creating the project ── */}
+      <AnimatePresence>
+        {quickstartOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm px-6"
+            onClick={() => !submitting && setQuickstartOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 16, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.98 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
+            >
+              <div className="px-6 pt-6 pb-5 border-b border-white/[0.08]">
+                <h3 className={`${exo2.className} text-[18px] font-semibold text-white`}>영상 설정</h3>
+                <p className={`${dmSans.className} text-[13px] text-[#8A8480] mt-1`}>몇 가지만 정하면 미쓰릴이 바로 캐릭터 디자인까지 준비해둘게요.</p>
+              </div>
+
+              <div className="px-6 py-5 flex flex-col gap-5 max-h-[60vh] overflow-y-auto">
+                <div>
+                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>목표 길이</p>
+                  <div className="flex gap-2">
+                    {QUICKSTART_DURATIONS.map(opt => (
+                      <button
+                        key={opt.value}
+                        onClick={() => setTargetDuration(opt.value)}
+                        className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors duration-150 ${
+                          targetDuration === opt.value
+                            ? 'border-[#619CD1] bg-[#619CD1]/15 text-white'
+                            : 'border-white/[0.14] text-white/60 hover:text-white hover:border-white/30'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {uploadType === 'novel' && (
+                  <div>
+                    <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>화수</p>
+                    <input
+                      type="number"
+                      min={2}
+                      max={50}
+                      value={episodeCount}
+                      onChange={(e) => setEpisodeCount(Math.max(2, Math.min(50, parseInt(e.target.value) || QUICKSTART_EPISODE_DEFAULT)))}
+                      className="w-24 rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[14px] text-white outline-none focus:border-[#619CD1]/60"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>추가 지시사항 <span className="text-white/30">(선택)</span></p>
+                  <textarea
+                    value={customInstruction}
+                    onChange={(e) => setCustomInstruction(e.target.value)}
+                    placeholder="예: 감성적이고 잔잔한 톤으로 연출해줘"
+                    rows={2}
+                    className={`${dmSans.className} w-full resize-none rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[13px] text-white placeholder:text-white/25 outline-none focus:border-[#619CD1]/60`}
+                  />
+                </div>
+
+                {submitError && <p className={`${dmSans.className} text-[12px] text-red-400`}>{submitError}</p>}
+              </div>
+
+              <div className="px-6 pb-6 pt-1 flex items-center gap-3">
+                <button
+                  onClick={handleQuickstartSubmit}
+                  disabled={submitting}
+                  className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[14px] font-semibold transition-colors duration-150"
+                >
+                  {submitting ? '생성하는 중...' : '시작하기'}
+                </button>
+                <button
+                  onClick={() => setQuickstartOpen(false)}
+                  disabled={submitting}
+                  className="px-5 py-3 rounded-xl border border-white/[0.14] text-white/60 hover:text-white hover:border-white/30 text-[14px] transition-colors duration-150 disabled:opacity-60"
+                >
+                  취소
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ── Inline login modal: keeps the user on the homepage instead of bouncing to /mithril/login ── */}
+      <AnimatePresence>
+        {loginOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 backdrop-blur-sm px-6"
+            onClick={() => !loginSubmitting && setLoginOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 16, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.98 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
+            >
+              <div className="px-6 pt-6 pb-5 border-b border-white/[0.08]">
+                <h3 className={`${exo2.className} text-[18px] font-semibold text-white`}>로그인하고 계속하기</h3>
+                <p className={`${dmSans.className} text-[13px] text-[#8A8480] mt-1`}>입력하신 내용은 그대로 유지되고, 로그인하면 바로 이어서 진행됩니다.</p>
+              </div>
+
+              <div className="px-6 py-5 flex flex-col gap-3">
+                <input
+                  type="email"
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  placeholder="이메일"
+                  className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[14px] text-white placeholder:text-white/30 outline-none focus:border-[#619CD1]/60"
+                />
+                <input
+                  type="password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !loginSubmitting) void handleLoginSubmit() }}
+                  placeholder="비밀번호"
+                  className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[14px] text-white placeholder:text-white/30 outline-none focus:border-[#619CD1]/60"
+                />
+                {loginError && <p className={`${dmSans.className} text-[12px] text-red-400`}>{loginError}</p>}
+              </div>
+
+              <div className="px-6 pb-6 pt-1 flex items-center gap-3">
+                <button
+                  onClick={() => void handleLoginSubmit()}
+                  disabled={loginSubmitting}
+                  className="flex-1 py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[14px] font-semibold transition-colors duration-150"
+                >
+                  {loginSubmitting ? '로그인하는 중...' : '로그인'}
+                </button>
+                <button
+                  onClick={() => setLoginOpen(false)}
+                  disabled={loginSubmitting}
+                  className="px-5 py-3 rounded-xl border border-white/[0.14] text-white/60 hover:text-white hover:border-white/30 text-[14px] transition-colors duration-150 disabled:opacity-60"
+                >
+                  취소
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* ── Cover art marquee (visual break) ── */}
       <div className="py-4 overflow-hidden">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { BookText, ImagePlay, Shell, TvMinimalPlay, ScrollText, Clapperboard, ArrowLeft, Loader2 } from 'lucide-react';
 import { Input } from '@/components/shadcnUI/Input';
 import { Button } from '@/components/shadcnUI/Button';
@@ -98,13 +98,24 @@ const CATEGORY_VARIANTS: Record<CategoryId, VariantOption[]> = {
   ],
 };
 
+const CATEGORY_IDS = Object.keys(CATEGORY_VARIANTS) as CategoryId[];
+
 export default function CreateProjectPage() {
   const router = useRouter();
   const { user } = useMithrilAuth();
+  const searchParams = useSearchParams();
 
-  const [step, setStep] = useState<1 | 2>(1);
-  const [selectedCategory, setSelectedCategory] = useState<CategoryId | null>(null);
-  const [selectedType, setSelectedType] = useState<ProjectType | null>(null);
+  // Arriving with ?category=... (e.g. from a category-filtered /projects page)
+  // skips the category grid and goes straight to variant selection.
+  const categoryParam = searchParams.get('category');
+  const initialCategory: CategoryId | null =
+    categoryParam && CATEGORY_IDS.includes(categoryParam as CategoryId) ? (categoryParam as CategoryId) : null;
+
+  const [step, setStep] = useState<1 | 2>(initialCategory ? 2 : 1);
+  const [selectedCategory, setSelectedCategory] = useState<CategoryId | null>(initialCategory);
+  const [selectedType, setSelectedType] = useState<ProjectType | null>(
+    initialCategory ? CATEGORY_VARIANTS[initialCategory][0].type : null
+  );
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -120,6 +131,12 @@ export default function CreateProjectPage() {
 
   function handleBack() {
     if (step === 2) {
+      // Deep-linked straight into a category — there's no category grid to
+      // return to, so go back to wherever the user came from instead.
+      if (initialCategory) {
+        router.back();
+        return;
+      }
       setStep(1);
       setSelectedCategory(null);
       setSelectedType(null);
