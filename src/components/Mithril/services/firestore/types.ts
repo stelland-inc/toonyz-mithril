@@ -1975,13 +1975,13 @@ export interface SaveI2VStoryboardAssetInput {
 export interface CharacterVoiceAssignment {
   characterId: string;
   characterName: string;
-  voiceId: string; // 'alloy' | 'echo' | 'fable' | 'onyx' | 'nova' | 'shimmer'
+  voiceId: string; // ElevenLabs voice ID
 }
 
 export interface ProjectVoiceConfig {
   voiceAssignments: CharacterVoiceAssignment[];
   narratorVoiceId: string;
-  ttsProvider: 'openai';
+  ttsProvider: 'elevenlabs';
   updatedAt: Timestamp;
 }
 

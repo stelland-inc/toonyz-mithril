@@ -4,8 +4,8 @@ import { useState, useEffect, useRef } from 'react';
 import { useMithril } from '../../MithrilContext';
 import {
   buildVoiceMap,
-  OPENAI_VOICES,
-  type OpenAIVoice,
+  TTS_VOICES,
+  type TtsVoice,
 } from '@/utils/voiceAssignment';
 import {
   getVoiceConfig,
@@ -42,13 +42,13 @@ export interface UseAudioExport {
   progress: number;
   error: string | null;
   voiceAssignments: CharacterVoiceAssignment[];
-  updateVoiceAssignment: (characterId: string, voiceId: OpenAIVoice) => void;
+  updateVoiceAssignment: (characterId: string, voiceId: TtsVoice) => void;
   hasDialogue: boolean;
   buildClipList: () => AudioExportClipInfo[];
   sfxOverrides: Map<string, SfxEntry | null>;
   overrideSfx: (clipKey: string, entry: SfxEntry | null) => void;
   exportWithAudio: () => Promise<void>;
-  OPENAI_VOICES: typeof OPENAI_VOICES;
+  TTS_VOICES: typeof TTS_VOICES;
 }
 
 export function useAudioExport(): UseAudioExport {
@@ -115,7 +115,7 @@ export function useAudioExport(): UseAudioExport {
     };
   }, [currentProjectId]);
 
-  function updateVoiceAssignment(characterId: string, voiceId: OpenAIVoice) {
+  function updateVoiceAssignment(characterId: string, voiceId: TtsVoice) {
     setVoiceAssignments((prev) => {
       const updated = prev.map((a) =>
         a.characterId === characterId ? { ...a, voiceId } : a
@@ -123,8 +123,8 @@ export function useAudioExport(): UseAudioExport {
       if (currentProjectId) {
         void saveVoiceConfig(currentProjectId, {
           voiceAssignments: updated,
-          narratorVoiceId: 'alloy',
-          ttsProvider: 'openai',
+          narratorVoiceId: TTS_VOICES[0].id,
+          ttsProvider: 'elevenlabs',
         });
       }
       return updated;
@@ -165,7 +165,7 @@ export function useAudioExport(): UseAudioExport {
                 a.characterName === firstCharId
             ) ?? null)
           : null;
-        const defaultVoice = speakerAssignment?.voiceId ?? voiceAssignments[0]?.voiceId ?? 'alloy';
+        const defaultVoice = speakerAssignment?.voiceId ?? voiceAssignments[0]?.voiceId ?? TTS_VOICES[0].id;
 
         return {
           sceneIndex,
@@ -258,6 +258,6 @@ export function useAudioExport(): UseAudioExport {
     sfxOverrides,
     overrideSfx,
     exportWithAudio,
-    OPENAI_VOICES,
+    TTS_VOICES,
   };
 }

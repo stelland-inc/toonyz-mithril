@@ -15,8 +15,8 @@ import { useMithril } from "../../MithrilContext";
 import { getVideoClips } from "../../services/firestore";
 import { useAudioExport } from "../hooks/useAudioExport";
 import type { AudioExportClipInfo, AudioExportPhase } from "../hooks/useAudioExport";
-import { OPENAI_VOICES } from "@/utils/voiceAssignment";
-import type { OpenAIVoice } from "@/utils/voiceAssignment";
+import { TTS_VOICES } from "@/utils/voiceAssignment";
+import type { TtsVoice } from "@/utils/voiceAssignment";
 import type { CharacterVoiceAssignment } from "../../services/firestore/types";
 
 /**
@@ -250,7 +250,7 @@ export default function ExportStep(props: GuidedStepProps) {
 
 interface AudioExportSectionProps {
   voiceAssignments: CharacterVoiceAssignment[];
-  updateVoiceAssignment: (characterId: string, voiceId: OpenAIVoice) => void;
+  updateVoiceAssignment: (characterId: string, voiceId: TtsVoice) => void;
   hasDialogue: boolean;
   buildClipList: () => AudioExportClipInfo[];
   audioPhase: AudioExportPhase;
@@ -280,7 +280,7 @@ function AudioExportSection({
 
       <p className="text-xs text-gray-500 dark:text-gray-400">
         Generates TTS narration for each clip&apos;s dialogue and muxes it into
-        the video. Requires an OpenAI API key (uses the same key as video
+        the video. Requires an ElevenLabs API key (uses the same key as video
         generation).
       </p>
 
@@ -304,14 +304,14 @@ function AudioExportSection({
                   onChange={(e) =>
                     updateVoiceAssignment(
                       a.characterId,
-                      e.target.value as OpenAIVoice
+                      e.target.value as TtsVoice
                     )
                   }
                   className="rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-2 py-1 text-xs text-gray-700 dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-indigo-400"
                 >
-                  {OPENAI_VOICES.map((v) => (
-                    <option key={v} value={v}>
-                      {v.charAt(0).toUpperCase() + v.slice(1)}
+                  {TTS_VOICES.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
                     </option>
                   ))}
                 </select>
