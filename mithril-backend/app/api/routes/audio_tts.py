@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import AuthenticatedUser
 from app.config import get_settings
+from app.core.dialogue import parse_dialogue
 from app.models.job import AudioTtsPreviewRequest, AudioTtsPreviewResponse
 from app.services.s3 import upload_video
 from app.services.tts import synthesize_dialogue
@@ -56,8 +57,13 @@ async def preview_dialogue_tts(
             detail="No ElevenLabs API key available for TTS synthesis",
         )
 
+    # Strip the speaker id and acting note — they are metadata, and sending them
+    # verbatim made the voice read "C_YOON_TAESEOB_PRESENT [속삭이며]:" out loud.
+    parsed = parse_dialogue(text)
+    spoken = parsed.text
+
     try:
-        audio_bytes = await synthesize_dialogue(text, request.voice_id, api_key)
+        audio_bytes = await synthesize_dialogue(spoken, request.voice_id, api_key)
     except RuntimeError as exc:
         logger.warning(
             f"[AUDIO-TTS-PREVIEW] Synthesis failed for project "
@@ -71,7 +77,7 @@ async def preview_dialogue_tts(
     # with a different voice, a different dialogue language, or edited text writes
     # a new object rather than overwriting one CloudFront has already cached.
     # Keying on voice alone silently served the previously cached audio.
-    text_digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+    text_digest = hashlib.sha256(spoken.encode("utf-8")).hexdigest()[:12]
     s3_file_name = (
         f"projects/{request.project_id}/audio/preview/"
         f"s{request.scene_index}_c{request.clip_index}_"
@@ -82,18 +88,18 @@ async def preview_dialogue_tts(
     await _record_preview_credit(
         user_id=user.uid,
         project_id=request.project_id,
-        character_count=len(text),
+        character_count=len(spoken),
     )
 
     logger.info(
         f"[AUDIO-TTS-PREVIEW] user={user.uid} project={request.project_id} "
-        f"s{request.scene_index}c{request.clip_index} chars={len(text)}"
+        f"s{request.scene_index}c{request.clip_index} chars={len(spoken)}"
     )
 
     return AudioTtsPreviewResponse(
         s3_file_name=s3_file_name,
         audio_url=audio_url,
-        character_count=len(text),
+        character_count=len(spoken),
     )
 
 

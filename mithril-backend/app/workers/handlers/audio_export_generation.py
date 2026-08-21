@@ -13,6 +13,7 @@ import tempfile
 import zipfile
 
 from app.config import get_settings
+from app.core.dialogue import spoken_text
 from app.core.errors import classify_exception
 from app.models.job import JobDocument, JobStatus
 from app.observability import bind_job_context
@@ -132,7 +133,9 @@ async def process_audio_export_generation(
             scene_index = int(clip.get("sceneIndex", 0))
             clip_index = int(clip.get("clipIndex", 0))
             video_key = clip.get("videoS3FileName") or ""
-            dialogue = (clip.get("dialogue") or "").strip()
+            # Speaker id and acting note are metadata — synthesizing them made
+            # the voice read the tags out loud.
+            dialogue = spoken_text(clip.get("dialogue") or "")
             voice_id = clip.get("voiceId") or ""
 
             if not video_key:
