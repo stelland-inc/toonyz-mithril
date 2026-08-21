@@ -56,9 +56,9 @@ PROVIDER_RATE_CONFIGS: dict[str, dict] = {
         "max_concurrent": 6,
         "cooldown_seconds": 0,
     },
-    # PLACEHOLDER: our ElevenLabs tier's real concurrent-request limit is not
-    # confirmed yet, so the cap is env-driven (ELEVENLABS_MAX_CONCURRENT) and
-    # defaults conservatively. Raise it once the account tier is known.
+    # Creator tier allows 5 concurrent TTS requests; ELEVENLABS_MAX_CONCURRENT
+    # keeps it env-driven so a tier upgrade needs no code change. This is the
+    # whole-account cap, so it is shared across every process (API + workers).
     "elevenlabs": {
         "max_concurrent": get_settings().elevenlabs_max_concurrent,
         "cooldown_seconds": 0,

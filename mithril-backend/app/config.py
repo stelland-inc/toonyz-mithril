@@ -44,11 +44,12 @@ class Settings(BaseSettings):
     ark_api_key: str = ""        # ByteDance Ark API key (Seedance video generation)
     elevenlabs_api_key: str = ""  # ElevenLabs API key (dialogue TTS, #793/#795)
 
-    # ElevenLabs TTS tuning. Both are placeholders: our account tier's real
-    # concurrency limit and per-character price are unconfirmed, so keep them
-    # env-overridable and do not treat the cost figure as billable truth.
-    elevenlabs_max_concurrent: int = 3
-    elevenlabs_cost_per_char: float = 0.00003
+    # ElevenLabs TTS tuning, set from our Creator tier (verified 2026-08-21).
+    # Creator: $22/mo for 121k credits, 5 concurrent requests. eleven_multilingual_v2
+    # bills 1 credit per text character, so 22 / 121_000 = $0.000182 per character.
+    # Both stay env-overridable so a tier change is a config edit, not a deploy.
+    elevenlabs_max_concurrent: int = 5
+    elevenlabs_cost_per_char: float = 0.000182
 
     # Per-stage text LLM provider selection (backend-only, see #585).
     # Provider IDs resolve via app.providers.llm.get_llm_provider.

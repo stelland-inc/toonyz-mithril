@@ -124,10 +124,10 @@ def get_video_cost(provider_id: str, duration_seconds: int) -> float:
 def get_tts_cost(character_count: int) -> float:
     """Calculate ElevenLabs TTS cost from the synthesized character count.
 
-    PLACEHOLDER RATE: ElevenLabs bills per character but our tier's effective
-    per-character price is unconfirmed. ELEVENLABS_COST_PER_CHAR overrides the
-    conservative default; do not treat the result as billable truth until the
-    real plan pricing is verified.
+    Rate is the blended in-plan price of our Creator tier ($22/mo for 121k
+    credits, 1 credit per character on eleven_multilingual_v2). Overage past the
+    monthly credit allotment bills higher than this, so treat the result as the
+    in-plan floor. ELEVENLABS_COST_PER_CHAR overrides it on a tier change.
     """
     from app.config import get_settings
 
