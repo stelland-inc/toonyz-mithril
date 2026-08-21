@@ -7,6 +7,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 
+import * as Sentry from "@sentry/nextjs";
 export const dynamic = "force-dynamic";
 
 const BUCKET_NAME = process.env.NEXT_PUBLIC_AWS_BUCKET_NAME;
@@ -73,6 +74,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ url });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("[anime-bg/upload] Error:", error);
     return NextResponse.json(
       { error: "Failed to upload image" },
@@ -145,6 +147,7 @@ export async function DELETE(request: NextRequest) {
 
     return NextResponse.json({ deleted: deletedCount });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("[anime-bg/upload] Delete error:", error);
     return NextResponse.json(
       { error: "Failed to clear session files" },

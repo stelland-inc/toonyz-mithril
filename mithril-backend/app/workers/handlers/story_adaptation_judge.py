@@ -40,6 +40,7 @@ from typing import Any
 from app.config import get_settings
 from app.prompts.story_adaptation_judge import ACTIVE_STORY_ADAPTATION_JUDGE_PROMPT
 from app.workers.handlers.judge_qa import run_judge_gate
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 
@@ -327,6 +328,7 @@ async def _judge_fn(job_id: str) -> dict[str, Any]:
     if job is None:
         return {"verdict": "error", "reason": "job not found", "model": None}
 
+    bind_job_context(job)
     scenes = await _load_adapted_scenes(job)
     if not scenes:
         return {"verdict": "pass", "reason": "no adapted scenes to judge", "model": None}

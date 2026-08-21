@@ -19,6 +19,7 @@ from app.providers.image.base import ImageGenerateRequest
 from app.core.person_exclusion import find_person_assoc, person_assoc_message
 from app.services.firestore import get_job_queue_service, get_bg_angle_service
 from app.services.s3 import generate_bg_filename, upload_image, download_image
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -84,6 +85,7 @@ async def process_bg_generation(
         logger.error(f"[BG-GEN] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(f"[BG-GEN] Job {job_id} loaded: type={job.type}, project={job.project_id}")
     logger.info(f"[BG-GEN] BG: {job.bg_id}, Angle: {job.bg_angle}, Name: {job.bg_name}")
     logger.info(f"[BG-GEN] Prompt: {job.prompt[:100]}...")

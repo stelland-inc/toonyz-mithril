@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/mithrilAuth';
 import { synthesizeDialogue } from '@/utils/audio/tts';
 
+import * as Sentry from "@sentry/nextjs";
 export const maxDuration = 60;
 
 interface SynthesizeRequest {
@@ -41,6 +42,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json(result);
   } catch (err) {
+    Sentry.captureException(err);
     console.error('[audio/tts/synthesize] Error:', err);
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'TTS synthesis failed' },

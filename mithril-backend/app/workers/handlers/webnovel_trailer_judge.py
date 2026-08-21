@@ -55,6 +55,7 @@ from app.prompts.webnovel_trailer_judge import (
 )
 from app.providers.llm.gemini import log_ai_call
 from app.workers.handlers.judge_qa import run_judge_gate
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 
@@ -266,6 +267,7 @@ async def _judge_fn(job_id: str) -> dict[str, Any]:
     if job is None:
         return {"verdict": "error", "reason": "job not found", "model": None}
 
+    bind_job_context(job)
     if not job.video_url:
         return {"verdict": "error", "reason": "no video_url on completed job", "model": None}
 

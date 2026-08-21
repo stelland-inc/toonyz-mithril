@@ -21,6 +21,7 @@ from typing import Any
 from app.config import get_settings
 from app.prompts.character_labeling_judge import ACTIVE_CHARACTER_LABELING_JUDGE_PROMPT
 from app.workers.handlers.judge_qa import run_judge_gate
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,7 @@ async def _judge_fn(job_id: str) -> dict[str, Any]:
     if job is None:
         return {"verdict": "error", "reason": "job not found", "model": None}
 
+    bind_job_context(job)
     extracted_characters = job.extracted_characters or []
     if not extracted_characters:
         return {"verdict": "pass", "reason": "no extracted characters to judge", "model": None}

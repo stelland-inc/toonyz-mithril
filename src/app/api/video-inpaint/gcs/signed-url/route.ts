@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
+import { correlationHeaders } from "@/lib/observability/correlation";
 
+import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
@@ -24,6 +26,7 @@ export async function POST(request: NextRequest) {
           "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
           "X-User-Id": session.userId,
           "X-User-Email": session.email || "",
+          ...correlationHeaders(),
         },
         body: JSON.stringify({
           project_id: body.projectId,
@@ -47,6 +50,7 @@ export async function POST(request: NextRequest) {
       gcsUri: data.gcs_uri,
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Error getting signed URL:", error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Unexpected error" },

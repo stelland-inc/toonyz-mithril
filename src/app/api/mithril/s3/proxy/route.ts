@@ -3,6 +3,7 @@ import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { s3Client } from "@/utils/s3";
 import { assertAllowedUrl } from "@/utils/urlSafety";
 
+import * as Sentry from "@sentry/nextjs";
 const VIDEOS_CLOUDFRONT = process.env.NEXT_PUBLIC_VIDEOS_CLOUDFRONT;
 
 // OPTIONS - Handle CORS preflight requests
@@ -103,6 +104,7 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error) {
+    Sentry.captureException(error);
     const message = error instanceof Error ? error.message : String(error);
     console.error("[s3-proxy] Error:", message);
     return NextResponse.json(

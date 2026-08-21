@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { s3Client } from "@/utils/s3";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 
+import * as Sentry from "@sentry/nextjs";
 export const maxDuration = 60;
 
 const VIDEOS_BUCKET_NAME = process.env.VIDEOS_BUCKET_NAME;
@@ -42,6 +43,7 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Error downloading video:", error);
     return NextResponse.json(
       { error: "Failed to download video" },

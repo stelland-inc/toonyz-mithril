@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, Suspense } from 'react';
 import CreditsPage from '@/components/Mithril/CreditsPage';
 import DatabaseUsagePage from '@/components/Mithril/DatabaseUsagePage';
+import JobHealthPanel from '@/components/Mithril/JobHealthPanel';
 import ProductionTemplateEditor from '@/components/Mithril/ProductionTemplateEditor';
 import {
   Card,
@@ -164,9 +165,14 @@ function AdminContent() {
           <QaDiagnosticsSection />
         </div>
       ) : (
-        <Suspense fallback={<div className="p-8 text-gray-400">Loading...</div>}>
-          <DatabaseUsagePage />
-        </Suspense>
+        <>
+          <div className="px-12">
+            <JobHealthPanel />
+          </div>
+          <Suspense fallback={<div className="p-8 text-gray-400">Loading...</div>}>
+            <DatabaseUsagePage />
+          </Suspense>
+        </>
       )}
     </div>
   );

@@ -3,6 +3,7 @@ import { GoogleGenAI, Type } from "@google/genai";
 import type { CharacterEvaluation } from "@/components/Mithril/services/datasets/types";
 import { recordTextCredit } from "@/lib/ai/recordCredit";
 
+import * as Sentry from "@sentry/nextjs";
 interface EvaluateRequest {
   sourceText: string;
   adaptedScenes: { sceneTitle: string; narrativeBeat: string; charactersFeatured: string[] }[];
@@ -101,6 +102,7 @@ Evaluate each character's want and need fields. Return JSON.`;
     const data = JSON.parse(text) as { perCharacter: CharacterEvaluation[] };
     return NextResponse.json({ perCharacter: data.perCharacter ?? [] });
   } catch (err) {
+    Sentry.captureException(err);
     console.error("[datasets/evaluate] Gemini error:", err);
     return NextResponse.json({ error: "Evaluation failed" }, { status: 500 });
   }

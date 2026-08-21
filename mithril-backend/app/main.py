@@ -9,15 +9,26 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import admin, anime_bg, bg_jobs, character_labeling_jobs, credits, direction_analysis_jobs, examples, health, i2v_storyboard_jobs, id_converter_jobs, image_jobs, jobs, krea_style_converter_jobs, modelslab_style_converter_jobs, monitoring, panel_colorizer_jobs, panel_jobs, panel_splitter_jobs, panorama, prop_design_jobs, qa_review, render_3d, series_video_guide, story_adaptation_jobs, story_splitter_jobs, storyboard_editor_jobs, storyboard_jobs, style_converter_jobs, video_assemble_jobs, video_inpaint_jobs, video_restyle_jobs, video_splitter_jobs, webtoon_bubble_detect_jobs, webtoon_reframe_jobs
 from app.config import get_settings
+from app.observability import (
+    CorrelationIdMiddleware,
+    init_sentry,
+    install_correlation_log_factory,
+)
 
 settings = get_settings()
 
-# Configure logging
+# Configure logging. `correlation_id` is stamped on every record by the factory
+# and defaults to "-" outside a request, so the format string is always safe.
+install_correlation_log_factory()
 logging.basicConfig(
     level=getattr(logging, settings.log_level.upper()),
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    format="%(asctime)s - %(name)s - %(levelname)s - [cid=%(correlation_id)s] %(message)s",
 )
+
 logger = logging.getLogger(__name__)
+
+# Must run before the app is constructed so startup errors are captured too.
+init_sentry("api")
 
 
 @asynccontextmanager
@@ -30,10 +41,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # TODO: Initialize Firebase Admin SDK
     # TODO: Initialize Redis connection pool
 
+    from app.services.scheduler import start_background_tasks, stop_background_tasks
+
+    background_tasks = start_background_tasks()
+
     yield
 
     # Shutdown
     logger.info("Shutting down Mithril Backend...")
+    await stop_background_tasks(background_tasks)
     # TODO: Close Redis connections
 
 
@@ -43,6 +59,10 @@ app = FastAPI(
     version="0.2.0",
     lifespan=lifespan,
 )
+
+# Correlation ID middleware. Added before CORS so it wraps it — every response,
+# including CORS preflight failures, carries the ID back.
+app.add_middleware(CorrelationIdMiddleware)
 
 # CORS middleware
 app.add_middleware(

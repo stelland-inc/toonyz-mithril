@@ -21,11 +21,8 @@ from app.providers.image.base import ImageGenerateRequest
 from app.prompts.prop_head_crop import ACTIVE_PROP_HEAD_CROP_PROMPT
 from app.services.firestore import get_job_queue_service, get_prop_design_sheet_service
 from app.services.image_processor import make_blank_page
-from app.services.s3 import (
-    download_image,
-    generate_prop_design_sheet_filename,
-    upload_image,
-)
+from app.services.s3 import download_image, generate_prop_design_sheet_filename, upload_image
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -85,6 +82,7 @@ async def process_prop_design_sheet_generation(
         logger.error(f"[PROP-GEN] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(f"[PROP-GEN] Job {job_id} loaded: type={job.type}, project={job.project_id}, prop={job.prop_id}, status={job.status}")
     logger.info(f"[PROP-GEN] Prop name: {job.prop_name}, Category: {job.prop_category}")
     logger.info(f"[PROP-GEN] Prompt: {job.prompt[:100]}...")

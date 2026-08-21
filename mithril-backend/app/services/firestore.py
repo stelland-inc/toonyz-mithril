@@ -6,6 +6,7 @@ import difflib
 import hashlib
 import json
 import logging
+import random
 import re
 import uuid
 from datetime import datetime, timezone
@@ -49,6 +50,8 @@ from app.models.job import (
 )
 from app.prompts.storyboard import STORYBOARD_PROMPT_ENGINE_VERSION
 from app.services.s3 import get_story_splitter_input_key, upload_text_object
+from app.observability import current_correlation_id, current_job_context
+from app.services import health_metrics
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -201,7 +204,7 @@ class JobQueueService:
             updated_at=now,
             user_id=user_id,
             batch_id=batch_id,
-            correlation_id=request.correlation_id,
+            correlation_id=request.correlation_id or current_correlation_id(),
             is_trailer_mode=request.is_trailer_mode,
         )
 
@@ -252,7 +255,7 @@ class JobQueueService:
             frame_id=request.frame_id,
             frame_label=request.frame_label,
             max_retries=2,  # Fewer retries for images
-            correlation_id=request.correlation_id,
+            correlation_id=request.correlation_id or current_correlation_id(),
         )
 
         # Store in Firestore
@@ -305,6 +308,7 @@ class JobQueueService:
             bg_name=request.bg_name,
             reference_urls=reference_urls,  # Master reference image for style consistency
             max_retries=2,  # Fewer retries for backgrounds
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -360,6 +364,7 @@ class JobQueueService:
             identity_anchors_used=request.identity_anchor_urls,
             style_rules=request.style_rules,
             max_style_retries=request.max_style_retries,
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -416,6 +421,7 @@ class JobQueueService:
             inpaint_width=request.inpaint_width,
             inpaint_height=request.inpaint_height,
             max_retries=2,  # Fewer retries for panels
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -471,6 +477,7 @@ class JobQueueService:
             inpaint_width=request.inpaint_width,
             inpaint_height=request.inpaint_height,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -519,6 +526,7 @@ class JobQueueService:
             pixai_prompts=request.prompts,
             pixai_image_weight=request.image_weight,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -555,6 +563,7 @@ class JobQueueService:
             source_mime_type=request.mime_type,
             krea_prompts=request.prompts,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -592,6 +601,7 @@ class JobQueueService:
             modelslab_prompts=request.prompts,
             modelslab_reference_images=request.reference_image_urls,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -635,6 +645,7 @@ class JobQueueService:
             original_text=request.original_text,
             file_uri=request.file_uri,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -693,6 +704,7 @@ class JobQueueService:
             completed_chunks=0,
             current_chunk_index=0,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -750,6 +762,7 @@ class JobQueueService:
             episode_min_chars=request.episode_min_chars,
             episode_max_chars=request.episode_max_chars,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -795,6 +808,7 @@ class JobQueueService:
             character_labeling_text=request.episode_text,
             character_labeling_text_s3_key=request.episode_text_s3_key,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -848,6 +862,7 @@ class JobQueueService:
             # NOTE: image_url is passed through task queue (not stored here);
             # the handler downloads the image from S3 directly
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -903,6 +918,7 @@ class JobQueueService:
                 file_name=request.file_name,
                 reading_direction=request.reading_direction,
                 max_retries=3,
+                correlation_id=current_correlation_id(),
             )
             jobs.append(job)
 
@@ -979,7 +995,7 @@ class JobQueueService:
             series_id=request.series_id,
             skip_rag=request.skip_rag,
             max_retries=3,
-            correlation_id=request.correlation_id,
+            correlation_id=request.correlation_id or current_correlation_id(),
             prompt_engine_version=STORYBOARD_PROMPT_ENGINE_VERSION,
             character_appearances=request.character_appearances,
             direction_pattern_id=request.direction_pattern_id,
@@ -1040,6 +1056,7 @@ class JobQueueService:
             negative_instruction=request.negative_instruction,
             video_instruction=request.video_instruction,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -1089,6 +1106,7 @@ class JobQueueService:
             original_context=request.original_context,
             remix_prompt=request.remix_prompt,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         # Store in Firestore
@@ -1138,6 +1156,7 @@ class JobQueueService:
             mask_gcs_uri=request.mask_gcs_uri,
             negative_prompt=request.negative_prompt,
             max_retries=1,  # Video inpainting is expensive; limit retries
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -1185,6 +1204,7 @@ class JobQueueService:
             bubble_page_image_ref=request.page_image_ref,
             bubble_panel_bboxes=request.panel_bboxes,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -1310,6 +1330,7 @@ class JobQueueService:
             webtoon_previous_reframed_ref=request.previous_reframed_ref,
             webtoon_is_nsfw=request.is_nsfw,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -1477,9 +1498,39 @@ class JobQueueService:
             updates["submitted_at"] = datetime.now(timezone.utc).isoformat()
         elif status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED):
             updates["completed_at"] = datetime.now(timezone.utc).isoformat()
+            self._emit_terminal_health_metrics(status, kwargs.get("error_code"))
 
         await self.update_job(job_id, **updates)
         logger.info(f"Job {job_id} status changed to {status.value}")
+
+    def _emit_terminal_health_metrics(self, status: JobStatus, error_code: str | None) -> None:
+        """Fire-and-forget health metrics for a terminal status write (#784).
+
+        Reads job_type/provider_id/queue-wait/processing-start off the
+        worker's ContextVar (`bind_job_context` populates it per handler) so
+        this costs zero Firestore reads. Scheduled as a background task, not
+        awaited, so a slow or unavailable Redis never delays the job write
+        that matters.
+        """
+        ctx = current_job_context()
+        queue_wait = ctx.get("queue_wait_seconds") if ctx else None
+        processing_seconds = health_metrics.monotonic_seconds_since(
+            ctx.get("processing_start_monotonic") if ctx else None
+        )
+        asyncio.ensure_future(
+            health_metrics.record_terminal_job(
+                job_type=ctx.get("job_type") if ctx else None,
+                status=status.value,
+                error_code=error_code,
+                queue_wait_seconds=queue_wait,
+                processing_seconds=processing_seconds,
+            )
+        )
+        # Piggyback queue-depth sampling on terminal writes rather than a
+        # separate scheduler — self-throttled inside sample_queue_depth so
+        # this stays cheap regardless of terminal-write volume.
+        if random.random() < 0.1:
+            asyncio.ensure_future(health_metrics.sample_queue_depth())
 
     async def append_prompt_provenance(
         self,
@@ -1537,6 +1588,41 @@ class JobQueueService:
         await self.update_job(job_id, cancellation_requested=True)
         logger.info(f"Cancellation requested for job {job_id}")
         return True
+
+    async def get_oldest_pending_job_age_seconds(self) -> float | None:
+        """Age of the longest-waiting `pending` job, or None if the queue is empty (#785).
+
+        Single-field equality query (`status == "pending"`, no `order_by`) so it
+        never needs a composite index. Capped at 50 docs — enough to find the
+        min `created_at` in any queue depth this app has actually seen without
+        turning into a qa-report-style scan.
+        """
+        query = (
+            self.db.collection(self.COLLECTION)
+            .where("status", "==", JobStatus.PENDING.value)
+            .select(["created_at"])
+            .limit(50)
+        )
+        docs = await query.get()
+        if not docs:
+            return None
+
+        oldest: datetime | None = None
+        for doc in docs:
+            data = doc.to_dict() or {}
+            created_at = data.get("created_at")
+            if created_at is None:
+                continue
+            if isinstance(created_at, str):
+                created_at = datetime.fromisoformat(created_at)
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=timezone.utc)
+            if oldest is None or created_at < oldest:
+                oldest = created_at
+
+        if oldest is None:
+            return None
+        return max(0.0, (datetime.now(timezone.utc) - oldest).total_seconds())
 
     async def get_project_jobs(
         self,
@@ -1780,6 +1866,7 @@ class JobQueueService:
             series_id=request.series_id,
             project_type=request.project_type,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -1896,6 +1983,7 @@ class JobQueueService:
             part_index=request.part_index,
             skip_rag=request.skip_rag,
             max_retries=3,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -1996,6 +2084,7 @@ class JobQueueService:
             audio_mode=request.audio_mode.value,
             style_prompt=request.style_prompt,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -2045,6 +2134,7 @@ class JobQueueService:
             model_override=request.model_override,
             audio_mode=request.audio_mode.value,
             max_retries=2,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))
@@ -2091,6 +2181,7 @@ class JobQueueService:
             audio_url=request.audio_url,
             audio_mode=request.audio_mode.value,
             max_retries=1,
+            correlation_id=current_correlation_id(),
         )
 
         await self._job_ref(job_id).set(job.model_dump(mode="json"))

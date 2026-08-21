@@ -3,8 +3,15 @@
 from taskiq_redis import RedisAsyncResultBackend, ListQueueBroker
 
 from app.config import get_settings
+from app.observability import init_sentry, install_correlation_log_factory
 
 settings = get_settings()
+
+# The worker process never imports app.main, so it needs its own Sentry init —
+# without this, every handler exception (i.e. most real failures) goes
+# unreported. Tagged `service=worker` in the shared Sentry project.
+install_correlation_log_factory()
+init_sentry("worker")
 
 # Redis broker for task queue
 broker = ListQueueBroker(

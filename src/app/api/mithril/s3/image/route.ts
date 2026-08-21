@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { s3Client } from "@/utils/s3";
 import { PutObjectCommand, DeleteObjectsCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
+import * as Sentry from "@sentry/nextjs";
 import {
   UploadImageRequest,
   UploadImageResponse,
@@ -353,6 +354,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadIma
       url,
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Error uploading image to S3:", error);
     return NextResponse.json(
       { success: false, s3Key: "", url: "", error: "Failed to upload image to S3" },
@@ -703,6 +705,7 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<DeleteI
       deletedKeys: keysToDelete,
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Error deleting image from S3:", error);
     return NextResponse.json(
       { success: false, deletedKeys: [], error: "Failed to delete image from S3" },

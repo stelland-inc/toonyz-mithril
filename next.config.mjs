@@ -1,7 +1,13 @@
 /** @type {import('next').NextConfig} */
 import withPWA from 'next-pwa';
+import { withSentryConfig } from '@sentry/nextjs';
 
 const nextConfig = {
+    // Next 14 still gates src/instrumentation.ts behind this flag (stable in 15).
+    // Without it the server-side Sentry init never runs.
+    experimental: {
+        instrumentationHook: true,
+    },
     webpack: (config) => {
         // This is to handle the PDF.js worker
         config.resolve.alias.canvas = false;
@@ -58,8 +64,26 @@ const pwaConfig = withPWA({
     },
 });
 
-export default {
+const config = {
     ...pwaConfig,
     ...nextConfig,
     staticPageGenerationTimeout: 180,
 };
+
+// Source-map upload is opt-in: it needs SENTRY_AUTH_TOKEN, which only CI has.
+// Without it the build still works, stack traces are just minified.
+export default withSentryConfig(config, {
+    org: process.env.SENTRY_ORG,
+    project: process.env.SENTRY_PROJECT,
+    silent: !process.env.CI,
+    // Tree-shakes the SDK's debug logging out of the client bundle.
+    // Replaces the deprecated top-level `disableLogger`.
+    webpack: {
+        treeshake: {
+            removeDebugLogging: true,
+        },
+    },
+    // Route the SDK's requests through our own origin so ad blockers do not
+    // eat frontend error reports.
+    tunnelRoute: '/monitoring-tunnel',
+});

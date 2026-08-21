@@ -24,6 +24,7 @@ from typing import Any
 from app.config import get_settings
 from app.core.character_similarity import score as score_character_similarity
 from app.workers.handlers.judge_qa import run_judge_gate
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,7 @@ async def _judge_fn(job_id: str) -> dict[str, Any]:
     if job is None:
         return {"verdict": "error", "reason": "job not found", "model": None}
 
+    bind_job_context(job)
     identity_result = await _identity_check(job)
     identity_score = identity_result["score"] if identity_result else None
 

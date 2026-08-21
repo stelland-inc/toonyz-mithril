@@ -1,6 +1,7 @@
 """Provider registry for looking up video providers."""
 
 from app.providers.base import VideoProvider
+from app.services.provider_metrics import ProviderMetricsProxy
 
 # Registry of all available providers
 _providers: dict[str, VideoProvider] = {}
@@ -13,15 +14,23 @@ def register_provider(provider: VideoProvider) -> None:
 
 def get_provider(provider_id: str) -> VideoProvider | None:
     """
-    Get a provider by ID.
+    Get a provider by ID, wrapped for per-provider health metrics (#787).
+
+    Every caller goes through this one function (the video handler's only
+    call site), so wrapping here — rather than at each provider
+    implementation — times and counts submit_job/check_status/download_video
+    uniformly with no per-provider instrumentation to keep in sync.
 
     Args:
         provider_id: Provider ID (e.g., 'sora', 'veo3')
 
     Returns:
-        VideoProvider instance or None if not found
+        A metrics-wrapped VideoProvider instance, or None if not found
     """
-    return _providers.get(provider_id)
+    provider = _providers.get(provider_id)
+    if provider is None:
+        return None
+    return ProviderMetricsProxy(provider)
 
 
 def get_all_providers() -> dict[str, VideoProvider]:

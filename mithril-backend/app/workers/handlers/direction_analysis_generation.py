@@ -35,6 +35,7 @@ from app.services.credits import get_credits_service, get_text_cost_from_usage
 from app.services.examples import query_direction_examples
 from app.services.firestore import get_db, get_job_queue_service, get_storyboard_service
 from app.services.prompt_provenance import record_prompt_call
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -98,6 +99,7 @@ async def process_direction_analysis(
         logger.error(f"[DIRECTION-ANALYSIS] Job {job_id} not found")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     part_index = job.part_index  # None for legacy single-part projects
 
     # Read all clips — prefer per-part path when part_index is set
