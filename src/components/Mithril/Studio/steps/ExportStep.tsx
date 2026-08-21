@@ -57,6 +57,68 @@ export default function ExportStep(props: GuidedStepProps) {
   const [zipping, setZipping] = useState(false);
   const [zipError, setZipError] = useState<string | null>(null);
 
+  // Per-clip audio preview: cached by clipKey so revisiting the step
+  // doesn't re-synthesize (and re-charge for) the same clip.
+  const [previewUrls, setPreviewUrls] = useState<Map<string, string>>(
+    new Map(),
+  );
+  const [previewLoading, setPreviewLoading] = useState<Set<string>>(
+    new Set(),
+  );
+  const [previewErrors, setPreviewErrors] = useState<Map<string, string>>(
+    new Map(),
+  );
+
+  const previewAudio = useCallback(
+    async (
+      clipKey: string,
+      sceneIndex: number,
+      clipIndex: number,
+      text: string,
+      voiceId: string,
+    ) => {
+      if (!currentProjectId) return;
+      setPreviewLoading((prev) => new Set(prev).add(clipKey));
+      setPreviewErrors((prev) => {
+        const next = new Map(prev);
+        next.delete(clipKey);
+        return next;
+      });
+      try {
+        const res = await fetch("/api/audio/tts/synthesize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text,
+            voiceId,
+            projectId: currentProjectId,
+            sceneIndex,
+            clipIndex,
+          }),
+        });
+        if (!res.ok) {
+          throw new Error(await res.text());
+        }
+        const data = (await res.json()) as { audioUrl: string };
+        setPreviewUrls((prev) => new Map(prev).set(clipKey, data.audioUrl));
+      } catch (err) {
+        setPreviewErrors((prev) =>
+          new Map(prev).set(
+            clipKey,
+            err instanceof Error ? err.message : "Preview failed",
+          ),
+        );
+      } finally {
+        setPreviewLoading((prev) => {
+          const next = new Set(prev);
+          next.delete(clipKey);
+          return next;
+        });
+      }
+    },
+    [currentProjectId],
+  );
+
   // Load completed videos from the saved clip collection.
   useEffect(() => {
     if (projectLoading) return;
@@ -198,35 +260,86 @@ export default function ExportStep(props: GuidedStepProps) {
       {/* ── Per-video grid ── */}
       {completedCount > 0 && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {clips.map((clip) => (
-            <div
-              key={`${clip.sceneIndex}-${clip.clipIndex}`}
-              className="flex flex-col gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 p-3"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-xs font-medium text-gray-700 dark:text-gray-300">
-                  {clip.sceneTitle} · Cut {clip.clipIndex + 1}
-                </span>
-                <Film size={14} className="shrink-0 text-gray-400" />
-              </div>
-              <div className="aspect-video w-full overflow-hidden rounded-lg bg-gray-200 dark:bg-gray-800">
-                <video
-                  controls
-                  src={clip.videoUrl}
-                  className="h-full w-full object-cover"
-                />
-              </div>
-              <a
-                href={clip.videoUrl}
-                download={`scene_${clip.sceneIndex + 1}_clip_${
-                  clip.clipIndex + 1
-                }.mp4`}
-                className="flex items-center justify-center gap-1.5 rounded-md border border-gray-300 px-2 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+          {clips.map((clip) => {
+            const clipKey = `${clip.sceneIndex}_${clip.clipIndex}`;
+            const dialogueInfo = buildClipList().find(
+              (c) =>
+                c.sceneIndex === clip.sceneIndex &&
+                c.clipIndex === clip.clipIndex,
+            );
+            const dialogueText = dialogueInfo?.dialogueEn?.trim() ?? "";
+            const isPreviewLoading = previewLoading.has(clipKey);
+            const previewUrl = previewUrls.get(clipKey);
+            const previewError = previewErrors.get(clipKey);
+
+            return (
+              <div
+                key={`${clip.sceneIndex}-${clip.clipIndex}`}
+                className="flex flex-col gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-950 p-3"
               >
-                <Download size={13} /> Download
-              </a>
-            </div>
-          ))}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-xs font-medium text-gray-700 dark:text-gray-300">
+                    {clip.sceneTitle} · Cut {clip.clipIndex + 1}
+                  </span>
+                  <Film size={14} className="shrink-0 text-gray-400" />
+                </div>
+                <div className="aspect-video w-full overflow-hidden rounded-lg bg-gray-200 dark:bg-gray-800">
+                  <video
+                    controls
+                    src={clip.videoUrl}
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+                <a
+                  href={clip.videoUrl}
+                  download={`scene_${clip.sceneIndex + 1}_clip_${
+                    clip.clipIndex + 1
+                  }.mp4`}
+                  className="flex items-center justify-center gap-1.5 rounded-md border border-gray-300 px-2 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                >
+                  <Download size={13} /> Download
+                </a>
+                {dialogueText && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void previewAudio(
+                          clipKey,
+                          clip.sceneIndex,
+                          clip.clipIndex,
+                          dialogueText,
+                          dialogueInfo?.voiceId ?? "",
+                        )
+                      }
+                      disabled={isPreviewLoading}
+                      className="flex items-center justify-center gap-1.5 rounded-md border border-indigo-300 px-2 py-1.5 text-xs font-medium text-indigo-600 transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                    >
+                      {isPreviewLoading ? (
+                        <>
+                          <Loader2 className="animate-spin" size={13} />{" "}
+                          Synthesising…
+                        </>
+                      ) : (
+                        <>
+                          <Mic size={13} />{" "}
+                          {previewUrl ? "Re-preview audio" : "Preview audio"}
+                        </>
+                      )}
+                    </button>
+                    {previewUrl && (
+                      <audio controls src={previewUrl} className="w-full" />
+                    )}
+                    {previewError && (
+                      <span className="text-xs text-red-400">
+                        {previewError}
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 
