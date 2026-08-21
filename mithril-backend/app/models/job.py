@@ -1775,6 +1775,25 @@ class AudioExportJobStatusResponse(BaseModel):
     completed_at: datetime | None = None
 
 
+class AudioTtsPreviewRequest(BaseModel):
+    """Request model for a single-clip TTS preview (no job document)."""
+
+    project_id: str
+    scene_index: int
+    clip_index: int
+    text: str
+    voice_id: str
+    api_key: str | None = None  # ElevenLabs key override; falls back to settings
+
+
+class AudioTtsPreviewResponse(BaseModel):
+    """Response model for a single-clip TTS preview."""
+
+    s3_file_name: str
+    audio_url: str
+    character_count: int
+
+
 class HumanReviewSubmitRequest(BaseModel):
     """Request model for submitting a human QA review decision (#682)."""
 

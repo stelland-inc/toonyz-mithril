@@ -12,22 +12,16 @@ import shutil
 import tempfile
 import zipfile
 
-import httpx
-
 from app.config import get_settings
 from app.core.errors import classify_exception
-from app.core.rate_limiter import distributed_rate_limit
 from app.models.job import JobDocument, JobStatus
 from app.observability import bind_job_context
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import get_s3_client, upload_video
+from app.services.tts import synthesize_dialogue
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
-
-ELEVENLABS_TTS_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
-ELEVENLABS_MODEL_ID = "eleven_multilingual_v2"
-TTS_TIMEOUT_SECONDS = 120.0
 
 
 class CancellationRequested(Exception):
@@ -56,26 +50,6 @@ async def _download_s3_object(s3_key: str, dest_path: str) -> None:
     data = await asyncio.to_thread(_fetch)
     with open(dest_path, "wb") as f:
         f.write(data)
-
-
-async def _synthesize_dialogue(text: str, voice_id: str, api_key: str) -> bytes:
-    """Synthesize dialogue to MP3 bytes via ElevenLabs TTS."""
-    async with distributed_rate_limit("elevenlabs"):
-        async with httpx.AsyncClient(timeout=TTS_TIMEOUT_SECONDS) as client:
-            response = await client.post(
-                ELEVENLABS_TTS_URL.format(voice_id=voice_id),
-                headers={
-                    "xi-api-key": api_key,
-                    "Content-Type": "application/json",
-                },
-                json={"text": text, "model_id": ELEVENLABS_MODEL_ID},
-            )
-    if response.status_code >= 400:
-        raise RuntimeError(
-            f"ElevenLabs TTS error {response.status_code}: "
-            f"{response.text[:500]}"
-        )
-    return response.content
 
 
 async def _run_ffmpeg(args: list[str], label: str) -> None:
@@ -174,7 +148,7 @@ async def process_audio_export_generation(
 
             if dialogue and voice_id and tts_key:
                 try:
-                    audio_bytes = await _synthesize_dialogue(dialogue, voice_id, tts_key)
+                    audio_bytes = await synthesize_dialogue(dialogue, voice_id, tts_key)
                     audio_path = os.path.join(tmpdir, f"audio_{i:03d}.mp3")
                     with open(audio_path, "wb") as f:
                         f.write(audio_bytes)
