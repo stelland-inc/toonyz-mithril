@@ -13,7 +13,7 @@ import type { AdaptedClip, DirectionAnalysis, RagReference, EvalScoreDoc } from 
 /**
  * Job type (video, image, background, prop_design_sheet, panel, id_converter, story_splitter, or panel_splitter)
  */
-export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'character_labeling' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint' | 'krea_style_converter' | 'modelslab_style_converter' | 'story_adaptation' | 'direction_analysis' | 'webtoon_bubble_detect' | 'webtoon_panel' | 'video_splitter' | 'video_restyle' | 'video_assemble';
+export type JobType = 'video' | 'image' | 'background' | 'prop_design_sheet' | 'panel' | 'panel_colorizer' | 'id_converter_glossary' | 'id_converter_batch' | 'story_splitter' | 'character_labeling' | 'panel_splitter' | 'storyboard' | 'i2v_storyboard' | 'storyboard_editor' | 'style_converter' | 'video_inpaint' | 'krea_style_converter' | 'modelslab_style_converter' | 'story_adaptation' | 'direction_analysis' | 'webtoon_bubble_detect' | 'webtoon_panel' | 'video_splitter' | 'video_restyle' | 'video_assemble' | 'audio_export';
 
 /**
  * Job status from the orchestrator
@@ -215,6 +215,8 @@ export interface JobQueueDocument {
   // Video Assemble-specific fields
   assembled_video_url?: string;
   restyle_job_ids?: string[];
+  // Audio Export-specific fields
+  audio_export_url?: string;      // Final zip of dialogue-muxed clips (set on completion)
   // Story Adaptation-specific fields
   story_adaptation_result?: {
     adaptedScenes: Array<{

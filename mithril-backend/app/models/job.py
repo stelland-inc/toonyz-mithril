@@ -50,6 +50,7 @@ class JobType(str, Enum):
     VIDEO_SPLITTER = "video_splitter"
     VIDEO_RESTYLE = "video_restyle"
     VIDEO_ASSEMBLE = "video_assemble"
+    AUDIO_EXPORT = "audio_export"
 
 
 class JobStatus(str, Enum):
@@ -303,6 +304,11 @@ class JobDocument(BaseModel):
     # Video Assemble-specific fields (for type=VIDEO_ASSEMBLE)
     restyle_job_ids: list[str] = []          # IDs of child video_restyle jobs
     assembled_video_url: str | None = None   # S3/CloudFront URL of assembled video
+
+    # Audio Export-specific fields (for type=AUDIO_EXPORT)
+    audio_export_clips: list[dict] = []          # Clip descriptors submitted with the job
+    audio_export_url: str | None = None          # S3/CloudFront URL of the finished zip
+    audio_export_completed_count: int | None = None  # Clips packaged so far
 
     # Story Adaptation-specific fields (for type=STORY_ADAPTATION)
     story_adaptation_text: str | None = None  # Source text for adaptation
@@ -1725,6 +1731,44 @@ class VideoAssembleJobStatusResponse(BaseModel):
     progress: float = 0.0
     assembled_video_url: str | None = None
     restyle_job_ids: list[str] = []
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
+
+
+class AudioExportClip(BaseModel):
+    """One clip in an audio export job.
+
+    Field names are camelCase to match the frontend payload shape that the
+    Next.js export route already sends (#795).
+    """
+
+    sceneIndex: int
+    clipIndex: int
+    videoS3FileName: str
+    voiceId: str
+    dialogueEn: str | None = None
+    sfxS3Key: str | None = None
+
+
+class AudioExportJobSubmitRequest(BaseModel):
+    """Request model for submitting an audio export job."""
+
+    project_id: str
+    clips: list[AudioExportClip]
+    api_key: str | None = None  # ElevenLabs key override; falls back to settings
+
+
+class AudioExportJobStatusResponse(BaseModel):
+    """Response model for audio export job status."""
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    audio_export_url: str | None = None
+    clip_count: int = 0
+    completed_count: int = 0
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime

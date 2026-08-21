@@ -42,6 +42,13 @@ class Settings(BaseSettings):
     krea_api_key: str = ""       # Krea AI API key (krea style converter)
     wavespeed_api_key: str = ""  # WaveSpeed API key (GPT-Image-2-Edit)
     ark_api_key: str = ""        # ByteDance Ark API key (Seedance video generation)
+    elevenlabs_api_key: str = ""  # ElevenLabs API key (dialogue TTS, #793/#795)
+
+    # ElevenLabs TTS tuning. Both are placeholders: our account tier's real
+    # concurrency limit and per-character price are unconfirmed, so keep them
+    # env-overridable and do not treat the cost figure as billable truth.
+    elevenlabs_max_concurrent: int = 3
+    elevenlabs_cost_per_char: float = 0.00003
 
     # Per-stage text LLM provider selection (backend-only, see #585).
     # Provider IDs resolve via app.providers.llm.get_llm_provider.

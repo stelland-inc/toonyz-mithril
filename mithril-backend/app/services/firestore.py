@@ -20,6 +20,7 @@ from app.config import get_settings
 from app.core.judge_rollup import rollup_judge_verdicts
 from app.core.qa_rollup import rollup_qa_reports
 from app.models.job import (
+    AudioExportJobSubmitRequest,
     BgJobSubmitRequest,
     CharacterLabelingJobSubmitRequest,
     IdConverterBatchJobSubmitRequest,
@@ -2191,6 +2192,70 @@ class JobQueueService:
             f"restyle_count={len(request.restyle_job_ids)}"
         )
         return job
+
+    async def create_audio_export_job(
+        self,
+        request: AudioExportJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new audio export job in the queue.
+
+        Args:
+            request: AudioExportJobSubmitRequest
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.AUDIO_EXPORT,
+            project_id=request.project_id,
+            scene_index=0,
+            clip_index=0,
+            provider_id="elevenlabs",
+            prompt="",
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Audio export-specific fields
+            audio_export_clips=[c.model_dump() for c in request.clips],
+            audio_export_completed_count=0,
+            max_retries=1,
+            correlation_id=current_correlation_id(),
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created audio export job {job_id} for project {request.project_id} "
+            f"clip_count={len(request.clips)}"
+        )
+        return job
+
+    async def update_audio_export_job(
+        self,
+        job_id: str,
+        *,
+        completed_count: int | None = None,
+        audio_export_url: str | None = None,
+        progress: float | None = None,
+    ) -> None:
+        """Update audio export progress fields on a job document."""
+        updates: dict[str, Any] = {}
+        if completed_count is not None:
+            updates["audio_export_completed_count"] = completed_count
+        if audio_export_url is not None:
+            updates["audio_export_url"] = audio_export_url
+        if progress is not None:
+            updates["progress"] = progress
+        if updates:
+            await self.update_job(job_id, **updates)
 
     async def write_eval_scores(
         self,

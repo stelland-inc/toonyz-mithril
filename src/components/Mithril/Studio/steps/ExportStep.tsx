@@ -44,7 +44,9 @@ export default function ExportStep(props: GuidedStepProps) {
 
   const {
     phase: audioPhase,
+    progress: audioProgress,
     error: audioError,
+    audioExportUrl,
     voiceAssignments,
     updateVoiceAssignment,
     hasDialogue,
@@ -351,7 +353,9 @@ export default function ExportStep(props: GuidedStepProps) {
           hasDialogue={hasDialogue}
           buildClipList={buildClipList}
           audioPhase={audioPhase}
+          audioProgress={audioProgress}
           audioError={audioError}
+          audioExportUrl={audioExportUrl}
           onExport={() => void exportWithAudio()}
         />
       )}
@@ -367,7 +371,9 @@ interface AudioExportSectionProps {
   hasDialogue: boolean;
   buildClipList: () => AudioExportClipInfo[];
   audioPhase: AudioExportPhase;
+  audioProgress: number;
   audioError: string | null;
+  audioExportUrl: string | null;
   onExport: () => void;
 }
 
@@ -377,11 +383,13 @@ function AudioExportSection({
   hasDialogue,
   buildClipList,
   audioPhase,
+  audioProgress,
   audioError,
+  audioExportUrl,
   onExport,
 }: AudioExportSectionProps) {
   const clipList = buildClipList();
-  const isRunning = audioPhase === "synthesizing" || audioPhase === "muxing";
+  const isRunning = audioPhase === "submitting" || audioPhase === "running";
 
   return (
     <div className="flex flex-col gap-4 rounded-xl border border-indigo-200 dark:border-indigo-900 bg-indigo-50 dark:bg-indigo-950/30 p-5">
@@ -474,21 +482,33 @@ function AudioExportSection({
         </div>
       )}
 
-      {/* Phase indicator */}
+      {/* Progress indicator */}
       {isRunning && (
-        <div className="flex items-center gap-2 text-xs text-indigo-500 dark:text-indigo-300">
-          <Loader2 size={14} className="animate-spin" />
-          {audioPhase === "synthesizing"
-            ? "Synthesising dialogue…"
-            : "Muxing audio into video…"}
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-2 text-xs text-indigo-500 dark:text-indigo-300">
+            <Loader2 size={14} className="animate-spin" />
+            {audioPhase === "submitting"
+              ? "Submitting export job…"
+              : `Building audio export… ${audioProgress}%`}
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-indigo-100 dark:bg-indigo-900/50">
+            <div
+              className="h-full rounded-full bg-indigo-500 transition-all"
+              style={{ width: `${Math.min(100, Math.max(0, audioProgress))}%` }}
+            />
+          </div>
         </div>
       )}
 
-      {audioPhase === "done" && (
-        <div className="flex items-center gap-2 text-xs text-green-500 dark:text-green-400">
+      {audioPhase === "done" && audioExportUrl && (
+        <a
+          href={audioExportUrl}
+          download
+          className="flex items-center gap-2 text-xs text-green-500 dark:text-green-400 hover:underline"
+        >
           <CheckCircle2 size={14} />
-          Audio export downloaded successfully.
-        </div>
+          Audio export ready — download ZIP
+        </a>
       )}
 
       {audioPhase === "error" && audioError && (
@@ -509,9 +529,9 @@ function AudioExportSection({
           {isRunning ? (
             <>
               <Loader2 className="animate-spin" size={16} />
-              {audioPhase === "synthesizing"
-                ? "Synthesising…"
-                : "Muxing…"}
+              {audioPhase === "submitting"
+                ? "Submitting…"
+                : `Exporting… ${audioProgress}%`}
             </>
           ) : (
             <>

@@ -56,6 +56,13 @@ PROVIDER_RATE_CONFIGS: dict[str, dict] = {
         "max_concurrent": 6,
         "cooldown_seconds": 0,
     },
+    # PLACEHOLDER: our ElevenLabs tier's real concurrent-request limit is not
+    # confirmed yet, so the cap is env-driven (ELEVENLABS_MAX_CONCURRENT) and
+    # defaults conservatively. Raise it once the account tier is known.
+    "elevenlabs": {
+        "max_concurrent": get_settings().elevenlabs_max_concurrent,
+        "cooldown_seconds": 0,
+    },
 }
 
 # Key prefixes in Redis

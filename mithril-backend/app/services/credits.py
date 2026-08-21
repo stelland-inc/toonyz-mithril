@@ -121,6 +121,19 @@ def get_video_cost(provider_id: str, duration_seconds: int) -> float:
     return rate * duration_seconds
 
 
+def get_tts_cost(character_count: int) -> float:
+    """Calculate ElevenLabs TTS cost from the synthesized character count.
+
+    PLACEHOLDER RATE: ElevenLabs bills per character but our tier's effective
+    per-character price is unconfirmed. ELEVENLABS_COST_PER_CHAR overrides the
+    conservative default; do not treat the result as billable truth until the
+    real plan pricing is verified.
+    """
+    from app.config import get_settings
+
+    return character_count * get_settings().elevenlabs_cost_per_char
+
+
 def get_seedance_token_cost(total_tokens: int) -> float:
     """Calculate Seedance cost from actual token usage returned by the API."""
     return total_tokens * SEEDANCE_PRICE_PER_MILLION_TOKENS / 1_000_000

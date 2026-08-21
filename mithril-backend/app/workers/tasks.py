@@ -1444,6 +1444,44 @@ async def retry_failed_video_assemble_job(
     return await process_video_assemble_job(job_id)
 
 
+# ============================================================================
+# Audio Export Tasks
+# ============================================================================
+
+
+@broker.task
+@isolate_job_scope
+async def process_audio_export_job(job_id: str, api_key: str | None = None) -> dict:
+    """
+    Audio export task: per-clip ElevenLabs TTS + ffmpeg mux, zipped and uploaded.
+
+    Args:
+        job_id: The job ID in Firestore job_queue collection
+        api_key: Optional ElevenLabs key override (falls back to settings)
+
+    Returns:
+        dict with status and result information
+    """
+    from app.workers.handlers.audio_export_generation import (
+        process_audio_export_generation,
+    )
+
+    worker_id = get_worker_id()
+    logger.info(f"[AUDIO-EXPORT-TASK] Starting audio export job {job_id}")
+
+    try:
+        result = await process_audio_export_generation(job_id, worker_id, api_key)
+        logger.info(
+            f"[AUDIO-EXPORT-TASK] Job {job_id} completed: "
+            f"{result.get('status', 'unknown')}"
+        )
+        return result
+    except Exception as e:
+        logger.exception(f"[AUDIO-EXPORT-TASK] Job {job_id} failed: {e}")
+        return {"job_id": job_id, "status": "error", "error": str(e)}
+
+
+# ============================================================================
 # Story Adaptation Tasks
 # ============================================================================
 

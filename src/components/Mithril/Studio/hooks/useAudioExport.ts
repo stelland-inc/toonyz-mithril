@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { useMithril } from '../../MithrilContext';
 import {
   buildVoiceMap,
@@ -13,6 +13,11 @@ import {
 } from '../../services/firestore/voiceConfig';
 import { getCharacters } from '../../services/firestore/characterSheet';
 import { getVideoClips } from '../../services/firestore';
+import {
+  subscribeToProjectJobs,
+  type JobQueueDocument,
+  type JobStatus,
+} from '../../services/firestore/jobQueue';
 import { matchSfx } from '@/utils/sfxMatcher';
 import { SFX_CATALOG } from '@/constants/sfxCatalog';
 import type {
@@ -23,7 +28,7 @@ import type {
   VideoClipDocument,
 } from '../../services/firestore/types';
 
-export type AudioExportPhase = 'idle' | 'synthesizing' | 'muxing' | 'done' | 'error';
+export type AudioExportPhase = 'idle' | 'submitting' | 'running' | 'done' | 'error';
 
 export interface AudioExportClipInfo {
   sceneIndex: number;
@@ -37,10 +42,19 @@ export interface AudioExportClipInfo {
   voiceId: string;
 }
 
+export interface AudioExportUpdate {
+  jobId: string;
+  phase: AudioExportPhase;
+  progress: number;
+  audioExportUrl: string | null;
+  error: string | null;
+}
+
 export interface UseAudioExport {
   phase: AudioExportPhase;
   progress: number;
   error: string | null;
+  audioExportUrl: string | null;
   voiceAssignments: CharacterVoiceAssignment[];
   updateVoiceAssignment: (characterId: string, voiceId: TtsVoice) => void;
   hasDialogue: boolean;
@@ -48,7 +62,41 @@ export interface UseAudioExport {
   sfxOverrides: Map<string, SfxEntry | null>;
   overrideSfx: (clipKey: string, entry: SfxEntry | null) => void;
   exportWithAudio: () => Promise<void>;
+  cancelExport: () => Promise<void>;
+  pendingUpdates: AudioExportUpdate[];
+  clearPendingUpdates: () => void;
   TTS_VOICES: typeof TTS_VOICES;
+}
+
+function isTerminalStatus(status: JobStatus): boolean {
+  return status === 'completed' || status === 'failed' || status === 'cancelled';
+}
+
+function mapJobToUpdate(job: JobQueueDocument): AudioExportUpdate {
+  let phase: AudioExportPhase;
+  switch (job.status) {
+    case 'completed':
+      phase = 'done';
+      break;
+    case 'failed':
+    case 'cancelled':
+      phase = 'error';
+      break;
+    default:
+      phase = 'running';
+  }
+
+  return {
+    jobId: job.id,
+    phase,
+    // Job docs carry fractional progress (0.0-1.0); the UI renders a percentage.
+    progress: Math.round((job.progress ?? 0) * 100),
+    audioExportUrl: job.audio_export_url ?? null,
+    error:
+      job.status === 'cancelled'
+        ? 'Export cancelled'
+        : (job.error_message ?? null),
+  };
 }
 
 export function useAudioExport(): UseAudioExport {
@@ -57,6 +105,7 @@ export function useAudioExport(): UseAudioExport {
   const [phase, setPhase] = useState<AudioExportPhase>('idle');
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [audioExportUrl, setAudioExportUrl] = useState<string | null>(null);
   const [voiceAssignments, setVoiceAssignments] = useState<
     CharacterVoiceAssignment[]
   >([]);
@@ -66,6 +115,26 @@ export function useAudioExport(): UseAudioExport {
 
   // Cache loaded video clips to avoid re-fetching in buildClipList
   const videoClipsRef = useRef<VideoClipDocument[]>([]);
+  // Gates pendingUpdates: the initial Firestore snapshot fires before the
+  // saved clips have loaded.
+  const [clipsLoaded, setClipsLoaded] = useState(false);
+
+  const activeJobIdRef = useRef<string | null>(null);
+  const initialSnapshotRef = useRef(true);
+  const processedJobIdsRef = useRef<Set<string>>(new Set());
+  const [pendingUpdates, setPendingUpdates] = useState<AudioExportUpdate[]>([]);
+
+  const clearPendingUpdates = useCallback(() => {
+    setPendingUpdates([]);
+  }, []);
+
+  const applyUpdate = useCallback((update: AudioExportUpdate) => {
+    activeJobIdRef.current = update.jobId;
+    setPhase(update.phase);
+    setProgress(update.progress);
+    setAudioExportUrl(update.audioExportUrl);
+    setError(update.error);
+  }, []);
 
   // Load voice config and characters when project changes
   useEffect(() => {
@@ -107,6 +176,8 @@ export function useAudioExport(): UseAudioExport {
         }
       } catch {
         // Non-fatal
+      } finally {
+        if (!cancelled) setClipsLoaded(true);
       }
     })();
 
@@ -114,6 +185,71 @@ export function useAudioExport(): UseAudioExport {
       cancelled = true;
     };
   }, [currentProjectId]);
+
+  // Reset orchestrator state when the project changes
+  useEffect(() => {
+    initialSnapshotRef.current = true;
+    processedJobIdsRef.current = new Set();
+    activeJobIdRef.current = null;
+    setPendingUpdates([]);
+    setClipsLoaded(false);
+    setPhase('idle');
+    setProgress(0);
+    setError(null);
+    setAudioExportUrl(null);
+  }, [currentProjectId]);
+
+  // Subscribe to this project's audio_export jobs
+  useEffect(() => {
+    if (!currentProjectId) return;
+
+    const unsubscribe = subscribeToProjectJobs(
+      currentProjectId,
+      (allJobs: JobQueueDocument[]) => {
+        const jobs = allJobs.filter((job) => job.type === 'audio_export');
+        if (jobs.length === 0) return;
+
+        if (initialSnapshotRef.current) {
+          initialSnapshotRef.current = false;
+
+          // One job doc per export click, so the newest one owns the UI.
+          const latest = jobs.reduce((newest, job) =>
+            job.created_at > newest.created_at ? job : newest
+          );
+
+          // Re-track the job whether it is still running (navigation cleared
+          // the in-memory ref) or finished while the step was unmounted.
+          activeJobIdRef.current = latest.id;
+          if (isTerminalStatus(latest.status)) {
+            processedJobIdsRef.current.add(latest.id);
+          }
+          setPendingUpdates([mapJobToUpdate(latest)]);
+          return;
+        }
+
+        jobs.forEach((job) => {
+          if (!job.id) return;
+          if (job.id !== activeJobIdRef.current) return;
+          if (processedJobIdsRef.current.has(job.id)) return;
+
+          applyUpdate(mapJobToUpdate(job));
+
+          if (isTerminalStatus(job.status)) {
+            processedJobIdsRef.current.add(job.id);
+          }
+        });
+      }
+    );
+
+    return unsubscribe;
+  }, [currentProjectId, applyUpdate]);
+
+  // Apply queued initial-snapshot updates once local data is ready
+  useEffect(() => {
+    if (!clipsLoaded || pendingUpdates.length === 0) return;
+    pendingUpdates.forEach(applyUpdate);
+    setPendingUpdates([]);
+  }, [clipsLoaded, pendingUpdates, applyUpdate]);
 
   function updateVoiceAssignment(characterId: string, voiceId: TtsVoice) {
     setVoiceAssignments((prev) => {
@@ -189,17 +325,17 @@ export function useAudioExport(): UseAudioExport {
   async function exportWithAudio() {
     if (!currentProjectId) return;
 
-    setPhase('synthesizing');
+    setPhase('submitting');
     setProgress(0);
     setError(null);
+    setAudioExportUrl(null);
 
     try {
       // Refresh video clips before export
       const freshClips = await getVideoClips(currentProjectId);
       videoClipsRef.current = freshClips;
 
-      const clipList = buildClipList();
-      const exportableClips = clipList.filter((c) => c.videoS3FileName);
+      const exportableClips = buildClipList().filter((c) => c.videoS3FileName);
 
       if (exportableClips.length === 0) {
         throw new Error(
@@ -207,9 +343,7 @@ export function useAudioExport(): UseAudioExport {
         );
       }
 
-      setPhase('muxing');
-
-      const res = await fetch('/api/audio/export-with-audio', {
+      const res = await fetch('/api/audio-export/orchestrator/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -225,25 +359,32 @@ export function useAudioExport(): UseAudioExport {
         }),
       });
 
+      const data = await res.json();
       if (!res.ok) {
-        throw new Error(await res.text());
+        throw new Error(data.error || 'Failed to submit audio export job');
       }
 
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${currentProjectId}_audio_export.zip`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-
-      setPhase('done');
-      setProgress(100);
+      activeJobIdRef.current = data.jobId;
+      setPhase('running');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Export failed');
       setPhase('error');
+    }
+  }
+
+  async function cancelExport() {
+    const jobId = activeJobIdRef.current;
+    if (!jobId) return;
+
+    const res = await fetch('/api/audio-export/orchestrator/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId }),
+    });
+
+    if (!res.ok) {
+      const data = await res.json();
+      throw new Error(data.error || 'Failed to cancel audio export job');
     }
   }
 
@@ -251,6 +392,7 @@ export function useAudioExport(): UseAudioExport {
     phase,
     progress,
     error,
+    audioExportUrl,
     voiceAssignments,
     updateVoiceAssignment,
     hasDialogue,
@@ -258,6 +400,9 @@ export function useAudioExport(): UseAudioExport {
     sfxOverrides,
     overrideSfx,
     exportWithAudio,
+    cancelExport,
+    pendingUpdates,
+    clearPendingUpdates,
     TTS_VOICES,
   };
 }

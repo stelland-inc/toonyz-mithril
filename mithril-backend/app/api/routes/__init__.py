@@ -1,5 +1,6 @@
 """API routes."""
 
+from app.api.routes import audio_export_jobs  # noqa: F401
 from app.api.routes import character_labeling_jobs  # noqa: F401
 from app.api.routes import qa_review  # noqa: F401
 from app.api.routes import series_video_guide  # noqa: F401
