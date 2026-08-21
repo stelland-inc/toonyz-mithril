@@ -115,6 +115,12 @@ class Settings(BaseSettings):
     # the handler; see app/core/lighting_panels.py + memory project_night_panel_fix. Default OFF.
     lighting_panel_fix_enabled: bool = False
 
+    # Character-sheet head-crop repair pass (#PropDesigner). The one-shot sheet prompt already
+    # asks for neck-down body panels; this is a second image-to-image pass for when it disobeys.
+    # Measured 4/11 -> 11/11 panels headless between prompt v1 and v2 (scripts/probe_sheet_headcrop_edit.py).
+    # Doubles the gemini-3-pro-image-preview calls on character sheets. Default OFF.
+    head_crop_pass_enabled: bool = False
+
     # Story adaptation regen gate (soft, OFF by default).
     # Enforces a minimum reorder/visualize share by regenerating weak-but-valid results.
     story_adaptation_min_reorder_visualize_ratio: float = 0.0  # Threshold 0.0-1.0; 0.0 = gate disabled

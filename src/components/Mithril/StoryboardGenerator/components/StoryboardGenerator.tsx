@@ -186,7 +186,10 @@ export default function StoryboardGenerator() {
   const negativeInstructionFileRef = useRef<HTMLInputElement>(null);
   const videoInstructionFileRef = useRef<HTMLInputElement>(null);
 
-  // Default conditions
+  // Default conditions. The Korean below is prompt text sent to the storyboard model,
+  // not UI copy — it is seeded into an editable textarea and submitted verbatim, so
+  // translating it would change model output. Mirrors config/storyboardDefaults.ts.
+  /* eslint-disable mithril/no-raw-hangul */
   const defaultConditions = useMemo(
     () => ({
       story: `1. 원본 텍스트의 내용을 충실히 반영하되, 애니메이션의 특성에 맞게 시각적 서사를 강화한다.
@@ -244,6 +247,7 @@ export default function StoryboardGenerator() {
     }),
     []
   );
+  /* eslint-enable mithril/no-raw-hangul */
 
   // State from Stage 3 (StorySplitter)
   const [splitParts, setSplitParts] = useState<string[]>([]);
@@ -986,6 +990,10 @@ export default function StoryboardGenerator() {
           );
         };
 
+        // Column-header aliases for an imported CSV, not UI copy: the Korean strings are
+        // header text a user's own sheet may carry, so they are matched, never rendered.
+        // Translating them would break import of existing sheets.
+        /* eslint-disable mithril/no-raw-hangul */
         const idx = {
           scene: findIdx(["Scene", "씬", "시나리오"]),
           clip: findIdx(["Clip", "클립", "번호"]),
@@ -1020,6 +1028,7 @@ export default function StoryboardGenerator() {
           bgm: findIdx(["BGM (Ko)", "배경음악 (Ko)", "배경음악"]),
           bgmEn: findIdx(["BGM (En)", "배경음악 (En)"]),
         };
+        /* eslint-enable mithril/no-raw-hangul */
 
         const parsedScenes: Scene[] = [];
         let currentScene: Scene | null = null;

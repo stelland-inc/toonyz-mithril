@@ -1,5 +1,29 @@
+import type { TranslationKey } from '@/lib/i18n';
 import type { GenrePreset } from './types';
 
+/**
+ * Display labels for the three built-in genre presets.
+ *
+ * `name`/`description` below stay in the file as the untranslated fallback and
+ * as the seed for the localStorage copy; the picker renders these keys instead
+ * (typed map rather than a `i2v_preset_${id}_name` template so `TranslationKey`
+ * checking survives — same convention as `GENRE_LABEL_KEYS` in StorySplitter).
+ *
+ * The `custom-*` presets are deliberately absent: their `name`/`description` are
+ * user-editable fields, so the picker must render whatever the user typed.
+ */
+export const GENRE_PRESET_LABEL_KEYS: Record<string, { name: TranslationKey; description: TranslationKey }> = {
+  'modern-romance': { name: 'i2v_preset_modern_romance_name', description: 'i2v_preset_modern_romance_desc' },
+  'medieval-fantasy': { name: 'i2v_preset_medieval_fantasy_name', description: 'i2v_preset_medieval_fantasy_desc' },
+  'modern-action-fantasy': { name: 'i2v_preset_modern_action_fantasy_name', description: 'i2v_preset_modern_action_fantasy_desc' },
+};
+
+/* eslint-disable mithril/no-raw-hangul --
+ * `story`/`image`/`video`/`sound` are prompt text sent verbatim to the script-writer
+ * model — translating them changes model input, not UI copy. `name`/`description`
+ * are the fallback/seed described above (built-ins render via GENRE_PRESET_LABEL_KEYS;
+ * the `custom-*` seeds are defaults for a field the user overwrites).
+ */
 export const GENRE_PRESETS: GenrePreset[] = [
   {
     id: 'modern-romance',
@@ -105,3 +129,4 @@ export const GENRE_PRESETS: GenrePreset[] = [
     sound: '',
   },
 ];
+/* eslint-enable mithril/no-raw-hangul */

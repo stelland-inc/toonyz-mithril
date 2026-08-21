@@ -49,6 +49,9 @@ export function createDefaultSfxItem(
   init: Pick<SfxItem, 'id' | 'ownerPanelIndex'> & Partial<SfxItem>
 ): SfxItem {
   return {
+    // Seed content for an SFX layer the user then edits and redraws — Korean
+    // onomatopoeia rendered in a Korean display face, not an interface label.
+    // eslint-disable-next-line mithril/no-raw-hangul
     text: '쾅',
     fontFamily: 'Black Han Sans',
     fontSize: 48,
