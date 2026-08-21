@@ -12,7 +12,7 @@ interface AudioExportClip {
   sceneIndex: number;
   clipIndex: number;
   videoS3FileName: string;
-  dialogueEn?: string;
+  dialogue?: string;
   sfxS3Key?: string;
   voiceId: string;
 }
@@ -20,6 +20,7 @@ interface AudioExportClip {
 interface AudioExportSubmitRequest {
   projectId: string;
   clips: AudioExportClip[];
+  dialogueLanguage?: 'en' | 'ko';
 }
 
 export async function POST(request: NextRequest) {
@@ -52,6 +53,7 @@ export async function POST(request: NextRequest) {
         body: JSON.stringify({
           project_id: body.projectId,
           clips: body.clips,
+          dialogue_language: body.dialogueLanguage ?? 'en',
         }),
       }
     );

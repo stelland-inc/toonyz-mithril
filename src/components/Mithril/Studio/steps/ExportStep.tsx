@@ -14,7 +14,11 @@ import type { GuidedStepProps } from "./types";
 import { useMithril } from "../../MithrilContext";
 import { getVideoClips } from "../../services/firestore";
 import { useAudioExport } from "../hooks/useAudioExport";
-import type { AudioExportClipInfo, AudioExportPhase } from "../hooks/useAudioExport";
+import type {
+  AudioExportClipInfo,
+  AudioExportPhase,
+  DialogueLanguage,
+} from "../hooks/useAudioExport";
 import { TTS_VOICES } from "@/utils/voiceAssignment";
 import type { TtsVoice } from "@/utils/voiceAssignment";
 import type { CharacterVoiceAssignment } from "../../services/firestore/types";
@@ -50,6 +54,9 @@ export default function ExportStep(props: GuidedStepProps) {
     voiceAssignments,
     updateVoiceAssignment,
     hasDialogue,
+    dialogueLanguage,
+    setDialogueLanguage,
+    dialogueAvailability,
     buildClipList,
     exportWithAudio,
   } = useAudioExport();
@@ -269,7 +276,7 @@ export default function ExportStep(props: GuidedStepProps) {
                 c.sceneIndex === clip.sceneIndex &&
                 c.clipIndex === clip.clipIndex,
             );
-            const dialogueText = dialogueInfo?.dialogueEn?.trim() ?? "";
+            const dialogueText = dialogueInfo?.dialogue?.trim() ?? "";
             const isPreviewLoading = previewLoading.has(clipKey);
             const previewUrl = previewUrls.get(clipKey);
             const previewError = previewErrors.get(clipKey);
@@ -351,6 +358,9 @@ export default function ExportStep(props: GuidedStepProps) {
           voiceAssignments={voiceAssignments}
           updateVoiceAssignment={updateVoiceAssignment}
           hasDialogue={hasDialogue}
+          dialogueLanguage={dialogueLanguage}
+          setDialogueLanguage={setDialogueLanguage}
+          dialogueAvailability={dialogueAvailability}
           buildClipList={buildClipList}
           audioPhase={audioPhase}
           audioProgress={audioProgress}
@@ -369,6 +379,9 @@ interface AudioExportSectionProps {
   voiceAssignments: CharacterVoiceAssignment[];
   updateVoiceAssignment: (characterId: string, voiceId: TtsVoice) => void;
   hasDialogue: boolean;
+  dialogueLanguage: DialogueLanguage;
+  setDialogueLanguage: (language: DialogueLanguage) => void;
+  dialogueAvailability: Record<DialogueLanguage, number>;
   buildClipList: () => AudioExportClipInfo[];
   audioPhase: AudioExportPhase;
   audioProgress: number;
@@ -381,6 +394,9 @@ function AudioExportSection({
   voiceAssignments,
   updateVoiceAssignment,
   hasDialogue,
+  dialogueLanguage,
+  setDialogueLanguage,
+  dialogueAvailability,
   buildClipList,
   audioPhase,
   audioProgress,
@@ -404,6 +420,48 @@ function AudioExportSection({
         the video. Requires an ElevenLabs API key (uses the same key as video
         generation).
       </p>
+
+      {/* Dialogue language */}
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-xs font-medium text-gray-600 dark:text-gray-300">
+          Dialogue language
+        </span>
+        <div className="flex overflow-hidden rounded-md border border-gray-300 dark:border-gray-600">
+          {(
+            [
+              { value: "en", label: "English" },
+              // Language endonym — shown in its own script regardless of the
+              // active UI locale, so it is not translated copy.
+              // eslint-disable-next-line mithril/no-raw-hangul
+              { value: "ko", label: "한국어" },
+            ] as const
+          ).map((option) => {
+            const count = dialogueAvailability[option.value];
+            const isActive = dialogueLanguage === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setDialogueLanguage(option.value)}
+                disabled={count === 0}
+                title={
+                  count === 0
+                    ? "No clips have dialogue in this language"
+                    : `${count} clip${count === 1 ? "" : "s"} with dialogue`
+                }
+                className={`px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                  isActive
+                    ? "bg-indigo-600 text-white"
+                    : "bg-white text-gray-600 hover:bg-gray-100 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800"
+                }`}
+              >
+                {option.label}
+                <span className="ml-1.5 tabular-nums opacity-70">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Voice assignments */}
       {voiceAssignments.length > 0 && (

@@ -38,6 +38,7 @@ import { detectSeedanceAlert, requiresBgmStripping, stripBgmFromPrompt } from ".
 import VideoInpaintEditor from "@/components/Mithril/VideoInpaint/VideoInpaintEditor";
 import { useConfirmDelete, type ConfirmDeleteOptions } from "../shared/ConfirmDeleteDialog";
 import AssetSidebar from "./AssetSidebar";
+import AudioExportPanel from "../audio/AudioExportPanel";
 import { HookTypeBadge } from "../StoryAdaptation/components/HookTypeBadge";
 import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
 import type { AdaptedScene } from "../services/firestore/types";
@@ -2891,6 +2892,11 @@ export default function WebnovelTrailer() {
                 requestDelete={requestDelete}
               />
             ))}
+          </div>
+
+          {/* Dialogue audio export — muxes TTS into the generated clips */}
+          <div className="mt-6">
+            <AudioExportPanel />
           </div>
         </div>
       )}

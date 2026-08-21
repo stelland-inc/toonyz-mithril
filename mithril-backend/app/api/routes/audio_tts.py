@@ -6,6 +6,7 @@ recording. Preview is a seconds-long operation, so it stays a synchronous reques
 rather than a job type — only the export path needs the queue.
 """
 
+import hashlib
 import logging
 
 from fastapi import APIRouter, HTTPException, status
@@ -66,11 +67,15 @@ async def preview_dialogue_tts(
             status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)
         ) from exc
 
-    # voice_id is part of the key so re-previewing a clip with a different voice
-    # writes a new object instead of overwriting one CloudFront has already cached.
+    # The key covers voice AND a hash of the text, so re-previewing the same clip
+    # with a different voice, a different dialogue language, or edited text writes
+    # a new object rather than overwriting one CloudFront has already cached.
+    # Keying on voice alone silently served the previously cached audio.
+    text_digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
     s3_file_name = (
         f"projects/{request.project_id}/audio/preview/"
-        f"s{request.scene_index}_c{request.clip_index}_{request.voice_id}.mp3"
+        f"s{request.scene_index}_c{request.clip_index}_"
+        f"{request.voice_id}_{text_digest}.mp3"
     )
     audio_url = await upload_video(audio_bytes, s3_file_name, "audio/mpeg")
 

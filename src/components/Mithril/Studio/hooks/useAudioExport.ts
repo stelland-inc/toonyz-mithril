@@ -14,6 +14,10 @@ import {
 import { getCharacters } from '../../services/firestore/characterSheet';
 import { getVideoClips } from '../../services/firestore';
 import {
+  getWebnovelTrailerClips,
+  type WebnovelTrailerClipDocument,
+} from '../../services/firestore/webnovelTrailer';
+import {
   subscribeToProjectJobs,
   type JobQueueDocument,
   type JobStatus,
@@ -30,12 +34,19 @@ import type {
 
 export type AudioExportPhase = 'idle' | 'submitting' | 'running' | 'done' | 'error';
 
+/**
+ * Which dialogue column to synthesize. ClipDocument stores the authored Korean
+ * in `dialogue` and its translation in `dialogueEn` (same pattern as sfx/sfxEn).
+ */
+export type DialogueLanguage = 'en' | 'ko';
+
 export interface AudioExportClipInfo {
   sceneIndex: number;
   clipIndex: number;
   clipKey: string;
   videoS3FileName: string | null;
-  dialogueEn: string;
+  /** Dialogue text for the selected language — already resolved, may be empty. */
+  dialogue: string;
   sfxCue: string;
   sfxEntry: SfxEntry | null;
   sfxLabel: string | null;
@@ -58,6 +69,10 @@ export interface UseAudioExport {
   voiceAssignments: CharacterVoiceAssignment[];
   updateVoiceAssignment: (characterId: string, voiceId: TtsVoice) => void;
   hasDialogue: boolean;
+  dialogueLanguage: DialogueLanguage;
+  setDialogueLanguage: (language: DialogueLanguage) => void;
+  /** Clip counts per language, so the picker can show what actually has text. */
+  dialogueAvailability: Record<DialogueLanguage, number>;
   buildClipList: () => AudioExportClipInfo[];
   sfxOverrides: Map<string, SfxEntry | null>;
   overrideSfx: (clipKey: string, entry: SfxEntry | null) => void;
@@ -112,9 +127,13 @@ export function useAudioExport(): UseAudioExport {
   const [sfxOverrides, setSfxOverrides] = useState<
     Map<string, SfxEntry | null>
   >(new Map());
+  // Defaults to 'en' so existing projects export exactly as they did before.
+  const [dialogueLanguage, setDialogueLanguage] =
+    useState<DialogueLanguage>('en');
 
   // Cache loaded video clips to avoid re-fetching in buildClipList
   const videoClipsRef = useRef<VideoClipDocument[]>([]);
+  const trailerClipsRef = useRef<WebnovelTrailerClipDocument[]>([]);
   // Gates pendingUpdates: the initial Firestore snapshot fires before the
   // saved clips have loaded.
   const [clipsLoaded, setClipsLoaded] = useState(false);
@@ -167,12 +186,19 @@ export function useAudioExport(): UseAudioExport {
       }
     })();
 
-    // Also pre-load saved video clips
+    // Pre-load both video sources. Videos live in two different collections
+    // depending on which stage produced them: the storyboard VideoGenerator
+    // writes storyboard/video/clips, WebnovelTrailer writes
+    // webnovelTrailer/data/clips. Export has to see either.
     void (async () => {
       try {
-        const clips = await getVideoClips(currentProjectId);
+        const [storyboardClips, trailerClips] = await Promise.all([
+          getVideoClips(currentProjectId).catch(() => []),
+          getWebnovelTrailerClips(currentProjectId).catch(() => []),
+        ]);
         if (!cancelled) {
-          videoClipsRef.current = clips;
+          videoClipsRef.current = storyboardClips;
+          trailerClipsRef.current = trailerClips;
         }
       } catch {
         // Non-fatal
@@ -274,6 +300,7 @@ export function useAudioExport(): UseAudioExport {
   function buildClipList(): AudioExportClipInfo[] {
     const scenes = storyboardGenerator.scenes ?? [];
     const savedClips = videoClipsRef.current;
+    const trailerClips = trailerClipsRef.current;
 
     return scenes.flatMap((scene, sceneIndex) =>
       (scene.clips ?? []).map((clip, clipIndex) => {
@@ -284,11 +311,24 @@ export function useAudioExport(): UseAudioExport {
           ? (sfxOverrides.get(clipKey) ?? null)
           : autoSfx;
 
-        // Find saved video clip for this scene/clip index
+        // Find saved video clip for this scene/clip index. Storyboard clips win
+        // when both exist; WebnovelTrailer clips keep one video per A/B/C/D
+        // variant, so read the selected one.
         const savedClip = savedClips.find(
           (c) => c.sceneIndex === sceneIndex && c.clipIndex === clipIndex
         );
-        const videoS3FileName = savedClip?.s3FileName ?? null;
+        const trailerClip = trailerClips.find(
+          (c) => c.sceneIndex === sceneIndex && c.clipIndex === clipIndex
+        );
+        const variant = trailerClip?.selectedVariant ?? 'A';
+        const trailerS3FileName =
+          (trailerClip?.[`s3FileName${variant}` as keyof WebnovelTrailerClipDocument] as
+            | string
+            | null
+            | undefined) ??
+          trailerClip?.s3FileName ??
+          null;
+        const videoS3FileName = savedClip?.s3FileName ?? trailerS3FileName;
 
         // Determine speaker voice — ClipDocument has characterInfo (e.g. "AREL=Protagonist's son"),
         // so we do a best-effort name match against voiceAssignments.
@@ -303,12 +343,17 @@ export function useAudioExport(): UseAudioExport {
           : null;
         const defaultVoice = speakerAssignment?.voiceId ?? voiceAssignments[0]?.voiceId ?? TTS_VOICES[0].id;
 
+        // ClipDocument keeps the authored Korean in `dialogue`, the translation
+        // in `dialogueEn`.
+        const dialogue =
+          (dialogueLanguage === 'ko' ? clip.dialogue : clip.dialogueEn) ?? '';
+
         return {
           sceneIndex,
           clipIndex,
           clipKey,
           videoS3FileName,
-          dialogueEn: clip.dialogueEn ?? '',
+          dialogue,
           sfxCue,
           sfxEntry,
           sfxLabel: sfxEntry?.label ?? null,
@@ -319,7 +364,20 @@ export function useAudioExport(): UseAudioExport {
   }
 
   const hasDialogue = buildClipList().some(
-    (c) => c.dialogueEn.trim().length > 0
+    (c) => c.dialogue.trim().length > 0
+  );
+
+  const dialogueAvailability = (
+    storyboardGenerator.scenes ?? []
+  ).reduce<Record<DialogueLanguage, number>>(
+    (acc, scene) => {
+      (scene.clips ?? []).forEach((clip) => {
+        if ((clip.dialogueEn ?? '').trim()) acc.en += 1;
+        if ((clip.dialogue ?? '').trim()) acc.ko += 1;
+      });
+      return acc;
+    },
+    { en: 0, ko: 0 }
   );
 
   async function exportWithAudio() {
@@ -332,8 +390,12 @@ export function useAudioExport(): UseAudioExport {
 
     try {
       // Refresh video clips before export
-      const freshClips = await getVideoClips(currentProjectId);
+      const [freshClips, freshTrailerClips] = await Promise.all([
+        getVideoClips(currentProjectId).catch(() => []),
+        getWebnovelTrailerClips(currentProjectId).catch(() => []),
+      ]);
       videoClipsRef.current = freshClips;
+      trailerClipsRef.current = freshTrailerClips;
 
       const exportableClips = buildClipList().filter((c) => c.videoS3FileName);
 
@@ -352,10 +414,11 @@ export function useAudioExport(): UseAudioExport {
             sceneIndex: c.sceneIndex,
             clipIndex: c.clipIndex,
             videoS3FileName: c.videoS3FileName,
-            dialogueEn: c.dialogueEn,
+            dialogue: c.dialogue,
             sfxS3Key: c.sfxEntry?.s3Key,
             voiceId: c.voiceId,
           })),
+          dialogueLanguage,
         }),
       });
 
@@ -396,6 +459,9 @@ export function useAudioExport(): UseAudioExport {
     voiceAssignments,
     updateVoiceAssignment,
     hasDialogue,
+    dialogueLanguage,
+    setDialogueLanguage,
+    dialogueAvailability,
     buildClipList,
     sfxOverrides,
     overrideSfx,

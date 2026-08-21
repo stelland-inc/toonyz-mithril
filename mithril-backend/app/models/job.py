@@ -1748,7 +1748,9 @@ class AudioExportClip(BaseModel):
     clipIndex: int
     videoS3FileName: str
     voiceId: str
-    dialogueEn: str | None = None
+    # Dialogue text already resolved to the requested language by the frontend
+    # (ClipDocument stores authored Korean in `dialogue`, English in `dialogueEn`).
+    dialogue: str | None = None
     sfxS3Key: str | None = None
 
 
@@ -1757,6 +1759,9 @@ class AudioExportJobSubmitRequest(BaseModel):
 
     project_id: str
     clips: list[AudioExportClip]
+    # Which dialogue column the clips were resolved from; recorded for logging
+    # and so a future per-language model choice has the information it needs.
+    dialogue_language: Literal["en", "ko"] = "en"
     api_key: str | None = None  # ElevenLabs key override; falls back to settings
 
 

@@ -132,7 +132,7 @@ async def process_audio_export_generation(
             scene_index = int(clip.get("sceneIndex", 0))
             clip_index = int(clip.get("clipIndex", 0))
             video_key = clip.get("videoS3FileName") or ""
-            dialogue = (clip.get("dialogueEn") or "").strip()
+            dialogue = (clip.get("dialogue") or "").strip()
             voice_id = clip.get("voiceId") or ""
 
             if not video_key:
