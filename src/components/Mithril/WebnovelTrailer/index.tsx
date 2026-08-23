@@ -5,7 +5,7 @@ import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, Pencil, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from "lucide-react";
-import { getProviderConstraints, getDefaultProviderId, getProviderOptions } from "../VideoGenerator/providers";
+import { getProviderConstraints, getDefaultProviderId, getProviderOptions, isValidProviderId } from "../VideoGenerator/providers";
 import { compressBase64Image } from "../ImageToVideo/ImageToScriptWriter/utils/imageCompression";
 import { ASPECT_RATIOS } from "../VideoGenerator/types";
 import type { AspectRatio } from "../VideoGenerator/providers/types";
@@ -627,6 +627,7 @@ export default function WebnovelTrailer() {
     isLoading: isContextLoading,
     getGeneratedPartIndices,
     getStoryPartIndices,
+    pipelineSettings,
   } = useMithril();
   const { currentProject } = useProject();
   const { toast } = useToast();
@@ -906,8 +907,22 @@ export default function WebnovelTrailer() {
 
         if (cancelled) return;
 
-        if (meta?.aspectRatio) setAspectRatio(meta.aspectRatio);
-        if (meta?.providerId) setSelectedProvider(meta.providerId);
+        if (meta?.aspectRatio) {
+          setAspectRatio(meta.aspectRatio);
+        } else if (pipelineSettings.aspectRatio) {
+          // No aspect ratio chosen yet at this stage — fall back to the quick-start pick.
+          setAspectRatio(pipelineSettings.aspectRatio);
+        }
+
+        if (meta?.providerId) {
+          setSelectedProvider(meta.providerId);
+        } else if (
+          pipelineSettings.videoProvider &&
+          isValidProviderId(pipelineSettings.videoProvider)
+        ) {
+          // No provider chosen yet at this stage — fall back to the quick-start pick.
+          setSelectedProvider(pipelineSettings.videoProvider);
+        }
       } catch (err) {
         console.error('WebnovelTrailer: failed to load persisted state', err);
       } finally {

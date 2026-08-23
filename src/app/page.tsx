@@ -5,12 +5,16 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { useRef, useState, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { Instrument_Sans } from 'next/font/google'
 import { useMithrilAuth } from '@/components/Mithril/auth'
 import { createProject } from '@/components/Mithril/services/firestore'
 import { savePipelineSettings } from '@/components/Mithril/services/firestore/pipelineSettings'
 import { translate, interpolate, type TranslationKey } from '@/lib/i18n'
 import type { Language } from '@/components/Types'
+import { ASPECT_RATIOS } from '@/components/Mithril/VideoGenerator/types'
+import type { AspectRatio } from '@/components/Mithril/VideoGenerator/providers/types'
+import { ALL_STYLE_IDS, getStyleEntry } from '@/lib/ai/directing-style'
 
 const instrumentSans = Instrument_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'] })
 const cinzel = instrumentSans
@@ -185,10 +189,17 @@ const HERO_CHAT_PROMPTS = [
 // Mirrors the real Stage 1 (ID Converter) options — src/components/Mithril/IdConverter.tsx
 const QUICKSTART_DURATIONS = [
   { value: '30s', labelKey: 'mithril_home_duration_30s' },
+  { value: '60s', labelKey: 'mithril_home_duration_60s' },
   { value: '90s', labelKey: 'mithril_home_duration_90s' },
-  { value: '180s', labelKey: 'mithril_home_duration_180s' },
 ] as const
 const QUICKSTART_EPISODE_DEFAULT = 8
+
+// Values match the provider ids in VideoGenerator/providers/index.ts's registry —
+// Stage 7 (VideoGenerator) reads this back as its initial provider via pipelineSettings.
+const MODEL_OPTIONS = [
+  { value: 'seedance', label: 'Seedance 2.5' },
+  { value: 'veo3', label: 'Veo 3' },
+] as const
 
 function nextRandomIndex(current: number, length: number) {
   if (length <= 1) return 0
@@ -288,9 +299,31 @@ export default function HomePage() {
   // ── Quick-start: chat box → project creation ────────────────────────────
   const [storyText, setStoryText] = useState('')
   const [uploadType, setUploadType] = useState<'novel' | 'chapter'>('novel')
+  const [selectedModel, setSelectedModel] = useState<typeof MODEL_OPTIONS[number]['value']>(MODEL_OPTIONS[0].value)
+  const [modelMenuOpen, setModelMenuOpen] = useState(false)
+  const [modelMenuPos, setModelMenuPos] = useState<{ top: number; left: number } | null>(null)
+  const modelButtonRef = useRef<HTMLButtonElement>(null)
+
+  // Portalled to <body> — the chat card clips overflow for its rounded corners, and several
+  // ancestor motion.divs apply a CSS transform (for scroll fade/parallax), which would trap a
+  // plain `position: fixed` dropdown inside their box instead of the viewport.
+  function toggleModelMenu() {
+    if (!modelMenuOpen) {
+      const rect = modelButtonRef.current?.getBoundingClientRect()
+      if (rect) setModelMenuPos({ top: rect.bottom + 8, left: rect.left })
+    }
+    setModelMenuOpen(v => !v)
+  }
   const [quickstartOpen, setQuickstartOpen] = useState(false)
   const [targetDuration, setTargetDuration] = useState<typeof QUICKSTART_DURATIONS[number]['value']>(QUICKSTART_DURATIONS[0].value)
   const [episodeCount, setEpisodeCount] = useState(QUICKSTART_EPISODE_DEFAULT)
+  // Mirrors the field's raw text so clearing it to retype doesn't snap back to the
+  // default mid-edit — only committed (parseable) values update `episodeCount`,
+  // and the display re-syncs to the clamped value on blur.
+  const [episodeCountInput, setEpisodeCountInput] = useState(String(QUICKSTART_EPISODE_DEFAULT))
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9')
+  const [aspectPreview, setAspectPreview] = useState<AspectRatio | null>(null)
+  const [selectedStyleId, setSelectedStyleId] = useState<string | undefined>(undefined)
   const [customInstruction, setCustomInstruction] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -328,11 +361,14 @@ export default function HomePage() {
         name: storyText.trim().slice(0, 40) || 'New project',
         projectType: 'text-to-video',
         ownerId: user.id,
+        ...(selectedStyleId ? { styleId: selectedStyleId } : {}),
       })
       // Firestore's setDoc rejects explicit `undefined` field values, so only
       // include the optional ones when they actually have a value.
       await savePipelineSettings(projectId, {
         targetDuration,
+        videoProvider: selectedModel,
+        aspectRatio,
         ...(uploadType === 'novel' ? { episodeCount } : {}),
         ...(customInstruction.trim() ? { customInstruction: customInstruction.trim() } : {}),
       })
@@ -427,6 +463,8 @@ export default function HomePage() {
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
         .no-scrollbar::-webkit-scrollbar { display: none; }
         html { scroll-behavior: smooth; }
+        ::selection { background: #9DCBF5; color: #080808; }
+        ::-moz-selection { background: #9DCBF5; color: #080808; }
       `}</style>
 
       {/* ── Navbar ── */}
@@ -541,7 +579,7 @@ export default function HomePage() {
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 1, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className={`${exo2.className} leading-[0.92] font-extrabold text-white mb-6`}
+            className={`${exo2.className} leading-[0.92] ${pageLanguage === 'ko' ? 'font-bold' : 'font-extrabold'} text-white mb-6`}
             style={{ fontSize: 'clamp(56px, 10vw, 108px)', letterSpacing: '-0.03em' }}
           >
             {t('mithril_home_hero_title_line1')}<br />
@@ -613,9 +651,54 @@ export default function HomePage() {
                 >
                   +
                 </button>
-                <span className="flex items-center gap-2 px-4 py-2.5 border border-white/[0.14] rounded-[10px] text-[14px] text-white/80 whitespace-nowrap">
-                  Seedance 2.5 <span className="text-[9px] text-white/40">▾</span>
-                </span>
+                <div className="relative">
+                  <button
+                    ref={modelButtonRef}
+                    type="button"
+                    onClick={toggleModelMenu}
+                    className="flex items-center gap-2 px-4 py-2.5 border border-white/[0.14] rounded-[10px] text-[14px] text-white/80 hover:text-white hover:border-white/[0.3] transition-colors duration-150 whitespace-nowrap"
+                  >
+                    {MODEL_OPTIONS.find(m => m.value === selectedModel)?.label}
+                    <svg
+                      width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"
+                      className={`text-white/40 transition-transform duration-200 ${modelMenuOpen ? 'rotate-180' : ''}`}
+                    >
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                  </button>
+
+                  {mounted && createPortal(
+                    <AnimatePresence>
+                      {modelMenuOpen && modelMenuPos && (
+                        <>
+                          <div className="fixed inset-0 z-[60]" onClick={() => setModelMenuOpen(false)} />
+                          <motion.div
+                            initial={{ opacity: 0, y: -6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -6 }}
+                            transition={{ duration: 0.15 }}
+                            style={{ position: 'fixed', top: modelMenuPos.top, left: modelMenuPos.left }}
+                            className="w-40 rounded-xl border border-white/[0.14] bg-[#141416] backdrop-blur-xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.5)] z-[70]"
+                          >
+                            {MODEL_OPTIONS.map(opt => (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => { setSelectedModel(opt.value); setModelMenuOpen(false) }}
+                                className={`${dmSans.className} w-full text-left px-4 py-2.5 text-[13px] transition-colors duration-150 ${
+                                  opt.value === selectedModel ? 'text-white bg-white/[0.06]' : 'text-[#9A9490] hover:text-white hover:bg-white/[0.06]'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </motion.div>
+                        </>
+                      )}
+                    </AnimatePresence>,
+                    document.body
+                  )}
+                </div>
                 <span className="flex-1" />
 
                 {/* 전체 소설 / 단일 챕터 — mirrors Stage 1's upload-type toggle */}
@@ -759,6 +842,69 @@ export default function HomePage() {
                   </div>
                 </div>
 
+                <div>
+                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('trailer_aspect_ratio')}</p>
+                  <div className="flex gap-2">
+                    {ASPECT_RATIOS.map(ar => (
+                      <button
+                        key={ar.value}
+                        onClick={() => {
+                          setAspectRatio(ar.value)
+                          setAspectPreview(prev => (prev === ar.value ? null : ar.value))
+                        }}
+                        className={`px-4 py-2 rounded-full border text-[13px] font-medium transition-colors duration-150 ${
+                          aspectRatio === ar.value
+                            ? 'border-[#619CD1] bg-[#619CD1]/15 text-white'
+                            : 'border-white/[0.14] text-white/60 hover:text-white hover:border-white/30'
+                        }`}
+                      >
+                        {ar.value}
+                      </button>
+                    ))}
+                  </div>
+
+                  <AnimatePresence initial={false}>
+                    {aspectPreview && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                        className="overflow-hidden"
+                      >
+                        <div className="mt-3 flex items-center justify-center h-[120px] rounded-lg border border-white/[0.08] bg-white/[0.02]">
+                          <div
+                            className="rounded-md border-2 border-[#619CD1] bg-[#619CD1]/10 flex items-center justify-center flex-shrink-0"
+                            style={{ aspectRatio: aspectPreview.replace(':', ' / '), height: '82%' }}
+                          >
+                            <span className={`${dmSans.className} text-[11px] text-white/50 font-medium`}>{aspectPreview}</span>
+                          </div>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+
+                <div>
+                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('trailer_directing_style')}</p>
+                  <select
+                    value={selectedStyleId ?? ''}
+                    onChange={(e) => setSelectedStyleId(e.target.value || undefined)}
+                    className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[13px] text-white outline-none focus:border-[#619CD1]/60"
+                  >
+                    <option value="" className="bg-[#0E0E0E]">{t('trailer_style_none')}</option>
+                    {ALL_STYLE_IDS.map(id => {
+                      const entry = getStyleEntry(id)
+                      if (!entry) return null
+                      return (
+                        <option key={id} value={id} className="bg-[#0E0E0E]">
+                          {entry.preset.displayName} / {t(entry.card.titleKey)}
+                        </option>
+                      )
+                    })}
+                  </select>
+                </div>
+
                 {uploadType === 'novel' && (
                   <div>
                     <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_episode_label')}</p>
@@ -766,8 +912,14 @@ export default function HomePage() {
                       type="number"
                       min={2}
                       max={50}
-                      value={episodeCount}
-                      onChange={(e) => setEpisodeCount(Math.max(2, Math.min(50, parseInt(e.target.value) || QUICKSTART_EPISODE_DEFAULT)))}
+                      value={episodeCountInput}
+                      onChange={(e) => {
+                        const raw = e.target.value
+                        setEpisodeCountInput(raw)
+                        const parsed = parseInt(raw, 10)
+                        if (!Number.isNaN(parsed)) setEpisodeCount(Math.max(2, Math.min(50, parsed)))
+                      }}
+                      onBlur={() => setEpisodeCountInput(String(episodeCount))}
                       className="w-24 rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[14px] text-white outline-none focus:border-[#619CD1]/60"
                     />
                   </div>

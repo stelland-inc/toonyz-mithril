@@ -106,6 +106,23 @@ export interface PipelineSettings {
    * as `ProjectMetadata.styleId`, where ImageGen and VideoGen already read it.
    */
   totalCutCount?: number;
+  /**
+   * Video generation provider id (e.g. "seedance", "veo3" — see
+   * VideoGenerator/providers/index.ts's registry). Set from the homepage quick-start
+   * model picker; VideoGenerator (Stage 7) reads it as its initial default and falls
+   * back to `getDefaultProviderId()` when absent. A provider explicitly picked inside
+   * Stage 7 itself is saved separately as `VideoMeta.providerId` and takes precedence
+   * once it exists, since that reflects a later, more specific user choice.
+   */
+  videoProvider?: string;
+  /**
+   * Output aspect ratio ("16:9" | "9:16"). Set from the homepage quick-start settings
+   * popup; the video-gen stage (WebnovelTrailer / VideoGenerator) reads it as its
+   * initial default and falls back to "16:9" when absent. A previously saved
+   * `VideoMeta.aspectRatio` (an explicit later choice made inside that stage) still
+   * takes precedence once it exists — same precedence as `videoProvider` above.
+   */
+  aspectRatio?: '16:9' | '9:16';
 }
 
 export interface ChapterDocument {
