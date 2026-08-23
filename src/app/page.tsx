@@ -9,6 +9,8 @@ import { Instrument_Sans } from 'next/font/google'
 import { useMithrilAuth } from '@/components/Mithril/auth'
 import { createProject } from '@/components/Mithril/services/firestore'
 import { savePipelineSettings } from '@/components/Mithril/services/firestore/pipelineSettings'
+import { translate, interpolate, type TranslationKey } from '@/lib/i18n'
+import type { Language } from '@/components/Types'
 
 const instrumentSans = Instrument_Sans({ subsets: ['latin'], weight: ['400', '500', '600', '700'], style: ['normal', 'italic'] })
 const cinzel = instrumentSans
@@ -90,8 +92,8 @@ function FadeIn({ children, delay = 0, className = '' }: { children: React.React
 
 const FEATURES = [
   {
-    title: 'Source Structuring',
-    desc: 'Automatically extracts and organizes characters, props, backgrounds, and scene units from your original content — text or image.',
+    titleKey: 'mithril_home_feature1_title',
+    descKey: 'mithril_home_feature1_desc',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="w-5 h-5">
         <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" />
@@ -99,7 +101,7 @@ const FEATURES = [
     ),
     accent: '#619CD1',
     glow: 'rgba(97,156,209,0.2)',
-    formats: ['Characters', 'Props', 'Scenes', 'Backgrounds'],
+    formatKeys: ['mithril_home_feature1_fmt1', 'mithril_home_feature1_fmt2', 'mithril_home_feature1_fmt3', 'mithril_home_feature1_fmt4'],
     previewImages: [
       '/samples/features/source-structuring/01.webp',
       '/samples/features/source-structuring/02.webp',
@@ -108,8 +110,8 @@ const FEATURES = [
     ],
   },
   {
-    title: 'Scene Script Pipeline',
-    desc: 'Generates complete scene scripts per unit — story breakdown, shot configuration, dialogue, and AI-ready image and video prompts.',
+    titleKey: 'mithril_home_feature2_title',
+    descKey: 'mithril_home_feature2_desc',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="w-5 h-5">
         <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
@@ -117,7 +119,7 @@ const FEATURES = [
     ),
     accent: '#7C3AED',
     glow: 'rgba(124,58,237,0.2)',
-    formats: ['Story', 'Shot Config', 'Dialogue', 'Prompts'],
+    formatKeys: ['mithril_home_feature2_fmt1', 'mithril_home_feature2_fmt2', 'mithril_home_feature2_fmt3', 'mithril_home_feature2_fmt4'],
     previewImages: [
       '/samples/features/scene-script/01.webp',
       '/samples/features/scene-script/02.webp',
@@ -125,8 +127,8 @@ const FEATURES = [
     ],
   },
   {
-    title: 'Draft Animation Output',
-    desc: 'Produces character sheets, prop references, generated backgrounds, and frame images — assembled into a short animation draft.',
+    titleKey: 'mithril_home_feature3_title',
+    descKey: 'mithril_home_feature3_desc',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="w-5 h-5">
         <path strokeLinecap="round" strokeLinejoin="round" d="M3.375 19.5h17.25m-17.25 0a1.125 1.125 0 01-1.125-1.125M3.375 19.5h7.5c.621 0 1.125-.504 1.125-1.125m-9.75 0V5.625m0 12.75v-1.5c0-.621.504-1.125 1.125-1.125m18.375 2.625V5.625m0 12.75c0 .621-.504 1.125-1.125 1.125m1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125m0 3.75h-7.5A1.125 1.125 0 0112 18.375m9.75-12.75c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125m19.5 0v1.5c0 .621-.504 1.125-1.125 1.125M2.25 5.625v1.5c0 .621.504 1.125 1.125 1.125m0 0h17.25m-17.25 0h7.5c.621 0 1.125.504 1.125 1.125M3.375 8.25c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375z" />
@@ -134,7 +136,7 @@ const FEATURES = [
     ),
     accent: '#0EA5E9',
     glow: 'rgba(14,165,233,0.2)',
-    formats: ['Character Sheets', 'Backgrounds', 'Frame Images', 'Video Draft'],
+    formatKeys: ['mithril_home_feature3_fmt1', 'mithril_home_feature3_fmt2', 'mithril_home_feature3_fmt3', 'mithril_home_feature3_fmt4'],
     previewImages: [
       '/samples/features/draft-output/01.webp',
       '/samples/features/draft-output/02.webp',
@@ -145,64 +147,32 @@ const FEATURES = [
       '/samples/features/draft-output/07.webp',
     ],
   },
-]
+] as const
 
 const STEPS = [
-  {
-    n: '01',
-    title: 'Import Original',
-    desc: 'Upload your webnovel chapters as text, or import webtoon and manga pages as images. Both formats are supported.',
-  },
-  {
-    n: '02',
-    title: 'Structure Source Data',
-    desc: 'The platform identifies and organizes characters, props, backgrounds, and separates the content into panel and scene units.',
-  },
-  {
-    n: '03',
-    title: 'Generate Scene Scripts',
-    desc: 'Each scene unit gets a full script: story beat, shot configuration, dialogue, and AI-ready image and video prompts.',
-  },
-  {
-    n: '04',
-    title: 'Create Production Assets',
-    desc: 'Character sheets, prop references, style guides, and anime-style backgrounds are generated for every scene.',
-  },
-  {
-    n: '05',
-    title: 'Output Animation Draft',
-    desc: 'Frame images are assembled into a short animation draft — a structured starting point ready for the next production stage.',
-  },
-]
+  { n: '01', titleKey: 'mithril_home_step1_title', descKey: 'mithril_home_step1_desc' },
+  { n: '02', titleKey: 'mithril_home_step2_title', descKey: 'mithril_home_step2_desc' },
+  { n: '03', titleKey: 'mithril_home_step3_title', descKey: 'mithril_home_step3_desc' },
+  { n: '04', titleKey: 'mithril_home_step4_title', descKey: 'mithril_home_step4_desc' },
+  { n: '05', titleKey: 'mithril_home_step5_title', descKey: 'mithril_home_step5_desc' },
+] as const
 
 const AUDIENCES = [
-  {
-    label: 'Artists',
-    desc: 'Webtoon and manga creators who need a fast path from their panels to a structured animation draft — without starting from scratch.',
-    icon: '✦',
-  },
-  {
-    label: 'Authors',
-    desc: 'Web novel writers who want to visualize their story as an animated short and accelerate the pitch or production process.',
-    icon: '✦',
-  },
-  {
-    label: 'Publishers & Studios',
-    desc: 'Teams adapting IP into animated content who need a rapid pre-production pipeline from source material to production-ready drafts.',
-    icon: '✦',
-  },
-]
+  { labelKey: 'mithril_home_audience1_label', descKey: 'mithril_home_audience1_desc', icon: '✦' },
+  { labelKey: 'mithril_home_audience2_label', descKey: 'mithril_home_audience2_desc', icon: '✦' },
+  { labelKey: 'mithril_home_audience3_label', descKey: 'mithril_home_audience3_desc', icon: '✦' },
+] as const
 
 // Priced per finished delivery — the two B2B production formats
 const B2B_ITEMS = [
-  { name: 'Teaser', desc: 'A short promotional cut from your source material.', price: '$250' },
-  { name: 'Short-form', desc: 'A full short-form animation draft.', price: '$700–1,000' },
-]
+  { nameKey: 'mithril_home_b2b1_name', descKey: 'mithril_home_b2b1_desc', price: '$250' },
+  { nameKey: 'mithril_home_b2b2_name', descKey: 'mithril_home_b2b2_desc', price: '$700–1,000' },
+] as const
 
-const CONTACT = [
-  { label: 'Call', value: '+82 2-6952-7933', href: 'tel:+82269527933' },
-  { label: 'Email', value: 'hello@stelland.io', href: 'mailto:hello@stelland.io' },
-  { label: 'Office', value: '12th Floor, 503 Teheran-ro, Gangnam-gu, Seoul' },
+const CONTACT: { labelKey: TranslationKey; value: string; href?: string }[] = [
+  { labelKey: 'mithril_home_contact_call', value: '+82 2-6952-7933', href: 'tel:+82269527933' },
+  { labelKey: 'mithril_home_contact_email', value: 'hello@stelland.io', href: 'mailto:hello@stelland.io' },
+  { labelKey: 'mithril_home_contact_office', value: '12th Floor, 503 Teheran-ro, Gangnam-gu, Seoul' },
 ]
 
 // ── Hero chat mockup: typewriter cycling randomly between KO/EN prompts ─────
@@ -214,10 +184,10 @@ const HERO_CHAT_PROMPTS = [
 
 // Mirrors the real Stage 1 (ID Converter) options — src/components/Mithril/IdConverter.tsx
 const QUICKSTART_DURATIONS = [
-  { value: '30s', label: '30초' },
-  { value: '90s', label: '90초' },
-  { value: '180s', label: '180초' },
-]
+  { value: '30s', labelKey: 'mithril_home_duration_30s' },
+  { value: '90s', labelKey: 'mithril_home_duration_90s' },
+  { value: '180s', labelKey: 'mithril_home_duration_180s' },
+] as const
 const QUICKSTART_EPISODE_DEFAULT = 8
 
 function nextRandomIndex(current: number, length: number) {
@@ -255,11 +225,11 @@ function useHeroChatPlaceholder() {
 
 type SideNavIcon = 'book' | 'image' | 'layers' | 'play'
 
-const SIDE_NAV_ITEMS: { label: string; href: string; icon: SideNavIcon }[] = [
-  { label: 'Novel to Video', href: '/projects?category=novel-to-video', icon: 'book' },
-  { label: 'Manga to Video', href: '/projects?category=manga-to-video', icon: 'image' },
-  { label: 'Webtoon to Video', href: '/projects?category=webtoon-to-video', icon: 'layers' },
-  { label: 'Trailer', href: '/projects?category=webnovel-trailer', icon: 'play' },
+const SIDE_NAV_ITEMS: { labelKey: TranslationKey; href: string; icon: SideNavIcon }[] = [
+  { labelKey: 'mithril_home_side_novel', href: '/projects?category=novel-to-video', icon: 'book' },
+  { labelKey: 'mithril_home_side_manga', href: '/projects?category=manga-to-video', icon: 'image' },
+  { labelKey: 'mithril_home_side_webtoon', href: '/projects?category=webtoon-to-video', icon: 'layers' },
+  { labelKey: 'mithril_home_side_trailer', href: '/projects?category=webnovel-trailer', icon: 'play' },
 ]
 
 function SideNavIconSvg({ icon }: { icon: SideNavIcon }) {
@@ -319,7 +289,7 @@ export default function HomePage() {
   const [storyText, setStoryText] = useState('')
   const [uploadType, setUploadType] = useState<'novel' | 'chapter'>('novel')
   const [quickstartOpen, setQuickstartOpen] = useState(false)
-  const [targetDuration, setTargetDuration] = useState(QUICKSTART_DURATIONS[0].value)
+  const [targetDuration, setTargetDuration] = useState<typeof QUICKSTART_DURATIONS[number]['value']>(QUICKSTART_DURATIONS[0].value)
   const [episodeCount, setEpisodeCount] = useState(QUICKSTART_EPISODE_DEFAULT)
   const [customInstruction, setCustomInstruction] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -330,6 +300,22 @@ export default function HomePage() {
   const [loginError, setLoginError] = useState<string | null>(null)
   const [loginSubmitting, setLoginSubmitting] = useState(false)
   const pendingSubmitRef = useRef(false)
+
+  // ── Page language: defaults to English regardless of the site-wide auto-detected
+  // language, so this stays a manual EN/KO toggle rather than flipping on IP/browser
+  // detection. Shares the same localStorage key as the rest of the site.
+  const [pageLanguage, setPageLanguage] = useState<Language>('en')
+  const t = (key: TranslationKey) => translate(key, pageLanguage)
+
+  useEffect(() => {
+    const override = localStorage.getItem('language_override')
+    if (override === 'en' || override === 'ko') setPageLanguage(override)
+  }, [])
+
+  function switchLanguage(lang: Language) {
+    setPageLanguage(lang)
+    localStorage.setItem('language_override', lang)
+  }
 
   useEffect(() => setMounted(true), [])
 
@@ -357,14 +343,14 @@ export default function HomePage() {
       router.push(`/mithril/quickstart?project=${projectId}`)
     } catch (err) {
       console.error('Failed to start quick project:', err)
-      setSubmitError('프로젝트 생성에 실패했습니다. 다시 시도해주세요.')
+      setSubmitError(t('mithril_home_error_project_create'))
       setSubmitting(false)
     }
   }
 
   function handleSendClick() {
     if (!storyText.trim()) {
-      setSubmitError('원고 텍스트를 입력하거나 파일을 업로드해주세요.')
+      setSubmitError(t('mithril_home_error_no_text'))
       return
     }
     setSubmitError(null)
@@ -382,7 +368,7 @@ export default function HomePage() {
 
   async function handleLoginSubmit() {
     if (!loginEmail.trim() || !loginPassword) {
-      setLoginError('이메일과 비밀번호를 입력해주세요.')
+      setLoginError(t('mithril_home_error_login_fields'))
       return
     }
     setLoginSubmitting(true)
@@ -390,7 +376,7 @@ export default function HomePage() {
     const result = await login(loginEmail.trim(), loginPassword)
     setLoginSubmitting(false)
     if (!result.success) {
-      setLoginError(result.error || '로그인에 실패했습니다.')
+      setLoginError(result.error || t('mithril_home_error_login_failed'))
       return
     }
     setLoginOpen(false)
@@ -448,22 +434,40 @@ export default function HomePage() {
         <div className="max-w-7xl mx-auto pl-3 pr-6 md:pl-5 md:pr-10 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2.5 hover:opacity-80 transition-opacity">
             <Image src="/mithril.png" alt="Mithril" width={96} height={24} className="h-4 w-auto" priority />
-            <span className="text-[11px] font-medium tracking-[0.18em] text-[#619CD1] border border-[#619CD140] px-1.5 py-0.5 rounded uppercase">Studio</span>
+            <span className="text-[11px] font-medium tracking-[0.18em] text-[#619CD1] border border-[#619CD140] px-1.5 py-0.5 rounded uppercase">{t('mithril_home_studio_badge')}</span>
           </Link>
 
           <nav className="hidden md:flex items-center gap-8 text-[15px] text-[#7A7672]">
-            <a href="#features" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">Features</a>
-            <a href="#how-it-works" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">How it works</a>
-            <a href="#for-who" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">Who it&apos;s for</a>
-            <a href="#pricing" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">Pricing</a>
+            <a href="#features" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_features')}</a>
+            <a href="#how-it-works" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_how')}</a>
+            <a href="#for-who" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_for_who')}</a>
+            <a href="#pricing" className="text-[#9A9490] font-medium hover:text-white transition-colors duration-200">{t('mithril_home_nav_pricing')}</a>
           </nav>
 
-          <Link
-            href="/mithril"
-            className="text-[15px] font-semibold px-4 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white transition-all duration-200 hover:shadow-[0_0_20px_rgba(97,156,209,0.4)]"
-          >
-            Sign In
-          </Link>
+          <div className="flex items-center gap-3">
+            {/* EN/KO toggle */}
+            <div className="flex items-center rounded-full border border-white/[0.14] p-0.5 text-[12px] font-medium">
+              {(['en', 'ko'] as const).map(lang => (
+                <button
+                  key={lang}
+                  onClick={() => switchLanguage(lang)}
+                  aria-pressed={pageLanguage === lang}
+                  className={`px-2.5 py-1 rounded-full transition-colors duration-150 ${
+                    pageLanguage === lang ? 'bg-[#619CD1] text-white' : 'text-[#7A7672] hover:text-white'
+                  }`}
+                >
+                  {lang === 'en' ? 'EN' : 'KO'}
+                </button>
+              ))}
+            </div>
+
+            <Link
+              href="/mithril"
+              className="text-[15px] font-semibold px-4 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white transition-all duration-200 hover:shadow-[0_0_20px_rgba(97,156,209,0.4)]"
+            >
+              {t('mithril_home_nav_sign_in')}
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -472,12 +476,12 @@ export default function HomePage() {
         <nav className="flex flex-col gap-1">
           {SIDE_NAV_ITEMS.map(item => (
             <Link
-              key={item.label}
+              key={item.labelKey}
               href={item.href}
               className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-[#9A9490] hover:text-white hover:bg-white/[0.05] transition-colors duration-200"
             >
               <SideNavIconSvg icon={item.icon} />
-              <span className={`${dmSans.className} text-[13px] font-medium`}>{item.label}</span>
+              <span className={`${dmSans.className} text-[13px] font-medium`}>{t(item.labelKey)}</span>
             </Link>
           ))}
         </nav>
@@ -530,7 +534,7 @@ export default function HomePage() {
             className="inline-flex items-center gap-2 text-[10px] tracking-[0.28em] uppercase text-[#619CD1] border border-[#619CD128] rounded-full px-4 py-1.5 mb-8 bg-[#619CD10D]"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-[#619CD1] animate-pulse" />
-            Pre-Production Workflow
+            {t('mithril_home_hero_badge')}
           </motion.div>
 
           <motion.h1
@@ -540,8 +544,8 @@ export default function HomePage() {
             className={`${exo2.className} leading-[0.92] font-extrabold text-white mb-6`}
             style={{ fontSize: 'clamp(56px, 10vw, 108px)', letterSpacing: '-0.03em' }}
           >
-            Original to draft,<br />
-            <em style={{ color: '#619CD1', fontStyle: 'italic' }}>in hours.</em>
+            {t('mithril_home_hero_title_line1')}<br />
+            <em style={{ color: '#619CD1', fontStyle: 'italic' }}>{t('mithril_home_hero_title_emphasis')}</em>
           </motion.h1>
 
           <motion.p
@@ -550,7 +554,7 @@ export default function HomePage() {
             transition={{ duration: 0.8, delay: 0.38, ease: [0.16, 1, 0.3, 1] }}
             className={`${dmSans.className} text-[17px] md:text-[19px] text-[#8A8480] max-w-2xl mx-auto mb-10 leading-[1.3] font-light`}
           >
-            An internal workflow that converts webnovels, webtoons, and manga into structured short animation drafts — ready for the next stage of production.
+            {t('mithril_home_hero_subtitle')}
           </motion.p>
 
           <motion.div
@@ -563,7 +567,7 @@ export default function HomePage() {
               <div className="flex items-center gap-4 px-5 py-3.5 border-b border-white/[0.08]">
                 <span className={`${exo2.className} text-[14px] font-semibold text-white`}>Mithril</span>
 
-                <span className="text-[14px] text-[#7A7672]">Trailer</span>
+                <span className="text-[14px] text-[#7A7672]">{t('mithril_home_chat_mode_trailer')}</span>
               </div>
 
               <div className="px-[22px] h-[80px] flex items-center">
@@ -617,8 +621,8 @@ export default function HomePage() {
                 {/* 전체 소설 / 단일 챕터 — mirrors Stage 1's upload-type toggle */}
                 <div className="flex items-center rounded-[10px] border border-white/[0.14] p-0.5">
                   {([
-                    { value: 'novel', label: '전체 소설' },
-                    { value: 'chapter', label: '단일 챕터' },
+                    { value: 'novel', labelKey: 'mithril_home_upload_type_novel' },
+                    { value: 'chapter', labelKey: 'mithril_home_upload_type_chapter' },
                   ] as const).map(opt => (
                     <button
                       key={opt.value}
@@ -627,7 +631,7 @@ export default function HomePage() {
                         uploadType === opt.value ? 'bg-[#619CD1] text-white' : 'text-white/50 hover:text-white'
                       }`}
                     >
-                      {opt.label}
+                      {t(opt.labelKey)}
                     </button>
                   ))}
                 </div>
@@ -682,7 +686,7 @@ export default function HomePage() {
                 href="/mithril"
                 className="relative group flex items-center gap-2.5 px-7 py-3.5 bg-[#619CD1] hover:bg-[#4A85BA] text-white rounded-xl text-[14px] font-semibold transition-all duration-200 hover:shadow-[0_0_32px_rgba(97,156,209,0.45)] hover:-translate-y-0.5"
               >
-                Get Started
+                {t('mithril_home_cta_get_started')}
                 <svg className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
                 </svg>
@@ -691,7 +695,7 @@ export default function HomePage() {
                 href="#how-it-works"
                 className="relative flex items-center gap-2 px-7 py-3.5 border border-white/10 hover:border-white/20 text-[#9A9490] hover:text-white rounded-xl text-[14px] font-medium transition-all duration-200 hover:bg-white/[0.04] backdrop-blur-sm"
               >
-                See how it works
+                {t('mithril_home_cta_how_it_works')}
               </a>
             </motion.div>
           </div>
@@ -731,13 +735,13 @@ export default function HomePage() {
               className="w-full max-w-md rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
             >
               <div className="px-6 pt-6 pb-5 border-b border-white/[0.08]">
-                <h3 className={`${exo2.className} text-[18px] font-semibold text-white`}>영상 설정</h3>
-                <p className={`${dmSans.className} text-[13px] text-[#8A8480] mt-1`}>몇 가지만 정하면 미쓰릴이 바로 캐릭터 디자인까지 준비해둘게요.</p>
+                <h3 className={`${exo2.className} text-[18px] font-semibold text-white`}>{t('mithril_home_quickstart_title')}</h3>
+                <p className={`${dmSans.className} text-[13px] text-[#8A8480] mt-1`}>{t('mithril_home_quickstart_subtitle')}</p>
               </div>
 
               <div className="px-6 py-5 flex flex-col gap-5 max-h-[60vh] overflow-y-auto">
                 <div>
-                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>목표 길이</p>
+                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_duration_label')}</p>
                   <div className="flex gap-2">
                     {QUICKSTART_DURATIONS.map(opt => (
                       <button
@@ -749,7 +753,7 @@ export default function HomePage() {
                             : 'border-white/[0.14] text-white/60 hover:text-white hover:border-white/30'
                         }`}
                       >
-                        {opt.label}
+                        {t(opt.labelKey)}
                       </button>
                     ))}
                   </div>
@@ -757,7 +761,7 @@ export default function HomePage() {
 
                 {uploadType === 'novel' && (
                   <div>
-                    <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>화수</p>
+                    <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_episode_label')}</p>
                     <input
                       type="number"
                       min={2}
@@ -770,11 +774,11 @@ export default function HomePage() {
                 )}
 
                 <div>
-                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>추가 지시사항 <span className="text-white/30">(선택)</span></p>
+                  <p className={`${dmSans.className} text-[12px] text-[#8A8480] mb-2`}>{t('mithril_home_quickstart_instruction_label')} <span className="text-white/30">{t('mithril_home_optional')}</span></p>
                   <textarea
                     value={customInstruction}
                     onChange={(e) => setCustomInstruction(e.target.value)}
-                    placeholder="예: 감성적이고 잔잔한 톤으로 연출해줘"
+                    placeholder={t('mithril_home_quickstart_instruction_placeholder')}
                     rows={2}
                     className={`${dmSans.className} w-full resize-none rounded-lg border border-white/[0.14] bg-white/[0.03] px-3 py-2 text-[13px] text-white placeholder:text-white/25 outline-none focus:border-[#619CD1]/60`}
                   />
@@ -789,14 +793,14 @@ export default function HomePage() {
                   disabled={submitting}
                   className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[14px] font-semibold transition-colors duration-150"
                 >
-                  {submitting ? '생성하는 중...' : '시작하기'}
+                  {submitting ? t('mithril_home_quickstart_submitting') : t('mithril_home_quickstart_start')}
                 </button>
                 <button
                   onClick={() => setQuickstartOpen(false)}
                   disabled={submitting}
                   className="px-5 py-3 rounded-xl border border-white/[0.14] text-white/60 hover:text-white hover:border-white/30 text-[14px] transition-colors duration-150 disabled:opacity-60"
                 >
-                  취소
+                  {t('mithril_home_cancel')}
                 </button>
               </div>
             </motion.div>
@@ -823,8 +827,8 @@ export default function HomePage() {
               className="w-full max-w-sm rounded-2xl border border-white/[0.14] bg-[#0E0E0E] shadow-[0_30px_90px_rgba(0,0,0,0.6)] overflow-hidden text-left"
             >
               <div className="px-6 pt-6 pb-5 border-b border-white/[0.08]">
-                <h3 className={`${exo2.className} text-[18px] font-semibold text-white`}>로그인하고 계속하기</h3>
-                <p className={`${dmSans.className} text-[13px] text-[#8A8480] mt-1`}>입력하신 내용은 그대로 유지되고, 로그인하면 바로 이어서 진행됩니다.</p>
+                <h3 className={`${exo2.className} text-[18px] font-semibold text-white`}>{t('mithril_home_login_title')}</h3>
+                <p className={`${dmSans.className} text-[13px] text-[#8A8480] mt-1`}>{t('mithril_home_login_subtitle')}</p>
               </div>
 
               <div className="px-6 py-5 flex flex-col gap-3">
@@ -832,7 +836,7 @@ export default function HomePage() {
                   type="email"
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="이메일"
+                  placeholder={t('mithril_home_login_email_placeholder')}
                   className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[14px] text-white placeholder:text-white/30 outline-none focus:border-[#619CD1]/60"
                 />
                 <input
@@ -840,7 +844,7 @@ export default function HomePage() {
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter' && !loginSubmitting) void handleLoginSubmit() }}
-                  placeholder="비밀번호"
+                  placeholder={t('mithril_home_login_password_placeholder')}
                   className="w-full rounded-lg border border-white/[0.14] bg-white/[0.03] px-3.5 py-2.5 text-[14px] text-white placeholder:text-white/30 outline-none focus:border-[#619CD1]/60"
                 />
                 {loginError && <p className={`${dmSans.className} text-[12px] text-red-400`}>{loginError}</p>}
@@ -852,14 +856,14 @@ export default function HomePage() {
                   disabled={loginSubmitting}
                   className="flex-1 py-3 rounded-xl bg-[#619CD1] hover:bg-[#4A85BA] disabled:opacity-60 disabled:cursor-not-allowed text-white text-[14px] font-semibold transition-colors duration-150"
                 >
-                  {loginSubmitting ? '로그인하는 중...' : '로그인'}
+                  {loginSubmitting ? t('mithril_home_login_submitting') : t('mithril_home_login_submit')}
                 </button>
                 <button
                   onClick={() => setLoginOpen(false)}
                   disabled={loginSubmitting}
                   className="px-5 py-3 rounded-xl border border-white/[0.14] text-white/60 hover:text-white hover:border-white/30 text-[14px] transition-colors duration-150 disabled:opacity-60"
                 >
-                  취소
+                  {t('mithril_home_cancel')}
                 </button>
               </div>
             </motion.div>
@@ -871,9 +875,9 @@ export default function HomePage() {
       <section id="features" className="pt-12 pb-32 px-6 md:px-10">
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 max-w-2xl">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">What it does</p>
+            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_features_eyebrow')}</p>
             <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(20px, 2.4vw, 36px)', letterSpacing: '-0.03em' }}>
-              A complete pipeline, <span>from source to draft.</span>
+              {t('mithril_home_features_heading_1')} <span>{t('mithril_home_features_heading_2')}</span>
             </h2>
           </FadeIn>
 
@@ -881,7 +885,7 @@ export default function HomePage() {
             {FEATURES.map((f, i) => {
               const isActive = activeFeature === i
               return (
-              <FadeIn key={f.title} delay={i * 0.1}>
+              <FadeIn key={f.titleKey} delay={i * 0.1}>
                 <button
                   type="button"
                   aria-expanded={isActive}
@@ -915,18 +919,18 @@ export default function HomePage() {
                       {f.icon}
                     </div>
 
-                    <h3 className="text-[17px] font-semibold text-white mb-3 leading-snug">{f.title}</h3>
-                    <p className={`${dmSans.className} text-[16px] text-[#7E7B78] leading-[1.3] mb-6`}>{f.desc}</p>
+                    <h3 className="text-[17px] font-semibold text-white mb-3 leading-snug">{t(f.titleKey)}</h3>
+                    <p className={`${dmSans.className} text-[16px] text-[#7E7B78] leading-[1.3] mb-6`}>{t(f.descKey)}</p>
 
                     {/* Format pills */}
                     <div className="flex flex-wrap gap-1.5">
-                      {f.formats.map((tag) => (
+                      {f.formatKeys.map((tagKey) => (
                         <span
-                          key={tag}
+                          key={tagKey}
                           className="text-[10px] tracking-[0.15em] uppercase px-2.5 py-1 rounded-full font-medium"
                           style={{ background: `${f.accent}12`, color: f.accent }}
                         >
-                          {tag}
+                          {t(tagKey)}
                         </span>
                       ))}
                     </div>
@@ -983,7 +987,7 @@ export default function HomePage() {
                           <span className="relative inline-flex h-1.5 w-1.5 rounded-full" style={{ background: af.accent }} />
                         </span>
                         <span className="text-[10px] tracking-[0.28em] uppercase font-medium truncate" style={{ color: af.accent }}>
-                          Preview — {af.title}
+                          {interpolate(t('mithril_home_preview_label'), { name: t(af.titleKey) })}
                         </span>
                       </div>
                       {/* Scroll controls (desktop) */}
@@ -1022,7 +1026,7 @@ export default function HomePage() {
                           >
                             <Image
                               src={src}
-                              alt={`${af.title} preview ${idx + 1}`}
+                              alt={`${t(af.titleKey)} preview ${idx + 1}`}
                               fill
                               sizes="(max-width: 640px) 78vw, 440px"
                               className="object-cover transition-transform duration-[1.2s] ease-out group-hover/frame:scale-[1.04]"
@@ -1049,10 +1053,10 @@ export default function HomePage() {
       <section id="how-it-works" className="py-32 px-6 md:px-10 border-t border-white/[0.06]">
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 max-w-2xl">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">The Process</p>
+            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_process_eyebrow')}</p>
             <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
-              Simple steps to<br />
-              <span>your animated story.</span>
+              {t('mithril_home_process_heading_1')}<br />
+              <span>{t('mithril_home_process_heading_2')}</span>
             </h2>
           </FadeIn>
 
@@ -1076,8 +1080,8 @@ export default function HomePage() {
 
                     {/* Content */}
                     <div className="pt-1.5 pb-2">
-                      <h3 className="text-[17px] font-semibold text-white mb-2">{step.title}</h3>
-                      <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{step.desc}</p>
+                      <h3 className="text-[17px] font-semibold text-white mb-2">{t(step.titleKey)}</h3>
+                      <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{t(step.descKey)}</p>
                     </div>
                   </div>
                 </FadeIn>
@@ -1101,7 +1105,7 @@ export default function HomePage() {
                     <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-[#619CD1]" />
                   </span>
                   <span className="text-[10px] tracking-[0.28em] uppercase font-medium text-[#619CD1]">
-                    Watch the pipeline
+                    {t('mithril_home_watch_pipeline')}
                   </span>
                 </div>
 
@@ -1128,23 +1132,23 @@ export default function HomePage() {
       <section id="for-who" className="py-32 px-6 md:px-10">
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 text-center">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">Who it&apos;s for</p>
+            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_forwho_eyebrow')}</p>
             <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
-              Built for every<br />
-              <span>kind of storyteller.</span>
+              {t('mithril_home_forwho_heading_1')}<br />
+              <span>{t('mithril_home_forwho_heading_2')}</span>
             </h2>
           </FadeIn>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {AUDIENCES.map((a, i) => (
-              <FadeIn key={a.label} delay={i * 0.1}>
+              <FadeIn key={a.labelKey} delay={i * 0.1}>
                 <div
                   className="rounded-2xl border border-white/[0.07] p-8 h-full transition-all duration-300 hover:border-white/[0.12]"
                   style={{ background: '#0F0E0E' }}
                 >
                   <span className="text-[#619CD1] text-lg mb-5 block">✦</span>
-                  <h3 className={`${exo2.className} text-[28px] font-semibold text-white mb-3`}>{a.label}</h3>
-                  <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{a.desc}</p>
+                  <h3 className={`${exo2.className} text-[28px] font-semibold text-white mb-3`}>{t(a.labelKey)}</h3>
+                  <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>{t(a.descKey)}</p>
                 </div>
               </FadeIn>
             ))}
@@ -1156,10 +1160,10 @@ export default function HomePage() {
       <section id="pricing" className="py-32 px-6 md:px-10 border-t border-white/[0.06]">
         <div className="max-w-6xl mx-auto">
           <FadeIn className="mb-16 max-w-2xl">
-            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">Pricing</p>
+            <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_pricing_eyebrow')}</p>
             <h2 className={`${exo2.className} font-light text-white leading-tight`} style={{ fontSize: 'clamp(36px, 5vw, 56px)', letterSpacing: '-0.03em' }}>
-              Pay by the delivery,<br />
-              <span>the month, or the year.</span>
+              {t('mithril_home_pricing_heading_1')}<br />
+              <span>{t('mithril_home_pricing_heading_2')}</span>
             </h2>
           </FadeIn>
 
@@ -1176,20 +1180,20 @@ export default function HomePage() {
                 />
 
                 <div className="relative z-10">
-                  <Cadence>Per delivery</Cadence>
+                  <Cadence>{t('mithril_home_cadence_delivery')}</Cadence>
                   <h3 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white mt-5 mb-2`}>
-                    Animation Production
+                    {t('mithril_home_prod_title')}
                   </h3>
                   <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3] mb-8 max-w-md`}>
-                    We run the pipeline and hand back the finished draft. Priced per piece.
+                    {t('mithril_home_prod_desc')}
                   </p>
 
                   <div className="border-t border-white/[0.06] divide-y divide-white/[0.06]">
                     {B2B_ITEMS.map((item) => (
-                      <div key={item.name} className="flex items-baseline justify-between gap-6 py-5">
+                      <div key={item.nameKey} className="flex items-baseline justify-between gap-6 py-5">
                         <div className="min-w-0">
-                          <p className="text-[15px] font-semibold text-white mb-1">{item.name}</p>
-                          <p className={`${dmSans.className} text-[14px] text-[#6A6663] leading-[1.3]`}>{item.desc}</p>
+                          <p className="text-[15px] font-semibold text-white mb-1">{t(item.nameKey)}</p>
+                          <p className={`${dmSans.className} text-[14px] text-[#6A6663] leading-[1.3]`}>{t(item.descKey)}</p>
                         </div>
                         <p
                           className={`${exo2.className} text-[24px] md:text-[30px] font-extrabold text-[#619CD1] whitespace-nowrap`}
@@ -1210,19 +1214,19 @@ export default function HomePage() {
                 className="rounded-2xl border border-white/[0.07] p-8 h-full flex flex-col transition-colors duration-300 hover:border-white/[0.12]"
                 style={{ background: '#0F0E0E' }}
               >
-                <Cadence>Per month</Cadence>
+                <Cadence>{t('mithril_home_cadence_month')}</Cadence>
                 <h3 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white mt-5 mb-2`}>
-                  Creator
+                  {t('mithril_home_creator_title')}
                 </h3>
                 <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3]`}>
-                  Run the studio yourself. For individual artists and authors.
+                  {t('mithril_home_creator_desc')}
                 </p>
 
                 <div className="mt-auto pt-10 flex items-baseline gap-1.5">
                   <span className={`${exo2.className} text-[52px] font-extrabold text-white`} style={{ letterSpacing: '-0.03em' }}>
                     $39
                   </span>
-                  <span className={`${dmSans.className} text-[14px] text-[#6A6663]`}>/ month</span>
+                  <span className={`${dmSans.className} text-[14px] text-[#6A6663]`}>{t('mithril_home_per_month')}</span>
                 </div>
               </div>
             </FadeIn>
@@ -1234,12 +1238,12 @@ export default function HomePage() {
                 style={{ background: '#0F0E0E' }}
               >
                 <div>
-                  <Cadence>Per year</Cadence>
+                  <Cadence>{t('mithril_home_cadence_year')}</Cadence>
                   <h3 className={`${exo2.className} text-[26px] md:text-[28px] font-semibold text-white mt-5 mb-2`}>
-                    OEM Licensing
+                    {t('mithril_home_oem_title')}
                   </h3>
                   <p className={`${dmSans.className} text-[16px] text-[#8A8480] leading-[1.3] max-w-xl`}>
-                    License the pipeline to run inside your own studio, under your own brand.
+                    {t('mithril_home_oem_desc')}
                   </p>
                 </div>
 
@@ -1247,7 +1251,7 @@ export default function HomePage() {
                   <span className={`${exo2.className} text-[40px] md:text-[48px] font-extrabold text-white`} style={{ letterSpacing: '-0.03em' }}>
                     $50,000
                   </span>
-                  <span className={`${dmSans.className} text-[14px] text-[#6A6663]`}>/ year</span>
+                  <span className={`${dmSans.className} text-[14px] text-[#6A6663]`}>{t('mithril_home_per_year')}</span>
                 </div>
               </div>
             </FadeIn>
@@ -1261,20 +1265,20 @@ export default function HomePage() {
           <FadeIn>
             <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr),minmax(0,1.6fr)] gap-10 md:gap-16 items-start">
               <div>
-                <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">Contact</p>
+                <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-4">{t('mithril_home_contact_eyebrow')}</p>
                 <h2
                   className={`${exo2.className} font-light text-white leading-tight`}
                   style={{ fontSize: 'clamp(28px, 3vw, 38px)', letterSpacing: '-0.03em' }}
                 >
-                  Reach the studio.
+                  {t('mithril_home_contact_heading')}
                 </h2>
               </div>
 
               <dl className="grid grid-cols-1 sm:grid-cols-3 gap-8">
                 {CONTACT.map((c) => (
-                  <div key={c.label}>
+                  <div key={c.labelKey}>
                     <dt className={`${cinzel.className} text-[10px] font-bold tracking-[0.28em] uppercase text-[#4A4744] mb-3`}>
-                      {c.label}
+                      {t(c.labelKey)}
                     </dt>
                     <dd className={`${dmSans.className} text-[15px] leading-[1.4]`}>
                       {c.href ? (
@@ -1318,22 +1322,22 @@ export default function HomePage() {
             </div>
 
             <div className="relative z-10">
-              <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-5">Get Started Today</p>
+              <p className="text-[11px] tracking-[0.28em] uppercase text-[#619CD1] mb-5">{t('mithril_home_final_cta_eyebrow')}</p>
               <h2
                 className={`${exo2.className} font-light text-white leading-tight mb-6`}
                 style={{ fontSize: 'clamp(40px, 7vw, 72px)', letterSpacing: '-0.03em' }}
               >
-                Start your<br />
-                <span>first draft.</span>
+                {t('mithril_home_final_cta_heading_1')}<br />
+                <span>{t('mithril_home_final_cta_heading_2')}</span>
               </h2>
               <p className={`${dmSans.className} text-[#6A6663] text-[16px] mb-10 max-w-sm mx-auto leading-[1.3]`}>
-                Turn your original into a structured short animation draft — faster than any traditional pre-production pipeline.
+                {t('mithril_home_final_cta_desc')}
               </p>
               <Link
                 href="/mithril"
                 className="inline-flex items-center gap-2.5 px-8 py-4 bg-[#619CD1] hover:bg-[#4A85BA] text-white rounded-xl text-[14px] font-semibold transition-all duration-200 hover:shadow-[0_0_40px_rgba(97,156,209,0.5)] hover:-translate-y-0.5"
               >
-                Get Started
+                {t('mithril_home_cta_get_started')}
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
                 </svg>
@@ -1353,11 +1357,11 @@ export default function HomePage() {
             </span>
           </div>
           <p className="text-[11px] text-[#302E2C] tracking-wide">
-            © 2026 Rivell · Web Novel Short-Form Animation Platform
+            {t('mithril_home_footer_copyright')}
           </p>
           <div className="flex items-center gap-5 text-[12px] text-[#3A3835]">
-            <Link href="/mithril" className="hover:text-[#9A9490] transition-colors">Studio</Link>
-            <Link href="/projects" className="hover:text-[#9A9490] transition-colors">Projects</Link>
+            <Link href="/mithril" className="hover:text-[#9A9490] transition-colors">{t('mithril_home_footer_studio')}</Link>
+            <Link href="/projects" className="hover:text-[#9A9490] transition-colors">{t('mithril_home_footer_projects')}</Link>
           </div>
         </div>
       </footer>
