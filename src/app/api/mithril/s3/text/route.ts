@@ -3,6 +3,7 @@ import { s3Client } from "@/utils/s3";
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { getIdConverterTextKey, getDatasetKey } from "@/components/Mithril/services/s3/types";
 
+import * as Sentry from "@sentry/nextjs";
 export const dynamic = 'force-dynamic';
 
 const BUCKET_NAME = process.env.NEXT_PUBLIC_AWS_BUCKET_NAME;
@@ -80,6 +81,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<UploadTex
       url,
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Error uploading text to S3:", error);
     return NextResponse.json(
       { success: false, url: "", error: "Failed to upload text to S3" },

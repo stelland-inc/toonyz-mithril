@@ -22,6 +22,7 @@ from app.prompts.id_converter import (
 from app.providers.llm import get_llm_provider
 from app.services.firestore import get_job_queue_service, get_id_converter_service
 from app.services.prompt_provenance import record_prompt_call
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -154,6 +155,7 @@ async def process_glossary_analysis(
         logger.error(f"[ID-CONV-GLOSSARY] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(f"[ID-CONV-GLOSSARY] Job {job_id} loaded: project={job.project_id}, status={job.status}")
     logger.info(f"[ID-CONV-GLOSSARY] Text length: {len(job.original_text or '')} chars")
     logger.info(f"[ID-CONV-GLOSSARY] Has file URI: {bool(job.file_uri)}")
@@ -583,6 +585,7 @@ async def process_batch_conversion(
         logger.error(f"[ID-CONV-BATCH] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(f"[ID-CONV-BATCH] Job {job_id} loaded: project={job.project_id}, status={job.status}")
     logger.info(f"[ID-CONV-BATCH] Total chunks: {job.total_chunks}, Completed: {job.completed_chunks}")
     logger.info(f"[ID-CONV-BATCH] Glossary entities: {len(job.glossary_result or [])}")

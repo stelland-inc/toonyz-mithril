@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
 
+import * as Sentry from "@sentry/nextjs";
 const BASE_URL = process.env.NEXTAUTH_URL || "http://localhost:3000";
 
 export const maxDuration = 30;
@@ -65,7 +66,8 @@ export async function POST(request: NextRequest) {
     let data;
     try {
       data = JSON.parse(responseText);
-    } catch {
+    } catch (error) {
+      Sentry.captureException(error);
       return NextResponse.json(
         { error: `Upstream returned invalid JSON: ${responseText.substring(0, 200)}` },
         { status: 502 }
@@ -81,6 +83,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(data);
   } catch (error) {
+    Sentry.captureException(error);
     console.error("[image/inpaint] Error:", error);
     if (error instanceof Error) {
       return NextResponse.json({ error: error.message }, { status: 500 });

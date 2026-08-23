@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/mithrilAuth';
 import { muxVideoAudio } from '@/utils/audio/mux';
 
+import * as Sentry from "@sentry/nextjs";
 export const maxDuration = 300;
 
 interface MuxRequest {
@@ -42,6 +43,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
       muxedVideoUrl: result.muxedUrl,
     });
   } catch (err) {
+    Sentry.captureException(err);
     console.error('[audio/mux] Error:', err);
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Mux failed' },

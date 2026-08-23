@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { isAdmin } from '@/lib/mithrilAuth';
 import { listUsers } from '@/components/Mithril/services/firestore/mithrilUsers';
 
+import * as Sentry from "@sentry/nextjs";
 export async function GET() {
   try {
     const adminCheck = await isAdmin();
@@ -16,6 +17,7 @@ export async function GET() {
 
     return NextResponse.json({ users });
   } catch (error) {
+    Sentry.captureException(error);
     console.error('List users error:', error);
     return NextResponse.json(
       { error: 'Failed to list users' },

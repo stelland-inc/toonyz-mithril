@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/mithrilAuth";
+import { correlationHeaders } from "@/lib/observability/correlation";
 
+import * as Sentry from "@sentry/nextjs";
 const ORCHESTRATOR_URL = process.env.MITHRIL_BACKEND_URL || "http://localhost:8000";
 const INTERNAL_SERVICE_SECRET = process.env.INTERNAL_SERVICE_SECRET || "";
 
@@ -48,6 +50,7 @@ export async function POST(request: NextRequest) {
 
     return handleSingleSubmit(body as PanelSplitterSubmitRequest, session);
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Error submitting to panel-splitter orchestrator:", error);
 
     if (error instanceof Error) {
@@ -73,6 +76,7 @@ async function handleSingleSubmit(
       "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
       "X-User-Id": session.userId,
       "X-User-Email": session.email || "",
+      ...correlationHeaders(),
     },
     body: JSON.stringify({
       project_id: body.projectId,
@@ -90,7 +94,8 @@ async function handleSingleSubmit(
   let data;
   try {
     data = JSON.parse(responseText);
-  } catch {
+  } catch (error) {
+    Sentry.captureException(error);
     return NextResponse.json(
       { error: `Backend returned invalid JSON: ${responseText.substring(0, 200)}` },
       { status: 502 }
@@ -124,6 +129,7 @@ async function handleBatchSubmit(
       "X-Internal-Secret": INTERNAL_SERVICE_SECRET,
       "X-User-Id": session.userId,
       "X-User-Email": session.email || "",
+      ...correlationHeaders(),
     },
     body: JSON.stringify({
       project_id: body.projectId,
@@ -143,7 +149,8 @@ async function handleBatchSubmit(
   let data;
   try {
     data = JSON.parse(responseText);
-  } catch {
+  } catch (error) {
+    Sentry.captureException(error);
     return NextResponse.json(
       { error: `Backend returned invalid JSON: ${responseText.substring(0, 200)}` },
       { status: 502 }

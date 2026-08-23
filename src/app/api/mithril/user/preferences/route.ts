@@ -3,6 +3,7 @@ import { getCurrentUser } from '@/lib/mithrilAuth';
 import { updateUserPreferences } from '@/components/Mithril/services/firestore/mithrilUsers';
 import type { UiMode } from '@/components/Mithril/config/projectTypes';
 
+import * as Sentry from "@sentry/nextjs";
 function isUiMode(value: unknown): value is UiMode {
   return value === 'simple' || value === 'expert';
 }
@@ -32,6 +33,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    Sentry.captureException(error);
     console.error('Update user preferences error:', error);
     return NextResponse.json(
       { error: 'An error occurred updating preferences' },

@@ -26,6 +26,7 @@ from app.prompts.panel_colorizer import (
 from app.providers.llm.gemini import log_ai_call
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import generate_panel_colorizer_filename, upload_image
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -392,6 +393,7 @@ async def process_panel_colorizer_generation(
         logger.error(f"[PANEL-COLORIZER] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(f"[PANEL-COLORIZER] Job {job_id}: session={job.session_id}, panel={job.panel_id}")
     logger.info(f"[PANEL-COLORIZER] Aspect ratio: {job.aspect_ratio}, References: {len(reference_images)}")
 

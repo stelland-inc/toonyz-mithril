@@ -112,7 +112,9 @@ export function buildStoryboardColumns({ dictionary, language, showTrailerColumn
             onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, "soraVideoPrompt", newValue)}
           />
         ) : (
-          <span className="badge badge-ghost badge-sm text-xs opacity-50">연출 분析 후 생성됨</span>
+          <span className="badge badge-ghost badge-sm text-xs opacity-50">
+            {phrase(dictionary, "storyboard_pending_direction_analysis", language)}
+          </span>
         ),
     },
     {
@@ -128,7 +130,9 @@ export function buildStoryboardColumns({ dictionary, language, showTrailerColumn
             onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, "veoVideoPrompt", newValue)}
           />
         ) : (
-          <span className="badge badge-ghost badge-sm text-xs opacity-50">연출 분析 후 생성됨</span>
+          <span className="badge badge-ghost badge-sm text-xs opacity-50">
+            {phrase(dictionary, "storyboard_pending_direction_analysis", language)}
+          </span>
         ),
     },
     fieldColumn("dialogue", "basic", phrase(dictionary, "table_dialogue_ko", language), "px-4 py-4 text-sm text-gray-600 dark:text-gray-400 min-w-[150px]", {

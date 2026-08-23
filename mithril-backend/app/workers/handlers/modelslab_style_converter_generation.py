@@ -12,6 +12,7 @@ from app.models.job import JobDocument, JobStatus
 from app.services.credits import get_credit_cost, get_credits_service
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import generate_panel_filename, upload_image
+from app.observability import bind_job_context
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -179,6 +180,7 @@ async def process_modelslab_style_converter_generation(
         logger.error(f"[{worker_id}] ModelsLab style converter job {job_id} not found")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     retry_state = RetryState(max_retries=job.max_retries)
     resolved_key = api_key or settings.modelslab_api_key
 

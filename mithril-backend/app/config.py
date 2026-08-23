@@ -92,6 +92,19 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     max_concurrent_jobs_per_project: int = 10
 
+    # Sentry error monitoring. Empty DSN disables it entirely, so an unset
+    # deploy behaves exactly as before. API and worker share one project and
+    # are separated by the `service` tag — see app/observability.py.
+    sentry_dsn: str = ""
+    sentry_environment: str = "development"
+    sentry_release: str = ""              # Commit SHA or version; blank = untagged
+    sentry_traces_sample_rate: float = 0.0  # Performance tracing off; errors only
+    sentry_scrub_content: bool = True    # Drop user prompts/story text from events
+    # Forces a video job to fail so the Sentry wiring can be verified.
+    # "" = off (default), "handled" = VideoJobError (tagged message event),
+    # "unhandled" = RuntimeError (full stack trace). Ignored in production.
+    sentry_smoke_test: str = ""
+
     # Per-slot template validation (template-driven storyboard generation)
     slot_validation_enabled: bool = True       # Gate generated shots against their slot contract
     slot_validation_max_retries: int = 2       # Extra slot regenerations after the first attempt
@@ -101,6 +114,12 @@ class Settings(BaseSettings):
     # position/scale never landed cleanly (inconsistent figure heights, residual framing). Pulled from
     # the handler; see app/core/lighting_panels.py + memory project_night_panel_fix. Default OFF.
     lighting_panel_fix_enabled: bool = False
+
+    # Character-sheet head-crop repair pass (#PropDesigner). The one-shot sheet prompt already
+    # asks for neck-down body panels; this is a second image-to-image pass for when it disobeys.
+    # Measured 4/11 -> 11/11 panels headless between prompt v1 and v2 (scripts/probe_sheet_headcrop_edit.py).
+    # Doubles the gemini-3-pro-image-preview calls on character sheets. Default OFF.
+    head_crop_pass_enabled: bool = False
 
     # Story adaptation regen gate (soft, OFF by default).
     # Enforces a minimum reorder/visualize share by regenerating weak-but-valid results.
@@ -213,6 +232,33 @@ class Settings(BaseSettings):
     # OFF; "a function, not a job type" — chained in-process off the
     # StorySplitter handler, never a Taskiq task (A.6).
     series_video_guide_enabled: bool = False
+
+    # Health alerting (#786) — periodic threshold checker over the phase 1/2
+    # Redis counters (#784/#785). Default OFF: every threshold below is a
+    # placeholder until a week of real traffic calibrates it — same
+    # measure-first discipline as the grid retry gate / BG depth gate probes.
+    # An alert nobody trusts is worse than no alert.
+    health_alerting_enabled: bool = False
+    health_check_interval_seconds: int = 300     # gap between threshold evaluations
+    health_alert_cooldown_seconds: int = 1800    # suppress repeat Sentry events per breach
+
+    health_queue_depth_threshold: int = 500
+    health_queue_depth_sustained_seconds: int = 300  # must stay breached this long before firing
+
+    health_failure_rate_window_minutes: int = 15
+    health_failure_rate_threshold: float = 0.25      # share of resolved jobs failing
+    health_failure_rate_min_sample: int = 10         # ignore job_types below this resolved count
+
+    health_dlq_growth_window_hours: int = 1
+    health_dlq_growth_threshold: int = 20
+
+    health_provider_success_rate_window_minutes: int = 60
+    health_provider_success_rate_threshold: float = 0.70
+    health_provider_success_rate_min_sample: int = 10
+
+    # Maintenance scheduler (#786) — cleanup_stale_jobs (app/workers/tasks.py) had
+    # no invoker until now. Runs unconditionally, not gated by health_alerting_enabled.
+    stale_job_cleanup_interval_seconds: int = 1800   # matches the 30-min stale threshold
 
     @property
     def heldout_project_ids(self) -> frozenset[str]:

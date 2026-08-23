@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isAdmin, getCurrentUser } from '@/lib/mithrilAuth';
 import { updateUser, deleteUser } from '@/components/Mithril/services/firestore/mithrilUsers';
 
+import * as Sentry from "@sentry/nextjs";
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ userId: string }> }
@@ -88,6 +89,7 @@ export async function PATCH(
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    Sentry.captureException(error);
     console.error('Update user error:', error);
     return NextResponse.json(
       { error: 'Failed to update user' },
@@ -124,6 +126,7 @@ export async function DELETE(
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    Sentry.captureException(error);
     console.error('Delete user error:', error);
     return NextResponse.json(
       { error: 'Failed to delete user' },

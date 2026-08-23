@@ -11,6 +11,7 @@ import {
   XMarkIcon,
 } from './Icons';
 import { InteractiveCanvas, InteractiveCanvasHandle } from './InteractiveCanvas';
+import { useLanguage } from '@/contexts/LanguageContext';
 
 export interface RosterEntry {
   id: string;
@@ -45,6 +46,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
   roster = [],
   resolvedCharacterIds = [],
 }) => {
+  const { t } = useLanguage();
   const isIdle = panel.status === ProcessingStatus.Idle;
   const isProcessing = panel.status === ProcessingStatus.Pending;
   const isSuccess = panel.status === ProcessingStatus.Success;
@@ -256,7 +258,7 @@ export const PanelCard: React.FC<PanelCardProps> = ({
           )}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-3">
-              <label className="text-xs font-medium text-gray-400">이미지 가중치</label>
+              <label className="text-xs font-medium text-gray-400">{t("styleconverter_image_weight")}</label>
               <input
                 type="number"
                 min={0}

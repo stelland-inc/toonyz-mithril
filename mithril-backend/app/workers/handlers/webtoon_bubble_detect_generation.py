@@ -24,6 +24,7 @@ from app.prompts.webtoon_bubble_detect import ACTIVE_WEBTOON_BUBBLE_DETECT_PROMP
 from app.providers.llm.gemini import log_ai_call
 from app.services.credits import get_credits_service, get_text_cost
 from app.services.firestore import get_job_queue_service
+from app.observability import bind_job_context
 from app.services.s3 import (
     download_image,
     get_bubble_crop_key,
@@ -432,6 +433,7 @@ async def process_webtoon_bubble_detect(
         logger.error(f"[BUBBLE-DETECT] Job {job_id} not found in Firestore")
         return {"job_id": job_id, "status": "error", "error": "Job not found"}
 
+    bind_job_context(job)
     logger.info(
         f"[BUBBLE-DETECT] Job {job_id}: project={job.project_id}, page={job.page_index}, "
         f"panels={len(job.bubble_panel_bboxes or [])}"

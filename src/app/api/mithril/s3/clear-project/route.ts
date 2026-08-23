@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { s3Client } from "@/utils/s3";
 import { DeleteObjectsCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
+import * as Sentry from "@sentry/nextjs";
 import {
   ClearProjectRequest,
   ClearProjectResponse,
@@ -84,6 +85,7 @@ export async function DELETE(request: NextRequest): Promise<NextResponse<ClearPr
       deletedCount,
     });
   } catch (error) {
+    Sentry.captureException(error);
     console.error("Error clearing project from S3:", error);
     return NextResponse.json(
       { success: false, deletedCount: 0, error: "Failed to clear project from S3" },
