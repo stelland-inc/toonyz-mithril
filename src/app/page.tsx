@@ -306,8 +306,6 @@ export default function HomePage() {
   const heroOpacity = useTransform(scrollYProgress, [0, 0.8], [1, 0])
   const heroY = useTransform(scrollYProgress, [0, 1], [0, 60])
   const [mounted, setMounted] = useState(false)
-  const [chatMode, setChatMode] = useState<'Video' | 'Trailer'>('Video')
-  const [chatModeOpen, setChatModeOpen] = useState(false)
   const [uploadedFile, setUploadedFile] = useState<File | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const heroPlaceholder = useHeroChatPlaceholder()
@@ -550,7 +548,7 @@ export default function HomePage() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.38, ease: [0.16, 1, 0.3, 1] }}
-            className={`${dmSans.className} text-[17px] md:text-[19px] text-[#8A8480] max-w-xl mx-auto mb-10 leading-[1.3] font-light`}
+            className={`${dmSans.className} text-[17px] md:text-[19px] text-[#8A8480] max-w-2xl mx-auto mb-10 leading-[1.3] font-light`}
           >
             An internal workflow that converts webnovels, webtoons, and manga into structured short animation drafts — ready for the next stage of production.
           </motion.p>
@@ -565,47 +563,10 @@ export default function HomePage() {
               <div className="flex items-center gap-4 px-5 py-3.5 border-b border-white/[0.08]">
                 <span className={`${exo2.className} text-[14px] font-semibold text-white`}>Mithril</span>
 
-                <div className="relative">
-                  <button
-                    onClick={() => setChatModeOpen(v => !v)}
-                    className="flex items-center gap-1.5 text-[14px] text-[#7A7672] hover:text-white transition-colors duration-150"
-                  >
-                    {chatMode}
-                    <svg
-                      width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
-                      className={`transition-transform duration-200 ${chatModeOpen ? 'rotate-180' : ''}`}
-                    >
-                      <polyline points="6 9 12 15 18 9" />
-                    </svg>
-                  </button>
-
-                  <AnimatePresence>
-                    {chatModeOpen && (
-                      <motion.div
-                        initial={{ opacity: 0, y: -6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        transition={{ duration: 0.15 }}
-                        className="absolute left-0 top-full mt-2 w-36 rounded-xl border border-white/[0.14] bg-[#141416] backdrop-blur-xl overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.5)] z-10"
-                      >
-                        {(['Video', 'Trailer'] as const).map(mode => (
-                          <button
-                            key={mode}
-                            onClick={() => { setChatMode(mode); setChatModeOpen(false) }}
-                            className={`${dmSans.className} w-full text-left px-4 py-2.5 text-[13px] transition-colors duration-150 ${
-                              mode === chatMode ? 'text-white bg-white/[0.06]' : 'text-[#9A9490] hover:text-white hover:bg-white/[0.06]'
-                            }`}
-                          >
-                            {mode}
-                          </button>
-                        ))}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
+                <span className="text-[14px] text-[#7A7672]">Trailer</span>
               </div>
 
-              <div className="px-[22px] pt-5 pb-2">
+              <div className="px-[22px] h-[80px] flex items-center">
                 <textarea
                   value={storyText}
                   onChange={(e) => setStoryText(e.target.value)}
@@ -683,28 +644,57 @@ export default function HomePage() {
             </div>
           </motion.div>
 
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.52 }}
-            className="flex flex-col sm:flex-row items-center justify-center gap-3"
-          >
-            <Link
-              href="/mithril"
-              className="group flex items-center gap-2.5 px-7 py-3.5 bg-[#619CD1] hover:bg-[#4A85BA] text-white rounded-xl text-[14px] font-semibold transition-all duration-200 hover:shadow-[0_0_32px_rgba(97,156,209,0.45)] hover:-translate-y-0.5"
+          {/* ── Cover art marquee (visual break) with Get Started overlaid on top ── */}
+          {/* Full-bleed: breaks out of the max-w-6xl hero container to span the full viewport width */}
+          <div className="relative left-1/2 -translate-x-1/2 w-screen py-4 overflow-hidden">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.8, delay: 0.46 }}
+              className="flex gap-2 marquee-track w-max"
             >
-              Get Started
-              <svg className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-              </svg>
-            </Link>
-            <a
-              href="#how-it-works"
-              className="flex items-center gap-2 px-7 py-3.5 border border-white/10 hover:border-white/20 text-[#9A9490] hover:text-white rounded-xl text-[14px] font-medium transition-all duration-200 hover:bg-white/[0.04]"
+              {[...Array(4)].flatMap((_, r) =>
+                THUMBNAILS.map((src, i) => (
+                  <div key={`${r}-${i}`} className="flex-shrink-0 rounded-xl overflow-hidden" style={{ width: 80, height: 108 }}>
+                    <Image
+                      src={src}
+                      alt=""
+                      width={80}
+                      height={108}
+                      className="object-cover w-full h-full opacity-40 hover:opacity-70 transition-opacity duration-300"
+                    />
+                  </div>
+                ))
+              )}
+            </motion.div>
+
+            {/* Darken backdrop — sized to the marquee wrapper itself, same width as the hero container */}
+            <div className="absolute inset-0 w-full bg-gradient-to-b from-[#080808]/70 via-[#080808]/35 to-[#080808]/70 pointer-events-none" />
+
+            {/* Overlay: CTA buttons float on top of the marquee */}
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.7, delay: 0.52 }}
+              className="absolute inset-0 w-full flex flex-col sm:flex-row items-center justify-center gap-3 pointer-events-none [&>*]:pointer-events-auto"
             >
-              See how it works
-            </a>
-          </motion.div>
+              <Link
+                href="/mithril"
+                className="relative group flex items-center gap-2.5 px-7 py-3.5 bg-[#619CD1] hover:bg-[#4A85BA] text-white rounded-xl text-[14px] font-semibold transition-all duration-200 hover:shadow-[0_0_32px_rgba(97,156,209,0.45)] hover:-translate-y-0.5"
+              >
+                Get Started
+                <svg className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
+                </svg>
+              </Link>
+              <a
+                href="#how-it-works"
+                className="relative flex items-center gap-2 px-7 py-3.5 border border-white/10 hover:border-white/20 text-[#9A9490] hover:text-white rounded-xl text-[14px] font-medium transition-all duration-200 hover:bg-white/[0.04] backdrop-blur-sm"
+              >
+                See how it works
+              </a>
+            </motion.div>
+          </div>
         </motion.div>
 
         {/* Scroll cue */}
@@ -876,25 +866,6 @@ export default function HomePage() {
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* ── Cover art marquee (visual break) ── */}
-      <div className="py-4 overflow-hidden">
-        <div className="flex gap-3 marquee-track w-max">
-          {[...Array(4)].flatMap((_, r) =>
-            THUMBNAILS.map((src, i) => (
-              <div key={`${r}-${i}`} className="flex-shrink-0 rounded-xl overflow-hidden" style={{ width: 110, height: 148 }}>
-                <Image
-                  src={src}
-                  alt=""
-                  width={110}
-                  height={148}
-                  className="object-cover w-full h-full opacity-40 hover:opacity-70 transition-opacity duration-300"
-                />
-              </div>
-            ))
-          )}
-        </div>
-      </div>    
 
       {/* ── Features ── */}
       <section id="features" className="pt-12 pb-32 px-6 md:px-10">
