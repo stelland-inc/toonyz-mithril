@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useMithril } from "../MithrilContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, Pencil, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from "lucide-react";
+import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, Pencil, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye } from "lucide-react";
 import { getProviderConstraints, getDefaultProviderId, getProviderOptions, isValidProviderId } from "../VideoGenerator/providers";
 import { compressBase64Image } from "../ImageToVideo/ImageToScriptWriter/utils/imageCompression";
 import { ASPECT_RATIOS, isValidAspectRatio } from "../VideoGenerator/types";
