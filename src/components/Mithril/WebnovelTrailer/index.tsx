@@ -27,10 +27,11 @@ import {
 import { useVideoOrchestrator, type ClipUpdate } from "../VideoGenerator/useVideoOrchestrator";
 import { useAudioEmbedOrchestrator, type AudioEmbedUpdate } from "./useAudioEmbedOrchestrator";
 import { computeDialogueAudioHash } from "@/utils/dialogueAudioHash";
+import { getVideoUrl } from "@/utils/urls";
 import { buildVoiceMap, TTS_VOICES } from "@/utils/voiceAssignment";
 import { getVoiceConfig } from "../services/firestore/voiceConfig";
 import { getCharacters } from "../services/firestore/characterSheet";
-import type { CharacterVoiceAssignment, CharacterDocument, ClipDocument } from "../services/firestore/types";
+import type { CharacterVoiceAssignment, CharacterDocument, ClipDocument, DialogueLanguage } from "../services/firestore/types";
 import { assembleSeedanceVariantPrompt } from "../VideoGenerator/utils/assembleSeedancePrompt";
 import { getClips } from "../services/firestore/storyboard";
 import { useProject } from "@/contexts/ProjectContext";
@@ -635,7 +636,6 @@ export default function WebnovelTrailer() {
     isLoading: isContextLoading,
     getGeneratedPartIndices,
     getStoryPartIndices,
-    storyboardGenerator,
   } = useMithril();
   const { currentProject } = useProject();
   const { toast } = useToast();
@@ -710,6 +710,9 @@ export default function WebnovelTrailer() {
   // AudioExportPanel/useAudioExport, loaded independently since that hook is a
   // separate, self-contained instance mounted lower in the tree.
   const voiceAssignmentsRef       = useRef<CharacterVoiceAssignment[]>([]);
+  // Project-level dialogue language, same persisted field the ExportStep picker
+  // writes. 'en' matches the old behaviour for projects that never set one.
+  const dialogueLanguageRef       = useRef<DialogueLanguage>('en');
   // Maps jobId → { frameId, variant } so handleClipUpdate can route per-variant jobs
   const variantJobMapRef          = useRef<Map<string, { frameId: string; variant: 'A' | 'B' | 'C' | 'D' }>>(new Map());
   // Keep framesRef current on every render so handleClipUpdate can read the latest
@@ -769,6 +772,10 @@ export default function WebnovelTrailer() {
         ]);
         if (cancelled) return;
 
+        if (savedConfig?.dialogueLanguage) {
+          dialogueLanguageRef.current = savedConfig.dialogueLanguage;
+        }
+
         if (savedConfig?.voiceAssignments?.length) {
           voiceAssignmentsRef.current = savedConfig.voiceAssignments;
         } else if (chars.length > 0) {
@@ -784,19 +791,85 @@ export default function WebnovelTrailer() {
     return () => { cancelled = true; };
   }, [currentProjectId]);
 
+  // The single source of a frame's storyboard coordinates for audio embed (#800/#801).
+  // NOT `(0, frame.rowIndex)` — that pair is the video job's own addressing scheme.
+  // `rowIndex` is the frame's position in this stage's list, while sceneIndex/clipIndex
+  // are the real storyboard coords parsed from `frameNumber` on restore, so the two
+  // diverge for any restored or multi-scene project. Both the #800 prewarm and the
+  // #801 mux must derive dialogue from the SAME pair or their `dialogueHash` values
+  // differ, the prewarmed TTS cache never hits, and every clip gets billed twice.
+  const audioEmbedCoords = useCallback(
+    (frame: WebnovelTrailerFrame): { partIndex: number; sceneIndex: number; clipIndex: number } => ({
+      partIndex: frame.partIndex ?? 0,
+      sceneIndex: frame.sceneIndex ?? 0,
+      clipIndex: frame.clipIndex ?? frame.rowIndex,
+    }),
+    []
+  );
+
+  // Storyboard clips for dialogue lookup, cached per part and keyed by the real
+  // `${sceneIndex}_${clipIndex}` rather than by array position (`loadStoryboardPart`
+  // returns clips positionally per scene, and neither array position is guaranteed
+  // to equal the stored index — the restore path at buildFramesFromStoryboardClips
+  // re-keys them for the same reason).
+  const clipsByPartRef = useRef<Map<number, Map<string, ClipDocument>>>(new Map());
+
+  useEffect(() => {
+    clipsByPartRef.current = new Map();
+  }, [currentProjectId]);
+
+  // Loads (once per part) the storyboard clips the auto-embed reads dialogue from.
+  // Deliberately NOT `storyboardGenerator.scenes`: that accessor always reflects the
+  // context's *active* part, while these frames are scoped to `frame.partIndex`. On a
+  // multi-part project the two diverge and the clip gets another part's line muxed
+  // onto it.
+  const ensurePartClips = useCallback(
+    async (partIndex: number): Promise<Map<string, ClipDocument>> => {
+      const cached = clipsByPartRef.current.get(partIndex);
+      if (cached) return cached;
+
+      const byCoords = new Map<string, ClipDocument>();
+      if (!currentProjectId) return byCoords;
+
+      try {
+        const { scenes, clips } = await loadStoryboardPart(currentProjectId, partIndex);
+        scenes.forEach((scene, i) => {
+          (clips[i] ?? []).forEach((clip) => {
+            byCoords.set(`${scene.sceneIndex}_${clip.clipIndex}`, clip);
+          });
+        });
+      } catch {
+        // Non-fatal: auto-embed skips this clip and the silent video stands.
+        return byCoords;
+      }
+
+      clipsByPartRef.current.set(partIndex, byCoords);
+      return byCoords;
+    },
+    [currentProjectId]
+  );
+
   // Resolves the dialogue text + assigned voice for a real story scene/clip —
-  // same join useAudioExport.ts's buildClipList() does. Defaults to English
-  // since no shared dialogue-language selector exists outside AudioExportPanel's
-  // own (isolated) useAudioExport instance.
+  // same join useAudioExport.ts's buildClipList() does, reading the same
+  // persisted `dialogueLanguage` the ExportStep picker writes.
   const resolveDialogueAndVoice = useCallback(
-    (sceneIndex: number, clipIndex: number): { dialogue: string; voiceId: string | null } => {
-      const clip = storyboardGenerator.scenes?.[sceneIndex]?.clips?.[clipIndex];
+    async (
+      partIndex: number,
+      sceneIndex: number,
+      clipIndex: number
+    ): Promise<{ dialogue: string; voiceId: string | null }> => {
+      const clip = (await ensurePartClips(partIndex)).get(`${sceneIndex}_${clipIndex}`);
       if (!clip) return { dialogue: '', voiceId: null };
 
-      const dialogue = (clip.dialogueEn ?? '') || '';
+      // ClipDocument keeps the authored Korean in `dialogue` and its translation
+      // in `dialogueEn`. Falling back to the other column matters: a Korean-authored
+      // project that was never translated has an empty `dialogueEn`, and reading
+      // only that column left auto-embed silently doing nothing on every clip.
+      const preferred = dialogueLanguageRef.current === 'ko' ? clip.dialogue : clip.dialogueEn;
+      const alternate = dialogueLanguageRef.current === 'ko' ? clip.dialogueEn : clip.dialogue;
+      const dialogue = ((preferred ?? '').trim() ? preferred : alternate) ?? '';
 
-      const characterInfo: string =
-        (clip as ClipDocument & { characterInfo?: string }).characterInfo ?? '';
+      const characterInfo = clip.characterInfo ?? '';
       const firstCharId = characterInfo.split('=')[0]?.trim() ?? '';
       const voiceAssignments = voiceAssignmentsRef.current;
       const speakerAssignment = firstCharId
@@ -809,7 +882,7 @@ export default function WebnovelTrailer() {
 
       return { dialogue, voiceId };
     },
-    [storyboardGenerator.scenes]
+    [ensurePartClips]
   );
 
   const { submitEmbedJob, pendingUpdates: audioEmbedPendingUpdates, clearPendingUpdates: clearAudioEmbedPendingUpdates } =
@@ -892,34 +965,36 @@ export default function WebnovelTrailer() {
         // that was just written above.
         const videoS3FileName = update.s3FileName ?? null;
         if (videoS3FileName) {
-          const { dialogue, voiceId } = resolveDialogueAndVoice(
-            syncTarget.sceneIndex,
-            syncTarget.clipIndex
-          );
-          if (dialogue.trim() && voiceId) {
-            const storedHashKey = `dialogueAudioHash${variant}` as keyof WebnovelTrailerFrame;
-            const storedAudioKeyKey = `dialogueAudioS3Key${variant}` as keyof WebnovelTrailerFrame;
-            const storedHash = (syncTarget[storedHashKey] as string | null | undefined) ?? null;
-            const storedAudioKey = (syncTarget[storedAudioKeyKey] as string | null | undefined) ?? null;
+          const coords = audioEmbedCoords(syncTarget);
+          const storedHashKey = `dialogueAudioHash${variant}` as keyof WebnovelTrailerFrame;
+          const storedAudioKeyKey = `dialogueAudioS3Key${variant}` as keyof WebnovelTrailerFrame;
+          const storedHash = (syncTarget[storedHashKey] as string | null | undefined) ?? null;
+          const storedAudioKey = (syncTarget[storedAudioKeyKey] as string | null | undefined) ?? null;
 
-            void (async () => {
-              try {
-                const hash = await computeDialogueAudioHash(dialogue, voiceId);
-                await submitEmbedJob({
-                  sceneIndex: syncTarget.sceneIndex,
-                  clipIndex: syncTarget.clipIndex,
-                  variant,
-                  videoS3FileName,
-                  dialogue,
-                  voiceId,
-                  dialogueHash: hash,
-                  cachedAudioS3Key: hash === storedHash ? storedAudioKey : null,
-                });
-              } catch (err) {
-                console.error('Failed to submit audio embed job', err);
-              }
-            })();
-          }
+          void (async () => {
+            try {
+              const { dialogue, voiceId } = await resolveDialogueAndVoice(
+                coords.partIndex,
+                coords.sceneIndex,
+                coords.clipIndex
+              );
+              if (!dialogue.trim() || !voiceId) return;
+
+              const hash = await computeDialogueAudioHash(dialogue, voiceId);
+              await submitEmbedJob({
+                sceneIndex: coords.sceneIndex,
+                clipIndex: coords.clipIndex,
+                variant,
+                videoS3FileName,
+                dialogue,
+                voiceId,
+                dialogueHash: hash,
+                cachedAudioS3Key: hash === storedHash ? storedAudioKey : null,
+              });
+            } catch (err) {
+              console.error('Failed to submit audio embed job', err);
+            }
+          })();
         }
       }
       return;
@@ -989,7 +1064,7 @@ export default function WebnovelTrailer() {
         providerId: update.providerId,
       }).catch(console.error);
     }
-  }, [currentProjectId, resolveDialogueAndVoice, submitEmbedJob]);
+  }, [currentProjectId, audioEmbedCoords, resolveDialogueAndVoice, submitEmbedJob]);
 
   const { submitJob, cancelJob, pendingUpdates, clearPendingUpdates } =
     useVideoOrchestrator({
@@ -1016,9 +1091,15 @@ export default function WebnovelTrailer() {
 
     const variant = update.variant;
     const s3FileNameKey = `s3FileName${variant}` as keyof WebnovelTrailerFrame;
+    const videoUrlKey = `videoUrl${variant}` as keyof WebnovelTrailerFrame;
     const hashKey = `dialogueAudioHash${variant}` as keyof WebnovelTrailerFrame;
     const audioKeyKey = `dialogueAudioS3Key${variant}` as keyof WebnovelTrailerFrame;
     const silentKey = `silentS3FileName${variant}` as keyof WebnovelTrailerFrame;
+
+    // The player reads `videoUrl${variant}` (and Firestore's `videoRef${variant}`
+    // on restore), not `s3FileName${variant}` — repointing only the S3 key would
+    // leave preview + the ClipReviewModal playing the silent original forever.
+    const muxedVideoUrl = getVideoUrl(update.muxedS3FileName);
 
     const currentFrames = framesRef.current;
     const frame = currentFrames.find(
@@ -1042,6 +1123,7 @@ export default function WebnovelTrailer() {
       next[idx] = {
         ...target,
         [s3FileNameKey]: update.muxedS3FileName,
+        [videoUrlKey]: muxedVideoUrl,
         [hashKey]: update.dialogueHash ?? target[hashKey],
         [audioKeyKey]: update.resultAudioS3Key ?? target[audioKeyKey],
         ...(existingSilentBackup ? {} : { [silentKey]: silentBackupToWrite }),
@@ -1051,6 +1133,7 @@ export default function WebnovelTrailer() {
 
     const firestoreUpdates: Record<string, unknown> = {
       [`s3FileName${variant}`]: update.muxedS3FileName,
+      [`videoRef${variant}`]: muxedVideoUrl,
       [`dialogueAudioHash${variant}`]: update.dialogueHash ?? undefined,
       [`dialogueAudioS3Key${variant}`]: update.resultAudioS3Key ?? undefined,
     };
@@ -2166,29 +2249,33 @@ export default function WebnovelTrailer() {
         // synthesized audio up from the content-addressed cache, so only the
         // fast ffmpeg mux is left on the critical path once the video arrives.
         {
-          const { dialogue: prewarmDialogue, voiceId: prewarmVoiceId } = resolveDialogueAndVoice(
-            0,
-            frame.rowIndex
-          );
-          if (prewarmDialogue.trim() && prewarmVoiceId) {
-            void (async () => {
-              try {
-                const hash = await computeDialogueAudioHash(prewarmDialogue, prewarmVoiceId);
-                await submitEmbedJob({
-                  sceneIndex: 0,
-                  clipIndex: frame.rowIndex,
-                  variant,
-                  dialogue: prewarmDialogue,
-                  voiceId: prewarmVoiceId,
-                  dialogueHash: hash,
-                  cachedAudioS3Key: null,
-                  prewarmOnly: true,
-                });
-              } catch (err) {
-                console.error('Failed to submit TTS prewarm job', err);
-              }
-            })();
-          }
+          // Same coords the #801 mux job will use — see audioEmbedCoords.
+          const prewarmCoords = audioEmbedCoords(frame);
+          void (async () => {
+            try {
+              const { dialogue: prewarmDialogue, voiceId: prewarmVoiceId } =
+                await resolveDialogueAndVoice(
+                  prewarmCoords.partIndex,
+                  prewarmCoords.sceneIndex,
+                  prewarmCoords.clipIndex
+                );
+              if (!prewarmDialogue.trim() || !prewarmVoiceId) return;
+
+              const hash = await computeDialogueAudioHash(prewarmDialogue, prewarmVoiceId);
+              await submitEmbedJob({
+                sceneIndex: prewarmCoords.sceneIndex,
+                clipIndex: prewarmCoords.clipIndex,
+                variant,
+                dialogue: prewarmDialogue,
+                voiceId: prewarmVoiceId,
+                dialogueHash: hash,
+                cachedAudioS3Key: null,
+                prewarmOnly: true,
+              });
+            } catch (err) {
+              console.error('Failed to submit TTS prewarm job', err);
+            }
+          })();
         }
 
         setFrames((prev) =>
@@ -2215,7 +2302,7 @@ export default function WebnovelTrailer() {
         }
       }
     },
-    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId]
+    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId, audioEmbedCoords, resolveDialogueAndVoice, submitEmbedJob]
   );
 
   const regenerateFrame = useCallback(

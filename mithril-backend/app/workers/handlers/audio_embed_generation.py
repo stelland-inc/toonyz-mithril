@@ -20,9 +20,12 @@ import tempfile
 from app.config import get_settings
 from app.core.dialogue import spoken_text
 from app.core.dialogue_mux import (
+    acquire_tts_prewarm_lock,
+    await_tts_cache,
     download_s3_object,
     mux_cached_audio,
     record_tts_credit,
+    release_tts_prewarm_lock,
     synthesize_and_mux,
     try_download_tts_cache,
     tts_cache_key,
@@ -52,6 +55,44 @@ async def _check_cancellation(job_id: str) -> None:
     if job and job.cancellation_requested:
         logger.info(f"[AUDIO-EMBED-HANDLER] Cancellation detected for job {job_id}")
         raise CancellationRequested(f"Job {job_id} was cancelled by user")
+
+
+async def _synthesize_and_publish(
+    *,
+    job,
+    project_id: str,
+    video_path: str,
+    output_path: str,
+    dialogue: str,
+    voice_id: str,
+    tts_key: str,
+    tmpdir: str,
+    label: str,
+    dialogue_hash: str,
+    publish_to_cache: bool,
+) -> str:
+    """Synthesize, mux, persist the audio, bill the credit. Returns the audio key.
+
+    `publish_to_cache` mirrors the result into the content-addressed TTS cache,
+    which is only correct when this job holds the prewarm claim for
+    `dialogue_hash` — otherwise two writers could race on the same key.
+    """
+    audio_bytes = await synthesize_and_mux(
+        video_path=video_path,
+        output_path=output_path,
+        dialogue=dialogue,
+        voice_id=voice_id,
+        tts_key=tts_key,
+        tmpdir=tmpdir,
+        label=label,
+    )
+    if publish_to_cache and dialogue_hash:
+        await upload_tts_cache(project_id, dialogue_hash, audio_bytes)
+
+    result_audio_key = f"projects/{project_id}/audio-embed/{job.id}.mp3"
+    await upload_video(audio_bytes, result_audio_key, "audio/mpeg")
+    await record_tts_credit(job, len(dialogue))
+    return result_audio_key
 
 
 async def process_audio_embed_generation(
@@ -137,8 +178,9 @@ async def process_audio_embed_generation(
             # voiceId) concurrently with the video generation that just
             # finished — check the content-addressed cache before hitting
             # ElevenLabs again. Whichever of {TTS, video} finished later,
-            # this is the rendezvous point.
-            if await try_download_tts_cache(project_id, job.audio_embed_dialogue_hash, cached_audio_path):
+            # this is the rendezvous point, so briefly wait out a prewarm
+            # that is still running rather than paying for the line twice.
+            if await await_tts_cache(project_id, job.audio_embed_dialogue_hash, cached_audio_path):
                 prewarmed_key = tts_cache_key(project_id, job.audio_embed_dialogue_hash)
 
         try:
@@ -153,19 +195,58 @@ async def process_audio_embed_generation(
                 cache_hit = True
                 result_audio_key = prewarmed_key
             else:
-                audio_bytes = await synthesize_and_mux(
-                    video_path=video_path,
-                    output_path=output_path,
-                    dialogue=dialogue,
-                    voice_id=voice_id,
-                    tts_key=tts_key,
-                    tmpdir=tmpdir,
-                    label=label,
+                # Nothing cached and no prewarm landed. Take the same claim the
+                # prewarm path uses before calling ElevenLabs: variants A-D of one
+                # clip share dialogue and voice, so their videos finishing together
+                # would otherwise have every mux job synthesize the same line.
+                dialogue_hash = job.audio_embed_dialogue_hash or ""
+                claimed = (
+                    await acquire_tts_prewarm_lock(project_id, dialogue_hash)
+                    if dialogue_hash
+                    else False
                 )
-                result_audio_key = f"projects/{project_id}/audio-embed/{job_id}.mp3"
-                await upload_video(audio_bytes, result_audio_key, "audio/mpeg")
-                await record_tts_credit(job, len(dialogue))
-                cache_hit = False
+
+                if claimed or not dialogue_hash:
+                    try:
+                        result_audio_key = await _synthesize_and_publish(
+                            job=job,
+                            project_id=project_id,
+                            video_path=video_path,
+                            output_path=output_path,
+                            dialogue=dialogue,
+                            voice_id=voice_id,
+                            tts_key=tts_key,
+                            tmpdir=tmpdir,
+                            label=label,
+                            dialogue_hash=dialogue_hash,
+                            publish_to_cache=claimed,
+                        )
+                    finally:
+                        if claimed:
+                            await release_tts_prewarm_lock(project_id, dialogue_hash)
+                    cache_hit = False
+                elif await await_tts_cache(project_id, dialogue_hash, cached_audio_path):
+                    # Lost the claim to a sibling variant — its audio is cached now.
+                    await mux_cached_audio(video_path, cached_audio_path, output_path, label=label)
+                    cache_hit = True
+                    result_audio_key = tts_cache_key(project_id, dialogue_hash)
+                else:
+                    # Claim holder died without publishing. Synthesize rather than
+                    # ship a silent clip.
+                    result_audio_key = await _synthesize_and_publish(
+                        job=job,
+                        project_id=project_id,
+                        video_path=video_path,
+                        output_path=output_path,
+                        dialogue=dialogue,
+                        voice_id=voice_id,
+                        tts_key=tts_key,
+                        tmpdir=tmpdir,
+                        label=label,
+                        dialogue_hash=dialogue_hash,
+                        publish_to_cache=False,
+                    )
+                    cache_hit = False
         except Exception as exc:
             # A TTS/mux failure must never sink the job — the silent video
             # ships untouched, same soft-fail contract as audio_export.
@@ -271,6 +352,18 @@ async def _process_prewarm(svc, job, tmpdir: str, api_key: str | None) -> dict:
         await svc.update_job_status(job_id, JobStatus.COMPLETED, progress=1.0)
         return {"job_id": job_id, "status": "completed", "prewarmed": False}
 
+    # Variants A-D of one clip speak the same line in the same voice, so all four
+    # prewarm jobs carry the same hash and would each pay ElevenLabs for it. One
+    # claim per hash: whoever wins synthesizes, the losers no-op and let the mux
+    # jobs read the shared result out of the content-addressed cache.
+    if not await acquire_tts_prewarm_lock(project_id, dialogue_hash):
+        logger.info(
+            f"[AUDIO-EMBED-HANDLER] {job_id}: prewarm {label} already claimed by "
+            f"a sibling job, skipping duplicate synth"
+        )
+        await svc.update_job_status(job_id, JobStatus.COMPLETED, progress=1.0)
+        return {"job_id": job_id, "status": "completed", "prewarmed": False}
+
     try:
         audio_bytes = await synthesize_dialogue(dialogue, voice_id, tts_key)
         cache_key = await upload_tts_cache(project_id, dialogue_hash, audio_bytes)
@@ -282,6 +375,10 @@ async def _process_prewarm(svc, job, tmpdir: str, api_key: str | None) -> dict:
         )
         await svc.update_job_status(job_id, JobStatus.COMPLETED, progress=1.0)
         return {"job_id": job_id, "status": "completed", "prewarmed": False}
+    finally:
+        # Released either way: on success the cache object is the durable record,
+        # on failure a later job must be free to retry the synth.
+        await release_tts_prewarm_lock(project_id, dialogue_hash)
 
     await svc.update_job_status(
         job_id,

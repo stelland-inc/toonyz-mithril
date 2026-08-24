@@ -33,6 +33,16 @@ def _get_redis() -> aioredis.Redis:
     return _redis_pool
 
 
+def get_redis() -> aioredis.Redis:
+    """Public handle on the shared async Redis pool.
+
+    Exposed so other modules that need a small piece of cross-worker
+    coordination (e.g. the TTS prewarm lock in `app.core.dialogue_mux`) reuse
+    this pool instead of opening a second one against the same Redis.
+    """
+    return _get_redis()
+
+
 # ---------------------------------------------------------------------------
 # Provider-specific configuration
 # ---------------------------------------------------------------------------

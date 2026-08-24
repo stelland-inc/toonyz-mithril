@@ -78,6 +78,113 @@ async def upload_tts_cache(project_id: str, dialogue_hash: str, audio_bytes: byt
     return key
 
 
+# ---------------------------------------------------------------------------
+# TTS prewarm lock (#800) — one synth per (dialogue, voiceId), not one per job
+# ---------------------------------------------------------------------------
+#
+# Generating variants A-D of a clip fires four prewarm jobs whose dialogue and
+# voice are identical, so all four hash the same and all four would probe the
+# still-empty cache and then synthesize the same audio — 4x the ElevenLabs
+# charge for one clip's line, against a 121k credit/mo cap. This Redis SET NX
+# lets exactly one of them do the work; the rest no-op and pick the result up
+# from the content-addressed cache.
+
+TTS_PREWARM_LOCK_TTL_SECONDS = 300
+
+
+def _tts_prewarm_lock_key(project_id: str, dialogue_hash: str) -> str:
+    return f"audio_embed:tts_prewarm:{project_id}:{dialogue_hash}"
+
+
+async def acquire_tts_prewarm_lock(project_id: str, dialogue_hash: str) -> bool:
+    """Claim the right to synthesize this (dialogue, voiceId). True if claimed.
+
+    False means another prewarm job already holds it — the caller must skip,
+    not synthesize. Fails CLOSED: if Redis is unreachable we return False so
+    the worst case is "no prewarm, mux synthesizes inline once" rather than
+    "every variant synthesizes". (Redis is also the Taskiq broker, so a real
+    outage means no jobs are running at all.)
+    """
+    from app.core.rate_limiter import get_redis
+
+    try:
+        claimed = await get_redis().set(
+            _tts_prewarm_lock_key(project_id, dialogue_hash),
+            "1",
+            nx=True,
+            ex=TTS_PREWARM_LOCK_TTL_SECONDS,
+        )
+        return bool(claimed)
+    except Exception:
+        logger.warning(
+            f"TTS prewarm lock unavailable for {dialogue_hash}, skipping prewarm",
+            exc_info=True,
+        )
+        return False
+
+
+async def release_tts_prewarm_lock(project_id: str, dialogue_hash: str) -> None:
+    """Drop the prewarm claim. Best-effort — the TTL reaps it either way."""
+    from app.core.rate_limiter import get_redis
+
+    try:
+        await get_redis().delete(_tts_prewarm_lock_key(project_id, dialogue_hash))
+    except Exception:
+        logger.warning(
+            f"Failed to release TTS prewarm lock for {dialogue_hash}", exc_info=True
+        )
+
+
+async def _tts_prewarm_in_flight(project_id: str, dialogue_hash: str) -> bool:
+    """True while some prewarm job holds the synth claim for this hash."""
+    from app.core.rate_limiter import get_redis
+
+    try:
+        return bool(await get_redis().exists(_tts_prewarm_lock_key(project_id, dialogue_hash)))
+    except Exception:
+        return False
+
+
+async def await_tts_cache(
+    project_id: str,
+    dialogue_hash: str,
+    dest_path: str,
+    timeout_seconds: float = 20.0,
+    poll_seconds: float = 1.0,
+) -> bool:
+    """Fetch the cached TTS result, briefly waiting on an in-flight prewarm.
+
+    The mux job is the rendezvous point between video generation and the #800
+    prewarm. Normally the prewarm (~1-3s) finished minutes ago and this returns
+    on the first probe. If a prewarm is still running — a retried clip, a very
+    fast video provider — waiting out its remaining second or two is strictly
+    better than synthesizing the same line a second time and paying twice.
+    Returns False once nothing is in flight and the cache is still empty; the
+    caller then synthesizes inline.
+    """
+    if await try_download_tts_cache(project_id, dialogue_hash, dest_path):
+        return True
+    if not await _tts_prewarm_in_flight(project_id, dialogue_hash):
+        return False
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_seconds
+    while loop.time() < deadline:
+        await asyncio.sleep(poll_seconds)
+        if await try_download_tts_cache(project_id, dialogue_hash, dest_path):
+            return True
+        if not await _tts_prewarm_in_flight(project_id, dialogue_hash):
+            # Lock gone: either the upload landed between our two checks, or
+            # the prewarm failed. One last look settles it.
+            return await try_download_tts_cache(project_id, dialogue_hash, dest_path)
+
+    logger.warning(
+        f"TTS prewarm for {dialogue_hash} still in flight after "
+        f"{timeout_seconds}s, synthesizing inline"
+    )
+    return False
+
+
 async def run_ffmpeg(args: list[str], label: str) -> None:
     """Run ffmpeg as an async subprocess, raising on non-zero exit."""
     proc = await asyncio.create_subprocess_exec(
@@ -92,6 +199,36 @@ async def run_ffmpeg(args: list[str], label: str) -> None:
             f"ffmpeg {label} failed (rc={proc.returncode}): "
             f"{stderr.decode(errors='replace')[-2000:]}"
         )
+
+
+def build_mux_args(video_path: str, audio_path: str, output_path: str) -> list[str]:
+    """ffmpeg args to lay `audio_path` over `video_path` at the VIDEO's duration.
+
+    Two details carry the whole behaviour:
+
+    `-af apad` pads the audio track with silence indefinitely. A one-second line
+    on a five-second clip would otherwise end the shortest stream after one
+    second and `-shortest` would cut the video down to match it — the clip came
+    back a second long. With apad the audio never ends on its own, so the video
+    is the only finite stream and `-shortest` lands exactly on its duration.
+    (Dialogue LONGER than the clip is still trimmed to the video; the line gets
+    cut off rather than the clip stretched.)
+
+    The explicit `-map`s pin the output to input 0's video and input 1's audio.
+    Without them ffmpeg picks the "best" audio across all inputs, so re-muxing a
+    clip that already carries an audio track could silently keep the old one.
+    """
+    return [
+        "-y",
+        "-i", video_path,
+        "-i", audio_path,
+        "-map", "0:v:0", "-map", "1:a:0",
+        "-c:v", "copy", "-c:a", "aac",
+        "-af", "apad",
+        "-shortest",
+        "-movflags", "+faststart",
+        output_path,
+    ]
 
 
 async def synthesize_and_mux(
@@ -118,15 +255,7 @@ async def synthesize_and_mux(
         f.write(audio_bytes)
 
     await run_ffmpeg(
-        [
-            "-y",
-            "-i", video_path,
-            "-i", audio_path,
-            "-c:v", "copy", "-c:a", "aac",
-            "-shortest",
-            "-movflags", "+faststart",
-            output_path,
-        ],
+        build_mux_args(video_path, audio_path, output_path),
         label=f"mux {label}",
     )
     return audio_bytes
@@ -135,15 +264,7 @@ async def synthesize_and_mux(
 async def mux_cached_audio(video_path: str, audio_path: str, output_path: str, label: str) -> None:
     """Mux a previously-synthesized audio file onto a video, no TTS call."""
     await run_ffmpeg(
-        [
-            "-y",
-            "-i", video_path,
-            "-i", audio_path,
-            "-c:v", "copy", "-c:a", "aac",
-            "-shortest",
-            "-movflags", "+faststart",
-            output_path,
-        ],
+        build_mux_args(video_path, audio_path, output_path),
         label=f"mux (cached) {label}",
     )
 

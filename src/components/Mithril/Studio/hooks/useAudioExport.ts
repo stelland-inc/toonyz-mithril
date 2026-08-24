@@ -27,6 +27,7 @@ import { SFX_CATALOG } from '@/constants/sfxCatalog';
 import type {
   CharacterVoiceAssignment,
   ClipDocument,
+  DialogueLanguage,
   SfxEntry,
   CharacterDocument,
   VideoClipDocument,
@@ -34,11 +35,9 @@ import type {
 
 export type AudioExportPhase = 'idle' | 'submitting' | 'running' | 'done' | 'error';
 
-/**
- * Which dialogue column to synthesize. ClipDocument stores the authored Korean
- * in `dialogue` and its translation in `dialogueEn` (same pattern as sfx/sfxEn).
- */
-export type DialogueLanguage = 'en' | 'ko';
+// Lives in firestore/types.ts now that it is persisted on ProjectVoiceConfig
+// and read by the WebnovelTrailer auto-embed; re-exported for existing callers.
+export type { DialogueLanguage } from '../../services/firestore/types';
 
 export interface AudioExportClipInfo {
   sceneIndex: number;
@@ -127,8 +126,9 @@ export function useAudioExport(): UseAudioExport {
   const [sfxOverrides, setSfxOverrides] = useState<
     Map<string, SfxEntry | null>
   >(new Map());
-  // Defaults to 'en' so existing projects export exactly as they did before.
-  const [dialogueLanguage, setDialogueLanguage] =
+  // Defaults to 'en' so existing projects export exactly as they did before;
+  // hydrated from the project's saved voice config below when one exists.
+  const [dialogueLanguage, setDialogueLanguageState] =
     useState<DialogueLanguage>('en');
 
   // Cache loaded video clips to avoid re-fetching in buildClipList
@@ -169,6 +169,10 @@ export function useAudioExport(): UseAudioExport {
         ]);
 
         if (cancelled) return;
+
+        if (savedConfig?.dialogueLanguage) {
+          setDialogueLanguageState(savedConfig.dialogueLanguage);
+        }
 
         if (savedConfig?.voiceAssignments?.length) {
           setVoiceAssignments(savedConfig.voiceAssignments);
@@ -287,10 +291,25 @@ export function useAudioExport(): UseAudioExport {
           voiceAssignments: updated,
           narratorVoiceId: TTS_VOICES[0].id,
           ttsProvider: 'elevenlabs',
+          dialogueLanguage,
         });
       }
       return updated;
     });
+  }
+
+  // Persisted, not just local state: the #801 auto-embed reads this same field
+  // off the voice config, so a picker change has to reach it.
+  function setDialogueLanguage(language: DialogueLanguage) {
+    setDialogueLanguageState(language);
+    if (currentProjectId) {
+      void saveVoiceConfig(currentProjectId, {
+        voiceAssignments,
+        narratorVoiceId: TTS_VOICES[0].id,
+        ttsProvider: 'elevenlabs',
+        dialogueLanguage: language,
+      });
+    }
   }
 
   function overrideSfx(clipKey: string, entry: SfxEntry | null) {

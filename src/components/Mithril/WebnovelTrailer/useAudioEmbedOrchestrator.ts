@@ -44,7 +44,8 @@ export interface SubmitEmbedJobInput {
 }
 
 export interface UseAudioEmbedOrchestrator {
-  submitEmbedJob: (input: SubmitEmbedJobInput) => Promise<string>;
+  /** Resolves to the job id, or null when a prewarm was skipped as a duplicate. */
+  submitEmbedJob: (input: SubmitEmbedJobInput) => Promise<string | null>;
   pendingUpdates: AudioEmbedUpdate[];
   clearPendingUpdates: () => void;
 }
@@ -81,6 +82,12 @@ export function useAudioEmbedOrchestrator(
   const activeJobKeysRef = useRef<Map<string, string>>(new Map());
   const initialSnapshotRef = useRef(true);
   const processedJobIdsRef = useRef<Set<string>>(new Set());
+  // Dialogue hashes already prewarmed this session. Variants A-D of a clip
+  // share dialogue and voice, so they hash identically and only the first needs
+  // a TTS job — the other three would synthesize the same line and bill it
+  // again. The backend holds the authoritative Redis claim; this just keeps the
+  // redundant jobs from being created at all.
+  const prewarmedHashesRef = useRef<Set<string>>(new Set());
   const [pendingUpdates, setPendingUpdates] = useState<AudioEmbedUpdate[]>([]);
 
   const clearPendingUpdates = useCallback(() => {
@@ -92,6 +99,7 @@ export function useAudioEmbedOrchestrator(
     initialSnapshotRef.current = true;
     processedJobIdsRef.current = new Set();
     activeJobKeysRef.current = new Map();
+    prewarmedHashesRef.current = new Set();
     setPendingUpdates([]);
   }, [projectId]);
 
@@ -151,37 +159,50 @@ export function useAudioEmbedOrchestrator(
   }, [projectId]);
 
   const submitEmbedJob = useCallback(
-    async (input: SubmitEmbedJobInput): Promise<string> => {
+    async (input: SubmitEmbedJobInput): Promise<string | null> => {
       if (!projectId) {
         throw new Error('No active project');
       }
 
-      const res = await fetch('/api/audio-embed/orchestrator/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          projectId,
-          sceneIndex: input.sceneIndex,
-          clipIndex: input.clipIndex,
-          variant: input.variant,
-          videoS3FileName: input.videoS3FileName ?? null,
-          dialogue: input.dialogue,
-          voiceId: input.voiceId,
-          dialogueHash: input.dialogueHash,
-          cachedAudioS3Key: input.cachedAudioS3Key,
-          apiKey: null,
-          prewarmOnly: input.prewarmOnly ?? false,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to submit audio embed job');
+      if (input.prewarmOnly) {
+        if (prewarmedHashesRef.current.has(input.dialogueHash)) return null;
+        // Claimed before the await so concurrent variant submits of one clip
+        // can't all pass the check before any of them records the hash.
+        prewarmedHashesRef.current.add(input.dialogueHash);
       }
 
-      const key = buildKey(input.sceneIndex, input.clipIndex, input.variant);
-      activeJobKeysRef.current.set(data.jobId, key);
-      return data.jobId as string;
+      try {
+        const res = await fetch('/api/audio-embed/orchestrator/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            projectId,
+            sceneIndex: input.sceneIndex,
+            clipIndex: input.clipIndex,
+            variant: input.variant,
+            videoS3FileName: input.videoS3FileName ?? null,
+            dialogue: input.dialogue,
+            voiceId: input.voiceId,
+            dialogueHash: input.dialogueHash,
+            cachedAudioS3Key: input.cachedAudioS3Key,
+            apiKey: null,
+            prewarmOnly: input.prewarmOnly ?? false,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Failed to submit audio embed job');
+        }
+
+        const key = buildKey(input.sceneIndex, input.clipIndex, input.variant);
+        activeJobKeysRef.current.set(data.jobId, key);
+        return data.jobId as string;
+      } catch (err) {
+        // Give the claim back so a later variant can still prewarm this line.
+        if (input.prewarmOnly) prewarmedHashesRef.current.delete(input.dialogueHash);
+        throw err;
+      }
     },
     [projectId]
   );

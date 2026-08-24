@@ -1978,10 +1978,23 @@ export interface CharacterVoiceAssignment {
   voiceId: string; // ElevenLabs voice ID
 }
 
+/**
+ * Which dialogue column to synthesize. ClipDocument stores the authored Korean
+ * in `dialogue` and its translation in `dialogueEn` (same pattern as sfx/sfxEn).
+ */
+export type DialogueLanguage = 'en' | 'ko';
+
 export interface ProjectVoiceConfig {
   voiceAssignments: CharacterVoiceAssignment[];
   narratorVoiceId: string;
   ttsProvider: 'elevenlabs';
+  /**
+   * Project-level language choice, set from the ExportStep/AudioExportPanel
+   * picker. Persisted so the manual ZIP export and the #801 auto-embed speak
+   * the same language for the same clip instead of each guessing. Absent on
+   * projects saved before this existed — treat as 'en', the old hardcoded value.
+   */
+  dialogueLanguage?: DialogueLanguage;
   updatedAt: Timestamp;
 }
 
