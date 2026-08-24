@@ -34,11 +34,13 @@ export interface SubmitEmbedJobInput {
   sceneIndex: number;
   clipIndex: number;
   variant: EmbedVariant;
-  videoS3FileName: string;
+  videoS3FileName?: string | null;
   dialogue: string;
   voiceId: string;
   dialogueHash: string;
   cachedAudioS3Key: string | null;
+  /** #800: TTS-only warm-up, fired alongside video generation — no video, no mux. */
+  prewarmOnly?: boolean;
 }
 
 export interface UseAudioEmbedOrchestrator {
@@ -162,12 +164,13 @@ export function useAudioEmbedOrchestrator(
           sceneIndex: input.sceneIndex,
           clipIndex: input.clipIndex,
           variant: input.variant,
-          videoS3FileName: input.videoS3FileName,
+          videoS3FileName: input.videoS3FileName ?? null,
           dialogue: input.dialogue,
           voiceId: input.voiceId,
           dialogueHash: input.dialogueHash,
           cachedAudioS3Key: input.cachedAudioS3Key,
           apiKey: null,
+          prewarmOnly: input.prewarmOnly ?? false,
         }),
       });
 

@@ -323,6 +323,10 @@ class JobDocument(BaseModel):
     audio_embed_muxed_s3_file_name: str | None = None   # result, set on completion
     audio_embed_result_audio_s3_key: str | None = None  # newly-synthesized (or reused cached) audio key
     audio_embed_cache_hit: bool = False
+    # #800: prewarm-only jobs synthesize TTS into the content-addressed cache
+    # (keyed by dialogue_hash) as soon as dialogue/voiceId are known, in
+    # parallel with video generation — no video, no mux, no per-job result.
+    audio_embed_prewarm_only: bool = False
 
     # Story Adaptation-specific fields (for type=STORY_ADAPTATION)
     story_adaptation_text: str | None = None  # Source text for adaptation
@@ -1806,12 +1810,15 @@ class AudioEmbedJobSubmitRequest(CamelCompatModel):
     scene_index: int
     clip_index: int
     variant: Literal["A", "B", "C", "D"]
-    video_s3_file_name: str
+    video_s3_file_name: str | None = None  # required unless prewarm_only
     dialogue: str
     voice_id: str
     dialogue_hash: str
     cached_audio_s3_key: str | None = None
     api_key: str | None = None  # ElevenLabs key override; falls back to settings
+    # #800: fire TTS synth alone (no video, no mux) the moment dialogue/voiceId
+    # are known, concurrently with video generation.
+    prewarm_only: bool = False
 
 
 class AudioEmbedJobStatusResponse(BaseModel):

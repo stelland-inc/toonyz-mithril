@@ -2298,6 +2298,7 @@ class JobQueueService:
             audio_embed_voice_id=request.voice_id,
             audio_embed_dialogue_hash=request.dialogue_hash,
             audio_embed_cached_audio_s3_key=request.cached_audio_s3_key,
+            audio_embed_prewarm_only=request.prewarm_only,
             max_retries=1,
             correlation_id=current_correlation_id(),
         )

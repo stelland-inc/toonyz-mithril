@@ -13,12 +13,13 @@ interface AudioEmbedSubmitRequest {
   sceneIndex: number;
   clipIndex: number;
   variant: 'A' | 'B' | 'C' | 'D';
-  videoS3FileName: string;
+  videoS3FileName?: string | null;
   dialogue: string;
   voiceId: string;
   dialogueHash: string;
   cachedAudioS3Key: string | null;
   apiKey?: string | null;
+  prewarmOnly?: boolean;
 }
 
 export async function POST(request: NextRequest) {
@@ -35,7 +36,7 @@ export async function POST(request: NextRequest) {
       typeof body.sceneIndex !== "number" ||
       typeof body.clipIndex !== "number" ||
       !body.variant ||
-      !body.videoS3FileName ||
+      (!body.videoS3FileName && !body.prewarmOnly) ||
       !body.dialogue ||
       !body.voiceId ||
       !body.dialogueHash
@@ -43,7 +44,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "projectId, sceneIndex, clipIndex, variant, videoS3FileName, dialogue, voiceId and dialogueHash are required",
+            "projectId, sceneIndex, clipIndex, variant, dialogue, voiceId and dialogueHash are required (videoS3FileName unless prewarmOnly)",
         },
         { status: 400 }
       );
@@ -65,12 +66,13 @@ export async function POST(request: NextRequest) {
           scene_index: body.sceneIndex,
           clip_index: body.clipIndex,
           variant: body.variant,
-          video_s3_file_name: body.videoS3FileName,
+          video_s3_file_name: body.videoS3FileName ?? null,
           dialogue: body.dialogue,
           voice_id: body.voiceId,
           dialogue_hash: body.dialogueHash,
           cached_audio_s3_key: body.cachedAudioS3Key ?? null,
           api_key: body.apiKey ?? null,
+          prewarm_only: body.prewarmOnly ?? false,
         }),
       }
     );

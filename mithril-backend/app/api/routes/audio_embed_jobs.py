@@ -27,7 +27,7 @@ async def submit_audio_embed_job(
     """Submit a single-clip audio embed job (TTS + mux directly into a clip's video)."""
     from app.workers.tasks import process_audio_embed_job
 
-    if not request.video_s3_file_name:
+    if not request.video_s3_file_name and not request.prewarm_only:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="video_s3_file_name is required",

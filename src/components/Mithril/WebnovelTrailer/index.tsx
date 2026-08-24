@@ -2160,6 +2160,37 @@ export default function WebnovelTrailer() {
         activeJobsRef.current.add(response.jobId);
         variantJobMapRef.current.set(response.jobId, { frameId, variant });
 
+        // #800: fire TTS synth now, in parallel with video generation, instead
+        // of waiting for the video to land first — dialogue/voiceId are already
+        // known. The mux job (fired later, on video completion) picks the
+        // synthesized audio up from the content-addressed cache, so only the
+        // fast ffmpeg mux is left on the critical path once the video arrives.
+        {
+          const { dialogue: prewarmDialogue, voiceId: prewarmVoiceId } = resolveDialogueAndVoice(
+            0,
+            frame.rowIndex
+          );
+          if (prewarmDialogue.trim() && prewarmVoiceId) {
+            void (async () => {
+              try {
+                const hash = await computeDialogueAudioHash(prewarmDialogue, prewarmVoiceId);
+                await submitEmbedJob({
+                  sceneIndex: 0,
+                  clipIndex: frame.rowIndex,
+                  variant,
+                  dialogue: prewarmDialogue,
+                  voiceId: prewarmVoiceId,
+                  dialogueHash: hash,
+                  cachedAudioS3Key: null,
+                  prewarmOnly: true,
+                });
+              } catch (err) {
+                console.error('Failed to submit TTS prewarm job', err);
+              }
+            })();
+          }
+        }
+
         setFrames((prev) =>
           prev.map((f) => (f.id === frameId ? { ...f, [jobIdKey]: response.jobId } : f))
         );

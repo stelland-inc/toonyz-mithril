@@ -24,12 +24,16 @@ from app.core.dialogue_mux import (
     mux_cached_audio,
     record_tts_credit,
     synthesize_and_mux,
+    try_download_tts_cache,
+    tts_cache_key,
+    upload_tts_cache,
 )
 from app.core.errors import classify_exception
 from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.services.firestore import get_job_queue_service
 from app.services.s3 import upload_video
+from app.services.tts import synthesize_dialogue
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -83,6 +87,9 @@ async def process_audio_embed_generation(
 
         bind_job_context(job)
 
+        if job.audio_embed_prewarm_only:
+            return await _process_prewarm(svc, job, tmpdir, api_key)
+
         video_key = job.audio_embed_video_s3_file_name or ""
         if not video_key:
             raise RuntimeError(f"Job {job_id} has no audio_embed_video_s3_file_name")
@@ -123,14 +130,28 @@ async def process_audio_embed_generation(
         cache_hit = False
         result_audio_key = job.audio_embed_cached_audio_s3_key
 
+        cached_audio_path = os.path.join(tmpdir, "cached_audio.mp3")
+        prewarmed_key = None
+        if not job.audio_embed_cached_audio_s3_key and job.audio_embed_dialogue_hash:
+            # #800: a prewarm job may have synthesized this same (dialogue,
+            # voiceId) concurrently with the video generation that just
+            # finished — check the content-addressed cache before hitting
+            # ElevenLabs again. Whichever of {TTS, video} finished later,
+            # this is the rendezvous point.
+            if await try_download_tts_cache(project_id, job.audio_embed_dialogue_hash, cached_audio_path):
+                prewarmed_key = tts_cache_key(project_id, job.audio_embed_dialogue_hash)
+
         try:
             if job.audio_embed_cached_audio_s3_key:
                 # Cache hit — reuse the previously-synthesized audio, no ElevenLabs call.
-                cached_audio_path = os.path.join(tmpdir, "cached_audio.mp3")
                 await download_s3_object(job.audio_embed_cached_audio_s3_key, cached_audio_path)
                 await mux_cached_audio(video_path, cached_audio_path, output_path, label=label)
                 cache_hit = True
                 result_audio_key = job.audio_embed_cached_audio_s3_key
+            elif prewarmed_key:
+                await mux_cached_audio(video_path, cached_audio_path, output_path, label=label)
+                cache_hit = True
+                result_audio_key = prewarmed_key
             else:
                 audio_bytes = await synthesize_and_mux(
                     video_path=video_path,
@@ -212,3 +233,61 @@ async def process_audio_embed_generation(
 
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+async def _process_prewarm(svc, job, tmpdir: str, api_key: str | None) -> dict:
+    """#800: TTS-only path — no video, no mux. Warms the content-addressed
+    cache so the mux job (fired later, on video completion) finds the audio
+    already there instead of synthesizing serially after the video lands.
+
+    Same soft-fail contract as the main mux path: a TTS failure completes the
+    job successfully with no cached key — the later mux job just falls back
+    to synthesizing inline, same as before #800.
+    """
+    job_id = job.id
+    project_id = job.project_id
+    dialogue_hash = job.audio_embed_dialogue_hash or ""
+    label = f"s{job.audio_embed_scene_index}c{job.audio_embed_clip_index}"
+
+    dialogue = spoken_text(job.audio_embed_dialogue or "")
+    voice_id = job.audio_embed_voice_id or ""
+    tts_key = api_key or settings.elevenlabs_api_key
+
+    if not dialogue or not voice_id or not tts_key or not dialogue_hash:
+        logger.info(
+            f"[AUDIO-EMBED-HANDLER] {job_id}: prewarm {label} has no "
+            f"dialogue/voice/key/hash, skipping"
+        )
+        await svc.update_job_status(job_id, JobStatus.COMPLETED, progress=1.0)
+        return {"job_id": job_id, "status": "completed", "prewarmed": False}
+
+    await svc.update_job_status(job_id, JobStatus.GENERATING, progress=0.1)
+
+    probe_path = os.path.join(tmpdir, "probe.mp3")
+    if await try_download_tts_cache(project_id, dialogue_hash, probe_path):
+        logger.info(
+            f"[AUDIO-EMBED-HANDLER] {job_id}: prewarm {label} already cached, no-op"
+        )
+        await svc.update_job_status(job_id, JobStatus.COMPLETED, progress=1.0)
+        return {"job_id": job_id, "status": "completed", "prewarmed": False}
+
+    try:
+        audio_bytes = await synthesize_dialogue(dialogue, voice_id, tts_key)
+        cache_key = await upload_tts_cache(project_id, dialogue_hash, audio_bytes)
+        await record_tts_credit(job, len(dialogue))
+    except Exception as exc:
+        logger.warning(
+            f"[AUDIO-EMBED-HANDLER] {job_id}: prewarm TTS failed for {label}, "
+            f"mux job will synthesize inline: {exc}"
+        )
+        await svc.update_job_status(job_id, JobStatus.COMPLETED, progress=1.0)
+        return {"job_id": job_id, "status": "completed", "prewarmed": False}
+
+    await svc.update_job_status(
+        job_id,
+        JobStatus.COMPLETED,
+        progress=1.0,
+        audio_embed_result_audio_s3_key=cache_key,
+    )
+    logger.info(f"[AUDIO-EMBED-HANDLER] {job_id}: prewarmed {label} -> {cache_key}")
+    return {"job_id": job_id, "status": "completed", "prewarmed": True}

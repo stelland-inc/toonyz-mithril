@@ -9,9 +9,11 @@ failure and lets the caller decide the soft-fail fallback.
 import asyncio
 import logging
 
+from botocore.exceptions import ClientError
+
 from app.config import get_settings
 from app.models.job import JobDocument
-from app.services.s3 import get_s3_client
+from app.services.s3 import get_s3_client, upload_video
 from app.services.tts import synthesize_dialogue
 
 logger = logging.getLogger(__name__)
@@ -29,6 +31,51 @@ async def download_s3_object(s3_key: str, dest_path: str) -> None:
     data = await asyncio.to_thread(_fetch)
     with open(dest_path, "wb") as f:
         f.write(data)
+
+
+def tts_cache_key(project_id: str, dialogue_hash: str) -> str:
+    """Content-addressed S3 key for a pre-synthesized (dialogue, voiceId) TTS result.
+
+    Keyed purely by hash, not by job/clip — lets a #800 prewarm task (fired the
+    moment dialogue+voiceId are known, in parallel with video generation) and
+    the later mux job rendezvous without any direct coordination between them.
+    """
+    return f"projects/{project_id}/audio-embed/tts-cache/{dialogue_hash}.mp3"
+
+
+async def try_download_tts_cache(project_id: str, dialogue_hash: str, dest_path: str) -> bool:
+    """Best-effort download of a content-addressed cached TTS result.
+
+    Returns True if the cache had it (already downloaded to dest_path), False
+    if it's missing (not yet synthesized, or never prewarmed) — caller falls
+    back to synthesizing inline.
+    """
+    key = tts_cache_key(project_id, dialogue_hash)
+
+    def _fetch() -> bytes | None:
+        client = get_s3_client()
+        try:
+            response = client.get_object(Bucket=settings.videos_bucket, Key=key)
+            return response["Body"].read()
+        except ClientError as exc:
+            code = exc.response.get("Error", {}).get("Code", "")
+            if code in ("NoSuchKey", "404"):
+                return None
+            raise
+
+    data = await asyncio.to_thread(_fetch)
+    if data is None:
+        return False
+    with open(dest_path, "wb") as f:
+        f.write(data)
+    return True
+
+
+async def upload_tts_cache(project_id: str, dialogue_hash: str, audio_bytes: bytes) -> str:
+    """Upload synthesized audio to the content-addressed TTS cache, return its key."""
+    key = tts_cache_key(project_id, dialogue_hash)
+    await upload_video(audio_bytes, key, "audio/mpeg")
+    return key
 
 
 async def run_ffmpeg(args: list[str], label: str) -> None:
