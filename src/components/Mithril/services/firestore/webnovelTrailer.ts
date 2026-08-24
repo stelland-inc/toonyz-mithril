@@ -88,6 +88,20 @@ export interface WebnovelTrailerClipDocument {
   s3FileNameB?: string | null;
   s3FileNameC?: string | null;
   s3FileNameD?: string | null;
+  // Dialogue-audio embed fields (#801) — per-variant hash/audio-key cache +
+  // silent-video backup so a mux rerun never destroys the original silent clip.
+  dialogueAudioHashA?: string | null;
+  dialogueAudioHashB?: string | null;
+  dialogueAudioHashC?: string | null;
+  dialogueAudioHashD?: string | null;
+  dialogueAudioS3KeyA?: string | null;
+  dialogueAudioS3KeyB?: string | null;
+  dialogueAudioS3KeyC?: string | null;
+  dialogueAudioS3KeyD?: string | null;
+  silentS3FileNameA?: string | null;
+  silentS3FileNameB?: string | null;
+  silentS3FileNameC?: string | null;
+  silentS3FileNameD?: string | null;
 }
 
 export interface SaveWebnovelTrailerClipInput {
@@ -182,6 +196,18 @@ export interface UpdateWebnovelTrailerClipInput {
   s3FileNameB?: string | null;
   s3FileNameC?: string | null;
   s3FileNameD?: string | null;
+  dialogueAudioHashA?: string | null;
+  dialogueAudioHashB?: string | null;
+  dialogueAudioHashC?: string | null;
+  dialogueAudioHashD?: string | null;
+  dialogueAudioS3KeyA?: string | null;
+  dialogueAudioS3KeyB?: string | null;
+  dialogueAudioS3KeyC?: string | null;
+  dialogueAudioS3KeyD?: string | null;
+  silentS3FileNameA?: string | null;
+  silentS3FileNameB?: string | null;
+  silentS3FileNameC?: string | null;
+  silentS3FileNameD?: string | null;
 }
 
 // ============================================

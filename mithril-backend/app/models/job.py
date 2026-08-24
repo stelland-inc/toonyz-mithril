@@ -51,6 +51,7 @@ class JobType(str, Enum):
     VIDEO_RESTYLE = "video_restyle"
     VIDEO_ASSEMBLE = "video_assemble"
     AUDIO_EXPORT = "audio_export"
+    AUDIO_EMBED = "audio_embed"
 
 
 class JobStatus(str, Enum):
@@ -309,6 +310,19 @@ class JobDocument(BaseModel):
     audio_export_clips: list[dict] = []          # Clip descriptors submitted with the job
     audio_export_url: str | None = None          # S3/CloudFront URL of the finished zip
     audio_export_completed_count: int | None = None  # Clips packaged so far
+
+    # Audio Embed-specific fields (for type=AUDIO_EMBED, #801)
+    audio_embed_scene_index: int | None = None
+    audio_embed_clip_index: int | None = None
+    audio_embed_variant: str | None = None
+    audio_embed_video_s3_file_name: str | None = None
+    audio_embed_dialogue: str | None = None
+    audio_embed_voice_id: str | None = None
+    audio_embed_dialogue_hash: str | None = None
+    audio_embed_cached_audio_s3_key: str | None = None
+    audio_embed_muxed_s3_file_name: str | None = None   # result, set on completion
+    audio_embed_result_audio_s3_key: str | None = None  # newly-synthesized (or reused cached) audio key
+    audio_embed_cache_hit: bool = False
 
     # Story Adaptation-specific fields (for type=STORY_ADAPTATION)
     story_adaptation_text: str | None = None  # Source text for adaptation
@@ -1777,6 +1791,46 @@ class AudioExportJobStatusResponse(BaseModel):
     error: JobError | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class AudioEmbedJobSubmitRequest(CamelCompatModel):
+    """Request model for submitting a single-clip audio embed job (#801).
+
+    Auto-triggered by the frontend the moment a clip's video generation
+    completes — accepts a content hash of dialogue+voiceId so an unchanged
+    clip regen can reuse the previously synthesized audio instead of
+    re-hitting ElevenLabs.
+    """
+
+    project_id: str
+    scene_index: int
+    clip_index: int
+    variant: Literal["A", "B", "C", "D"]
+    video_s3_file_name: str
+    dialogue: str
+    voice_id: str
+    dialogue_hash: str
+    cached_audio_s3_key: str | None = None
+    api_key: str | None = None  # ElevenLabs key override; falls back to settings
+
+
+class AudioEmbedJobStatusResponse(BaseModel):
+    """Response model for audio embed job status."""
+
+    job_id: str
+    status: JobStatus
+    progress: float = 0.0
+    scene_index: int
+    clip_index: int
+    variant: Literal["A", "B", "C", "D"]
+    muxed_s3_file_name: str | None = None
+    dialogue_audio_s3_key: str | None = None
+    dialogue_hash: str | None = None
+    cache_hit: bool = False
+    error: JobError | None = None
+    created_at: datetime
+    updated_at: datetime
+    completed_at: datetime | None = None
     completed_at: datetime | None = None
 
 

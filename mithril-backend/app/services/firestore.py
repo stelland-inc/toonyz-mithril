@@ -20,6 +20,7 @@ from app.config import get_settings
 from app.core.judge_rollup import rollup_judge_verdicts
 from app.core.qa_rollup import rollup_qa_reports
 from app.models.job import (
+    AudioEmbedJobSubmitRequest,
     AudioExportJobSubmitRequest,
     BgJobSubmitRequest,
     CharacterLabelingJobSubmitRequest,
@@ -2256,6 +2257,59 @@ class JobQueueService:
             updates["progress"] = progress
         if updates:
             await self.update_job(job_id, **updates)
+
+    async def create_audio_embed_job(
+        self,
+        request: AudioEmbedJobSubmitRequest,
+        user_id: str,
+    ) -> JobDocument:
+        """
+        Create a new single-clip audio embed job in the queue (#801).
+
+        Args:
+            request: AudioEmbedJobSubmitRequest
+            user_id: ID of the user creating the job
+
+        Returns:
+            Created JobDocument
+        """
+        job_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc)
+
+        job = JobDocument(
+            id=job_id,
+            type=JobType.AUDIO_EMBED,
+            project_id=request.project_id,
+            scene_index=request.scene_index,
+            clip_index=request.clip_index,
+            provider_id="elevenlabs",
+            prompt="",
+            aspect_ratio="16:9",
+            status=JobStatus.PENDING,
+            created_at=now,
+            updated_at=now,
+            user_id=user_id,
+            # Audio embed-specific fields
+            audio_embed_scene_index=request.scene_index,
+            audio_embed_clip_index=request.clip_index,
+            audio_embed_variant=request.variant,
+            audio_embed_video_s3_file_name=request.video_s3_file_name,
+            audio_embed_dialogue=request.dialogue,
+            audio_embed_voice_id=request.voice_id,
+            audio_embed_dialogue_hash=request.dialogue_hash,
+            audio_embed_cached_audio_s3_key=request.cached_audio_s3_key,
+            max_retries=1,
+            correlation_id=current_correlation_id(),
+        )
+
+        await self._job_ref(job_id).set(job.model_dump(mode="json"))
+
+        logger.info(
+            f"Created audio embed job {job_id} for project {request.project_id} "
+            f"scene={request.scene_index} clip={request.clip_index} "
+            f"variant={request.variant}"
+        )
+        return job
 
     async def write_eval_scores(
         self,

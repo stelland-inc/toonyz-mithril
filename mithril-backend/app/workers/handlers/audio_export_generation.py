@@ -14,12 +14,17 @@ import zipfile
 
 from app.config import get_settings
 from app.core.dialogue import spoken_text
+from app.core.dialogue_mux import (
+    download_s3_object as _download_s3_object,
+    record_tts_credit as _record_tts_credit,
+    run_ffmpeg as _run_ffmpeg,
+    synthesize_and_mux,
+)
 from app.core.errors import classify_exception
-from app.models.job import JobDocument, JobStatus
+from app.models.job import JobStatus
 from app.observability import bind_job_context
 from app.services.firestore import get_job_queue_service
-from app.services.s3 import get_s3_client, upload_video
-from app.services.tts import synthesize_dialogue
+from app.services.s3 import upload_video
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -38,51 +43,6 @@ async def _check_cancellation(job_id: str) -> None:
     if job and job.cancellation_requested:
         logger.info(f"[AUDIO-EXPORT-HANDLER] Cancellation detected for job {job_id}")
         raise CancellationRequested(f"Job {job_id} was cancelled by user")
-
-
-async def _download_s3_object(s3_key: str, dest_path: str) -> None:
-    """Download an object from the videos bucket to a local path."""
-
-    def _fetch() -> bytes:
-        client = get_s3_client()
-        response = client.get_object(Bucket=settings.videos_bucket, Key=s3_key)
-        return response["Body"].read()
-
-    data = await asyncio.to_thread(_fetch)
-    with open(dest_path, "wb") as f:
-        f.write(data)
-
-
-async def _run_ffmpeg(args: list[str], label: str) -> None:
-    """Run ffmpeg as an async subprocess, raising on non-zero exit."""
-    proc = await asyncio.create_subprocess_exec(
-        "ffmpeg",
-        *args,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    _stdout, stderr = await proc.communicate()
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"ffmpeg {label} failed (rc={proc.returncode}): "
-            f"{stderr.decode(errors='replace')[-2000:]}"
-        )
-
-
-async def _record_tts_credit(job: JobDocument, character_count: int) -> None:
-    try:
-        from app.services.credits import get_credits_service, get_tts_cost
-
-        await get_credits_service().record_credit(
-            user_id=job.user_id,
-            project_id=job.project_id,
-            job_id=job.id,
-            job_type=job.type.value,
-            provider_id="elevenlabs",
-            cost_usd=get_tts_cost(character_count),
-        )
-    except Exception:
-        logger.warning(f"Failed to record TTS credit for job {job.id}", exc_info=True)
 
 
 async def process_audio_export_generation(
@@ -151,22 +111,14 @@ async def process_audio_export_generation(
 
             if dialogue and voice_id and tts_key:
                 try:
-                    audio_bytes = await synthesize_dialogue(dialogue, voice_id, tts_key)
-                    audio_path = os.path.join(tmpdir, f"audio_{i:03d}.mp3")
-                    with open(audio_path, "wb") as f:
-                        f.write(audio_bytes)
-
-                    await _run_ffmpeg(
-                        [
-                            "-y",
-                            "-i", video_path,
-                            "-i", audio_path,
-                            "-c:v", "copy", "-c:a", "aac",
-                            "-shortest",
-                            "-movflags", "+faststart",
-                            output_path,
-                        ],
-                        label=f"mux s{scene_index}c{clip_index}",
+                    await synthesize_and_mux(
+                        video_path=video_path,
+                        output_path=output_path,
+                        dialogue=dialogue,
+                        voice_id=voice_id,
+                        tts_key=tts_key,
+                        tmpdir=tmpdir,
+                        label=f"s{scene_index}c{clip_index}_{i:03d}",
                     )
                     await _record_tts_credit(job, len(dialogue))
                 except Exception as exc:
