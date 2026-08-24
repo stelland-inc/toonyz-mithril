@@ -1456,6 +1456,20 @@ trailer_add_clip,클립 추가,,Add Clip
 trailer_add_clip_tooltip,빈 클립 추가,,Add a blank clip
 trailer_download_zip_tooltip,모든 영상을 ZIP으로 다운로드,,Download all videos as ZIP
 trailer_clear_tooltip,모든 클립을 지우고 처음부터 시작,,Clear all clips and start over
+trailer_review,리뷰,,Review
+trailer_review_tooltip,모든 클립 이미지를 한 번에 보기,,View all clip images at once
+trailer_review_title,클립 리뷰,,Clip Review
+trailer_review_clips,개 클립,,clips
+trailer_review_missing,개 이미지 없음,,missing
+trailer_review_variant_selected,선택됨,,Selected
+trailer_review_grid,그리드,,Grid
+trailer_review_slideshow,슬라이드쇼,,Slideshow
+trailer_review_play,재생,,Play
+trailer_review_pause,일시정지,,Pause
+trailer_review_no_image,이미지 없음,,No image
+trailer_review_prev,이전 클립,,Previous clip
+trailer_review_next,다음 클립,,Next clip
+trailer_review_close,리뷰 닫기,,Close review
 trailer_edit_video_title,영상 편집,,Edit Video
 trailer_inpaint_warning_prefix,영상 인페인팅은 현재 ,,Video inpainting currently only supports 
 trailer_inpaint_warning_strong,8초 클립,,8-second clips
