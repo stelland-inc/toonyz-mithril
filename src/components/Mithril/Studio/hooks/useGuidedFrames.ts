@@ -257,6 +257,11 @@ export function useGuidedFrames(): UseGuidedFrames {
     }
 
     hydratedRef.current = true;
+    // If an earlier run of this effect already saw an empty storyboard and
+    // cleared `hydrating`, restore it now — otherwise a consumer gating on
+    // `hydrating` (e.g. QuickstartIngest's frame-generation effect) can
+    // observe the still-empty `items` in the gap before this fetch resolves.
+    setHydrating(true);
     let cancelled = false;
 
     void (async () => {

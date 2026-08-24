@@ -154,7 +154,7 @@ export default function MithrilHeader() {
         )}
         <div className="flex items-center gap-1">
           {isAuthenticated && user && (
-            <span className="text-[13px] text-white/35 mr-2 hidden sm:block truncate max-w-[180px]">
+            <span className="text-[13px] text-white/60 mr-2 hidden sm:block truncate max-w-[180px]">
               {user.email}
             </span>
           )}

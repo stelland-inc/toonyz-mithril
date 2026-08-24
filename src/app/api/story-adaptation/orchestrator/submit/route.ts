@@ -17,7 +17,9 @@ export const maxDuration = 30;
  * unchanged.
  */
 function normalizeTargetDuration(value: string | undefined): string {
-  if (!value) return "";
+  // `body` is cast from unvalidated JSON, so a malformed client request can send
+  // a non-string (e.g. a bare number) here despite the `string | undefined` type.
+  if (typeof value !== "string" || !value) return "";
   const match = /^(\d+)s$/i.exec(value.trim());
   return match ? match[1] : value;
 }

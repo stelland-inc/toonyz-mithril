@@ -7,7 +7,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import { Sparkles, StopCircle, Save, Trash2, Download, Upload, FileDown, Plus, Pencil, ChevronDown, ChevronUp, ChevronLeft, ChevronRight } from "lucide-react";
 import { getProviderConstraints, getDefaultProviderId, getProviderOptions, isValidProviderId } from "../VideoGenerator/providers";
 import { compressBase64Image } from "../ImageToVideo/ImageToScriptWriter/utils/imageCompression";
-import { ASPECT_RATIOS } from "../VideoGenerator/types";
+import { ASPECT_RATIOS, isValidAspectRatio } from "../VideoGenerator/types";
 import type { AspectRatio } from "../VideoGenerator/providers/types";
 import {
   getWebnovelTrailerMeta,
@@ -909,7 +909,7 @@ export default function WebnovelTrailer() {
 
         if (meta?.aspectRatio) {
           setAspectRatio(meta.aspectRatio);
-        } else if (pipelineSettings.aspectRatio) {
+        } else if (isValidAspectRatio(pipelineSettings.aspectRatio)) {
           // No aspect ratio chosen yet at this stage — fall back to the quick-start pick.
           setAspectRatio(pipelineSettings.aspectRatio);
         }

@@ -4,11 +4,13 @@ import QuickstartIngest from '@/components/Mithril/Studio/QuickstartIngest';
 import { Suspense } from 'react';
 
 interface MithrilQuickstartPageProps {
-  searchParams: Promise<{ project?: string }>;
+  // Next.js 14.2's App Router passes searchParams as a plain object (this became
+  // a Promise only in Next 15) — matches the actual runtime version in package.json.
+  searchParams: { project?: string };
 }
 
-const MithrilQuickstartPage = async ({ searchParams }: MithrilQuickstartPageProps) => {
-  const params = await searchParams;
+const MithrilQuickstartPage = ({ searchParams }: MithrilQuickstartPageProps) => {
+  const params = searchParams;
 
   return (
     <MithrilAuthGate>

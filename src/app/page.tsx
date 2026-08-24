@@ -372,10 +372,21 @@ export default function HomePage() {
         ...(uploadType === 'novel' ? { episodeCount } : {}),
         ...(customInstruction.trim() ? { customInstruction: customInstruction.trim() } : {}),
       })
-      sessionStorage.setItem(
-        `mithril_quickstart_text_${projectId}`,
-        JSON.stringify({ text: storyText, fileName: uploadedFile?.name || 'Story text' })
-      )
+      // sessionStorage has a quota (and can be unavailable in private browsing).
+      // Guard it separately from createProject/savePipelineSettings above so a
+      // storage failure surfaces as its own error instead of navigating to a
+      // quickstart page with no staged text to work from.
+      try {
+        sessionStorage.setItem(
+          `mithril_quickstart_text_${projectId}`,
+          JSON.stringify({ text: storyText, fileName: uploadedFile?.name || 'Story text' })
+        )
+      } catch (storageErr) {
+        console.error('Failed to stage quickstart text in sessionStorage:', storageErr)
+        setSubmitError(t('mithril_home_error_project_create'))
+        setSubmitting(false)
+        return
+      }
       router.push(`/mithril/quickstart?project=${projectId}`)
     } catch (err) {
       console.error('Failed to start quick project:', err)
@@ -409,15 +420,20 @@ export default function HomePage() {
     }
     setLoginSubmitting(true)
     setLoginError(null)
-    const result = await login(loginEmail.trim(), loginPassword)
-    setLoginSubmitting(false)
-    if (!result.success) {
-      setLoginError(result.error || t('mithril_home_error_login_failed'))
-      return
+    try {
+      const result = await login(loginEmail.trim(), loginPassword)
+      if (!result.success) {
+        setLoginError(result.error || t('mithril_home_error_login_failed'))
+        return
+      }
+      setLoginOpen(false)
+      setLoginEmail('')
+      setLoginPassword('')
+    } catch {
+      setLoginError(t('mithril_home_error_login_failed'))
+    } finally {
+      setLoginSubmitting(false)
     }
-    setLoginOpen(false)
-    setLoginEmail('')
-    setLoginPassword('')
   }
 
   // Once login succeeds while a submit was pending, continue automatically.

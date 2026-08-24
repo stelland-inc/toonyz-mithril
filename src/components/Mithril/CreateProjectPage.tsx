@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { BookText, ImagePlay, Shell, TvMinimalPlay, ScrollText, Clapperboard, ArrowLeft, Loader2 } from 'lucide-react';
 import { Input } from '@/components/shadcnUI/Input';
@@ -101,6 +101,17 @@ const CATEGORY_VARIANTS: Record<CategoryId, VariantOption[]> = {
 const CATEGORY_IDS = Object.keys(CATEGORY_VARIANTS) as CategoryId[];
 
 export default function CreateProjectPage() {
+  return (
+    <Suspense fallback={null}>
+      <CreateProjectPageContent />
+    </Suspense>
+  );
+}
+
+// useSearchParams() below opts this subtree out of static rendering — Next.js
+// 14 requires a Suspense boundary around it or the production build fails
+// (see https://nextjs.org/docs/messages/missing-suspense-with-csr-bailout).
+function CreateProjectPageContent() {
   const router = useRouter();
   const { user } = useMithrilAuth();
   const searchParams = useSearchParams();

@@ -6,6 +6,8 @@ import { CostProvider } from "../CostContext";
 import { StageSidebarProvider } from "../StageSidebarContext";
 import { MithrilProvider, useMithril } from "../MithrilContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { interpolate, type TranslationKey } from "@/lib/i18n";
 import { useGuidedIngest } from "./hooks/useGuidedIngest";
 import { useGuidedAdaptation } from "./hooks/useGuidedAdaptation";
 import { useGuidedDesign } from "./hooks/useGuidedDesign";
@@ -45,29 +47,30 @@ const STEP_ORDER: PipelineStep[] = [
   "frames",
 ];
 
-const STEP_LABELS: Record<PipelineStep, string> = {
-  ingest: "원고를 준비하는 중...",
-  adaptation: "스토리를 각색하는 중...",
-  design: "캐릭터를 디자인하는 중...",
-  storyboard: "스토리보드를 만드는 중...",
-  propbg: "소품·배경을 만드는 중...",
-  frames: "이미지를 생성하는 중...",
-  done: "영상 생성 단계로 이동하는 중...",
+const STEP_LABEL_KEYS: Record<PipelineStep, TranslationKey> = {
+  ingest: "mithril_quickstart_step_ingest",
+  adaptation: "mithril_quickstart_step_adaptation",
+  design: "mithril_quickstart_step_design",
+  storyboard: "mithril_quickstart_step_storyboard",
+  propbg: "mithril_quickstart_step_propbg",
+  frames: "mithril_quickstart_step_frames",
+  done: "mithril_quickstart_step_done",
 };
 
 // Shown in the error banner so a failure is attributable to a specific stage.
-const STEP_ERROR_LABELS: Record<Exclude<PipelineStep, "done">, string> = {
-  ingest: "원고 준비",
-  adaptation: "스토리 각색",
-  design: "캐릭터 디자인",
-  storyboard: "스토리보드 생성",
-  propbg: "소품·배경 생성",
-  frames: "이미지 생성",
+const STEP_ERROR_LABEL_KEYS: Record<Exclude<PipelineStep, "done">, TranslationKey> = {
+  ingest: "mithril_quickstart_step_error_ingest",
+  adaptation: "mithril_quickstart_step_error_adaptation",
+  design: "mithril_quickstart_step_error_design",
+  storyboard: "mithril_quickstart_step_error_storyboard",
+  propbg: "mithril_quickstart_step_error_propbg",
+  frames: "mithril_quickstart_step_error_frames",
 };
 
 function QuickstartIngestContent() {
   const { currentProjectId, setCurrentStage } = useMithril();
   const { currentProject } = useProject();
+  const { t } = useLanguage();
 
   const ingest = useGuidedIngest();
   const adaptation = useGuidedAdaptation();
@@ -77,6 +80,11 @@ function QuickstartIngestContent() {
   const frames = useGuidedFrames();
 
   const [step, setStep] = useState<PipelineStep>("ingest");
+  // The staged text (written by the homepage into sessionStorage before it
+  // navigated here) can legitimately be gone — a different tab, a cleared
+  // session, or the quota guard in `page.tsx` refusing to write it. Surface
+  // that as a recoverable error instead of leaving the spinner running forever.
+  const [missingStagedText, setMissingStagedText] = useState(false);
 
   const ingestStartedRef = useRef(false);
   const textRef = useRef<{ text: string; fileName: string } | null>(null);
@@ -101,7 +109,10 @@ function QuickstartIngestContent() {
     } catch {
       staged = null;
     }
-    if (!staged?.text) return;
+    if (!staged?.text) {
+      setMissingStagedText(true);
+      return;
+    }
     textRef.current = staged;
     ingestStartedRef.current = true;
     void ingest.run(staged.text, { fileName: staged.fileName });
@@ -251,8 +262,10 @@ function QuickstartIngestContent() {
       return;
     }
     if (errorStep === "propbg") {
+      // No startedRef for this stage — the effect above (gated on
+      // propBg.phase === "idle") is the sole launcher, so reset() alone
+      // is enough to re-trigger it without a duplicate run.
       propBg.reset();
-      void propBg.run();
       return;
     }
     if (errorStep === "frames") {
@@ -267,12 +280,34 @@ function QuickstartIngestContent() {
   const stepIndex = STEP_ORDER.indexOf(step);
   const statusLabel =
     step === "ingest" && ingest.phase === "uploading"
-      ? "원고를 업로드하는 중..."
+      ? t("mithril_quickstart_status_uploading")
       : step === "ingest" && ingest.phase === "converting"
-        ? "캐릭터 ID를 분석하는 중..."
+        ? t("mithril_quickstart_status_converting")
         : step === "ingest" && ingest.phase === "splitting"
-          ? "스토리를 분할하는 중..."
-          : STEP_LABELS[step];
+          ? t("mithril_quickstart_status_splitting")
+          : t(STEP_LABEL_KEYS[step]);
+
+  if (missingStagedText) {
+    return (
+      <div className="min-h-screen bg-[#0A0A0A] text-white flex items-center justify-center px-6">
+        <div className="w-full max-w-md flex flex-col items-center gap-5 text-center">
+          <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center">
+            <AlertTriangle className="text-red-400" size={22} />
+          </div>
+          <div>
+            <p className="text-[15px] font-semibold text-white mb-1">{t("mithril_quickstart_missing_text_title")}</p>
+            <p className="text-[13px] text-white/50">{t("mithril_quickstart_missing_text_body")}</p>
+          </div>
+          <a
+            href="/"
+            className="flex items-center gap-1.5 px-5 py-2 rounded-lg border border-white/10 text-white/60 hover:text-white hover:border-white/20 text-[13px] transition-colors"
+          >
+            <ArrowLeft size={14} /> {t("mithril_quickstart_go_home")}
+          </a>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#0A0A0A] text-white flex items-center justify-center px-6">
@@ -284,22 +319,22 @@ function QuickstartIngestContent() {
             </div>
             <div>
               <p className="text-[15px] font-semibold text-white mb-1">
-                {STEP_ERROR_LABELS[errorStep]} 단계에서 실패했어요
+                {interpolate(t("mithril_quickstart_error_step_failed"), { step: t(STEP_ERROR_LABEL_KEYS[errorStep]) })}
               </p>
-              <p className="text-[13px] text-white/50">{errorMessage || "알 수 없는 오류가 발생했습니다."}</p>
+              <p className="text-[13px] text-white/50">{errorMessage || t("mithril_quickstart_error_unknown")}</p>
             </div>
             <div className="flex items-center gap-3 mt-2">
               <button
                 onClick={handleRetry}
                 className="px-5 py-2 rounded-lg bg-[#619CD1] hover:bg-[#4A85BA] text-white text-[13px] font-semibold transition-colors"
               >
-                다시 시도
+                {t("mithril_quickstart_retry")}
               </button>
               <a
                 href="/"
                 className="flex items-center gap-1.5 px-5 py-2 rounded-lg border border-white/10 text-white/60 hover:text-white hover:border-white/20 text-[13px] transition-colors"
               >
-                <ArrowLeft size={14} /> 홈으로
+                <ArrowLeft size={14} /> {t("mithril_quickstart_go_home")}
               </a>
             </div>
           </>
@@ -318,7 +353,7 @@ function QuickstartIngestContent() {
                   {stepIndex + 1} / {STEP_ORDER.length}
                 </p>
               )}
-              <p className="text-[13px] text-white/40 mt-1">잠시만 기다려주세요 — 자동으로 다음 단계로 이동합니다.</p>
+              <p className="text-[13px] text-white/40 mt-1">{t("mithril_quickstart_footer_wait")}</p>
             </div>
           </>
         )}

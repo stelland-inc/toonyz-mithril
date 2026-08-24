@@ -19,7 +19,7 @@ import type {
   VideoSubmitResponse,
   VideoStatusResponse,
 } from "./types";
-import { ASPECT_RATIOS } from "./types";
+import { ASPECT_RATIOS, isValidAspectRatio } from "./types";
 import type { AspectRatio } from "./providers/types";
 import type { Scene } from "../StoryboardGenerator/types";
 import {
@@ -211,7 +211,7 @@ export default function VideoGenerator() {
             savedVideoClips = await getVideoClips(currentProjectId);
             if (savedVideoMeta?.aspectRatio) {
               setAspectRatio(savedVideoMeta.aspectRatio);
-            } else if (pipelineSettings.aspectRatio) {
+            } else if (isValidAspectRatio(pipelineSettings.aspectRatio)) {
               // No aspect ratio chosen yet at this stage — fall back to the quick-start pick.
               setAspectRatio(pipelineSettings.aspectRatio);
             }
