@@ -38,6 +38,7 @@ import { detectSeedanceAlert, requiresBgmStripping, stripBgmFromPrompt } from ".
 import VideoInpaintEditor from "@/components/Mithril/VideoInpaint/VideoInpaintEditor";
 import { useConfirmDelete, type ConfirmDeleteOptions } from "../shared/ConfirmDeleteDialog";
 import AssetSidebar from "./AssetSidebar";
+import ClipReviewModal from "./ClipReviewModal";
 import { HookTypeBadge } from "../StoryAdaptation/components/HookTypeBadge";
 import { getStoryAdaptations } from "../services/firestore/storyAdaptation";
 import type { AdaptedScene } from "../services/firestore/types";
@@ -673,6 +674,9 @@ export default function WebnovelTrailer() {
 
   // ── Inpaint modal ────────────────────────────────────────
   const [inpaintModal, setInpaintModal] = useState<{ frameId: string; variant: 'A' | 'B' | 'C' | 'D'; videoUrl: string } | null>(null);
+
+  // ── Clip review modal — all clip images of the current part in one popup ──
+  const [isReviewOpen, setIsReviewOpen] = useState(false);
 
   // ── #598: delete confirmation + asset sidebar ────────────
   const { requestDelete, confirmDeleteDialog } = useConfirmDelete();
@@ -2789,6 +2793,16 @@ export default function WebnovelTrailer() {
                 {t("trailer_add_clip")}
               </button>
 
+              <button
+                onClick={() => setIsReviewOpen(true)}
+                disabled={filteredFrames.length === 0}
+                className="flex items-center gap-1 py-2 px-4 rounded-lg text-sm font-medium bg-gray-800 hover:bg-gray-700 text-white transition-colors disabled:opacity-50"
+                title={t("trailer_review_tooltip")}
+              >
+                <Eye className="h-4 w-4" />
+                {t("trailer_review")}
+              </button>
+
               {isGeneratingAll ? (
                 <button
                   onClick={handleStop}
@@ -2849,6 +2863,15 @@ export default function WebnovelTrailer() {
                 style={{ width: `${(completedCount / filteredFrames.length) * 100}%` }}
               />
             </div>
+          )}
+
+          {/* ── Clip Review Modal ── */}
+          {isReviewOpen && (
+            <ClipReviewModal
+              frames={filteredFrames}
+              aspectRatio={aspectRatio}
+              onClose={() => setIsReviewOpen(false)}
+            />
           )}
 
           {/* Clip cards */}
