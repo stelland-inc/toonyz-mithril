@@ -16,6 +16,7 @@ import {
   saveWebnovelTrailerClip,
   saveWebnovelTrailerClipsBatch,
   updateWebnovelTrailerClipStatus,
+  updateWebnovelTrailerClipPromptSourceKo,
   deleteWebnovelTrailerClip,
   clearWebnovelTrailerPart,
   mapJobToClipUpdate,
@@ -32,6 +33,8 @@ import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-s
 import { updateProject } from "../services/firestore/projects";
 import type { WebnovelTrailerFrame, WebnovelTrailerColumnMapping } from "./types";
 import { DEFAULT_WEBNOVEL_MAPPING } from "./types";
+import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
+import TranslationBadge from "../shared/TranslationBadge";
 import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
 import { buildFramesFromStoryboardClips } from "./utils/storyboardImport";
 import { detectSeedanceAlert, requiresBgmStripping, stripBgmFromPrompt } from "./utils/apiSelector";
@@ -70,6 +73,8 @@ interface TrailerClipCardProps {
   onGenerateAllVariants: (id: string) => void;
   onDelete: (id: string) => void;
   onUpdatePrompt: (id: string, field: PromptField, value: string) => void;
+  /** "Keep Korean" (#803) — only applies to `videoPromptA`-`D`. */
+  onKeepKoreanPrompt: (id: string, field: VariantPromptField) => void;
   onUpdateStartImage: (id: string, data: string | null) => void;
   onUpdateVariantImage: (id: string, variant: 'A' | 'B' | 'C' | 'D', data: string | null) => void;
   onUpdateDuration: (id: string, duration: string) => void;
@@ -195,6 +200,7 @@ function TrailerClipCard({
   onGenerateAllVariants,
   onDelete,
   onUpdatePrompt,
+  onKeepKoreanPrompt,
   onUpdateStartImage,
   onUpdateVariantImage,
   onUpdateDuration,
@@ -457,6 +463,12 @@ function TrailerClipCard({
                 : <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />}
               <span className="text-sm font-semibold text-gray-100 truncate">{promptFieldLabel}</span>
             </button>
+            {frame.promptSourceKo?.[promptField] && (
+              <TranslationBadge
+                sourceKo={frame.promptSourceKo[promptField]}
+                onKeepKorean={() => onKeepKoreanPrompt(frame.id, promptField)}
+              />
+            )}
             {isPromptOpen && (
               <button
                 type="button"
@@ -663,6 +675,7 @@ export default function WebnovelTrailer() {
   } = useMithril();
   const { currentProject } = useProject();
   const { toast } = useToast();
+  const { save: translatePromptOnSave } = useTranslateOnSave();
 
   // ── Directing style ──────────────────────────────────────
   const [selectedStyleId, setSelectedStyleId] = useState<string | undefined>(currentProject?.styleId ?? undefined);
@@ -1710,25 +1723,84 @@ export default function WebnovelTrailer() {
     editDebounceRef.current.set(key, timer);
   }, [currentProjectId]);
 
+  const VARIANT_PROMPT_FIELDS = useMemo(
+    () => new Set<PromptField>(['videoPromptA', 'videoPromptB', 'videoPromptC', 'videoPromptD']),
+    []
+  );
+
+  // Variant video prompts (#803): translate on debounce settle, not per
+  // keystroke. Fires the same 800ms after the last edit as debounceSaveClip,
+  // but — when the settled value contains Korean — translates it first and
+  // writes the translated value + `promptSourceKo[field]` together.
+  const debounceSaveVariantPrompt = useCallback((frame: WebnovelTrailerFrame, field: VariantPromptField, value: string) => {
+    if (!currentProjectId) return;
+    const key = frame.id;
+    const existing = editDebounceRef.current.get(key);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      editDebounceRef.current.delete(key);
+      const projectId = currentProjectId;
+      void (async () => {
+        const result = await translatePromptOnSave(value, 'video', projectId);
+        if (result.translated) {
+          setFrames((prev) =>
+            prev.map((f) =>
+              f.id === frame.id
+                ? { ...f, [field]: result.finalValue, promptSourceKo: { ...(f.promptSourceKo || {}), [field]: result.sourceKo as string } }
+                : f
+            )
+          );
+        }
+        const clipId = buildClipId(frame);
+        updateWebnovelTrailerClipStatus(projectId, clipId, { [field]: result.finalValue } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]).catch(console.error);
+        if (result.translated) {
+          updateWebnovelTrailerClipPromptSourceKo(projectId, clipId, field, result.sourceKo).catch(console.error);
+        }
+      })();
+    }, 800);
+    editDebounceRef.current.set(key, timer);
+  }, [currentProjectId, translatePromptOnSave]);
+
   const updatePrompt = useCallback((id: string, field: PromptField, value: string) => {
     setFrames((prev) => {
       const updated = prev.map((f) => (f.id === id ? { ...f, [field]: value } : f));
       const frame = updated.find((f) => f.id === id);
       if (frame) {
+        if (VARIANT_PROMPT_FIELDS.has(field)) {
+          debounceSaveVariantPrompt(frame, field as VariantPromptField, value);
+          return updated;
+        }
         const firestoreField =
           field === 'soraPrompt' ? { soraPrompt: value } :
           field === 'veoPromptOverride' ? { veoPromptOverride: value } :
           field === 'pixaiPrompt' ? { pixaiPrompt: value } :
-          field === 'videoPromptA' ? { videoPromptA: value } :
-          field === 'videoPromptB' ? { videoPromptB: value } :
-          field === 'videoPromptC' ? { videoPromptC: value } :
-          field === 'videoPromptD' ? { videoPromptD: value } :
           { videoPrompt: value };
         debounceSaveClip(frame, firestoreField);
       }
       return updated;
     });
-  }, [debounceSaveClip]);
+  }, [debounceSaveClip, debounceSaveVariantPrompt, VARIANT_PROMPT_FIELDS]);
+
+  // "Keep Korean" (#803): writes the Korean source back as the canonical
+  // field value and clears the stored source, bypassing translation. This is
+  // the simplified version of the issue's suggested behavior — it does not
+  // persist a separate translation-exempt flag, so a later edit of the same
+  // field is translated again.
+  const keepKoreanPrompt = useCallback((id: string, field: VariantPromptField) => {
+    if (!currentProjectId) return;
+    const projectId = currentProjectId;
+    setFrames((prev) => {
+      const frame = prev.find((f) => f.id === id);
+      const koreanValue = frame?.promptSourceKo?.[field];
+      if (!frame || koreanValue == null) return prev;
+      const nextSourceKo = { ...(frame.promptSourceKo || {}) };
+      delete nextSourceKo[field];
+      const clipId = buildClipId(frame);
+      updateWebnovelTrailerClipStatus(projectId, clipId, { [field]: koreanValue } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]).catch(console.error);
+      updateWebnovelTrailerClipPromptSourceKo(projectId, clipId, field, null).catch(console.error);
+      return prev.map((f) => (f.id === id ? { ...f, [field]: koreanValue, promptSourceKo: nextSourceKo } : f));
+    });
+  }, [currentProjectId]);
 
   const handleInpaintComplete = useCallback(async (editedVideoUrl: string, editedS3FileName?: string | null) => {
     if (!inpaintModal) return;
@@ -2937,6 +3009,7 @@ export default function WebnovelTrailer() {
                 onGenerateAllVariants={generateAllVariants}
                 onDelete={deleteFrame}
                 onUpdatePrompt={updatePrompt}
+                onKeepKoreanPrompt={keepKoreanPrompt}
                 onUpdateStartImage={updateStartImage}
                 onUpdateVariantImage={updateVariantImage}
                 onUpdateDuration={updateDuration}

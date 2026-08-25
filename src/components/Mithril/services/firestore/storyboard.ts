@@ -3,6 +3,7 @@ import {
   getDoc,
   setDoc,
   deleteDoc,
+  deleteField,
   collection,
   getDocs,
   updateDoc,
@@ -225,6 +226,24 @@ export async function updateClipField(
 ): Promise<void> {
   const docRef = getClipRef(projectId, sceneIndex, clipIndex);
   await updateDoc(docRef, { [field]: value });
+}
+
+/**
+ * Set or clear the Korean source text for one prompt field on a clip (#803).
+ * `value === null` clears the field via `deleteField()` — writing `undefined`
+ * or `""` would not remove the key from the `promptSourceKo` map.
+ */
+export async function updateClipPromptSourceKo(
+  projectId: string,
+  sceneIndex: number,
+  clipIndex: number,
+  field: string,
+  value: string | null
+): Promise<void> {
+  const docRef = getClipRef(projectId, sceneIndex, clipIndex);
+  await updateDoc(docRef, {
+    [`promptSourceKo.${field}`]: value === null ? deleteField() : value,
+  });
 }
 
 /**
@@ -581,6 +600,25 @@ export async function updatePartClipField(
 ): Promise<void> {
   const ref = getPartClipRef(projectId, partIndex, sceneIndex, clipIndex);
   await updateDoc(ref, { [field]: value } as UpdateData<DocumentData>);
+}
+
+/**
+ * Set or clear the Korean source text for one prompt field on a clip within
+ * a specific part (#803). See `updateClipPromptSourceKo` for the `null`
+ * (clear) semantics.
+ */
+export async function updatePartClipPromptSourceKo(
+  projectId: string,
+  partIndex: number,
+  sceneIndex: number,
+  clipIndex: number,
+  field: string,
+  value: string | null
+): Promise<void> {
+  const ref = getPartClipRef(projectId, partIndex, sceneIndex, clipIndex);
+  await updateDoc(ref, {
+    [`promptSourceKo.${field}`]: value === null ? deleteField() : value,
+  } as UpdateData<DocumentData>);
 }
 
 /**

@@ -9,6 +9,14 @@ import EditablePromptCell from "./EditablePromptCell";
 
 export type OnUpdatePrompt = (sceneIndex: number, clipIndex: number, field: EditableClipField, value: string) => void;
 export type GetOriginalPrompt = (sceneIndex: number, clipIndex: number, field: EditableClipField) => string | null;
+export type OnUpdatePromptSourceKo = (sceneIndex: number, clipIndex: number, field: EditableClipField, value: string | null) => void;
+
+export interface StoryboardColumnRenderCtx {
+  onUpdatePrompt: OnUpdatePrompt;
+  getOriginalPrompt: GetOriginalPrompt;
+  onUpdatePromptSourceKo: OnUpdatePromptSourceKo;
+  projectId: string | null;
+}
 
 export interface StoryboardColumnDef {
   key: string;
@@ -19,8 +27,7 @@ export interface StoryboardColumnDef {
     row: Continuity,
     sceneIndex: number,
     clipIndex: number,
-    onUpdatePrompt: OnUpdatePrompt,
-    getOriginalPrompt: GetOriginalPrompt
+    ctx: StoryboardColumnRenderCtx
   ) => ReactNode;
 }
 
@@ -29,6 +36,23 @@ interface BuildColumnsCtx {
   language: Language;
   showTrailerColumns: boolean;
 }
+
+// Fields whose manual edits get translated Korean->English on save (#803).
+// Everything else (story, dialogue*, sfx*, bgm*, backgroundId*, attention*)
+// is out of scope — those never reach an image/video provider directly.
+const TRANSLATE_KIND_BY_FIELD: Partial<Record<EditableClipField, "image" | "video">> = {
+  imagePromptA: "image",
+  imagePromptB: "image",
+  imagePromptC: "image",
+  imagePromptD: "image",
+  videoPromptA: "video",
+  videoPromptB: "video",
+  videoPromptC: "video",
+  videoPromptD: "video",
+  videoPrompt: "video",
+  soraVideoPrompt: "video",
+  veoVideoPrompt: "video",
+};
 
 // Simple field-backed column: value = row[field], edits go through onUpdatePrompt/getOriginalPrompt for `field`.
 function fieldColumn(
@@ -43,12 +67,16 @@ function fieldColumn(
     category,
     header,
     tdClassName,
-    render: (row, sceneIndex, clipIndex, onUpdatePrompt, getOriginalPrompt) => (
+    render: (row, sceneIndex, clipIndex, { onUpdatePrompt, getOriginalPrompt, onUpdatePromptSourceKo, projectId }) => (
       <EditablePromptCell
         value={options?.getValue ? options.getValue(row) : (row[key as keyof Continuity] as string) || ""}
         originalValue={getOriginalPrompt(sceneIndex, clipIndex, key)}
         onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, key, newValue)}
         placeholderKey={options?.placeholderKey}
+        translateKind={TRANSLATE_KIND_BY_FIELD[key]}
+        projectId={projectId ?? undefined}
+        sourceKo={row.promptSourceKo?.[key] ?? null}
+        onSaveSourceKo={(value) => onUpdatePromptSourceKo(sceneIndex, clipIndex, key, value)}
       />
     ),
   };
@@ -104,12 +132,16 @@ export function buildStoryboardColumns({ dictionary, language, showTrailerColumn
       category: "detail",
       header: phrase(dictionary, "table_sora_video_prompt", language),
       tdClassName: "px-4 py-4 text-sm text-blue-600 dark:text-blue-300 min-w-[200px]",
-      render: (row, sceneIndex, clipIndex, onUpdatePrompt, getOriginalPrompt) =>
+      render: (row, sceneIndex, clipIndex, { onUpdatePrompt, getOriginalPrompt, onUpdatePromptSourceKo, projectId }) =>
         row.directionAnalysis ? (
           <EditablePromptCell
             value={row.soraVideoPrompt}
             originalValue={getOriginalPrompt(sceneIndex, clipIndex, "soraVideoPrompt")}
             onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, "soraVideoPrompt", newValue)}
+            translateKind="video"
+            projectId={projectId ?? undefined}
+            sourceKo={row.promptSourceKo?.soraVideoPrompt ?? null}
+            onSaveSourceKo={(value) => onUpdatePromptSourceKo(sceneIndex, clipIndex, "soraVideoPrompt", value)}
           />
         ) : (
           <span className="badge badge-ghost badge-sm text-xs opacity-50">
@@ -122,12 +154,16 @@ export function buildStoryboardColumns({ dictionary, language, showTrailerColumn
       category: "detail",
       header: phrase(dictionary, "table_veo_video_prompt", language),
       tdClassName: "px-4 py-4 text-sm text-purple-600 dark:text-purple-300 min-w-[200px]",
-      render: (row, sceneIndex, clipIndex, onUpdatePrompt, getOriginalPrompt) =>
+      render: (row, sceneIndex, clipIndex, { onUpdatePrompt, getOriginalPrompt, onUpdatePromptSourceKo, projectId }) =>
         row.directionAnalysis ? (
           <EditablePromptCell
             value={row.veoVideoPrompt}
             originalValue={getOriginalPrompt(sceneIndex, clipIndex, "veoVideoPrompt")}
             onSave={(newValue) => onUpdatePrompt(sceneIndex, clipIndex, "veoVideoPrompt", newValue)}
+            translateKind="video"
+            projectId={projectId ?? undefined}
+            sourceKo={row.promptSourceKo?.veoVideoPrompt ?? null}
+            onSaveSourceKo={(value) => onUpdatePromptSourceKo(sceneIndex, clipIndex, "veoVideoPrompt", value)}
           />
         ) : (
           <span className="badge badge-ghost badge-sm text-xs opacity-50">

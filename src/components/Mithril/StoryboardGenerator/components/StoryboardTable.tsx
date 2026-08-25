@@ -26,7 +26,7 @@ export default function StoryboardTable({
   showTrailerColumns = false,
 }: StoryboardTableProps) {
   const { language, dictionary } = useLanguage();
-  const { updateClipPrompt, getOriginalClipPrompt, updateSceneStyle } = useMithril();
+  const { updateClipPrompt, updateClipPromptSourceKo, getOriginalClipPrompt, updateSceneStyle, currentProjectId } = useMithril();
   const [showDetails, setShowDetails] = useState(false);
 
   const columns = buildStoryboardColumns({ dictionary, language, showTrailerColumns });
@@ -169,6 +169,8 @@ export default function StoryboardTable({
                     columns={visibleColumns}
                     onUpdatePrompt={updateClipPrompt}
                     getOriginalPrompt={getOriginalClipPrompt}
+                    onUpdatePromptSourceKo={updateClipPromptSourceKo}
+                    projectId={currentProjectId}
                   />
                 ))}
               </React.Fragment>

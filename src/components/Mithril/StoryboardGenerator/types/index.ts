@@ -42,6 +42,9 @@ export interface Continuity {
   trailerScriptEn?: string;
   // Direction analysis (Stage 4c — optional until direction analysis job completes)
   directionAnalysis?: import('../../services/firestore/types').DirectionAnalysis;
+  // Korean source text for translate-on-save prompt fields, keyed by field
+  // name (#803). English stays canonical; this holds what the director typed.
+  promptSourceKo?: Record<string, string>;
 }
 
 export interface RubricScores {

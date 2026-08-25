@@ -3,20 +3,37 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Pencil, Check, RotateCcw } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { phrase } from "@/utils/phrases";
+import type { TranslationKey } from "@/lib/i18n";
+import { useTranslateOnSave } from "../../hooks/useTranslateOnSave";
+import TranslationBadge from "../../shared/TranslationBadge";
 
 export default function EditablePromptCell({
   value,
   originalValue,
   onSave,
   placeholderKey,
+  translateKind,
+  projectId,
+  sourceKo,
+  onSaveSourceKo,
 }: {
   value: string;
   originalValue: string | null;
   onSave: (newValue: string) => void;
   placeholderKey?: string;
+  /**
+   * When set, edits to this field are translated Korean->English on save
+   * (#803). Requires `projectId` and `onSaveSourceKo` to also be set.
+   */
+  translateKind?: "image" | "video";
+  projectId?: string;
+  /** Korean source text currently stored for this field, if any. */
+  sourceKo?: string | null;
+  /** Writes/clears `promptSourceKo[field]` for this cell's field. */
+  onSaveSourceKo?: (value: string | null) => void;
 }) {
-  const { language, dictionary } = useLanguage();
+  const { t } = useLanguage();
+  const { save: translateOnSave, isTranslating } = useTranslateOnSave();
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(value);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -37,8 +54,15 @@ export default function EditablePromptCell({
     }
   }, [isEditing]);
 
-  const handleSave = () => {
-    onSave(editValue);
+  const handleSave = async () => {
+    if (translateKind && projectId && onSaveSourceKo) {
+      const result = await translateOnSave(editValue, translateKind, projectId);
+      onSave(result.finalValue);
+      onSaveSourceKo(result.sourceKo);
+      setEditValue(result.finalValue);
+    } else {
+      onSave(editValue);
+    }
     setIsEditing(false);
   };
 
@@ -46,8 +70,18 @@ export default function EditablePromptCell({
     if (originalValue !== null) {
       onSave(originalValue);
       setEditValue(originalValue);
+      // Reset means "back to the generated prompt", never "back to my
+      // Korean" — always clear the stored Korean source on reset.
+      onSaveSourceKo?.(null);
     }
     setIsEditing(false);
+  };
+
+  const handleKeepKorean = () => {
+    if (sourceKo == null) return;
+    onSave(sourceKo);
+    setEditValue(sourceKo);
+    onSaveSourceKo?.(null);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -73,26 +107,27 @@ export default function EditablePromptCell({
             e.target.style.height = e.target.scrollHeight + "px";
           }}
           onKeyDown={handleKeyDown}
-          placeholder={placeholderKey ? phrase(dictionary, placeholderKey, language) : ""}
+          placeholder={placeholderKey ? t(placeholderKey as TranslationKey) : ""}
           className="w-full min-h-[60px] p-2 text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none resize-none"
         />
         <div className="flex items-center gap-2">
           <button
             onClick={handleSave}
-            className="flex items-center gap-1 px-2 py-1 text-xs bg-green-600 hover:bg-green-700 text-white rounded transition-colors"
-            title={phrase(dictionary, "storyboard_edit_save_hint", language)}
+            disabled={isTranslating}
+            className="flex items-center gap-1 px-2 py-1 text-xs bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white rounded transition-colors"
+            title={t("storyboard_edit_save_hint")}
           >
             <Check className="w-3 h-3" />
-            {phrase(dictionary, "storyboard_edit_save", language)}
+            {isTranslating ? t("prompt_translate_translating") : t("storyboard_edit_save")}
           </button>
           {originalValue !== null && (
             <button
               onClick={handleReset}
               className="flex items-center gap-1 px-2 py-1 text-xs bg-gray-500 hover:bg-gray-600 text-white rounded transition-colors"
-              title={phrase(dictionary, "storyboard_edit_reset_hint", language)}
+              title={t("storyboard_edit_reset_hint")}
             >
               <RotateCcw className="w-3 h-3" />
-              {phrase(dictionary, "storyboard_edit_reset", language)}
+              {t("storyboard_edit_reset")}
             </button>
           )}
         </div>
@@ -103,13 +138,18 @@ export default function EditablePromptCell({
   return (
     <div className="group relative">
       <div className="whitespace-pre-wrap pr-6">
-        {value || <span className="text-gray-400 italic">{phrase(dictionary, "storyboard_edit_empty", language)}</span>}
+        {value || <span className="text-gray-400 italic">{t("storyboard_edit_empty")}</span>}
       </div>
+      {sourceKo && (
+        <div className="mt-1">
+          <TranslationBadge sourceKo={sourceKo} onKeepKorean={handleKeepKorean} />
+        </div>
+      )}
       <div className="absolute top-0 right-0 flex items-center gap-1">
         <button
           onClick={() => setIsEditing(true)}
           className="p-1 text-gray-400 hover:text-[#619CD1] opacity-0 group-hover:opacity-100 transition-opacity"
-          title={phrase(dictionary, "storyboard_edit_button", language)}
+          title={t("storyboard_edit_button")}
         >
           <Pencil className="w-3.5 h-3.5" />
         </button>
@@ -117,14 +157,14 @@ export default function EditablePromptCell({
           <button
             onClick={handleReset}
             className="p-1 text-amber-500 hover:text-amber-600 opacity-0 group-hover:opacity-100 transition-opacity"
-            title={phrase(dictionary, "storyboard_edit_reset_hint", language)}
+            title={t("storyboard_edit_reset_hint")}
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
         )}
       </div>
       {hasChanges && (
-        <div className="absolute top-0 left-0 w-1 h-full bg-amber-400 rounded-l -ml-2" title={phrase(dictionary, "storyboard_edit_modified", language)} />
+        <div className="absolute top-0 left-0 w-1 h-full bg-amber-400 rounded-l -ml-2" title={t("storyboard_edit_modified")} />
       )}
     </div>
   );

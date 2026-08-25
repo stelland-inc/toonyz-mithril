@@ -878,6 +878,9 @@ export interface BackgroundDocument {
   matchedLocationUnresolved?: boolean;
   // Glossary version at the time this background was generated (#771 B2-c).
   glossaryVersion?: number;
+  // Korean source text for the translate-on-save visual description field
+  // (#803). English (`description`) stays canonical.
+  descriptionSourceKo?: string;
 }
 
 // ============================================
@@ -1151,6 +1154,9 @@ export interface ClipDocument {
   selectedBgId: string | null;
   // Direction analysis (Stage 4c — optional, filled after direction analysis job completes)
   directionAnalysis?: DirectionAnalysis;
+  // Korean source text for translate-on-save prompt fields, keyed by field
+  // name (#803). English stays canonical; this holds what the director typed.
+  promptSourceKo?: Record<string, string>;
 }
 
 // ============================================
@@ -1174,6 +1180,9 @@ export interface ImageGenDocument {
   }>;
   charNameOverrides?: Record<string, string>;
   styleId?: string; // Directing style preset id (e.g. "wkw-itmfl")
+  // Korean source text for the translate-on-save style prompt field (#803).
+  // `stylePrompt` stays canonical (English).
+  stylePromptSourceKo?: string;
 }
 
 export interface ImageGenFrameDocument {
@@ -1419,6 +1428,7 @@ export interface UpdateBackgroundInput {
   matchedLocationId?: string;
   locationNumber?: string;
   glossaryVersion?: number;
+  descriptionSourceKo?: string | null;
 }
 
 export interface SaveSceneInput {
@@ -1469,6 +1479,7 @@ export interface SaveClipInput {
   imageRef?: string;
   selectedBgId?: string | null;
   directionAnalysis?: DirectionAnalysis;
+  promptSourceKo?: Record<string, string>;
 }
 
 export interface UpdateClipInput {
@@ -1514,6 +1525,7 @@ export interface UpdateClipInput {
   imageRef?: string;
   selectedBgId?: string | null;
   directionAnalysis?: DirectionAnalysis;
+  promptSourceKo?: Record<string, string>;
 }
 
 export interface SaveVideoClipInput {

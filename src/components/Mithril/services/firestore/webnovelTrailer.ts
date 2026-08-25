@@ -3,6 +3,8 @@ import {
   getDoc,
   setDoc,
   deleteDoc,
+  deleteField,
+  updateDoc,
   collection,
   getDocs,
   writeBatch,
@@ -88,6 +90,9 @@ export interface WebnovelTrailerClipDocument {
   s3FileNameB?: string | null;
   s3FileNameC?: string | null;
   s3FileNameD?: string | null;
+  // Korean source text for translate-on-save video prompt fields, keyed by
+  // field name (#803).
+  promptSourceKo?: Record<string, string>;
 }
 
 export interface SaveWebnovelTrailerClipInput {
@@ -124,6 +129,7 @@ export interface SaveWebnovelTrailerClipInput {
   attentionAction?: string;
   attentionExpression?: string;
   attentionMood?: string;
+  promptSourceKo?: Record<string, string>;
 }
 
 export interface UpdateWebnovelTrailerClipInput {
@@ -182,6 +188,7 @@ export interface UpdateWebnovelTrailerClipInput {
   s3FileNameB?: string | null;
   s3FileNameC?: string | null;
   s3FileNameD?: string | null;
+  promptSourceKo?: Record<string, string>;
 }
 
 // ============================================
@@ -385,6 +392,24 @@ export async function updateWebnovelTrailerClipStatus(
   );
   const docRef = getWebnovelTrailerClipRef(projectId, clipId);
   await setDoc(docRef, cleanUpdates, { merge: true });
+}
+
+/**
+ * Set or clear the Korean source text for one video prompt field on a
+ * webnovel trailer clip (#803). `value === null` clears the field via
+ * `deleteField()` — writing `undefined` or `""` would not remove the key
+ * from the `promptSourceKo` map.
+ */
+export async function updateWebnovelTrailerClipPromptSourceKo(
+  projectId: string,
+  clipId: string,
+  field: string,
+  value: string | null
+): Promise<void> {
+  const docRef = getWebnovelTrailerClipRef(projectId, clipId);
+  await updateDoc(docRef, {
+    [`promptSourceKo.${field}`]: value === null ? deleteField() : value,
+  });
 }
 
 export async function deleteWebnovelTrailerClip(projectId: string, clipId: string): Promise<void> {

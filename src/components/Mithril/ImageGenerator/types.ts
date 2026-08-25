@@ -70,6 +70,9 @@ export interface ImageGenSettings {
   stylePrompt: string;
   aspectRatio: ImageGenAspectRatio;
   styleId?: string; // Directing style preset id (e.g. "wkw-itmfl")
+  // Korean source text for the translate-on-save style prompt field (#803).
+  // `stylePrompt` stays canonical (English).
+  stylePromptSourceKo?: string;
 }
 
 /**

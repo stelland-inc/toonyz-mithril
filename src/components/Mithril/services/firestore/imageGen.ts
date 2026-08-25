@@ -66,7 +66,8 @@ export async function saveImageGenMeta(
   }>,
   frameSource?: 'storyboard' | 'csv',
   charNameOverrides?: Record<string, string>,
-  styleId?: string
+  styleId?: string,
+  stylePromptSourceKo?: string | null
 ): Promise<void> {
   const docRef = getImageGenRef(projectId);
 
@@ -94,6 +95,11 @@ export async function saveImageGenMeta(
   // Include styleId if provided
   if (styleId !== undefined) {
     data.styleId = styleId;
+  }
+
+  // Include stylePromptSourceKo if provided (#803). `null` clears it.
+  if (stylePromptSourceKo !== undefined) {
+    data.stylePromptSourceKo = stylePromptSourceKo;
   }
 
   await setDoc(docRef, data, { merge: true });

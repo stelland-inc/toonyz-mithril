@@ -9,6 +9,8 @@ import { phrase } from "@/utils/phrases";
 import { getChapter, recordPromptProvenance, saveBgSheetSettings, updateBackgroundAngleImage, updateBackgroundAnglePrompts, saveBackground, saveBackgroundWithId, updateBackgroundReferenceData, getBackgrounds, clearBgSheet, clearBackgroundAngles, deleteBackground, updateBackground as updateBackgroundFirestore } from "../services/firestore";
 import { uploadBackgroundImage, uploadBackgroundReferenceImage, deleteBackgroundReferenceImage, deleteBackgroundImage } from "../services/s3";
 import type { Translate } from "@/lib/i18n";
+import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
+import TranslationBadge from "../shared/TranslationBadge";
 import {
   Sparkles,
   Download,
@@ -144,26 +146,36 @@ const EditableField = ({
   label,
   value,
   onChange,
+  onBlur,
   collapsible,
   defaultCollapsed,
+  translationBadge,
 }: {
   label: string;
   value: string;
   onChange: (newValue: string) => void;
+  /** Fired when the field loses focus — used for translate-on-save (#803). */
+  onBlur?: () => void;
   collapsible?: boolean;
   defaultCollapsed?: boolean;
+  /** Rendered next to the label when a Korean source exists for this field (#803). */
+  translationBadge?: React.ReactNode;
 }) => {
   const [collapsed, setCollapsed] = useState(!!defaultCollapsed);
 
   if (!collapsible) {
     return (
       <div>
-        <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-          {label}
-        </label>
+        <div className="flex items-center gap-2 mb-1">
+          <label className="block text-sm font-medium text-gray-500 dark:text-gray-400">
+            {label}
+          </label>
+          {translationBadge}
+        </div>
         <textarea
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          onBlur={onBlur}
           className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none transition duration-150 text-sm resize-none"
           rows={value.split("\n").length > 1 ? 3 : 2}
         />
@@ -173,18 +185,22 @@ const EditableField = ({
 
   return (
     <div>
-      <button
-        type="button"
-        onClick={() => setCollapsed((c) => !c)}
-        className="flex items-center gap-1 text-sm font-medium text-gray-500 dark:text-gray-400 mb-1 hover:text-gray-700 dark:hover:text-gray-300"
-      >
-        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${collapsed ? "-rotate-90" : ""}`} />
-        {label}
-      </button>
+      <div className="flex items-center gap-2 mb-1">
+        <button
+          type="button"
+          onClick={() => setCollapsed((c) => !c)}
+          className="flex items-center gap-1 text-sm font-medium text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
+        >
+          <ChevronDown className={`w-3.5 h-3.5 transition-transform ${collapsed ? "-rotate-90" : ""}`} />
+          {label}
+        </button>
+        {translationBadge}
+      </div>
       {!collapsed && (
         <textarea
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          onBlur={onBlur}
           className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none transition duration-150 text-sm resize-none"
           rows={value.split("\n").length > 1 ? 3 : 2}
         />
@@ -436,6 +452,7 @@ export default function BgSheetGenerator() {
   const { toast } = useToast();
   const { t } = useLanguage();
   const { currentProjectId } = useProject();
+  const { save: translateDescriptionOnSave } = useTranslateOnSave();
   const { isAnalyzing, error: analysisError, result: contextResult } = bgSheetGenerator;
   const { resolveMatchedLocationId } = useLocationRegistry();
   const { isBackgroundStale, getGlossaryVersion } = useGlossaryStaleness(currentProjectId);
@@ -848,6 +865,7 @@ export default function BgSheetGenerator() {
                     referenceImageUrl: firestoreBg.referenceImageRef ? `${firestoreBg.referenceImageRef}?t=${Date.now()}` : bg.referenceImageUrl,
                     referenceAnalysis: firestoreBg.referenceAnalysis || bg.referenceAnalysis,
                     plannedPrompts: firestoreBg.plannedPrompts || bg.plannedPrompts,
+                    descriptionSourceKo: firestoreBg.descriptionSourceKo ?? bg.descriptionSourceKo,
                   };
                 }
                 return bg;
@@ -1001,6 +1019,45 @@ export default function BgSheetGenerator() {
     );
     setIsSaved(false);
   };
+
+  // Translate-on-blur for the visual description field (#803). The field
+  // updates local state on every keystroke via `updateBackground` above;
+  // this only fires on blur, so it does not call the network per keystroke.
+  const commitDescriptionTranslation = useCallback(async (bgId: string) => {
+    if (!currentProjectId) return;
+    const bg = backgrounds.find((b) => b.id === bgId);
+    if (!bg) return;
+    const result = await translateDescriptionOnSave(bg.description, "image", currentProjectId);
+    if (!result.translated) return;
+    setBackgrounds((bgs) =>
+      bgs.map((b) =>
+        b.id === bgId ? { ...b, description: result.finalValue, descriptionSourceKo: result.sourceKo ?? undefined } : b
+      )
+    );
+    setIsSaved(false);
+    updateBackgroundFirestore(currentProjectId, bgId, {
+      description: result.finalValue,
+      descriptionSourceKo: result.sourceKo,
+    }).catch((error) => console.error("Error persisting translated description:", error));
+  }, [backgrounds, currentProjectId, translateDescriptionOnSave]);
+
+  // "Keep Korean" (#803): writes the Korean source back as the canonical
+  // description and clears the stored source. Simplified per #803 Step E —
+  // no persisted translation-exempt flag, so a later edit is translated again.
+  const keepKoreanDescription = useCallback((bgId: string) => {
+    if (!currentProjectId) return;
+    const bg = backgrounds.find((b) => b.id === bgId);
+    const koreanValue = bg?.descriptionSourceKo;
+    if (!bg || koreanValue == null) return;
+    setBackgrounds((bgs) =>
+      bgs.map((b) => (b.id === bgId ? { ...b, description: koreanValue, descriptionSourceKo: undefined } : b))
+    );
+    setIsSaved(false);
+    updateBackgroundFirestore(currentProjectId, bgId, {
+      description: koreanValue,
+      descriptionSourceKo: null,
+    }).catch((error) => console.error("Error persisting kept Korean description:", error));
+  }, [backgrounds, currentProjectId]);
 
   const handleGenerateBackgroundSheet = async (id: string) => {
     const background = backgrounds.find((b) => b.id === id);
@@ -3493,8 +3550,17 @@ export default function BgSheetGenerator() {
                       label={t("bgsheet_visual_description")}
                       value={bg.description}
                       onChange={(v) => updateBackground(bg.id, "description", v)}
+                      onBlur={() => void commitDescriptionTranslation(bg.id)}
                       collapsible
                       defaultCollapsed
+                      translationBadge={
+                        bg.descriptionSourceKo ? (
+                          <TranslationBadge
+                            sourceKo={bg.descriptionSourceKo}
+                            onKeepKorean={() => keepKoreanDescription(bg.id)}
+                          />
+                        ) : undefined
+                      }
                     />
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
