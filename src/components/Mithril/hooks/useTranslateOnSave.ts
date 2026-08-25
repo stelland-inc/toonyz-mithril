@@ -14,10 +14,27 @@ export interface TranslateOnSaveResult {
   translated: boolean;
 }
 
+type PromptTranslateSkipReason =
+  | "not_korean"
+  | "safety_blocked"
+  | "glossary_unavailable"
+  | "no_api_key"
+  | "provider_error";
+
 interface PromptTranslateResponse {
   text: string;
   translated: boolean;
   maskedTokens: string[];
+  reason?: PromptTranslateSkipReason;
+}
+
+/**
+ * A safety block is the expected outcome on NSFW project types: the prompt
+ * simply stays Korean. Toasting it as an error on every save would make the
+ * whole stage feel broken, so it degrades quietly.
+ */
+function isExpectedSkip(reason?: PromptTranslateSkipReason): boolean {
+  return reason === "safety_blocked";
 }
 
 /**
@@ -65,11 +82,13 @@ export function useTranslateOnSave() {
 
         const data = (await res.json()) as PromptTranslateResponse;
         if (!data.translated) {
-          toast({
-            title: t("prompt_translate_failed_toast"),
-            description: t("prompt_translate_failed_toast_desc"),
-            variant: "destructive",
-          });
+          if (!isExpectedSkip(data.reason)) {
+            toast({
+              title: t("prompt_translate_failed_toast"),
+              description: t("prompt_translate_failed_toast_desc"),
+              variant: "destructive",
+            });
+          }
           // Canonical field keeps the Korean text as-is; there is no
           // translation to reveal, so no Korean *source* is stored.
           return { finalValue: value, sourceKo: null, translated: false };

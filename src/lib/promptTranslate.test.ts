@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   containsHangul,
   collectVerbatimTokens,
+  collectBackgroundIdTokens,
+  buildTokenList,
   maskVerbatimTokens,
   restoreVerbatimTokens,
   type PromptTranslateGlossary,
@@ -48,6 +50,20 @@ describe('collectVerbatimTokens', () => {
   it('handles null/undefined glossary', () => {
     expect(collectVerbatimTokens(null)).toEqual([]);
     expect(collectVerbatimTokens(undefined)).toEqual([]);
+  });
+});
+
+describe('collectBackgroundIdTokens', () => {
+  it('collects N-M ids and dedupes them', () => {
+    expect(collectBackgroundIdTokens('background 3-2, then 3-2 again, then 12-4.')).toEqual([
+      '3-2',
+      '12-4',
+    ]);
+  });
+
+  it('ignores digit runs embedded in words or longer dash chains', () => {
+    expect(collectBackgroundIdTokens('shot A3-2B at 2026-08-25')).toEqual([]);
+    expect(collectBackgroundIdTokens('no ids here at all')).toEqual([]);
   });
 });
 
@@ -147,6 +163,15 @@ describe('maskVerbatimTokens / restoreVerbatimTokens', () => {
     const { masked, placeholders } = maskVerbatimTokens(text, tokens);
 
     expect(masked).not.toContain('ELISA_BEFORE_30');
+    expect(restoreVerbatimTokens(masked, placeholders)).toBe(text);
+  });
+
+  it('masks a background id found in the text and restores it exactly', () => {
+    const text = '한여름이 background 3-2 앞에 선다.';
+    const tokens = buildTokenList([{ name: '한여름', variants: [] }], text);
+    const { masked, placeholders } = maskVerbatimTokens(text, tokens);
+
+    expect(masked).not.toContain('3-2');
     expect(restoreVerbatimTokens(masked, placeholders)).toBe(text);
   });
 

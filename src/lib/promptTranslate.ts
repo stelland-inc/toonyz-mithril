@@ -47,6 +47,36 @@ export function collectVerbatimTokens(
   return Array.from(tokens).sort((a, b) => b.length - a.length);
 }
 
+/**
+ * Storyboard background ids are written as `<location>-<panel>` (`3-2`) and
+ * appear inline in prompt text. They are not in the glossary, so they have to
+ * be collected from the text itself.
+ *
+ * Over-collecting is harmless here: any `N-M` run is a numeric the translator
+ * has no business rewriting, whether or not it is a background id.
+ */
+const BACKGROUND_ID_RE = /(?<![A-Za-z0-9가-힣-])\d+-\d+(?![A-Za-z0-9가-힣-])/g;
+
+export function collectBackgroundIdTokens(text: string): string[] {
+  return Array.from(new Set(text.match(BACKGROUND_ID_RE) ?? []));
+}
+
+/**
+ * The full verbatim-token list for one translation call: everything from the
+ * glossary plus any background id found in the text, deduped and sorted
+ * longest-first so an overlapping shorter token never masks first.
+ */
+export function buildTokenList(
+  glossary: PromptTranslateGlossary | null | undefined,
+  text: string
+): string[] {
+  const tokens = new Set([
+    ...collectVerbatimTokens(glossary),
+    ...collectBackgroundIdTokens(text),
+  ]);
+  return Array.from(tokens).sort((a, b) => b.length - a.length);
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

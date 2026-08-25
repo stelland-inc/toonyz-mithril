@@ -3,7 +3,7 @@ import { callGeminiText } from "@/lib/ai/gemini";
 import { promptTranslateV1 } from "@/lib/ai/prompts/prompt-translate";
 import {
   containsHangul,
-  collectVerbatimTokens,
+  buildTokenList,
   maskVerbatimTokens,
   restoreVerbatimTokens,
 } from "@/lib/promptTranslate";
@@ -17,10 +17,23 @@ interface RequestBody {
   kind: "image" | "video";
 }
 
+/**
+ * Why a response came back untranslated. `safety_blocked` is an expected
+ * outcome on NSFW project types, not a failure — the client must be able to
+ * tell it apart so it does not raise an error toast on every save.
+ */
+export type PromptTranslateSkipReason =
+  | "not_korean"
+  | "safety_blocked"
+  | "glossary_unavailable"
+  | "no_api_key"
+  | "provider_error";
+
 interface SuccessResponse {
   text: string;
   translated: boolean;
   maskedTokens: string[];
+  reason?: PromptTranslateSkipReason;
 }
 
 function isValidBody(body: unknown): body is RequestBody {
@@ -57,16 +70,22 @@ export async function POST(req: NextRequest) {
       text,
       translated: false,
       maskedTokens: [],
+      reason: "not_korean",
     });
   }
 
-  const passthrough: SuccessResponse = { text, translated: false, maskedTokens: [] };
+  const passthrough = (reason: PromptTranslateSkipReason): SuccessResponse => ({
+    text,
+    translated: false,
+    maskedTokens: [],
+    reason,
+  });
 
   try {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       // No key configured — treat as a translation-layer failure, never 500.
-      return NextResponse.json(passthrough);
+      return NextResponse.json(passthrough("no_api_key"));
     }
 
     // A failed glossary read must NOT fall through to an unmasked
@@ -80,10 +99,10 @@ export async function POST(req: NextRequest) {
       glossaryDoc = await getIdConverter(projectId);
     } catch (err) {
       console.error("[prompt-translate] glossary load failed, skipping translation", err);
-      return NextResponse.json(passthrough);
+      return NextResponse.json(passthrough("glossary_unavailable"));
     }
 
-    const tokens = collectVerbatimTokens(glossaryDoc?.glossary);
+    const tokens = buildTokenList(glossaryDoc?.glossary, text);
     const { masked, placeholders, skipped } = maskVerbatimTokens(text, tokens);
     const maskedTokens = Array.from(placeholders.values());
 
@@ -119,7 +138,7 @@ export async function POST(req: NextRequest) {
     // Empty candidate text is the expected path for safety-blocked / NSFW
     // content — not an error to log loudly. Fall back to the original text.
     if (!translatedRaw) {
-      return NextResponse.json(passthrough);
+      return NextResponse.json(passthrough("safety_blocked"));
     }
 
     const restored = restoreVerbatimTokens(translatedRaw, placeholders);
@@ -134,6 +153,6 @@ export async function POST(req: NextRequest) {
     // Any thrown error (timeout, provider error, etc.) degrades to the
     // original Korean text rather than failing the request.
     console.error("[prompt-translate]", err);
-    return NextResponse.json(passthrough);
+    return NextResponse.json(passthrough("provider_error"));
   }
 }
