@@ -80,8 +80,27 @@ class SeedanceProvider(VideoProvider):
         logger.info(f"[seedance] Has reference video: {bool(request.reference_video_url)}")
 
         # Build content array: text → reference_video → image_url → image_end_url
-        # NOTE: reference audio is intentionally NOT sent. The Seedance r2v models
-        # (incl. dreamina-seedance-2-0-fast) reject an audio_url content item.
+        #
+        # NOTE: reference audio is intentionally NOT sent — but NOT because the API
+        # rejects it. That was the original claim here and it is wrong; probed
+        # 2026-08-25 via scripts/probe_seedance_reference_audio.py against
+        # dreamina-seedance-2-0-fast-260128:
+        #
+        #   - an {"type": "audio_url", "role": "reference_audio"} item IS accepted
+        #   - it cannot be the ONLY reference — alone it 400s with
+        #     "reference_audio cannot be the only reference input"; it needs an
+        #     accompanying reference_image or reference_video
+        #   - with generate_audio=False it contributes nothing audible or visible
+        #   - with generate_audio=True the clip SPEAKS the reference line, in a
+        #     voice derived from (but not identical to) the reference speaker.
+        #     That mapping is stable per speaker and across different lines.
+        #
+        # We still omit it here because wiring it is a behaviour change #799 has
+        # not decided on: the re-voiced output has an unpredictable speech onset
+        # (0.02-2.34s measured across five identical runs) and carries a
+        # model-authored ambient bed, which trades away the exact timing that
+        # app/core/dialogue_mux.py gives us today.
+        #
         # "original" audio is muxed back during the assemble step; "seedance" audio
         # mode generates its own audio via the generate_audio payload flag.
         content: list[dict] = [

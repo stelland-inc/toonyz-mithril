@@ -90,10 +90,18 @@ class TestSeedanceRefToVideo:
 
         assert payload["generate_audio"] is False
 
-    def test_reference_audio_is_never_sent(self):
-        """An audio_url content entry must NEVER be sent, even when reference_audio_url
-        is provided — Seedance r2v models reject it. generate_audio still flows through
-        to the payload so "seedance" audio mode can generate its own audio.
+    def test_reference_audio_is_not_sent(self):
+        """No audio_url content entry is sent, even when reference_audio_url is set.
+
+        This pins current behaviour, not an API limitation. The earlier version of
+        this test asserted that "Seedance r2v models reject it", which a probe on
+        2026-08-25 disproved — the fast model accepts a reference_audio item as
+        long as another reference (image or video) accompanies it, and with
+        generate_audio=True it re-voices the referenced line into the clip.
+
+        Sending it is a deliberate #799 decision that has not been made, so the
+        omission stays pinned here. If that changes, change this test with it —
+        do not cite the old rejection claim as the reason.
         """
         request = _make_request(
             reference_video_url="https://cdn.example.com/ref_video.mp4",
