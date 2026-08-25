@@ -1,19 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiText } from "@/lib/ai/gemini";
-import { promptTranslateV1 } from "@/lib/ai/prompts/prompt-translate";
+import { promptTranslateV1, promptTranslateEnKoV1 } from "@/lib/ai/prompts/prompt-translate";
 import {
   containsHangul,
   buildTokenList,
   maskVerbatimTokens,
   restoreVerbatimTokens,
+  sha256Hex,
 } from "@/lib/promptTranslate";
 import { getIdConverter } from "@/components/Mithril/services/firestore/idConverter";
+import {
+  getCachedPromptTranslation,
+  setCachedPromptTranslation,
+} from "@/components/Mithril/services/firestore/promptTranslationCache";
 
 const STAGE = "prompt-translate";
+const STAGE_EN_KO = "prompt-translate-en-ko";
+
+/** Max simultaneous Gemini calls per EN->KO batch. See `mapWithConcurrency`. */
+const EN_KO_MAX_CONCURRENCY = 4;
 
 interface RequestBody {
   projectId: string;
   text: string;
+  kind: "image" | "video";
+  direction?: "ko-en" | "en-ko";
+}
+
+interface EnKoRequestBody {
+  projectId: string;
+  direction: "en-ko";
+  texts: string[];
   kind: "image" | "video";
 }
 
@@ -43,6 +60,20 @@ function isValidBody(body: unknown): body is RequestBody {
     typeof b.projectId === "string" &&
     b.projectId.length > 0 &&
     typeof b.text === "string" &&
+    (b.kind === "image" || b.kind === "video") &&
+    b.direction !== "en-ko"
+  );
+}
+
+function isValidEnKoBody(body: unknown): body is EnKoRequestBody {
+  if (!body || typeof body !== "object") return false;
+  const b = body as Record<string, unknown>;
+  return (
+    typeof b.projectId === "string" &&
+    b.projectId.length > 0 &&
+    b.direction === "en-ko" &&
+    Array.isArray(b.texts) &&
+    b.texts.every((t) => typeof t === "string") &&
     (b.kind === "image" || b.kind === "video")
   );
 }
@@ -53,6 +84,20 @@ export async function POST(req: NextRequest) {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
+  if (
+    body &&
+    typeof body === "object" &&
+    (body as Record<string, unknown>).direction === "en-ko"
+  ) {
+    if (!isValidEnKoBody(body)) {
+      return NextResponse.json(
+        { error: "Missing or invalid projectId/texts/kind" },
+        { status: 400 }
+      );
+    }
+    return handleEnKoBatch(body);
   }
 
   if (!isValidBody(body)) {
@@ -154,5 +199,160 @@ export async function POST(req: NextRequest) {
     // original Korean text rather than failing the request.
     console.error("[prompt-translate]", err);
     return NextResponse.json(passthrough("provider_error"));
+  }
+}
+
+interface EnKoResultItem {
+  text: string;
+  cached: boolean;
+  translated: boolean;
+  reason?: PromptTranslateSkipReason;
+}
+
+/**
+ * Reading-layer EN->KO batch (#804). One Gemini call per uncached text (no
+ * batch-in-one-call API), but the Firestore cache means a repeated string —
+ * across cells, across sessions — is free after the first translation. A
+ * per-text failure degrades that one entry to English; it never fails the
+ * whole batch.
+ */
+async function handleEnKoBatch(body: EnKoRequestBody) {
+  const { projectId, texts, kind } = body;
+
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    return NextResponse.json({
+      results: texts.map<EnKoResultItem>((text) => ({
+        text,
+        cached: false,
+        translated: false,
+        reason: "no_api_key",
+      })),
+    });
+  }
+
+  let glossaryDoc: Awaited<ReturnType<typeof getIdConverter>> | null;
+  try {
+    glossaryDoc = await getIdConverter(projectId);
+  } catch (err) {
+    console.error("[prompt-translate-en-ko] glossary load failed, skipping batch", err);
+    return NextResponse.json({
+      results: texts.map<EnKoResultItem>((text) => ({
+        text,
+        cached: false,
+        translated: false,
+        reason: "glossary_unavailable",
+      })),
+    });
+  }
+
+  const results = await mapWithConcurrency(EN_KO_MAX_CONCURRENCY, texts, (text) =>
+    translateOneEnKo(projectId, text, kind, glossaryDoc)
+  );
+
+  return NextResponse.json({ results });
+}
+
+/**
+ * Bounded-concurrency map. The client batches a viewport's worth of cells into
+ * one request, but there is no batch-in-one-call translation API, so the route
+ * still makes one model call per uncached text. Firing all ~20 at once is the
+ * rate-limit burst the client-side batching exists to avoid — each 429 silently
+ * degrades a cell to English, and `callGeminiText` runs with `maxRetries: 1`.
+ * A small pool keeps the burst flat without serializing the batch.
+ */
+async function mapWithConcurrency<T, R>(
+  limit: number,
+  items: T[],
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+
+  const worker = async () => {
+    while (true) {
+      const i = next++;
+      if (i >= items.length) return;
+      results[i] = await fn(items[i]);
+    }
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, worker)
+  );
+  return results;
+}
+
+async function translateOneEnKo(
+  projectId: string,
+  text: string,
+  kind: "image" | "video",
+  glossaryDoc: Awaited<ReturnType<typeof getIdConverter>> | null
+): Promise<EnKoResultItem> {
+  if (!text.trim()) {
+    return { text, cached: false, translated: false };
+  }
+
+  const hash = await sha256Hex(text);
+
+  try {
+    const cached = await getCachedPromptTranslation(projectId, hash);
+    if (cached) {
+      return { text: cached.ko, cached: true, translated: true };
+    }
+  } catch (err) {
+    // Cache read failure is not fatal — fall through and translate fresh.
+    console.error("[prompt-translate-en-ko] cache read failed", err);
+  }
+
+  try {
+    const tokens = buildTokenList(glossaryDoc?.glossary, text);
+    const { masked, placeholders } = maskVerbatimTokens(text, tokens);
+
+    const response = await callGeminiText({
+      apiKey: process.env.GEMINI_API_KEY!,
+      params: {
+        model: promptTranslateEnKoV1.model,
+        contents: [
+          {
+            role: "user",
+            parts: [{ text: promptTranslateEnKoV1.render({ text: masked, kind }) }],
+          },
+        ],
+      },
+      maxRetries: 1,
+      meta: {
+        stage: STAGE_EN_KO,
+        routeKind: "direct",
+        promptVersion: promptTranslateEnKoV1.version,
+        projectId,
+      },
+    });
+
+    const translatedRaw =
+      response.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
+
+    if (!translatedRaw) {
+      return { text, cached: false, translated: false, reason: "safety_blocked" };
+    }
+
+    const restored = restoreVerbatimTokens(translatedRaw, placeholders);
+
+    try {
+      await setCachedPromptTranslation(projectId, hash, {
+        en: text,
+        ko: restored,
+        model: promptTranslateEnKoV1.model,
+        promptVersion: promptTranslateEnKoV1.version,
+      });
+    } catch (err) {
+      // Cache write failure does not invalidate the translation result.
+      console.error("[prompt-translate-en-ko] cache write failed", err);
+    }
+
+    return { text: restored, cached: false, translated: true };
+  } catch (err) {
+    console.error("[prompt-translate-en-ko]", err);
+    return { text, cached: false, translated: false, reason: "provider_error" };
   }
 }

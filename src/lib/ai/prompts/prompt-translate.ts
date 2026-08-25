@@ -30,3 +30,28 @@ Rules:
 Text to translate:
 ${text}`,
 };
+
+// ---------------------------------------------------------------------------
+// prompt-translate-en-ko (#804)
+//
+// Reverse direction of promptTranslateV1: renders an English (or mixed)
+// generation prompt into natural Korean for display to Korean directors.
+// This is a read-side rendering only — callers must never write the output
+// back onto a canonical (English) prompt field. Same masked-placeholder
+// contract as the KO->EN template.
+// ---------------------------------------------------------------------------
+
+export const promptTranslateEnKoV1: PromptTemplate<PromptTranslateVars> = {
+  id: 'prompt-translate-en-ko-v1',
+  version: '1.0.0',
+  model: 'gemini-2.5-flash',
+  render: ({ text, kind }) => `Translate the following ${kind} generation prompt into natural, fluent Korean suitable for a Korean director to read and review. The input may be entirely English, entirely Korean, or a mix of both.
+
+Rules:
+1. Translate all English text to natural Korean. If the text is already Korean, leave it as-is.
+2. The text may contain placeholder tokens in the exact form ⟦TOK0⟧, ⟦TOK1⟧, ⟦TOK2⟧, etc. These are opaque identifiers — do NOT translate them, do NOT romanize them, do NOT explain them, do NOT alter their brackets or digits in any way. Copy each placeholder token into the output exactly as it appears, in the same relative position in the sentence.
+3. Output ONLY the translated prompt text. No explanation, no quotes, no labels, no markdown.
+
+Text to translate:
+${text}`,
+};

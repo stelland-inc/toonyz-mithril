@@ -199,3 +199,20 @@ export function restoreVerbatimTokens(
   }
   return restored;
 }
+
+/**
+ * SHA-256 hex digest, used as the cache key for #804's reading-layer
+ * translation cache (`projects/{projectId}/promptTranslations/{hash}`).
+ *
+ * Uses Web Crypto (`globalThis.crypto.subtle`) rather than Node's `crypto`
+ * module so this file stays importable from client components (it already
+ * is, via `useTranslateOnSave`) without pulling a Node-only module into the
+ * browser bundle. Available in both the Next.js Node runtime and browsers.
+ */
+export async function sha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}

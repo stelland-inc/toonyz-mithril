@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Pencil, Check, RotateCcw } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import type { TranslationKey } from "@/lib/i18n";
 import { useTranslateOnSave } from "../../hooks/useTranslateOnSave";
 import TranslationBadge from "../../shared/TranslationBadge";
+import PromptReadingBadge from "../../shared/PromptReadingBadge";
+import type { PromptReadingTranslation } from "../../hooks/usePromptReadingTranslation";
 
 export default function EditablePromptCell({
   value,
@@ -16,6 +18,9 @@ export default function EditablePromptCell({
   projectId,
   sourceKo,
   onSaveSourceKo,
+  readTranslateKind,
+  readTranslation,
+  showOriginals,
 }: {
   value: string;
   originalValue: string | null;
@@ -31,12 +36,39 @@ export default function EditablePromptCell({
   sourceKo?: string | null;
   /** Writes/clears `promptSourceKo[field]` for this cell's field. */
   onSaveSourceKo?: (value: string | null) => void;
+  /**
+   * When set, the display (non-editing) value renders a machine EN->KO
+   * translation of `value` when the language is Korean (#804) — a read-only
+   * rendering layer, never persisted. Requires `readTranslation` too.
+   */
+  readTranslateKind?: "image" | "video";
+  readTranslation?: PromptReadingTranslation;
+  /** Table-level "show originals" toggle — always renders raw English when true. */
+  showOriginals?: boolean;
 }) {
   const { t } = useLanguage();
   const { save: translateOnSave, isTranslating } = useTranslateOnSave();
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(value);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const cellNodeRef = useRef<HTMLDivElement | null>(null);
+
+  const readActive =
+    !!readTranslateKind && !!readTranslation?.active && !showOriginals;
+
+  const display = readActive
+    ? readTranslation!.getDisplay(value, sourceKo)
+    : { text: value, isTranslated: false, isLoading: false };
+
+  const setCellNode = useCallback(
+    (el: HTMLDivElement | null) => {
+      cellNodeRef.current = el;
+      if (readTranslateKind && readTranslation?.active && el) {
+        readTranslation.registerNode(el, value, readTranslateKind);
+      }
+    },
+    [readTranslateKind, readTranslation, value]
+  );
 
   // Sync editValue when value prop changes (e.g., after reset)
   useEffect(() => {
@@ -136,13 +168,18 @@ export default function EditablePromptCell({
   }
 
   return (
-    <div className="group relative">
+    <div className="group relative" ref={setCellNode}>
       <div className="whitespace-pre-wrap pr-6">
-        {value || <span className="text-gray-400 italic">{t("storyboard_edit_empty")}</span>}
+        {display.text || <span className="text-gray-400 italic">{t("storyboard_edit_empty")}</span>}
       </div>
       {sourceKo && (
         <div className="mt-1">
           <TranslationBadge sourceKo={sourceKo} onKeepKorean={handleKeepKorean} />
+        </div>
+      )}
+      {!sourceKo && readActive && display.isTranslated && (
+        <div className="mt-1">
+          <PromptReadingBadge englishText={value} />
         </div>
       )}
       <div className="absolute top-0 right-0 flex items-center gap-1">
