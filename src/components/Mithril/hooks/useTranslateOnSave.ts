@@ -82,7 +82,11 @@ export function useTranslateOnSave() {
           description: t("prompt_translate_failed_toast_desc"),
           variant: "destructive",
         });
-        return { finalValue: value, sourceKo: value, translated: false };
+        // Same as the two branches above: the canonical field keeps the
+        // Korean, so there is no translation to reveal. Returning the Korean
+        // as `sourceKo` too would render a badge claiming a translation
+        // happened and make "keep Korean" a no-op that rewrites the same text.
+        return { finalValue: value, sourceKo: null, translated: false };
       } finally {
         setIsTranslating(false);
       }
