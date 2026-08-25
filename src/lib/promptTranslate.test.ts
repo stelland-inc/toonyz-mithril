@@ -95,6 +95,61 @@ describe('maskVerbatimTokens / restoreVerbatimTokens', () => {
     expect(restored).toBe(text);
   });
 
+  it('does not mask a name occurring inside a longer Korean word', () => {
+    const tokens = collectVerbatimTokens([{ name: '한여', variants: [] }]);
+    // `한여름` contains `한여`; masking it would strand `름` for the model to
+    // translate around.
+    const text = '한여름이 창가에 선다.';
+    const { masked, placeholders } = maskVerbatimTokens(text, tokens);
+
+    expect(masked).toBe(text);
+    expect(placeholders.size).toBe(0);
+  });
+
+  it('masks a Korean name that carries a particle', () => {
+    const tokens = collectVerbatimTokens([{ name: '한여름', variants: [] }]);
+    const text = '한여름이 창가에 선다.';
+    const { masked, placeholders } = maskVerbatimTokens(text, tokens);
+
+    // The particle stays outside the placeholder and is translated normally.
+    expect(masked).not.toContain('한여름');
+    expect(masked).toContain('이 창가에');
+    expect(restoreVerbatimTokens(masked, placeholders)).toBe(text);
+  });
+
+  it('skips single-syllable Hangul names as unmaskable', () => {
+    const tokens = collectVerbatimTokens([{ name: '비', variants: [] }]);
+    const text = '그녀의 비밀이 드러난다.';
+    const { masked, placeholders, skipped } = maskVerbatimTokens(text, tokens);
+
+    expect(masked).toBe(text);
+    expect(placeholders.size).toBe(0);
+    expect(skipped).toContain('비');
+  });
+
+  it('does not mask a Latin name occurring inside a longer word', () => {
+    const tokens = collectVerbatimTokens([{ name: 'Elisa', variants: [] }]);
+    const text = 'Elisabeth turns away from the window.';
+    const { masked, placeholders } = maskVerbatimTokens(text, tokens);
+
+    expect(masked).toBe(text);
+    expect(placeholders.size).toBe(0);
+  });
+
+  it('masks a bare variant id inside its prefixed form and restores it exactly', () => {
+    // Variant ids are stored bare (`ELISA_BEFORE_30`) while prompt text
+    // carries the prefixed form — the tail masks, and the prefix survives
+    // because the token is restored byte-identical.
+    const tokens = collectVerbatimTokens([
+      { name: 'x', variants: [{ id: 'ELISA_BEFORE_30' }] },
+    ]);
+    const text = 'C_ELISA_BEFORE_30 stands near the window.';
+    const { masked, placeholders } = maskVerbatimTokens(text, tokens);
+
+    expect(masked).not.toContain('ELISA_BEFORE_30');
+    expect(restoreVerbatimTokens(masked, placeholders)).toBe(text);
+  });
+
   it('is a no-op round-trip when no tokens are present', () => {
     const text = 'A cinematic wide shot with no glossary tokens at all.';
     const { masked, placeholders } = maskVerbatimTokens(text, []);

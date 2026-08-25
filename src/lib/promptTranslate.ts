@@ -52,6 +52,62 @@ function escapeRegExp(value: string): string {
 }
 
 /**
+ * Korean attaches particles directly to a noun with no space, so a Hangul
+ * token cannot simply require a non-Hangul character after it — `한여름이`
+ * is the ordinary way to write the name, not a longer word.
+ *
+ * Longest-first so the alternation prefers `으로` over `로`.
+ */
+const KOREAN_PARTICLES = [
+  '으로서', '으로써', '이랑', '으로', '에게', '에서', '한테', '부터', '까지',
+  '처럼', '보다', '같이', '이나', '라도', '마저', '조차', '밖에',
+  '은', '는', '이', '가', '을', '를', '의', '에', '도', '만', '와', '과',
+  '로', '께', '랑',
+].sort((a, b) => b.length - a.length);
+
+/**
+ * Builds the match pattern for one token. A plain substring match is wrong:
+ * an entity named `비` would mask the `비` inside `비밀`, leaving the model to
+ * translate around a stranded `밀` fragment.
+ *
+ * The boundary rule differs by script:
+ *
+ * - **ASCII tokens (IDs, Latin names).** Boundary on both sides. The trailing
+ *   guard also excludes `_` so `C_ELISA` cannot match inside
+ *   `C_ELISA_BEFORE_30`. The leading guard deliberately allows `_`, because a
+ *   variant id is stored bare (`ELISA_BEFORE_30`) while prompt text carries
+ *   the prefixed form (`C_ELISA_BEFORE_30`) — the tail still masks and
+ *   restores byte-identical.
+ * - **Hangul tokens (character names).** Leading boundary, plus a trailing
+ *   guard that accepts end-of-token, any non-Hangul character, or a particle.
+ *   Another Hangul syllable that is not a particle means the token is sitting
+ *   inside a longer word (`한여` in `한여름`) and must not be masked.
+ */
+function buildTokenPattern(token: string): RegExp {
+  const escaped = escapeRegExp(token);
+  if (HANGUL_RE.test(token)) {
+    const particles = KOREAN_PARTICLES.join('|');
+    return new RegExp(
+      `(^|[^A-Za-z0-9가-힣])(${escaped})(?=$|[^가-힣]|${particles})`,
+      'g'
+    );
+  }
+  return new RegExp(`(^|[^A-Za-z0-9])(${escaped})(?![A-Za-z0-9_])`, 'g');
+}
+
+/**
+ * Single-syllable Hangul tokens are skipped: with no trailing boundary
+ * available (see above) a one-syllable name matches inside a large share of
+ * ordinary Korean words, and mangling the surrounding prose is a worse
+ * outcome than translating one short name.
+ */
+function isMaskable(token: string): boolean {
+  if (!token) return false;
+  if (HANGUL_RE.test(token) && token.length < 2) return false;
+  return true;
+}
+
+/**
  * Masks every occurrence of every token in `text` with a placeholder that is
  * unlikely to be "corrected" by an LLM (plain brackets/braces look like
  * markdown a model might strip or reformat, so use ⟦...⟧ delimiters).
@@ -62,24 +118,41 @@ function escapeRegExp(value: string): string {
 export function maskVerbatimTokens(
   text: string,
   tokens: string[]
-): { masked: string; placeholders: Map<string, string> } {
+): { masked: string; placeholders: Map<string, string>; skipped: string[] } {
   const placeholders = new Map<string, string>();
+  const skipped: string[] = [];
   let masked = text;
   let counter = 0;
 
   for (const token of tokens) {
     if (!token) continue;
     if (!masked.includes(token)) continue;
+    if (!isMaskable(token)) {
+      skipped.push(token);
+      continue;
+    }
 
     const placeholder = `⟦TOK${counter}⟧`;
+    const re = buildTokenPattern(token);
+
+    // The pattern captures the boundary character so it can be put back —
+    // it is context, not part of the token.
+    let matched = false;
+    masked = masked.replace(re, (_full, boundary: string) => {
+      matched = true;
+      return `${boundary}${placeholder}`;
+    });
+
+    // `includes` can be true while the boundary-aware pattern finds nothing
+    // (the token only occurs inside a longer word). Do not burn a placeholder
+    // number on it, and do not register a restore entry that never fires.
+    if (!matched) continue;
+
     counter += 1;
     placeholders.set(placeholder, token);
-
-    const re = new RegExp(escapeRegExp(token), 'g');
-    masked = masked.replace(re, placeholder);
   }
 
-  return { masked, placeholders };
+  return { masked, placeholders, skipped };
 }
 
 /**

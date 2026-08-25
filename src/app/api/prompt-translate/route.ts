@@ -69,10 +69,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(passthrough);
     }
 
-    const glossaryDoc = await getIdConverter(projectId).catch(() => null);
+    // A failed glossary read must NOT fall through to an unmasked
+    // translation: an empty token list is not an error state further down, so
+    // the call would proceed with every ID and character name exposed to the
+    // model and come back with them romanized — silently, into the canonical
+    // prompt field. Distinguish "load failed" from "project has no glossary";
+    // only the latter is safe to translate.
+    let glossaryDoc: Awaited<ReturnType<typeof getIdConverter>> | null;
+    try {
+      glossaryDoc = await getIdConverter(projectId);
+    } catch (err) {
+      console.error("[prompt-translate] glossary load failed, skipping translation", err);
+      return NextResponse.json(passthrough);
+    }
+
     const tokens = collectVerbatimTokens(glossaryDoc?.glossary);
-    const { masked, placeholders } = maskVerbatimTokens(text, tokens);
+    const { masked, placeholders, skipped } = maskVerbatimTokens(text, tokens);
     const maskedTokens = Array.from(placeholders.values());
+
+    if (skipped.length > 0) {
+      // Single-syllable Hangul names cannot be masked safely — see
+      // `isMaskable`. Worth knowing about, since they will be translated.
+      console.warn("[prompt-translate] unmaskable tokens present:", skipped.join(", "));
+    }
 
     const response = await callGeminiText({
       apiKey,
