@@ -106,15 +106,18 @@ function getVariantPromptField(variant: VariantKey): VariantPromptField {
 }
 
 function getEffectivePromptValue(frame: WebnovelTrailerFrame, provider: string, variant: VariantKey): string {
-  // DirectionAnalysis is the authoritative prompt source (per-variant) when present —
-  // it authors the final motion-rich Seedance prompt. Storyboard no longer emits
-  // videoPrompt(A-D), so these remain only as manual-edit / CSV-import fallbacks
-  // for frames that have no DirectionAnalysis.
+  // videoPrompt(A-D) holds a manual edit or a CSV import, and an explicit edit outranks
+  // everything: the prompt textarea is controlled by this value, so if DirectionAnalysis
+  // won here every keystroke would be reverted on the next render and the field would
+  // read as uneditable. Editing seeds this field from the DA text (see beginPromptEdit),
+  // so the DA branch below is the source only until the director touches the prompt.
+  const variantPrompt = frame[getVariantPromptField(variant)]?.trim();
+  if (variantPrompt) return variantPrompt;
+  // DirectionAnalysis authors the final motion-rich Seedance prompt; storyboard no
+  // longer emits videoPrompt(A-D), so untouched clips fall through to here.
   if (frame.directionAnalysis) {
     return assembleSeedanceVariantPrompt(frame.directionAnalysis, variant);
   }
-  const variantPrompt = frame[getVariantPromptField(variant)]?.trim();
-  if (variantPrompt) return variantPrompt;
   const field = getEffectivePromptField(provider);
   if (field !== 'veoPrompt' && frame[field]?.trim()) return frame[field]!;
   return frame.veoPrompt;
@@ -207,6 +210,10 @@ function TrailerClipCard({
   // pencil switches the expanded panel from reading to editing.
   const [isPromptOpen, setIsPromptOpen] = useState(false);
   const [isPromptEditing, setIsPromptEditing] = useState(false);
+  // While editing, the textarea is driven by this local draft rather than by the
+  // resolved prompt — otherwise clearing the field (or deleting every line) would
+  // fall back to the DirectionAnalysis text mid-edit and undo the deletion.
+  const [promptDraft, setPromptDraft] = useState<string | null>(null);
   const [uploadingVariant, setUploadingVariant] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
   // #598: regenerate is a dropdown once a video exists — full regeneration rebuilds
   // the clip from the prompt, partial opens the video inpaint editor for a region.
@@ -258,6 +265,28 @@ function TrailerClipCard({
   };
 
   const promptFieldLabel = `${t("trailer_video_prompt")} (${selectedVariant})`;
+
+  // Editing starts from whatever is on screen: if the clip has no manual prompt yet the
+  // DirectionAnalysis text is copied into videoPrompt(A-D) so the box opens populated and
+  // every later keystroke persists to that field instead of being recomputed away.
+  const beginPromptEdit = () => {
+    if (!frame[promptField]?.trim() && promptValue.trim()) {
+      onUpdatePrompt(frame.id, promptField, promptValue);
+    }
+    setPromptDraft(promptValue);
+    setIsPromptEditing(true);
+  };
+
+  const endPromptEdit = () => {
+    setPromptDraft(null);
+    setIsPromptEditing(false);
+  };
+
+  // Switching variant switches prompt field — drop the draft so the new one is shown.
+  useEffect(() => {
+    setPromptDraft(null);
+    setIsPromptEditing(false);
+  }, [selectedVariant]);
 
   return (
     <div className="bg-gray-900 rounded-lg border border-gray-700 overflow-hidden flex flex-col shadow-md hover:shadow-xl transition-all duration-300">
@@ -431,7 +460,7 @@ function TrailerClipCard({
             {isPromptOpen && (
               <button
                 type="button"
-                onClick={() => setIsPromptEditing((editing) => !editing)}
+                onClick={() => (isPromptEditing ? endPromptEdit() : beginPromptEdit())}
                 aria-pressed={isPromptEditing}
                 className={`p-1 rounded transition-colors ${isPromptEditing ? 'text-[#619CD1]' : 'text-gray-400 hover:text-gray-200'}`}
                 title={isPromptEditing ? t("trailer_done_editing") : t("trailer_edit_prompt")}
@@ -458,14 +487,17 @@ function TrailerClipCard({
                 <textarea
                   autoFocus
                   className="w-full min-h-[120px] bg-gray-950 border border-gray-700 rounded p-2 text-xs text-gray-300 focus:outline-none focus:ring-0 resize-vertical"
-                  value={promptValue}
-                  onChange={(e) => onUpdatePrompt(frame.id, promptField, e.target.value)}
+                  value={promptDraft ?? promptValue}
+                  onChange={(e) => {
+                    setPromptDraft(e.target.value);
+                    onUpdatePrompt(frame.id, promptField, e.target.value);
+                  }}
                   placeholder={`${promptFieldLabel}...`}
                 />
               ) : (
                 <p
                   className="text-xs leading-relaxed text-gray-300 whitespace-pre-wrap cursor-text"
-                  onClick={() => setIsPromptEditing(true)}
+                  onClick={beginPromptEdit}
                 >
                   {promptValue || <span className="text-gray-600">{`${promptFieldLabel}...`}</span>}
                 </p>
