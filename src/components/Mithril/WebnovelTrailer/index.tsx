@@ -206,7 +206,12 @@ function parseBulkVariantFilename(fileName: string): { sequenceNumber: string; v
   };
 }
 
-function TrailerClipCard({
+/**
+ * Exported for tests only — the stage renders it internally. Kept in this
+ * module rather than split out so the card stays beside the prompt-field
+ * helpers it depends on.
+ */
+export function TrailerClipCard({
   frame,
   globalProvider,
   onGenerate,

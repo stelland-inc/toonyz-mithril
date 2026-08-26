@@ -843,7 +843,8 @@ export interface BgSheetDocument {
 export interface BackgroundAngleImage {
   angle: string; // Can be standard angle name or storyboard ID like "1-3"
   imageRef: string; // S3 URL
-  prompt: string;
+  prompt: string; // Canonical English — submitted to the provider as-is (#803)
+  promptSourceKo?: string; // Korean the director typed, for redisplay only
 }
 
 export interface BackgroundReferenceAnalysis {

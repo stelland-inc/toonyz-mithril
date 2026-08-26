@@ -1,7 +1,13 @@
 // In-memory types (used during session)
 export interface GeneratedImage {
   angle: string;
+  /**
+   * Canonical English prompt — this is the text submitted to the image
+   * provider, so it must never hold Korean (#803).
+   */
   prompt: string;
+  /** Korean the director typed, kept for redisplay. `prompt` stays canonical. */
+  promptSourceKo?: string;
   imageBase64: string;  // For newly generated images (before S3 upload)
   imageUrl?: string;    // For S3 URLs (after upload or when loaded)
   isGenerating: boolean;
@@ -49,6 +55,7 @@ export interface BgSheetResult {
 export interface GeneratedImageMetadata {
   angle: string;
   prompt: string;
+  promptSourceKo?: string;   // Korean source for the translate-on-save view prompt (#803)
   imageId: string; // Reference to S3 image
 }
 
