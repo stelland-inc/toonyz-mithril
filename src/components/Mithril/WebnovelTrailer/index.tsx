@@ -29,7 +29,8 @@ import { useAudioEmbedOrchestrator, type AudioEmbedUpdate } from "./useAudioEmbe
 import { computeDialogueAudioHash } from "@/utils/dialogueAudioHash";
 import { getVideoUrl } from "@/utils/urls";
 import { buildVoiceMap, TTS_VOICES } from "@/utils/voiceAssignment";
-import { getVoiceConfig } from "../services/firestore/voiceConfig";
+import { getVoiceConfig, saveVoiceConfig } from "../services/firestore/voiceConfig";
+import { LANGUAGE_OPTIONS } from "../audio/AudioExportPanel";
 import { getCharacters } from "../services/firestore/characterSheet";
 import type { CharacterVoiceAssignment, CharacterDocument, ClipDocument, DialogueLanguage } from "../services/firestore/types";
 import { assembleSeedanceVariantPrompt } from "../VideoGenerator/utils/assembleSeedancePrompt";
@@ -629,6 +630,10 @@ function TrailerClipCard({
 // Main Component
 // ============================================================
 
+// Hangul syllables. Presence in a clip's authored `dialogue` column is what
+// marks a project as Korean-scripted; `dialogueEn` holds the translation.
+const HANGUL_RE = /[가-힣]/;
+
 export default function WebnovelTrailer() {
   const {
     currentProjectId,
@@ -711,8 +716,11 @@ export default function WebnovelTrailer() {
   // separate, self-contained instance mounted lower in the tree.
   const voiceAssignmentsRef       = useRef<CharacterVoiceAssignment[]>([]);
   // Project-level dialogue language, same persisted field the ExportStep picker
-  // writes. 'en' matches the old behaviour for projects that never set one.
+  // writes. The ref is what resolveDialogueAndVoice reads (it runs outside
+  // render, from job callbacks); the state exists so the inline toggle can show
+  // the value. They are written together and must never diverge.
   const dialogueLanguageRef       = useRef<DialogueLanguage>('en');
+  const [dialogueLanguage, setDialogueLanguage] = useState<DialogueLanguage>('en');
   // Maps jobId → { frameId, variant } so handleClipUpdate can route per-variant jobs
   const variantJobMapRef          = useRef<Map<string, { frameId: string; variant: 'A' | 'B' | 'C' | 'D' }>>(new Map());
   // Keep framesRef current on every render so handleClipUpdate can read the latest
@@ -757,6 +765,22 @@ export default function WebnovelTrailer() {
     return () => { cancelled = true; };
   }, [currentProjectId]);
 
+  // Persist the picker's value to the same doc AudioExportPanel writes, so the
+  // trailer toggle, the export panel and the ZIP export can never disagree.
+  // The ref is updated synchronously: resolveDialogueAndVoice runs from job
+  // callbacks, and a clip submitted right after the click must use the new value.
+  const handleDialogueLanguageChange = useCallback(
+    (language: DialogueLanguage) => {
+      dialogueLanguageRef.current = language;
+      setDialogueLanguage(language);
+      if (!currentProjectId) return;
+      void saveVoiceConfig(currentProjectId, { dialogueLanguage: language }).catch(
+        console.error
+      );
+    },
+    [currentProjectId]
+  );
+
   // Voice assignments for dialogue-audio auto-embed (#801) — same lookup
   // useAudioExport.ts does, loaded independently here since the auto-embed
   // trigger fires from handleClipUpdate rather than from AudioExportPanel.
@@ -774,6 +798,31 @@ export default function WebnovelTrailer() {
 
         if (savedConfig?.dialogueLanguage) {
           dialogueLanguageRef.current = savedConfig.dialogueLanguage;
+          setDialogueLanguage(savedConfig.dialogueLanguage);
+        } else {
+          // No saved choice. Defaulting to 'en' here left Korean-authored
+          // projects narrating in English with no visible reason, since the
+          // only picker lived on another stage. Derive it from the script
+          // instead: `dialogue` is the authored column and `dialogueEn` its
+          // translation, so Hangul in `dialogue` means the project is Korean.
+          // Projects WITH a saved choice are untouched, so nothing regresses.
+          let detected: DialogueLanguage = 'en';
+          try {
+            const { clips } = await loadStoryboardPart(currentProjectId, 0);
+            outer: for (const sceneClips of clips) {
+              for (const clip of sceneClips ?? []) {
+                if (HANGUL_RE.test(clip.dialogue ?? '')) {
+                  detected = 'ko';
+                  break outer;
+                }
+              }
+            }
+          } catch {
+            // Non-fatal: fall through to the historical 'en' default.
+          }
+          if (cancelled) return;
+          dialogueLanguageRef.current = detected;
+          setDialogueLanguage(detected);
         }
 
         if (savedConfig?.voiceAssignments?.length) {
@@ -2787,6 +2836,30 @@ export default function WebnovelTrailer() {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div>
+            <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
+              {t("trailer_dialogue_language")}
+            </label>
+            <div className="bg-slate-900 rounded-lg p-1 flex text-xs font-bold">
+              {LANGUAGE_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  onClick={() => handleDialogueLanguageChange(option.value)}
+                  className={`flex-1 px-2 py-1 rounded ${
+                    dialogueLanguage === option.value
+                      ? 'bg-slate-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-[9px] text-slate-500 mt-1 leading-snug">
+              {t("trailer_dialogue_language_hint")}
+            </p>
           </div>
 
           <button

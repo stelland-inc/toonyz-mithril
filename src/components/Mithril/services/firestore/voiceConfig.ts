@@ -19,7 +19,9 @@ export async function getVoiceConfig(
  */
 export async function saveVoiceConfig(
   projectId: string,
-  config: Omit<ProjectVoiceConfig, 'updatedAt'>
+  // Partial: the write is a merge, so a caller that owns only one field — the
+  // WebnovelTrailer language toggle — must not have to invent the others.
+  config: Partial<Omit<ProjectVoiceConfig, 'updatedAt'>>
 ): Promise<void> {
   const ref = doc(db, 'projects', projectId, 'voice_config', 'default');
   await setDoc(ref, { ...config, updatedAt: serverTimestamp() }, { merge: true });

@@ -16,7 +16,10 @@ import {
 } from "../Studio/hooks/useAudioExport";
 import type { TtsVoice } from "@/utils/voiceAssignment";
 
-const LANGUAGE_OPTIONS: { value: DialogueLanguage; label: string }[] = [
+// Exported so the WebnovelTrailer stage's inline toggle shows the same two
+// options from one definition — the endonym and its lint exemption should
+// not be duplicated per surface.
+export const LANGUAGE_OPTIONS: { value: DialogueLanguage; label: string }[] = [
   { value: "en", label: "English" },
   // Language endonym — a language picker shows each language in its own script
   // regardless of the active UI locale, so this is not translated copy.

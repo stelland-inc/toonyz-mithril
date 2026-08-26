@@ -1421,6 +1421,8 @@ trailer_settings,설정,,Settings
 trailer_directing_style,연출 스타일,,Directing Style
 trailer_style_none,스타일: 없음,,Style: None
 trailer_aspect_ratio,화면 비율,,Aspect Ratio
+trailer_dialogue_language,대사 음성 언어,,Dialogue Audio Language
+trailer_dialogue_language_hint,이미 생성된 클립의 음성은 바뀌지 않습니다,,Already-generated clips keep their existing audio
 trailer_export,내보내기,,Export
 trailer_import_images_csv,이미지 / CSV 불러오기,,Import Images / CSV
 trailer_variant_images,베리에이션 이미지,,Variant Images
