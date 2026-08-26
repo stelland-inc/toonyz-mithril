@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   containsHangul,
+  isPredominantlyKorean,
   collectVerbatimTokens,
   collectBackgroundIdTokens,
   buildTokenList,
@@ -19,6 +20,32 @@ describe('containsHangul', () => {
     expect(containsHangul('A wide establishing shot of the city at dawn.')).toBe(false);
     expect(containsHangul('C_ELISA_BEFORE_30 walks into frame.')).toBe(false);
     expect(containsHangul('')).toBe(false);
+  });
+});
+
+describe('isPredominantlyKorean', () => {
+  it('is false for an English template with interpolated Korean fragments', () => {
+    // The shape that broke the reading layer: a built design-sheet prompt whose
+    // only Korean is the character description and the genre label.
+    const prompt =
+      '2d anime character reference panels for "C_AREN_YOUNG", drawn on one ' +
+      'continuous unbroken mid-grey page. Label every panel in English only. ' +
+      '검은색 여행자 로브를 깊게 눌러쓴 젊은 여행자. 서양 판타지.';
+    expect(containsHangul(prompt)).toBe(true);
+    expect(isPredominantlyKorean(prompt)).toBe(false);
+  });
+
+  it('is true for text a director actually wrote in Korean', () => {
+    expect(isPredominantlyKorean('검은 로브를 입은 젊은 여행자, 정면과 측면 turnaround')).toBe(true);
+  });
+
+  it('is false without any Hangul', () => {
+    expect(isPredominantlyKorean('A wide establishing shot of the city at dawn.')).toBe(false);
+    expect(isPredominantlyKorean('')).toBe(false);
+  });
+
+  it('ignores digits and punctuation, which carry no script signal', () => {
+    expect(isPredominantlyKorean('한여름 (1-2), 30%!')).toBe(true);
   });
 });
 

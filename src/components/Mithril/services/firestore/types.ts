@@ -920,6 +920,13 @@ export interface PropDocument {
   appearingClips: string[];
   contextPrompts: PropContextDocument[];
   designSheetPrompt: string;
+  /**
+   * The Korean the director typed, when `designSheetPrompt` is a translation of
+   * it (#803). Empty/absent means the prompt was authored in English (or built
+   * from a template) and has no Korean source. Its presence also marks the
+   * prompt as director-authored, which suppresses the identity-sheet rebuild.
+   */
+  designSheetPromptSourceKo?: string;
   designSheetImageRef: string; // S3 URL
   headlessSheetImageRef?: string; // S3 URL — head-cropped variant from the opt-in backend pass
   referenceImageRef?: string; // S3 URL (legacy single reference)
@@ -975,6 +982,13 @@ export interface SavePropInput {
   appearingClips: string[];
   contextPrompts?: PropContextDocument[];
   designSheetPrompt?: string;
+  /**
+   * The Korean the director typed, when `designSheetPrompt` is a translation of
+   * it (#803). Empty/absent means the prompt was authored in English (or built
+   * from a template) and has no Korean source. Its presence also marks the
+   * prompt as director-authored, which suppresses the identity-sheet rebuild.
+   */
+  designSheetPromptSourceKo?: string;
   designSheetImageRef?: string;
   headlessSheetImageRef?: string; // S3 URL — head-cropped variant from the opt-in backend pass
   referenceImageRef?: string; // Legacy single reference
@@ -1012,6 +1026,13 @@ export interface UpdatePropInput {
   appearingClips?: string[];
   contextPrompts?: PropContextDocument[];
   designSheetPrompt?: string;
+  /**
+   * The Korean the director typed, when `designSheetPrompt` is a translation of
+   * it (#803). Empty/absent means the prompt was authored in English (or built
+   * from a template) and has no Korean source. Its presence also marks the
+   * prompt as director-authored, which suppresses the identity-sheet rebuild.
+   */
+  designSheetPromptSourceKo?: string;
   designSheetImageRef?: string;
   headlessSheetImageRef?: string; // S3 URL — head-cropped variant from the opt-in backend pass
   referenceImageRef?: string; // Legacy single reference

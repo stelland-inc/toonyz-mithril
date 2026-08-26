@@ -27,6 +27,34 @@ export function containsHangul(text: string): boolean {
   return HANGUL_RE.test(text);
 }
 
+const HANGUL_GLOBAL_RE = /[가-힣]/g;
+const LATIN_GLOBAL_RE = /[A-Za-z]/g;
+
+/**
+ * True when a string is written *in* Korean, as opposed to merely containing
+ * some — the distinction `containsHangul` cannot make.
+ *
+ * Needed because machine-built prompts are English templates with Korean
+ * fragments interpolated into them (a character description, a genre label).
+ * Those are English prompts by any useful definition: they should still get an
+ * EN->KO reading rendering, and they are still template output rather than
+ * hand-written direction. Treating them as Korean — which a bare
+ * `containsHangul` does — suppresses both behaviours on essentially every
+ * prompt in a Korean-authored project.
+ *
+ * Compares Hangul syllables against Latin letters only. Digits, punctuation and
+ * whitespace are shared between the two scripts and carry no signal, and the
+ * two populations are far enough apart in practice (a few percent for an
+ * interpolated template, near-total for text a director typed) that the exact
+ * threshold is not load-bearing.
+ */
+export function isPredominantlyKorean(text: string): boolean {
+  const hangul = text.match(HANGUL_GLOBAL_RE)?.length ?? 0;
+  if (hangul === 0) return false;
+  const latin = text.match(LATIN_GLOBAL_RE)?.length ?? 0;
+  return hangul > latin;
+}
+
 /**
  * Collects every verbatim token (glossary entity name + every variant id)
  * from the glossary, deduped and sorted longest-first so a longer token
