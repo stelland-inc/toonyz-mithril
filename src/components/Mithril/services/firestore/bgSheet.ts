@@ -278,7 +278,7 @@ export async function updateBackgroundAngleImage(
 export async function updateBackgroundAnglePrompts(
   projectId: string,
   bgId: string,
-  entries: Array<{ angle: string; prompt: string }>,
+  entries: Array<{ angle: string; prompt: string; promptSourceKo?: string | null }>,
   bgName?: string,
   bgDescription?: string,
   matchedLocationId?: string | null,
@@ -297,13 +297,17 @@ export async function updateBackgroundAnglePrompts(
       angles = data.angles || [];
     }
 
-    for (const { angle, prompt } of entries) {
+    for (const { angle, prompt, promptSourceKo } of entries) {
       const existingIndex = angles.findIndex((a) => a.angle === angle);
+      // `undefined` is not writable to Firestore, and an explicit `null` has to
+      // clear a source left by an earlier translated edit.
+      const sourcePatch =
+        promptSourceKo === undefined ? {} : { promptSourceKo: promptSourceKo ?? '' };
       if (existingIndex >= 0) {
         // Spread rather than replace — the generated imageRef must survive a prompt edit
-        angles[existingIndex] = { ...angles[existingIndex], prompt };
+        angles[existingIndex] = { ...angles[existingIndex], prompt, ...sourcePatch };
       } else {
-        angles.push({ angle, imageRef: '', prompt });
+        angles.push({ angle, imageRef: '', prompt, ...sourcePatch });
       }
     }
 

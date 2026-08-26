@@ -172,6 +172,10 @@ export async function saveProp(
     appearingClips: input.appearingClips || [],
     contextPrompts: input.contextPrompts || [],
     designSheetPrompt: input.designSheetPrompt || '',
+    // Written unconditionally (as '' when absent) so a snapshot save clears a
+    // Korean source that no longer matches the prompt, rather than leaving a
+    // stale one merged in from an earlier write.
+    designSheetPromptSourceKo: input.designSheetPromptSourceKo || '',
     designSheetImageRef: input.designSheetImageRef || '',
     referenceImageRef: input.referenceImageRef || '',
   };
@@ -254,6 +258,27 @@ export async function updatePropDesignSheetImage(
   designSheetPrompt: string
 ): Promise<void> {
   await updateProp(projectId, propId, { designSheetImageRef, designSheetPrompt, pushedToAssets: true });
+}
+
+/**
+ * Persist a settled design-sheet prompt edit together with the Korean it was
+ * translated from (#803). `designSheetPromptSourceKo` is written as `''` — not
+ * omitted — when the edit had no Korean source, so an earlier source is cleared
+ * instead of surviving the merge and mislabelling the new prompt.
+ *
+ * Deliberately separate from `updatePropDesignSheetImage`: that one runs on job
+ * completion and must not touch the Korean source, which the director owns.
+ */
+export async function updatePropDesignSheetPrompt(
+  projectId: string,
+  propId: string,
+  designSheetPrompt: string,
+  designSheetPromptSourceKo: string | null
+): Promise<void> {
+  await updateProp(projectId, propId, {
+    designSheetPrompt,
+    designSheetPromptSourceKo: designSheetPromptSourceKo ?? '',
+  });
 }
 
 /**

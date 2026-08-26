@@ -9,6 +9,11 @@ import { phrase } from "@/utils/phrases";
 import { getChapter, recordPromptProvenance, saveBgSheetSettings, updateBackgroundAngleImage, updateBackgroundAnglePrompts, saveBackground, saveBackgroundWithId, updateBackgroundReferenceData, getBackgrounds, clearBgSheet, clearBackgroundAngles, deleteBackground, updateBackground as updateBackgroundFirestore } from "../services/firestore";
 import { uploadBackgroundImage, uploadBackgroundReferenceImage, deleteBackgroundReferenceImage, deleteBackgroundImage } from "../services/s3";
 import type { Translate } from "@/lib/i18n";
+import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
+import { containsHangul } from "@/lib/promptTranslate";
+import PromptReadingBadge from "../shared/PromptReadingBadge";
+import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
+import TranslationBadge from "../shared/TranslationBadge";
 import {
   Sparkles,
   Download,
@@ -144,50 +149,116 @@ const EditableField = ({
   label,
   value,
   onChange,
+  onBlur,
   collapsible,
   defaultCollapsed,
+  translationBadge,
+  reading,
 }: {
   label: string;
   value: string;
   onChange: (newValue: string) => void;
+  /** Fired when the field loses focus — used for translate-on-save (#803). */
+  onBlur?: () => void;
   collapsible?: boolean;
   defaultCollapsed?: boolean;
+  /** Rendered next to the label when a Korean source exists for this field (#803). */
+  translationBadge?: React.ReactNode;
+  /**
+   * #804 reading layer. When present the field shows `reading.text` — a Korean
+   * rendering of the canonical English `value` — and edits are held in a local
+   * draft until blur, when `reading.onCommitKo` translates them back. `value`
+   * is never written from here, because it is what reaches the provider.
+   */
+  reading?: {
+    text: string;
+    isLoading: boolean;
+    onCommitKo: (koText: string) => void;
+    registerNode: (el: HTMLElement | null) => void;
+  };
 }) => {
   const [collapsed, setCollapsed] = useState(!!defaultCollapsed);
+  // Korean draft. `isDirty` keeps a late-arriving rendering from overwriting
+  // what the director has already started typing.
+  const [koDraft, setKoDraft] = useState<string | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
+
+  // Depend on the rendering itself, not the `reading` object — the caller
+  // rebuilds that literal every render, which would re-run this on each pass.
+  const isReadingActive = !!reading;
+  const readingText = reading?.text;
+  useEffect(() => {
+    if (!isReadingActive || isDirty) return;
+    setKoDraft(readingText ?? null);
+  }, [isReadingActive, isDirty, readingText]);
+
+  const displayValue = reading ? koDraft ?? reading.text : value;
+
+  const handleChange = (next: string) => {
+    if (!reading) {
+      onChange(next);
+      return;
+    }
+    setKoDraft(next);
+    setIsDirty(true);
+  };
+
+  const handleBlur = () => {
+    if (!reading) {
+      onBlur?.();
+      return;
+    }
+    // An untouched draft is still the machine rendering — committing it would
+    // round-trip KO->EN and rewrite the description with a paraphrase of the
+    // English it came from.
+    if (!isDirty || koDraft === null) return;
+    setIsDirty(false);
+    reading.onCommitKo(koDraft);
+  };
+
+  const fieldProps = {
+    value: displayValue,
+    onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => handleChange(e.target.value),
+    onBlur: handleBlur,
+    disabled: !!reading?.isLoading,
+    className:
+      "w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none transition duration-150 text-sm resize-none disabled:opacity-60",
+    rows: displayValue.split("\n").length > 1 ? 3 : 2,
+  };
 
   if (!collapsible) {
     return (
-      <div>
-        <label className="block text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">
-          {label}
-        </label>
-        <textarea
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none transition duration-150 text-sm resize-none"
-          rows={value.split("\n").length > 1 ? 3 : 2}
-        />
+      <div ref={reading?.registerNode}>
+        <div className="flex items-center gap-2 mb-1">
+          <label className="block text-sm font-medium text-gray-500 dark:text-gray-400">
+            {label}
+          </label>
+          {translationBadge}
+        </div>
+        <textarea {...fieldProps} />
       </div>
     );
   }
 
   return (
     <div>
-      <button
-        type="button"
-        onClick={() => setCollapsed((c) => !c)}
-        className="flex items-center gap-1 text-sm font-medium text-gray-500 dark:text-gray-400 mb-1 hover:text-gray-700 dark:hover:text-gray-300"
-      >
-        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${collapsed ? "-rotate-90" : ""}`} />
-        {label}
-      </button>
+      <div className="flex items-center gap-2 mb-1">
+        <button
+          type="button"
+          onClick={() => setCollapsed((c) => !c)}
+          className="flex items-center gap-1 text-sm font-medium text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
+        >
+          <ChevronDown className={`w-3.5 h-3.5 transition-transform ${collapsed ? "-rotate-90" : ""}`} />
+          {label}
+        </button>
+        {translationBadge}
+      </div>
+      {/* Registration sits on the expanded body: a collapsed card must not pay
+          for a rendering nobody has opened. */}
       {!collapsed && (
-        <textarea
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className="w-full bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md p-2 text-gray-700 dark:text-gray-300 focus:ring-[#619CD1] focus:border-[#619CD1] focus:outline-none transition duration-150 text-sm resize-none"
-          rows={value.split("\n").length > 1 ? 3 : 2}
-        />
+        <div ref={reading?.registerNode}>
+          <textarea {...fieldProps} />
+        </div>
       )}
     </div>
   );
@@ -436,6 +507,11 @@ export default function BgSheetGenerator() {
   const { toast } = useToast();
   const { t } = useLanguage();
   const { currentProjectId } = useProject();
+  const { save: translateDescriptionOnSave } = useTranslateOnSave();
+  const { save: translateViewPromptOnSave } = useTranslateOnSave();
+  // #804: one reading layer for every card on the sheet — shared observer and
+  // request batching.
+  const readTranslation = usePromptReadingTranslation(currentProjectId);
   const { isAnalyzing, error: analysisError, result: contextResult } = bgSheetGenerator;
   const { resolveMatchedLocationId } = useLocationRegistry();
   const { isBackgroundStale, getGlossaryVersion } = useGlossaryStaleness(currentProjectId);
@@ -515,6 +591,11 @@ export default function BgSheetGenerator() {
   const jobCompletionResolversRef = useRef<Map<string, () => void>>(new Map());
   const isMountedRef = useRef(true);
   // Mirror backgrounds state for use in callbacks without stale closures
+  // In-flight view-prompt commits, keyed by `${bgId}:${shotSuffix}` — the same
+  // grain the edit itself fans out over. `handleGenerateSingleView` awaits the
+  // entry before reading `img.prompt`, so a generate that races a Korean edit
+  // uses the translated text instead of the pre-edit value.
+  const pendingPromptCommitsRef = useRef<Map<string, Promise<void>>>(new Map());
   const backgroundsRef = useRef<Background[]>([]);
   useEffect(() => { backgroundsRef.current = backgrounds; }, [backgrounds]);
 
@@ -811,6 +892,7 @@ export default function BgSheetGenerator() {
               return {
                 angle,
                 prompt: imgMeta?.prompt ?? "",
+                promptSourceKo: imgMeta?.promptSourceKo || undefined,
                 imageBase64: "",  // No base64 when loading from S3
                 imageUrl: imgMeta?.imageId || undefined,  // imageId contains S3 URL
                 isGenerating: false,
@@ -848,6 +930,7 @@ export default function BgSheetGenerator() {
                     referenceImageUrl: firestoreBg.referenceImageRef ? `${firestoreBg.referenceImageRef}?t=${Date.now()}` : bg.referenceImageUrl,
                     referenceAnalysis: firestoreBg.referenceAnalysis || bg.referenceAnalysis,
                     plannedPrompts: firestoreBg.plannedPrompts || bg.plannedPrompts,
+                    descriptionSourceKo: firestoreBg.descriptionSourceKo ?? bg.descriptionSourceKo,
                   };
                 }
                 return bg;
@@ -1001,6 +1084,66 @@ export default function BgSheetGenerator() {
     );
     setIsSaved(false);
   };
+
+  // Translate-on-blur for the visual description field (#803). The field
+  // updates local state on every keystroke via `updateBackground` above;
+  // this only fires on blur, so it does not call the network per keystroke.
+  const commitDescriptionTranslation = useCallback(async (bgId: string) => {
+    if (!currentProjectId) return;
+    const bg = backgrounds.find((b) => b.id === bgId);
+    if (!bg) return;
+    const result = await translateDescriptionOnSave(bg.description, "image", currentProjectId);
+    if (!result.translated) return;
+    setBackgrounds((bgs) =>
+      bgs.map((b) =>
+        b.id === bgId ? { ...b, description: result.finalValue, descriptionSourceKo: result.sourceKo ?? undefined } : b
+      )
+    );
+    setIsSaved(false);
+    updateBackgroundFirestore(currentProjectId, bgId, {
+      description: result.finalValue,
+      descriptionSourceKo: result.sourceKo,
+    }).catch((error) => console.error("Error persisting translated description:", error));
+  }, [backgrounds, currentProjectId, translateDescriptionOnSave]);
+
+  // #804 counterpart to `commitDescriptionTranslation`: the Korean editor holds
+  // its own draft, so the text to translate is passed in rather than read back
+  // off the (still English) canonical field.
+  const commitDescriptionKo = useCallback(async (bgId: string, koText: string) => {
+    if (!currentProjectId) return;
+    const result = await translateDescriptionOnSave(koText, "image", currentProjectId);
+    if (!result.translated) return;
+    setBackgrounds((bgs) =>
+      bgs.map((b) =>
+        b.id === bgId
+          ? { ...b, description: result.finalValue, descriptionSourceKo: result.sourceKo ?? undefined }
+          : b
+      )
+    );
+    setIsSaved(false);
+    updateBackgroundFirestore(currentProjectId, bgId, {
+      description: result.finalValue,
+      descriptionSourceKo: result.sourceKo,
+    }).catch((error) => console.error("Error persisting translated description:", error));
+  }, [currentProjectId, translateDescriptionOnSave]);
+
+  // "Keep Korean" (#803): writes the Korean source back as the canonical
+  // description and clears the stored source. Simplified per #803 Step E —
+  // no persisted translation-exempt flag, so a later edit is translated again.
+  const keepKoreanDescription = useCallback((bgId: string) => {
+    if (!currentProjectId) return;
+    const bg = backgrounds.find((b) => b.id === bgId);
+    const koreanValue = bg?.descriptionSourceKo;
+    if (!bg || koreanValue == null) return;
+    setBackgrounds((bgs) =>
+      bgs.map((b) => (b.id === bgId ? { ...b, description: koreanValue, descriptionSourceKo: undefined } : b))
+    );
+    setIsSaved(false);
+    updateBackgroundFirestore(currentProjectId, bgId, {
+      description: koreanValue,
+      descriptionSourceKo: null,
+    }).catch((error) => console.error("Error persisting kept Korean description:", error));
+  }, [backgrounds, currentProjectId]);
 
   const handleGenerateBackgroundSheet = async (id: string) => {
     const background = backgrounds.find((b) => b.id === id);
@@ -2138,7 +2281,12 @@ export default function BgSheetGenerator() {
   // with same suffix. Called once per explicit Save/Regenerate from the prompt modal,
   // not per keystroke, so it persists immediately rather than waiting for the Save
   // button — an edit on a slot with no image yet has no other route to Firestore.
-  const handleUpdatePrompt = (bgId: string, index: number, newPrompt: string) => {
+  /**
+   * Apply a settled view-prompt edit. `prompt` is always canonical English by
+   * the time it lands here; `sourceKo` is the Korean it was translated from,
+   * or `null` to clear a source left by an earlier translated edit.
+   */
+  const applyViewPrompt = (bgId: string, index: number, newPrompt: string, sourceKo: string | null) => {
     const bg = backgroundsRef.current.find(b => b.id === bgId);
     const targetImage = bg?.images[index];
     if (!bg || !targetImage) return;
@@ -2162,7 +2310,9 @@ export default function BgSheetGenerator() {
       return {
         ...b,
         images: b.images.map(img =>
-          getShotSuffix(img.angle) === suffix ? { ...img, prompt: newPrompt } : img
+          getShotSuffix(img.angle) === suffix
+            ? { ...img, prompt: newPrompt, promptSourceKo: sourceKo ?? undefined }
+            : img
         ),
         plannedPrompts: newPlanned ?? b.plannedPrompts,
       };
@@ -2175,7 +2325,7 @@ export default function BgSheetGenerator() {
         await updateBackgroundAnglePrompts(
           currentProjectId,
           bgId,
-          touchedAngles.map(angle => ({ angle, prompt: newPrompt })),
+          touchedAngles.map(angle => ({ angle, prompt: newPrompt, promptSourceKo: sourceKo })),
           bg.name,
           bg.description,
         );
@@ -2229,9 +2379,64 @@ export default function BgSheetGenerator() {
   // Generate a single view image
   // `overridePrompt` lets a caller supply a prompt that has not reached state yet —
   // the reference-view popup edits and regenerates in one click (#596).
+  /**
+   * Commit a view-prompt edit (#803). Korean is translated to English *before*
+   * it becomes `img.prompt`, because that field is submitted to the provider
+   * verbatim — writing Korean there, even briefly, is a leak rather than a
+   * display bug. Returns the canonical prompt so a caller that generates in the
+   * same gesture (the modal's Regenerate) need not re-read state.
+   */
+  const commitViewPrompt = async (bgId: string, index: number, newPrompt: string): Promise<string> => {
+    const bg = backgroundsRef.current.find(b => b.id === bgId);
+    const targetImage = bg?.images[index];
+    if (!bg || !targetImage) return newPrompt;
+
+    const pendingKey = `${bgId}:${getShotSuffix(targetImage.angle)}`;
+
+    const commit = (async () => {
+      let finalPrompt = newPrompt;
+      let sourceKo: string | null = null;
+      // The hook short-circuits non-Korean input, but checking here keeps an
+      // ordinary English edit fully synchronous.
+      if (currentProjectId && containsHangul(newPrompt)) {
+        const result = await translateViewPromptOnSave(newPrompt, "image", currentProjectId);
+        finalPrompt = result.finalValue;
+        sourceKo = result.sourceKo;
+      }
+      applyViewPrompt(bgId, index, finalPrompt, sourceKo);
+      return finalPrompt;
+    })();
+
+    const settled = commit.then(() => {}).catch(() => {}).finally(() => {
+      if (pendingPromptCommitsRef.current.get(pendingKey) === settled) {
+        pendingPromptCommitsRef.current.delete(pendingKey);
+      }
+    });
+    pendingPromptCommitsRef.current.set(pendingKey, settled);
+
+    return commit;
+  };
+
+  /** Fire-and-forget commit for callers that only edit (the modal's Save). */
+  const handleUpdatePrompt = (bgId: string, index: number, newPrompt: string) => {
+    void commitViewPrompt(bgId, index, newPrompt);
+  };
+
   const handleGenerateSingleView = async (bgId: string, index: number, forceRegenerate: boolean = false, overridePrompt?: string) => {
     // Read through the ref: the sequential loop picks slots from backgroundsRef, so a
     // stale state closure here would miss a background the caller just resolved.
+    const preCommitBackground = backgroundsRef.current.find(b => b.id === bgId);
+    const pendingImage = preCommitBackground?.images[index];
+    if (pendingImage) {
+      // A Korean edit for this slot may still be round-tripping. Awaiting it is
+      // what keeps the pre-edit prompt — or the Korean itself — from reaching
+      // the provider.
+      const pendingCommit = pendingPromptCommitsRef.current.get(
+        `${bgId}:${getShotSuffix(pendingImage.angle)}`
+      );
+      if (pendingCommit) await pendingCommit;
+    }
+
     const background = backgroundsRef.current.find(b => b.id === bgId);
     if (!background || !background.images || index >= background.images.length) return;
 
@@ -3489,13 +3694,45 @@ export default function BgSheetGenerator() {
                     />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <EditableField
-                      label={t("bgsheet_visual_description")}
-                      value={bg.description}
-                      onChange={(v) => updateBackground(bg.id, "description", v)}
-                      collapsible
-                      defaultCollapsed
-                    />
+                    {(() => {
+                      // The description is machine-authored English. In Korean
+                      // it is rendered for reading (#804) and edited as Korean,
+                      // round-tripping back to English on blur (#803).
+                      const descriptionRendering = readTranslation.active
+                        ? readTranslation.getDisplay(bg.description, bg.descriptionSourceKo)
+                        : null;
+                      return (
+                        <EditableField
+                          label={t("bgsheet_visual_description")}
+                          value={bg.description}
+                          onChange={(v) => updateBackground(bg.id, "description", v)}
+                          onBlur={() => void commitDescriptionTranslation(bg.id)}
+                          collapsible
+                          defaultCollapsed
+                          reading={
+                            descriptionRendering
+                              ? {
+                                  text: descriptionRendering.text,
+                                  isLoading: descriptionRendering.isLoading,
+                                  onCommitKo: (koText) => void commitDescriptionKo(bg.id, koText),
+                                  registerNode: (el) =>
+                                    readTranslation.registerNode(el, bg.description, "image"),
+                                }
+                              : undefined
+                          }
+                          translationBadge={
+                            bg.descriptionSourceKo ? (
+                              <TranslationBadge
+                                sourceKo={bg.descriptionSourceKo}
+                                onKeepKorean={() => keepKoreanDescription(bg.id)}
+                              />
+                            ) : descriptionRendering?.isTranslated ? (
+                              <PromptReadingBadge englishText={bg.description} />
+                            ) : undefined
+                          }
+                        />
+                      );
+                    })()}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
@@ -4023,12 +4260,34 @@ export default function BgSheetGenerator() {
                 : modalImg.imageUrl || null
             }
             prompt={modalImg.prompt || ""}
+            reading={
+              readTranslation.active
+                ? {
+                    ...readTranslation.getDisplay(modalImg.prompt || "", modalImg.promptSourceKo),
+                    registerNode: (el) =>
+                      readTranslation.registerNode(el, modalImg.prompt || "", "image"),
+                  }
+                : undefined
+            }
             onPromptChange={(value) =>
               handleUpdatePrompt(promptModalTarget.bgId, promptModalTarget.imageIndex, value)
             }
-            onRegenerate={(value) =>
-              handleGenerateSingleView(promptModalTarget.bgId, promptModalTarget.imageIndex, true, value)
-            }
+            onRegenerate={async (value) => {
+              // Commit before generating: the modal hands over a raw draft, and
+              // `overridePrompt` bypasses `img.prompt` entirely — so an
+              // untranslated draft would go straight to the provider.
+              const finalPrompt = await commitViewPrompt(
+                promptModalTarget.bgId,
+                promptModalTarget.imageIndex,
+                value
+              );
+              await handleGenerateSingleView(
+                promptModalTarget.bgId,
+                promptModalTarget.imageIndex,
+                true,
+                finalPrompt
+              );
+            }}
             isGenerating={!!modalImg.isGenerating}
           />
         );

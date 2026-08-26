@@ -16,6 +16,7 @@ import {
   saveWebnovelTrailerClip,
   saveWebnovelTrailerClipsBatch,
   updateWebnovelTrailerClipStatus,
+  updateWebnovelTrailerClipPromptSourceKo,
   deleteWebnovelTrailerClip,
   clearWebnovelTrailerPart,
   mapJobToClipUpdate,
@@ -32,6 +33,10 @@ import { resolveStyle, getStyleEntry, ALL_STYLE_IDS } from "@/lib/ai/directing-s
 import { updateProject } from "../services/firestore/projects";
 import type { WebnovelTrailerFrame, WebnovelTrailerColumnMapping } from "./types";
 import { DEFAULT_WEBNOVEL_MAPPING } from "./types";
+import { useTranslateOnSave } from "../hooks/useTranslateOnSave";
+import TranslationBadge from "../shared/TranslationBadge";
+import PromptReadingBadge from "../shared/PromptReadingBadge";
+import { usePromptReadingTranslation, type PromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import { parseCSV, autoDetectMapping, applyMapping } from "./utils/csvHelpers";
 import { buildFramesFromStoryboardClips } from "./utils/storyboardImport";
 import { detectSeedanceAlert, requiresBgmStripping, stripBgmFromPrompt } from "./utils/apiSelector";
@@ -70,6 +75,10 @@ interface TrailerClipCardProps {
   onGenerateAllVariants: (id: string) => void;
   onDelete: (id: string) => void;
   onUpdatePrompt: (id: string, field: PromptField, value: string) => void;
+  /** Fired when an edit session ends — translates the value (#803). */
+  onCommitPrompt: (frame: WebnovelTrailerFrame, field: VariantPromptField, value: string) => void;
+  /** "Keep Korean" (#803) — only applies to `videoPromptA`-`D`. */
+  onKeepKoreanPrompt: (id: string, field: VariantPromptField) => void;
   onUpdateStartImage: (id: string, data: string | null) => void;
   onUpdateVariantImage: (id: string, variant: 'A' | 'B' | 'C' | 'D', data: string | null) => void;
   onUpdateDuration: (id: string, duration: string) => void;
@@ -80,6 +89,17 @@ interface TrailerClipCardProps {
   requestDelete: (action: () => void, options?: ConfirmDeleteOptions) => void;
   /** #598: the mockup labels each card with its scene number and hook type. */
   hookType?: AdaptedScene['hookType'];
+  /**
+   * #804 reading layer. Instantiated once by the parent for the whole clip
+   * grid so the IntersectionObserver and request batching are shared across
+   * cards. Omit to keep the prompt panel in English.
+   */
+  readTranslation?: PromptReadingTranslation;
+  /**
+   * A commit for this clip is still round-tripping KO->EN. Generating now would
+   * submit the pre-edit prompt, so every entry point is held until it lands.
+   */
+  isPromptTranslating?: boolean;
 }
 
 const VARIANT_DEFS = [
@@ -186,7 +206,12 @@ function parseBulkVariantFilename(fileName: string): { sequenceNumber: string; v
   };
 }
 
-function TrailerClipCard({
+/**
+ * Exported for tests only — the stage renders it internally. Kept in this
+ * module rather than split out so the card stays beside the prompt-field
+ * helpers it depends on.
+ */
+export function TrailerClipCard({
   frame,
   globalProvider,
   onGenerate,
@@ -195,6 +220,8 @@ function TrailerClipCard({
   onGenerateAllVariants,
   onDelete,
   onUpdatePrompt,
+  onCommitPrompt,
+  onKeepKoreanPrompt,
   onUpdateStartImage,
   onUpdateVariantImage,
   onUpdateDuration,
@@ -203,6 +230,8 @@ function TrailerClipCard({
   onEdit,
   requestDelete,
   hookType,
+  readTranslation,
+  isPromptTranslating,
 }: TrailerClipCardProps) {
   const { t } = useLanguage();
   const [showContext, setShowContext] = useState(false);
@@ -214,6 +243,11 @@ function TrailerClipCard({
   // resolved prompt — otherwise clearing the field (or deleting every line) would
   // fall back to the DirectionAnalysis text mid-edit and undo the deletion.
   const [promptDraft, setPromptDraft] = useState<string | null>(null);
+  // #804: whether the director has actually typed in this edit session. In the
+  // Korean reading mode the textarea opens pre-filled with a *translation*, so
+  // committing an untouched draft would round-trip KO->EN and rewrite the
+  // canonical prompt with a paraphrase of itself.
+  const [isPromptDirty, setIsPromptDirty] = useState(false);
   const [uploadingVariant, setUploadingVariant] = useState<'A' | 'B' | 'C' | 'D' | null>(null);
   // #598: regenerate is a dropdown once a video exists — full regeneration rebuilds
   // the clip from the prompt, partial opens the video inpaint editor for a region.
@@ -240,12 +274,20 @@ function TrailerClipCard({
   const selectedVariant = frame.selectedVariant ?? 'A';
   const promptField = getVariantPromptField(selectedVariant);
   const promptValue = getEffectivePromptValue(frame, effectiveProvider, selectedVariant);
+  // #804. Machine-authored video prompts (DirectionAnalysis output) are English;
+  // this renders them in Korean for reading and editing while `promptValue`
+  // stays the canonical text that is persisted and sent to the provider.
+  const koReading = !!readTranslation?.active;
+  const promptSourceKo = frame.promptSourceKo?.[promptField];
+  const promptRendering = koReading
+    ? readTranslation!.getDisplay(promptValue, promptSourceKo)
+    : { text: promptValue, isTranslated: false, isLoading: false };
   const selectedImageUrl = getSelectedImageUrl(frame);
   const startImageSrc = frame.imageData || selectedImageUrl;
 
   const selectedVideoUrl = getVariantVideoUrl(frame, selectedVariant);
   const selectedStatus = getVariantStatus(frame, selectedVariant);
-  const canGenerate = !!((frame[`imageUrl${selectedVariant}` as keyof WebnovelTrailerFrame] as string | null) || frame.imageData) && !!promptValue.trim();
+  const canGenerate = !!((frame[`imageUrl${selectedVariant}` as keyof WebnovelTrailerFrame] as string | null) || frame.imageData) && !!promptValue.trim() && !isPromptTranslating;
   const isProcessing = selectedStatus === 'pending' || selectedStatus === 'generating' || selectedStatus === 'retrying';
   const isDone = selectedStatus === 'completed' && !!selectedVideoUrl;
   const isError = selectedStatus === 'failed';
@@ -264,6 +306,22 @@ function TrailerClipCard({
     e.target.value = '';
   };
 
+  // Only a clip whose panel is open needs a rendering, so registration happens
+  // on the expanded panel — not the card. A collapsed grid costs nothing.
+  const setPromptPanelNode = useCallback(
+    (el: HTMLDivElement | null) => {
+      readTranslation?.registerNode(el, promptValue, "video");
+    },
+    [readTranslation, promptValue]
+  );
+
+  // A rendering that lands after the editor opened replaces the English
+  // placeholder, but never what the director has already started typing.
+  useEffect(() => {
+    if (!isPromptEditing || !koReading || isPromptDirty) return;
+    if (promptRendering.isTranslated) setPromptDraft(promptRendering.text);
+  }, [isPromptEditing, koReading, isPromptDirty, promptRendering.isTranslated, promptRendering.text]);
+
   const promptFieldLabel = `${t("trailer_video_prompt")} (${selectedVariant})`;
 
   // Editing starts from whatever is on screen: if the clip has no manual prompt yet the
@@ -273,11 +331,27 @@ function TrailerClipCard({
     if (!frame[promptField]?.trim() && promptValue.trim()) {
       onUpdatePrompt(frame.id, promptField, promptValue);
     }
-    setPromptDraft(promptValue);
+    setPromptDraft(koReading ? promptRendering.text : promptValue);
+    setIsPromptDirty(false);
     setIsPromptEditing(true);
   };
 
+  // Ending an edit session is what triggers translation (#803). Blur fires
+  // this too, so switching variant or clicking away commits as well; a second
+  // commit of already-English text costs nothing (the hook short-circuits
+  // non-Korean input before any network call).
+  const commitPromptEdit = () => {
+    // Nothing typed in Korean mode means the draft is still the machine
+    // rendering — committing it would translate the prompt back into a
+    // paraphrase of the English it came from.
+    if (koReading && !isPromptDirty) return;
+    const current = promptDraft ?? promptValue;
+    if (current.trim()) onCommitPrompt(frame, promptField, current);
+    setIsPromptDirty(false);
+  };
+
   const endPromptEdit = () => {
+    commitPromptEdit();
     setPromptDraft(null);
     setIsPromptEditing(false);
   };
@@ -285,6 +359,7 @@ function TrailerClipCard({
   // Switching variant switches prompt field — drop the draft so the new one is shown.
   useEffect(() => {
     setPromptDraft(null);
+    setIsPromptDirty(false);
     setIsPromptEditing(false);
   }, [selectedVariant]);
 
@@ -457,6 +532,14 @@ function TrailerClipCard({
                 : <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />}
               <span className="text-sm font-semibold text-gray-100 truncate">{promptFieldLabel}</span>
             </button>
+            {promptSourceKo ? (
+              <TranslationBadge
+                sourceKo={promptSourceKo}
+                onKeepKorean={() => onKeepKoreanPrompt(frame.id, promptField)}
+              />
+            ) : promptRendering.isTranslated ? (
+              <PromptReadingBadge englishText={promptValue} />
+            ) : null}
             {isPromptOpen && (
               <button
                 type="button"
@@ -472,7 +555,7 @@ function TrailerClipCard({
 
           {/* Expanded prompt details — read by default, editable via the pencil */}
           {isPromptOpen && (
-            <div className="mt-2 p-3 bg-gray-950/60 border border-gray-800 rounded-lg">
+            <div ref={setPromptPanelNode} className="mt-2 p-3 bg-gray-950/60 border border-gray-800 rounded-lg">
               {(frame.dialogue || frame.sfx || frame.story) && (
                 <div className="flex justify-end mb-1">
                   <button
@@ -490,7 +573,20 @@ function TrailerClipCard({
                   value={promptDraft ?? promptValue}
                   onChange={(e) => {
                     setPromptDraft(e.target.value);
-                    onUpdatePrompt(frame.id, promptField, e.target.value);
+                    setIsPromptDirty(true);
+                    // Korean mode keeps the keystrokes local: the canonical
+                    // field must not hold Korean, or a Generate before the
+                    // commit would send it straight to the provider.
+                    if (!koReading) onUpdatePrompt(frame.id, promptField, e.target.value);
+                  }}
+                  disabled={promptRendering.isLoading}
+                  onBlur={() => {
+                    commitPromptEdit();
+                    // Release the draft so the textarea shows the translated
+                    // value once it lands. An empty field keeps its draft —
+                    // dropping it there would fall back to the
+                    // DirectionAnalysis text and undo the deletion.
+                    if ((promptDraft ?? promptValue).trim()) setPromptDraft(null);
                   }}
                   placeholder={`${promptFieldLabel}...`}
                 />
@@ -499,8 +595,11 @@ function TrailerClipCard({
                   className="text-xs leading-relaxed text-gray-300 whitespace-pre-wrap cursor-text"
                   onClick={beginPromptEdit}
                 >
-                  {promptValue || <span className="text-gray-600">{`${promptFieldLabel}...`}</span>}
+                  {promptRendering.text || <span className="text-gray-600">{`${promptFieldLabel}...`}</span>}
                 </p>
+              )}
+              {promptRendering.isLoading && (
+                <p className="text-[9px] text-gray-500 mt-1">{t("prompt_translate_translating")}</p>
               )}
               {frame.veoPrompt && (
                 <p className="text-[9px] text-gray-600 mt-0.5 truncate">{t("trailer_fallback")}: {frame.veoPrompt.slice(0, 80)}{frame.veoPrompt.length > 80 ? '…' : ''}</p>
@@ -635,7 +734,7 @@ function TrailerClipCard({
           )}
           <button
             onClick={() => onGenerateAllVariants(frame.id)}
-            disabled={!promptValue.trim() || isProcessing}
+            disabled={!promptValue.trim() || isProcessing || !!isPromptTranslating}
             title={t("trailer_generate_all_variants")}
             className={`text-sm font-bold py-2 px-5 rounded-lg transition-colors ${
               promptValue.trim() && !isProcessing ? 'bg-gray-700 hover:bg-gray-600 text-white' : 'bg-gray-800 text-gray-600 cursor-not-allowed'
@@ -663,6 +762,9 @@ export default function WebnovelTrailer() {
   } = useMithril();
   const { currentProject } = useProject();
   const { toast } = useToast();
+  const { save: translatePromptOnSave } = useTranslateOnSave();
+  // #804: one reading layer for the whole clip grid — shared observer + batching.
+  const readTranslation = usePromptReadingTranslation(currentProjectId);
 
   // ── Directing style ──────────────────────────────────────
   const [selectedStyleId, setSelectedStyleId] = useState<string | undefined>(currentProject?.styleId ?? undefined);
@@ -722,6 +824,7 @@ export default function WebnovelTrailer() {
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
   const [selectedProvider, setSelectedProvider] = useState(getDefaultProviderId());
   const [isGeneratingAll, setIsGeneratingAll] = useState(false);
+  const [translatingFrameIds, setTranslatingFrameIds] = useState<Set<string>>(new Set());
   const [isSaving, setIsSaving] = useState(false);
 
   const shouldStopRef             = useRef(false);
@@ -729,6 +832,14 @@ export default function WebnovelTrailer() {
   const activeJobsRef             = useRef<Set<string>>(new Set());
   const pendingCancellationsRef   = useRef<Set<string>>(new Set()); // frame IDs cancelled before jobId was known
   const editDebounceRef           = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  // Per-field commit counter for #803 translation — guards against two
+  // in-flight translations resolving out of order.
+  const translateSeqRef           = useRef<Map<string, number>>(new Map());
+  // In-flight prompt commits, keyed by frame id. `generateFrame` awaits the
+  // entry before reading the prompt, so a Generate clicked while a commit is
+  // still round-tripping uses the translated text rather than the pre-edit
+  // value. The state mirror only drives the disabled affordance.
+  const pendingTranslationsRef    = useRef<Map<string, Promise<void>>>(new Map());
   const framesRef                 = useRef<WebnovelTrailerFrame[]>([]); // mirrors `frames` for sync reads inside callbacks
   // Maps jobId → { frameId, variant } so handleClipUpdate can route per-variant jobs
   const variantJobMapRef          = useRef<Map<string, { frameId: string; variant: 'A' | 'B' | 'C' | 'D' }>>(new Map());
@@ -1700,7 +1811,10 @@ export default function WebnovelTrailer() {
   // ── Frame updaters ───────────────────────────────────────
   const debounceSaveClip = useCallback((frame: WebnovelTrailerFrame, updates: Parameters<typeof updateWebnovelTrailerClipStatus>[2]) => {
     if (!currentProjectId) return;
-    const key = frame.id;
+    // Key by clip *and* field set: keying by clip id alone means editing two
+    // different fields on the same clip within the debounce window cancels
+    // the first field's pending timer and silently drops that save.
+    const key = `${frame.id}:${Object.keys(updates).sort().join(',')}`;
     const existing = editDebounceRef.current.get(key);
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
@@ -1719,16 +1833,97 @@ export default function WebnovelTrailer() {
           field === 'soraPrompt' ? { soraPrompt: value } :
           field === 'veoPromptOverride' ? { veoPromptOverride: value } :
           field === 'pixaiPrompt' ? { pixaiPrompt: value } :
-          field === 'videoPromptA' ? { videoPromptA: value } :
-          field === 'videoPromptB' ? { videoPromptB: value } :
-          field === 'videoPromptC' ? { videoPromptC: value } :
-          field === 'videoPromptD' ? { videoPromptD: value } :
-          { videoPrompt: value };
+          field === 'veoPrompt' ? { videoPrompt: value } :
+          // videoPromptA-D: persist the raw keystrokes here. Translation is
+          // deferred to commitVariantPrompt (blur / done-editing) — see #803.
+          { [field]: value } as Parameters<typeof updateWebnovelTrailerClipStatus>[2];
         debounceSaveClip(frame, firestoreField);
       }
       return updated;
     });
   }, [debounceSaveClip]);
+
+  // Variant video prompts (#803): translate when the director *finishes*
+  // editing, never on a typing pause. A debounce-triggered translation fires
+  // mid-sentence, swaps the text under the cursor, and lets two in-flight
+  // calls resolve out of order — the older one then clobbers the newer text.
+  // This commits once per edit session, and a sequence number per field drops
+  // any response that a later commit has already superseded.
+  const commitVariantPrompt = useCallback((frame: WebnovelTrailerFrame, field: VariantPromptField, value: string) => {
+    if (!currentProjectId) return;
+    const projectId = currentProjectId;
+
+    // Drop the pending raw save for this field — this commit supersedes it,
+    // and letting it land after the translated write would restore the Korean.
+    const debounceKey = `${frame.id}:${field}`;
+    const pending = editDebounceRef.current.get(debounceKey);
+    if (pending) {
+      clearTimeout(pending);
+      editDebounceRef.current.delete(debounceKey);
+    }
+
+    const seq = (translateSeqRef.current.get(debounceKey) ?? 0) + 1;
+    translateSeqRef.current.set(debounceKey, seq);
+
+    setTranslatingFrameIds((prev) => new Set(prev).add(frame.id));
+
+    const commit = (async () => {
+      const result = await translatePromptOnSave(value, 'video', projectId);
+      // A newer commit for this field started while we were awaiting — its
+      // result is authoritative, so discard this one entirely.
+      if (translateSeqRef.current.get(debounceKey) !== seq) return;
+
+      setFrames((prev) =>
+        prev.map((f) => {
+          if (f.id !== frame.id) return f;
+          const nextSourceKo = { ...(f.promptSourceKo || {}) };
+          if (result.sourceKo) nextSourceKo[field] = result.sourceKo;
+          else delete nextSourceKo[field];
+          return { ...f, [field]: result.finalValue, promptSourceKo: nextSourceKo };
+        })
+      );
+
+      const clipId = buildClipId(frame);
+      updateWebnovelTrailerClipStatus(projectId, clipId, { [field]: result.finalValue } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]).catch(console.error);
+      // `null` clears any stale source from a previous translated edit.
+      updateWebnovelTrailerClipPromptSourceKo(projectId, clipId, field, result.sourceKo).catch(console.error);
+    })();
+
+    // Resolved or rejected, the clip must not stay blocked. A rejection is
+    // already surfaced by the hook's toast.
+    const settled = commit.catch(() => {}).finally(() => {
+      if (pendingTranslationsRef.current.get(frame.id) === settled) {
+        pendingTranslationsRef.current.delete(frame.id);
+      }
+      setTranslatingFrameIds((prev) => {
+        const next = new Set(prev);
+        next.delete(frame.id);
+        return next;
+      });
+    });
+    pendingTranslationsRef.current.set(frame.id, settled);
+  }, [currentProjectId, translatePromptOnSave]);
+
+  // "Keep Korean" (#803): writes the Korean source back as the canonical
+  // field value and clears the stored source, bypassing translation. This is
+  // the simplified version of the issue's suggested behavior — it does not
+  // persist a separate translation-exempt flag, so a later edit of the same
+  // field is translated again.
+  const keepKoreanPrompt = useCallback((id: string, field: VariantPromptField) => {
+    if (!currentProjectId) return;
+    const projectId = currentProjectId;
+    setFrames((prev) => {
+      const frame = prev.find((f) => f.id === id);
+      const koreanValue = frame?.promptSourceKo?.[field];
+      if (!frame || koreanValue == null) return prev;
+      const nextSourceKo = { ...(frame.promptSourceKo || {}) };
+      delete nextSourceKo[field];
+      const clipId = buildClipId(frame);
+      updateWebnovelTrailerClipStatus(projectId, clipId, { [field]: koreanValue } as Parameters<typeof updateWebnovelTrailerClipStatus>[2]).catch(console.error);
+      updateWebnovelTrailerClipPromptSourceKo(projectId, clipId, field, null).catch(console.error);
+      return prev.map((f) => (f.id === id ? { ...f, [field]: koreanValue, promptSourceKo: nextSourceKo } : f));
+    });
+  }, [currentProjectId]);
 
   const handleInpaintComplete = useCallback(async (editedVideoUrl: string, editedS3FileName?: string | null) => {
     if (!inpaintModal) return;
@@ -1914,7 +2109,16 @@ export default function WebnovelTrailer() {
     async (frameId: string, variant: 'A' | 'B' | 'C' | 'D') => {
       if (!currentProjectId) return;
 
-      const frame = frames.find((f) => f.id === frameId);
+      // A prompt commit for this clip may still be in flight (clicking Generate
+      // blurs the textarea, which starts one). Awaiting it here is what keeps a
+      // director's last edit from being dropped in favour of the pre-edit text,
+      // and covers the programmatic callers — generateAllVariants, bulk — too.
+      const pendingTranslation = pendingTranslationsRef.current.get(frameId);
+      if (pendingTranslation) await pendingTranslation;
+
+      // Re-read after the await: `frames` is the pre-commit snapshot from this
+      // callback's closure, while framesRef tracks every render.
+      const frame = framesRef.current.find((f) => f.id === frameId);
       if (!frame) return;
 
       const statusKey = `status${variant}` as keyof WebnovelTrailerFrame;
@@ -2030,7 +2234,10 @@ export default function WebnovelTrailer() {
         }
       }
     },
-    [frames, currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId]
+    // `frames` is deliberately absent: the clip is read from framesRef after
+    // awaiting the pending commit, so a snapshot dependency here would only
+    // churn the callback identity.
+    [currentProjectId, selectedProvider, aspectRatio, videoApiKey, submitJob, cancelJob, toast, t, selectedStyleId]
   );
 
   const regenerateFrame = useCallback(
@@ -2937,6 +3144,8 @@ export default function WebnovelTrailer() {
                 onGenerateAllVariants={generateAllVariants}
                 onDelete={deleteFrame}
                 onUpdatePrompt={updatePrompt}
+                onCommitPrompt={commitVariantPrompt}
+                onKeepKoreanPrompt={keepKoreanPrompt}
                 onUpdateStartImage={updateStartImage}
                 onUpdateVariantImage={updateVariantImage}
                 onUpdateDuration={updateDuration}
@@ -2944,6 +3153,8 @@ export default function WebnovelTrailer() {
                 onSelectVariant={selectVariant}
                 onEdit={(frameId, variant, videoUrl) => setInpaintModal({ frameId, variant, videoUrl })}
                 requestDelete={requestDelete}
+                readTranslation={readTranslation}
+                isPromptTranslating={translatingFrameIds.has(frame.id)}
               />
             ))}
           </div>

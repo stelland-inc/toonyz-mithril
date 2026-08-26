@@ -50,11 +50,13 @@ import {
   saveVoicePrompts,
   updateStoryboardJobId,
   updateClipField as updateClipFieldFirestore,
+  updateClipPromptSourceKo as updateClipPromptSourceKoFirestore,
   clearStoryboard,
   // Part-namespaced storyboard functions
   getAvailablePartIndices,
   loadStoryboardPart,
   updatePartClipField as updatePartClipFieldFirestore,
+  updatePartClipPromptSourceKo as updatePartClipPromptSourceKoFirestore,
   clearStoryboardPart,
   // PropDesigner (Stage 5)
   savePropDesignerSettings,
@@ -324,6 +326,7 @@ interface MithrilContextProps {
   clearStoryboardError: () => void;
   cancelStoryboardGeneration: () => Promise<void>;
   updateClipPrompt: (sceneIndex: number, clipIndex: number, field: EditableClipField, value: string) => void;
+  updateClipPromptSourceKo: (sceneIndex: number, clipIndex: number, field: EditableClipField, value: string | null) => void;
   updateClipImageRef: (sceneIndex: number, clipIndex: number, imageRef: string) => void;
   getOriginalClipPrompt: (sceneIndex: number, clipIndex: number, field: EditableClipField) => string | null;
   updateSceneStyle: (sceneIndex: number, styleId: string | null) => void;
@@ -1786,6 +1789,43 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
     });
   }, [currentProjectId]);
 
+  // Set or clear the Korean source text for one clip prompt field (#803).
+  // `value === null` clears the field (e.g. on reset or "keep Korean").
+  const updateClipPromptSourceKo = useCallback((
+    sceneIndex: number,
+    clipIndex: number,
+    field: EditableClipField,
+    value: string | null
+  ) => {
+    setStoryboardGenerator(prev => {
+      const newScenes = [...prev.scenes];
+      const scene = { ...newScenes[sceneIndex] };
+      const clips = [...scene.clips];
+      const clip = { ...clips[clipIndex] };
+      const nextSourceKo = { ...(clip.promptSourceKo || {}) };
+      if (value === null) {
+        delete nextSourceKo[field];
+      } else {
+        nextSourceKo[field] = value;
+      }
+      clip.promptSourceKo = nextSourceKo;
+      clips[clipIndex] = clip;
+      scene.clips = clips;
+      newScenes[sceneIndex] = scene;
+
+      const activePartIndex = prev.activePartIndex;
+      if (currentProjectId) {
+        updatePartClipPromptSourceKoFirestore(currentProjectId, activePartIndex, sceneIndex, clipIndex, field, value)
+          .catch(error => console.error("Error updating promptSourceKo in Firestore:", error));
+        updateClipPromptSourceKoFirestore(currentProjectId, sceneIndex, clipIndex, field, value)
+          .catch(() => {/* flat path may not exist for newer projects */});
+      }
+      const prevPart = prev.parts[activePartIndex] || { scenes: [], voicePrompts: prev.voicePrompts };
+      const nextParts = { ...prev.parts, [activePartIndex]: { ...prevPart, scenes: newScenes } };
+      return { ...prev, scenes: newScenes, parts: nextParts };
+    });
+  }, [currentProjectId]);
+
   // Update a scene's per-scene directing style override
   const updateSceneStyle = useCallback((sceneIndex: number, styleId: string | null) => {
     setStoryboardGenerator(prev => {
@@ -2508,6 +2548,7 @@ export const MithrilProvider: React.FC<{ children: ReactNode }> = ({ children })
         clearStoryboardError,
         cancelStoryboardGeneration,
         updateClipPrompt,
+        updateClipPromptSourceKo,
         updateClipImageRef,
         getOriginalClipPrompt,
         updateSceneStyle,
