@@ -50,6 +50,9 @@ export interface JobQueueDocument {
   video_url?: string;  // Video result
   result_image_url?: string;  // Image result (named differently to avoid confusion with source image_url)
   s3_file_name?: string;
+  // #799: true when the video was generated already speaking its dialogue via
+  // Seedance reference_audio, so the audio-embed mux must be skipped for it.
+  revoice_applied?: boolean;
   error_code?: string;
   error_message?: string;
   error_retryable?: boolean;
@@ -405,6 +408,9 @@ export function mapJobToClipUpdate(job: JobQueueDocument) {
     error: job.error_message,
     providerId: job.provider_id,
     progress: job.progress,
+    // #799: set by the worker when the clip was generated already speaking its
+    // dialogue, which means the audio-embed mux must be skipped for it.
+    revoiceApplied: job.revoice_applied ?? false,
   };
 }
 

@@ -90,18 +90,14 @@ class TestSeedanceRefToVideo:
 
         assert payload["generate_audio"] is False
 
-    def test_reference_audio_is_not_sent(self):
-        """No audio_url content entry is sent, even when reference_audio_url is set.
+    def test_reference_audio_is_not_sent_without_optin(self):
+        """Restyle jobs carry reference_audio_url but must never send it.
 
-        This pins current behaviour, not an API limitation. The earlier version of
-        this test asserted that "Seedance r2v models reject it", which a probe on
-        2026-08-25 disproved — the fast model accepts a reference_audio item as
-        long as another reference (image or video) accompanies it, and with
-        generate_audio=True it re-voices the referenced line into the clip.
-
-        Sending it is a deliberate #799 decision that has not been made, so the
-        omission stays pinned here. If that changes, change this test with it —
-        do not cite the old rejection claim as the reason.
+        The #799 re-voice path sends a reference_audio item, but it gates on the
+        explicit send_reference_audio opt-in. Restyle populates
+        reference_audio_url with the source clip's audio and sets generate_audio
+        for "seedance" audio mode, so inferring intent from those two fields
+        would silently change a shipped pipeline. This pins that separation.
         """
         request = _make_request(
             reference_video_url="https://cdn.example.com/ref_video.mp4",
@@ -255,3 +251,64 @@ def test_live_probe_skipped_without_key():
     result = asyncio.run(provider.submit_job(request, api_key=api_key))
     assert result.job_id
     print(f"Live probe task_id: {result.job_id}")
+
+
+class TestSeedanceReferenceAudio:
+    """#799 re-voice path: sending dialogue audio as a reference_audio item.
+
+    Behaviour probed 2026-08-25/26 against dreamina-seedance-2-0-fast-260128 —
+    see scripts/probe_seedance_reference_audio.py and the findings on #799.
+    """
+
+    def setup_method(self):
+        self.provider = SeedanceProvider()
+
+    def _submit(self, request) -> dict:
+        mock_client = _mock_httpx_post()
+        with patch("app.providers.seedance.httpx.AsyncClient", return_value=mock_client):
+            asyncio.run(self.provider.submit_job(request, api_key="test-key"))
+        call = mock_client.post.call_args
+        return call.kwargs.get("json") or call.args[1]
+
+    def test_reference_audio_sent_with_optin(self):
+        """With the opt-in, an audio_url item is appended after the image."""
+        payload = self._submit(_make_request(
+            reference_audio_url="https://cdn.example.com/line.mp3",
+            generate_audio=True,
+            send_reference_audio=True,
+        ))
+
+        content = payload["content"]
+        types = [entry["type"] for entry in content]
+        assert "audio_url" in types
+
+        audio_entry = next(e for e in content if e["type"] == "audio_url")
+        assert audio_entry["role"] == "reference_audio"
+        assert audio_entry["audio_url"]["url"] == "https://cdn.example.com/line.mp3"
+        assert payload["generate_audio"] is True
+
+        # The companion image must precede it — the API rejects a lone audio ref.
+        assert types.index("image_url") < types.index("audio_url")
+
+    def test_reference_audio_requires_companion_reference(self):
+        """Alone it 400s server-side with "reference_audio cannot be the only
+        reference input", so refuse locally rather than spend the round trip."""
+        request = _make_request(
+            image_url=None,
+            reference_audio_url="https://cdn.example.com/line.mp3",
+            generate_audio=True,
+            send_reference_audio=True,
+        )
+        with pytest.raises(ValueError, match="companion reference"):
+            asyncio.run(self.provider.submit_job(request, api_key="test-key"))
+
+    def test_reference_audio_requires_generate_audio(self):
+        """Measured: with generate_audio=False the reference produces a silent
+        clip and no measurable lip motion, so the combination is meaningless."""
+        request = _make_request(
+            reference_audio_url="https://cdn.example.com/line.mp3",
+            generate_audio=False,
+            send_reference_audio=True,
+        )
+        with pytest.raises(ValueError, match="generate_audio=True"):
+            asyncio.run(self.provider.submit_job(request, api_key="test-key"))

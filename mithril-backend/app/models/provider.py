@@ -36,6 +36,12 @@ class VideoSubmitRequest(BaseModel):
     reference_video_url: str | None = None  # Reference video for style transfer
     reference_audio_url: str | None = None  # Reference audio for audio-guided generation
     generate_audio: bool = False  # Whether to generate audio in the output
+    # Explicit opt-in to putting reference_audio_url in the provider payload as a
+    # reference_audio content item (#799). Deliberately separate from
+    # reference_audio_url being set: restyle jobs populate that field with the
+    # source clip's audio and must keep their existing behaviour, where the URL is
+    # carried but never sent. Only the re-voice path sets this.
+    send_reference_audio: bool = False
     model_override: str | None = None  # Override the default provider model
 
 

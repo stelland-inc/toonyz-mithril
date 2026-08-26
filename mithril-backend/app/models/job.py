@@ -105,6 +105,14 @@ class JobSubmitRequest(BaseModel):
     correlation_id: str | None = None  # End-to-end correlation ID for tracing
     is_trailer_mode: bool = False  # True when submitted from the WebnovelTrailer stage (#676 Gate 10 scoping)
 
+    # Seedance re-voicing (#799). The caller sends the same (dialogue, voiceId,
+    # hash) triple it would send to the audio-embed job; the worker only acts on
+    # it when seedance_revoice_enabled is on and the provider is Seedance. The
+    # hash is what lets us reuse the #800 prewarmed TTS instead of paying twice.
+    revoice_dialogue: str | None = None
+    revoice_voice_id: str | None = None
+    revoice_dialogue_hash: str | None = None
+
 
 class JobSubmitResponse(BaseModel):
     """Response model after submitting a job."""
@@ -301,6 +309,16 @@ class JobDocument(BaseModel):
     generate_audio: bool | None = None       # Whether to generate audio in the output
     parent_assemble_id: str | None = None    # Parent assemble job ID for batch tracking
     model_override: str | None = None        # Provider model override (e.g. "full" for Seedance full model)
+
+    # Seedance re-voicing (#799, for type=VIDEO). Inputs mirror JobSubmitRequest;
+    # `revoice_applied` is the result the frontend reads to decide whether the
+    # clip still needs the audio-embed mux. It is only ever True when the clip
+    # was actually generated speaking the line — a soft-fail leaves it False and
+    # the ordinary #801 mux takes over.
+    revoice_dialogue: str | None = None
+    revoice_voice_id: str | None = None
+    revoice_dialogue_hash: str | None = None
+    revoice_applied: bool = False
 
     # Video Assemble-specific fields (for type=VIDEO_ASSEMBLE)
     restyle_job_ids: list[str] = []          # IDs of child video_restyle jobs

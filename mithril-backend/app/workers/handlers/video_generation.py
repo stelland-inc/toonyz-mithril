@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+import os
+import tempfile
 from datetime import datetime, timezone
 
 from app.config import get_settings
@@ -202,6 +204,164 @@ def _get_api_key(job: JobDocument, custom_api_key: str | None = None) -> str:
         raise VideoJobError.invalid_request(f"Unknown provider: {job.provider_id}")
 
 
+# Seedance rejects a reference audio track shorter than this:
+#   "the parameter audio duration (seconds) specified in the request must be
+#    greater than or equal to 1.8 for model dreamina-seedance-2-0-fast in r2v"
+# Short lines are common in dialogue ("응.", "형!"), so rather than skipping them
+# we pad with trailing silence up to PAD_TARGET. The padding only ever affects
+# the copy handed to Seedance — see _revoice_reference_key.
+SEEDANCE_MIN_REFERENCE_AUDIO_SECONDS = 1.8
+SEEDANCE_REFERENCE_AUDIO_PAD_TARGET = 2.0
+
+
+def _revoice_reference_key(project_id: str, dialogue_hash: str) -> str:
+    """S3 key for the padded copy handed to Seedance.
+
+    Deliberately NOT the #800 tts-cache key. That object is what
+    app/core/dialogue_mux.py embeds, and the mux must keep laying down the exact
+    ElevenLabs bytes — padding it in place would silently lengthen every muxed
+    clip's audio track.
+    """
+    return f"projects/{project_id}/audio-embed/revoice-ref/{dialogue_hash}.mp3"
+
+
+async def _audio_duration_seconds(path: str) -> float | None:
+    """Duration of an audio file via ffprobe. None if it cannot be read."""
+    proc = await asyncio.create_subprocess_exec(
+        "ffprobe", "-v", "error",
+        "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1",
+        path,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, _stderr = await proc.communicate()
+    if proc.returncode != 0:
+        return None
+    try:
+        return float(stdout.decode().strip())
+    except ValueError:
+        return None
+
+
+async def _try_attach_revoice_audio(job: JobDocument, request) -> bool:
+    """Attach the clip's dialogue as a Seedance `reference_audio` input (#799).
+
+    Returns True only if the request was actually modified, which is what tells
+    the caller (and, via Firestore, the frontend) that the clip will arrive
+    already speaking its line and must NOT also be muxed.
+
+    Every failure path here is soft: we log and return False, and the clip is
+    generated silent exactly as it is today. Nothing in this function is allowed
+    to fail a video job — the mux in app/core/dialogue_mux.py is the fallback and
+    the default, and it produces exact audio at exact timing, which this path
+    does not.
+    """
+    settings_ = get_settings()
+    if not settings_.seedance_revoice_enabled:
+        return False
+    if job.provider_id != "seedance":
+        return False
+
+    # The stored line is the raw script line — "C_YOON_TAESEOB_PRESENT
+    # [Whispering]: Should I call you Noona?". spoken_text() reduces it to what a
+    # voice should actually say; without it ElevenLabs reads the character ID and
+    # the stage direction aloud. audio_embed_generation.py does the same before
+    # synthesizing, which is what makes the shared TTS cache consistent: the key
+    # is hashed from the RAW line (so both paths agree on the key) while the
+    # bytes under it are always synthesized from the stripped text.
+    from app.core.dialogue import spoken_text
+
+    dialogue = spoken_text(job.revoice_dialogue or "")
+    voice_id = job.revoice_voice_id or ""
+    dialogue_hash = job.revoice_dialogue_hash or ""
+    if not dialogue or not voice_id or not dialogue_hash:
+        return False
+
+    # Seedance rejects an audio reference that stands alone, and every trailer
+    # clip is image-to-video, so this should always hold — but a text-only clip
+    # would 400, and a 400 here would cost the clip.
+    if not (request.image_url or request.image_end_url or request.reference_video_url):
+        logger.info(
+            f"[{job.id}] Skipping re-voice: no companion image reference"
+        )
+        return False
+
+    try:
+        from app.core.dialogue_mux import (
+            run_ffmpeg,
+            tts_cache_key,
+            try_download_tts_cache,
+            upload_tts_cache,
+        )
+        from app.services.s3 import get_video_url, upload_video
+        from app.services.tts import synthesize_dialogue
+
+        key = tts_cache_key(job.project_id, dialogue_hash)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            local_path = os.path.join(tmpdir, "line.mp3")
+
+            # The #800 prewarm fires when the clip is submitted, so by the time
+            # this runs the audio is usually already sitting in the content-
+            # addressed cache. Probing for it saves an ElevenLabs charge against
+            # a 121k credit/mo cap.
+            if not await try_download_tts_cache(job.project_id, dialogue_hash, local_path):
+                api_key = settings_.elevenlabs_api_key
+                if not api_key:
+                    logger.warning(f"[{job.id}] Skipping re-voice: no ElevenLabs key")
+                    return False
+                audio_bytes = await synthesize_dialogue(dialogue, voice_id, api_key)
+                await upload_tts_cache(job.project_id, dialogue_hash, audio_bytes)
+                with open(local_path, "wb") as f:
+                    f.write(audio_bytes)
+
+            duration = await _audio_duration_seconds(local_path)
+            if duration is None:
+                logger.warning(f"[{job.id}] Skipping re-voice: cannot read audio duration")
+                return False
+
+            if duration >= SEEDANCE_MIN_REFERENCE_AUDIO_SECONDS:
+                reference_key = key
+            else:
+                # Too short for r2v. Pad with trailing silence into a separate
+                # object so the mux's copy stays byte-exact.
+                reference_key = _revoice_reference_key(job.project_id, dialogue_hash)
+                padded_path = os.path.join(tmpdir, "padded.mp3")
+                await run_ffmpeg(
+                    [
+                        "-y", "-i", local_path,
+                        "-af", f"apad=whole_dur={SEEDANCE_REFERENCE_AUDIO_PAD_TARGET}",
+                        padded_path,
+                    ],
+                    label=f"pad revoice reference {dialogue_hash[:8]}",
+                )
+                with open(padded_path, "rb") as f:
+                    await upload_video(f.read(), reference_key, "audio/mpeg")
+                logger.info(
+                    f"[{job.id}] Padded re-voice reference "
+                    f"{duration:.2f}s -> {SEEDANCE_REFERENCE_AUDIO_PAD_TARGET}s"
+                )
+
+        key = reference_key
+
+        # Seedance fetches this server-side, so it must be publicly reachable —
+        # the CloudFront domain in front of the videos bucket, not an s3:// key.
+        request.reference_audio_url = get_video_url(key)
+        request.generate_audio = True
+        request.send_reference_audio = True
+        logger.info(f"[{job.id}] Re-voicing enabled, reference audio: {key}")
+        return True
+    except Exception:
+        logger.warning(
+            f"[{job.id}] Re-voice setup failed, falling back to silent clip + mux",
+            exc_info=True,
+        )
+        request.reference_audio_url = None
+        request.generate_audio = False
+        return False
+
+
 async def _stage_submit(
     job: JobDocument,
     provider,
@@ -229,6 +389,9 @@ async def _stage_submit(
         request.generate_audio = job.generate_audio or False
         request.model_override = job.model_override
 
+    # Seedance dialogue re-voicing (#799), gated and soft-failing.
+    revoice_applied = await _try_attach_revoice_audio(job, request)
+
     # Validate
     validation_error = provider.validate_request(request)
     if validation_error:
@@ -238,7 +401,26 @@ async def _stage_submit(
     try:
         result = await provider.submit_job(request, api_key)
     except Exception as e:
-        raise classify_exception(e)
+        # Re-voicing must never cost us the clip. Seedance moderates the INPUT
+        # audio and does so non-deterministically — a line that succeeded eight
+        # times running was later refused with "input audio 'content[2]' may
+        # contain sensitive information". Drop the audio and submit the ordinary
+        # silent clip, which the #801 mux then handles as it always has.
+        if not revoice_applied:
+            raise classify_exception(e)
+
+        logger.warning(
+            f"[{job.id}] Seedance re-voice submit failed, retrying without "
+            f"reference audio: {e}"
+        )
+        request.reference_audio_url = None
+        request.generate_audio = False
+        request.send_reference_audio = False
+        revoice_applied = False
+        try:
+            result = await provider.submit_job(request, api_key)
+        except Exception as retry_error:
+            raise classify_exception(retry_error)
 
     # Track credit usage (Seedance is token-priced — cost recorded at poll completion)
     if job.provider_id != "seedance":
@@ -259,6 +441,10 @@ async def _stage_submit(
         job.id,
         JobStatus.SUBMITTED,
         provider_job_id=result.job_id,
+        # The frontend reads this to decide whether the finished clip still needs
+        # the audio-embed mux. False (including after a soft-fail above) means
+        # the clip is silent and #801 must run, exactly as before.
+        revoice_applied=revoice_applied,
     )
 
     logger.info(f"[{job.id}] Submitted to provider, job_id: {result.job_id}")

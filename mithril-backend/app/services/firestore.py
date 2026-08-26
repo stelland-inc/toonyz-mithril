@@ -208,6 +208,12 @@ class JobQueueService:
             batch_id=batch_id,
             correlation_id=request.correlation_id or current_correlation_id(),
             is_trailer_mode=request.is_trailer_mode,
+            # #799 re-voice inputs. Persisted unconditionally; the worker decides
+            # whether to act on them based on the seedance_revoice_enabled gate,
+            # so flipping the gate does not require resubmitting clips.
+            revoice_dialogue=request.revoice_dialogue,
+            revoice_voice_id=request.revoice_voice_id,
+            revoice_dialogue_hash=request.revoice_dialogue_hash,
         )
 
         # Store in Firestore

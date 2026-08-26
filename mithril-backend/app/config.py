@@ -164,6 +164,20 @@ class Settings(BaseSettings):
     # Default OFF, no behavior change until flipped.
     clip_splitting_enabled: bool = False
 
+    # Seedance dialogue re-voicing (#799): instead of muxing the ElevenLabs track
+    # onto a finished silent clip, hand that track to Seedance as a
+    # `reference_audio` input with generate_audio=True, so the clip is generated
+    # already speaking the line.
+    #
+    # Default OFF, and it should stay off until an A/B says otherwise. Probed
+    # 2026-08-25/26 (see #799): the voice is stable per character but is NOT the
+    # ElevenLabs speaker and cannot be chosen; speech onset varied 0.02-2.34s
+    # across five identical runs; the output carries a model-authored ambient
+    # bed; and two independent measurements found no lip-sync, which was the
+    # only benefit this path was supposed to buy. app/core/dialogue_mux.py
+    # remains the default and the fallback.
+    seedance_revoice_enabled: bool = False
+
     # Live eval
     live_eval_enabled: bool = False
 

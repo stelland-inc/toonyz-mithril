@@ -963,8 +963,13 @@ export default function WebnovelTrailer() {
         // Auto-embed dialogue audio into the freshly generated clip video (#801).
         // Fire-and-forget: any failure here must never affect the silent video
         // that was just written above.
+        //
+        // Skipped when #799 re-voicing produced the clip already speaking its
+        // line — muxing on top of that would play the dialogue twice. The flag
+        // is only true when the provider actually accepted the reference audio;
+        // every soft-fail path leaves it false and the mux runs as normal.
         const videoS3FileName = update.s3FileName ?? null;
-        if (videoS3FileName) {
+        if (videoS3FileName && !update.revoiceApplied) {
           const coords = audioEmbedCoords(syncTarget);
           const storedHashKey = `dialogueAudioHash${variant}` as keyof WebnovelTrailerFrame;
           const storedAudioKeyKey = `dialogueAudioS3Key${variant}` as keyof WebnovelTrailerFrame;
@@ -2219,6 +2224,31 @@ export default function WebnovelTrailer() {
           ? `${movementTokens.join("; ")}. ${basePrompt}`
           : basePrompt;
 
+        // #799: resolve the line BEFORE submitting, so the worker can hand it to
+        // Seedance as a reference_audio input. Sent unconditionally — the backend
+        // gate (seedance_revoice_enabled) decides whether to act on it, so the
+        // flag can be flipped without resubmitting clips. Never blocks the video:
+        // a failure here just means the clip is generated silent and the #801 mux
+        // handles the dialogue as it does today.
+        const revoiceCoords = audioEmbedCoords(frame);
+        let revoice: { dialogue: string; voiceId: string; dialogueHash: string } | null = null;
+        try {
+          const { dialogue, voiceId } = await resolveDialogueAndVoice(
+            revoiceCoords.partIndex,
+            revoiceCoords.sceneIndex,
+            revoiceCoords.clipIndex
+          );
+          if (dialogue.trim() && voiceId) {
+            revoice = {
+              dialogue,
+              voiceId,
+              dialogueHash: await computeDialogueAudioHash(dialogue, voiceId),
+            };
+          }
+        } catch (err) {
+          console.error('Failed to resolve dialogue for re-voice', err);
+        }
+
         const response = await submitJob({
           projectId:   currentProjectId,
           sceneIndex:  0,
@@ -2230,6 +2260,9 @@ export default function WebnovelTrailer() {
           aspectRatio,
           apiKey:      videoApiKey || undefined,
           isTrailerMode: true,
+          revoiceDialogue:     revoice?.dialogue,
+          revoiceVoiceId:      revoice?.voiceId,
+          revoiceDialogueHash: revoice?.dialogueHash,
         });
 
         // If the user cancelled while submitJob was in-flight, cancel immediately and bail out
