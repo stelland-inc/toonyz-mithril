@@ -1194,6 +1194,13 @@ export interface ImageGenFrameDocument {
   frameNumber: string;
   shotGroup: number;
   prompt: string;
+  /**
+   * #804: the director's own Korean for `prompt`, when they edited this frame
+   * in Korean. `prompt` stays the canonical English that reaches the provider;
+   * this is kept only so reopening the editor shows what they actually wrote
+   * instead of a fresh machine round-trip.
+   */
+  promptSourceKo?: string | null;
   /** #597: narration/story text carried from the storyboard clip, shown in the card's 스토리 box */
   story?: string;
   backgroundId: string;
@@ -1220,6 +1227,8 @@ export interface SaveImageGenFrameInput {
   frameNumber: string;
   shotGroup: number;
   prompt: string;
+  /** #804 — see `ImageGenFrameDocument.promptSourceKo`. */
+  promptSourceKo?: string | null;
   story?: string;
   backgroundId: string;
   refFrame: string;
@@ -1239,6 +1248,8 @@ export interface SaveImageGenFrameInput {
 
 export interface UpdateImageGenFrameInput {
   prompt?: string;
+  /** #804 — see `ImageGenFrameDocument.promptSourceKo`. */
+  promptSourceKo?: string | null;
   story?: string;
   backgroundId?: string;
   refFrame?: string;

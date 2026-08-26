@@ -66,6 +66,7 @@ import {
   deleteImageGenReplacementAsset,
 } from "../services/s3/images";
 import FrameCard from "./FrameCard";
+import { usePromptReadingTranslation } from "../hooks/usePromptReadingTranslation";
 import ImageModal from "./ImageModal";
 import { parseCsvData, parseCellReference, colLetterToIndex } from "@/utils/csvHelper";
 import { fileToBase64, sanitizeFilename } from "@/utils/fileHelper";
@@ -223,6 +224,10 @@ const { t } = useLanguage();
   const activeJobsRef = useRef<Set<string>>(new Set());
   const frameToJobMap = useRef<Map<string, string>>(new Map()); // frameId -> jobId mapping
   const shouldStopRef = useRef(false);
+  // #804: one reading-layer instance for the whole frames grid, so the
+  // IntersectionObserver and the request batching are shared across cards.
+  const readTranslation = usePromptReadingTranslation(currentProjectId);
+
   const currentProjectIdRef = useRef(currentProjectId);
   const inpaintSessionIdRef = useRef(uuidv4());
   const activeInpaintJobsRef = useRef<Map<string, string>>(new Map()); // frameId -> jobId
@@ -827,6 +832,7 @@ const { t } = useLanguage();
               frameNumber: sf.frameNumber,
               shotGroup: sf.shotGroup,
               prompt: sf.prompt,
+              promptSourceKo: sf.promptSourceKo ?? null,
               story: sf.story || "",
               backgroundId: sf.backgroundId,
               refFrame: sf.refFrame,
@@ -990,7 +996,7 @@ const { t } = useLanguage();
                   id: sf.id, sceneIndex: sf.sceneIndex, clipIndex: sf.clipIndex,
                   partIndex: sf.partIndex ?? 0,
                   frameLabel: sf.frameLabel, frameNumber: sf.frameNumber, shotGroup: sf.shotGroup,
-                  prompt: sf.prompt, story: sf.story || "", backgroundId: sf.backgroundId, refFrame: sf.refFrame,
+                  prompt: sf.prompt, promptSourceKo: sf.promptSourceKo ?? null, story: sf.story || "", backgroundId: sf.backgroundId, refFrame: sf.refFrame,
                   attentionLabel: sf.attentionLabel,
                   imageUrl: sf.imageRef || null, imageBase64: null,
                   imageUpdatedAt: sf.imageUpdatedAt || (sf.imageRef ? Date.now() : undefined),
@@ -1608,6 +1614,7 @@ const { t } = useLanguage();
           frameNumber: f.frameNumber,
           shotGroup: f.shotGroup,
           prompt: f.prompt,
+          ...(f.promptSourceKo !== undefined && { promptSourceKo: f.promptSourceKo }),
           story: f.story,
           backgroundId: f.backgroundId,
           refFrame: f.refFrame,
@@ -1702,6 +1709,7 @@ const { t } = useLanguage();
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
             prompt: f.prompt,
+            ...(f.promptSourceKo !== undefined && { promptSourceKo: f.promptSourceKo }),
             story: f.story,
             backgroundId: f.backgroundId,
             refFrame: f.refFrame,
@@ -1732,6 +1740,12 @@ const { t } = useLanguage();
   // Frame handlers
   const handlePromptChange = useCallback((id: string, value: string) => {
     setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, prompt: value } : f)));
+  }, []);
+
+  // #804: the Korean the director typed, kept beside the canonical English so
+  // reopening the editor shows their own words rather than a fresh round-trip.
+  const handlePromptSourceKoChange = useCallback((id: string, value: string | null) => {
+    setFrames((prev) => prev.map((f) => (f.id === id ? { ...f, promptSourceKo: value } : f)));
   }, []);
 
   const handleOpenInpaint = useCallback((frameId: string) => {
@@ -2154,6 +2168,7 @@ const { t } = useLanguage();
             frameNumber: f.frameNumber,
             shotGroup: f.shotGroup,
             prompt: f.prompt,
+            ...(f.promptSourceKo !== undefined && { promptSourceKo: f.promptSourceKo }),
             story: f.story,
             backgroundId: f.backgroundId,
             refFrame: f.refFrame,
@@ -3336,6 +3351,9 @@ const { t } = useLanguage();
                       isInpainting={inpaintingFrameIds.has(frame.id)}
                       globalIdx={frames.indexOf(frame)}
                       characterAssets={characterAssets}
+                      readTranslation={readTranslation}
+                      onPromptSourceKoChange={handlePromptSourceKoChange}
+                      projectId={currentProjectId ?? undefined}
                     />
                     </div>
                   ))}

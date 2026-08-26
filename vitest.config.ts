@@ -3,6 +3,10 @@ import tsconfigPaths from 'vite-tsconfig-paths'
 
 export default defineConfig({
   plugins: [tsconfigPaths()],
+  // tsconfig.json sets `jsx: preserve` for Next.js, which the transformer
+  // cannot parse. Override it here so component tests (*.test.tsx) build,
+  // using the automatic runtime so they need no explicit React import.
+  oxc: { jsx: { runtime: 'automatic' } },
   test: {
     environment: 'node',
     globals: true,
